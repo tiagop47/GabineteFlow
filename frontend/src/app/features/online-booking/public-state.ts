@@ -51,7 +51,6 @@ const COPY: Record<PublicStateKind, StateCopy> = {
         [clinicName]="clinicName() ?? null"
         [backToHome]="backToHome()"
         [compact]="true"
-        [bookingLayout]="bookingLayout()"
       />
     }
     <main
@@ -61,8 +60,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
     >
       <section
         gfCard
-        class="mx-auto flex w-full max-w-xl flex-col items-center gap-4 p-6 text-center shadow-card sm:p-8"
-        [class.rounded-public-panel]="bookingLayout()"
+        class="mx-auto flex w-full max-w-xl flex-col items-center gap-4 rounded-2xl! p-6 text-center shadow-card sm:p-8"
         aria-labelledby="public-state-title"
       >
         <span
@@ -148,8 +146,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
               <a
                 gfButton
                 variant="primary"
-                class="min-h-11 justify-center"
-                [class]="bookingLayout() ? 'rounded-full!' : ''"
+                class="min-h-11 justify-center rounded-full!"
                 routerLink="/"
               >
                 {{ copy().actionLabel }}
@@ -160,8 +157,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
                 <a
                   gfButton
                   variant="primary"
-                  class="min-h-11 justify-center"
-                  [class]="bookingLayout() ? 'rounded-full!' : ''"
+                  class="min-h-11 justify-center rounded-full!"
                   [routerLink]="['/g', clinicSlug]"
                 >
                   {{ copy().actionLabel }}
@@ -173,8 +169,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
                 gfButton
                 variant="primary"
                 type="button"
-                class="min-h-11 justify-center"
-                [class]="bookingLayout() ? 'rounded-full!' : ''"
+                class="min-h-11 justify-center rounded-full!"
                 (click)="retry.emit()"
               >
                 {{ copy().actionLabel }}
@@ -182,7 +177,12 @@ const COPY: Record<PublicStateKind, StateCopy> = {
             }
           }
           @if (secondaryHome() && copy().action !== 'home') {
-            <a gfButton variant="secondary" class="min-h-11 justify-center" routerLink="/">
+            <a
+              gfButton
+              variant="secondary"
+              class="min-h-11 justify-center rounded-full!"
+              routerLink="/"
+            >
               Voltar ao início
             </a>
           }
@@ -197,7 +197,6 @@ export class PublicState {
   readonly clinicName = input<string | null>(null);
   readonly backToHome = input(false);
   readonly secondaryHome = input(false);
-  readonly bookingLayout = input(false);
   readonly retry = output<void>();
 
   protected readonly copy = computed(() => COPY[this.kind()]);

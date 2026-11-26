@@ -353,22 +353,6 @@ export class PublicHome {
     return 'grid-cols-1 md:grid-cols-2';
   });
 
-  protected readonly nextAvailableSlot = computed<string | null>(() => {
-    const home = this.home();
-    if (!home) return null;
-    let earliestMs = Number.POSITIVE_INFINITY;
-    let earliestIso: string | null = null;
-    for (const item of this.equipmentAvailability().values()) {
-      if (item.inMaintenance || !item.nextFreeStartsAtUtc) continue;
-      const ms = Date.parse(item.nextFreeStartsAtUtc);
-      if (Number.isFinite(ms) && ms < earliestMs) {
-        earliestMs = ms;
-        earliestIso = item.nextFreeStartsAtUtc;
-      }
-    }
-    return earliestIso ? timeLabel(earliestIso, home.timeZone) : null;
-  });
-
   /** 1 stays full-width; 2/4 use two columns; 3+ use three on desktop to limit orphans. */
   protected serviceGridClass(count: number): string {
     return this.compactGridClass(count);

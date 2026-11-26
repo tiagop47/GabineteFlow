@@ -1,17 +1,15 @@
 @if (crash.crashed()) {
 <gf-public-state
   kind="unexpected"
-  [bookingLayout]="true"
   [slug]="slug()"
   [clinicName]="page()?.clinicName ?? null"
   (retry)="reloadPage()"
 />
 } @else if (pageState() === 'not-found') {
-<gf-public-state kind="not-found" [slug]="slug()" [bookingLayout]="true" />
+<gf-public-state kind="not-found" [slug]="slug()" />
 } @else if (pageState() === 'server-error') {
 <gf-public-state
   kind="server-error"
-  [bookingLayout]="true"
   [slug]="slug()"
   [clinicName]="page()?.clinicName ?? null"
   (retry)="loadPage()"
@@ -19,17 +17,11 @@
 } @else if (pageState() === 'booking-unavailable') {
 <gf-public-state
   kind="booking-unavailable"
-  [bookingLayout]="true"
   [slug]="slug()"
   [clinicName]="page()?.clinicName ?? null"
 />
 } @else { @if (page(); as p) {
-<gf-public-header
-  [slug]="slug()"
-  [clinicName]="p.clinicName"
-  [backToHome]="true"
-  [bookingLayout]="true"
-/>
+<gf-public-header [slug]="slug()" [clinicName]="p.clinicName" [backToHome]="true" />
 }
 <main
   id="main"
@@ -45,15 +37,15 @@
       <gf-skeleton width="three-quarters" />
     </section>
     <div class="grid gap-3 sm:grid-cols-2">
-      <section gfCard class="flex flex-col gap-3 rounded-public-card p-6">
+      <section gfCard class="flex flex-col gap-3 rounded-xl! p-6">
         <gf-skeleton width="half" />
         <gf-skeleton width="three-quarters" />
       </section>
-      <section gfCard class="flex flex-col gap-3 rounded-public-card p-6">
+      <section gfCard class="flex flex-col gap-3 rounded-xl! p-6">
         <gf-skeleton width="half" />
         <gf-skeleton width="three-quarters" />
       </section>
-      <section gfCard class="flex flex-col gap-3 rounded-public-card p-6">
+      <section gfCard class="flex flex-col gap-3 rounded-xl! p-6">
         <gf-skeleton width="half" />
         <gf-skeleton width="three-quarters" />
       </section>
@@ -62,9 +54,7 @@
   } @else if (page(); as p) {
   <header class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div class="min-w-0">
-      <h1 class="m-0 text-3xl font-semibold tracking-tight sm:text-4xl lg:text-5xl">
-        Marcação online
-      </h1>
+      <h1 class="m-0 text-public-display font-semibold">Marcação online</h1>
       <p class="m-0 mt-3 max-w-xl text-base leading-relaxed wrap-anywhere text-muted">
         {{ p.intro || 'Escolha o serviço e a hora que lhe dão mais jeito.' }}
       </p>
@@ -82,7 +72,7 @@
   @if (receipt(); as r) {
   <section
     gfCard
-    class="mx-auto flex w-full max-w-2xl flex-col items-start gap-5 rounded-public-panel p-5 shadow-card sm:p-8"
+    class="mx-auto flex w-full max-w-2xl flex-col items-start gap-5 rounded-2xl! p-5 shadow-card sm:p-8"
     aria-labelledby="receipt-title"
   >
     <gf-badge tone="warning">Aguarda confirmação</gf-badge>
@@ -97,7 +87,7 @@
       Acompanhe o estado em
       <a gfButton variant="quiet" [routerLink]="['/marcar', slug(), 'conta']"> Os meus pedidos</a>.
     </p>
-    <dl class="m-0 grid w-full gap-4 rounded-public-card bg-subtle p-5 sm:grid-cols-2">
+    <dl class="m-0 grid w-full gap-4 rounded-xl bg-subtle p-5 sm:grid-cols-2">
       <div>
         <dt class="text-sm text-muted">Serviço</dt>
         <dd class="m-0 font-semibold">{{ r.serviceName }}</dd>
@@ -146,7 +136,7 @@
     </p>
   </section>
   } @else {
-  <nav class="rounded-public-panel bg-subtle p-2" aria-label="Etapas da marcação">
+  <nav class="rounded-2xl bg-subtle p-2" aria-label="Etapas da marcação">
     <ol class="m-0 grid list-none grid-cols-4 gap-1 p-0 sm:gap-2">
       @for (label of labels; track $index) {
       <li class="min-w-0">
@@ -175,7 +165,7 @@
   >
     <section
       gfCard
-      class="flex flex-col gap-6 rounded-public-panel p-4 shadow-card sm:p-7"
+      class="flex flex-col gap-6 rounded-2xl! p-4 shadow-card sm:p-7"
       [class]="step() === 3 ? '' : 'lg:col-span-2'"
       aria-labelledby="step-title"
       [attr.aria-busy]="sending()"
@@ -184,7 +174,7 @@
         #stepHeading
         id="step-title"
         tabindex="-1"
-        class="m-0 scroll-mt-20 text-2xl font-semibold tracking-tight focus-visible:outline-brand-700 sm:text-3xl"
+        class="m-0 scroll-mt-20 text-public-headline font-semibold focus-visible:outline-brand-700"
       >
         {{ labels[step()] }}
       </h2>
@@ -193,7 +183,7 @@
         {{ error() }}
       </gf-alert>
       } @switch (step()) { @case (0) { @if (selectedPractitioner(); as preferred) {
-      <div class="flex flex-wrap items-center gap-x-3 rounded-public-card bg-subtle px-4 py-1">
+      <div class="flex flex-wrap items-center gap-x-3 rounded-xl bg-subtle px-4 py-1">
         <p class="m-0 min-w-0 flex-1 text-sm wrap-anywhere text-muted">
           Profissional
           <strong class="block font-semibold text-ink">{{ preferred.name }}</strong>
@@ -217,7 +207,7 @@
         <button
           gfButton
           variant="secondary"
-          class="booking-service duration-micro w-full px-4 text-left transition-shadow hover:shadow-public-card-hover sm:px-5"
+          class="booking-service duration-micro w-full px-4 text-left transition-shadow hover:shadow-card-hover sm:px-5"
           [class.max-sm:hidden]="$index >= 3 && !showAllServices() && !serviceSearch().trim()"
           (click)="chooseService(s.id)"
         >
@@ -259,9 +249,7 @@
       } @if (searchNotice()) {
       <p class="m-0 text-sm text-brand-700" role="status">{{ searchNotice() }}</p>
       } } @case (1) { @if (service(); as selectedService) {
-      <div
-        class="flex flex-wrap items-center gap-x-3 rounded-public-card bg-subtle px-4 py-1 lg:hidden"
-      >
+      <div class="flex flex-wrap items-center gap-x-3 rounded-xl bg-subtle px-4 py-1 lg:hidden">
         <p class="m-0 min-w-0 flex-1 text-sm wrap-anywhere text-muted">
           Serviço
           <strong class="block font-semibold text-ink">{{ selectedService.name }}</strong>
@@ -449,7 +437,7 @@
       <p class="m-0 text-sm text-muted" role="status">A verificar a sua sessão…</p>
       } @else if (sessionState() === 'transient') {
       <section
-        class="flex flex-col gap-4 rounded-public-card bg-subtle p-4 sm:p-5"
+        class="flex flex-col gap-4 rounded-xl bg-subtle p-4 sm:p-5"
         aria-labelledby="booking-auth-title"
       >
         <div class="flex flex-col gap-1">
@@ -472,7 +460,7 @@
       </section>
       } @else if (sessionState() === 'anonymous') {
       <section
-        class="flex flex-col gap-4 rounded-public-card bg-brand-50 p-4 sm:p-5"
+        class="flex flex-col gap-4 rounded-xl bg-brand-50 p-4 sm:p-5"
         aria-labelledby="booking-auth-title"
       >
         <div class="flex flex-col gap-1">
@@ -571,7 +559,7 @@
           }
         </label>
         <label
-          class="flex min-h-11 cursor-pointer items-start gap-3 rounded-public-card bg-subtle p-4 text-sm"
+          class="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl bg-subtle p-4 text-sm"
         >
           <input
             type="checkbox"
@@ -594,7 +582,7 @@
         <button gfButton variant="primary" type="submit">Rever o meu pedido</button>
       </form>
       } } @case (3) { @if (chosen(); as slot) {
-      <div class="flex flex-col gap-3 rounded-public-card bg-subtle p-5">
+      <div class="flex flex-col gap-3 rounded-xl bg-subtle p-5">
         <div class="flex flex-wrap items-center justify-between gap-x-3">
           <p class="m-0 font-semibold wrap-anywhere">{{ service()?.name }}</p>
           <button gfButton variant="quiet" [disabled]="sending()" (click)="go(0)">
@@ -615,7 +603,7 @@
         </div>
       </div>
       }
-      <dl class="m-0 grid gap-3 rounded-public-card border border-line p-5 sm:grid-cols-2">
+      <dl class="m-0 grid gap-3 rounded-xl border border-line p-5 sm:grid-cols-2">
         <div>
           <dt class="text-sm text-muted">Nome</dt>
           <dd class="m-0 wrap-anywhere">{{ form.controls.name.value }}</dd>
@@ -637,7 +625,7 @@
       >
       <gf-booking-privacy [notice]="p.privacyNotice ?? null" />
       <label
-        class="flex min-h-11 cursor-pointer items-start gap-3 rounded-public-card bg-subtle p-4 text-sm"
+        class="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl bg-subtle p-4 text-sm"
       >
         <input
           type="checkbox"
@@ -673,7 +661,7 @@
     @if (step() !== 3) {
     <aside
       gfCard
-      class="flex flex-col gap-4 rounded-public-panel bg-subtle! p-5 sm:p-6"
+      class="flex flex-col gap-4 rounded-2xl! bg-subtle! p-5 sm:p-6"
       [class.max-lg:hidden]="step() === 0"
       aria-label="Resumo da marcação"
     >

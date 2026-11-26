@@ -106,6 +106,7 @@ const DEFAULT_DATA_ENDPOINTS: (string | RegExp)[] = [
   /^\/api\/practitioners\/[^/]+\/availability$/,
   '/api/modules',
   '/api/online-booking/profile',
+  '/api/public/stores',
   /^\/api\/public\/booking\/[^/]+$/,
   /^\/api\/public\/booking\/[^/]+\/home$/,
   /^\/api\/public\/booking\/[^/]+\/privacy$/,
@@ -633,10 +634,6 @@ export async function installMockApi(
         contentType: 'image/svg+xml',
         body: SYNTHETIC_PRACTITIONER_SVG,
       });
-      return;
-    }
-    if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/equipment-availability$/.test(path)) {
-      await route.fulfill({ json: [] });
       return;
     }
     if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/home$/.test(path)) {
