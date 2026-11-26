@@ -570,17 +570,14 @@ describe('Página pública (/g/:slug)', () => {
     ]);
     fixture.detectChanges();
 
-    const estimates = Array.from(
-      root().querySelectorAll('#equipamentos [data-testid="equipment-estimate"]'),
+    const badges = Array.from(
+      root().querySelectorAll('#equipamentos [data-testid="equipment-status-badge"]'),
     ).map((x) => x.textContent?.replace(/\s+/g, ' ').trim());
-    expect(estimates).toEqual([
-      'Próxima vaga estimada: 15:25Marcar',
-      'Sem vagas hoje',
-      'Em manutenção',
-    ]);
+    expect(badges).toEqual(['Livre sábado às 15:25', 'Marcação na loja', 'Indisponível']);
     const cta = root().querySelector<HTMLAnchorElement>(
-      '#equipamentos [data-testid="equipment-estimate"] a',
+      '#equipamentos [data-testid="equipment-estimate"] a[href^="/marcar/"]',
     );
+    expect(cta?.textContent?.trim()).toBe('Ver disponibilidade');
     expect(cta?.getAttribute('href')).toBe(
       `/marcar/gabinete-exemplo?servico=${fullHome.services[0].id}`,
     );
@@ -598,9 +595,7 @@ describe('Página pública (/g/:slug)', () => {
       .expectOne('/api/public/booking/gabinete-exemplo/equipment-availability')
       .flush(null, { status: 503, statusText: 'Unavailable' });
     fixture.detectChanges();
-    expect(root().querySelector('#equipamentos')?.textContent).toContain(
-      'Próxima vaga estimada: 15:25',
-    );
+    expect(root().querySelector('#equipamentos')?.textContent).toContain('Livre sábado às 15:25');
   });
 
   it.each([
@@ -622,7 +617,7 @@ describe('Página pública (/g/:slug)', () => {
       const card = root().querySelector('#equipamentos article')!;
       const badge = card.querySelector('[data-testid="equipment-status-badge"]');
       expect(badge?.textContent?.trim() ?? null).toBe(
-        inMaintenance ? 'Temporariamente indisponível' : null,
+        inMaintenance ? 'Indisponível' : 'Marcação na loja',
       );
       expect(card.textContent).toContain('Avaliação inicial · 45 min');
       expect(card.querySelector('a[href^="/marcar/"]')).toBeNull();

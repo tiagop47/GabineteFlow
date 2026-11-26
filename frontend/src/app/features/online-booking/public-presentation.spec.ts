@@ -1,5 +1,7 @@
 import {
+  formatEquipmentFreeLabel,
   formatPublicAddress,
+  formatPublicSlotRelative,
   safePublicBookingImageUrl,
   sanitizeTelHref,
 } from './public-presentation';
@@ -49,5 +51,32 @@ describe('Apresentação pública de contactos e imagens', () => {
     '/api/public/booking-other/cover',
   ])('recusa a imagem %s', (value) => {
     expect(safePublicBookingImageUrl(value, origin)).toBeNull();
+  });
+
+  it('formata a próxima vaga relativa em pt-PT (agora, hoje, amanhã e dia da semana)', () => {
+    // 2026-11-23 is Monday 10:00 UTC (Europe/Lisbon = UTC in November)
+    const now = Date.parse('2026-11-23T10:00:00Z');
+    expect(formatEquipmentFreeLabel('2026-11-23T10:15:00Z', 'Europe/Lisbon', now)).toBe(
+      'Livre agora',
+    );
+    expect(formatEquipmentFreeLabel('2026-11-23T15:30:00Z', 'Europe/Lisbon', now)).toBe(
+      'Livre às 15:30',
+    );
+    expect(formatEquipmentFreeLabel('2026-11-24T09:00:00Z', 'Europe/Lisbon', now)).toBe(
+      'Livre amanhã às 09:00',
+    );
+    expect(formatEquipmentFreeLabel('2026-11-27T10:30:00Z', 'Europe/Lisbon', now)).toBe(
+      'Livre sexta às 10:30',
+    );
+
+    expect(formatPublicSlotRelative('2026-11-23T15:30:00Z', 'Europe/Lisbon', now)).toBe(
+      'hoje às 15:30',
+    );
+    expect(formatPublicSlotRelative('2026-11-24T09:00:00Z', 'Europe/Lisbon', now)).toBe(
+      'amanhã às 09:00',
+    );
+    expect(formatPublicSlotRelative('2026-11-27T10:30:00Z', 'Europe/Lisbon', now)).toBe(
+      'sexta às 10:30',
+    );
   });
 });

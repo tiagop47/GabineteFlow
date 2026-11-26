@@ -171,8 +171,8 @@ public sealed class OnlineBookingPublicCatalogService(
             .ToList();
     }
 
-    /// <summary>Estimated next free start today per published machine, with the same published hours, notice
-    /// window and occupancy rules as the public slot search. Online requests still need confirmation.</summary>
+    /// <summary>Estimated next free start within the next 7 days per published machine, with the same published hours,
+    /// notice window and occupancy rules as the public slot search. Online requests still need confirmation.</summary>
     public async Task<IReadOnlyList<PublicEquipmentAvailability>> GetEquipmentAvailabilityAsync(
         PublicBookingTarget target,
         CancellationToken ct
@@ -186,12 +186,16 @@ public sealed class OnlineBookingPublicCatalogService(
         var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
         var now = clock.GetUtcNow();
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime);
-        var (dayStart, dayEnd) = OnlineBookingSlotHelper.DayBounds(today, tz);
+        var (dayStart, _) = OnlineBookingSlotHelper.DayBounds(today, tz);
+        var (_, weekEnd) = OnlineBookingSlotHelper.DayBounds(today.AddDays(6), tz);
         var (earliest, latest) = OnlineBookingSlotHelper.Window(settings, now);
         var from = OnlineBookingSlotHelper
             .Align(dayStart > earliest ? dayStart : earliest, OnlineBookingService.StepMinutes)
             .ToUniversalTime();
-        var to = (dayEnd < latest ? dayEnd : latest).ToUniversalTime();
+        var horizon = (weekEnd < latest ? weekEnd : latest).ToUniversalTime();
+        // Cap at 7 * 24h so DST fall-back weeks never exceed SearchManyAsync's 7-day span guard.
+        var maxSpanEnd = from.AddDays(7);
+        var to = horizon < maxSpanEnd ? horizon : maxSpanEnd;
         var services = (await booking.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct))
             .Where(x => x.EquipmentId is not null)
             .OrderBy(x => x.DurationMinutes)

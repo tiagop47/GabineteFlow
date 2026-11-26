@@ -606,6 +606,7 @@
           [bookingAvailable]="h.bookingAvailable"
           [services]="card.services"
           [availability]="equipmentAvailability().get(card.item.id) ?? null"
+          [phone]="h.contacts?.phone ?? null"
           [toneIndex]="idx"
           (servicesJump)="scrollToSection($event, 'servicos')"
         />

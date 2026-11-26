@@ -1,8 +1,8 @@
 <article
-  class="motion-safe:duration-panel flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card motion-safe:transition motion-safe:ease-motion"
-  [class.hover:border-brand-200]="hasInteractiveAction()"
-  [class.hover:shadow-card-hover]="hasInteractiveAction()"
-  [class.motion-safe:hover:-translate-y-0.5]="hasInteractiveAction()"
+  class="motion-safe:duration-panel relative flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card motion-safe:transition motion-safe:ease-motion"
+  [class.hover:border-brand-200]="canBookOnline()"
+  [class.hover:shadow-card-hover]="canBookOnline()"
+  [class.motion-safe:hover:-translate-y-0.5]="canBookOnline()"
 >
   <gf-public-media
     [imageUrl]="imageUrl()"
@@ -31,7 +31,7 @@
       <a
         [routerLink]="['/marcar', slug()]"
         [queryParams]="{ servico: svc.id }"
-        class="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-subtle px-3.5 py-2 text-sm font-medium text-brand-700 no-underline hover:border-brand-200 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        class="relative z-10 inline-flex min-h-11 items-center gap-1.5 rounded-full border border-line bg-subtle px-3.5 py-2 text-sm font-medium text-brand-700 no-underline hover:border-brand-200 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
       >
         <span class="min-w-0 wrap-anywhere">{{ svc.name }} · {{ svc.durationMinutes }} min</span>
         <span class="shrink-0" aria-hidden="true">→</span>
@@ -46,30 +46,41 @@
       <a
         [href]="'/g/' + slug() + '#servicos'"
         (click)="servicesJump.emit($event)"
-        class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        class="relative z-10 inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
       >
         +{{ services().length - 3 }} serviços
       </a>
       }
     </div>
-    } @if (showFooter()) { @if (estimate(); as est) {
+    } @if (showFooter()) {
     <div
-      class="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-line/60 pt-4"
+      class="mt-auto flex flex-wrap items-center justify-end gap-3 border-t border-line/60 pt-4"
       data-testid="equipment-estimate"
     >
-      <p class="m-0 text-sm font-medium text-muted tabular-nums">{{ est.label }}</p>
-      @if (bookingAvailable() && !isUnavailable() && est.serviceId) {
+      @if (canBookOnline()) { @if (primaryServiceId(); as serviceId) {
       <a
         gfButton
         variant="primary"
-        class="min-h-11 rounded-full! px-5"
+        class="min-h-11 w-full rounded-full! px-5 after:absolute after:inset-0 sm:w-auto"
         [routerLink]="['/marcar', slug()]"
-        [queryParams]="{ servico: est.serviceId }"
-        [attr.aria-label]="'Marcar ' + equipment().name"
-        >Marcar</a
+        [queryParams]="{ servico: serviceId }"
+        [attr.aria-label]="'Ver disponibilidade de ' + equipment().name"
+        >Ver disponibilidade</a
       >
-      }
+      } } @else if (isInStoreOnly() && phone(); as phoneText) { @if (telHref(); as href) {
+      <a
+        gfButton
+        variant="secondary"
+        class="min-h-11 w-full rounded-full! px-4 tabular-nums sm:w-auto"
+        [href]="href"
+      >
+        <gf-icon name="phone" />
+        <span>{{ phoneText }}</span>
+      </a>
+      } @else {
+      <span class="text-sm font-medium text-muted tabular-nums">{{ phoneText }}</span>
+      } }
     </div>
-    } }
+    }
   </div>
 </article>

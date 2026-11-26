@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { vi } from 'vitest';
 import {
   PublicEquipmentAvailability,
   PublicHomeEquipment,
@@ -39,6 +40,8 @@ describe('PublicEquipmentCard', () => {
   const root = () => fixture.nativeElement as HTMLElement;
 
   beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-07T10:00:00Z'));
     TestBed.configureTestingModule({
       imports: [PublicEquipmentCard],
       providers: [provideRouter([])],
@@ -50,12 +53,16 @@ describe('PublicEquipmentCard', () => {
     fixture.componentRef.setInput('bookingAvailable', true);
     fixture.componentRef.setInput('services', [baseService]);
     fixture.componentRef.setInput('availability', baseAvailability);
+    fixture.componentRef.setInput('phone', '+351 210 000 000');
     fixture.componentRef.setInput('toneIndex', 2);
   });
 
-  afterEach(() => fixture.destroy());
+  afterEach(() => {
+    fixture.destroy();
+    vi.useRealTimers();
+  });
 
-  it('mostra a foto, a etiqueta de estado sobre a foto e a ação Marcar', () => {
+  it('mostra a foto, a etiqueta de estado e ação Ver disponibilidade sem frase repetida', () => {
     fixture.detectChanges();
 
     const img = root().querySelector('img');
@@ -66,12 +73,41 @@ describe('PublicEquipmentCard', () => {
     expect(badge?.textContent?.trim()).toBe('Livre às 15:25');
 
     const estimate = root().querySelector('[data-testid="equipment-estimate"]');
-    expect(estimate?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      'Próxima vaga estimada: 15:25Marcar',
-    );
+    expect(estimate?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Ver disponibilidade');
     const cta = estimate?.querySelector<HTMLAnchorElement>('a[gfButton]');
     expect(cta?.getAttribute('href')).toBe('/marcar/espaco-exemplo?servico=srv-1');
-    expect(cta?.getAttribute('aria-label')).toBe('Marcar Cabine 01');
+    expect(cta?.getAttribute('aria-label')).toBe('Ver disponibilidade de Cabine 01');
+    expect(cta?.classList.contains('after:inset-0')).toBe(true);
+  });
+
+  it('mostra Livre agora, Livre amanhã às HH:MM e Livre <dia> às HH:MM conforme a data', () => {
+    fixture.componentRef.setInput('availability', {
+      ...baseAvailability,
+      nextFreeStartsAtUtc: '2026-11-07T10:10:00Z',
+    });
+    fixture.detectChanges();
+    expect(
+      root().querySelector('[data-testid="equipment-status-badge"]')?.textContent?.trim(),
+    ).toBe('Livre agora');
+
+    fixture.componentRef.setInput('availability', {
+      ...baseAvailability,
+      nextFreeStartsAtUtc: '2026-11-08T09:00:00Z',
+    });
+    fixture.detectChanges();
+    expect(
+      root().querySelector('[data-testid="equipment-status-badge"]')?.textContent?.trim(),
+    ).toBe('Livre amanhã às 09:00');
+
+    // 2026-11-13 is Friday
+    fixture.componentRef.setInput('availability', {
+      ...baseAvailability,
+      nextFreeStartsAtUtc: '2026-11-13T10:30:00Z',
+    });
+    fixture.detectChanges();
+    expect(
+      root().querySelector('[data-testid="equipment-status-badge"]')?.textContent?.trim(),
+    ).toBe('Livre sexta às 10:30');
   });
 
   it('usa a ilustração quando a fotografia não pertence à API pública', () => {
@@ -94,7 +130,7 @@ describe('PublicEquipmentCard', () => {
     expect(placeholder?.querySelector('svg')).not.toBeNull();
   });
 
-  it('mostra estado indisponível e desativa ligações quando em manutenção', () => {
+  it('mostra Indisponível e desativa ligações quando em manutenção', () => {
     fixture.componentRef.setInput('equipment', { ...baseEquipment, inMaintenance: true });
     fixture.componentRef.setInput('availability', {
       ...baseAvailability,
@@ -105,14 +141,15 @@ describe('PublicEquipmentCard', () => {
     fixture.detectChanges();
 
     const badge = root().querySelector('[data-testid="equipment-status-badge"]');
-    expect(badge?.textContent?.trim()).toBe('Temporariamente indisponível');
+    expect(badge?.textContent?.trim()).toBe('Indisponível');
     expect(root().querySelector('a[href^="/marcar/"]')).toBeNull();
+    expect(root().querySelector('[data-testid="equipment-estimate"]')).toBeNull();
     expect(root().querySelector('article')?.classList.contains('hover:shadow-card-hover')).toBe(
       false,
     );
   });
 
-  it('mostra Sem vagas hoje quando não há horário disponível', () => {
+  it('mostra Sem vagas esta semana quando tem serviço online mas sem vagas nos próximos 7 dias', () => {
     fixture.componentRef.setInput('availability', {
       ...baseAvailability,
       nextFreeStartsAtUtc: null,
@@ -122,9 +159,30 @@ describe('PublicEquipmentCard', () => {
 
     expect(
       root().querySelector('[data-testid="equipment-status-badge"]')?.textContent?.trim(),
-    ).toBe('Sem vagas hoje');
-    expect(root().querySelector('[data-testid="equipment-estimate"]')?.textContent?.trim()).toBe(
-      'Sem vagas hoje',
+    ).toBe('Sem vagas esta semana');
+    const cta = root().querySelector<HTMLAnchorElement>(
+      '[data-testid="equipment-estimate"] a[gfButton]',
     );
+    expect(cta?.textContent?.trim()).toBe('Ver disponibilidade');
+    expect(cta?.getAttribute('href')).toBe('/marcar/espaco-exemplo?servico=srv-1');
+  });
+
+  it('mostra Marcação na loja com telefone quando a máquina não tem serviço online', () => {
+    fixture.componentRef.setInput('services', []);
+    fixture.componentRef.setInput('availability', {
+      ...baseAvailability,
+      nextFreeStartsAtUtc: null,
+      serviceId: null,
+    });
+    fixture.detectChanges();
+
+    expect(
+      root().querySelector('[data-testid="equipment-status-badge"]')?.textContent?.trim(),
+    ).toBe('Marcação na loja');
+    const telLink = root().querySelector<HTMLAnchorElement>(
+      '[data-testid="equipment-estimate"] a[href^="tel:"]',
+    );
+    expect(telLink?.getAttribute('href')).toBe('tel:+351210000000');
+    expect(telLink?.textContent?.trim()).toBe('+351 210 000 000');
   });
 });
