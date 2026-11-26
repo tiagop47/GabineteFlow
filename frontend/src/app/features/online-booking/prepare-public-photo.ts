@@ -1,7 +1,13 @@
 const maxBytes = 160 * 1024;
 
+export interface PreparedPublicPhoto {
+  pngBase64: string;
+  width: number;
+  height: number;
+}
+
 /** Decode locally and export pixels only; the server independently validates and strips metadata. */
-export async function preparePublicPhoto(file: File): Promise<string> {
+export async function preparePublicPhoto(file: File): Promise<PreparedPublicPhoto> {
   if (
     !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
     file.size > 10 * 1024 * 1024
@@ -24,7 +30,8 @@ export async function preparePublicPhoto(file: File): Promise<string> {
         throw new Error('Não foi possível preparar a fotografia neste navegador.');
       const base64 = data.slice(data.indexOf(',') + 1);
       const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
-      if ((base64.length / 4) * 3 - padding <= maxBytes) return base64;
+      if ((base64.length / 4) * 3 - padding <= maxBytes)
+        return { pngBase64: base64, width: image.width, height: image.height };
     }
     throw new Error('Não foi possível reduzir a fotografia. Escolha outra imagem.');
   } finally {
