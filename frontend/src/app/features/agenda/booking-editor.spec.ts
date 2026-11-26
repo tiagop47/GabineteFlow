@@ -65,10 +65,12 @@ describe('Criar cliente durante uma marcação', () => {
     vi.clearAllMocks();
   });
 
-  function mount(initialPatient?: Patient): void {
+  function mount(initialPatient?: Patient, initialPractitioner?: string): void {
     fixture = TestBed.createComponent(BookingEditor);
     fixture.componentRef.setInput('local', '2026-11-10T14:30');
     if (initialPatient) fixture.componentRef.setInput('initialPatient', initialPatient);
+    if (initialPractitioner)
+      fixture.componentRef.setInput('initialPractitioner', initialPractitioner);
     fixture.detectChanges();
   }
 
@@ -96,6 +98,7 @@ describe('Criar cliente durante uma marcação', () => {
 
   function fillBooking(): void {
     fill('serviceId', 'service');
+    fill('practitionerId', 'practitioner');
     fill('durationMinutes', '50');
     fill('expectedPrice', '52.5');
     fill('administrativeNotes', 'Prefere contacto por email.');
@@ -165,6 +168,7 @@ describe('Criar cliente durante uma marcação', () => {
   it('associa à data uma hora que não existe na mudança da hora', () => {
     mount(patient);
     fill('serviceId', 'service');
+    fill('practitionerId', 'practitioner');
     fill('startsAt', '2026-03-29T01:30');
     click('Guardar marcação');
     const date = input('startsAt');
@@ -493,9 +497,10 @@ describe('Criar cliente durante uma marcação', () => {
     expect(input('durationMinutes').value).toBe('50');
   });
 
-  it('recolhe Mais opções por omissão, mostra ajuda de horas extra só fora do horário e pré-seleciona profissional em serviço de máquina', () => {
+  function machineCatalog(): void {
     api.services.mockReturnValue(
       of([
+        { id: 'service', name: 'Consulta', active: true, durationMinutes: 45, price: 40 },
         {
           id: 'machine',
           name: 'Laser',
@@ -512,15 +517,18 @@ describe('Criar cliente durante uma marcação', () => {
         { id: 'p2', name: 'Bruno', active: true },
       ]),
     );
+  }
+
+  it('recolhe Mais opções, mostra a ajuda de horas extra e preenche duração e preço sem escolher um profissional', () => {
+    machineCatalog();
     mount(patient);
     const html = fixture.nativeElement as HTMLElement;
     const more = html.querySelector<HTMLElement>('#booking-more-options')!;
     expect(more.hidden).toBe(true);
     expect(html.textContent).not.toContain('horas extra');
 
-    // Machine-only service auto-selects a practitioner and prefills duration/price.
     fill('serviceId', 'machine');
-    expect(input('practitionerId').value).toBe('p1');
+    expect(input('practitionerId').value).toBe('');
     expect(input('durationMinutes').value).toBe('20');
     expect(input('expectedPrice').value).toBe('30');
 
@@ -531,5 +539,34 @@ describe('Criar cliente durante uma marcação', () => {
     // Toggle "Mais opções" opens the collapsible section.
     click('Mais opções');
     expect(more.hidden).toBe(false);
+  });
+
+  it('limpa o próprio profissional pré-selecionado quando o serviço passa a ocupá-lo', () => {
+    machineCatalog();
+    const session = TestBed.inject(Session);
+    session.user.update((user) => ({ ...user!, practitionerId: 'p2' }));
+    mount(patient);
+
+    fill('serviceId', 'machine');
+    expect(input('practitionerId').value).toBe('p2');
+    fill('serviceId', 'service');
+    expect(input('practitionerId').value).toBe('');
+
+    fill('serviceId', 'machine');
+    fill('practitionerId', 'p1');
+    fill('serviceId', 'service');
+    expect(input('practitionerId').value).toBe('p1');
+  });
+
+  it('mantém o profissional da vaga escolhida ao mudar de serviço', () => {
+    machineCatalog();
+    const session = TestBed.inject(Session);
+    session.user.update((user) => ({ ...user!, practitionerId: 'p1' }));
+    mount(patient, 'p2');
+
+    fill('serviceId', 'machine');
+    expect(input('practitionerId').value).toBe('p2');
+    fill('serviceId', 'service');
+    expect(input('practitionerId').value).toBe('p2');
   });
 });

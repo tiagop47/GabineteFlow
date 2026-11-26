@@ -181,24 +181,29 @@ export class BookingEditor implements OnInit {
         this.patients.set(patients.filter((p) => p.active));
         this.searching.set(false);
       });
+    const practitioner = this.form.controls.practitionerId;
+    let autoPicked = false;
+    practitioner.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      autoPicked = false;
+    });
     this.form.controls.serviceId.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((id) => {
         const service = this.services().find((s) => s.id === id);
-        if (service) {
-          this.form.patchValue({
-            durationMinutes: service.durationMinutes,
-            expectedPrice: service.price,
-          });
-          if (
-            service.occupiesPractitioner === false &&
-            !this.form.controls.practitionerId.value &&
-            this.practitioners().length > 0
-          ) {
-            const preferred =
-              this.practitioners().find((p) => p.id === this.session.user()?.practitionerId)?.id ??
-              this.practitioners()[0].id;
-            this.form.controls.practitionerId.setValue(preferred);
+        if (!service) return;
+        this.form.patchValue({
+          durationMinutes: service.durationMinutes,
+          expectedPrice: service.price,
+        });
+        if (service.occupiesPractitioner !== false) {
+          if (autoPicked) practitioner.setValue('');
+        } else if (!practitioner.value) {
+          const own = this.practitioners().find(
+            (p) => p.id === this.session.user()?.practitionerId,
+          );
+          if (own) {
+            practitioner.setValue(own.id);
+            autoPicked = true;
           }
         }
       });
@@ -219,8 +224,6 @@ export class BookingEditor implements OnInit {
           this.practitioners.set(data.practitioners.filter((p) => p.active));
           if (this.practitioners().some((p) => p.id === this.initialPractitioner()))
             this.form.controls.practitionerId.setValue(this.initialPractitioner());
-          if (this.practitioners().length === 1)
-            this.form.controls.practitionerId.setValue(this.practitioners()[0].id);
           // Prefill duration and price through the same valueChanges path as a manual choice.
           if (this.services().some((service) => service.id === this.initialService()))
             this.form.controls.serviceId.setValue(this.initialService());
