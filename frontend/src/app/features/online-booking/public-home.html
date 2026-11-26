@@ -15,38 +15,45 @@
 </a>
 
 <gf-public-header [slug]="h.slug" [clinicName]="h.clinicName" [compact]="isSparse()">
-  <nav class="hidden items-center empty:hidden md:flex lg:gap-1" aria-label="Secções da página">
-    @if (h.services.length) {
+  <nav class="hidden items-center gap-1 empty:hidden md:flex" aria-label="Secções da página">
+    @if (equipmentBeforeServices() && h.equipment.length) {
     <a
-      class="rounded-md px-1.5 py-1.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:px-2.5"
-      [href]="'/g/' + h.slug + '#servicos'"
-      (click)="scrollToSection($event, 'servicos')"
-      >Serviços</a
-    >
-    } @if (h.team.length) {
-    <a
-      class="rounded-md px-1.5 py-1.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:px-2.5"
-      [href]="'/g/' + h.slug + '#equipa'"
-      (click)="scrollToSection($event, 'equipa')"
-      >Equipa</a
-    >
-    } @if (h.equipment.length) {
-    <a
-      class="rounded-md px-1.5 py-1.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:px-2.5"
+      class="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
       [href]="'/g/' + h.slug + '#equipamentos'"
       (click)="scrollToSection($event, 'equipamentos')"
       >Equipamentos</a
     >
+    } @if (h.services.length) {
+    <a
+      class="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      [href]="'/g/' + h.slug + '#servicos'"
+      (click)="scrollToSection($event, 'servicos')"
+      >Serviços</a
+    >
+    } @if (!equipmentBeforeServices() && h.equipment.length) {
+    <a
+      class="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      [href]="'/g/' + h.slug + '#equipamentos'"
+      (click)="scrollToSection($event, 'equipamentos')"
+      >Equipamentos</a
+    >
+    } @if (h.team.length) {
+    <a
+      class="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      [href]="'/g/' + h.slug + '#equipa'"
+      (click)="scrollToSection($event, 'equipa')"
+      >Equipa</a
+    >
     } @if (newsItems().length) {
     <a
-      class="rounded-md px-1.5 py-1.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:px-2.5"
+      class="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
       [href]="'/g/' + h.slug + '#novidades'"
       (click)="scrollToSection($event, 'novidades')"
       >Novidades</a
     >
     } @if (hasContacts()) {
     <a
-      class="rounded-md px-1.5 py-1.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 lg:px-2.5"
+      class="inline-flex min-h-11 items-center rounded-full px-3.5 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
       [href]="'/g/' + h.slug + '#contactos'"
       (click)="scrollToSection($event, 'contactos')"
       >Contactos</a
@@ -56,7 +63,7 @@
 
   <div class="flex shrink-0 items-center gap-2 sm:gap-3">
     <a
-      class="inline-flex min-h-10 items-center rounded-md px-2 py-2 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-muted no-underline transition-colors hover:bg-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
       [routerLink]="['/marcar', h.slug, 'conta']"
       [attr.aria-label]="portalRequests() ? 'Os meus pedidos' : 'Área de cliente'"
     >
@@ -66,13 +73,15 @@
       >
     </a>
     @if (h.bookingAvailable) {
-    <a
-      gfButton
-      variant="primary"
-      class="min-h-10 rounded-full! px-4 py-1.5! text-sm whitespace-nowrap"
-      [routerLink]="['/marcar', h.slug]"
-      >Marcar consulta</a
-    >
+    <span class="hidden sm:inline-flex">
+      <a
+        gfButton
+        variant="primary"
+        class="min-h-11 rounded-full! px-5 text-sm whitespace-nowrap"
+        [routerLink]="['/marcar', h.slug]"
+        >Marcar</a
+      >
+    </span>
     }
   </div>
 </gf-public-header>
@@ -81,54 +90,55 @@
 <main
   id="main"
   tabindex="-1"
-  class="mx-auto flex flex-col gap-8 px-4 py-6 sm:px-6 md:gap-12 md:py-10"
+  class="mx-auto flex flex-col gap-12 px-4 py-6 sm:px-6 md:gap-16 md:py-12"
   [class.max-w-3xl]="isSparse()"
   [class.max-w-5xl]="!isSparse()"
-  [class.pb-24]="home()?.bookingAvailable"
-  [class.sm:pb-10]="home()?.bookingAvailable"
 >
   @if (loading()) {
   <p class="sr-only" role="status">A carregar página.</p>
-  <div class="flex flex-col gap-8" aria-hidden="true">
-    <section gfCard class="flex flex-col gap-4 p-6 sm:p-10">
-      <gf-skeleton width="quarter" />
-      <gf-skeleton width="three-quarters" />
-      <gf-skeleton width="half" />
-      <div class="mt-2 flex gap-3">
+  <div class="flex flex-col gap-12" aria-hidden="true">
+    <section class="grid items-center gap-8 lg:grid-cols-12 lg:gap-12">
+      <div class="flex flex-col gap-5 lg:col-span-7">
         <gf-skeleton width="quarter" />
-        <gf-skeleton width="quarter" />
+        <gf-skeleton width="three-quarters" />
+        <gf-skeleton width="half" />
+        <div class="mt-2 flex gap-3">
+          <gf-skeleton width="quarter" />
+          <gf-skeleton width="quarter" />
+        </div>
+      </div>
+      <div class="lg:col-span-5">
+        <gf-skeleton shape="block" width="full" />
       </div>
     </section>
-    <div class="grid gap-4 md:grid-cols-2">
-      <section gfCard class="flex flex-col gap-3 p-6">
+    <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <section class="flex flex-col gap-3 rounded-xl border border-line bg-surface p-6 shadow-card">
+        <gf-skeleton width="quarter" />
         <gf-skeleton width="half" />
         <gf-skeleton width="full" />
-        <gf-skeleton width="three-quarters" />
       </section>
-      <section gfCard class="flex flex-col gap-3 p-6">
+      <section class="flex flex-col gap-3 rounded-xl border border-line bg-surface p-6 shadow-card">
+        <gf-skeleton width="quarter" />
         <gf-skeleton width="half" />
         <gf-skeleton width="full" />
-        <gf-skeleton width="three-quarters" />
+      </section>
+      <section class="flex flex-col gap-3 rounded-xl border border-line bg-surface p-6 shadow-card">
+        <gf-skeleton width="quarter" />
+        <gf-skeleton width="half" />
+        <gf-skeleton width="full" />
       </section>
     </div>
   </div>
-  } @else if (home(); as h) { @let showCover = h.coverImageUrl && !coverFailed(); @let
-  hasQuickAccess = quickStartServices().length || hasHeroQuickInfo();
+  } @else if (home(); as h) { @let cover = coverUrl(); @let showHeroMedia = cover || !isSparse();
   <!-- Hero -->
-  <section
-    class="public-home-hero rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-8 lg:p-10"
-    aria-labelledby="home-hero-title"
-  >
-    <div
-      class="grid items-center gap-6 lg:gap-10"
-      [class.lg:grid-cols-12]="showCover || hasQuickAccess"
-    >
-      @if (showCover) {
+  <section class="public-home-hero" aria-labelledby="home-hero-title">
+    <div class="grid items-center gap-8 lg:gap-12" [class.lg:grid-cols-12]="showHeroMedia">
+      @if (cover) {
       <div
-        class="overflow-hidden rounded-xl border border-line bg-surface p-1.5 shadow-card lg:col-span-5 lg:col-start-8 lg:row-start-1"
+        class="overflow-hidden rounded-2xl border border-line bg-surface shadow-card-hover lg:col-span-5 lg:col-start-8 lg:row-start-1"
       >
         <img
-          [src]="h.coverImageUrl"
+          [src]="cover"
           alt=""
           width="1200"
           height="675"
@@ -136,20 +146,128 @@
           decoding="async"
           referrerpolicy="no-referrer"
           (error)="coverFailed.set(true)"
-          class="block aspect-video w-full rounded-lg object-cover"
+          class="block aspect-video w-full object-cover lg:aspect-4/3"
         />
+      </div>
+      } @else if (showHeroMedia) {
+      <div
+        class="overflow-hidden rounded-2xl border border-line bg-surface shadow-card-hover lg:col-span-5 lg:col-start-8 lg:row-start-1"
+        aria-hidden="true"
+      >
+        <svg
+          viewBox="0 0 640 480"
+          preserveAspectRatio="xMidYMid slice"
+          class="block aspect-video w-full lg:aspect-4/3"
+        >
+          <rect width="640" height="480" fill="var(--color-brand-50)" />
+          <rect x="0" y="0" width="460" height="368" fill="var(--color-surface)" />
+          <polygon points="0,368 460,368 640,480 0,480" fill="var(--color-subtle)" />
+          <polygon points="460,0 640,0 640,480 460,368" fill="var(--color-canvas)" />
+          <path d="M136,368 L136,166 A104,104 0 0,1 344,166 L344,368 Z" fill="var(--color-line)" />
+          <path
+            d="M150,368 L150,170 A96,96 0 0,1 338,170 L338,368 Z"
+            fill="var(--color-brand-100)"
+          />
+          <line x1="244" y1="74" x2="244" y2="368" stroke="var(--color-surface)" stroke-width="3" />
+          <line
+            x1="150"
+            y1="224"
+            x2="338"
+            y2="224"
+            stroke="var(--color-surface)"
+            stroke-width="3"
+          />
+          <line
+            x1="150"
+            y1="298"
+            x2="338"
+            y2="298"
+            stroke="var(--color-surface)"
+            stroke-width="2.5"
+          />
+          <circle cx="286" cy="144" r="32" fill="var(--color-surface)" opacity="0.85" />
+          <line
+            x1="454"
+            y1="0"
+            x2="454"
+            y2="132"
+            stroke="var(--color-brand-200)"
+            stroke-width="2.5"
+          />
+          <circle
+            cx="454"
+            cy="148"
+            r="22"
+            fill="var(--color-surface)"
+            stroke="var(--color-line)"
+            stroke-width="2"
+          />
+          <ellipse cx="378" cy="414" rx="142" ry="18" fill="var(--color-line)" opacity="0.7" />
+          <rect
+            x="252"
+            y="298"
+            width="246"
+            height="110"
+            rx="28"
+            fill="var(--color-surface)"
+            stroke="var(--color-line)"
+            stroke-width="2"
+          />
+          <rect x="278" y="322" width="114" height="14" rx="7" fill="var(--color-brand-100)" />
+          <rect x="278" y="346" width="74" height="10" rx="5" fill="var(--color-subtle)" />
+          <g transform="translate(432, 232)">
+            <path d="M24,42 C8,22 2,4 16,-10 C28,2 28,22 26,42 Z" fill="var(--color-brand-500)" />
+            <path d="M30,42 C38,16 54,2 64,12 C56,28 42,36 32,44 Z" fill="var(--color-brand-700)" />
+            <path
+              d="M22,44 C-2,34 -12,20 -2,12 C10,16 18,30 24,44 Z"
+              fill="var(--color-brand-200)"
+            />
+            <path
+              d="M10,38 L46,38 L52,66 C53,74 46,80 38,80 L18,80 C10,80 3,74 4,66 Z"
+              fill="var(--color-brand-600)"
+            />
+          </g>
+          <circle cx="110" cy="388" r="34" fill="var(--color-brand-700)" opacity="0.12" />
+          <rect
+            x="76"
+            y="338"
+            width="68"
+            height="72"
+            rx="22"
+            fill="var(--color-surface)"
+            stroke="var(--color-line)"
+            stroke-width="2"
+          />
+          <circle cx="110" cy="366" r="12" fill="var(--color-brand-100)" />
+          <rect
+            x="92"
+            y="388"
+            width="36"
+            height="7"
+            rx="3.5"
+            fill="var(--color-brand-700)"
+            opacity="0.75"
+          />
+        </svg>
       </div>
       }
       <div
-        class="flex min-w-0 flex-col gap-6"
-        [class.lg:col-span-7]="showCover || hasQuickAccess"
-        [class.lg:col-start-1]="showCover"
-        [class.lg:row-start-1]="showCover"
+        class="flex min-w-0 flex-col items-start gap-6"
+        [class.lg:col-span-7]="showHeroMedia"
+        [class.lg:col-start-1]="showHeroMedia"
+        [class.lg:row-start-1]="showHeroMedia"
       >
-        <div class="flex max-w-2xl flex-col gap-3">
-          @if (heroBadge(); as badge) {
+        <div class="flex max-w-2xl flex-col items-start gap-4">
+          @if (nextAvailableSlot(); as slot) {
           <p
-            class="m-0 inline-flex w-fit items-center gap-2 rounded-full border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700"
+            class="m-0 inline-flex w-fit items-center gap-2.5 rounded-full bg-success-soft px-4 py-2 text-sm font-semibold text-success tabular-nums"
+          >
+            <span class="size-2.5 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
+            Próxima vaga hoje às {{ slot }}
+          </p>
+          } @else if (heroBadge(); as badge) {
+          <p
+            class="m-0 inline-flex w-fit items-center gap-2.5 rounded-full border border-brand-200 bg-brand-50 px-4 py-2 text-sm font-semibold text-brand-700"
           >
             <span class="size-2 shrink-0 rounded-full bg-brand-700" aria-hidden="true"></span>{{
             badge }}
@@ -157,22 +275,22 @@
           }
           <h1
             id="home-hero-title"
-            class="m-0 text-3xl leading-tight font-semibold tracking-tight wrap-anywhere text-ink sm:text-4xl lg:text-5xl"
+            class="m-0 text-public-display font-semibold wrap-anywhere text-ink"
           >
             {{ h.clinicName }}
           </h1>
 
           @if (h.tagline) {
-          <p class="m-0 text-base leading-snug font-medium wrap-anywhere text-ink sm:text-lg">
+          <p class="m-0 max-w-prose text-lg leading-relaxed wrap-anywhere text-muted sm:text-xl">
             {{ h.tagline }}
           </p>
           } @if (h.intro && h.intro !== h.tagline) {
-          <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted sm:text-base">
+          <p class="m-0 max-w-prose text-base leading-relaxed wrap-anywhere text-muted">
             {{ h.intro }}
           </p>
           } @if (!h.tagline && !h.intro && h.bookingAvailable) {
-          <p class="m-0 text-sm leading-relaxed wrap-anywhere text-muted sm:text-base">
-            Consulte a disponibilidade e envie o seu pedido de marcação online.
+          <p class="m-0 max-w-prose text-base leading-relaxed wrap-anywhere text-muted sm:text-lg">
+            Consulte a disponibilidade e faça a sua marcação online.
           </p>
           }
         </div>
@@ -181,31 +299,41 @@
         <div
           #heroCta
           id="heroCta"
-          class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center"
+          class="flex w-full flex-col gap-3 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center"
         >
           <a
             gfButton
             variant="primary"
-            class="min-h-11 w-full px-6 sm:w-auto"
+            class="min-h-12 w-full rounded-full! px-7 text-base sm:w-auto"
             [routerLink]="['/marcar', h.slug]"
           >
-            <gf-icon name="calendar" /> Marcar consulta
+            <gf-icon name="calendar" /> Marcar
           </a>
           @if (h.services.length) {
           <a
             gfButton
             variant="secondary"
-            class="min-h-11 w-full sm:w-auto"
+            class="min-h-12 w-full rounded-full! px-6 text-base sm:w-auto"
             [href]="'/g/' + h.slug + '#servicos'"
             (click)="scrollToSection($event, 'servicos')"
           >
             Ver serviços
           </a>
+          } @else if (h.equipment.length) {
+          <a
+            gfButton
+            variant="secondary"
+            class="min-h-12 w-full rounded-full! px-6 text-base sm:w-auto"
+            [href]="'/g/' + h.slug + '#equipamentos'"
+            (click)="scrollToSection($event, 'equipamentos')"
+          >
+            Ver equipamentos
+          </a>
           } @else {
           <a
             gfButton
             variant="secondary"
-            class="min-h-11 w-full sm:w-auto"
+            class="min-h-12 w-full rounded-full! px-6 text-base sm:w-auto"
             [routerLink]="['/marcar', h.slug, 'conta']"
           >
             Área de cliente
@@ -215,241 +343,90 @@
           }
         </div>
         } @else if (h.bookingPaused) {
-        <div class="flex flex-col gap-3">
+        <div class="flex w-full flex-col gap-3">
           <gf-alert tone="info">
             Os novos pedidos de marcação online estão temporariamente em pausa. Pode continuar a
             consultar informações, novidades e os seus pedidos na Área de cliente.
           </gf-alert>
-          @if (h.services.length) {
-          <div>
+          <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            @if (h.services.length) {
             <a
               gfButton
               variant="secondary"
-              class="min-h-11 w-full sm:w-auto"
+              class="min-h-11 w-full rounded-full! px-5 sm:w-auto"
               [href]="'/g/' + h.slug + '#servicos'"
               (click)="scrollToSection($event, 'servicos')"
             >
               Ver serviços
             </a>
-          </div>
-          } @if (hasContacts()) {
-          <div>
+            } @if (hasContacts()) {
             <a
               gfButton
               variant="secondary"
-              class="min-h-11 w-full sm:w-auto"
+              class="min-h-11 w-full rounded-full! px-5 sm:w-auto"
               [href]="'/g/' + h.slug + '#contactos'"
               (click)="scrollToSection($event, 'contactos')"
             >
               Ver contactos
             </a>
+            }
           </div>
-          }
         </div>
         } @else {
-        <div class="flex flex-col gap-3">
+        <div class="flex w-full flex-col gap-3">
           <gf-alert tone="info">
             A marcação online está temporariamente indisponível. Entre em contacto para agendar.
           </gf-alert>
-          @if (h.services.length) {
-          <div>
+          <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            @if (h.services.length) {
             <a
               gfButton
               variant="secondary"
-              class="min-h-11 w-full sm:w-auto"
+              class="min-h-11 w-full rounded-full! px-5 sm:w-auto"
               [href]="'/g/' + h.slug + '#servicos'"
               (click)="scrollToSection($event, 'servicos')"
             >
               Ver serviços
             </a>
-          </div>
-          } @if (hasContacts()) {
-          <div>
+            } @if (hasContacts()) {
             <a
               gfButton
               variant="secondary"
-              class="min-h-11 w-full sm:w-auto"
+              class="min-h-11 w-full rounded-full! px-5 sm:w-auto"
               [href]="'/g/' + h.slug + '#contactos'"
               (click)="scrollToSection($event, 'contactos')"
             >
               Ver contactos
             </a>
+            }
           </div>
-          }
         </div>
-        } @if (h.services.length || h.team.length || h.equipment.length) {
+        } @if (heroOpeningHours() || formattedAddress()) {
         <ul
-          class="m-0 flex list-none flex-wrap gap-2 border-t border-line p-0 pt-4"
+          class="m-0 flex list-none flex-wrap gap-x-6 gap-y-2 p-0 pt-1 text-sm text-muted"
           role="list"
-          aria-label="Oferta publicada do gabinete"
         >
-          @if (h.services.length) {
-          <li
-            class="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink"
-          >
-            {{ h.services.length }} {{ h.services.length === 1 ? 'serviço' : 'serviços' }}
+          @if (heroOpeningHours(); as openingHours) {
+          <li class="inline-flex items-center gap-2">
+            <gf-icon name="clock" class="shrink-0 text-brand-700" />
+            <span class="wrap-anywhere tabular-nums">{{ openingHours }}</span>
           </li>
-          } @if (h.team.length) {
-          <li
-            class="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink"
-          >
-            {{ h.team.length }} {{ h.team.length === 1 ? 'especialista' : 'especialistas' }}
-          </li>
-          } @if (h.equipment.length) {
-          <li
-            class="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink"
-          >
-            {{ h.equipment.length }} {{ h.equipment.length === 1 ? 'equipamento' : 'equipamentos' }}
+          } @if (formattedAddress(); as location) {
+          <li class="inline-flex items-center gap-2">
+            <gf-icon name="mapPin" class="shrink-0 text-brand-700" />
+            <span class="wrap-anywhere">{{ location }}</span>
           </li>
           }
         </ul>
         }
       </div>
-      @if (!showCover && hasQuickAccess) {
-      <div class="min-w-0 rounded-xl border border-line bg-subtle/70 p-5 lg:col-span-5">
-        <ng-container [ngTemplateOutlet]="quickAccess" />
-      </div>
-      }
     </div>
   </section>
-
-  @if (h.bookingAvailable) {
-  <section class="flex flex-col gap-3" aria-labelledby="home-steps-title">
-    <h2
-      id="home-steps-title"
-      class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase"
-    >
-      Como funciona
-    </h2>
-    <ol class="m-0 grid list-none gap-3 p-0 md:grid-cols-3" role="list">
-      <li class="flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
-        <span
-          class="grid size-6 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800"
-          aria-hidden="true"
-          >1</span
-        >
-        <div>
-          <p class="m-0 text-sm font-semibold text-ink">Escolha serviço e horário</p>
-          <p class="m-0 text-xs text-muted">Veja as vagas disponíveis no calendário online.</p>
-        </div>
-      </li>
-      <li class="flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
-        <span
-          class="grid size-6 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800"
-          aria-hidden="true"
-          >2</span
-        >
-        <div>
-          <p class="m-0 text-sm font-semibold text-ink">Confirme o seu email</p>
-          <p class="m-0 text-xs text-muted">
-            Recebe um link na Área de cliente, sem palavra-passe.
-          </p>
-        </div>
-      </li>
-      <li class="flex items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3.5">
-        <span
-          class="grid size-6 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-800"
-          aria-hidden="true"
-          >3</span
-        >
-        <div>
-          <p class="m-0 text-sm font-semibold text-ink">Aguarde a confirmação</p>
-          <p class="m-0 text-xs text-muted">O gabinete analisa o pedido e confirma a consulta.</p>
-        </div>
-      </li>
-    </ol>
-  </section>
-  } @if (showCover && hasQuickAccess) {
-  <section
-    class="rounded-xl border border-line bg-subtle/70 p-5"
-    aria-labelledby="home-quick-access-title"
-  >
-    <ng-container [ngTemplateOutlet]="quickAccess" />
-  </section>
-  }
-  <ng-template #quickAccess>
-    <div class="flex flex-col gap-4">
-      <h2 id="home-quick-access-title" class="m-0 text-lg font-semibold tracking-tight text-ink">
-        Acesso rápido
-      </h2>
-      @if (quickStartServices().length) {
-      <div class="flex flex-col gap-2">
-        <div class="flex flex-wrap gap-2" role="group" aria-label="Atalhos de marcação por serviço">
-          @for (service of quickStartServices(); track service.id) {
-          <a
-            gfButton
-            variant="secondary"
-            class="min-h-10 max-w-full justify-start gap-2 rounded-md bg-surface text-left font-medium wrap-anywhere"
-            [routerLink]="['/marcar', h.slug]"
-            [queryParams]="{ servico: service.id }"
-          >
-            <span class="min-w-0">{{ service.name }}</span>
-            <span class="shrink-0 text-xs font-normal text-muted tabular-nums"
-              >{{ service.durationMinutes }} min</span
-            >
-            <gf-icon name="chevron" />
-          </a>
-          } @if (hasMoreQuickStartServices()) {
-          <a
-            gfButton
-            variant="quiet"
-            class="min-h-10"
-            [href]="'/g/' + h.slug + '#servicos'"
-            (click)="scrollToSection($event, 'servicos')"
-          >
-            Ver todos ({{ h.services.length }})
-          </a>
-          }
-        </div>
-      </div>
-      } @if (hasHeroQuickInfo() && h.contacts; as c) {
-      <aside
-        class="flex min-w-0 flex-col items-start gap-2 text-sm"
-        [class.border-t]="quickStartServices().length"
-        [class.border-line]="quickStartServices().length"
-        [class.pt-4]="quickStartServices().length"
-        aria-label="Resumo de contactos"
-      >
-        @if (c.phone; as phone) { @if (sanitizeTel(phone); as tel) {
-        <a
-          class="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-brand-700 underline"
-          [href]="'tel:' + tel"
-        >
-          <gf-icon name="phone" class="shrink-0" /> <span class="wrap-anywhere">{{ phone }}</span>
-        </a>
-        } @else {
-        <span class="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-ink"
-          >{{ phone }}</span
-        >
-        } } @if (formattedAddress(); as location) {
-        <span class="inline-flex items-center gap-2 text-sm text-ink">
-          <gf-icon name="mapPin" class="shrink-0 text-brand-700" />
-          <span class="wrap-anywhere">{{ location }}</span>
-        </span>
-        } @if (heroOpeningHours(); as openingHours) {
-        <span class="inline-flex items-start gap-2 text-sm text-ink">
-          <gf-icon name="clock" class="shrink-0 text-brand-700" />
-          <span class="wrap-anywhere">{{ openingHours }}</span>
-        </span>
-        }
-        <a
-          class="inline-flex min-h-10 items-center gap-2 text-sm font-medium text-brand-700 underline"
-          [href]="'/g/' + h.slug + '#contactos'"
-          (click)="scrollToSection($event, 'contactos')"
-        >
-          <gf-icon [name]="c.openingHours?.trim() ? 'clock' : 'mapPin'" />
-          {{ c.openingHours?.trim() ? 'Ver horários e contactos' : 'Ver contactos' }}
-        </a>
-      </aside>
-      }
-    </div>
-  </ng-template>
 
   <!-- Os meus pedidos (apenas com sessão válida na Área de cliente) -->
   @if (portalRequests(); as ownRequests) { @if (hasActivePortalSummary()) {
   <section
-    gfCard
-    class="flex flex-col gap-4 p-5 shadow-card sm:p-6"
+    class="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6"
     aria-labelledby="home-own-requests-title"
   >
     @if (hasProposedRequest()) {
@@ -457,25 +434,31 @@
       Tem um novo horário proposto à espera da sua resposta na Área de cliente.
     </gf-alert>
     }
-    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
       <div class="min-w-0">
         <h2 id="home-own-requests-title" class="m-0 text-xl font-semibold tracking-tight text-ink">
           Os meus pedidos
         </h2>
-        <p class="m-0 mt-0.5 text-xs text-muted">Sessão ativa na Área de cliente</p>
+        <p class="m-0 mt-0.5 text-sm text-muted">Sessão ativa na Área de cliente</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         @if (h.bookingAvailable) {
         <a
           gfButton
           variant="secondary"
+          class="min-h-11 rounded-full! px-4"
           [routerLink]="['/marcar', h.slug]"
           [queryParams]="{ conta: '1' }"
         >
           Fazer um pedido
         </a>
         }
-        <a gfButton variant="secondary" [routerLink]="['/marcar', h.slug, 'conta']">
+        <a
+          gfButton
+          variant="secondary"
+          class="min-h-11 rounded-full! px-4"
+          [routerLink]="['/marcar', h.slug, 'conta']"
+        >
           {{ hasMoreSummaryRequests() ? 'Ver todos os pedidos' : 'Abrir área de cliente' }}
         </a>
       </div>
@@ -484,12 +467,12 @@
     <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
       @for (item of summaryRequests(); track item.id) {
       <li
-        class="flex min-w-0 flex-col items-start gap-2 py-3 sm:flex-row sm:items-center sm:justify-between"
+        class="flex min-w-0 flex-col items-start gap-2 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
       >
         <div class="min-w-0">
-          <p class="m-0 text-sm font-semibold wrap-anywhere text-ink">{{ item.serviceName }}</p>
+          <p class="m-0 text-base font-semibold wrap-anywhere text-ink">{{ item.serviceName }}</p>
           <time
-            class="mt-0.5 block text-sm text-ink"
+            class="mt-0.5 block text-sm text-ink tabular-nums"
             [attr.datetime]="effectiveRequestStartsAt(item)"
           >
             {{ formatRequestDate(effectiveRequestStartsAt(item), ownRequests.timeZone) }}
@@ -503,46 +486,8 @@
       }
     </ul>
   </section>
-  } }
-
-  <!-- Sobre nós e destaques -->
-  @if (hasAboutSection()) {
-  <section
-    id="sobre"
-    tabindex="-1"
-    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
-    aria-labelledby="home-about-title"
-  >
-    <div class="flex flex-col gap-1">
-      <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">O gabinete</p>
-      <h2
-        id="home-about-title"
-        class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-      >
-        Sobre nós
-      </h2>
-    </div>
-
-    @if (h.about?.trim()) {
-    <p
-      class="m-0 max-w-prose text-base leading-relaxed wrap-anywhere whitespace-pre-line text-ink"
-      [textContent]="h.about"
-    ></p>
-    } @if (h.highlights.length) {
-    <ul class="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Destaques do gabinete">
-      @for (item of h.highlights; track $index) {
-      <li
-        class="inline-flex max-w-full items-start gap-2 rounded-md border border-brand-100 bg-brand-50 px-3 py-2 text-sm leading-snug font-medium wrap-anywhere text-ink"
-      >
-        <span class="mt-0.5 shrink-0 text-brand-700" aria-hidden="true">
-          <gf-icon name="check" />
-        </span>
-        <span>{{ item }}</span>
-      </li>
-      }
-    </ul>
-    }
-  </section>
+  } } @if (equipmentBeforeServices()) {
+  <ng-container [ngTemplateOutlet]="equipmentSection" />
   }
 
   <!-- Serviços -->
@@ -553,116 +498,175 @@
     class="flex scroll-mt-24 flex-col gap-6 focus:outline-none"
     aria-labelledby="home-services-title"
   >
-    <div class="flex flex-col gap-1">
-      <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">Catálogo</p>
-      <h2
-        id="home-services-title"
-        class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-      >
+    <div class="flex max-w-2xl flex-col gap-2">
+      <h2 id="home-services-title" class="m-0 text-public-headline font-semibold text-ink">
         Serviços
       </h2>
       @if (h.bookingAvailable) {
-      <p class="m-0 text-sm text-muted">
+      <p class="m-0 text-base leading-relaxed text-muted">
         Escolha um serviço para consultar a disponibilidade online.
       </p>
       }
     </div>
 
-    @for (group of serviceGroups(); track group.category ?? 'default') {
-    <div class="flex flex-col gap-4">
-      @if (group.category) {
-      <h3
-        class="m-0 border-b border-line pb-2 text-sm font-semibold tracking-wide text-brand-800 uppercase"
+    <div id="home-services-list" class="flex flex-col gap-6">
+      @for (group of serviceGroups(); track group.category ?? 'default') {
+      <div
+        class="flex flex-col gap-4"
+        [class.max-sm:hidden]="!showAllMobileServices() && group.startIndex >= 3"
       >
-        {{ group.category }}
-      </h3>
-      }
-      <div class="grid gap-4" [class]="serviceGridClass(group.items.length)">
-        @for (service of group.items; track service.id) {
-        <article
-          class="public-home-card flex min-w-0 flex-col justify-between gap-5 rounded-xl border border-line bg-surface p-5 shadow-card"
-        >
-          <div class="flex flex-col gap-2">
-            <div class="flex items-start justify-between gap-3">
-              @if (group.category) {
-              <h4 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ service.name }}</h4>
-              } @else {
-              <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ service.name }}</h3>
-              }
+        @if (group.category) {
+        <h3 class="m-0 border-b border-line pb-2 text-base font-semibold tracking-tight text-ink">
+          {{ group.category }}
+        </h3>
+        }
+        <div class="grid gap-5" [class]="serviceGridClass(group.items.length)">
+          @for (service of group.items; track service.id; let i = $index) {
+          <article
+            class="public-home-card flex min-w-0 flex-col justify-between gap-6 rounded-xl border border-line bg-surface p-6 shadow-card"
+            [class.max-sm:hidden]="!showAllMobileServices() && group.startIndex + i >= 3"
+          >
+            <div class="flex flex-col items-start gap-3">
               <span
-                class="shrink-0 rounded-full bg-subtle px-2.5 py-1 text-xs font-medium text-muted tabular-nums"
+                class="inline-flex items-center rounded-full bg-subtle px-3 py-1 text-xs font-semibold text-muted tabular-nums"
               >
                 {{ service.durationMinutes }} min
               </span>
+              @if (group.category) {
+              <h4 class="m-0 text-lg font-semibold tracking-tight wrap-anywhere text-ink">
+                {{ service.name }}
+              </h4>
+              } @else {
+              <h3 class="m-0 text-lg font-semibold tracking-tight wrap-anywhere text-ink">
+                {{ service.name }}
+              </h3>
+              } @if (service.description) {
+              <p
+                class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
+                [textContent]="service.description"
+              ></p>
+              }
             </div>
-            @if (service.description) {
-            <p
-              class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
-              [textContent]="service.description"
-            ></p>
+            @if (h.bookingAvailable) {
+            <div class="border-t border-line/60 pt-4">
+              <a
+                class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
+                [routerLink]="['/marcar', h.slug]"
+                [queryParams]="{ servico: service.id }"
+              >
+                Marcar<span class="sr-only">: {{ service.name }}</span>
+              </a>
+            </div>
             }
-          </div>
-          @if (h.bookingAvailable) {
-          <div>
-            <a
-              gfButton
-              variant="secondary"
-              class="w-full sm:w-auto"
-              [routerLink]="['/marcar', h.slug]"
-              [queryParams]="{ servico: service.id }"
-            >
-              Marcar este serviço<span class="sr-only">: {{ service.name }}</span>
-            </a>
-          </div>
+          </article>
           }
-        </article>
-        }
+        </div>
       </div>
+      }
     </div>
+    @if (h.services.length > 3) {
+    <button
+      type="button"
+      gfButton
+      variant="secondary"
+      class="min-h-11 w-full rounded-full! sm:hidden"
+      aria-controls="home-services-list"
+      [attr.aria-expanded]="showAllMobileServices()"
+      (click)="showAllMobileServices.set(!showAllMobileServices())"
+    >
+      {{ showAllMobileServices() ? 'Ver menos' : 'Ver todos (' + h.services.length + ')' }}
+    </button>
+    } @if (h.bookingAvailable) {
+    <p class="m-0 text-sm text-muted">Pedido sujeito a confirmação.</p>
     }
   </section>
+  } @if (!equipmentBeforeServices()) {
+  <ng-container [ngTemplateOutlet]="equipmentSection" />
   }
+
+  <ng-template #equipmentSection>
+    @if (h.equipment.length) {
+    <section
+      id="equipamentos"
+      tabindex="-1"
+      class="flex scroll-mt-24 flex-col gap-6 focus:outline-none"
+      aria-labelledby="home-equipment-title"
+    >
+      <div class="flex flex-col gap-1.5">
+        <h2 id="home-equipment-title" class="m-0 text-public-headline font-semibold text-ink">
+          Equipamentos
+        </h2>
+      </div>
+      <div class="grid gap-6" [class]="equipmentGridClass()">
+        @for (card of equipmentCards(); track card.item.id; let idx = $index) {
+        <gf-public-equipment-card
+          [equipment]="card.item"
+          [slug]="h.slug"
+          [timeZone]="h.timeZone"
+          [bookingAvailable]="h.bookingAvailable"
+          [services]="card.services"
+          [availability]="equipmentAvailability().get(card.item.id) ?? null"
+          [toneIndex]="idx"
+          (servicesJump)="scrollToSection($event, 'servicos')"
+        />
+        }
+      </div>
+      @if (h.bookingAvailable) {
+      <p
+        class="m-0 inline-flex items-center gap-2 text-sm text-muted"
+        data-testid="equipment-confirmation-note"
+      >
+        <svg
+          class="size-4 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <line x1="12" y1="10" x2="12" y2="16" />
+          <circle cx="12" cy="7.5" r="0.5" fill="currentColor" />
+        </svg>
+        <span>Horários estimados, sujeitos a confirmação.</span>
+      </p>
+      }
+    </section>
+    }
+  </ng-template>
 
   <!-- Equipa -->
   @if (h.team.length) {
   <section
     id="equipa"
     tabindex="-1"
-    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
+    class="flex scroll-mt-24 flex-col gap-6 focus:outline-none"
     aria-labelledby="home-team-title"
   >
-    <div class="flex flex-col gap-1">
-      <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">Profissionais</p>
-      <h2
-        id="home-team-title"
-        class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-      >
-        Equipa
-      </h2>
+    <div class="flex max-w-2xl flex-col gap-2">
+      <h2 id="home-team-title" class="m-0 text-public-headline font-semibold text-ink">Equipa</h2>
+      @if (h.bookingAvailable) {
+      <p class="m-0 text-base leading-relaxed text-muted">
+        Escolha um membro da equipa para consultar as vagas.
+      </p>
+      }
     </div>
-    @if (h.bookingAvailable) {
-    <p class="m-0 text-sm text-muted">Escolha um profissional para consultar as suas vagas.</p>
-    }
-    <div class="grid gap-4" [class]="teamGridClass()">
+    <div class="grid gap-5" [class]="teamGridClass()">
       @for (person of h.team; track person.id) {
       <article
-        class="public-home-card flex min-w-0 flex-col justify-between gap-5 rounded-xl border border-line bg-surface p-5 shadow-card"
+        class="public-home-card flex min-w-0 flex-col justify-between gap-5 rounded-xl border border-line bg-surface p-5 shadow-card sm:p-6"
       >
         <div class="flex min-w-0 items-center gap-4">
-          <gf-public-avatar
-            class="rounded-full ring-2 ring-brand-100 ring-offset-2 ring-offset-surface"
-            [name]="person.name"
-            [imageUrl]="person.imageUrl"
-          />
+          <gf-public-avatar [name]="person.name" [imageUrl]="person.imageUrl" />
           <div class="min-w-0">
             <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ person.name }}</h3>
           </div>
         </div>
         @if (h.bookingAvailable) {
         <a
-          gfButton
-          variant="secondary"
-          class="w-full text-center wrap-anywhere"
+          class="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-brand-100 px-5 text-center text-sm font-semibold wrap-anywhere text-brand-900 no-underline transition-colors hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           [routerLink]="['/marcar', h.slug]"
           [queryParams]="{ profissional: person.id }"
         >
@@ -678,116 +682,35 @@
   </section>
   }
 
-  <!-- Equipamentos -->
-  @if (h.equipment.length) {
+  <!-- Sobre nós e destaques -->
+  @if (hasAboutSection()) {
   <section
-    id="equipamentos"
+    id="sobre"
     tabindex="-1"
     class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
-    aria-labelledby="home-equipment-title"
+    aria-labelledby="home-about-title"
   >
-    <div class="flex flex-col gap-1">
-      <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">
-        Recursos do gabinete
-      </p>
-      <h2
-        id="home-equipment-title"
-        class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
+    <h2 id="home-about-title" class="m-0 text-public-headline font-semibold text-ink">Sobre nós</h2>
+
+    @if (h.about?.trim()) {
+    <p
+      class="m-0 max-w-3xl text-base leading-relaxed wrap-anywhere whitespace-pre-line text-ink"
+      [textContent]="h.about"
+    ></p>
+    } @if (h.highlights.length) {
+    <ul class="m-0 flex list-none flex-wrap gap-2.5 p-0" aria-label="Destaques">
+      @for (item of h.highlights; track $index) {
+      <li
+        class="inline-flex max-w-full items-start gap-2 rounded-full border border-brand-200/80 bg-brand-50 px-3.5 py-2 text-sm leading-snug font-medium wrap-anywhere text-ink"
       >
-        Equipamentos
-      </h2>
-    </div>
-    <div class="grid gap-4" [class]="equipmentGridClass()">
-      @for (card of equipmentCards(); track card.item.id) { @let item = card.item; @let hasImage =
-      item.imageUrl && !failedEquipmentImages().has(item.id);
-      <article
-        class="public-home-card flex min-w-0 flex-col rounded-xl border border-line bg-surface shadow-card"
-      >
-        @if (hasImage) {
-        <div class="mx-3 mt-3 overflow-hidden rounded-lg border border-line bg-subtle">
-          <img
-            [src]="item.imageUrl"
-            alt=""
-            loading="lazy"
-            decoding="async"
-            referrerpolicy="no-referrer"
-            (error)="markEquipmentImageFailed(item.id)"
-            class="block aspect-video w-full object-cover"
-          />
-        </div>
-        }
-        <div class="flex grow flex-col gap-3 p-4 sm:p-5">
-          <div class="flex min-w-0 items-start gap-3">
-            @if (!hasImage) {
-            <span
-              class="grid size-8 shrink-0 place-items-center rounded-sm border border-line bg-brand-50 text-brand-700"
-              aria-hidden="true"
-            >
-              <gf-icon name="sparkles" />
-            </span>
-            }
-            <div class="flex min-w-0 flex-col items-start gap-1">
-              <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.name }}</h3>
-              @if (item.inMaintenance) {
-              <gf-badge tone="warning">Temporariamente indisponível</gf-badge>
-              } @if (equipmentEstimate(item.id); as estimate) {
-              <div class="flex flex-wrap items-center gap-2" data-testid="equipment-estimate">
-                <p class="m-0 text-sm font-medium text-ink tabular-nums">{{ estimate.label }}</p>
-                @if (estimate.serviceId) {
-                <a
-                  gfButton
-                  variant="primary"
-                  class="min-h-11"
-                  [routerLink]="['/marcar', h.slug]"
-                  [queryParams]="{ servico: estimate.serviceId }"
-                  [attr.aria-label]="'Marcar ' + item.name"
-                  >Marcar</a
-                >
-                }
-              </div>
-              @if (estimate.serviceId) {
-              <p class="m-0 text-xs text-muted">Pedido sujeito a confirmação do gabinete.</p>
-              } } @if (item.description) {
-              <p
-                class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
-                [textContent]="item.description"
-              ></p>
-              }
-            </div>
-          </div>
-          @if (card.services.length) {
-          <div class="mt-auto flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
-            @for (svc of card.services.slice(0, 3); track svc.id) { @if (h.bookingAvailable &&
-            !item.inMaintenance) {
-            <a
-              [routerLink]="['/marcar', h.slug]"
-              [queryParams]="{ servico: svc.id }"
-              class="inline-flex min-h-10 items-center gap-1 rounded-full border border-line bg-subtle px-3 py-1 text-sm font-medium text-brand-700 no-underline hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:min-h-8"
-            >
-              <span class="min-w-0 wrap-anywhere"
-                >{{ svc.name }} · {{ svc.durationMinutes }} min</span
-              >
-              <span class="shrink-0" aria-hidden="true">→</span>
-            </a>
-            } @else {
-            <span class="rounded-sm bg-subtle px-2 py-1 text-sm wrap-anywhere text-muted">
-              {{ svc.name }} · {{ svc.durationMinutes }} min
-            </span>
-            } } @if (card.services.length > 3) {
-            <a
-              [href]="'/g/' + h.slug + '#servicos'"
-              (click)="scrollToSection($event, 'servicos')"
-              class="inline-flex min-h-10 items-center rounded-sm px-2 text-sm text-muted underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:min-h-8"
-            >
-              +{{ card.services.length - 3 }} serviços
-            </a>
-            }
-          </div>
-          }
-        </div>
-      </article>
+        <span class="mt-0.5 shrink-0 text-brand-700" aria-hidden="true">
+          <gf-icon name="check" />
+        </span>
+        <span>{{ item }}</span>
+      </li>
       }
-    </div>
+    </ul>
+    }
   </section>
   }
 
@@ -799,25 +722,18 @@
     class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
     aria-labelledby="home-news-title"
   >
-    <div class="flex flex-col gap-1">
-      <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">
-        Informações do gabinete
-      </p>
-      <h2
-        id="home-news-title"
-        class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-      >
-        Novidades
-      </h2>
-    </div>
+    <h2 id="home-news-title" class="m-0 text-public-headline font-semibold text-ink">Novidades</h2>
     <div class="flex flex-col gap-4">
       @for (item of newsItems(); track item.id) {
       <article
-        class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface p-5 shadow-card"
+        class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-line bg-surface p-5 shadow-card sm:p-6"
       >
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <h3 class="m-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.title }}</h3>
-          <time class="shrink-0 text-xs font-medium text-muted" [attr.datetime]="item.publishedAt">
+          <time
+            class="shrink-0 text-xs font-medium text-muted tabular-nums"
+            [attr.datetime]="item.publishedAt"
+          >
             {{ formatNewsDate(item.publishedAt, h.timeZone) }}
           </time>
         </div>
@@ -831,108 +747,90 @@
   </section>
   }
 
-  <!-- Contactos e horários -->
+  <!-- Contactos e localização -->
   @if (hasContacts() && h.contacts; as c) {
   <section
     id="contactos"
     tabindex="-1"
-    class="flex scroll-mt-24 flex-col gap-5 focus:outline-none"
+    class="flex scroll-mt-24 flex-col gap-6 focus:outline-none"
     aria-labelledby="home-contacts-title"
   >
-    <div
-      class="grid gap-6 rounded-2xl border border-line bg-surface p-6 shadow-card"
-      [class.md:grid-cols-2]="!!mapUrl()"
-    >
-      <div class="flex min-w-0 flex-col gap-5">
-        <div class="flex flex-col gap-1">
-          <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">
-            Informações para a visita
-          </p>
-          <h2
-            id="home-contacts-title"
-            class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
-          >
-            Contactos e horários
-          </h2>
-        </div>
+    <h2 id="home-contacts-title" class="m-0 text-public-headline font-semibold text-ink">
+      Contactos e localização
+    </h2>
+    <div class="grid grid-cols-1 items-stretch gap-6" [class.lg:grid-cols-12]="!!mapUrl()">
+      <div
+        class="flex min-w-0 flex-col justify-between gap-6 rounded-2xl border border-line bg-surface p-6 shadow-card sm:p-8"
+        [class.lg:col-span-5]="!!mapUrl()"
+      >
         @if (hasContactDetails()) {
         <dl class="m-0 flex min-w-0 flex-col gap-5">
           @if (formattedAddress(); as address) {
-          <div class="relative pl-11">
-            <dt class="text-xs font-semibold tracking-wide text-muted uppercase">
+          <div class="public-contact-row grid min-w-0 items-start gap-x-4">
+            <dt class="contents">
               <span
-                class="absolute top-0.5 left-0 grid size-8 place-items-center rounded-sm bg-brand-50 text-brand-700"
+                class="row-span-2 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
                 aria-hidden="true"
               >
                 <gf-icon name="mapPin" />
               </span>
-              Morada
+              <span class="col-start-2 text-xs font-semibold text-muted">Morada</span>
             </dt>
             <dd
-              class="m-0 mt-1.5 flex flex-col items-start gap-3 text-base leading-relaxed wrap-anywhere text-ink"
+              class="col-start-2 m-0 mt-0.5 text-base leading-relaxed font-medium wrap-anywhere text-ink"
             >
-              <span>{{ address }}</span>
-              @if (mapUrl(); as url) {
-              <a
-                gfButton
-                variant="secondary"
-                [href]="url"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                <gf-icon name="mapPin" />
-                Ver no mapa
-                <span class="sr-only"> (abre no Google Maps)</span>
-                <gf-icon name="externalLink" />
-              </a>
-              }
+              {{ address }}
             </dd>
           </div>
           } @if (c.phone; as phone) {
-          <div class="relative pl-11">
-            <dt class="text-xs font-semibold tracking-wide text-muted uppercase">
+          <div class="public-contact-row grid min-w-0 items-start gap-x-4">
+            <dt class="contents">
               <span
-                class="absolute top-0.5 left-0 grid size-8 place-items-center rounded-sm bg-brand-50 text-brand-700"
+                class="row-span-2 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
                 aria-hidden="true"
               >
                 <gf-icon name="phone" />
               </span>
-              Telefone
+              <span class="col-start-2 text-xs font-semibold text-muted">Telefone</span>
             </dt>
-            <dd class="m-0 mt-1.5">
-              @if (sanitizeTel(phone); as tel) {
+            <dd class="col-start-2 m-0">
+              @if (sanitizeTelHref(phone); as tel) {
               <a
-                class="-my-2 inline-flex min-h-10 items-center text-base font-medium text-brand-700 underline"
-                [href]="'tel:' + tel"
+                class="-my-1.5 inline-flex min-h-11 items-center rounded-sm text-base font-semibold text-brand-700 tabular-nums no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                [href]="tel"
               >
                 {{ phone }}
               </a>
               } @else {
-              <span class="text-base font-medium wrap-anywhere text-ink">{{ phone }}</span>
+              <span class="mt-0.5 block text-base font-medium wrap-anywhere text-ink"
+                >{{ phone }}</span
+              >
               }
             </dd>
           </div>
           } @if (c.email; as email) {
-          <div class="relative pl-11">
-            <dt class="text-xs font-semibold tracking-wide text-muted uppercase">
+          <div class="public-contact-row grid min-w-0 items-start gap-x-4">
+            <dt class="contents">
               <span
-                class="absolute top-0.5 left-0 grid size-8 place-items-center rounded-sm bg-brand-50 text-brand-700"
+                class="row-span-2 grid size-11 place-items-center rounded-lg bg-brand-50 text-brand-700"
                 aria-hidden="true"
               >
                 <gf-icon name="mail" />
               </span>
-              Email
+              <span class="col-start-2 text-xs font-semibold text-muted">Email</span>
             </dt>
-            <dd class="m-0 mt-1.5">
+            <dd class="col-start-2 m-0">
               @if (sanitizeMailto(email); as mailHref) {
               <a
-                class="-my-2 inline-flex min-h-10 items-center text-base font-medium wrap-anywhere text-brand-700 underline"
+                class="-my-1.5 inline-flex min-h-11 items-center rounded-sm text-base font-semibold wrap-anywhere text-brand-700 no-underline hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
                 [href]="mailHref"
               >
                 {{ email }}
               </a>
               } @else {
-              <span class="text-base font-medium wrap-anywhere text-ink">{{ email }}</span>
+              <span class="mt-0.5 block text-base font-medium wrap-anywhere text-ink"
+                >{{ email }}</span
+              >
               }
             </dd>
           </div>
@@ -940,97 +838,89 @@
         </dl>
         } @if (c.openingHours?.trim()) {
         <div
-          class="flex min-w-0 items-start gap-3"
+          class="flex min-w-0 items-start gap-4"
           [class.border-t]="hasContactDetails()"
           [class.border-line]="hasContactDetails()"
           [class.pt-5]="hasContactDetails()"
         >
           <span
-            class="mt-0.5 grid size-8 shrink-0 place-items-center rounded-sm bg-brand-50 text-brand-700"
+            class="grid size-11 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700"
             aria-hidden="true"
           >
             <gf-icon name="clock" />
           </span>
-          <div class="min-w-0">
-            <h3 class="m-0 text-xs font-semibold tracking-wide text-muted uppercase">
-              Horário de funcionamento
-            </h3>
+          <div class="min-w-0 flex-1">
+            <h3 class="m-0 text-xs font-semibold text-muted">Horário</h3>
             <p
-              class="m-0 mt-2 text-base leading-relaxed wrap-anywhere whitespace-pre-line text-ink"
+              class="m-0 mt-1 text-base leading-relaxed wrap-anywhere whitespace-pre-line text-ink tabular-nums"
               [textContent]="c.openingHours"
             ></p>
             @if (timeZoneNote(); as tzNote) {
-            <p class="m-0 mt-4 text-xs text-muted">{{ tzNote }}</p>
+            <p class="m-0 mt-3 text-xs text-muted">{{ tzNote }}</p>
             }
           </div>
         </div>
         }
       </div>
       @if (mapUrl(); as externalMapUrl) {
-      <div
-        class="flex min-w-0 flex-col items-start justify-between gap-4 rounded-xl border border-line bg-subtle/70 p-4 sm:p-5"
-      >
-        <div class="flex flex-col gap-2">
-          <h3 class="m-0 flex items-center gap-2 text-lg font-semibold text-ink">
-            <gf-icon name="mapPin" class="text-brand-700" /> Localização
-          </h3>
-          @if (formattedAddress(); as address) {
-          <p class="m-0 text-sm leading-relaxed wrap-anywhere text-ink">{{ address }}</p>
-          }
-          <p class="m-0 text-sm leading-relaxed text-muted">
-            Consulte as direções e o percurso diretamente no Google Maps.
-          </p>
-        </div>
-        <a
-          gfButton
-          variant="secondary"
-          [href]="externalMapUrl"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <gf-icon name="mapPin" /> Abrir no Google Maps
-        </a>
+      <div class="min-w-0 lg:col-span-7">
+        <gf-public-map-card
+          [clinicName]="h.clinicName"
+          [address]="formattedAddress()"
+          [mapUrl]="externalMapUrl"
+          [locality]="heroLocality()"
+        />
       </div>
       }
     </div>
   </section>
-  }
+  } }
+</main>
 
-  <!-- Rodapé -->
-  <footer class="flex flex-col gap-6 border-t border-line pt-8 pb-10">
+@if (home(); as h) {
+<!-- Rodapé -->
+<footer
+  class="mt-10 border-t border-line bg-subtle/70"
+  [class.public-footer-with-sticky-cta]="h.bookingAvailable"
+>
+  <div class="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-10">
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div class="min-w-0">
         <p class="m-0 text-base font-semibold wrap-anywhere text-ink">{{ h.clinicName }}</p>
         @if (timeZoneNote() && !h.contacts?.openingHours) {
-        <p class="m-0 mt-1 text-xs text-muted">{{ timeZoneNote() }}</p>
+        <p class="m-0 mt-1 text-sm text-muted">{{ timeZoneNote() }}</p>
         } @else if (heroLocality(); as city) {
-        <p class="m-0 mt-1 text-xs text-muted">{{ city }}</p>
+        <p class="m-0 mt-1 text-sm text-muted">{{ city }}</p>
         }
-        <div class="mt-1 flex flex-wrap items-center gap-x-4">
-          @if (h.hasOtherStores) {
+      </div>
+      <ul
+        class="m-0 flex list-none flex-wrap items-center gap-1 p-0 sm:gap-2"
+        aria-label="Ligações de rodapé"
+      >
+        @if (h.hasOtherStores) {
+        <li>
           <a
-            class="inline-flex min-h-11 items-center text-sm font-medium text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted no-underline hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
             [routerLink]="['/lojas']"
-            >Outras lojas</a
+            >Outros locais</a
           >
-          }
+        </li>
+        }
+        <li>
           <a
-            class="inline-flex min-h-11 items-center text-sm font-medium text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted no-underline hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            [routerLink]="['/marcar', h.slug, 'conta']"
+            >Área de cliente</a
+          >
+        </li>
+        <li>
+          <a
+            class="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-medium text-muted no-underline hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
             [routerLink]="['/entrar']"
             >Área da equipa</a
           >
-        </div>
-      </div>
-      <div class="flex flex-wrap items-center gap-2">
-        @if (h.bookingAvailable) {
-        <div class="hidden sm:block">
-          <a gfButton variant="secondary" [routerLink]="['/marcar', h.slug]">Marcar consulta</a>
-        </div>
-        }
-        <a gfButton variant="quiet" [routerLink]="['/marcar', h.slug, 'conta']">
-          Área de cliente
-        </a>
-      </div>
+        </li>
+      </ul>
     </div>
 
     <gf-booking-privacy
@@ -1039,19 +929,30 @@
       (opened)="onPrivacyOpened()"
       (retry)="retryPrivacy()"
     />
-  </footer>
-  }
-</main>
+  </div>
+</footer>
 
-@if (home(); as h) { @if (h.bookingAvailable && showStickyCta()) {
-<div
-  class="sticky-cta-bar fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface px-4 pt-3 shadow-card sm:hidden"
-  role="region"
+@if (h.bookingAvailable && showStickyCta()) {
+<aside
+  class="sticky-cta-bar fixed inset-x-0 bottom-0 z-30 flex items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 pt-3 shadow-bar backdrop-blur-md sm:hidden"
   aria-label="Marcação rápida"
 >
-  <a gfButton variant="primary" class="min-h-11 w-full" [routerLink]="['/marcar', h.slug]">
-    <gf-icon name="calendar" />
-    Marcar consulta
+  @if (nextAvailableSlot(); as nextTime) {
+  <span
+    class="inline-flex min-w-0 items-center gap-2.5 text-sm font-semibold text-ink tabular-nums"
+  >
+    <span class="size-2.5 shrink-0 rounded-full bg-success" aria-hidden="true"></span>
+    <span class="truncate">Próxima vaga {{ nextTime }}</span>
+  </span>
+  }
+  <a
+    gfButton
+    variant="primary"
+    class="min-h-12 shrink-0 rounded-full! px-6"
+    [class.w-full]="!nextAvailableSlot()"
+    [routerLink]="['/marcar', h.slug]"
+  >
+    Marcar
   </a>
-</div>
+</aside>
 } } }

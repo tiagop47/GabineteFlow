@@ -34,6 +34,28 @@ describe('Cartões públicos de disponibilidade', () => {
     );
   });
 
+  it('mostra o profissional e a etiqueta de estado na vaga de equipamento', () => {
+    const equipmentSlot = { ...slot, equipmentId: 'laser' };
+    const selected = vi.fn();
+    fixture.componentInstance.selected.subscribe(selected);
+    fixture.componentRef.setInput('groupBy', 'equipment');
+    fixture.componentRef.setInput('people', [
+      { id: 'laser', name: 'Laser', imageUrl: 'https://externo.invalid/laser.png' },
+    ]);
+    fixture.componentRef.setInput('slots', [equipmentSlot]);
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('gf-public-media img')).toBeNull();
+    expect(root.querySelector('gf-public-media .aspect-video .public-tone-0')).not.toBeNull();
+    expect(root.querySelector('.shadow-public-pill .bg-success')).not.toBeNull();
+    expect(root.querySelector('article')?.textContent).toContain('Ana Silva');
+    const button = root.querySelector('button')!;
+    expect(button.getAttribute('aria-label')).toContain('Pedir este horário com Ana Silva · Laser');
+    button.click();
+    expect(selected).toHaveBeenCalledExactlyOnceWith(equipmentSlot);
+  });
+
   it('omite próximas vagas e botões quando showNextSlots é falso', () => {
     fixture.componentRef.setInput('showNextSlots', false);
     fixture.detectChanges();

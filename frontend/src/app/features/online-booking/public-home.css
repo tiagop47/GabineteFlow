@@ -1,20 +1,21 @@
-.public-home-hero {
-  background-image: linear-gradient(135deg, var(--color-brand-50), var(--color-surface) 75%);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .public-home-card {
     transition:
-      border-color var(--duration-micro) var(--ease-motion),
-      box-shadow var(--duration-micro) var(--ease-motion),
-      transform var(--duration-micro) var(--ease-motion);
+      border-color var(--duration-panel) var(--ease-motion),
+      box-shadow var(--duration-panel) var(--ease-motion),
+      transform var(--duration-panel) var(--ease-motion);
   }
 
   /* Lift only when the card itself has a link/button (not decorative equipment cards). */
   .public-home-card:has(a, button):hover {
     border-color: var(--color-brand-200);
-    transform: translateY(-1px);
+    box-shadow: var(--shadow-card-hover);
+    transform: translateY(-2px);
   }
+}
+
+.public-contact-row {
+  grid-template: auto 1fr / auto minmax(0, 1fr);
 }
 
 .sticky-cta-bar {
@@ -23,11 +24,15 @@
 
 /* The homepage scrolls on the document, outside the component's scoped styles. */
 ::ng-deep html:has(gf-public-home > gf-public-header) {
-  scroll-padding-top: 4.25rem;
+  scroll-padding-top: 4.75rem;
 }
 
 @media (width < 40rem) {
+  .public-footer-with-sticky-cta {
+    padding-bottom: calc(var(--spacing) * 22 + env(safe-area-inset-bottom, 0px));
+  }
+
   ::ng-deep html:has(gf-public-home > .sticky-cta-bar) {
-    scroll-padding-bottom: calc(3.75rem + max(0.75rem, env(safe-area-inset-bottom)));
+    scroll-padding-bottom: calc(4.5rem + max(0.75rem, env(safe-area-inset-bottom)));
   }
 }

@@ -156,7 +156,7 @@ public sealed class PublicPageMetaHttpTests
 
         var html = await client.GetStringAsync("/");
 
-        Assert.Contains("<title>Escolha a sua loja &#183; GabineteFlow</title>", html);
+        Assert.Contains("<title>Estabelecimentos &#183; GabineteFlow</title>", html);
         Assert.Contains("<link rel=\"canonical\" href=\"https://localhost/lojas\" />", html);
         Assert.DoesNotContain("<title>GabineteFlow</title>", html);
         Assert.Contains("<gf-root></gf-root>", html);
@@ -181,7 +181,7 @@ public sealed class PublicPageMetaHttpTests
 
             // With a real wwwroot the static file must not swallow "/" before the endpoint runs.
             var rootHtml = await client.GetStringAsync("/");
-            Assert.Contains("<title>Escolha a sua loja &#183; GabineteFlow</title>", rootHtml);
+            Assert.Contains("<title>Estabelecimentos &#183; GabineteFlow</title>", rootHtml);
             Assert.Contains("<link rel=\"canonical\"", rootHtml);
             Assert.Contains("<gf-root></gf-root>", rootHtml);
 
@@ -303,6 +303,8 @@ public sealed class PublicPageMetaHttpTests
         Assert.Contains(">Voltar ao início</a>", html);
         Assert.Contains("href=\"/\"", html);
         Assert.Contains("<svg", html);
+        Assert.Contains("border-radius: 28px;", html);
+        Assert.Contains("border-radius: 999px;", html);
         Assert.Contains("lang=\"pt-PT\"", html);
         Assert.DoesNotContain(ClinicName, html);
         Assert.DoesNotContain(Slug, html);
