@@ -21,7 +21,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Booking, Patient, Practitioner, Service } from '../../core/models';
 import { errorMessage } from '../../core/errors';
-import { dateLabel } from '../../core/clinic-time';
+import { dateLabel, euros } from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -33,7 +33,7 @@ import { focusFirstInvalidField, resolveAppointmentStart } from './appointment-f
   imports: [ReactiveFormsModule, Dialog, Icon, RouterLink, PatientEditor, ...UI_PRIMITIVES],
   templateUrl: './booking-editor.html',
   styles:
-    '.patient-create{display:flex;justify-content:flex-end;margin:6px 0 12px}.patient-create .text-button{font-size:.8125rem;padding:4px 0}.form-actions{position:sticky;bottom:calc(var(--dialog-padding) * -1);z-index:1;margin-bottom:calc(var(--dialog-padding) * -1);background:var(--color-surface);padding-block:16px var(--dialog-padding)}',
+    '.form-actions{position:sticky;bottom:calc(var(--dialog-padding) * -1);z-index:1;margin-bottom:calc(var(--dialog-padding) * -1);background:var(--color-surface);padding-block:16px var(--dialog-padding)}',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class BookingEditor implements OnInit {
@@ -59,6 +59,8 @@ export class BookingEditor implements OnInit {
   protected readonly searchError = signal('');
   protected readonly searching = signal(true);
   protected readonly confirmDiscard = signal(false);
+  protected readonly moreOptionsOpen = signal(false);
+  protected readonly euros = euros;
   private readonly injector = inject(Injector);
   private readonly searchField = viewChild<ElementRef<HTMLInputElement>>('searchField');
   private readonly validationForm = viewChild<ElementRef<HTMLFormElement>>('validationForm');
@@ -78,6 +80,30 @@ export class BookingEditor implements OnInit {
   });
   private readonly practitionerValue = toSignal(this.form.controls.practitionerId.valueChanges, {
     initialValue: this.form.controls.practitionerId.value,
+  });
+  private readonly serviceIdValue = toSignal(this.form.controls.serviceId.valueChanges, {
+    initialValue: this.form.controls.serviceId.value,
+  });
+  private readonly durationValue = toSignal(this.form.controls.durationMinutes.valueChanges, {
+    initialValue: this.form.controls.durationMinutes.value,
+  });
+  private readonly priceValue = toSignal(this.form.controls.expectedPrice.valueChanges, {
+    initialValue: this.form.controls.expectedPrice.value,
+  });
+  protected readonly selectedService = computed(
+    () => this.services().find((s) => s.id === this.serviceIdValue()) ?? null,
+  );
+  protected readonly optionsSummary = computed(() => {
+    const minutes = this.durationValue();
+    const price = this.priceValue();
+    return `${minutes} min · ${euros(price)}`;
+  });
+  /** Overtime guidance only appears when the chosen time is outside typical clinic hours (08:00–20:00). */
+  protected readonly isOutsideHours = computed(() => {
+    const local = this.startsAtValue();
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(local)) return false;
+    const hour = Number(local.slice(11, 13));
+    return hour < 8 || hour >= 20;
   });
   /** The slot being booked, kept in sync with the form so the header never shows stale context. */
   protected readonly slotSummary = computed(() => {
@@ -160,11 +186,22 @@ export class BookingEditor implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((id) => {
         const service = this.services().find((s) => s.id === id);
-        if (service)
+        if (service) {
           this.form.patchValue({
             durationMinutes: service.durationMinutes,
             expectedPrice: service.price,
           });
+          if (
+            service.occupiesPractitioner === false &&
+            !this.form.controls.practitionerId.value &&
+            this.practitioners().length > 0
+          ) {
+            const preferred =
+              this.practitioners().find((p) => p.id === this.session.user()?.practitionerId)?.id ??
+              this.practitioners()[0].id;
+            this.form.controls.practitionerId.setValue(preferred);
+          }
+        }
       });
   }
   protected retryCatalogs(): void {
@@ -208,6 +245,13 @@ export class BookingEditor implements OnInit {
     this.form.markAllAsTouched();
     if (this.form.invalid || !this.selected()) {
       this.patientRequired.set(!this.selected());
+      if (
+        this.form.controls.durationMinutes.invalid ||
+        this.form.controls.expectedPrice.invalid ||
+        this.form.controls.administrativeNotes.invalid
+      ) {
+        this.moreOptionsOpen.set(true);
+      }
       focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
       return;
     }
