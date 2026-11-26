@@ -181,6 +181,13 @@ export class SigningApi {
     });
   }
 
+  getSessionCsrf(): Observable<{ token: string }> {
+    return this.http.get<{ token: string }>('/api/signing/session/csrf', {
+      withCredentials: true,
+      context: this.isolatedContext(),
+    });
+  }
+
   preview(options: SigningChoices, csrfToken: string): Observable<SigningPreviewResponse> {
     return this.http.post<SigningPreviewResponse>(
       '/api/signing/session/preview',

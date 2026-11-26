@@ -38,7 +38,7 @@ const OPTION_LABELS: Record<string, string> = {
             </p>
           }
           <h2 class="mt-1 mb-0 text-xl font-semibold text-ink">
-            {{ copy().documentTitle }}
+            {{ copy().title }}
           </h2>
           <p class="mt-1 mb-0 text-sm text-muted">
             Assinado em
@@ -84,12 +84,6 @@ const OPTION_LABELS: Record<string, string> = {
               <span class="block text-xs text-muted">Data e hora da assinatura</span>
               <span class="text-ink tabular-nums">{{ formattedSignedAt() }}</span>
             </div>
-            @if (copy().witnessName) {
-              <div>
-                <span class="block text-xs text-muted">Testemunha</span>
-                <span class="text-ink">{{ copy().witnessName }}</span>
-              </div>
-            }
           </div>
 
           <div class="flex flex-col gap-1">

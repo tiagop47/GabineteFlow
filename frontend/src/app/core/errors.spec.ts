@@ -58,6 +58,17 @@ describe('Erros HTTP', () => {
     ).toContain(message);
   });
 
+  it('apresenta mensagem clara quando o dispositivo está em modo assinatura (423)', () => {
+    expect(
+      errorMessage(
+        new HttpErrorResponse({
+          status: 423,
+          error: { code: 'SigningModeActive' },
+        }),
+      ),
+    ).toContain('modo assinatura');
+  });
+
   it('ignora referências com dados arbitrários e códigos desconhecidos', () => {
     expect(
       errorMessage(
