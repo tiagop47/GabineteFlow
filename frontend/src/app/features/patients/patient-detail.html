@@ -1,4 +1,8 @@
-<a routerLink="/pacientes" class="back-link"><gf-icon name="arrow" />Todos os pacientes</a>
+<a
+  routerLink="/pacientes"
+  class="mb-5 inline-flex items-center gap-2 text-sm font-medium text-brand-700 no-underline hover:underline"
+  ><gf-icon name="arrow" />Todos os clientes</a
+>
 
 @if (archiveNotice()) {
 <gf-alert tone="success" class="mt-4 mb-4">{{ archiveNotice() }}</gf-alert>
@@ -14,108 +18,126 @@
   Tentar novamente
 </button>
 @if (patientLoading()) {
-<p role="status" class="sr-only">A carregar a ficha do paciente.</p>
+<p role="status" class="sr-only">A carregar a ficha do cliente.</p>
 } } @else if (patient(); as p) {
-<header class="mb-6 flex flex-col gap-4 md:mb-8 md:flex-row md:items-end md:justify-between">
-  <div class="min-w-0">
-    <div class="flex flex-wrap items-center gap-2">
-      <h1 class="m-0 text-2xl font-semibold tracking-tight wrap-anywhere text-ink md:text-3xl">
-        {{ p.name }}
-      </h1>
-      @if (p.isAnonymized) {
-      <gf-badge tone="neutral">Anonimizado</gf-badge>
-      } @else if (p.isArchived) {
-      <gf-badge tone="warning">Arquivado</gf-badge>
+<gf-page-header
+  [title]="p.name"
+  description="Acompanhamento clínico, histórico de marcações e dados do cliente."
+>
+  @if (p.isAnonymized) {
+  <gf-badge title-meta tone="neutral">Anonimizado</gf-badge>
+  } @else if (p.isArchived) {
+  <gf-badge title-meta tone="warning">Arquivado</gf-badge>
+  }
+  <button
+    actions
+    gfButton
+    variant="primary"
+    type="button"
+    [disabled]="!p.active"
+    (click)="editor.set(true)"
+  >
+    <gf-icon name="plus" />Marcar
+  </button>
+  @if (secondaryActions() > 1) {
+  <div actions class="relative" data-more-actions>
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      class="max-md:w-full"
+      aria-haspopup="menu"
+      [attr.aria-expanded]="moreOpen()"
+      (click)="moreOpen.update((open) => !open)"
+    >
+      Mais ações <gf-icon name="chevronDown" />
+    </button>
+    @if (moreOpen()) {
+    <div
+      class="absolute right-0 z-20 mt-1 flex w-56 flex-col gap-0.5 rounded-md border border-line bg-surface p-1 text-left shadow-card"
+      role="menu"
+      aria-label="Mais ações"
+    >
+      @if (canManageClinical()) {
+      <button
+        type="button"
+        role="menuitem"
+        gfButton
+        variant="quiet"
+        class="w-full justify-start"
+        [disabled]="!p.active"
+        (click)="moreOpen.set(false); openNewRecord()"
+      >
+        <gf-icon name="fileText" />Novo registo clínico
+      </button>
       }
-    </div>
-    <p class="mt-1 mb-0 text-base text-muted">
-      Acompanhamento clínico, histórico de consultas e dados do paciente.
-    </p>
-    <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
-      @if (p.phone) {
-      <a class="font-medium text-brand-700 no-underline hover:underline" [href]="'tel:' + p.phone"
-        >{{ p.phone }}</a
+      <button
+        type="button"
+        role="menuitem"
+        gfButton
+        variant="quiet"
+        class="w-full justify-start"
+        [disabled]="p.isAnonymized"
+        [attr.title]="p.isAnonymized ? 'A ficha foi anonimizada; não é possível editar' : null"
+        [attr.aria-describedby]="p.isAnonymized ? 'anonymized-edit-note' : null"
+        (click)="moreOpen.set(false); patientEditor.set(true)"
       >
-      @if (whatsappUrl(p.phone); as contactUrl) {
+        Editar cliente
+      </button>
+      @if (canArchive()) {
+      <button
+        type="button"
+        role="menuitem"
+        gfButton
+        variant="quiet"
+        class="w-full justify-start"
+        (click)="moreOpen.set(false); openArchiveDialog('archive')"
+      >
+        Arquivar cliente
+      </button>
+      } @else if (canReactivate()) {
+      <button
+        type="button"
+        role="menuitem"
+        gfButton
+        variant="quiet"
+        class="w-full justify-start"
+        (click)="moreOpen.set(false); openArchiveDialog('reactivate')"
+      >
+        Reativar cliente
+      </button>
+      }
+      @if (canOpenCommunications()) {
       <a
-        class="btn-whatsapp"
-        [href]="contactUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        title="Abrir WhatsApp com o paciente"
+        role="menuitem"
+        gfButton
+        variant="quiet"
+        class="w-full justify-start"
+        routerLink="/comunicacoes"
+        (click)="moreOpen.set(false)"
       >
-        <svg
-          viewBox="0 0 24 24"
-          width="13"
-          height="13"
-          fill="currentColor"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.711 2.598 2.669-.699c.969.586 1.774.88 2.791.88 3.181 0 5.767-2.587 5.767-5.766.001-3.182-2.585-5.766-5.767-5.766zm3.377 8.204c-.149.42-1.022.813-1.428.847-.39.034-.87.054-2.736-.714-1.921-.791-3.152-2.748-3.248-2.875-.095-.127-.777-1.034-.777-1.97 0-.936.49-1.393.665-1.583.175-.19.382-.238.51-.238.127 0 .254.002.366.007.118.005.277-.045.433.329.16.386.549 1.336.598 1.433.048.098.081.213.016.34-.065.127-.098.206-.194.318-.095.112-.204.25-.292.336-.098.096-.201.2-.087.395.114.195.508.837 1.09 1.356.751.669 1.385.877 1.581.974.196.098.31.082.425-.05.114-.132.49-.571.62-.767.13-.196.26-.164.437-.098.177.065 1.124.53 1.319.627.195.098.326.147.374.229.048.082.048.473-.101.893z"
-          />
-        </svg>
-        <span>WhatsApp</span>
+        <gf-icon name="message" />Comunicações
       </a>
-      } } @if (p.email) {
-      <a
-        class="font-medium wrap-anywhere text-brand-700 no-underline hover:underline"
-        [href]="'mailto:' + p.email"
-        >{{ p.email }}</a
-      >
-      } @if (p.taxNumber) {
-      <span>NIF {{ p.taxNumber }}</span>
       }
     </div>
-  </div>
-  <div class="flex flex-wrap items-center gap-2 md:shrink-0 max-md:[&>*]:w-full">
-    <button
-      gfButton
-      variant="primary"
-      type="button"
-      [disabled]="!p.active"
-      (click)="editor.set(true)"
-    >
-      <gf-icon name="plus" />Marcar consulta
-    </button>
-    @if (canManageClinical()) {
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="!p.active"
-      (click)="openNewRecord()"
-    >
-      <gf-icon name="fileText" />Novo registo clínico
-    </button>
-    }
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="p.isAnonymized"
-      [attr.title]="p.isAnonymized ? 'A ficha foi anonimizada; não é possível editar' : null"
-      [attr.aria-describedby]="p.isAnonymized ? 'anonymized-edit-note' : null"
-      (click)="patientEditor.set(true)"
-    >
-      Editar paciente
-    </button>
-    @if (canArchive()) {
-    <button gfButton variant="quiet" type="button" (click)="openArchiveDialog('archive')">
-      Arquivar cliente
-    </button>
-    } @else if (canReactivate()) {
-    <button gfButton variant="secondary" type="button" (click)="openArchiveDialog('reactivate')">
-      Reativar cliente
-    </button>
-    } @if (canOpenCommunications()) {
-    <a gfButton variant="quiet" routerLink="/comunicacoes">
-      <gf-icon name="message" />Comunicações
-    </a>
     }
   </div>
-</header>
+  } @else {
+  <button
+    actions
+    gfButton
+    variant="secondary"
+    type="button"
+    class="max-md:w-full"
+    [disabled]="p.isAnonymized"
+    [attr.title]="p.isAnonymized ? 'A ficha foi anonimizada; não é possível editar' : null"
+    [attr.aria-describedby]="p.isAnonymized ? 'anonymized-edit-note' : null"
+    (click)="patientEditor.set(true)"
+  >
+    Editar cliente
+  </button>
+  }
+</gf-page-header>
 
 @if (p.isAnonymized) {
 <gf-alert tone="info" class="mb-4" id="anonymized-edit-note">
@@ -124,7 +146,7 @@
 </gf-alert>
 } @if (!p.active && p.isArchived && !p.isAnonymized) {
 <gf-alert tone="warning" class="mb-4">
-  Cliente arquivado. O histórico e as consultas já marcadas mantêm-se. Até à reativação, ficam
+  Cliente arquivado. O histórico e as marcações existentes mantêm-se. Até à reativação, ficam
   suspensos os avisos automáticos e a criação de novas marcações e de novos registos clínicos.
 </gf-alert>
 } @if (patientEditor()) {
@@ -136,7 +158,7 @@
 }
 
 <div class="patient-layout">
-  <section class="contact-card patient-contact-panel panel">
+  <section gfCard class="contact-card patient-contact-panel p-4 md:p-6">
     <span class="avatar large" aria-hidden="true">{{ p.name.slice(0, 1).toUpperCase() }}</span>
     <h2 class="m-0 mt-4 text-lg font-semibold text-ink">Dados administrativos</h2>
     <dl class="contact-list">
@@ -151,7 +173,7 @@
             [href]="contactUrl"
             target="_blank"
             rel="noopener noreferrer"
-            title="Abrir WhatsApp com o paciente"
+            title="Abrir WhatsApp com o cliente"
           >
             <svg
               viewBox="0 0 24 24"
@@ -183,7 +205,7 @@
     <p class="help">Ficha partilhada pelos gabinetes autorizados da mesma organização.</p>
   </section>
 
-  <section class="panel">
+  <section gfCard class="p-4 md:p-6">
     <div class="patient-tabs" role="tablist" aria-label="Secções da ficha">
       @if (canManageClinical()) {
       <button
@@ -217,7 +239,7 @@
         (keydown)="onTabKeydown($event)"
       >
         <gf-icon name="calendar" />
-        Consultas e agenda
+        Marcações e agenda
       </button>
       @if (session.can('Finance.Read')) {
       <button
@@ -349,7 +371,8 @@
             @if (canManageClinical()) {
             <button
               type="button"
-              class="icon-button"
+              gfButton
+              variant="quiet"
               aria-label="Editar registo clínico"
               (click)="openEditRecord(rec)"
             >
@@ -388,7 +411,7 @@
         } @empty {
         <gf-empty-state
           title="Sem registos clínicos."
-          description="Registe a primeira consulta, anamnese ou notas de evolução clínica para este paciente."
+          description="Registe a primeira marcação, anamnese ou notas de evolução clínica para este cliente."
         >
           @if (canManageClinical()) {
           <button
@@ -412,12 +435,12 @@
     <div id="panel-appointments" role="tabpanel" aria-labelledby="tab-appointments">
       <div class="section-title">
         <div>
-          <h2>Consultas do paciente</h2>
+          <h2>Marcações do cliente</h2>
         </div>
       </div>
 
       @if (loading()) {
-      <p class="sr-only" role="status">A carregar consultas.</p>
+      <p class="sr-only" role="status">A carregar marcações.</p>
       <div class="timeline" aria-hidden="true" data-testid="appointments-skeleton">
         @for (row of skeletonCards; track row) {
         <div class="py-3">
@@ -438,7 +461,7 @@
         [totalCount]="historyTotal()"
         [pageSize]="historyPageSize"
         [disabled]="loading()"
-        label="Histórico de consultas"
+        label="Histórico de marcações"
         (pageChange)="moveHistory($event)"
       />
       <div class="timeline">
@@ -462,8 +485,8 @@
         </button>
         } @empty {
         <gf-empty-state
-          title="Ainda sem consultas registadas."
-          description="As consultas realizadas em qualquer gabinete da organização aparecem aqui."
+          title="Ainda sem marcações registadas."
+          description="As marcações realizadas em qualquer gabinete da organização aparecem aqui."
         />
         }
       </div>
@@ -503,7 +526,7 @@
   @if (mode === 'archive') {
   <p class="m-0 text-sm text-ink">
     Arquivar <strong>{{ p.name }}</strong>? A ficha deixa de aparecer na lista habitual e nas
-    pesquisas de novas marcações. O histórico e as consultas já marcadas mantêm-se. Até à
+    pesquisas de novas marcações. O histórico e as marcações existentes mantêm-se. Até à
     reativação, ficam suspensos os avisos automáticos e a criação de novas marcações e de novos
     registos clínicos.
   </p>
@@ -559,12 +582,12 @@
   <gf-skeleton width="quarter" />
   <gf-skeleton class="mt-3" width="half" />
   <div class="patient-layout mt-6">
-    <div class="panel">
+    <div gfCard class="p-4">
       <gf-skeleton shape="circle" />
       <gf-skeleton class="mt-4" width="half" />
       <gf-skeleton class="mt-2" width="three-quarters" />
     </div>
-    <div class="panel">
+    <div gfCard class="p-4">
       <gf-skeleton width="quarter" />
       <gf-skeleton class="mt-4" shape="block" />
     </div>
