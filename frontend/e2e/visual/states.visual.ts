@@ -30,7 +30,7 @@ const STATE_CASES: StateScreenCase[] = [
     route: '/hoje',
     options: { state: 'empty' },
     ready: async (page) => {
-      await expect(page.getByText('Sem consultas por vir')).toBeVisible();
+      await expect(page.getByText('Sem marcações por vir')).toBeVisible();
     },
   },
   {
@@ -57,7 +57,7 @@ const STATE_CASES: StateScreenCase[] = [
     route: '/agenda',
     options: { state: 'empty' },
     ready: async (page) => {
-      await expect(page.getByText('Sem consultas neste período')).toBeVisible();
+      await expect(page.getByText('Sem marcações neste período')).toBeVisible();
     },
   },
   {

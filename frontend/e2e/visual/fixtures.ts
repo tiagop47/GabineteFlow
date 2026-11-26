@@ -218,7 +218,7 @@ export const SERVICES_FIXTURE: Service[] = [
 ];
 
 export const CATALOG_TYPES_FIXTURE: CatalogType[] = [
-  { id: 'type-consulta', kind: 'Service', name: 'Consulta', version: 1 },
+  { id: 'type-consulta', kind: 'Service', name: 'Marcação', version: 1 },
   { id: 'type-tratamento', kind: 'Service', name: 'Tratamento', version: 1 },
   { id: 'type-fisio', kind: 'Practitioner', name: 'Fisioterapeuta', version: 1 },
   { id: 'type-osteo', kind: 'Practitioner', name: 'Osteopata', version: 1 },
@@ -919,7 +919,7 @@ export const ONLINE_BOOKING_SETTINGS_FIXTURE: OnlineBookingSettings = {
   maxDaysAhead: 30,
   serviceIds: ['srv-reab', 'srv-aval', 'srv-dren'],
   intro: 'Escolha o serviço pretendido e consulte a próxima vaga disponível da nossa equipa.',
-  privacyNotice: 'Os dados recolhidos destinam-se exclusivamente à confirmação da sua consulta.',
+  privacyNotice: 'Os dados recolhidos destinam-se exclusivamente à confirmação da sua marcação.',
   version: 1,
 };
 
@@ -1018,7 +1018,7 @@ export const PUBLIC_HOME_SPARSE_FIXTURE: PublicHomePage = {
   services: [
     {
       id: 'srv-aval',
-      name: 'Consulta de avaliação',
+      name: 'Marcação de avaliação',
       durationMinutes: 45,
       description: null,
       category: null,
@@ -1098,7 +1098,7 @@ export const PUBLIC_BOOKING_PAGE_FIXTURE: PublicBookingPage = {
       imageUrl: null,
     },
   ],
-  privacyNotice: 'Os dados recolhidos destinam-se exclusivamente à confirmação da sua consulta.',
+  privacyNotice: 'Os dados recolhidos destinam-se exclusivamente à confirmação da sua marcação.',
 };
 
 export const PORTAL_REQUESTS_FIXTURE = {
