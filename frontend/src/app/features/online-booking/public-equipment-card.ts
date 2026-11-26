@@ -1,11 +1,4 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  input,
-  linkedSignal,
-  output,
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -15,11 +8,8 @@ import {
   PublicHomeService,
 } from './online-booking-api';
 
-interface EquipmentStatusBadge {
-  label: string;
-  pillClass: string;
-  dotClass: string;
-}
+import { PublicMedia, PublicMediaStatus } from './public-media';
+import { safePublicBookingImageUrl } from './public-presentation';
 
 interface EquipmentEstimateView {
   kind: 'available' | 'full' | 'maintenance';
@@ -28,12 +18,10 @@ interface EquipmentEstimateView {
   serviceId: string | null;
 }
 
-const TONE_COUNT = 5;
-
 /** Public equipment card (Material 3): full-bleed media, status overlay, neutral illustration fallback. */
 @Component({
   selector: 'gf-public-equipment-card',
-  imports: [RouterLink, ...UI_PRIMITIVES],
+  imports: [PublicMedia, RouterLink, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0' },
   templateUrl: './public-equipment-card.html',
@@ -49,24 +37,13 @@ export class PublicEquipmentCard {
 
   readonly servicesJump = output<MouseEvent>();
 
-  protected readonly imageFailed = linkedSignal({
-    source: () => `${this.slug()}|${this.equipment().id}|${this.equipment().imageUrl ?? ''}`,
-    computation: () => false,
-  });
-
-  protected readonly hasImage = computed(
-    () => Boolean(this.equipment().imageUrl) && !this.imageFailed(),
+  protected readonly imageUrl = computed(() =>
+    safePublicBookingImageUrl(this.equipment().imageUrl, window.location.origin),
   );
 
   protected readonly isUnavailable = computed(() =>
     Boolean(this.equipment().inMaintenance || this.availability()?.inMaintenance),
   );
-
-  protected readonly toneClass = computed(
-    () => `public-tone-${Math.abs(this.toneIndex()) % TONE_COUNT}`,
-  );
-
-  protected readonly illustrationVariant = computed(() => Math.abs(this.toneIndex()) % 4);
 
   protected readonly estimate = computed<EquipmentEstimateView | null>(() => {
     const item = this.availability();
@@ -88,7 +65,7 @@ export class PublicEquipmentCard {
     };
   });
 
-  protected readonly statusBadge = computed<EquipmentStatusBadge | null>(() => {
+  protected readonly statusBadge = computed<PublicMediaStatus | null>(() => {
     if (this.equipment().inMaintenance) {
       return {
         label: 'Temporariamente indisponível',
@@ -128,8 +105,4 @@ export class PublicEquipmentCard {
   });
 
   protected readonly showFooter = computed(() => Boolean(this.estimate()));
-
-  protected markImageFailed(): void {
-    this.imageFailed.set(true);
-  }
 }

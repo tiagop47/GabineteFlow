@@ -15,6 +15,11 @@ import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { OnlineBookingApi, PublicStoreItem } from './online-booking-api';
+import {
+  formatPublicAddress,
+  safePublicBookingImageUrl,
+  sanitizeTelHref,
+} from './public-presentation';
 import { PublicState } from './public-state';
 
 const TONE_COUNT = 5;
@@ -116,31 +121,16 @@ export class PublicStores {
   }
 
   protected coverFor(store: PublicStoreItem): string | null {
-    const url = store.coverImageUrl;
-    if (!url || this.failedCovers().has(store.slug)) return null;
-    try {
-      const parsed = new URL(url, window.location.origin);
-      return parsed.origin === window.location.origin &&
-        parsed.pathname.startsWith('/api/public/booking/')
-        ? parsed.href
-        : null;
-    } catch {
-      return null;
-    }
+    if (this.failedCovers().has(store.slug)) return null;
+    return safePublicBookingImageUrl(store.coverImageUrl, window.location.origin);
   }
 
-  protected addressOf(store: PublicStoreItem): string {
-    return [
-      store.addressLine?.trim(),
-      [store.postalCode?.trim(), store.city?.trim()].filter(Boolean).join(' '),
-    ]
-      .filter(Boolean)
-      .join(', ');
-  }
+  protected readonly addressOf = formatPublicAddress;
+  protected readonly telHref = sanitizeTelHref;
 
-  protected telHref(phone: string | null): string | null {
-    if (!phone) return null;
-    const cleaned = phone.replace(/[^\d+]/g, '');
-    return /\d/.test(cleaned) ? `tel:${cleaned}` : null;
+  protected focusMain(event: MouseEvent, main: HTMLElement): void {
+    event.preventDefault();
+    main.scrollIntoView?.({ block: 'start' });
+    main.focus();
   }
 }
