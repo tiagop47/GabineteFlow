@@ -2325,31 +2325,31 @@ public sealed class ClinicRepository(
                     .Select(a => new { a.Id, a.ServiceName })
                     .ToDictionaryAsync(x => x.Id, x => x.ServiceName, ct);
 
-        // One consume per appointment is enforced by index; a Void on the same appointment abates it.
-        var packEntries = await db
+        // A consume counts only while its appointment is not cancelled or a no-show; Void entries never carry one.
+        var consumedPackSessions = await db
             .SessionPackLedgerEntries.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinic
                 && x.AppointmentId != null
                 && x.OccurredAtUtc >= from
                 && x.OccurredAtUtc < to
-                && (
-                    x.Kind == GabineteFlow.Domain.Enums.SessionPackLedgerKind.Consume
-                    || x.Kind == GabineteFlow.Domain.Enums.SessionPackLedgerKind.Void
-                )
+                && x.Kind == GabineteFlow.Domain.Enums.SessionPackLedgerKind.Consume
                 && (
                     SessionOrganization == null
                     || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
                 )
+                && !db.Appointments.Any(a =>
+                    a.ClinicId == x.ClinicId
+                    && a.Id == x.AppointmentId
+                    && (
+                        a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
+                        || a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.NoShow
+                    )
+                )
             )
-            .Select(x => new { x.AppointmentId, x.Kind })
-            .ToListAsync(ct);
-        var consumedPackSessions = packEntries
-            .GroupBy(x => x.AppointmentId!.Value)
-            .Count(g =>
-                g.Count(x => x.Kind == GabineteFlow.Domain.Enums.SessionPackLedgerKind.Consume)
-                > g.Count(x => x.Kind == GabineteFlow.Domain.Enums.SessionPackLedgerKind.Void)
-            );
+            .Select(x => x.AppointmentId)
+            .Distinct()
+            .CountAsync(ct);
 
         await transaction.CommitAsync(ct);
         return new DailySummarySnapshot(movements, sales, serviceNames, consumedPackSessions);
