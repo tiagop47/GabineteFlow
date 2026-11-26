@@ -10,12 +10,13 @@ namespace GabineteFlow.Api.Signing;
 public static class SigningSession
 {
     public const string Scheme = "SigningSession";
+    public const string CookieName = "__Host-GabineteFlow-Signing";
     public const string Clinic = "signing_clinic";
     public const string Session = "signing_session";
 
     public static void Configure(CookieAuthenticationOptions options)
     {
-        options.Cookie.Name = "__Host-GabineteFlow-Signing";
+        options.Cookie.Name = CookieName;
         options.Cookie.HttpOnly = true;
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Strict;

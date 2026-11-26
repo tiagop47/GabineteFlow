@@ -19,24 +19,13 @@ namespace GabineteFlow.Api.Controllers;
 [EnableRateLimiting("signing-session")]
 public sealed class SigningSessionController(IDocumentSigningService signing) : ControllerBase
 {
-    // The one-use secret travels in the body only; the CSRF token comes from /api/auth/csrf.
-    [HttpPost("open")]
-    [AllowAnonymous]
-    [EnableRateLimiting("signing-open")]
-    public async Task<IActionResult> Open(OpenSigningSession request, CancellationToken ct)
+    // Token bound to the signing identity, available whatever the request state (the PIN exit of an
+    // expired or cancelled session still needs it).
+    [HttpGet("csrf")]
+    public ActionResult<CsrfTokenView> Csrf([FromServices] IAntiforgery antiforgery)
     {
-        var ticket = await signing.OpenSessionAsync(request, ct);
-        await HttpContext.SignInAsync(
-            SigningSession.Scheme,
-            SigningSession.Principal(ticket),
-            new AuthenticationProperties
-            {
-                IsPersistent = false,
-                AllowRefresh = false,
-                ExpiresUtc = ticket.CookieExpiresAtUtc,
-            }
-        );
-        return NoContent();
+        _ = Claims();
+        return Ok(new CsrfTokenView(antiforgery.GetAndStoreTokens(HttpContext).RequestToken, null));
     }
 
     [HttpGet]

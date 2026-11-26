@@ -98,5 +98,10 @@ public interface IDocumentSigningService
 
     Task<SignedDocumentCopy> GetSessionCopyAsync(SigningSessionClaims session, CancellationToken ct);
 
+    /// <summary>Accepts a session whose request was closed elsewhere too: only the PIN clears its cookie.</summary>
     Task UnlockAsync(SigningSessionClaims session, SigningUnlockRequest request, CancellationToken ct);
+
+    /// <summary>True while the cookie still names the session of an existing request; the team API stays locked
+    /// on that device until the PIN exit removes the cookie.</summary>
+    Task<bool> IsSessionCookieCurrentAsync(SigningSessionClaims session, CancellationToken ct);
 }

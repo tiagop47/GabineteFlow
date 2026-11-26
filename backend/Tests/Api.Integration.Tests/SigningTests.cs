@@ -538,6 +538,99 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Same_tablet_team_cookie_is_locked_while_signing_and_only_the_pin_exit_gives_it_back()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var leaderMember = await LeaderMember(leader);
+        using (
+            var pin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{leaderMember}/pin",
+                new { pin = "135790" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
+        var patient = await Patient(leader);
+        var (id, secret) = await CreateRequest(leader, patient);
+
+        // Same browser: the team cookie is still there when the client takes the tablet.
+        using (var opened = await Open(leader, id, secret))
+            Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
+        foreach (
+            var path in new[]
+            {
+                $"/api/patients/{patient}",
+                "/api/auth/me",
+                $"/api/documents/signing-requests?patientId={patient}",
+            }
+        )
+        {
+            using var locked = await leader.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
+            Assert.Contains("SigningModeActive", await locked.Content.ReadAsStringAsync());
+        }
+        using (
+            var write = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
+        )
+            Assert.Equal(HttpStatusCode.Locked, write.StatusCode);
+        using (var signing = await leader.GetAsync("/api/signing/session"))
+            Assert.Equal(HttpStatusCode.OK, signing.StatusCode);
+
+        using (var wrong = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "0000" }))
+            Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
+        using (var still = await leader.GetAsync($"/api/patients/{patient}"))
+            Assert.Equal(HttpStatusCode.Locked, still.StatusCode);
+
+        using (var unlocked = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "135790" }))
+            Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        using (var back = await leader.GetAsync($"/api/patients/{patient}"))
+            Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        using (var ended = await leader.GetAsync("/api/signing/session"))
+            Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task A_session_closed_from_another_device_keeps_the_tablet_locked_until_the_pin_exit()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var leaderMember = await LeaderMember(leader);
+        using (
+            var pin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{leaderMember}/pin",
+                new { pin = "135790" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
+        var patient = await Patient(leader);
+        var (id, secret) = await CreateRequest(leader, patient);
+        using var tablet = await Login(world);
+        using (var opened = await Open(tablet, id, secret))
+            Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
+
+        using (
+            var cancel = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
+        )
+            Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+        using (var gone = await tablet.GetAsync("/api/signing/session"))
+            Assert.Equal(HttpStatusCode.Unauthorized, gone.StatusCode);
+        using (var locked = await tablet.GetAsync($"/api/patients/{patient}"))
+            Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
+
+        using (var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" }))
+            Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        using (var back = await tablet.GetAsync($"/api/patients/{patient}"))
+            Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        var request = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/signing-requests/{id}");
+        Assert.Equal("Cancelled", request.GetProperty("status").GetString());
+        Assert.Equal("Cancelled", request.GetProperty("statusReason").GetString());
+    }
+
+    [PostgresFact]
     public async Task Revocation_is_a_new_event_that_updates_consent_and_keeps_the_proof_and_export_includes_it()
     {
         await using var world = await CreateWorld();
@@ -766,19 +859,28 @@ public sealed class SigningTests : IAsyncLifetime
         return tablet;
     }
 
-    /// <summary>The tablet uses the CSRF token issued by its own session, as the frontend does.</summary>
+    /// <summary>The tablet uses the CSRF token issued by its own session, as the frontend does (the session's
+    /// csrf route when the request is already closed).</summary>
     private static async Task<HttpResponseMessage> SendSigning(HttpClient tablet, string path, object body)
     {
         using var session = await tablet.GetAsync("/api/signing/session");
         var token = session.IsSuccessStatusCode
             ? (await session.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("csrfToken").GetString()
-            : (await tablet.GetFromJsonAsync<JsonElement>("/api/auth/csrf")).GetProperty("token").GetString();
+            : await SessionCsrf(tablet);
         using var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
             Content = JsonContent.Create(body),
         };
         request.Headers.Add("X-CSRF-TOKEN", token);
         return await tablet.SendAsync(request);
+    }
+
+    private static async Task<string?> SessionCsrf(HttpClient tablet)
+    {
+        using var response = await tablet.GetAsync("/api/signing/session/csrf");
+        return response.IsSuccessStatusCode
+            ? (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()
+            : (await tablet.GetFromJsonAsync<JsonElement>("/api/auth/csrf")).GetProperty("token").GetString();
     }
 
     private static HttpClient Anonymous(World world) =>
