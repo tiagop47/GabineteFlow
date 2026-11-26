@@ -44,6 +44,9 @@ describe('SignedDocumentCopyView', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('h2')?.textContent?.trim()).toBe('Cópia do documento assinado');
+    expect(el.querySelector('h3')?.textContent?.trim()).toBe('Consentimento RGPD e comunicações');
+    expect(el.querySelector('h4')?.textContent?.trim()).toBe('Opções de consentimento escolhidas');
     expect(el.textContent).toContain('Consentimento RGPD e comunicações');
     expect(el.textContent).toContain('Autorizo o tratamento dos dados pessoais conforme descrito.');
     expect(el.textContent).toContain('Ana Ferreira');

@@ -172,4 +172,160 @@ describe('PatientSignatures', () => {
     pracFixture.detectChanges();
     expect(pracFixture.nativeElement.textContent?.trim()).toBe('');
   });
+
+  it('shows retry action when loading the signed copy fails and reloads on retry', async () => {
+    session.user.set({
+      id: 'u-admin',
+      name: 'Líder',
+      roles: ['Admin'],
+      organizationRole: 'Leader',
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+      staffMemberId: 'staff-admin',
+    });
+
+    const fixture = TestBed.createComponent(PatientSignatures);
+    fixture.componentRef.setInput('patient', patient);
+    fixture.detectChanges();
+
+    http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([
+      {
+        id: 'req-1',
+        patientId: 'pat-1',
+        kind: 'RgpdMarketingConsent',
+        status: 'Signed',
+        statusReason: null,
+        templateRevision: 1,
+        title: 'Consentimento RGPD',
+        createdAtUtc: '2026-11-25T10:00:00Z',
+        expiresAtUtc: '2026-11-25T10:15:00Z',
+        witnessStaffMemberId: 'staff-admin',
+        signedDocumentId: 'doc-1',
+        closedAtUtc: '2026-11-25T10:05:00Z',
+      },
+    ]);
+    fixture.detectChanges();
+
+    const copyBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Ver cópia / PDF'))!;
+    copyBtn.click();
+    fixture.detectChanges();
+
+    http.expectOne('/api/documents/doc-1/copy').flush('erro', { status: 500, statusText: 'Erro' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('gf-dialog') as HTMLElement;
+    expect(dialog.querySelector('gf-alert')?.textContent).toBeTruthy();
+    const retryBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    expect(retryBtn).toBeTruthy();
+
+    retryBtn.click();
+    fixture.detectChanges();
+
+    http.expectOne('/api/documents/doc-1/copy').flush({
+      formatVersion: 1,
+      signedDocumentId: 'doc-1',
+      signingRequestId: 'req-1',
+      kind: 'RgpdMarketingConsent',
+      templateKey: 'rgpd-marketing',
+      templateRevision: 1,
+      rendererVersion: 1,
+      title: 'Consentimento RGPD',
+      documentText: 'Texto assinado.',
+      documentSha256: 'a'.repeat(64),
+      options: { promotionalSms: true, promotionalEmail: false },
+      signerName: 'Beatriz Costa',
+      strokeFormatVersion: 1,
+      strokes: [
+        [
+          [100, 100],
+          [400, 400],
+        ],
+      ],
+      signedAtUtc: '2026-11-25T10:05:00Z',
+      witnessStaffMemberId: 'staff-admin',
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(dialog.textContent).toContain('Texto assinado.');
+    fixture.destroy();
+  });
+
+  it('shows error and retry action when loading team witnesses fails', async () => {
+    session.user.set({
+      id: 'u-admin',
+      name: 'Líder',
+      roles: ['Admin'],
+      organizationRole: 'Leader',
+      capabilities: ['Team.Manage'],
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+      staffMemberId: null,
+    });
+
+    const fixture = TestBed.createComponent(PatientSignatures);
+    fixture.componentRef.setInput('patient', patient);
+    fixture.detectChanges();
+
+    http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([]);
+    fixture.detectChanges();
+
+    const collectBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Recolher assinatura RGPD'))!;
+    collectBtn.click();
+    fixture.detectChanges();
+
+    http
+      .expectOne((req) => req.url.startsWith('/api/team/members'))
+      .flush('erro', { status: 500, statusText: 'Erro' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('gf-dialog') as HTMLElement;
+    expect(dialog.querySelector('gf-alert')?.getAttribute('tone')).toBe('danger');
+    const retryBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Tentar novamente'),
+    )!;
+    expect(retryBtn).toBeTruthy();
+
+    retryBtn.click();
+    fixture.detectChanges();
+
+    http
+      .expectOne((req) => req.url.startsWith('/api/team/members'))
+      .flush({
+        items: [
+          {
+            id: 'staff-1',
+            userId: 'u-1',
+            name: 'Carla Receção',
+            username: 'carla',
+            email: 'carla@example.com',
+            emailConfirmed: true,
+            active: true,
+            assignments: [{ establishmentId: 'c-1', active: true }],
+          },
+        ],
+        page: 1,
+        pageSize: 20,
+        totalCount: 1,
+        totalPages: 1,
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const select = dialog.querySelector('select') as HTMLSelectElement;
+    expect(select.value).toBe('staff-1');
+    fixture.destroy();
+  });
 });
