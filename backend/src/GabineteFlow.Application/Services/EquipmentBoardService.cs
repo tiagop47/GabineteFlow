@@ -1,0 +1,158 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
+
+namespace GabineteFlow.Application.Services;
+
+/// <summary>Reception board of the clinic's machines. Every status and time comes from the server clock;
+/// the next free start reuses the internal slot search, so cleanup and practitioner rules stay identical.</summary>
+public sealed class EquipmentBoardService(
+    IEquipmentRepository store,
+    IClinicRepository clinicStore,
+    ISlotRepository slots,
+    AgendaAccessContext scope,
+    TimeProvider clock
+)
+{
+    public const int StepMinutes = 5;
+
+    public async Task<EquipmentBoard> GetAsync(
+        Guid clinicId,
+        string? date,
+        Guid? equipmentId,
+        CancellationToken ct
+    )
+    {
+        var now = clock.GetUtcNow();
+        var workspace = await clinicStore.GetWorkspaceAsync(clinicId, ct);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone);
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        var day = today;
+        if (date is not null && !DateOnly.TryParseExact(date, "yyyy-MM-dd", out day))
+            throw new DomainException("Indique a data no formato AAAA-MM-DD.");
+        var dayStart = LocalMidnight(day, zone);
+        var dayEnd = LocalMidnight(day.AddDays(1), zone);
+        var data = await store.GetBoardAsync(clinicId, dayStart, dayEnd, equipmentId, ct);
+        // The live status always describes "now", even when another day's list is requested.
+        var current =
+            day == today
+                ? data.Sessions
+                : (await store.GetBoardAsync(clinicId, now, now.AddTicks(1), equipmentId, ct)).Sessions;
+        var practitioners = scope.OwnAgendaOnly
+            ? data.PractitionerIds.Where(id => id == scope.PractitionerId).ToArray()
+            : data.PractitionerIds.ToArray();
+        var from = Align(now > dayStart ? now : dayStart);
+        var items = new List<EquipmentBoardItem>(data.Machines.Count);
+        foreach (var machine in data.Machines)
+        {
+            NextFree? next = null;
+            if (
+                machine is { Active: true, InMaintenance: false, ShortestServiceId: Guid service }
+                && practitioners.Length > 0
+                && from.AddMinutes(machine.ShortestServiceMinutes ?? 0) <= dayEnd
+            )
+            {
+                var found = await slots.SearchManyAsync(
+                    clinicId,
+                    practitioners,
+                    service,
+                    from,
+                    dayEnd,
+                    StepMinutes,
+                    ct
+                );
+                var first = found
+                    .Values.SelectMany(x => x.Items)
+                    .OrderBy(x => x.StartsAt)
+                    .ThenBy(x => x.PractitionerId)
+                    .FirstOrDefault();
+                if (first is not null)
+                    next = new(first.StartsAt, first.PractitionerId);
+            }
+            items.Add(Compose(machine, data.Sessions, current, now, next, ShowName));
+        }
+        return new(day, workspace.TimeZone, now, items);
+    }
+
+    // Employees limited to billed colleagues never receive a colleague's client name here.
+    private bool ShowName(EquipmentBoardSessionRow session) =>
+        !scope.TeamBoardBilledOnly || session.PractitionerId == scope.PractitionerId;
+
+    public sealed record NextFree(DateTimeOffset StartsAtUtc, Guid PractitionerId);
+
+    /// <summary>Pure status rule: a session runs in [start, end); cleaning runs in [end, busyUntil).
+    /// Inactive and maintenance win over occupation because no new session can start.</summary>
+    public static EquipmentBoardItem Compose(
+        EquipmentBoardMachineRow machine,
+        IReadOnlyList<EquipmentBoardSessionRow> daySessions,
+        IReadOnlyList<EquipmentBoardSessionRow> currentSessions,
+        DateTimeOffset now,
+        NextFree? next,
+        Func<EquipmentBoardSessionRow, bool> showName
+    )
+    {
+        var occupying = currentSessions
+            .Where(x => x.EquipmentId == machine.Id && x.StartsAtUtc <= now && x.BusyUntilUtc > now)
+            .ToList();
+        var running = occupying.Where(x => x.EndsAtUtc > now).OrderBy(x => x.EndsAtUtc).FirstOrDefault();
+        DateTimeOffset? busyUntil = occupying.Count == 0 ? null : occupying.Max(x => x.BusyUntilUtc);
+        var status =
+            !machine.Active ? EquipmentBoardStatus.Inactive
+            : machine.InMaintenance ? EquipmentBoardStatus.Maintenance
+            : running is not null ? EquipmentBoardStatus.InSession
+            : occupying.Count > 0 ? EquipmentBoardStatus.Cleaning
+            : EquipmentBoardStatus.Free;
+        var sessions = daySessions
+            .Where(x => x.EquipmentId == machine.Id)
+            .Select(x => new EquipmentBoardSession(
+                x.AppointmentId,
+                x.StartsAtUtc,
+                x.EndsAtUtc,
+                x.BusyUntilUtc,
+                showName(x) ? x.PatientName : null,
+                x.ServiceName,
+                (int)Math.Round((x.EndsAtUtc - x.StartsAtUtc).TotalMinutes),
+                x.Status
+            ))
+            .ToList();
+        var bookable = machine.Active && !machine.InMaintenance && next is not null;
+        return new(
+            machine.Id,
+            machine.Name,
+            machine.ImageUrl,
+            machine.Active,
+            machine.InMaintenance,
+            machine.CleanupMinutes,
+            status,
+            running?.EndsAtUtc,
+            busyUntil,
+            bookable ? next!.StartsAtUtc : null,
+            bookable ? machine.ShortestServiceId : null,
+            bookable ? machine.ShortestServiceName : null,
+            bookable ? machine.ShortestServiceMinutes : null,
+            bookable ? next!.PractitionerId : null,
+            sessions
+        );
+    }
+
+    private static DateTimeOffset LocalMidnight(DateOnly day, TimeZoneInfo zone) =>
+        new(
+            TimeZoneInfo.ConvertTimeToUtc(
+                DateTime.SpecifyKind(day.ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified),
+                zone
+            ),
+            TimeSpan.Zero
+        );
+
+    // Next whole step at or after the instant, in UTC.
+    private static DateTimeOffset Align(DateTimeOffset value)
+    {
+        var utc = value.ToUniversalTime();
+        var floor = new DateTimeOffset(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, 0, TimeSpan.Zero);
+        var minutes = (StepMinutes - floor.Minute % StepMinutes) % StepMinutes;
+        if (minutes == 0 && floor < utc)
+            minutes = StepMinutes;
+        return floor.AddMinutes(minutes);
+    }
+}

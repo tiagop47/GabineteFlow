@@ -108,6 +108,12 @@ export class Shell implements OnInit {
         visible: () => this.session.canReadAgenda(),
       },
       {
+        path: '/maquinas-hoje',
+        label: 'Máquinas',
+        icon: 'clock',
+        visible: () => this.session.can('Agenda.ReadTeam') || this.session.can('Agenda.ReadBoard'),
+      },
+      {
         path: '/pacientes',
         label: 'Pacientes',
         icon: 'people',

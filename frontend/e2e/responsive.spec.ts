@@ -6,6 +6,7 @@ import { installMockApi } from './visual/mock-api';
 // an empty screen would hide most of these defects.
 const routes = [
   'hoje',
+  'maquinas-hoje',
   'agenda',
   'pacientes',
   'paciente',

@@ -118,6 +118,13 @@ export const routes: Routes = [
         loadComponent: () => import('./features/today/today').then((m) => m.Today),
       },
       {
+        path: 'maquinas-hoje',
+        canActivate: [permitted('Agenda.ReadTeam', 'Agenda.ReadBoard')],
+        title: 'Máquinas hoje · GabineteFlow',
+        loadComponent: () =>
+          import('./features/equipment/equipment-board').then((m) => m.EquipmentBoardPage),
+      },
+      {
         path: 'agenda',
         canActivate: [agendaReader],
         runGuardsAndResolvers: 'always',

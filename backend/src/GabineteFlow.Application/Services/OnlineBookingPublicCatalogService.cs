@@ -171,6 +171,67 @@ public sealed class OnlineBookingPublicCatalogService(
             .ToList();
     }
 
+    /// <summary>Estimated next free start today per published machine, with the same published hours, notice
+    /// window and occupancy rules as the public slot search. Online requests still need confirmation.</summary>
+    public async Task<IReadOnlyList<PublicEquipmentAvailability>> GetEquipmentAvailabilityAsync(
+        PublicBookingTarget target,
+        CancellationToken ct
+    )
+    {
+        var settings = await Settings(target, ct);
+        var machines = await booking.ListPublishedEquipmentStateAsync(target.ClinicId, ct);
+        if (machines.Count == 0)
+            return [];
+        var (_, zone) = await booking.GetClinicAsync(target.ClinicId, ct);
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
+        var now = clock.GetUtcNow();
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, tz).DateTime);
+        var (dayStart, dayEnd) = OnlineBookingSlotHelper.DayBounds(today, tz);
+        var (earliest, latest) = OnlineBookingSlotHelper.Window(settings, now);
+        var from = OnlineBookingSlotHelper
+            .Align(dayStart > earliest ? dayStart : earliest, OnlineBookingService.StepMinutes)
+            .ToUniversalTime();
+        var to = (dayEnd < latest ? dayEnd : latest).ToUniversalTime();
+        var services = (await booking.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct))
+            .Where(x => x.EquipmentId is not null)
+            .OrderBy(x => x.DurationMinutes)
+            .ThenBy(x => x.Id)
+            .ToList();
+        var practitioners = (await booking.ListBookablePractitionersAsync(target.ClinicId, ct))
+            .Select(p => p.Id)
+            .ToArray();
+        var result = new List<PublicEquipmentAvailability>(machines.Count);
+        foreach (var machine in machines)
+        {
+            DateTimeOffset? next = null;
+            Guid? serviceId = null;
+            if (!machine.InMaintenance && practitioners.Length > 0)
+                foreach (var service in services.Where(x => x.EquipmentId == machine.EquipmentId))
+                {
+                    if (from.AddMinutes(service.DurationMinutes) > to)
+                        continue;
+                    var found = await slots.SearchManyAsync(
+                        target.ClinicId,
+                        practitioners,
+                        service.Id,
+                        from,
+                        to,
+                        OnlineBookingService.StepMinutes,
+                        ct
+                    );
+                    var first = found.Values.SelectMany(x => x.Items).Min(x => (DateTimeOffset?)x.StartsAt);
+                    // Shorter services come first, so a tie keeps the shortest one.
+                    if (first is not null && (next is null || first < next))
+                    {
+                        next = first;
+                        serviceId = service.Id;
+                    }
+                }
+            result.Add(machine with { NextFreeStartsAtUtc = next, ServiceId = serviceId });
+        }
+        return result;
+    }
+
     public Task<OnlineBookingReceipt> RequestAsync(
         PublicBookingTarget target,
         OnlineBookingRequest request,
