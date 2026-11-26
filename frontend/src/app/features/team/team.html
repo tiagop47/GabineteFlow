@@ -404,12 +404,18 @@
         <option value="Admin">Responsável do gabinete</option>
       </select></label
     >
-    @if (roleChoice() === 'Practitioner') {
+    @if (roleChoice() === 'Practitioner') { @let profile = currentProfile();
     <label
-      >Perfil de agenda<select gfField formControlName="practitionerId">
-        <option value="">
-          {{ currentProfile() ? 'Manter ' + profileLabel(currentProfile()!) : 'Criar perfil novo com
-          o nome da pessoa' }}
+      >Perfil de agenda<select
+        gfField
+        formControlName="practitionerId"
+        [attr.aria-describedby]="profile && profile.name !== member.name ? 'team-profile-name-warning' : null"
+      >
+        @if (profile) {
+        <option value="">Manter {{ profileLabel(profile) }}</option>
+        }
+        <option [value]="profile ? createProfileOption : ''" [disabled]="!!profile?.appointments">
+          Criar perfil novo com o nome da pessoa
         </option>
         @for (profile of availableProfiles(); track profile.id) {
         <option [value]="profile.id">Usar perfil antigo: {{ profileLabel(profile) }}</option>
@@ -421,13 +427,21 @@
       {{ busy() ? 'A guardar…' : 'Guardar acesso' }}
     </button>
   </form>
-  @if (roleChoice() === 'Practitioner' && availableProfiles().length) {
+  @if (roleChoice() === 'Practitioner') { @if (currentProfile(); as profile) { @if (profile.name !==
+  member.name) {
+  <p class="subtle" id="team-profile-name-warning">
+    O perfil tem um nome antigo. Ao guardar o funcionário, fica com o nome da pessoa.
+  </p>
+  } } @if (availableProfiles().length) {
   <p class="subtle">
     Há perfis de agenda neste gabinete sem funcionário. Ao escolher um, as marcações desse perfil
-    passam para esta pessoa e o perfil fica com o nome dela. Só é possível trocar enquanto o perfil
-    atual da pessoa nunca foi usado (sem marcações, registos clínicos ou horários).
+    passam para esta pessoa e o perfil fica com o nome dela.
   </p>
-  }
+  } @if (currentProfile()) {
+  <p class="subtle">
+    Só é possível trocar o perfil atual enquanto não tiver marcações, registos clínicos ou horários.
+  </p>
+  } }
   <p class="subtle">
     O perfil de Funcionário dá acesso apenas à própria agenda e aos dados permitidos do gabinete.
     Outros papéis devem ser atribuídos explicitamente.

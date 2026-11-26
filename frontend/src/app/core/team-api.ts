@@ -119,6 +119,7 @@ export class TeamApi {
     establishmentId: string,
     role: string,
     practitionerId?: string | null,
+    createNewProfile = false,
   ) {
     const existing = member.assignments.find((a) => a.establishmentId === establishmentId);
     return this.http.put<TeamMember>(
@@ -127,7 +128,10 @@ export class TeamApi {
         role,
         version: existing?.version ?? 0,
         practitionerId:
-          role === 'Practitioner' ? practitionerId || (existing?.practitionerId ?? null) : null,
+          role === 'Practitioner' && !createNewProfile
+            ? practitionerId || (existing?.practitionerId ?? null)
+            : null,
+        createNewProfile,
       },
     );
   }

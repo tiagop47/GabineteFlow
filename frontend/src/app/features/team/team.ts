@@ -131,6 +131,7 @@ export class Team {
     active: [true],
     transferBufferMinutes: [0, [Validators.required, Validators.min(0), Validators.max(180)]],
   });
+  protected readonly createProfileOption = 'create-new';
   protected readonly assignmentForm = this.fb.nonNullable.group({
     establishmentId: ['', Validators.required],
     role: ['Practitioner', Validators.required],
@@ -488,6 +489,7 @@ export class Team {
     inlineError?.set('');
     try {
       this.replace(await firstValueFrom(this.api.update(member, this.editForm.getRawValue())));
+      await this.loadProfiles(this.assignmentForm.controls.establishmentId.value);
       this.toast.show('Funcionário atualizado.', { tone: 'success' });
       return true;
     } catch (e) {
@@ -514,13 +516,26 @@ export class Team {
     this.busy.set(true);
     try {
       const { establishmentId, role, practitionerId } = this.assignmentForm.getRawValue();
+      const createNewProfile =
+        role === 'Practitioner' && practitionerId === this.createProfileOption;
+      const profileId = role === 'Practitioner' && !createNewProfile ? practitionerId : '';
       this.replace(
-        await firstValueFrom(this.api.assign(member, establishmentId, role, practitionerId)),
+        await firstValueFrom(
+          this.api.assign(
+            member,
+            establishmentId,
+            role,
+            createNewProfile ? null : profileId,
+            createNewProfile,
+          ),
+        ),
       );
       this.toast.show(
-        practitionerId
-          ? 'Perfil de agenda associado. As marcações desse perfil passam a aparecer na agenda desta pessoa.'
-          : 'Acesso ao estabelecimento guardado.',
+        createNewProfile
+          ? 'Perfil de agenda criado.'
+          : profileId
+            ? 'Perfil de agenda associado. As marcações desse perfil passam a aparecer na agenda desta pessoa.'
+            : 'Acesso ao estabelecimento guardado.',
         { tone: 'success' },
       );
       this.assignmentForm.controls.practitionerId.setValue('');

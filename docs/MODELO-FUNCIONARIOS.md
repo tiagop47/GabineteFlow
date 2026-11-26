@@ -17,7 +17,8 @@ Associar sempre por ID, nunca por nomes ou username. Um colaborador pode ter per
 - Líder e receção não ganham perfil clínico automaticamente. O líder pode ativar a própria agenda; receção sem perfil não aparece como profissional marcável.
 - Equipa conta pessoas; agenda conta perfis. As contagens podem ser diferentes e corretas.
 - Perfil antigo sem ligação a pessoa ativa não é elegível para marcações novas, mas consultas e perfil históricos não são apagados.
-- Renomear a pessoa propaga aos perfis ligados; a API recusa nomes divergentes alterados só no perfil. Não duplicar pessoas para sincronizar nomes. Em modo organização, `POST /api/practitioners` devolve 400. O perfil é atribuído pelo percurso de equipa.
+- Guardar a pessoa sincroniza o nome de todos os perfis ligados na empresa, em todos os gabinetes, na mesma transação e com auditoria. Também corrige divergências antigas quando o nome da pessoa fica igual. A API recusa nomes divergentes alterados só no perfil. Não duplicar pessoas para sincronizar nomes. Em modo organização, `POST /api/practitioners` devolve 400. O perfil é atribuído pelo percurso de equipa.
+- O seletor de perfil permite manter o atual, usar um perfil sem funcionário ou criar um novo com o nome da pessoa. A troca exige que o perfil atual nunca tenha sido usado em marcações, registos clínicos ou horários.
 - Revogar um acesso, desativar a pessoa, bloquear a conta e retirar o perfil são ações distintas. Preservar IDs/histórico e não alargar permissões para esconder falhas de associação.
 - Ao trocar gabinete, limpar seleção/listas anteriores e ignorar respostas tardias. Um resultado do gabinete anterior não pode substituir o atual.
 
