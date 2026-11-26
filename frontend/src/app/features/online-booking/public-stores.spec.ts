@@ -108,21 +108,23 @@ describe('Escolha de loja (/lojas)', () => {
     expect(links[0].textContent?.trim()).toBe('Ver loja: Loja Lousada');
     expect(links[1].textContent?.trim()).toBe('Marcar: Loja Lousada');
 
-    // Loja sem marcação online não oferece a ação «Marcar».
+    // Loja sem marcação online não oferece a ação «Marcar» e mantém a área de capa neutra.
     const paredes = cards[1].querySelectorAll('a[gfButton]');
     expect(paredes).toHaveLength(1);
     expect(paredes[0].getAttribute('href')).toBe('/g/loja-paredes');
     expect(cards[1].querySelector('img')).toBeNull();
+    expect(cards[1].querySelector('[data-testid="store-cover-placeholder"]')).not.toBeNull();
 
     // Telefone sem algarismos fica como texto, sem ligação tel:.
     const penafiel = cards[2];
     expect(penafiel.querySelector('a[href^="tel:"]')).toBeNull();
     expect(penafiel.textContent).toContain('---');
 
-    // Uma capa indisponível desaparece sem afetar o cartão.
+    // Uma capa indisponível cai para o marcador neutro sem afetar o cartão.
     cover?.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(cards[0].querySelector('img')).toBeNull();
+    expect(cards[0].querySelector('[data-testid="store-cover-placeholder"]')).not.toBeNull();
     expect(cards[0].textContent).toContain('Loja Lousada');
   });
 
