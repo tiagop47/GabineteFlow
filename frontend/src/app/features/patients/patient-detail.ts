@@ -1,6 +1,7 @@
 import { whatsappContactUrl } from '../../core/contact-links';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -8,6 +9,7 @@ import {
   ElementRef,
   HostListener,
   inject,
+  Injector,
   input,
   signal,
   viewChild,
@@ -102,7 +104,9 @@ export class PatientDetail {
     );
   });
   protected readonly moreOpen = signal(false);
+  private readonly injector = inject(Injector);
   private readonly moreTrigger = viewChild<ElementRef<HTMLButtonElement>>('moreTrigger');
+  private readonly moreActions = viewChild<ElementRef<HTMLElement>>('moreActions');
 
   protected readonly activeTab = signal<'clinical' | 'appointments' | 'purchases'>(
     this.canManageClinical() ? 'clinical' : 'appointments',
@@ -306,6 +310,26 @@ export class PatientDetail {
     this.toast.show(notice, { tone: 'success' });
     this.reloadPatient();
     this.reload();
+  }
+
+  protected toggleMoreActions(): void {
+    this.moreOpen.update((open) => !open);
+    if (!this.moreOpen()) return;
+    afterNextRender(
+      () => {
+        if (this.moreOpen())
+          this.moreActions()
+            ?.nativeElement.querySelector<HTMLButtonElement>('button:enabled')
+            ?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  protected onMoreActionsFocusOut(event: FocusEvent): void {
+    const container = event.currentTarget as HTMLElement;
+    if (this.moreOpen() && !container.contains(event.relatedTarget as Node | null))
+      this.moreOpen.set(false);
   }
 
   @HostListener('document:click', ['$event'])

@@ -40,7 +40,7 @@
     <gf-icon name="plus" />Marcar
   </button>
   @if (secondaryActions() > 1) {
-  <div actions class="relative" data-more-actions>
+  <div actions class="relative" data-more-actions (focusout)="onMoreActionsFocusOut($event)">
     <button
       #moreTrigger
       gfButton
@@ -49,11 +49,12 @@
       class="max-md:w-full"
       aria-controls="patient-more-actions"
       [attr.aria-expanded]="moreOpen()"
-      (click)="moreOpen.update((open) => !open)"
+      (click)="toggleMoreActions()"
     >
       Mais ações <gf-icon name="chevronDown" />
     </button>
     <div
+      #moreActions
       id="patient-more-actions"
       [hidden]="!moreOpen()"
       class="absolute right-0 z-20 mt-1 flex w-56 flex-col gap-0.5 rounded-md border border-line bg-surface p-1 text-left shadow-card"
