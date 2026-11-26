@@ -6,13 +6,13 @@ import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { AppointmentDetail } from './appointment-detail';
 
-describe('Recebimento da consulta', () => {
+describe('Recebimento da marcação', () => {
   const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
   const appointment = {
     id: 'appointment',
     patientId: 'patient',
     patientName: 'Ana',
-    serviceName: 'Consulta',
+    serviceName: 'Marcação',
     practitionerName: 'Miguel',
     startsAt: '2026-10-15T08:00:00Z',
     endsAt: '2026-10-15T08:45:00Z',
@@ -27,7 +27,7 @@ describe('Recebimento da consulta', () => {
     type: 'Income',
     amount: 35,
     method: 'Cash',
-    description: 'Consulta',
+    description: 'Marcação',
     createdAt: '2026-10-18T19:00:00Z',
     createdBy: 'admin',
   };
@@ -285,7 +285,7 @@ describe('Recebimento da consulta', () => {
     expect(fixture.nativeElement.textContent).toContain('Pagamento registado · 35,00');
   });
 
-  it('liquida consulta gratuita (0,00 €) sem criar movimento de caixa e atualiza o estado para liquidada', async () => {
+  it('liquida marcação gratuita (0,00 €) sem criar movimento de caixa e atualiza o estado para liquidada', async () => {
     const freeAppointment = { ...appointment, expectedPrice: 0 };
     api.appointment.mockReturnValue(
       of({ ...details, appointment: freeAppointment, payment: null }),
@@ -301,7 +301,7 @@ describe('Recebimento da consulta', () => {
       fixture.nativeElement.querySelectorAll('button'),
     ) as HTMLButtonElement[];
     const settleBtn = buttons.find(
-      (b) => b.textContent?.trim() === 'Liquidar consulta gratuita (0,00 €)',
+      (b) => b.textContent?.trim() === 'Liquidar marcação gratuita (0,00 €)',
     );
     expect(settleBtn).toBeDefined();
 
@@ -311,12 +311,12 @@ describe('Recebimento da consulta', () => {
 
     expect(api.settleFreeAppointment).toHaveBeenCalledTimes(1);
     expect(api.addCashMovement).not.toHaveBeenCalled();
-    expect(fixture.nativeElement.textContent).toContain('Consulta liquidada · 0,00 € (isenta)');
+    expect(fixture.nativeElement.textContent).toContain('Marcação liquidada · 0,00 € (isenta)');
     expect(fixture.nativeElement.textContent).not.toContain('Registar pagamento');
   });
 
   it.each([35, undefined])(
-    'não presume isenção quando falta o recibo de uma consulta paga com preço %s',
+    'não presume isenção quando falta o recibo de uma marcação paga com preço %s',
     async (expectedPrice) => {
       const paid = { ...appointment, expectedPrice, paymentRecorded: true };
       api.appointment.mockReturnValue(of({ ...details, appointment: paid, payment: null }));
