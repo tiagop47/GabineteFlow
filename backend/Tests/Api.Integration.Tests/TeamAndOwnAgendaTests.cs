@@ -1406,6 +1406,135 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Saving_a_team_member_synchronizes_linked_names_in_both_workspaces()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader);
+        var oldDemo = new Practitioner(world.SecondClinic, "DEMO - Ana Silva");
+        var unrelated = new Practitioner(world.SecondClinic, oldDemo.Name);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        db.Practitioners.AddRange(oldDemo, unrelated);
+        await db.SaveChangesAsync();
+
+        var endpoint = $"/api/team/members/{employee.Member.Id}";
+        var secondAccess = $"{endpoint}/assignments/{world.SecondClinic}";
+        using var reused = await Send(
+            leader,
+            HttpMethod.Put,
+            secondAccess,
+            new AssignTeamMember("Practitioner", oldDemo.Id)
+        );
+        Assert.Equal(HttpStatusCode.OK, reused.StatusCode);
+        var profilesPath = $"/api/team/establishments/{world.SecondClinic}/agenda-profiles";
+        var reusedProfile = Assert.Single(
+            (await leader.GetFromJsonAsync<AgendaProfileView[]>(profilesPath))!,
+            x => x.Id == oldDemo.Id
+        );
+        Assert.Equal(employee.Member.Id, reusedProfile.StaffMemberId);
+        Assert.Equal(employee.Member.Name, reusedProfile.Name);
+
+        const string name = "Tiago Peixoto";
+        using var renamed = await Send(
+            leader,
+            HttpMethod.Put,
+            endpoint,
+            new UpdateTeamMember(name, true, 0, employee.Member.Version)
+        );
+        Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+        var member = (await renamed.Content.ReadFromJsonAsync<TeamMemberView>())!;
+        var profiles = await db
+            .Practitioners.AsNoTracking()
+            .Where(x => x.Id == employee.Practitioner || x.Id == oldDemo.Id)
+            .ToListAsync();
+        Assert.Equal(2, profiles.Count);
+        Assert.All(profiles, x => Assert.Equal(name, x.Name));
+
+        // Model a divergent name left in stored data by an earlier version or import.
+        db.ChangeTracker.Clear();
+        var stale = await db.Practitioners.SingleAsync(x => x.Id == oldDemo.Id);
+        stale.Update("DEMO - Ana Silva", stale.TypeId);
+        await db.SaveChangesAsync();
+
+        using var saved = await Send(
+            leader,
+            HttpMethod.Put,
+            endpoint,
+            new UpdateTeamMember(name, true, 0, member.Version)
+        );
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var listed = (await leader.GetFromJsonAsync<AgendaProfileView[]>(profilesPath))!;
+        var repaired = Assert.Single(listed, x => x.Id == oldDemo.Id);
+        Assert.Equal(employee.Member.Id, repaired.StaffMemberId);
+        Assert.Equal(name, repaired.Name);
+        Assert.Equal(unrelated.Name, Assert.Single(listed, x => x.Id == unrelated.Id).Name);
+        Assert.Equal(
+            2,
+            await db.AuditEntries.CountAsync(x =>
+                x.ClinicId == world.Clinic && x.ResourceId == member.Id && x.Action == "Team.MemberUpdated"
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Leader_can_explicitly_create_a_new_team_profile_only_while_the_current_one_is_unused()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader);
+        var path = $"/api/team/members/{employee.Member.Id}/assignments/{world.Clinic}";
+        using var created = await Send(
+            leader,
+            HttpMethod.Put,
+            path,
+            new
+            {
+                role = "Practitioner",
+                createNewProfile = true,
+                version = 1,
+            }
+        );
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var assignment = Assert.Single(
+            (await created.Content.ReadFromJsonAsync<TeamMemberView>())!.Assignments
+        );
+        var newId = Assert.IsType<Guid>(assignment.PractitionerId);
+        Assert.NotEqual(employee.Practitioner, newId);
+        var profiles = (
+            await leader.GetFromJsonAsync<AgendaProfileView[]>(
+                $"/api/team/establishments/{world.Clinic}/agenda-profiles"
+            )
+        )!;
+        var previous = Assert.Single(profiles, x => x.Id == employee.Practitioner);
+        Assert.False(previous.Active);
+        Assert.Null(previous.StaffMemberId);
+        var current = Assert.Single(profiles, x => x.Id == newId);
+        Assert.Equal(employee.Member.Id, current.StaffMemberId);
+        Assert.Equal(employee.Member.Name, current.Name);
+
+        await SeedExistingAppointment(world.Clinic, await Resources(world.Clinic), newId);
+        using var blocked = await Send(
+            leader,
+            HttpMethod.Put,
+            path,
+            new
+            {
+                role = "Practitioner",
+                createNewProfile = true,
+                version = assignment.Version,
+            }
+        );
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        profiles = (
+            await leader.GetFromJsonAsync<AgendaProfileView[]>(
+                $"/api/team/establishments/{world.Clinic}/agenda-profiles"
+            )
+        )!;
+        Assert.Equal(newId, Assert.Single(profiles, x => x.StaffMemberId == employee.Member.Id).Id);
+    }
+
+    [PostgresFact]
     public async Task Leader_gives_an_old_agenda_profile_to_a_team_member_only_while_the_current_one_is_unused()
     {
         await using var world = await CreateWorld();
