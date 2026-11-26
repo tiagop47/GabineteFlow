@@ -167,6 +167,9 @@ describe('Máquinas hoje', () => {
     fixture.detectChanges();
 
     expect(card(html, 'A').getAttribute('aria-pressed')).toBe('true');
+    expect(html.querySelector('[data-testid="next-free-service"]')?.textContent?.trim()).toBe(
+      'Próxima vaga para Solário 20 min.',
+    );
     const sessions = html.querySelector('[data-testid="machine-sessions"]')?.textContent ?? '';
     expect(sessions).toContain('10:00–10:20 · Ana Silva · Solário 20 min · +5 min limpeza');
     const book = Array.from(html.querySelectorAll('button')).find((b) =>
@@ -184,6 +187,28 @@ describe('Máquinas hoje', () => {
     expect(selects).toEqual(expect.arrayContaining(['svc-20', 'ana']));
     const startsAt = editor.querySelector<HTMLInputElement>('input[type="datetime-local"]');
     expect(startsAt?.value).toBe('2026-11-07T10:25');
+  });
+
+  it('acrescenta a duração entre parênteses quando o nome do serviço ainda não a inclui', async () => {
+    api.equipmentBoard.mockReturnValue(
+      of({
+        ...board,
+        items: [
+          machine('A', {
+            nextFreeServiceName: 'Solário vertical',
+            nextFreeDurationMinutes: 15,
+          }),
+        ],
+      }),
+    );
+    const fixture = await start();
+    const html = fixture.nativeElement as HTMLElement;
+    card(html, 'A').click();
+    fixture.detectChanges();
+
+    expect(html.querySelector('[data-testid="next-free-service"]')?.textContent?.trim()).toBe(
+      'Próxima vaga para Solário vertical (15 min).',
+    );
   });
 
   it('uma falha de atualização conserva a última leitura e avisa', async () => {
