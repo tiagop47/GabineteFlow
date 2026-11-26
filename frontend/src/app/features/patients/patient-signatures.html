@@ -54,17 +54,16 @@
     <div class="flex flex-col gap-1">
       <div class="flex flex-wrap items-center gap-2">
         <strong class="text-sm text-ink">
-          {{ latest.documentTitle || 'Consentimento RGPD e comunicações' }}
+          {{ latest.title || 'Consentimento RGPD e comunicações' }}
         </strong>
         <gf-badge [tone]="statusTone(latest.status)"> {{ statusLabel(latest.status) }} </gf-badge>
       </div>
       <p class="m-0 text-sm text-muted">
-        @if (latest.status === 'Signed' && latest.signedAtUtc) { Assinado em {{
-        formatDateTime(latest.signedAtUtc) }} } @else if (latest.status === 'Pending') { Pedido
+        @if (latest.status === 'Signed' && latest.closedAtUtc) { Assinado em {{
+        formatDateTime(latest.closedAtUtc) }} } @else if (latest.status === 'Pending') { Pedido
         aberto em {{ formatDateTime(latest.createdAtUtc) }} · expira em {{
         formatDateTime(latest.expiresAtUtc) }} } @else { Último pedido registado em {{
-        formatDateTime(latest.createdAtUtc) }} } @if (latest.witnessName) { · Testemunha: {{
-        latest.witnessName }} }
+        formatDateTime(latest.createdAtUtc) }} }
       </p>
     </div>
 
@@ -113,7 +112,12 @@
       </select>
     </label>
 
-    @if (createError()) {
+    @if (!witnessLoading() && witnessOptions().length === 0) {
+    <gf-alert tone="warning">
+      Não existe nenhuma testemunha ativa neste gabinete. Crie o seu perfil de colaborador em Equipa
+      ou associe um colaborador ao gabinete antes de recolher assinaturas.
+    </gf-alert>
+    } @if (createError()) {
     <gf-alert tone="danger">{{ createError() }}</gf-alert>
     }
 

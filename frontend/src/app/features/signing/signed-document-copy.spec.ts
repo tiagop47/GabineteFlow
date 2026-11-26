@@ -5,8 +5,14 @@ import { SignedDocumentCopyView } from './signed-document-copy';
 
 describe('SignedDocumentCopyView', () => {
   const sampleCopy: SignedDocumentCopy = {
+    formatVersion: 1,
     signedDocumentId: 'doc-1',
-    documentTitle: 'Consentimento RGPD e comunicações',
+    signingRequestId: 'req-1',
+    kind: 'RgpdMarketingConsent',
+    templateKey: 'rgpd-marketing',
+    templateRevision: 1,
+    rendererVersion: 1,
+    title: 'Consentimento RGPD e comunicações',
     documentText: 'Autorizo o tratamento dos dados pessoais conforme descrito.',
     documentSha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
     options: {
@@ -14,6 +20,7 @@ describe('SignedDocumentCopyView', () => {
       promotionalEmail: false,
     },
     signerName: 'Ana Ferreira',
+    strokeFormatVersion: 1,
     signedAtUtc: '2026-11-25T14:30:00Z',
     strokes: [
       [
@@ -25,7 +32,8 @@ describe('SignedDocumentCopyView', () => {
         [2500, 1200],
       ],
     ],
-    witnessName: 'Carla Receção',
+    witnessStaffMemberId: 'staff-1',
+    clinicId: 'clinic-1',
     clinicName: 'Clínica Sol',
   };
 
@@ -39,7 +47,7 @@ describe('SignedDocumentCopyView', () => {
     expect(el.textContent).toContain('Consentimento RGPD e comunicações');
     expect(el.textContent).toContain('Autorizo o tratamento dos dados pessoais conforme descrito.');
     expect(el.textContent).toContain('Ana Ferreira');
-    expect(el.textContent).toContain('Carla Receção');
+    expect(el.textContent).toContain('Clínica Sol');
     expect(el.textContent).toContain(sampleCopy.documentSha256);
     expect(el.textContent).toContain('Sim');
     expect(el.textContent).toContain('Não');

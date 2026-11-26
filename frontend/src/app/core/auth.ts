@@ -93,6 +93,7 @@ export class Session {
   readonly defaultEstablishmentId = signal<string | null>(storedDefaultEstablishment());
   readonly selectionRequired = signal(false);
   readonly reauthenticationRequired = signal(false);
+  readonly signingModeActive = signal(false);
   operatorName(actorId: string): string {
     const user = this.user();
     if (user?.id === actorId) return user.name || 'Operador';
@@ -249,6 +250,7 @@ export class Auth {
     }
     this.session.user.set(user);
     this.session.selectionRequired.set(false);
+    this.session.signingModeActive.set(false);
   }
   async restore(): Promise<boolean> {
     if (this.session.user()) return true;
@@ -264,6 +266,16 @@ export class Auth {
       );
       return true;
     } catch (error) {
+      if (
+        error instanceof HttpErrorResponse &&
+        error.status === 423 &&
+        error.error?.code === 'SigningModeActive'
+      ) {
+        this.session.user.set(null);
+        this.session.selectionRequired.set(false);
+        this.session.signingModeActive.set(true);
+        return false;
+      }
       if (needsSelection(error)) {
         try {
           const items = (await this.establishments()).filter((item) => item.operational !== false);
@@ -280,6 +292,7 @@ export class Auth {
       }
       this.session.user.set(null);
       this.session.selectionRequired.set(needsSelection(error));
+      this.session.signingModeActive.set(false);
       return false;
     }
   }
@@ -513,6 +526,16 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
       }
       if (
         error instanceof HttpErrorResponse &&
+        error.status === 423 &&
+        error.error?.code === 'SigningModeActive'
+      ) {
+        session.signingModeActive.set(true);
+        if (!quiet && !isPublicPageRoute(router.url ?? '')) {
+          void router.navigate(['/assinar'], { replaceUrl: true });
+        }
+      }
+      if (
+        error instanceof HttpErrorResponse &&
         error.error?.code === 'EstablishmentSelectionRequired' &&
         currentContext &&
         !session.user() &&
@@ -533,10 +556,12 @@ export const authenticated: CanActivateFn = async (_route, state) => {
   const router = inject(Router);
   const session = inject(Session);
   if (session.reauthenticationRequired()) return false;
-  if (!(await auth.restore()))
+  if (!(await auth.restore())) {
+    if (session.signingModeActive()) return router.createUrlTree(['/assinar']);
     return router.createUrlTree([session.selectionRequired() ? '/estabelecimentos' : '/entrar'], {
       queryParams: { returnUrl: state.url },
     });
+  }
   // A password set by someone else must be replaced before anything else is reachable.
   return session.user()?.mustChangePassword && !state.url.startsWith('/conta')
     ? router.createUrlTree(['/conta'], { queryParams: { returnUrl: state.url } })

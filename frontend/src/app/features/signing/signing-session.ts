@@ -17,6 +17,7 @@ import { SignedDocumentCopyView } from './signed-document-copy';
 import {
   SignedDocumentCopy,
   SigningApi,
+  SigningChoices,
   SigningOptionDefinition,
   SigningSessionState,
   StrokePolyline,
@@ -136,7 +137,7 @@ export class SigningSession implements OnInit {
       try {
         await firstValueFrom(this.api.openSession(staged.requestId, staged.accessSecret));
       } catch (error) {
-        this.handleTerminalOrLoadError(error);
+        await this.handleTerminalOrLoadError(error);
         return;
       }
     }
@@ -151,7 +152,7 @@ export class SigningSession implements OnInit {
       const state = await firstValueFrom(this.api.getSession());
       this.applySessionState(state);
     } catch (error) {
-      this.handleTerminalOrLoadError(error);
+      await this.handleTerminalOrLoadError(error);
     }
   }
 
@@ -173,9 +174,7 @@ export class SigningSession implements OnInit {
     }
 
     const definitions =
-      state.optionsSchema && state.optionsSchema.length > 0
-        ? state.optionsSchema
-        : DEFAULT_RGPD_OPTIONS;
+      state.options && state.options.length > 0 ? state.options : DEFAULT_RGPD_OPTIONS;
     this.optionDefinitions.set(definitions);
 
     // Initialize every option explicitly to null (never pre-selected).
@@ -185,13 +184,13 @@ export class SigningSession implements OnInit {
     }
     this.optionValues.set(initialOptions);
     this.documentTitle.set(state.title || 'Consentimento RGPD e comunicações');
-    this.renderedText.set(state.documentText ?? '');
-    this.renderedSha256.set(state.documentSha256 ?? '');
+    this.renderedText.set(state.renderedText ?? '');
+    this.renderedSha256.set(state.renderedSha256 ?? '');
     this.rendererVersion.set(state.rendererVersion ?? 1);
     this.phase.set('pending');
   }
 
-  private handleTerminalOrLoadError(error: unknown): void {
+  private async handleTerminalOrLoadError(error: unknown): Promise<void> {
     if (error instanceof HttpErrorResponse) {
       if (error.status === 410) {
         this.phase.set('expired');
@@ -201,7 +200,20 @@ export class SigningSession implements OnInit {
         this.phase.set('cancelled');
         return;
       }
-      if (error.status === 401 || error.status === 404) {
+      if (error.status === 401) {
+        // A session closed on another device answers 401 on GET /session while its cookie still
+        // locks the team API (423). Probing /session/csrf distinguishes that from no cookie.
+        try {
+          const { token } = await firstValueFrom(this.api.getSessionCsrf());
+          this.csrfToken.set(token);
+          this.phase.set('cancelled');
+          return;
+        } catch {
+          this.phase.set('unavailable');
+          return;
+        }
+      }
+      if (error.status === 404) {
         this.phase.set('unavailable');
         return;
       }
@@ -217,13 +229,21 @@ export class SigningSession implements OnInit {
     void this.refreshPreview();
   }
 
+  private currentPreviewChoices(): SigningChoices {
+    const values = this.optionValues();
+    return {
+      promotionalSms: values['promotionalSms'] === true,
+      promotionalEmail: values['promotionalEmail'] === true,
+    };
+  }
+
   protected async refreshPreview(): Promise<void> {
     const token = this.csrfToken();
     if (!token) return;
     this.previewPending.set(true);
     this.previewError.set('');
     try {
-      const result = await firstValueFrom(this.api.preview(this.optionValues(), token));
+      const result = await firstValueFrom(this.api.preview(this.currentPreviewChoices(), token));
       this.renderedText.set(result.renderedText);
       this.renderedSha256.set(result.renderedSha256);
       this.rendererVersion.set(result.rendererVersion);
@@ -269,12 +289,16 @@ export class SigningSession implements OnInit {
       return;
     }
 
-    const confirmedOptions: Record<string, boolean> = {};
-    for (const def of this.optionDefinitions()) {
-      const value = this.optionValues()[def.key];
-      if (value !== true && value !== false) return;
-      confirmedOptions[def.key] = value;
+    const values = this.optionValues();
+    const promotionalSms = values['promotionalSms'];
+    const promotionalEmail = values['promotionalEmail'];
+    if (
+      (promotionalSms !== true && promotionalSms !== false) ||
+      (promotionalEmail !== true && promotionalEmail !== false)
+    ) {
+      return;
     }
+    const confirmedOptions: SigningChoices = { promotionalSms, promotionalEmail };
 
     this.submitting.set(true);
     this.submitError.set('');
@@ -303,6 +327,7 @@ export class SigningSession implements OnInit {
         if (error.status === 409) {
           const code = String(error.error?.code ?? '');
           if (
+            code === 'DocumentChanged' ||
             code === 'DocumentHashMismatch' ||
             code === 'StaleDocument' ||
             code === 'PreviewOutdated'

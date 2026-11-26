@@ -141,13 +141,16 @@ describe('PatientSignatures', () => {
       {
         id: 'req-1',
         patientId: 'pat-1',
-        documentKind: 'RgpdMarketingConsent',
+        kind: 'RgpdMarketingConsent',
         status: 'Signed',
-        documentTitle: 'Consentimento RGPD',
+        statusReason: null,
+        templateRevision: 1,
+        title: 'Consentimento RGPD',
         createdAtUtc: '2026-11-25T10:00:00Z',
         expiresAtUtc: '2026-11-25T10:15:00Z',
-        signedAtUtc: '2026-11-25T10:05:00Z',
+        witnessStaffMemberId: 'staff-admin',
         signedDocumentId: 'doc-1',
+        closedAtUtc: '2026-11-25T10:05:00Z',
       },
     ]);
     fixture.detectChanges();

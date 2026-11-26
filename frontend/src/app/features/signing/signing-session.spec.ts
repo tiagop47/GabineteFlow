@@ -77,11 +77,16 @@ describe('SigningSession', () => {
     http.expectOne('/api/signing/session').flush({
       status: 'Pending',
       csrfToken: 'session-csrf',
+      kind: 'RgpdMarketingConsent',
       title: 'Consentimento RGPD',
-      documentText: 'Texto inicial do documento.',
-      documentSha256: 'hash-initial',
+      clinicName: 'Clínica Sol',
+      renderedText: 'Texto inicial do documento.',
+      renderedSha256: 'hash-initial',
       rendererVersion: 1,
-      optionsSchema: [
+      expiresAtUtc: '2026-11-25T16:00:00Z',
+      signedDocumentId: null,
+      signedAtUtc: null,
+      options: [
         { key: 'promotionalSms', label: 'SMS promocional' },
         { key: 'promotionalEmail', label: 'Email promocional' },
       ],
@@ -193,12 +198,19 @@ describe('SigningSession', () => {
 
     const copyReq = http.expectOne('/api/signing/session/copy');
     copyReq.flush({
+      formatVersion: 1,
       signedDocumentId: 'doc-99',
-      documentTitle: 'Consentimento RGPD',
+      signingRequestId: 'req-1',
+      kind: 'RgpdMarketingConsent',
+      templateKey: 'rgpd-marketing',
+      templateRevision: 1,
+      rendererVersion: 1,
+      title: 'Consentimento RGPD',
       documentText: 'Texto atualizado 2',
       documentSha256: 'hash-2',
       options: { promotionalSms: true, promotionalEmail: false },
       signerName: 'João Martins',
+      strokeFormatVersion: 1,
       signedAtUtc: '2026-11-25T15:00:00Z',
       strokes: [
         [
@@ -206,6 +218,9 @@ describe('SigningSession', () => {
           [500, 500],
         ],
       ],
+      witnessStaffMemberId: 'staff-1',
+      clinicId: 'clinic-1',
+      clinicName: 'Clínica Sol',
     });
     await fixture.whenStable();
     fixture.detectChanges();
@@ -260,8 +275,9 @@ describe('SigningSession', () => {
     form.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
-    http.expectOne('/api/auth/csrf').flush({ token: 'anon-csrf' });
+    http.expectOne('/api/signing/session/csrf').flush({ token: 'session-unlock-csrf' });
     const unlockReq = http.expectOne('/api/signing/session/unlock');
+    expect(unlockReq.request.headers.get('X-CSRF-TOKEN')).toBe('session-unlock-csrf');
     expect(unlockReq.request.body).toEqual({ staffMemberId: null, pin: '123456' });
     unlockReq.flush(null);
 
@@ -270,6 +286,22 @@ describe('SigningSession', () => {
     await Promise.resolve();
     expect(restoreSpy).toHaveBeenCalled();
     expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+    fixture.destroy();
+  });
+
+  it('keeps PIN exit available when session was closed on another device (401 on GET /session, 200 on /session/csrf)', async () => {
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningSessionInvalid' }, { status: 401, statusText: 'Unauthorized' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/csrf').flush({ token: 'still-locked-csrf' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('cancelado');
+    expect(fixture.nativeElement.textContent).toContain('Sair com PIN de funcionário');
     fixture.destroy();
   });
 });
