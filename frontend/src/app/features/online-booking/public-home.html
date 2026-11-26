@@ -71,7 +71,7 @@
       variant="primary"
       class="min-h-10 rounded-full! px-4 py-1.5! text-sm whitespace-nowrap"
       [routerLink]="['/marcar', h.slug]"
-      >Marcar consulta</a
+      >Marcar</a
     >
     }
   </div>
@@ -189,7 +189,7 @@
             class="min-h-11 w-full px-6 sm:w-auto"
             [routerLink]="['/marcar', h.slug]"
           >
-            <gf-icon name="calendar" /> Marcar consulta
+            <gf-icon name="calendar" /> Marcar
           </a>
           @if (h.services.length) {
           <a
@@ -281,7 +281,7 @@
         <ul
           class="m-0 flex list-none flex-wrap gap-2 border-t border-line p-0 pt-4"
           role="list"
-          aria-label="Oferta publicada do gabinete"
+          aria-label="Oferta publicada"
         >
           @if (h.services.length) {
           <li
@@ -293,7 +293,7 @@
           <li
             class="rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink"
           >
-            {{ h.team.length }} {{ h.team.length === 1 ? 'especialista' : 'especialistas' }}
+            {{ h.team.length }} {{ h.team.length === 1 ? 'pessoa na equipa' : 'pessoas na equipa' }}
           </li>
           } @if (h.equipment.length) {
           <li
@@ -354,7 +354,7 @@
         >
         <div>
           <p class="m-0 text-sm font-semibold text-ink">Aguarde a confirmação</p>
-          <p class="m-0 text-xs text-muted">O gabinete analisa o pedido e confirma a consulta.</p>
+          <p class="m-0 text-xs text-muted">Pedido sujeito a confirmação.</p>
         </div>
       </li>
     </ol>
@@ -514,7 +514,6 @@
     aria-labelledby="home-about-title"
   >
     <div class="flex flex-col gap-1">
-      <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">O gabinete</p>
       <h2
         id="home-about-title"
         class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
@@ -529,7 +528,7 @@
       [textContent]="h.about"
     ></p>
     } @if (h.highlights.length) {
-    <ul class="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Destaques do gabinete">
+    <ul class="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="Destaques">
       @for (item of h.highlights; track $index) {
       <li
         class="inline-flex max-w-full items-start gap-2 rounded-md border border-brand-100 bg-brand-50 px-3 py-2 text-sm leading-snug font-medium wrap-anywhere text-ink"
@@ -687,15 +686,15 @@
     aria-labelledby="home-equipment-title"
   >
     <div class="flex flex-col gap-1">
-      <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">
-        Recursos do gabinete
-      </p>
       <h2
         id="home-equipment-title"
         class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
       >
         Equipamentos
       </h2>
+      @if (h.bookingAvailable) {
+      <p class="m-0 text-sm text-muted">Pedido sujeito a confirmação.</p>
+      }
     </div>
     <div class="grid gap-4" [class]="equipmentGridClass()">
       @for (card of equipmentCards(); track card.item.id) { @let item = card.item; @let hasImage =
@@ -745,9 +744,7 @@
                 >
                 }
               </div>
-              @if (estimate.serviceId) {
-              <p class="m-0 text-xs text-muted">Pedido sujeito a confirmação do gabinete.</p>
-              } } @if (item.description) {
+              } @if (item.description) {
               <p
                 class="m-0 text-sm leading-relaxed wrap-anywhere whitespace-pre-line text-muted"
                 [textContent]="item.description"
@@ -800,9 +797,6 @@
     aria-labelledby="home-news-title"
   >
     <div class="flex flex-col gap-1">
-      <p class="m-0 text-xs font-semibold tracking-wider text-brand-700 uppercase">
-        Informações do gabinete
-      </p>
       <h2
         id="home-news-title"
         class="m-0 text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
@@ -1011,7 +1005,7 @@
           <a
             class="inline-flex min-h-11 items-center text-sm font-medium text-muted no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
             [routerLink]="['/lojas']"
-            >Outras lojas</a
+            >Outros locais</a
           >
           }
           <a
@@ -1024,7 +1018,7 @@
       <div class="flex flex-wrap items-center gap-2">
         @if (h.bookingAvailable) {
         <div class="hidden sm:block">
-          <a gfButton variant="secondary" [routerLink]="['/marcar', h.slug]">Marcar consulta</a>
+          <a gfButton variant="secondary" [routerLink]="['/marcar', h.slug]">Marcar</a>
         </div>
         }
         <a gfButton variant="quiet" [routerLink]="['/marcar', h.slug, 'conta']">
@@ -1051,7 +1045,7 @@
 >
   <a gfButton variant="primary" class="min-h-11 w-full" [routerLink]="['/marcar', h.slug]">
     <gf-icon name="calendar" />
-    Marcar consulta
+    Marcar
   </a>
 </div>
 } } }
