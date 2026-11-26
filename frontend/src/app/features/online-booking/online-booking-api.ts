@@ -137,6 +137,7 @@ export interface PublicProfile {
   showTeam: boolean;
   showEquipment: boolean;
   showContacts: boolean;
+  showPrices?: boolean;
   pagePublished?: boolean | null;
   hasCoverPhoto?: boolean;
   version: number;
@@ -283,6 +284,7 @@ export interface PublicHomeService {
   description: string | null;
   category: string | null;
   equipmentId?: string | null;
+  price?: number | null;
 }
 
 export interface PublicHomeEquipment {

@@ -128,7 +128,8 @@ public sealed class OnlineBookingConfigurationService(
             request.ShowTeam,
             request.ShowEquipment,
             request.ShowContacts,
-            request.PagePublished
+            request.PagePublished,
+            request.ShowPrices
         );
         await booking.SaveProfileAsync(profile, isNew, context, ct);
         return ProfileView(profile, await booking.HasCoverPhotoAsync(context.ClinicId, ct));
@@ -151,6 +152,7 @@ public sealed class OnlineBookingConfigurationService(
             p.ShowContacts,
             p.Version,
             p.PagePublished,
-            hasCoverPhoto
+            hasCoverPhoto,
+            p.ShowPrices
         );
 }
