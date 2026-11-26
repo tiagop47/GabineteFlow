@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Integração do redesenho público (em curso)
+
+Worktree u{0060}integ/redesignu{0060}, passagem explícita dos quatro lotes. Âmbito: frontoffice público, tokens, documentação e provas Angular/Playwright com API simulada. Sem operações em dados de desenvolvimento, contentores ou push.
+
 ### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (concluído)
 
 Worktree `gf-wt/lojas`, branch `feat/escolha-loja`, commit `15b0b0c`, a partir de `main`. Endpoint anónimo `GET /api/public/booking/stores` (limite `public-booking`, `no-store`), página `/lojas` com redirect com uma loja, link «Outras lojas» via `hasOtherStores`, metadados estáticos e contrato em `docs/MARCACAO-ONLINE.md`. Provas: `dotnet test` filtro `~Public` 88/88 com PostgreSQL (só publicados, campos exatos, inativo ausente); Vitest `public-stores`+`public-home` 45/45; ESLint, lint:ui, Prettier, `ng build` e `dotnet build` limpos; CSharpier nos 12 ficheiros. E2E: casos `/lojas` adicionados ao `responsive.spec.ts` e fixture/handler em `mock-api.ts`, sem correr (sem contentores/autorização). Sem push; gate integral a cargo do coordenador.
