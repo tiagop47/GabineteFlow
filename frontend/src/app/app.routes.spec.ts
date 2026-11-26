@@ -13,7 +13,7 @@ describe('Rotas públicas da aplicação', () => {
   });
 
   it('regista /equipamentos dentro do shell com guarda de administrador', async () => {
-    const shell = routes.find((r) => r.path === '');
+    const shell = routes.find((r) => r.path === '' && r.loadComponent);
     const route = shell?.children?.find((r) => r.path === 'equipamentos');
     expect(route).toBeDefined();
     expect(route?.canActivate?.length).toBeGreaterThan(0);

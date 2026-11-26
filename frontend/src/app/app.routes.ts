@@ -65,9 +65,14 @@ export const routes: Routes = [
     loadComponent: () => import('./features/login/login').then((m) => m.Login),
   },
   {
-    // Root: anonymous visitors go to the public store page when one is published.
     path: '',
+    pathMatch: 'full',
     canActivate: [rootLanding],
+    children: [],
+  },
+  {
+    path: '',
+    canActivate: [authenticated],
     loadComponent: () => import('./layout/shell').then((m) => m.Shell),
     children: [
       {
@@ -113,7 +118,6 @@ export const routes: Routes = [
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/team/team').then((m) => m.Team),
       },
-      { path: '', pathMatch: 'full', redirectTo: 'hoje' },
       {
         path: 'meu-gabinete',
         title: 'O meu gabinete · GabineteFlow',
