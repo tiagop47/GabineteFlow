@@ -388,11 +388,10 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         Assert.Equal(HttpStatusCode.Conflict, approveOnline.StatusCode);
         Assert.Contains("manutenção", await approveOnline.Content.ReadAsStringAsync());
 
-        Assert.Empty(
-            await s.Client.GetFromJsonAsync<JsonElement[]>(
-                $"/api/smart-scheduling/vacancies/{vacancyId}/suggestions"
-            ) ?? []
+        using var suggestions = await s.Client.GetAsync(
+            $"/api/smart-scheduling/vacancies/{vacancyId}/suggestions"
         );
+        Assert.Equal(HttpStatusCode.Conflict, suggestions.StatusCode);
         var approveWaitlist = await Send(
             s.Client,
             HttpMethod.Post,

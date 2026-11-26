@@ -99,6 +99,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 .Appointments.Where(x =>
                     x.ClinicId == clinicId
                     && x.EquipmentId == equipmentId
+                    && !x.PendingApproval
                     && x.EndsAt > now
                     && x.Status != AppointmentStatus.Cancelled
                     && x.Status != AppointmentStatus.NoShow

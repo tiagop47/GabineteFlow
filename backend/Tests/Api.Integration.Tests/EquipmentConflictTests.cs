@@ -164,6 +164,223 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
     }
 
     [PostgresFact]
+    public async Task Waitlist_vacancy_honours_its_own_machine_cleanup_and_machine_state()
+    {
+        var s = await Seed(
+            DateTime.UtcNow.AddDays(6).ToString("yyyy-MM-dd"),
+            cleanupMinutes: 5,
+            machineOnly: true
+        );
+        var practitioner = s.Practitioners[0];
+        var vacancy = await Read(await Book(s, practitioner, s.Patients[0], s.MachineService, "10:00"));
+        using (
+            var cancelled = await Send(
+                s.Client,
+                HttpMethod.Post,
+                $"/api/appointments/{vacancy.Id}/cancel",
+                null,
+                version: vacancy.Version
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+
+        const string vacancies = "/api/smart-scheduling/vacancies";
+        var suggestions = $"{vacancies}/{vacancy.Id}/suggestions";
+        Assert.Contains(
+            (await s.Client.GetFromJsonAsync<VacancyView[]>(vacancies))!,
+            x => x.Id == vacancy.Id
+        );
+        using (var available = await s.Client.GetAsync(suggestions))
+            Assert.Equal(HttpStatusCode.OK, available.StatusCode);
+
+        // Booking at 10:20 overlaps the 10:00-10:20 vacancy's own 5-minute cleanup (until 10:25).
+        var following = await Read(await Book(s, practitioner, s.Patients[1], s.MachineService, "10:20"));
+        Assert.DoesNotContain(
+            (await s.Client.GetFromJsonAsync<VacancyView[]>(vacancies))!,
+            x => x.Id == vacancy.Id
+        );
+        using (var blockedByCleanup = await s.Client.GetAsync(suggestions))
+            Assert.Equal(HttpStatusCode.Conflict, blockedByCleanup.StatusCode);
+
+        // Removing the following booking frees the vacancy again.
+        using (
+            var freed = await Send(
+                s.Client,
+                HttpMethod.Post,
+                $"/api/appointments/{following.Id}/cancel",
+                null,
+                version: following.Version
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, freed.StatusCode);
+        Assert.Contains(
+            (await s.Client.GetFromJsonAsync<VacancyView[]>(vacancies))!,
+            x => x.Id == vacancy.Id
+        );
+
+        // Machine in maintenance hides the vacancy and rejects suggestions.
+        var machine = await GetMachine(s);
+        using (
+            var maintenance = await Send(
+                s.Client,
+                HttpMethod.Put,
+                $"/api/equipment/{s.Machine}",
+                new
+                {
+                    name = s.MachineName,
+                    active = true,
+                    inMaintenance = true,
+                    cleanupMinutes = 5,
+                    version = machine.GetProperty("version").GetInt32(),
+                }
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, maintenance.StatusCode);
+        Assert.DoesNotContain(
+            (await s.Client.GetFromJsonAsync<VacancyView[]>(vacancies))!,
+            x => x.Id == vacancy.Id
+        );
+        using (var inMaintenance = await s.Client.GetAsync(suggestions))
+            Assert.Equal(HttpStatusCode.Conflict, inMaintenance.StatusCode);
+
+        // Deactivated machine also hides the vacancy and rejects suggestions.
+        machine = await GetMachine(s);
+        using (
+            var deactivated = await Send(
+                s.Client,
+                HttpMethod.Put,
+                $"/api/equipment/{s.Machine}",
+                new
+                {
+                    name = s.MachineName,
+                    active = false,
+                    inMaintenance = false,
+                    cleanupMinutes = 5,
+                    version = machine.GetProperty("version").GetInt32(),
+                }
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        Assert.DoesNotContain(
+            (await s.Client.GetFromJsonAsync<VacancyView[]>(vacancies))!,
+            x => x.Id == vacancy.Id
+        );
+        using (var inactive = await s.Client.GetAsync(suggestions))
+            Assert.Equal(HttpStatusCode.Conflict, inactive.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Updating_machine_cleanup_leaves_pending_online_requests_untouched()
+    {
+        var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(9));
+        var s = await Seed(day.ToString("yyyy-MM-dd"), patients: 2, cleanupMinutes: 0, machineOnly: true);
+        var practitioner = s.Practitioners[0];
+        using (
+            var hours = await Send(
+                s.Client,
+                HttpMethod.Put,
+                $"/api/practitioners/{practitioner}/availability",
+                new AvailabilityDefinition(
+                    true,
+                    [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)],
+                    [],
+                    0
+                )
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        const string slug = "solarios-pendentes";
+        var current = await s.Client.GetAsync("/api/online-booking/settings");
+        var body = await current.Content.ReadAsStringAsync();
+        var version =
+            current.StatusCode == HttpStatusCode.OK && body.Trim() is { Length: > 0 } text && text != "null"
+                ? JsonSerializer.Deserialize<JsonElement>(text).GetProperty("version").GetInt32()
+                : 0;
+        using (
+            var settings = await Send(
+                s.Client,
+                HttpMethod.Put,
+                "/api/online-booking/settings",
+                new SaveOnlineBookingSettings(true, slug, 0, 30, [s.MachineService], null, version)
+            )
+        )
+            Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
+
+        var visitor = fixture.Client();
+        var opening = (
+            await visitor.GetFromJsonAsync<JsonElement[]>(
+                $"/api/public/booking/{slug}/slots?serviceId={s.MachineService}&date={s.Day}&practitionerId={practitioner}"
+            )
+        )!
+            .Select(slot => slot.GetProperty("startsAt").GetDateTimeOffset())
+            .Min();
+        var phone = "93" + Random.Shared.Next(1000000, 9999999);
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var booking = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
+            var target = await booking.ResolveAsync(slug, default);
+            await booking.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.MachineService,
+                    practitioner,
+                    opening.ToString("O"),
+                    "Pessoa Pendente",
+                    phone,
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                "pending-cleanup-owner",
+                default
+            );
+        }
+        var pendingId = (await s.Client.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!
+            .Single(r => r.GetProperty("patientPhone").GetString() == phone)
+            .GetProperty("id")
+            .GetGuid();
+        var activeBooking = await Read(
+            await Book(
+                s,
+                practitioner,
+                s.Patients[0],
+                s.MachineService,
+                opening.AddHours(1).UtcDateTime.ToString("HH:mm")
+            )
+        );
+
+        using var updated = await UpdateCleanup(s, 15);
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+
+        await using var connection = new NpgsqlConnection(fixture.Connection);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT "Id", "EndsAt", "EquipmentBusyUntilUtc", "PendingApproval"
+            FROM "Appointments"
+            WHERE "Id" = ANY(@ids)
+            """,
+            connection
+        );
+        command.Parameters.AddWithValue("ids", new[] { pendingId, activeBooking.Id });
+        var rows = new Dictionary<Guid, (DateTimeOffset EndsAt, DateTimeOffset? BusyUntil, bool Pending)>();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            rows[reader.GetGuid(0)] = (
+                reader.GetFieldValue<DateTimeOffset>(1),
+                reader.IsDBNull(2) ? null : reader.GetFieldValue<DateTimeOffset>(2),
+                reader.GetBoolean(3)
+            );
+        }
+
+        Assert.True(rows[pendingId].Pending);
+        Assert.Equal(rows[pendingId].EndsAt, rows[pendingId].BusyUntil);
+        Assert.False(rows[activeBooking.Id].Pending);
+        Assert.Equal(rows[activeBooking.Id].EndsAt.AddMinutes(15), rows[activeBooking.Id].BusyUntil);
+    }
+
+    [PostgresFact]
     public async Task Public_search_honours_published_hours_parallel_use_and_cleanup()
     {
         var day = DateOnly.FromDateTime(DateTime.UtcNow.AddDays(7));
