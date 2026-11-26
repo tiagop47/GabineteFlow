@@ -106,6 +106,7 @@ const DEFAULT_DATA_ENDPOINTS: (string | RegExp)[] = [
   /^\/api\/practitioners\/[^/]+\/availability$/,
   '/api/modules',
   '/api/online-booking/profile',
+  '/api/public/stores',
   /^\/api\/public\/booking\/[^/]+$/,
   /^\/api\/public\/booking\/[^/]+\/home$/,
   /^\/api\/public\/booking\/[^/]+\/privacy$/,
@@ -662,6 +663,22 @@ export async function installMockApi(
     if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/privacy$/.test(path)) {
       await route.fulfill({
         json: { privacyNotice: ONLINE_BOOKING_SETTINGS_FIXTURE.privacyNotice ?? null },
+      });
+      return;
+    }
+    if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/equipment-availability$/.test(path)) {
+      await route.fulfill({
+        json:
+          state === 'empty'
+            ? []
+            : PUBLIC_HOME_FIXTURE.equipment.map((item) => ({
+                equipmentId: item.id,
+                name: item.name,
+                imageUrl: item.imageUrl ?? null,
+                inMaintenance: Boolean(item.inMaintenance),
+                nextFreeStartsAtUtc: '2026-10-15T14:30:00Z',
+                serviceId: PUBLIC_HOME_FIXTURE.services[0]?.id ?? null,
+              })),
       });
       return;
     }

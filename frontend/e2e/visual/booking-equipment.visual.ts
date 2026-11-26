@@ -9,7 +9,7 @@ const equipmentServiceId = 'srv-reab';
 const ordinaryServiceId = 'srv-aval';
 
 for (const viewport of VISUAL_VIEWPORTS) {
-  test(`marcar-publico-maquinas (${viewport.width})`, async ({ page }, testInfo) => {
+  test(`marcar-publico-maquinas (${viewport.width})`, async ({ page }) => {
     const api = await installMockApi(page, { role: 'anonymous' });
     const bookingWrites: string[] = [];
     page.on('request', (request) => {
@@ -78,22 +78,25 @@ for (const viewport of VISUAL_VIEWPORTS) {
 
     await expect(page.getByRole('region', { name: 'Disponibilidade da equipa' })).toHaveCount(1);
     const equipmentAvailability = page.getByRole('region', {
-      name: 'Disponibilidade das máquinas',
+      name: 'Disponibilidade dos equipamentos',
     });
     await expect(equipmentAvailability).toHaveCount(1);
     const equipmentCard = equipmentAvailability.getByRole('article').filter({ has: equipmentName });
     await expect(equipmentCard).toHaveCount(1);
+    await expect(equipmentCard.getByText('Com vagas', { exact: true })).toBeVisible();
     await expect(equipmentCard.getByText('14:00–14:45')).toBeVisible();
     const summary = page.getByRole('complementary', { name: 'Resumo da marcação' });
     await expect(summary).toContainText('Fisioterapia Motora');
     await expect(summary).toContainText('45 minutos');
-    const chooseEquipmentSlot = equipmentCard.getByRole('button', { name: /Pedir este horário/ });
+    await expect(equipmentCard.getByText('Dra. Ana Marques', { exact: true })).toBeVisible();
+    const chooseEquipmentSlot = equipmentCard.getByRole('button', {
+      name: /Pedir este horário com Dra\. Ana Marques/,
+    });
 
     await expectNoHorizontalOverflow(page, `marcar-publico-maquinas@${viewport.width}`);
     await stabilizePage(page);
     expect(await runAxeAudit(page)).toEqual([]);
-    await page.screenshot({
-      path: testInfo.outputPath(`marcar-publico-maquinas-${viewport.width}.png`),
+    await expect(page).toHaveScreenshot(`marcar-publico-maquinas-${viewport.width}.png`, {
       fullPage: true,
     });
 
@@ -111,3 +114,43 @@ for (const viewport of VISUAL_VIEWPORTS) {
     api.assertClean();
   });
 }
+
+test('marcar-publico: catálogo abre no telemóvel e a barra escolhe a primeira vaga', async ({
+  page,
+}) => {
+  const api = await installMockApi(page, { role: 'anonymous' });
+  const extraService = { id: 'srv-extra', name: 'Serviço adicional', durationMinutes: 30 };
+  await page.route(`**${bookingApi}`, (route) =>
+    route.fulfill({
+      json: {
+        ...PUBLIC_BOOKING_PAGE_FIXTURE,
+        services: [...PUBLIC_BOOKING_PAGE_FIXTURE.services, extraService],
+      },
+    }),
+  );
+  await page.setViewportSize(VISUAL_VIEWPORTS[0]);
+  await page.goto('/marcar/clinica-tejo');
+
+  const extra = page.getByRole('button', { name: /Serviço adicional/ });
+  const expand = page.getByRole('button', { name: 'Ver todos' });
+  await expect(extra).toBeHidden();
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expand.click();
+  await expect(extra).toBeVisible();
+  const collapse = page.getByRole('button', { name: 'Ver menos' });
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  await collapse.click();
+  await expect(extra).toBeHidden();
+
+  await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
+  expect((await page.getByLabel('Escolher dia').boundingBox())?.width).toBeGreaterThan(200);
+  const book = page.getByRole('button', { name: 'Marcar', exact: true });
+  await expect(book).toBeInViewport();
+  expect((await book.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await book.click();
+  await expect(page.getByRole('heading', { name: 'Os seus dados', exact: true })).toBeFocused();
+  await expect(page.getByRole('complementary', { name: 'Resumo da marcação' })).toContainText(
+    '14:00–14:45',
+  );
+  api.assertClean();
+});

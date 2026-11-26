@@ -29,7 +29,7 @@ export const routes: Routes = [
   {
     // Public store chooser of the installation: anonymous, outside the authenticated shell.
     path: 'lojas',
-    title: 'Escolha a sua loja · GabineteFlow',
+    title: 'Estabelecimentos · GabineteFlow',
     loadComponent: () =>
       import('./features/online-booking/public-stores').then((m) => m.PublicStores),
   },

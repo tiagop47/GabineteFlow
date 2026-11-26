@@ -405,11 +405,40 @@ const STATE_CASES: StateScreenCase[] = [
     },
   },
 
+  {
+    id: 'lojas-publico-carga',
+    route: '/lojas',
+    options: { role: 'anonymous', state: 'loading' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
+    ready: async (page) => {
+      await expect(page.getByRole('status')).toHaveText('A carregar estabelecimentos.');
+    },
+  },
+  {
+    id: 'lojas-publico-vazio',
+    route: '/lojas',
+    options: { role: 'anonymous', state: 'empty' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
+    ready: async (page) => {
+      await expect(page.getByText('Sem estabelecimentos disponíveis')).toBeVisible();
+    },
+  },
+  {
+    id: 'lojas-publico-erro',
+    route: '/lojas',
+    options: { role: 'anonymous', state: 'error' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
+    ready: async (page) => {
+      await expect(page.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
+    },
+  },
+
   // 14. Página pública (/g/clinica-tejo) e Marcação pública (/marcar/clinica-tejo)
   {
     id: 'pagina-publica-vazio',
     route: '/g/clinica-tejo',
     options: { role: 'anonymous', state: 'empty' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
     ready: async (page) => {
       await expect(
         page.getByRole('heading', { level: 1, name: 'Clínica Tejo · Essencial' }),
@@ -444,6 +473,7 @@ const STATE_CASES: StateScreenCase[] = [
     id: 'pagina-publica-carga',
     route: '/g/clinica-tejo',
     options: { role: 'anonymous', state: 'loading' },
+    viewports: PUBLIC_STATE_VIEWPORTS,
     ready: async (page) => {
       await expect(page.locator('gf-skeleton').first()).toBeVisible();
     },
@@ -479,7 +509,7 @@ const STATE_CASES: StateScreenCase[] = [
       await expect(
         page.getByRole('heading', { level: 1, name: 'Marcação online indisponível' }),
       ).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Ver página do gabinete' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Ver página inicial' })).toBeVisible();
     },
   },
   {
@@ -514,6 +544,7 @@ const STATE_CASES: StateScreenCase[] = [
       state: 'loading',
       loadingPaths: [/^\/api\/public\/booking\/[^/]+\/slots$/],
     },
+    viewports: PUBLIC_STATE_VIEWPORTS,
     prepare: async (page) => {
       await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
     },
