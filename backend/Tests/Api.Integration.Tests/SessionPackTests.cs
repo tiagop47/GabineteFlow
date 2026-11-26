@@ -222,12 +222,17 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
             Send(client, HttpMethod.Post, route, new { }, ifMatch: version),
             Send(secondClient, HttpMethod.Post, route, new { }, ifMatch: version)
         );
-        Assert.Single(responses, x => x.StatusCode == HttpStatusCode.OK);
+        var winner = Assert.Single(responses, x => x.StatusCode == HttpStatusCode.OK);
         Assert.Single(responses, x => x.StatusCode == HttpStatusCode.PreconditionFailed);
+        var cancelledBody = await winner.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(cancelledBody.GetProperty("paymentRecorded").GetBoolean());
         foreach (var response in responses)
             response.Dispose();
         using var repeated = await Send(client, HttpMethod.Post, route, new { }, ifMatch: version + 1);
         Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
+
+        var detail = await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}");
+        Assert.False(detail.GetProperty("appointment").GetProperty("paymentRecorded").GetBoolean());
 
         var pack = Assert.Single(
             (await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}"))!
@@ -243,6 +248,76 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         Assert.Equal(4, restored.GetProperty("balanceAfter").GetInt32());
         Assert.False(string.IsNullOrWhiteSpace(restored.GetProperty("reason").GetString()));
         Assert.False(string.IsNullOrWhiteSpace(restored.GetProperty("actorId").GetString()));
+    }
+
+    [PostgresFact]
+    public async Task Cancelling_a_past_appointment_of_an_anonymized_patient_does_not_restore_pack_session()
+    {
+        using var client = await Login();
+        var (patient, service, practitioner) = await Seed(client);
+        var article = await Article(client);
+        await Template(client, article, sessionCount: 1);
+        using var sold = await Sell(client, article, patient);
+        Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
+
+        // Book a past appointment so anonymization is allowed once the 1-session pack is exhausted.
+        var pastStart = DateTimeOffset.UtcNow.AddHours(-3);
+        using var created = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/appointments",
+            new
+            {
+                patientId = patient,
+                serviceId = service,
+                practitionerId = practitioner,
+                startsAt = pastStart,
+            },
+            Key()
+        );
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var appointment = (await created.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id")
+            .GetGuid();
+
+        using var settled = await SettlePack(client, appointment, Key());
+        Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
+
+        var view = await client.GetFromJsonAsync<JsonElement>($"/api/patients/{patient}");
+        using var anonymized = await Send(
+            client,
+            HttpMethod.Post,
+            $"/api/patients/{patient}/anonymize",
+            new
+            {
+                confirmName = view.GetProperty("name").GetString(),
+                version = view.GetProperty("version").GetInt32(),
+            }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, anonymized.StatusCode);
+
+        var version = await AppointmentVersion(client, appointment);
+        using var cancelled = await Send(
+            client,
+            HttpMethod.Post,
+            $"/api/appointments/{appointment}/cancel",
+            new { },
+            ifMatch: version
+        );
+        Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        var cancelledBody = await cancelled.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Cancelled", cancelledBody.GetProperty("status").GetString());
+        Assert.True(cancelledBody.GetProperty("paymentRecorded").GetBoolean());
+
+        var pack = Assert.Single(
+            (await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}"))!
+        );
+        Assert.Equal(0, pack.GetProperty("remainingSessions").GetInt32());
+        Assert.Equal(1, pack.GetProperty("consumedSessions").GetInt32());
+        Assert.DoesNotContain(
+            pack.GetProperty("entries").EnumerateArray(),
+            x => x.GetProperty("kind").GetString() == "Restore"
+        );
     }
 
     [PostgresFact]
