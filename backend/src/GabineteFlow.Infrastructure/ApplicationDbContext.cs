@@ -84,7 +84,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             var property = entry.Property<Guid>("OrganizationId");
             if (property.CurrentValue != Guid.Empty && property.CurrentValue != organization)
                 throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    "O paciente e o gabinete não pertencem à mesma organização."
+                    "O cliente e o gabinete não pertencem à mesma organização."
                 );
             property.CurrentValue = organization;
         }

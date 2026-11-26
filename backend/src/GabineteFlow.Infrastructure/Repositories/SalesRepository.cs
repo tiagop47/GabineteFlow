@@ -361,7 +361,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
             return;
         if (sale.PatientId is not { } patientId)
             throw new DomainException(
-                "A venda inclui um pack de sessões e tem de estar associada a um paciente."
+                "A venda inclui um pack de sessões e tem de estar associada a um cliente."
             );
         var organization = await OrganizationAsync(context.ClinicId, ct);
         var patient =
@@ -370,7 +370,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
                 ct
             ) ?? throw new NotFoundException();
         if (!patient.Active || patient.IsArchived || patient.IsAnonymized)
-            throw new ConflictException("O paciente tem de estar ativo para comprar um pack de sessões.");
+            throw new ConflictException("O cliente tem de estar ativo para comprar um pack de sessões.");
         foreach (var line in sale.Lines.Where(x => templates.ContainsKey(x.ArticleId)))
         {
             var template = templates[line.ArticleId];
