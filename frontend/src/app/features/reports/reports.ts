@@ -8,7 +8,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
+import { CommonModule, CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -20,9 +20,23 @@ import { today, weekStart } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
-import { ActivityReport, BlindCashCloseResult } from '../../core/models';
+import {
+  ActivityReport,
+  BlindCashCloseResult,
+  DailySummaryClient,
+  DailySummaryReport,
+} from '../../core/models';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiButton, UiField, UiSkeleton } from '../../shared/ui/primitives';
+import { DonutSlice, UiDonut } from '../../shared/ui/donut';
+import {
+  UiAlert,
+  UiButton,
+  UiCard,
+  UiEmptyState,
+  UiField,
+  UiSkeleton,
+  UiTable,
+} from '../../shared/ui/primitives';
 
 interface ActivityPeriod {
   from: string;
@@ -33,11 +47,56 @@ function accessDenied(error: unknown): boolean {
   return error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403);
 }
 
+function escapeCsvCell(raw: string, protectFormula = true): string {
+  const safe = protectFormula && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[;"\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+}
+
+function formatCsvAmount(value: number): string {
+  return value.toFixed(2).replace('.', ',');
+}
+
+export function sortDailySummaryClients(
+  clients: readonly DailySummaryClient[],
+): DailySummaryClient[] {
+  const named = clients.filter((c) => c.patientId !== null);
+  const anonymous = clients.filter((c) => c.patientId === null);
+  return [...named, ...anonymous];
+}
+
+export function buildDailySummaryCsv(report: DailySummaryReport, clinicName: string): string {
+  const header = ['Data', 'Gabinete', 'Cliente', 'Conteúdo', 'Valor (€)']
+    .map((h) => escapeCsvCell(h))
+    .join(';');
+
+  const rows = sortDailySummaryClients(report.byClient).map((client) => {
+    const content = client.lines.map((line) => `${line.description} ×${line.quantity}`).join(' | ');
+    return [
+      escapeCsvCell(report.date, false),
+      escapeCsvCell(clinicName),
+      escapeCsvCell(client.patientName),
+      escapeCsvCell(content),
+      escapeCsvCell(formatCsvAmount(client.total), false),
+    ].join(';');
+  });
+
+  const totalRow = [
+    escapeCsvCell(report.date, false),
+    escapeCsvCell(clinicName),
+    escapeCsvCell('Total do dia'),
+    '',
+    escapeCsvCell(formatCsvAmount(report.revenue.total), false),
+  ].join(';');
+
+  return `\uFEFF${[header, ...rows, totalRow].join('\r\n')}\r\n`;
+}
+
 @Component({
   selector: 'gf-reports',
   imports: [
     CommonModule,
     ReactiveFormsModule,
+    CurrencyPipe,
     DatePipe,
     DecimalPipe,
     Icon,
@@ -45,8 +104,12 @@ function accessDenied(error: unknown): boolean {
     PageHeader,
     UiAlert,
     UiButton,
+    UiCard,
+    UiDonut,
+    UiEmptyState,
     UiField,
     UiSkeleton,
+    UiTable,
   ],
   templateUrl: './reports.html',
   styleUrls: ['./reports.css'],
@@ -57,7 +120,7 @@ export class Reports {
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
 
-  protected readonly activeTab = signal<'cash-close' | 'activity'>('cash-close');
+  protected readonly activeTab = signal<'cash-close' | 'activity' | 'daily-summary'>('cash-close');
   protected readonly busy = signal(false);
   protected readonly cashError = signal<{ message: string; canRetry: boolean } | null>(null);
 
@@ -132,6 +195,73 @@ export class Reports {
     () => this.activity()?.version === this.activityRequestVersion(),
   );
 
+  // Tab 3: Daily Summary State (Admin only)
+  protected readonly dailyDate = signal<string>(today(this.session.timeZone()));
+  private readonly dailySummaryResult = signal<{
+    date: string;
+    report: DailySummaryReport;
+    updatedAt: string;
+    version: number;
+  } | null>(null);
+  protected readonly dailySummary = computed(() => {
+    const result = this.dailySummaryResult();
+    return result && result.date === this.dailyDate() ? result : null;
+  });
+  private readonly pendingDailySummary = signal<string | null>(null);
+  protected readonly loadingDailySummary = computed(
+    () => this.pendingDailySummary() === this.dailyDate(),
+  );
+  private readonly dailySummaryFailure = signal<{
+    date: string;
+    message: string;
+    canRetry: boolean;
+  } | null>(null);
+  protected readonly dailySummaryError = computed(() => {
+    const failure = this.dailySummaryFailure();
+    return failure && failure.date === this.dailyDate() ? failure : null;
+  });
+  private readonly dailySummaryRequestVersion = signal(0);
+  private readonly replaceDailySummaryRequest = new Subject<void>();
+  protected readonly canPrintDailySummary = computed(
+    () =>
+      this.session.isAdmin() && this.dailySummary()?.version === this.dailySummaryRequestVersion(),
+  );
+  protected readonly dailyClients = computed(() =>
+    sortDailySummaryClients(this.dailySummary()?.report.byClient ?? []),
+  );
+  protected readonly dailyNamedClientsCount = computed(
+    () => this.dailyClients().filter((client) => client.patientId !== null).length,
+  );
+  protected readonly dailyHasAnonymousClient = computed(() =>
+    this.dailyClients().some((client) => client.patientId === null),
+  );
+  protected readonly dailyRevenueSlices = computed<DonutSlice[]>(() => {
+    const rev = this.dailySummary()?.report.revenue;
+    if (!rev) return [];
+    const slices: DonutSlice[] = [
+      { label: 'Artigos', value: rev.articles, tone: 'brand' },
+      { label: 'Sessões', value: rev.sessions, tone: 'info' },
+    ];
+    if (rev.other > 0) {
+      slices.push({ label: 'Outros', value: rev.other, tone: 'warning' });
+    }
+    return slices;
+  });
+  protected readonly dailySessionsSlices = computed<DonutSlice[]>(() => {
+    const sess = this.dailySummary()?.report.sessions;
+    if (!sess) return [];
+    return [
+      { label: 'Avulsas', value: sess.individual, tone: 'brand' },
+      { label: 'Packs', value: sess.pack, tone: 'info' },
+    ];
+  });
+  protected readonly canPrintActiveTab = computed(() => {
+    const tab = this.activeTab();
+    if (tab === 'cash-close') return this.cashConfirmed();
+    if (tab === 'daily-summary') return this.canPrintDailySummary();
+    return this.canPrintActivity();
+  });
+
   constructor() {
     effect(() => {
       if (this.session.hasModule('Reports') && this.activeTab() === 'activity') {
@@ -140,6 +270,25 @@ export class Reports {
             void this.loadActivity();
           }
         });
+      }
+    });
+    effect(() => {
+      if (this.activeTab() === 'daily-summary') {
+        if (!this.session.isAdmin()) {
+          untracked(() => {
+            this.dailySummaryResult.set(null);
+            this.dailySummaryFailure.set(null);
+            this.activeTab.set('cash-close');
+          });
+          return;
+        }
+        if (this.session.hasModule('Reports')) {
+          untracked(() => {
+            if (!this.dailySummary() && !this.loadingDailySummary() && !this.dailySummaryError()) {
+              void this.loadDailySummary();
+            }
+          });
+        }
       }
     });
     void this.loadCashClosure();
@@ -258,8 +407,7 @@ export class Reports {
   }
 
   printA4(): void {
-    if (this.activeTab() === 'cash-close' ? !this.cashConfirmed() : !this.canPrintActivity())
-      return;
+    if (!this.canPrintActiveTab()) return;
     window.print();
   }
 
@@ -338,5 +486,67 @@ export class Reports {
     this.actFrom.set(Temporal.PlainDate.from(date).with({ day: 1 }).toString());
     this.actTo.set(date);
     void this.loadActivity();
+  }
+
+  // Daily Summary methods (Admin only)
+  async loadDailySummary(): Promise<void> {
+    if (!this.session.isAdmin() || !this.session.hasModule('Reports')) return;
+    if (this.loadingDailySummary()) return;
+    const version = this.dailySummaryRequestVersion() + 1;
+    this.dailySummaryRequestVersion.set(version);
+    this.replaceDailySummaryRequest.next();
+    const date = this.dailyDate();
+    this.pendingDailySummary.set(date);
+    this.dailySummaryFailure.set(null);
+    this.dailySummaryResult.set(null);
+    try {
+      const report = await firstValueFrom(
+        this.api
+          .dailySummary(date)
+          .pipe(takeUntil(this.replaceDailySummaryRequest), takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: null },
+      );
+      if (version === this.dailySummaryRequestVersion() && report) {
+        this.dailySummaryResult.set({ date, report, updatedAt: this.nowFormatted(), version });
+      }
+    } catch (err) {
+      if (version !== this.dailySummaryRequestVersion()) return;
+      this.dailySummaryResult.set(null);
+      this.dailySummaryFailure.set({
+        date,
+        message: errorMessage(err),
+        canRetry: !accessDenied(err),
+      });
+    } finally {
+      if (version === this.dailySummaryRequestVersion()) this.pendingDailySummary.set(null);
+    }
+  }
+
+  onDailyDateChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const current = this.dailyDate();
+    if (!input.value) {
+      input.value = current;
+      return;
+    }
+    if (input.value === current) return;
+    this.dailyDate.set(input.value);
+    this.dailySummaryResult.set(null);
+    this.dailySummaryFailure.set(null);
+    void this.loadDailySummary();
+  }
+
+  exportDailySummaryCsv(): void {
+    const current = this.dailySummary();
+    if (!current || !this.canPrintDailySummary()) return;
+    const clinicName = this.session.user()?.clinicName || 'GabineteFlow';
+    const csv = buildDailySummaryCsv(current.report, clinicName);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `resumo-dia-${current.report.date}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   }
 }

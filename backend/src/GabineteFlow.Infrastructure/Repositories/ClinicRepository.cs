@@ -2226,6 +2226,161 @@ public sealed class ClinicRepository(
         );
     }
 
+    public async Task<DailySummarySnapshot> GetDailySummarySnapshotAsync(
+        Guid clinic,
+        DateOnly date,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct
+    )
+    {
+        // Movements, sales, appointments and the pack ledger describe one database snapshot.
+        await using var transaction = await db.Database.BeginTransactionAsync(
+            System.Data.IsolationLevel.RepeatableRead,
+            ct
+        );
+        // Only movements that feed CashRegisterSummary.TotalIncome: incomes and sale refunds.
+        var movements = await (
+            from m in db.CashMovements.AsNoTracking()
+            where
+                m.ClinicId == clinic
+                && (m.CashDate == date || (m.CashDate == null && m.CreatedAt >= @from && m.CreatedAt < to))
+                && (
+                    SessionOrganization == null
+                    || EF.Property<Guid>(m, "OrganizationId") == SessionOrganization
+                )
+                && (
+                    m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income
+                    || (m.Type == GabineteFlow.Domain.Enums.CashMovementType.Expense && m.SaleId != null)
+                )
+            orderby m.CreatedAt, m.Id
+            join p in db.Patients.AsNoTracking()
+                on new
+                {
+                    OrganizationId = EF.Property<Guid>(m, "OrganizationId"),
+                    Id = m.PatientId,
+                } equals new { p.OrganizationId, Id = (Guid?)p.Id }
+                into pGroup
+            from patient in pGroup.DefaultIfEmpty()
+            select new DailySummaryMovementRow(
+                m.Id,
+                m.AppointmentId,
+                m.PatientId,
+                patient != null ? patient.Name : null,
+                m.SaleId,
+                m.Type,
+                m.Amount,
+                m.Description,
+                m.CreatedAt
+            )
+        ).ToListAsync(ct);
+
+        var saleIds = movements
+            .Where(m => m.SaleId is not null)
+            .Select(m => m.SaleId!.Value)
+            .Distinct()
+            .ToList();
+        var sales = new List<DailySummarySale>();
+        if (saleIds.Count > 0)
+        {
+            var packLines = await db
+                .PatientSessionPacks.AsNoTracking()
+                .Where(x => x.ClinicId == clinic && saleIds.Contains(x.SaleId))
+                .Select(x => new { x.SaleId, x.SaleLineId })
+                .ToListAsync(ct);
+            var packLineKeys = packLines.Select(x => (x.SaleId, x.SaleLineId)).ToHashSet();
+            var rows = await db
+                .Sales.AsNoTracking()
+                .Where(s => s.ClinicId == clinic && saleIds.Contains(s.Id))
+                .Select(s => new
+                {
+                    s.Id,
+                    Lines = s
+                        .Lines.OrderBy(l => l.Name)
+                        .Select(l => new
+                        {
+                            l.Id,
+                            l.Name,
+                            l.Quantity,
+                            l.LineTotal,
+                        })
+                        .ToList(),
+                })
+                .AsSplitQuery()
+                .ToListAsync(ct);
+            sales.AddRange(
+                rows.Select(s => new DailySummarySale(
+                    s.Id,
+                    s.Lines.Select(l => new DailySummarySaleLine(
+                            l.Id,
+                            l.Name,
+                            l.Quantity,
+                            l.LineTotal,
+                            packLineKeys.Contains((s.Id, l.Id))
+                        ))
+                        .ToList()
+                ))
+            );
+        }
+
+        var appointmentIds = movements
+            .Where(m => m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income)
+            .Select(m => m.AppointmentId)
+            .OfType<Guid>()
+            .Distinct()
+            .ToList();
+        var appointments =
+            appointmentIds.Count == 0
+                ? new List<DailySummaryAppointment>()
+                : await (
+                    from a in db.Appointments.AsNoTracking()
+                    where a.ClinicId == clinic && appointmentIds.Contains(a.Id)
+                    join p in db.Patients.AsNoTracking()
+                        on new { OrganizationId = a.OrganizationId, Id = a.PatientId } equals new
+                        {
+                            p.OrganizationId,
+                            Id = p.Id,
+                        }
+                        into pGroup
+                    from patient in pGroup.DefaultIfEmpty()
+                    select new DailySummaryAppointment(
+                        a.Id,
+                        a.ServiceName,
+                        a.PatientId,
+                        patient != null ? patient.Name : null
+                    )
+                ).ToListAsync(ct);
+
+        // A consume counts only while its appointment is not cancelled or a no-show; Void entries never carry one.
+        var consumedPackSessions = await db
+            .SessionPackLedgerEntries.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinic
+                && x.AppointmentId != null
+                && x.OccurredAtUtc >= from
+                && x.OccurredAtUtc < to
+                && x.Kind == GabineteFlow.Domain.Enums.SessionPackLedgerKind.Consume
+                && (
+                    SessionOrganization == null
+                    || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                )
+                && !db.Appointments.Any(a =>
+                    a.ClinicId == x.ClinicId
+                    && a.Id == x.AppointmentId
+                    && (
+                        a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
+                        || a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.NoShow
+                    )
+                )
+            )
+            .Select(x => x.AppointmentId)
+            .Distinct()
+            .CountAsync(ct);
+
+        await transaction.CommitAsync(ct);
+        return new DailySummarySnapshot(movements, sales, appointments, consumedPackSessions);
+    }
+
     public Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct) =>
         db
             .CashClosures.AsNoTracking()
