@@ -714,7 +714,7 @@
 
   <p class="subtle no-print m-0" role="status">
     @if (activity(); as previous) { Última atualização: {{ previous.updatedAt }}. @if
-    (!canPrintActivity()) { Dados da última marcação. } } @else if (loadingActivity()) { A calcular
+    (!canPrintActivity()) { Dados da última consulta. } } @else if (loadingActivity()) { A calcular
     o relatório de atividade. }
   </p>
   <section [attr.aria-busy]="loadingActivity()" [class.no-print]="!canPrintActivity()">
