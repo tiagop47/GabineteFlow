@@ -188,6 +188,25 @@ public sealed class PatientPrivacyRepository(
         // Runs inside the transaction after patient/message locks so the atomic upsert handles concurrent updates.
         await preferences.WithdrawAllAsync(organizationId, patientId, context.ActorId, ct);
         await communications.ErasePatientMessagesAsync(organizationId, patientId, ct);
+        // Open tablet sessions end in every workspace. Signed proofs are kept intact with restricted access
+        // until the legal retention decision (docs/ASSINATURAS.md).
+        var signingClosedAt = clock.GetUtcNow();
+        await db
+            .SigningRequests.Where(x =>
+                x.OrganizationId == organizationId
+                && x.PatientId == patientId
+                && x.Status == SigningRequestStatus.Pending
+            )
+            .ExecuteUpdateAsync(
+                x =>
+                    x.SetProperty(r => r.Status, SigningRequestStatus.Cancelled)
+                        .SetProperty(r => r.StatusReason, "Anonymized")
+                        .SetProperty(r => r.ClosedAtUtc, signingClosedAt)
+                        .SetProperty(r => r.ClosedByUserId, context.ActorId)
+                        .SetProperty(r => r.SessionEndedAtUtc, r => r.SessionEndedAtUtc ?? signingClosedAt)
+                        .SetProperty(r => r.Version, r => r.Version + 1),
+                ct
+            );
         await db
             .Appointments.Where(x =>
                 x.OrganizationId == organizationId

@@ -28,6 +28,7 @@ public sealed class PasswordChangeRequiredMiddleware(RequestDelegate next)
                 ?.Metadata.GetOrderedMetadata<IAuthorizeData>()
                 .Any(a =>
                     a.AuthenticationSchemes == GabineteFlow.Api.PatientPortal.PatientPortalSession.Scheme
+                    || a.AuthenticationSchemes == GabineteFlow.Api.Signing.SigningSession.Scheme
                 ) == true;
         if (
             !isPatientPortalSession

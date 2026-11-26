@@ -1,0 +1,349 @@
+<main
+  id="main"
+  tabindex="-1"
+  class="signing-page min-h-dvh bg-canvas px-4 py-6 text-ink md:px-8 md:py-8"
+>
+  <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <header
+      class="no-print flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4"
+    >
+      <div class="min-w-0">
+        <p class="m-0 text-xs font-semibold tracking-wide text-brand-700 uppercase">
+          Modo assinatura
+        </p>
+        <h1 class="mt-1 mb-0 text-2xl font-semibold tracking-tight text-ink md:text-3xl">
+          {{ documentTitle() }}
+        </h1>
+      </div>
+      @if (phase() !== 'unavailable') {
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="min-h-11"
+        (click)="openUnlockDialog()"
+      >
+        Sair do modo assinatura
+      </button>
+      }
+    </header>
+
+    @if (phase() === 'loading') {
+    <section gfCard class="no-print p-4 md:p-6">
+      <p role="status" class="m-0 text-sm text-muted">A carregar documento para assinatura…</p>
+      <div class="mt-4 flex flex-col gap-3" aria-hidden="true">
+        <gf-skeleton width="half" />
+        <gf-skeleton shape="block" />
+        <gf-skeleton width="three-quarters" />
+      </div>
+    </section>
+    } @else if (phase() === 'error') {
+    <section gfCard class="no-print flex flex-col gap-4 p-4 md:p-6">
+      <gf-alert tone="danger">{{ loadError() }}</gf-alert>
+      <div>
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          class="min-h-11"
+          (click)="loadCurrentSession()"
+        >
+          Tentar novamente
+        </button>
+      </div>
+    </section>
+    } @else if (phase() === 'unavailable') {
+    <section gfCard class="no-print flex flex-col gap-4 p-4 md:p-6">
+      <gf-alert tone="info">
+        Não existe nenhuma sessão de assinatura ativa neste dispositivo. Entregue o tablet na
+        receção para iniciar um novo pedido.
+      </gf-alert>
+      <div>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="min-h-11"
+          (click)="leaveWithoutSession()"
+        >
+          Voltar ao início de sessão
+        </button>
+      </div>
+    </section>
+    } @else if (phase() === 'expired') {
+    <section gfCard class="no-print flex flex-col gap-4 p-4 md:p-6">
+      <gf-alert tone="warning">
+        Esta sessão de assinatura expirou. Entregue o tablet na receção para gerar um novo pedido.
+      </gf-alert>
+      <div>
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          class="min-h-11"
+          (click)="openUnlockDialog()"
+        >
+          Sair com PIN de funcionário
+        </button>
+      </div>
+    </section>
+    } @else if (phase() === 'cancelled') {
+    <section gfCard class="no-print flex flex-col gap-4 p-4 md:p-6">
+      <gf-alert tone="warning">
+        Este pedido de assinatura foi cancelado ou já foi concluído. Entregue o tablet na receção.
+      </gf-alert>
+      <div>
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          class="min-h-11"
+          (click)="openUnlockDialog()"
+        >
+          Sair com PIN de funcionário
+        </button>
+      </div>
+    </section>
+    } @else if (phase() === 'signed') {
+    <section gfCard class="no-print flex flex-col gap-4 p-4 md:p-6">
+      <gf-alert tone="success">
+        <strong>Documento assinado. Entregue o tablet na receção.</strong>
+      </gf-alert>
+      <div class="flex flex-wrap gap-3">
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          class="min-h-11"
+          (click)="openUnlockDialog()"
+        >
+          Sair com PIN de funcionário
+        </button>
+      </div>
+    </section>
+
+    @if (copyLoading()) {
+    <section gfCard class="no-print p-4 md:p-6">
+      <p role="status" class="m-0 text-sm text-muted">A carregar cópia do documento…</p>
+      <gf-skeleton class="mt-3" shape="block" />
+    </section>
+    } @else if (copyError()) {
+    <section gfCard class="no-print flex flex-col gap-3 p-4 md:p-6">
+      <gf-alert tone="danger">{{ copyError() }}</gf-alert>
+      <div>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="min-h-11"
+          (click)="loadSignedCopy()"
+        >
+          Carregar cópia novamente
+        </button>
+      </div>
+    </section>
+    } @else if (signedCopy(); as copy) {
+    <gf-signed-document-copy [copy]="copy" [timeZone]="clinicTimeZone()" />
+    } } @else {
+    <section gfCard class="flex flex-col gap-4 p-4 md:p-6" aria-label="Texto do documento">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="m-0 text-lg font-semibold text-ink">Leia o documento</h2>
+        @if (previewPending()) {
+        <gf-badge tone="info">A atualizar documento…</gf-badge>
+        }
+      </div>
+      <div
+        class="signing-document-box max-h-96 overflow-y-auto rounded-md border border-line bg-subtle p-4 text-base leading-relaxed whitespace-pre-wrap text-ink"
+        tabindex="0"
+        aria-label="Conteúdo integral do documento"
+      >
+        {{ renderedText() }}
+      </div>
+    </section>
+
+    <section gfCard class="flex flex-col gap-4 p-4 md:p-6" aria-label="Opções de consentimento">
+      <div>
+        <h2 class="m-0 text-lg font-semibold text-ink">Preferências de comunicação</h2>
+        <p class="mt-1 mb-0 text-sm text-muted">
+          Escolha explicitamente «Sim» ou «Não» para cada canal. Nenhuma opção vem pré-selecionada.
+        </p>
+      </div>
+
+      @if (previewError()) {
+      <gf-alert tone="warning">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <span>{{ previewError() }}</span>
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            class="min-h-11"
+            [disabled]="previewPending()"
+            (click)="refreshPreview()"
+          >
+            Atualizar documento
+          </button>
+        </div>
+      </gf-alert>
+      }
+
+      <div class="flex flex-col gap-4">
+        @for (opt of optionDefinitions(); track opt.key) {
+        <fieldset class="m-0 rounded-md border border-line bg-surface p-4">
+          <legend class="px-1 text-base font-medium text-ink">{{ opt.label }}</legend>
+          @if (opt.description) {
+          <p class="mt-1 mb-3 text-sm text-muted">{{ opt.description }}</p>
+          }
+          <div class="grid grid-cols-2 gap-3 sm:max-w-sm">
+            <label
+              class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium"
+              [class.border-brand-700]="optionValues()[opt.key] === true"
+              [class.bg-brand-50]="optionValues()[opt.key] === true"
+              [class.border-line-strong]="optionValues()[opt.key] !== true"
+            >
+              <input
+                type="radio"
+                class="h-5 w-5 accent-brand-700"
+                [name]="'opt-' + opt.key"
+                [checked]="optionValues()[opt.key] === true"
+                [disabled]="submitting()"
+                (change)="selectOption(opt.key, true)"
+              />
+              <span>Sim</span>
+            </label>
+            <label
+              class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium"
+              [class.border-brand-700]="optionValues()[opt.key] === false"
+              [class.bg-brand-50]="optionValues()[opt.key] === false"
+              [class.border-line-strong]="optionValues()[opt.key] !== false"
+            >
+              <input
+                type="radio"
+                class="h-5 w-5 accent-brand-700"
+                [name]="'opt-' + opt.key"
+                [checked]="optionValues()[opt.key] === false"
+                [disabled]="submitting()"
+                (change)="selectOption(opt.key, false)"
+              />
+              <span>Não</span>
+            </label>
+          </div>
+        </fieldset>
+        }
+      </div>
+    </section>
+
+    <section gfCard class="flex flex-col gap-4 p-4 md:p-6" aria-label="Identificação e assinatura">
+      <h2 class="m-0 text-lg font-semibold text-ink">Assinatura</h2>
+
+      <label class="flex flex-col gap-2 text-sm font-medium text-ink">
+        <span>Nome completo de quem assina</span>
+        <input
+          gfField
+          type="text"
+          autocomplete="name"
+          class="min-h-11"
+          [value]="signerName()"
+          [disabled]="submitting()"
+          (input)="updateSignerName($any($event.target).value)"
+          placeholder="Escreva o nome completo"
+        />
+      </label>
+
+      <div class="flex flex-col gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-sm font-medium text-ink">Assine na área abaixo</span>
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            class="min-h-11"
+            [disabled]="submitting() || strokes().length === 0"
+            (click)="clearSignature()"
+          >
+            Limpar
+          </button>
+        </div>
+        <gf-signing-canvas
+          [strokes]="strokes()"
+          [disabled]="submitting()"
+          (strokesChange)="updateStrokes($event)"
+        />
+      </div>
+
+      @if (submitError()) {
+      <gf-alert tone="danger">{{ submitError() }}</gf-alert>
+      } @if (missingExplanation()) {
+      <p class="m-0 text-sm text-muted" role="status" data-testid="missing-requirements">
+        {{ missingExplanation() }}
+      </p>
+      }
+
+      <div class="flex flex-col gap-3 pt-2 sm:flex-row sm:justify-end">
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          class="min-h-12 w-full sm:w-auto"
+          [disabled]="!canConfirm()"
+          (click)="confirmSignature()"
+        >
+          {{ submitting() ? 'A registar assinatura…' : 'Confirmar assinatura' }}
+        </button>
+      </div>
+    </section>
+    }
+  </div>
+</main>
+
+@if (unlockDialogOpen()) {
+<gf-dialog title="Sair do modo assinatura" [busy]="unlockBusy()" (closed)="closeUnlockDialog()">
+  <form class="flex flex-col gap-4" (submit)="submitUnlock($event)">
+    <p class="m-0 text-sm text-muted">
+      Introduza o PIN de funcionário para sair do ecrã de assinatura do tablet.
+    </p>
+
+    <label class="flex flex-col gap-2 text-sm font-medium text-ink">
+      <span>PIN de funcionário</span>
+      <input
+        gfField
+        type="password"
+        inputmode="numeric"
+        autocomplete="off"
+        class="min-h-11"
+        [value]="pin()"
+        [disabled]="unlockBusy()"
+        (input)="pin.set($any($event.target).value)"
+        placeholder="Introduza o PIN"
+        required
+      />
+    </label>
+
+    @if (unlockError()) {
+    <gf-alert tone="danger">{{ unlockError() }}</gf-alert>
+    }
+
+    <div class="flex flex-wrap justify-end gap-2 pt-2">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        class="min-h-11"
+        [disabled]="unlockBusy()"
+        (click)="closeUnlockDialog()"
+      >
+        Cancelar
+      </button>
+      <button
+        gfButton
+        variant="primary"
+        type="submit"
+        class="min-h-11"
+        [disabled]="unlockBusy() || !pin().trim()"
+      >
+        {{ unlockBusy() ? 'A validar PIN…' : 'Confirmar saída' }}
+      </button>
+    </div>
+  </form>
+</gf-dialog>
+}
