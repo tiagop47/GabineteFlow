@@ -50,6 +50,7 @@ import { PublicEquipmentCard } from './public-equipment-card';
 import { PublicMapCard } from './public-map-card';
 import {
   formatPublicAddress,
+  formatPublicSlotRelative,
   safePublicBookingImageUrl,
   sanitizeTelHref,
 } from './public-presentation';
@@ -159,7 +160,7 @@ export class PublicHome {
         earliestUtc = item.nextFreeStartsAtUtc;
       }
     }
-    return earliestUtc ? timeLabel(earliestUtc, h.timeZone) : null;
+    return earliestUtc ? formatPublicSlotRelative(earliestUtc, h.timeZone) : null;
   });
 
   protected readonly hasProposedRequest = computed(() =>
