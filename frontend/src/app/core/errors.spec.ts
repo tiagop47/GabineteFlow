@@ -91,13 +91,13 @@ describe('Erros HTTP', () => {
         status: 409,
         error: {
           code: 'DomainRule',
-          title: 'O paciente tem consultas futuras. Cancele-as antes de anonimizar.',
+          title: 'O cliente tem marcações futuras. Cancele-as antes de anonimizar.',
           traceId,
         },
       }),
     );
     expect(message).toBe(
-      'O paciente tem consultas futuras. Cancele-as antes de anonimizar. Referência ' +
+      'O cliente tem marcações futuras. Cancele-as antes de anonimizar. Referência ' +
         traceId +
         '.',
     );

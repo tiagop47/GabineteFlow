@@ -117,7 +117,7 @@
   </form>
   <p class="subtle">
     Para suspender o gabinete em uso, selecione primeiro outro gabinete ativo. A suspensão bloqueia
-    o acesso e conserva os dados e as consultas.
+    o acesso e conserva os dados e as marcações.
   </p>
   }
 </section>
@@ -366,12 +366,12 @@
   } @if (member.active && !hasAgenda(member)) {
   <p class="subtle">
     Esta pessoa pertence à equipa, mas ainda não tem agenda no gabinete em uso. Para realizar
-    consultas aqui, escolha este gabinete e o papel Funcionário no formulário abaixo. A atribuição
+    marcações aqui, escolha este gabinete e o papel Funcionário no formulário abaixo. A atribuição
     cria o perfil de agenda ligado à conta, sem criar outra pessoa.
   </p>
   } @if (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') {
   <p class="subtle">
-    Tem acesso aos gabinetes pela liderança da organização. Se também realiza consultas, pode
+    Tem acesso aos gabinetes pela liderança da organização. Se também realiza marcações, pode
     associar um perfil de Funcionário ao gabinete para ter agenda, mantendo a liderança.
   </p>
   } @for (assignment of member.assignments; track assignment.establishmentId) {
@@ -423,9 +423,9 @@
   </form>
   @if (roleChoice() === 'Practitioner' && availableProfiles().length) {
   <p class="subtle">
-    Há perfis de agenda neste gabinete sem funcionário. Ao escolher um, as consultas desse perfil
+    Há perfis de agenda neste gabinete sem funcionário. Ao escolher um, as marcações desse perfil
     passam para esta pessoa e o perfil fica com o nome dela. Só é possível trocar enquanto o perfil
-    atual da pessoa nunca foi usado (sem consultas, registos clínicos ou horários).
+    atual da pessoa nunca foi usado (sem marcações, registos clínicos ou horários).
   </p>
   }
   <p class="subtle">
@@ -456,7 +456,7 @@
     <div>
       <strong>Remover colaborador da organização</strong>
       <p class="subtle">
-        Revoga todos os acessos imediatamente e impede o início de sessão. O histórico de consultas
+        Revoga todos os acessos imediatamente e impede o início de sessão. O histórico de marcações
         e dados clínicos é conservado para conformidade legal.
       </p>
     </div>
@@ -477,7 +477,7 @@
     Revogar o acesso de <strong>{{ pending.member.name }}</strong> a
     <strong>{{ pending.assignment.establishmentName }}</strong>? Esta ação retira a atribuição de
     acesso a este gabinete, sem remover a pessoa da equipa. O perfil de agenda e o histórico de
-    consultas são conservados.
+    marcações são conservados.
   </p>
   @if (revokeError()) {
   <p class="error" role="alert">{{ revokeError() }}</p>
@@ -524,7 +524,7 @@
 <gf-dialog title="Remover funcionário" [busy]="busy()" (closed)="removing.set(null)">
   <p>
     Remover <strong>{{ member.name }}</strong> da organização? Todos os acessos aos gabinetes são
-    revogados e a conta deixa de poder entrar. O histórico de consultas e dados clínicos é
+    revogados e a conta deixa de poder entrar. O histórico de marcações e dados clínicos é
     conservado.
   </p>
   @if (removalError()) {
@@ -561,7 +561,7 @@
 <gf-dialog title="Suspender gabinete" [busy]="busy()" (closed)="suspending.set(null)">
   <p>
     Suspender o gabinete <strong>{{ est.name }}</strong>? A suspensão bloqueia o acesso de todos os
-    seus utilizadores e conserva os dados e as consultas.
+    seus utilizadores e conserva os dados e as marcações.
   </p>
   @if (suspensionError()) {
   <p class="error" role="alert">{{ suspensionError() }}</p>
