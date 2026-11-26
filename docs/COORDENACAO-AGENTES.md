@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (concluído)
+
+Worktree `gf-wt/lojas`, branch `feat/escolha-loja`, commit `15b0b0c`, a partir de `main`. Endpoint anónimo `GET /api/public/booking/stores` (limite `public-booking`, `no-store`), página `/lojas` com redirect com uma loja, link «Outras lojas» via `hasOtherStores`, metadados estáticos e contrato em `docs/MARCACAO-ONLINE.md`. Provas: `dotnet test` filtro `~Public` 88/88 com PostgreSQL (só publicados, campos exatos, inativo ausente); Vitest `public-stores`+`public-home` 45/45; ESLint, lint:ui, Prettier, `ng build` e `dotnet build` limpos; CSharpier nos 12 ficheiros. E2E: casos `/lojas` adicionados ao `responsive.spec.ts` e fixture/handler em `mock-api.ts`, sem correr (sem contentores/autorização). Sem push; gate integral a cargo do coordenador.
+
 ### 2026-11-26 — Claude Code — Quadro de máquinas e próxima vaga pública (concluído)
 
 `feat/maquinas-dominio`. `GET /api/equipment/board` e `/maquinas-hoje` para a receção, `GET /api/public/booking/{slug}/equipment-availability` e a estimativa nos cartões de `/g/:slug`. Também corrige a limpeza na aprovação de pedidos online. Provas com PostgreSQL: filtros de equipamentos e marcação online aprovados (62/62) e regressão da aprovação a falhar antes da correção. Angular 1154/1154. ESLint, lint:ui, build e Edge com API simulada a 390/1024/1440 px aprovados. O gate integral fica para a integração. Reserva libertada.

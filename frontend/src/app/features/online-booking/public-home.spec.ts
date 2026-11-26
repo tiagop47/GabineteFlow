@@ -713,6 +713,27 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('#contactos')).toBeNull();
   });
 
+  it('mostra o link discreto «Outras lojas» quando há mais lojas publicadas na instalação', () => {
+    fixture.detectChanges();
+    http
+      .expectOne('/api/public/booking/gabinete-exemplo/home')
+      .flush({ ...fullHome, hasOtherStores: true });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const link = root().querySelector<HTMLAnchorElement>('a[href="/lojas"]');
+    expect(link?.textContent?.trim()).toBe('Outras lojas');
+  });
+
+  it('omite «Outras lojas» quando só existe uma loja publicada', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    expect(root().querySelector('a[href="/lojas"]')).toBeNull();
+  });
+
   it('esconde ações de marcação (incluindo equipa) quando bookingAvailable é false e mantém contactos', () => {
     fixture.detectChanges();
     http

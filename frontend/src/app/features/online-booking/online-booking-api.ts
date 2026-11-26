@@ -311,6 +311,22 @@ export interface PublicHomePage {
   news?: PublicHomeNewsItem[];
   bookingAvailable: boolean;
   bookingPaused?: boolean;
+  hasOtherStores?: boolean;
+}
+
+export interface PublicStoreItem {
+  slug: string;
+  name: string;
+  addressLine: string | null;
+  postalCode: string | null;
+  city: string | null;
+  phone: string | null;
+  coverImageUrl?: string | null;
+  bookingEnabled: boolean;
+}
+
+export interface PublicStoreList {
+  stores: PublicStoreItem[];
 }
 
 export interface OnlineBookingCoverPhotoView {
@@ -375,6 +391,13 @@ export class OnlineBookingApi {
       { context: this.anonymousContext() },
     );
   }
+
+  stores() {
+    return this.http.get<PublicStoreList>('/api/public/stores', {
+      context: this.anonymousContext(),
+    });
+  }
+
   privacy(slug: string) {
     return this.http.get<{ privacyNotice: string | null }>(
       `/api/public/booking/${encodeURIComponent(slug)}/privacy`,
