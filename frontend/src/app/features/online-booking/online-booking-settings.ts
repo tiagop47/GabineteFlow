@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
@@ -7,6 +8,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   OnInit,
   signal,
   viewChild,
@@ -40,6 +42,7 @@ import {
   PageQualityInput,
   QualityEquipment,
   QualityItem,
+  QualityRetryTarget,
 } from './page-quality';
 import {
   DEFAULT_ONLINE_BOOKING_TAB,
@@ -94,6 +97,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   private readonly tabScroller = viewChild<ElementRef<HTMLDivElement>>('tabScroller');
   private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabButton');
@@ -167,10 +171,10 @@ export class OnlineBookingSettingsPage implements OnInit {
   protected readonly editing = signal<Practitioner | null>(null);
   protected readonly photoPerson = signal<{ id: string; name: string } | null>(null);
 
-  // Public page quality checklist assets (all from existing endpoints, no backend changes).
+  // Public page quality checklist assets (lightweight flags from profile, equipment and readiness).
   protected readonly coverPresent = signal<boolean | null>(null);
-  protected readonly equipmentStates = signal<QualityEquipment[] | null>(null);
-  protected readonly teamPhotoStates = signal<Record<string, boolean> | null>(null);
+  protected readonly equipmentStates = signal<QualityEquipment[] | 'loading' | 'error'>('loading');
+  protected readonly readinessState = signal<'loading' | 'loaded' | 'error'>('loading');
   protected readonly qualityConfirm = signal<'settings' | 'profile' | null>(null);
   private readonly saved = signal<{ slug: string; enabled: boolean } | null>(null);
   private version = 0;
@@ -273,17 +277,25 @@ export class OnlineBookingSettingsPage implements OnInit {
       : { label: 'Página pública: Oculta', tone: 'neutral' };
   });
 
-  protected readonly qualityPreviewHref = computed(() => {
-    const slug = this.savedSlug();
-    return slug ? `/g/${encodeURIComponent(slug)}` : null;
-  });
+  protected readonly qualityPreviewHref = computed(() => this.publicHomeUrl());
+  protected readonly isPagePublished = computed(() => this.publicHomeUrl() !== null);
 
   protected readonly quality = computed(() => {
     this.formTick();
     this.profileFormTick();
     const profile = this.profileForm.controls;
     const settings = this.form.controls;
-    const teamPhotos = this.teamPhotoStates();
+    const teamState = this.readinessState();
+    const team: PageQualityInput['team'] =
+      teamState === 'loading'
+        ? 'loading'
+        : teamState === 'error'
+          ? 'error'
+          : (this.readiness()?.bookablePractitioners ?? []).map((person) => ({
+              id: person.id,
+              name: person.name,
+              hasPhoto: person.hasPublishedPhoto === true,
+            }));
     const input: PageQualityInput = {
       tagline: profile.tagline.value,
       addressLine: profile.addressLine.value,
@@ -300,12 +312,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       highlights: this.highlights(),
       coverPresent: this.coverPresent(),
       equipment: this.equipmentStates(),
-      team: (this.readiness()?.bookablePractitioners ?? []).map((person) => ({
-        id: person.id,
-        name: person.name,
-        hasPhoto: teamPhotos?.[person.id] === true,
-      })),
-      teamPhotosLoaded: teamPhotos !== null,
+      team,
     };
     return computePageQuality(input);
   });
@@ -382,52 +389,35 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.refreshReadiness(),
       this.loadSettingsAndServices(),
       this.loadProfile(),
-      this.loadQualityAssets(),
+      this.loadEquipment(),
     ]);
   }
 
-  private async loadQualityAssets(): Promise<void> {
-    const cover = firstValueFrom(this.api.coverPhoto())
-      .then((photo) => this.coverPresent.set(photo.pngBase64 !== null))
-      .catch(() => this.coverPresent.set(null));
-    const equipment = firstValueFrom(this.clinic.equipment())
-      .then(async (list) => {
-        const published = list.filter((item) => item.active && item.published);
-        const states = await Promise.all(
-          published.map(async (item): Promise<QualityEquipment> => {
-            let hasPhoto = false;
-            try {
-              const photo = await firstValueFrom(this.api.equipmentPhoto(item.id));
-              hasPhoto = photo.published && photo.pngBase64 !== null;
-            } catch {
-              // A missing or forbidden photo reads as "no published photo" in the checklist.
-            }
-            return {
-              id: item.id,
-              name: item.name,
-              hasPhoto,
-              hasDescription: !!item.publicDescription?.trim(),
-            };
-          }),
-        );
-        this.equipmentStates.set(states);
-      })
-      .catch(() => this.equipmentStates.set([]));
-    await Promise.all([cover, equipment]);
+  protected async loadEquipment(): Promise<void> {
+    this.equipmentStates.set('loading');
+    try {
+      const list = await firstValueFrom(this.clinic.equipment());
+      const published = list
+        .filter((item) => item.active && item.published)
+        .map((item): QualityEquipment => ({
+          id: item.id,
+          name: item.name,
+          hasPhoto: item.hasPublishedPhoto === true,
+          hasDescription: !!item.publicDescription?.trim(),
+        }));
+      this.equipmentStates.set(published);
+    } catch {
+      this.equipmentStates.set('error');
+    }
   }
 
-  private async loadTeamPhotos(ids: string[]): Promise<void> {
-    const entries = await Promise.all(
-      ids.map(async (id) => {
-        try {
-          const photo = await firstValueFrom(this.api.photo(id));
-          return [id, photo.published && photo.pngBase64 !== null] as const;
-        } catch {
-          return [id, false] as const;
-        }
-      }),
-    );
-    this.teamPhotoStates.set(Object.fromEntries(entries));
+  protected onCoverPhotoChanged(present: boolean): void {
+    this.coverPresent.set(present);
+  }
+
+  protected retryQualityItem(target: QualityRetryTarget): void {
+    if (target === 'equipment') void this.loadEquipment();
+    else void this.refreshReadiness();
   }
 
   protected hasTabUnsavedChanges(tab: OnlineBookingTab): boolean {
@@ -437,10 +427,10 @@ export class OnlineBookingSettingsPage implements OnInit {
     return false;
   }
 
-  protected selectTab(tab: OnlineBookingTab, focusButton = false): void {
+  protected async selectTab(tab: OnlineBookingTab, focusButton = false): Promise<void> {
     if (focusButton) this.focusTabButton(tab);
     if (tab !== this.activeTab()) {
-      void this.router.navigate([], {
+      await this.router.navigate([], {
         relativeTo: this.route,
         queryParams: { tab },
         queryParamsHandling: 'merge',
@@ -573,6 +563,7 @@ export class OnlineBookingSettingsPage implements OnInit {
     this.profileVersion = profile.version;
     const published = profile.pagePublished ?? null;
     this.savedPagePublished.set(published);
+    this.coverPresent.set(profile.hasCoverPhoto === true);
     const pagePublishedMode: PagePublishedMode =
       published === true ? 'published' : published === false ? 'hidden' : 'auto';
     this.profileForm.reset({
@@ -713,29 +704,33 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected async refreshReadiness(): Promise<void> {
+    this.readinessState.set('loading');
     try {
       const result = await firstValueFrom(this.api.readiness());
       this.readiness.set(result);
-      this.teamPhotoStates.set(null);
-      void this.loadTeamPhotos(result.bookablePractitioners.map((person) => person.id));
+      this.readinessState.set('loaded');
     } catch {
       this.readiness.set(null);
-      this.teamPhotoStates.set({});
+      this.readinessState.set('error');
     }
   }
 
-  protected fixQualityItem(item: QualityItem): void {
+  protected async fixQualityItem(item: QualityItem): Promise<void> {
     const fix = item.fix;
     if (!fix?.tab) return;
-    this.selectTab(fix.tab);
-    if (!fix.anchor) return;
-    // Panels stay mounted under [hidden]; scroll once the target tab is visible.
-    setTimeout(() => {
-      const element = document.getElementById(fix.anchor!);
-      if (!element) return;
-      element.scrollIntoView?.({ block: 'center' });
-      if (element instanceof HTMLElement) element.focus({ preventScroll: true });
-    });
+    await this.selectTab(fix.tab);
+    if (this.destroyed || !fix.anchor) return;
+    // Wait until Angular removes [hidden] from the target panel before scrolling and focusing.
+    afterNextRender(
+      () => {
+        if (this.destroyed) return;
+        const element = document.getElementById(fix.anchor!);
+        if (!element) return;
+        element.scrollIntoView?.({ block: 'center' });
+        if (element instanceof HTMLElement) element.focus({ preventScroll: true });
+      },
+      { injector: this.injector },
+    );
   }
 
   protected async copy(url: string): Promise<void> {

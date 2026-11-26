@@ -7,6 +7,7 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
+using GabineteFlow.Scheduling.Availability;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -71,6 +72,164 @@ public sealed class PublicHomeEquipmentPersistenceTests(PostgresFixture fixture)
         Assert.Equal(png, await photo.Content.ReadAsByteArrayAsync());
         using var unpublished = await client.GetAsync($"/api/public/booking/{slug}/images/{draft.Id}");
         Assert.Equal(HttpStatusCode.NotFound, unpublished.StatusCode);
+    }
+}
+
+public sealed class QualityPhotoFlagsPersistenceTests(PostgresFixture fixture)
+    : IClassFixture<PostgresFixture>
+{
+    [PostgresFact]
+    public async Task Listing_dtos_report_published_photos_and_cover_presence_scoped_to_clinic()
+    {
+        var clinic = fixture.ClinicId;
+        var otherClinic = new Clinic(Guid.NewGuid(), "Outro gabinete", "Europe/Lisbon");
+        var publishedEq = new Equipment(clinic, "Laser Qualidade", published: true);
+        var draftEq = new Equipment(clinic, "Ecógrafo Rascunho", published: true);
+        var clearedEq = new Equipment(clinic, "Vapor Removido", published: true);
+        var otherEq = new Equipment(otherClinic.Id, "Laser Outro", published: true);
+
+        var bookableWithPhoto = new Practitioner(clinic, "Ana Com Foto");
+        var bookableNoPhoto = new Practitioner(clinic, "Bruno Sem Foto");
+        var unavailableWithPhoto = new Practitioner(clinic, "Carla Sem Horário");
+        var definition = new AvailabilityDefinition(true, [new WeeklyWindow(1, 9 * 60, 17 * 60)], [], 0);
+        var availAna = new PractitionerAvailability(
+            clinic,
+            bookableWithPhoto.Id,
+            "Europe/Lisbon",
+            definition
+        );
+        var availBruno = new PractitionerAvailability(
+            clinic,
+            bookableNoPhoto.Id,
+            "Europe/Lisbon",
+            definition
+        );
+
+        var png = Convert.FromBase64String(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII="
+        );
+        var eqPhotoPublished = new OnlineBookingPhoto(clinic, publishedEq.Id);
+        eqPhotoPublished.Update(png, published: true);
+        var eqPhotoDraft = new OnlineBookingPhoto(clinic, draftEq.Id);
+        eqPhotoDraft.Update(png, published: false);
+        var eqPhotoCleared = new OnlineBookingPhoto(clinic, clearedEq.Id);
+        eqPhotoCleared.Update(png, published: true);
+        eqPhotoCleared.Update(null, published: false);
+        var otherEqPhoto = new OnlineBookingPhoto(otherClinic.Id, otherEq.Id);
+        otherEqPhoto.Update(png, published: true);
+
+        var anaPhoto = new OnlineBookingPhoto(clinic, bookableWithPhoto.Id);
+        anaPhoto.Update(png, published: true);
+        var brunoDraftPhoto = new OnlineBookingPhoto(clinic, bookableNoPhoto.Id);
+        brunoDraftPhoto.Update(png, published: false);
+        var carlaPhoto = new OnlineBookingPhoto(clinic, unavailableWithPhoto.Id);
+        carlaPhoto.Update(png, published: true);
+
+        // Cover photo in another clinic must not leak into current clinic's profile.
+        var otherCover = new OnlineBookingCoverPhoto(otherClinic.Id);
+        otherCover.SetPng(png);
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var orgId = (await db.ClinicOrganizations.SingleAsync(x => x.ClinicId == clinic)).OrganizationId;
+            var userAna = new AppUser { UserName = $"ana-{bookableWithPhoto.Id:N}", ClinicId = clinic };
+            var userBruno = new AppUser { UserName = $"bruno-{bookableNoPhoto.Id:N}", ClinicId = clinic };
+            var userCarla = new AppUser
+            {
+                UserName = $"carla-{unavailableWithPhoto.Id:N}",
+                ClinicId = clinic,
+            };
+            var staffAna = new StaffMember(orgId, userAna.Id, bookableWithPhoto.Name);
+            var staffBruno = new StaffMember(orgId, userBruno.Id, bookableNoPhoto.Name);
+            var staffCarla = new StaffMember(orgId, userCarla.Id, unavailableWithPhoto.Name);
+            db.AddRange(
+                otherClinic,
+                publishedEq,
+                draftEq,
+                clearedEq,
+                otherEq,
+                bookableWithPhoto,
+                bookableNoPhoto,
+                unavailableWithPhoto,
+                userAna,
+                userBruno,
+                userCarla,
+                staffAna,
+                staffBruno,
+                staffCarla,
+                new PractitionerStaffLink(clinic, bookableWithPhoto.Id, orgId, staffAna.Id),
+                new PractitionerStaffLink(clinic, bookableNoPhoto.Id, orgId, staffBruno.Id),
+                new PractitionerStaffLink(clinic, unavailableWithPhoto.Id, orgId, staffCarla.Id),
+                availAna,
+                availBruno,
+                eqPhotoPublished,
+                eqPhotoDraft,
+                eqPhotoCleared,
+                otherEqPhoto,
+                anaPhoto,
+                brunoDraftPhoto,
+                carlaPhoto,
+                otherCover
+            );
+            await db.SaveChangesAsync();
+        }
+
+        using var admin = fixture.Client();
+        using var login = await OnlineBookingTests.Send(
+            admin,
+            HttpMethod.Post,
+            "/api/auth/login",
+            new { username = "admin", password = fixture.Password }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+
+        var equipment = (await admin.GetFromJsonAsync<List<EquipmentView>>("/api/equipment"))!.ToDictionary(
+            x => x.Id
+        );
+        Assert.True(equipment[publishedEq.Id].HasPublishedPhoto);
+        Assert.False(equipment[draftEq.Id].HasPublishedPhoto);
+        Assert.False(equipment[clearedEq.Id].HasPublishedPhoto);
+        Assert.DoesNotContain(otherEq.Id, equipment.Keys);
+
+        var readiness = (
+            await admin.GetFromJsonAsync<OnlineBookingReadiness>("/api/online-booking/readiness")
+        )!;
+        var bookableById = readiness.BookablePractitioners.ToDictionary(x => x.Id);
+        var unavailableById = readiness.UnavailablePractitioners.ToDictionary(x => x.Id);
+        Assert.True(bookableById[bookableWithPhoto.Id].HasPublishedPhoto);
+        Assert.False(bookableById[bookableNoPhoto.Id].HasPublishedPhoto);
+        Assert.True(unavailableById[unavailableWithPhoto.Id].HasPublishedPhoto);
+
+        var profileBefore = (await admin.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile"))!;
+        Assert.False(profileBefore.HasCoverPhoto);
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var cover = new OnlineBookingCoverPhoto(clinic);
+            cover.SetPng(png);
+            db.OnlineBookingCoverPhotos.Add(cover);
+            await db.SaveChangesAsync();
+        }
+
+        var profileWithCover = (
+            await admin.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile")
+        )!;
+        Assert.True(profileWithCover.HasCoverPhoto);
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var cover = await db.OnlineBookingCoverPhotos.SingleAsync(x => x.ClinicId == clinic);
+            cover.Clear();
+            await db.SaveChangesAsync();
+        }
+
+        var profileCleared = (
+            await admin.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile")
+        )!;
+        Assert.False(profileCleared.HasCoverPhoto);
     }
 }
 

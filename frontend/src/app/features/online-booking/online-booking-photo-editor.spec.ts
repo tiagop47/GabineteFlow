@@ -208,4 +208,25 @@ describe('Fotografia pública de equipamento', () => {
     await chooseImage(1600, 900);
     expect(fixture.nativeElement.textContent).not.toContain('recomenda-se 4:3 ou 16:9');
   });
+
+  it('valida tipo e tamanho antes de descodificar o ficheiro', async () => {
+    const decode = vi.fn();
+    vi.stubGlobal('createImageBitmap', decode);
+    const field = fixture.nativeElement.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(field, 'files', {
+      value: [new File(['<svg/>'], 'machine.svg', { type: 'image/svg+xml' })],
+      configurable: true,
+    });
+    field.dispatchEvent(new Event('change'));
+    await settle();
+    expect(decode).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('JPEG, PNG ou WebP até 10 MiB');
+
+    const oversized = new File(['x'], 'huge.png', { type: 'image/png' });
+    Object.defineProperty(oversized, 'size', { value: 10 * 1024 * 1024 + 1 });
+    Object.defineProperty(field, 'files', { value: [oversized], configurable: true });
+    field.dispatchEvent(new Event('change'));
+    await settle();
+    expect(decode).not.toHaveBeenCalled();
+  });
 });

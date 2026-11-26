@@ -63,9 +63,16 @@ export interface PublicSlot {
   equipmentId?: string | null;
 }
 
+export interface ReadinessPractitioner {
+  id: string;
+  name: string;
+  imageUrl?: string | null;
+  hasPublishedPhoto?: boolean;
+}
+
 export interface OnlineBookingReadiness {
-  bookablePractitioners: { id: string; name: string }[];
-  unavailablePractitioners: { id: string; name: string }[];
+  bookablePractitioners: ReadinessPractitioner[];
+  unavailablePractitioners: ReadinessPractitioner[];
 }
 
 export interface OnlineBookingRequest {
@@ -131,10 +138,11 @@ export interface PublicProfile {
   showEquipment: boolean;
   showContacts: boolean;
   pagePublished?: boolean | null;
+  hasCoverPhoto?: boolean;
   version: number;
 }
 
-export interface SavePublicProfile extends Omit<PublicProfile, 'pagePublished'> {
+export interface SavePublicProfile extends Omit<PublicProfile, 'pagePublished' | 'hasCoverPhoto'> {
   pagePublished?: boolean;
 }
 

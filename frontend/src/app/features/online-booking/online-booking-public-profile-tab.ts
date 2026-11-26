@@ -37,6 +37,7 @@ export class OnlineBookingPublicProfileTab {
   readonly addHighlightRequested = output<void>();
   readonly removeHighlightRequested = output<number>();
   readonly openRulesTab = output<void>();
+  readonly coverPhotoChanged = output<boolean>();
 
   protected onHighlightInput(event: Event): void {
     const target = event.target as HTMLInputElement | null;

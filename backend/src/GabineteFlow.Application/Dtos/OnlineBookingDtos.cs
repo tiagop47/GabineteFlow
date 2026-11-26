@@ -61,9 +61,16 @@ public sealed record PublicService(Guid Id, string Name, int DurationMinutes, Gu
 
 public sealed record PublicPractitioner(Guid Id, string Name, string? ImageUrl = null);
 
+public sealed record ReadinessPractitioner(
+    Guid Id,
+    string Name,
+    string? ImageUrl = null,
+    bool HasPublishedPhoto = false
+);
+
 public sealed record OnlineBookingReadiness(
-    IReadOnlyList<PublicPractitioner> BookablePractitioners,
-    IReadOnlyList<PublicPractitioner> UnavailablePractitioners
+    IReadOnlyList<ReadinessPractitioner> BookablePractitioners,
+    IReadOnlyList<ReadinessPractitioner> UnavailablePractitioners
 );
 
 /// <summary>Everything the public page shows. Never patient data, prices or internal notes.</summary>
@@ -97,7 +104,8 @@ public sealed record PublicProfileView(
     bool ShowEquipment,
     bool ShowContacts,
     int Version,
-    bool? PagePublished = null
+    bool? PagePublished = null,
+    bool HasCoverPhoto = false
 );
 
 public sealed record SavePublicProfile(

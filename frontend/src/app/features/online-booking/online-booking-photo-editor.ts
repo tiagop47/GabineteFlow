@@ -20,7 +20,6 @@ import {
   OnlineBookingPhotoState,
   PublicPractitioner,
 } from './online-booking-api';
-import { imageSize } from './image-size';
 import { preparePublicPhoto } from './prepare-public-photo';
 
 @Component({
@@ -196,9 +195,11 @@ export class OnlineBookingPhotoEditor implements OnInit {
     this.error.set(null);
     this.sizeWarning.set(null);
     try {
-      if (this.kind() === 'equipment') await this.checkEquipmentSize(file);
-      const png = await preparePublicPhoto(file);
-      if (!this.destroy.destroyed) this.image.set(png);
+      const prepared = await preparePublicPhoto(file);
+      if (!this.destroy.destroyed) {
+        if (this.kind() === 'equipment') this.checkEquipmentSize(prepared.width, prepared.height);
+        this.image.set(prepared.pngBase64);
+      }
     } catch {
       if (!this.destroy.destroyed) {
         this.sizeWarning.set(null);
@@ -211,18 +212,13 @@ export class OnlineBookingPhotoEditor implements OnInit {
       if (!this.destroy.destroyed) this.preparing.set(false);
     }
   }
-  private async checkEquipmentSize(file: File): Promise<void> {
-    try {
-      const size = await imageSize(file);
-      const ratio = size.width / size.height;
-      const aspectOk = [4 / 3, 16 / 9].some((target) => Math.abs(ratio - target) / target <= 0.05);
-      if (size.width < 1200 || !aspectOk) {
-        this.sizeWarning.set(
-          `A imagem escolhida tem ${size.width}×${size.height} px. Para equipamentos, recomenda-se 4:3 ou 16:9 com pelo menos 1200 px de largura.`,
-        );
-      }
-    } catch {
-      // Undecodable files are rejected by the preparation step.
+  private checkEquipmentSize(width: number, height: number): void {
+    const ratio = width / height;
+    const aspectOk = [4 / 3, 16 / 9].some((target) => Math.abs(ratio - target) / target <= 0.05);
+    if (width < 1200 || !aspectOk) {
+      this.sizeWarning.set(
+        `A imagem escolhida tem ${width}×${height} px. Para equipamentos, recomenda-se 4:3 ou 16:9 com pelo menos 1200 px de largura.`,
+      );
     }
   }
 
