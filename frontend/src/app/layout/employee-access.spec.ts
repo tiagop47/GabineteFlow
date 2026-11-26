@@ -114,7 +114,7 @@ describe('Área restrita do funcionário', () => {
         permitted && licensed,
       );
       if (permitted && licensed) {
-        expect(html.querySelector('h1')?.textContent).toBe('Agenda Inteligente');
+        expect(html.querySelector('h1')?.textContent?.trim()).toBe('Agenda Inteligente');
         expect(document.title).toBe('Agenda Inteligente · GabineteFlow');
         expect(list).toHaveBeenCalledOnce();
       } else {
@@ -159,7 +159,7 @@ describe('Área restrita do funcionário', () => {
       const harness = await RouterTestingHarness.create(path);
       expect(TestBed.inject(Router).url).toBe('/hoje');
       const html = harness.routeNativeElement!;
-      expect(html.querySelector('h1')?.textContent).toBe('Hoje');
+      expect(html.querySelector('h1')?.textContent?.trim()).toBe('Hoje');
       expect(html.querySelectorAll('nav a[href="/hoje"]')).toHaveLength(1);
     },
   );
