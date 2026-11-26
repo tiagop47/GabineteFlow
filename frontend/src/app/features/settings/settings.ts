@@ -288,6 +288,10 @@ export class Settings {
     name: ['', [Validators.required, Validators.maxLength(100)]],
     published: [false],
     publicDescription: ['', [Validators.maxLength(300)]],
+    cleanupMinutes: [
+      0,
+      [Validators.required, Validators.min(0), Validators.max(60), Validators.pattern(/^\d+$/)],
+    ],
   });
   protected loadEquipment(): void {
     this.equipmentError.set('');
@@ -324,11 +328,17 @@ export class Settings {
       name: item.name,
       published: item.published ?? false,
       publicDescription: item.publicDescription ?? '',
+      cleanupMinutes: item.cleanupMinutes ?? 0,
     });
   }
   protected cancelEquipment(): void {
     this.editingEquipment.set(null);
-    this.equipmentForm.reset({ name: '', published: false, publicDescription: '' });
+    this.equipmentForm.reset({
+      name: '',
+      published: false,
+      publicDescription: '',
+      cleanupMinutes: 0,
+    });
   }
   protected async saveEquipment(): Promise<void> {
     this.equipmentForm.markAllAsTouched();
@@ -342,6 +352,7 @@ export class Settings {
       inMaintenance: original?.inMaintenance ?? false,
       published: raw.published,
       publicDescription: raw.publicDescription.trim() || null,
+      cleanupMinutes: raw.cleanupMinutes,
     };
     const saved = await this.persistEquipment(
       payload,
@@ -376,6 +387,7 @@ export class Settings {
       inMaintenance?: boolean;
       published?: boolean;
       publicDescription?: string | null;
+      cleanupMinutes?: number;
     },
     original: Equipment | null,
     message: string,
@@ -466,6 +478,7 @@ export class Settings {
       price: service?.price ?? 0,
       typeId: service?.typeId ?? '',
       equipmentId: service?.equipmentId ?? '',
+      machineOnly: service?.occupiesPractitioner === false,
       description: service?.description ?? '',
     });
     this.showServiceForm.set(true);
@@ -489,6 +502,7 @@ export class Settings {
   protected readonly serviceForm = this.fb.nonNullable.group({
     typeId: [''],
     equipmentId: [''],
+    machineOnly: [false],
     name: ['', [Validators.required, Validators.maxLength(100)]],
     description: ['', [Validators.maxLength(500)]],
     durationMinutes: [45, [Validators.required, Validators.min(5), Validators.max(480)]],
@@ -529,11 +543,12 @@ export class Settings {
     this.notice.set('');
     try {
       const original = this.editingService();
-      const value = this.serviceForm.getRawValue();
+      const { machineOnly, ...value } = this.serviceForm.getRawValue();
       const data = {
         ...value,
         typeId: value.typeId || null,
         equipmentId: value.equipmentId || null,
+        occupiesPractitioner: !value.equipmentId || !machineOnly,
         description: value.description.trim() || null,
       };
       await firstValueFrom(
@@ -548,6 +563,7 @@ export class Settings {
         durationMinutes: 45,
         price: 0,
         equipmentId: '',
+        machineOnly: false,
       });
       this.notice.set(
         original ? 'Serviço atualizado.' : 'Serviço criado. Já pode ser usado nas marcações.',

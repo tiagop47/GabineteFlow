@@ -285,6 +285,16 @@ export interface PublicHomeEquipment {
   inMaintenance?: boolean;
 }
 
+/** Estimated next free start today per published machine; online requests still need confirmation. */
+export interface PublicEquipmentAvailability {
+  equipmentId: string;
+  name: string;
+  imageUrl: string | null;
+  inMaintenance: boolean;
+  nextFreeStartsAtUtc: string | null;
+  serviceId: string | null;
+}
+
 export interface PublicHomePage {
   clinicName: string;
   slug: string;
@@ -358,6 +368,12 @@ export class OnlineBookingApi {
     return this.http.get<PublicHomePage>(`/api/public/booking/${encodeURIComponent(slug)}/home`, {
       context: this.anonymousContext(),
     });
+  }
+  equipmentAvailability(slug: string) {
+    return this.http.get<PublicEquipmentAvailability[]>(
+      `/api/public/booking/${encodeURIComponent(slug)}/equipment-availability`,
+      { context: this.anonymousContext() },
+    );
   }
   privacy(slug: string) {
     return this.http.get<{ privacyNotice: string | null }>(

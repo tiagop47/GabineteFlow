@@ -931,7 +931,9 @@ public sealed class ClinicRepository(
         var appointment = build(patient, service, practitioner);
         if (staff is not null)
             appointment.AssignStaff(staff.OrganizationId, staff.Id);
-        await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
+        appointment.SetEquipmentCleanup(
+            await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct)
+        );
         // Recheck under locks: team links, practitioner or staff status may have changed concurrently.
         if (
             SessionOrganization.HasValue
@@ -1135,8 +1137,9 @@ public sealed class ClinicRepository(
             )
         )
             throw new ConflictException("A disponibilidade mudou. Combine outro horário com o paciente.");
-        if (action is "Appointment.OnlineApproved" or "Appointment.Rescheduled")
-            await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
+        var cleanupMinutes = action is "Appointment.OnlineApproved" or "Appointment.Rescheduled"
+            ? await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct)
+            : 0;
         if (action == "Appointment.ClinicalAccessAuthorized" && !CanAuthorizeClinicalAccess)
             throw new UnauthorizedAccessException();
         var closingActiveProposal =
@@ -1150,6 +1153,9 @@ public sealed class ClinicRepository(
                 throw new ConflictException("O prazo desta proposta terminou.");
         }
         update(appointment);
+        // Approval and rescheduling both take the machine's current cleanup, not the one at request time.
+        if (action is "Appointment.Rescheduled" or "Appointment.OnlineApproved")
+            appointment.SetEquipmentCleanup(cleanupMinutes);
         if (action == "Appointment.OnlineApproved" && CanAuthorizeClinicalAccess)
         {
             appointment.AuthorizeClinicalAccess(initial: true);
@@ -1274,8 +1280,14 @@ public sealed class ClinicRepository(
             )
         )
             throw new ConflictException("A disponibilidade mudou. Combine outro horário com o paciente.");
-        await EnsureBookableEquipmentAsync(context.ClinicId, appointment.EquipmentId, ct);
+        var cleanupMinutes = await EquipmentBooking.GetCleanupMinutesAsync(
+            db,
+            context.ClinicId,
+            appointment.EquipmentId,
+            ct
+        );
         appointment.ApproveOnlineRequest();
+        appointment.SetEquipmentCleanup(cleanupMinutes);
         if (CanAuthorizeClinicalAccess)
         {
             appointment.AuthorizeClinicalAccess(initial: true);
@@ -1922,7 +1934,8 @@ public sealed class ClinicRepository(
             request.Price,
             request.TypeId,
             equipment,
-            description
+            description,
+            request.OccupiesPractitioner
         );
         Audit(context.ClinicId, context.ActorId, "Service.Updated", id);
         await Save(ct);
@@ -2325,26 +2338,6 @@ public sealed class ClinicRepository(
 
     private void Audit(Guid clinic, string actor, string action, Guid resource) =>
         db.AuditEntries.Add(new(clinic, actor, action, resource, clock.GetUtcNow()));
-
-    // Checked under the equipment lock; the exclusion constraint still arbitrates overlaps.
-    private async Task EnsureBookableEquipmentAsync(Guid clinic, Guid? equipment, CancellationToken ct)
-    {
-        if (!equipment.HasValue)
-            return;
-        var state = await db
-            .Equipment.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.Id == equipment)
-            .Select(x => new { x.Active, x.InMaintenance })
-            .SingleOrDefaultAsync(ct);
-        if (state is null || !state.Active)
-            throw new ConflictException(
-                "A máquina deste serviço está desativada. Escolha outro horário ou serviço."
-            );
-        if (state.InMaintenance)
-            throw new ConflictException(
-                "Este equipamento encontra-se em manutenção e não aceita novas marcações."
-            );
-    }
 
     private async Task EnsureActiveEquipmentAsync(Guid clinic, Guid? equipment, CancellationToken ct)
     {

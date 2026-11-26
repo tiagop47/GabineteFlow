@@ -22,7 +22,7 @@ Em **Marcação online → Página pública do gabinete**, o Admin edita o perfi
 
 Os campos opcionais em texto simples são `tagline` (120 caracteres), `about` (2000), `addressLine` (200), `postalCode` (20), `city` (100), `phone` (30), `email` (200) e `openingHours` (500). O telefone exige pelo menos um algarismo e aceita espaços e os sinais `+ ( ) -`. O email é validado. `highlights` aceita até seis destaques de 1 a 80 caracteres. O perfil tem gravação e versão próprias.
 
-Em **Configuração → Máquinas**, «Mostrar na página pública» controla `published` (desligado por omissão) e `publicDescription` aceita até 300 caracteres. A homepage só inclui máquinas ativas e publicadas do próprio gabinete quando a secção está ligada. Os cartões apresentam nome e descrição, sem fotografia ou pesquisa de vagas por máquina.
+Em **Configuração → Máquinas**, «Mostrar na página pública» controla `published` (desligado por omissão) e `publicDescription` aceita até 300 caracteres. A homepage só inclui máquinas ativas e publicadas do próprio gabinete quando a secção está ligada. Os cartões apresentam nome, descrição e fotografia publicada. Ver a [próxima vaga estimada por máquina](#próxima-vaga-estimada-por-máquina).
 
 ### Entrada do cliente e novidades
 
@@ -97,6 +97,12 @@ JPEG/PNG/WebP até 10 MiB e 40 megapíxeis são reduzidos pelo browser para PNG 
 `GET/PUT /api/online-booking/practitioners/{id}/photo` exigem Admin, gabinete autorizado e licença OnlineBooking; PUT exige CSRF. A leitura devolve `{ practitionerId, pngBase64, published, version }`; a escrita recebe `{ pngBase64, published, remove, version }`. `pngBase64=null` conserva a imagem; `remove=true` elimina-a e exige `published=false`. Versão obsoleta ou criação concorrente: 412. Identificador fora do gabinete: 404. Imagem inválida/publicação sem imagem: 400. Imagem, versão e auditoria técnica são gravadas atomicamente, sem imagem/nome de ficheiro na auditoria.
 
 `PublicPractitioner.imageUrl` é opcional, relativo à própria API. `GET /api/public/booking/{slug}/images/{id}` devolve PNG apenas após revalidar endereço ativo, licença, profissional apto e publicação atual da imagem; caso contrário 404. Resposta `no-store` e `nosniff`; gestão também usa `no-store`. As imagens ficam em `OnlineBookingPhotos` na base da instalação, abrangidas pelo backup da base.
+
+### Próxima vaga estimada por máquina
+
+`GET /api/public/booking/{slug}/equipment-availability` segue as regras de endereço, licença, 404 e limite `public-booking` da pesquisa de vagas. Exige a marcação online ativa e responde `no-store`. Devolve apenas máquinas ativas e publicadas com `{ equipmentId, name, imageUrl, inMaintenance, nextFreeStartsAtUtc, serviceId }`. Nunca inclui nomes de clientes ou profissionais, contagens ou identificadores de marcações. Para cada serviço publicado da máquina, a resposta procura hoje, no fuso do gabinete, a primeira vaga com horários publicados, antecedência, limpeza e ocupação iguais aos da pesquisa pública. Escolhe a vaga mais cedo e, em caso de empate, o serviço mais curto. Em manutenção, sem serviço publicado ou sem vaga hoje, a hora é `null`.
+
+Na homepage, cada cartão de máquina mostra «Próxima vaga estimada: 15:25» com «Marcar» para `/marcar/:slug?servico=…`, «Sem vagas hoje» ou «Em manutenção». Indica «Pedido sujeito a confirmação do gabinete», porque o pedido online não reserva a vaga. A leitura repete-se a cada 60 s com a página visível e ao regressar ao separador. Uma falha conserva a última estimativa.
 
 ### Imagem de capa da homepage
 

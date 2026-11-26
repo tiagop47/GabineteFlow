@@ -130,13 +130,19 @@ public sealed class SmartSchedulingService(
                 && vacancy.StartsAt <= now.AddDays(90)
                 && practitioner.Active
                 && activePeople.Contains(practitioner.Id)
-                && !db.Appointments.Any(a =>
-                    a.ClinicId == clinic
-                    && a.PractitionerId == vacancy.PractitionerId
-                    && a.Status != AppointmentStatus.Cancelled
-                    && a.Status != AppointmentStatus.NoShow
-                    && a.StartsAt < vacancy.EndsAt
-                    && a.EndsAt > vacancy.StartsAt
+                && (
+                    !db.Services.Any(s =>
+                        s.ClinicId == clinic && s.Id == vacancy.ServiceId && s.OccupiesPractitioner
+                    )
+                    || !db.Appointments.Any(a =>
+                        a.ClinicId == clinic
+                        && a.BlocksPractitioner
+                        && a.PractitionerId == vacancy.PractitionerId
+                        && a.Status != AppointmentStatus.Cancelled
+                        && a.Status != AppointmentStatus.NoShow
+                        && a.StartsAt < vacancy.EndsAt
+                        && a.EndsAt > vacancy.StartsAt
+                    )
                 )
             orderby vacancy.StartsAt, vacancy.Id
             select new VacancyView(
@@ -178,6 +184,14 @@ public sealed class SmartSchedulingService(
                     patient.OrganizationId,
                     patient.Id,
                 }
+            let start = entry.EarliestStart > vacancy.StartsAt ? entry.EarliestStart : vacancy.StartsAt
+            let end = start.AddMinutes(service.DurationMinutes)
+            let cleanup = db
+                .Equipment.Where(e =>
+                    e.ClinicId == clinic && e.Id == service.EquipmentId && e.Active && !e.InMaintenance
+                )
+                .Select(e => (int?)e.CleanupMinutes)
+                .SingleOrDefault()
             where
                 entry.ClinicId == clinic
                 && entry.OrganizationId == vacancy.OrganizationId
@@ -185,12 +199,7 @@ public sealed class SmartSchedulingService(
                 && entry.ServiceId == vacancy.ServiceId
                 && service.Active
                 && patient.Active
-                && (
-                    service.EquipmentId == null
-                    || db.Equipment.Any(e =>
-                        e.ClinicId == clinic && e.Id == service.EquipmentId && e.Active && !e.InMaintenance
-                    )
-                )
+                && (service.EquipmentId == null || cleanup != null)
                 && entry.EarliestStart < vacancy.EndsAt
                 && entry.LatestEnd > vacancy.StartsAt
                 && (
@@ -198,21 +207,20 @@ public sealed class SmartSchedulingService(
                     || entry.PreferredPractitionerId == vacancy.PractitionerId
                 )
                 && !db.Appointments.Any(a =>
-                    (
-                        a.OrganizationId == vacancy.OrganizationId && a.PatientId == entry.PatientId
+                    a.Status != AppointmentStatus.Cancelled
+                    && a.Status != AppointmentStatus.NoShow
+                    && (
+                        a.OrganizationId == vacancy.OrganizationId
+                            && a.PatientId == entry.PatientId
+                            && a.StartsAt < end
+                            && a.EndsAt > start
                         || service.EquipmentId != null
                             && a.ClinicId == clinic
                             && a.EquipmentId == service.EquipmentId
                             && !a.PendingApproval
+                            && a.StartsAt < end.AddMinutes(cleanup ?? 0)
+                            && a.EquipmentBusyUntilUtc > start
                     )
-                    && a.Status != AppointmentStatus.Cancelled
-                    && a.Status != AppointmentStatus.NoShow
-                    && a.StartsAt
-                        < (
-                            entry.EarliestStart > vacancy.StartsAt ? entry.EarliestStart : vacancy.StartsAt
-                        ).AddMinutes(service.DurationMinutes)
-                    && a.EndsAt
-                        > (entry.EarliestStart > vacancy.StartsAt ? entry.EarliestStart : vacancy.StartsAt)
                 )
             orderby entry.RequestedAt, entry.Id
             select new
@@ -389,9 +397,14 @@ public sealed class SmartSchedulingService(
         )
             throw new ConflictException("O horário ou o profissional já não está disponível.");
         if (
-            await db.Appointments.AnyAsync(
+            await db.Services.AnyAsync(
+                s => s.ClinicId == clinic && s.Id == a.ServiceId && s.OccupiesPractitioner,
+                ct
+            )
+            && await db.Appointments.AnyAsync(
                 other =>
                     other.ClinicId == clinic
+                    && other.BlocksPractitioner
                     && other.PractitionerId == a.PractitionerId
                     && other.Status != AppointmentStatus.Cancelled
                     && other.Status != AppointmentStatus.NoShow

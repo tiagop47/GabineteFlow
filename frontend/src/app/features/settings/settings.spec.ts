@@ -187,13 +187,16 @@ describe('Máquinas na configuração', () => {
     const select = el.querySelector<HTMLSelectElement>('select[formcontrolname="equipmentId"]')!;
     select.value = 'laser';
     select.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    const machineOnly = el.querySelector<HTMLInputElement>('input[formcontrolname="machineOnly"]')!;
+    machineOnly.click();
     el.querySelector<HTMLFormElement>('#service-create-form form')!.dispatchEvent(
       new Event('submit'),
     );
     await fixture.whenStable();
     expect(api['updateService']).toHaveBeenCalledWith(
       service,
-      expect.objectContaining({ equipmentId: 'laser', typeId: null }),
+      expect.objectContaining({ equipmentId: 'laser', typeId: null, occupiesPractitioner: false }),
     );
 
     // The form closed after saving; reopen it and pick «Nenhuma».
@@ -202,13 +205,15 @@ describe('Máquinas na configuração', () => {
     const reopened = el.querySelector<HTMLSelectElement>('select[formcontrolname="equipmentId"]')!;
     reopened.value = '';
     reopened.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(el.querySelector('input[formcontrolname="machineOnly"]')).toBeNull();
     el.querySelector<HTMLFormElement>('#service-create-form form')!.dispatchEvent(
       new Event('submit'),
     );
     await fixture.whenStable();
     expect(api['updateService']).toHaveBeenLastCalledWith(
       service,
-      expect.objectContaining({ equipmentId: null }),
+      expect.objectContaining({ equipmentId: null, occupiesPractitioner: true }),
     );
   });
 
@@ -231,6 +236,7 @@ describe('Máquinas na configuração', () => {
         inMaintenance: false,
         published: true,
         publicDescription: 'Terapia laser',
+        cleanupMinutes: 0,
       },
       null,
     );
@@ -372,6 +378,7 @@ describe('Máquinas na configuração', () => {
         inMaintenance: false,
         published: true,
         publicDescription: 'Laser de díodo clínico.',
+        cleanupMinutes: 0,
       },
       laser,
     );

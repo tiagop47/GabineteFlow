@@ -45,6 +45,17 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
     public async Task<ActionResult<PublicBookingPrivacy>> Privacy(string slug, CancellationToken ct) =>
         Ok(await booking.GetPrivacyAsync(slug, ct));
 
+    /// <summary>Estimated next free start today per published machine; no client or appointment data.</summary>
+    [HttpGet("equipment-availability")]
+    public async Task<ActionResult<IReadOnlyList<PublicEquipmentAvailability>>> EquipmentAvailability(
+        string slug,
+        CancellationToken ct
+    )
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.GetEquipmentAvailabilityAsync(slug, ct));
+    }
+
     [HttpGet("slots")]
     public async Task<ActionResult<IReadOnlyList<PublicSlot>>> Slots(
         string slug,

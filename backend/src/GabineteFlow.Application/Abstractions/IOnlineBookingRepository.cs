@@ -57,6 +57,12 @@ public interface IOnlineBookingRepository
         CancellationToken ct
     );
 
+    /// <summary>Published, active machines with maintenance state and public photo; slots are left empty.</summary>
+    Task<IReadOnlyList<PublicEquipmentAvailability>> ListPublishedEquipmentStateAsync(
+        Guid clinic,
+        CancellationToken ct
+    );
+
     /// <summary>Replays an existing receipt, prepares read-only checks outside the clinic lock, then serializes
     /// the pending limits, unverified patient creation and receipt persistence under the clinic lock.</summary>
     Task<OnlineBookingReceipt> ExecuteRequestAsync<TPrepared>(

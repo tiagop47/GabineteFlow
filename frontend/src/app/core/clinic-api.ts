@@ -4,6 +4,7 @@ import { longReadContext } from './http-timeout';
 import {
   CatalogType,
   Equipment,
+  EquipmentBoard,
   EquipmentUtilizationPeriod,
   EquipmentUtilizationReport,
   CashOpeningStatus,
@@ -63,7 +64,13 @@ export class ClinicApi {
     service: Service,
     value: Pick<
       Service,
-      'name' | 'durationMinutes' | 'price' | 'typeId' | 'equipmentId' | 'description'
+      | 'name'
+      | 'durationMinutes'
+      | 'price'
+      | 'typeId'
+      | 'equipmentId'
+      | 'description'
+      | 'occupiesPractitioner'
     >,
   ) {
     return this.http.put<Service>(`/api/services/${service.id}`, {
@@ -93,6 +100,7 @@ export class ClinicApi {
       inMaintenance?: boolean;
       published?: boolean;
       publicDescription?: string | null;
+      cleanupMinutes?: number;
     },
     original: Equipment | null,
   ) {
@@ -105,8 +113,12 @@ export class ClinicApi {
           name: value.name,
           published: value.published,
           publicDescription: value.publicDescription,
+          ...(value.cleanupMinutes !== undefined ? { cleanupMinutes: value.cleanupMinutes } : {}),
           ...(value.inMaintenance !== undefined ? { inMaintenance: value.inMaintenance } : {}),
         });
+  }
+  equipmentBoard() {
+    return this.http.get<EquipmentBoard>('/api/equipment/board');
   }
   equipmentUtilization(period: EquipmentUtilizationPeriod = '30d') {
     return this.http.get<EquipmentUtilizationReport>('/api/equipment/utilization', {
@@ -196,7 +208,13 @@ export class ClinicApi {
   createService(
     service: Pick<
       Service,
-      'name' | 'durationMinutes' | 'price' | 'typeId' | 'equipmentId' | 'description'
+      | 'name'
+      | 'durationMinutes'
+      | 'price'
+      | 'typeId'
+      | 'equipmentId'
+      | 'description'
+      | 'occupiesPractitioner'
     >,
   ) {
     return this.http.post<Service>('/api/services', service);

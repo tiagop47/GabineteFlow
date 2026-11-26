@@ -12,7 +12,13 @@ internal static class FixtureStaffProvisioning
         PostgresFixture fixture,
         string name,
         Guid? clinic = null
-    )
+    ) => (await PractitionerAccountAsync(fixture, name, clinic)).PractitionerId;
+
+    public static async Task<(
+        Guid PractitionerId,
+        string Username,
+        Guid StaffMemberId
+    )> PractitionerAccountAsync(PostgresFixture fixture, string name, Guid? clinic = null)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -22,7 +28,8 @@ internal static class FixtureStaffProvisioning
             .Select(x => x.OrganizationId)
             .SingleAsync();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        var user = new AppUser { UserName = "fixture-" + Guid.NewGuid().ToString("N"), ClinicId = clinicId };
+        var username = "fixture-" + Guid.NewGuid().ToString("N");
+        var user = new AppUser { UserName = username, ClinicId = clinicId };
         var created = await users.CreateAsync(user, fixture.Password);
         Assert.True(created.Succeeded);
         Assert.True((await users.AddToRoleAsync(user, "Practitioner")).Succeeded);
@@ -32,6 +39,6 @@ internal static class FixtureStaffProvisioning
         db.Practitioners.Add(practitioner);
         db.PractitionerStaffLinks.Add(new(clinicId, practitioner.Id, organization, staff.Id));
         await db.SaveChangesAsync();
-        return practitioner.Id;
+        return (practitioner.Id, username, staff.Id);
     }
 }

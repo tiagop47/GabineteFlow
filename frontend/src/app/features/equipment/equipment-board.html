@@ -1,0 +1,151 @@
+<gf-page-header title="Máquinas hoje" description="Estado de cada máquina e próxima vaga." />
+
+@if (data() || (loading() && !error())) {
+<div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+  <p class="m-0 min-h-10 min-w-0 flex-1 text-sm text-muted sm:flex sm:items-center">
+    @if (data()) { Atualizado às {{ updatedAt() }} (hora do gabinete). Atualiza a cada minuto. }
+  </p>
+  <button
+    gfButton
+    variant="secondary"
+    class="min-h-11 w-32 shrink-0 self-start aria-disabled:cursor-not-allowed aria-disabled:opacity-50 sm:self-auto"
+    [attr.aria-disabled]="refreshing()"
+    (click)="load()"
+  >
+    {{ refreshing() ? 'A atualizar…' : 'Atualizar' }}
+  </button>
+</div>
+} @if (loading() && !error()) {
+<p class="sr-only" role="status">A carregar as máquinas.</p>
+<div gfGrid class="grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+  @for (item of skeletons; track item) {
+  <div gfCard class="p-4">
+    <gf-skeleton width="half" />
+    <gf-skeleton width="three-quarters" class="mt-3" />
+    <gf-skeleton width="quarter" class="mt-3" />
+  </div>
+  }
+</div>
+} @else if (error() && !data()) {
+<gf-alert tone="danger" class="mb-4">{{ error() }}</gf-alert>
+<button
+  gfButton
+  variant="secondary"
+  class="min-h-11 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+  [attr.aria-disabled]="refreshing()"
+  (click)="load()"
+>
+  {{ refreshing() ? 'A tentar…' : 'Tentar novamente' }}
+</button>
+} @else if (data(); as board) { @if (error()) {
+<gf-alert tone="warning" class="mb-4" data-testid="stale-board"
+  >Não foi possível atualizar. Mostra a leitura das {{ updatedAt() }}. {{ error() }}</gf-alert
+>
+} @if (!board.items.length) {
+<gf-empty-state
+  title="Sem máquinas"
+  description="Este gabinete ainda não tem máquinas ativas. O responsável pode criá-las em Equipamentos."
+/>
+} @else {
+<div gfGrid class="grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+  @for (item of board.items; track item.id) { @let state = status(item);
+  <button
+    type="button"
+    gfCard
+    class="flex min-h-11 w-full min-w-0 cursor-pointer flex-col items-stretch gap-3 p-4 text-left hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 md:p-5"
+    [class.border-brand-700]="selectedId() === item.id"
+    [class.bg-warning-soft]="item.status === 'Cleaning'"
+    [attr.aria-pressed]="selectedId() === item.id"
+    [attr.data-machine]="item.id"
+    (click)="select(item)"
+  >
+    <span class="flex min-w-0 items-start justify-between gap-3">
+      <span class="flex min-w-0 items-center gap-3">
+        @if (item.imageUrl) {
+        <img
+          [src]="item.imageUrl"
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerpolicy="no-referrer"
+          class="size-10 shrink-0 rounded-sm border border-line object-cover"
+        />
+        }
+        <span class="min-w-0 text-lg font-semibold wrap-anywhere text-ink">{{ item.name }}</span>
+      </span>
+      <gf-badge [tone]="state.tone" class="shrink-0" data-testid="status"
+        >{{ state.label }}</gf-badge
+      >
+    </span>
+    <span class="flex flex-col gap-1">
+      @if (item.nextFreeStartsAtUtc) {
+      <span class="text-sm text-muted">Próxima vaga</span>
+      <span class="text-3xl font-semibold text-ink tabular-nums" data-testid="next-free"
+        >{{ time(item.nextFreeStartsAtUtc) }}</span
+      >
+      } @else {
+      <span class="text-base font-medium text-muted" data-testid="next-free"
+        >{{ item.status === 'Maintenance' ? 'Sem marcações até terminar a manutenção' : item.status
+        === 'Inactive' ? 'Desativada' : 'Sem vagas hoje' }}</span
+      >
+      }
+    </span>
+    @if (countdown(item); as left) {
+    <span
+      class="text-sm font-medium tabular-nums"
+      [class.text-warning]="item.status === 'Cleaning'"
+      [class.text-ink]="item.status !== 'Cleaning'"
+      data-testid="countdown"
+      >{{ left }}</span
+    >
+    }
+    <span class="text-sm text-muted tabular-nums"
+      >{{ item.sessions.length === 1 ? '1 sessão hoje' : item.sessions.length + ' sessões hoje' }}{{
+      item.cleanupMinutes > 0 ? ' · limpeza ' + item.cleanupMinutes + ' min' : '' }}</span
+    >
+  </button>
+  }
+</div>
+
+@if (selected(); as machine) {
+<section gfCard class="mt-6 p-4 md:p-6" aria-labelledby="machine-day-title">
+  <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <h2 id="machine-day-title" class="m-0 text-lg font-semibold wrap-anywhere text-ink">
+      {{ machine.name }} · hoje
+    </h2>
+    @if (canBook() && machine.nextFreeStartsAtUtc && machine.nextFreeServiceId) {
+    <button gfButton variant="primary" class="min-h-11" (click)="bookNow(machine)">
+      Marcar agora · {{ time(machine.nextFreeStartsAtUtc) }}
+    </button>
+    }
+  </div>
+  @if (machine.nextFreeServiceName) {
+  <p class="mt-0 mb-3 text-sm text-muted">
+    Próxima vaga para {{ machine.nextFreeServiceName }} ({{ machine.nextFreeDurationMinutes }} min).
+  </p>
+  } @if (machine.sessions.length) {
+  <ul class="m-0 flex list-none flex-col gap-2 p-0" data-testid="machine-sessions">
+    @for (session of machine.sessions; track session.appointmentId) {
+    <li
+      class="rounded-sm border border-line px-3 py-2 text-sm wrap-anywhere text-ink tabular-nums"
+      [class.text-muted]="session.status === 'Completed'"
+    >
+      {{ sessionLine(session) }}@if (session.status === 'Completed') { · Concluída }
+    </li>
+    }
+  </ul>
+  } @else {
+  <p class="m-0 text-sm text-muted">Sem sessões marcadas hoje nesta máquina.</p>
+  }
+</section>
+} @else {
+<p class="mt-4 text-sm text-muted">Escolha uma máquina para ver as sessões do dia.</p>
+} } } @if (editor(); as prefill) {
+<gf-booking-editor
+  [local]="prefill.local"
+  [initialService]="prefill.service"
+  [initialPractitioner]="prefill.practitioner"
+  (closed)="editor.set(null)"
+  (saved)="saved()"
+/>
+}
