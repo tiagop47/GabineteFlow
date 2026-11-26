@@ -1,4 +1,4 @@
-<a routerLink="/pacientes" class="back-link"><gf-icon name="arrow" />Todos os pacientes</a>
+<a routerLink="/pacientes" class="back-link"><gf-icon name="arrow" />Todos os clientes</a>
 
 @if (archiveNotice()) {
 <gf-alert tone="success" class="mt-4 mb-4">{{ archiveNotice() }}</gf-alert>
@@ -14,7 +14,7 @@
   Tentar novamente
 </button>
 @if (patientLoading()) {
-<p role="status" class="sr-only">A carregar a ficha do paciente.</p>
+<p role="status" class="sr-only">A carregar a ficha do cliente.</p>
 } } @else if (patient(); as p) {
 <header class="mb-6 flex flex-col gap-4 md:mb-8 md:flex-row md:items-end md:justify-between">
   <div class="min-w-0">
@@ -29,7 +29,7 @@
       }
     </div>
     <p class="mt-1 mb-0 text-base text-muted">
-      Acompanhamento clínico, histórico de consultas e dados do paciente.
+      Acompanhamento clínico, histórico de marcações e dados do cliente.
     </p>
     <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted">
       @if (p.phone) {
@@ -42,7 +42,7 @@
         [href]="contactUrl"
         target="_blank"
         rel="noopener noreferrer"
-        title="Abrir WhatsApp com o paciente"
+        title="Abrir WhatsApp com o cliente"
       >
         <svg
           viewBox="0 0 24 24"
@@ -77,7 +77,7 @@
       [disabled]="!p.active"
       (click)="editor.set(true)"
     >
-      <gf-icon name="plus" />Marcar consulta
+      <gf-icon name="plus" />Marcar marcação
     </button>
     @if (canManageClinical()) {
     <button
@@ -99,7 +99,7 @@
       [attr.aria-describedby]="p.isAnonymized ? 'anonymized-edit-note' : null"
       (click)="patientEditor.set(true)"
     >
-      Editar paciente
+      Editar cliente
     </button>
     @if (canArchive()) {
     <button gfButton variant="quiet" type="button" (click)="openArchiveDialog('archive')">
@@ -124,7 +124,7 @@
 </gf-alert>
 } @if (!p.active && p.isArchived && !p.isAnonymized) {
 <gf-alert tone="warning" class="mb-4">
-  Cliente arquivado. O histórico e as consultas já marcadas mantêm-se. Até à reativação, ficam
+  Cliente arquivado. O histórico e as marcações já marcadas mantêm-se. Até à reativação, ficam
   suspensos os avisos automáticos e a criação de novas marcações e de novos registos clínicos.
 </gf-alert>
 } @if (patientEditor()) {
@@ -151,7 +151,7 @@
             [href]="contactUrl"
             target="_blank"
             rel="noopener noreferrer"
-            title="Abrir WhatsApp com o paciente"
+            title="Abrir WhatsApp com o cliente"
           >
             <svg
               viewBox="0 0 24 24"
@@ -217,7 +217,7 @@
         (keydown)="onTabKeydown($event)"
       >
         <gf-icon name="calendar" />
-        Consultas e agenda
+        Marcações e agenda
       </button>
       @if (session.can('Finance.Read')) {
       <button
@@ -388,7 +388,7 @@
         } @empty {
         <gf-empty-state
           title="Sem registos clínicos."
-          description="Registe a primeira consulta, anamnese ou notas de evolução clínica para este paciente."
+          description="Registe a primeira marcação, anamnese ou notas de evolução clínica para este cliente."
         >
           @if (canManageClinical()) {
           <button
@@ -412,12 +412,12 @@
     <div id="panel-appointments" role="tabpanel" aria-labelledby="tab-appointments">
       <div class="section-title">
         <div>
-          <h2>Consultas do paciente</h2>
+          <h2>Marcações do cliente</h2>
         </div>
       </div>
 
       @if (loading()) {
-      <p class="sr-only" role="status">A carregar consultas.</p>
+      <p class="sr-only" role="status">A carregar marcações.</p>
       <div class="timeline" aria-hidden="true" data-testid="appointments-skeleton">
         @for (row of skeletonCards; track row) {
         <div class="py-3">
@@ -438,7 +438,7 @@
         [totalCount]="historyTotal()"
         [pageSize]="historyPageSize"
         [disabled]="loading()"
-        label="Histórico de consultas"
+        label="Histórico de marcações"
         (pageChange)="moveHistory($event)"
       />
       <div class="timeline">
@@ -462,8 +462,8 @@
         </button>
         } @empty {
         <gf-empty-state
-          title="Ainda sem consultas registadas."
-          description="As consultas realizadas em qualquer gabinete da organização aparecem aqui."
+          title="Ainda sem marcações registadas."
+          description="As marcações realizadas em qualquer gabinete da organização aparecem aqui."
         />
         }
       </div>
@@ -503,7 +503,7 @@
   @if (mode === 'archive') {
   <p class="m-0 text-sm text-ink">
     Arquivar <strong>{{ p.name }}</strong>? A ficha deixa de aparecer na lista habitual e nas
-    pesquisas de novas marcações. O histórico e as consultas já marcadas mantêm-se. Até à
+    pesquisas de novas marcações. O histórico e as marcações já marcadas mantêm-se. Até à
     reativação, ficam suspensos os avisos automáticos e a criação de novas marcações e de novos
     registos clínicos.
   </p>
