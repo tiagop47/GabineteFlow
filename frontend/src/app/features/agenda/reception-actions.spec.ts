@@ -18,7 +18,7 @@ describe('Receção de cliente de um colega', () => {
     patientName: 'Maria',
     patientPhone: '+351912345678',
     serviceId: 'service',
-    serviceName: 'Consulta',
+    serviceName: 'Marcação',
     practitionerId: 'colleague',
     practitionerName: 'Ana',
     startsAt: '2030-01-07T10:00:00Z',
@@ -62,7 +62,7 @@ describe('Receção de cliente de um colega', () => {
       }),
     );
   });
-  it('recusa transições sem permissão, pendentes ou de consultas já recebidas', async () => {
+  it('recusa transições sem permissão, pendentes ou de marcações já recebidas', async () => {
     api.arrival.mockReturnValue(of(appointment));
     session.can.mockReturnValue(false);
     const fixture = create();
@@ -91,7 +91,7 @@ describe('Receção de cliente de um colega', () => {
   const whatsappLink = (root: HTMLElement) =>
     Array.from(root.querySelectorAll('a')).find((a) => a.getAttribute('href')?.includes('wa.me'));
 
-  it('mostra link WhatsApp em consulta futura agendada ou confirmada', () => {
+  it('mostra link WhatsApp em marcação futura agendada ou confirmada', () => {
     for (const status of ['Scheduled', 'Confirmed'] as const) {
       const fixture = create({
         ...appointment,
@@ -107,7 +107,7 @@ describe('Receção de cliente de um colega', () => {
       const href = link!.getAttribute('href')!;
       expect(href).toContain('https://wa.me/351912345678?text=');
       const message = decodeURIComponent(href.split('text=')[1]);
-      expect(message).toContain('confirmamos a sua consulta');
+      expect(message).toContain('confirmamos a sua marcação');
       expect(message).not.toContain('Serviço Sigiloso');
       expect(message).not.toContain('NOTA-CLINICA-SECRETA');
     }

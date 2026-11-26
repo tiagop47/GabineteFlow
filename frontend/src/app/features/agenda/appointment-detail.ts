@@ -222,7 +222,7 @@ export class AppointmentDetail {
   protected readonly timeLabel = timeLabel;
   protected readonly actionNames: Record<Action, string> = {
     confirm: 'Confirmar presença',
-    complete: 'Concluir consulta',
+    complete: 'Concluir marcação',
     cancel: 'Cancelar marcação',
     'no-show': 'Registar falta',
   };
@@ -237,7 +237,7 @@ export class AppointmentDetail {
     notes: [''],
   });
   protected readonly xdLabels: Record<string, string> = {
-    NotLinked: 'Paciente ainda sem ligação ao XD.',
+    NotLinked: 'Cliente ainda sem ligação ao XD.',
     Available: 'Cliente XD verificado.',
     Inactive: 'O cliente está inativo no XD.',
     Missing: 'Cliente não encontrado no XD.',
@@ -460,7 +460,7 @@ export class AppointmentDetail {
       this.paymentForm.patchValue({
         amount: appt.expectedPrice ?? 0,
         method: 'Cash',
-        notes: `Consulta: ${appt.serviceName}`,
+        notes: `Marcação: ${appt.serviceName}`,
       });
     }
     this.paying.set(true);
@@ -522,7 +522,7 @@ export class AppointmentDetail {
           if (this.id() !== targetId) return;
           if (err instanceof HttpErrorResponse && err.status === 409) {
             this.settlePackAttempt = null;
-            this.showError('A consulta já está liquidada ou não pode ser liquidada com pack.');
+            this.showError('A marcação já está liquidada ou não pode ser liquidada com pack.');
           } else {
             this.showError(errorMessage(err));
           }
@@ -611,7 +611,7 @@ export class AppointmentDetail {
       method: val.method,
       patientId: appt.patientId,
       appointmentId: appt.id,
-      description: val.notes || `Consulta: ${appt.serviceName}`,
+      description: val.notes || `Marcação: ${appt.serviceName}`,
     };
     const previousAttempt = this.paymentAttempt();
     const attempt = previousAttempt ?? { key: crypto.randomUUID(), body };
