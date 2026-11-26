@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Devin — Lote C: Configuração por separadores (concluído)
+
+Worktree `gf-wt/int-c`, branch `ux/interno-c`. `/configuracao` reorganizada em cinco separadores (`?tab=` na query, deep-link mantido) com listas primeiro e formulários de criação de tipos/máquinas atrás de «Novo tipo»/«Nova máquina»; primitivas `gf-*` e terminologia «cliente(s)»/«marcação(ões)» aplicadas nos ficheiros tocados. Ficheiros: `frontend/src/app/features/settings/*`, `frontend/e2e/visual/{loaded,states}.visual.ts` e snapshots `configuracao-*`. Sem alteração de API, autorização ou regras. Provas: Vitest 1321/1321, ESLint, lint:ui, lint:contrast, Prettier e `ng build` limpos; Edge com API simulada a 390/1024/1440 px com 0 scroll horizontal e 0 alvos <40 px; capturas em `.local/captures/configuracao/` (não commitadas). Gate integral pendente (settings.ts importa `core/`).
+
 ### 2026-11-26 — Devin — Ajustes visuais ao cartão de qualidade (concluído)
 
 Mesma worktree `gf-wt/qualidade`. Coluna da etiqueta com largura fixa (`sm:w-28`, centrada; no telemóvel a etiqueta fica acima do título), «Editar» discreto nos pontos OK e «Corrigir» só em Em falta/Recomendado, ordenação Em falta → Recomendado → OK → Não se aplica (estável, em `computePageQuality`). `transition-[width]` substituído por `transition-all` (lint:ui --strict). Provas: Vitest 258/258 em `features/online-booking`, ESLint, lint:ui, format:check e `ng build` limpos; capturas Edge com API simulada a 390/1440 px em `.local/captures/` e alinhamento medido no DOM (títulos na mesma vertical). Sem push; gate integral pendente.
