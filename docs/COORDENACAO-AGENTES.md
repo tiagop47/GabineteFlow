@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Regressões EquipmentBoard da página pública (concluído)
+
+`EquipmentBoardTests`: corrigida a expectativa UTC de setembro (09:00 Lisboa = 08:00 UTC), com asserções de data/hora local; os dois cenários leem a versão atual das definições pela API, pois partilham o gabinete do fixture. Antes: 2 falhas/5; depois: 5/5. Filtro conjunto EquipmentBoard/PublicHome/PublicBooking/OnlineBooking: 84/84, zero ignorados; `dotnet csharpier check .` em `backend/`: 741 ficheiros conformes. Catálogo e cache sem alterações. Reservas libertadas; sem contentores, SMS/XD ou push. Gate integral pendente para o integrador, conforme âmbito limitado aos testes pedido pelo coordenador.
+
 ### 2026-11-26 — Codex — Correções da revisão aos ecrãs internos (concluído)
 
 `integ/interno` (`gf-wt/integ4`). Corrigidos a seleção de profissional e os valores iniciais em `booking-editor`, os erros em `online-requests`, o foco em `patient-detail` e no shell, as asserções da Configuração, a terminologia clínica e de relatórios e os seletores de `clinic.spec.ts`. Reservas libertadas.
