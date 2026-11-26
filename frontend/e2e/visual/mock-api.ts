@@ -669,6 +669,22 @@ export async function installMockApi(
       });
       return;
     }
+    if (method === 'GET' && /^\/api\/public\/booking\/[^/]+\/equipment-availability$/.test(path)) {
+      await route.fulfill({
+        json:
+          state === 'empty'
+            ? []
+            : PUBLIC_HOME_FIXTURE.equipment.map((item) => ({
+                equipmentId: item.id,
+                name: item.name,
+                imageUrl: item.imageUrl ?? null,
+                inMaintenance: Boolean(item.inMaintenance),
+                nextFreeStartsAtUtc: '2026-10-15T14:30:00Z',
+                serviceId: PUBLIC_HOME_FIXTURE.services[0]?.id ?? null,
+              })),
+      });
+      return;
+    }
     if (method === 'GET' && path === '/api/public/stores') {
       await route.fulfill({
         json: state === 'empty' ? { stores: [] } : PUBLIC_STORES_FIXTURE,

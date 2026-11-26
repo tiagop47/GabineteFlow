@@ -440,13 +440,13 @@ describe('Página pública (/g/:slug)', () => {
     flushAnonymousPortal();
     fixture.detectChanges();
 
-    const grid = root().querySelector('#equipamentos article')?.parentElement;
+    const grid = root().querySelector('#equipamentos gf-public-equipment-card')?.parentElement;
     expect(grid?.classList.contains('max-w-xl')).toBe(true);
     expect(grid?.classList.contains('grid-cols-1')).toBe(true);
-    expect(grid?.classList.contains('sm:grid-cols-2')).toBe(false);
+    expect(grid?.classList.contains('md:grid-cols-2')).toBe(false);
   });
 
-  it('mostra a fotografia e recupera com o ícone após uma falha isolada de carregamento', () => {
+  it('mostra a fotografia e recupera com ilustração neutra após uma falha isolada de carregamento', () => {
     const equipment = [
       { ...fullHome.equipment[0], imageUrl: '/api/public/booking/gabinete-exemplo/equipment/eq-1' },
       { id: 'eq-2', name: 'Laser', description: null, imageUrl: '/equipment/eq-2' },
@@ -459,14 +459,14 @@ describe('Página pública (/g/:slug)', () => {
     const [card, otherCard] = Array.from(root().querySelectorAll('#equipamentos article'));
     const image = card.querySelector('img')!;
     expect(image.getAttribute('src')).toBe(equipment[0].imageUrl);
-    expect(image.classList.contains('aspect-video')).toBe(true);
+    expect(image.parentElement?.classList.contains('aspect-video')).toBe(true);
     expect(image.getAttribute('loading')).toBe('lazy');
-    expect(card.querySelector('gf-icon')).toBeNull();
+    expect(card.querySelector('[data-testid="equipment-placeholder"]')).toBeNull();
 
     image.dispatchEvent(new Event('error'));
     fixture.detectChanges();
     expect(card.querySelector('img')).toBeNull();
-    expect(card.querySelector('gf-icon')).not.toBeNull();
+    expect(card.querySelector('[data-testid="equipment-placeholder"]')).not.toBeNull();
     expect(otherCard.querySelector('img')).not.toBeNull();
 
     fixture.componentRef.setInput('slug', 'outro-gabinete');
@@ -566,9 +566,11 @@ describe('Página pública (/g/:slug)', () => {
     expect(cta?.getAttribute('href')).toBe(
       `/marcar/gabinete-exemplo?servico=${fullHome.services[0].id}`,
     );
-    expect(root().querySelector('#equipamentos')?.textContent).toContain(
-      'Pedido sujeito a confirmação do gabinete.',
+    const confirmationNotes = root().querySelectorAll(
+      '#equipamentos [data-testid="equipment-confirmation-note"]',
     );
+    expect(confirmationNotes).toHaveLength(1);
+    expect(confirmationNotes[0].textContent?.trim()).toBe('Pedido sujeito a confirmação.');
 
     // A failed refresh (on focus) keeps the previous estimate.
     window.dispatchEvent(new Event('focus'));
@@ -598,7 +600,7 @@ describe('Página pública (/g/:slug)', () => {
       fixture.detectChanges();
 
       const card = root().querySelector('#equipamentos article')!;
-      const badge = card.querySelector('gf-badge[tone="warning"]');
+      const badge = card.querySelector('[data-testid="equipment-status-badge"]');
       expect(badge?.textContent?.trim() ?? null).toBe(
         inMaintenance ? 'Temporariamente indisponível' : null,
       );
