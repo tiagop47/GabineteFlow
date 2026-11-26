@@ -552,6 +552,12 @@ public sealed class ClinicApplication : IClinicApplicationService
         CancellationToken ct
     ) => cashRegister.GetDailyCashRegisterAsync(clinic, dateString, ct);
 
+    public Task<DailySummaryReport> GetDailySummaryAsync(
+        Guid clinic,
+        string? dateString,
+        CancellationToken ct
+    ) => cashRegister.GetDailySummaryAsync(clinic, dateString, ct);
+
     public Task<CashReconciliationReport> GetCashReconciliationAsync(
         Guid clinic,
         string? dateString,

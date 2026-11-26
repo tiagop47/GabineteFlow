@@ -1,10 +1,15 @@
+import { LOCALE_ID } from '@angular/core';
+import { registerLocaleData } from '@angular/common';
+import localePt from '@angular/common/locales/pt-PT';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { ActivityReport } from '../../core/models';
-import { Reports } from './reports';
+import { ActivityReport, DailySummaryReport } from '../../core/models';
+import { buildDailySummaryCsv, Reports } from './reports';
+
+registerLocaleData(localePt);
 
 function button(page: HTMLElement, label: string): HTMLButtonElement {
   const match = Array.from(page.querySelectorAll('button')).find((b) =>
@@ -583,6 +588,7 @@ describe('Estados de leitura dos relatórios', () => {
     blindCashClose: vi.fn(),
     reopenCashClosure: vi.fn(),
     activityReport: vi.fn(),
+    dailySummary: vi.fn(),
   };
 
   const savedClose = {
@@ -622,6 +628,7 @@ describe('Estados de leitura dos relatórios', () => {
     api.blindCashClose.mockReset();
     api.reopenCashClosure.mockReset();
     api.activityReport.mockReset().mockReturnValue(of(null));
+    api.dailySummary.mockReset().mockReturnValue(of(null));
     TestBed.configureTestingModule({
       imports: [Reports],
       providers: [{ provide: ClinicApi, useValue: api }],
@@ -868,15 +875,17 @@ describe('Estados de leitura dos relatórios', () => {
     const nav = page.querySelector('.tab-nav')!;
     expect(nav.getAttribute('role')).toBe('group');
     const tabs = Array.from(nav.querySelectorAll('button'));
-    expect(tabs).toHaveLength(2);
+    expect(tabs).toHaveLength(3);
     expect(tabs[0].getAttribute('aria-pressed')).toBe('true');
     expect(tabs[1].getAttribute('aria-pressed')).toBe('false');
+    expect(tabs[2].getAttribute('aria-pressed')).toBe('false');
 
     tabs[1].click();
     fixture.detectChanges();
 
     expect(tabs[0].getAttribute('aria-pressed')).toBe('false');
     expect(tabs[1].getAttribute('aria-pressed')).toBe('true');
+    expect(tabs[2].getAttribute('aria-pressed')).toBe('false');
   });
 
   it('mantém os indicadores durante o recálculo e só imprime após uma leitura bem-sucedida', async () => {
@@ -1009,5 +1018,264 @@ describe('Estados de leitura dos relatórios', () => {
     fixture.detectChanges();
     expect(page.querySelector('.kpi-value')?.textContent).toBe('3');
     expect(page.querySelector('section[aria-busy="true"]')).toBeNull();
+  });
+});
+
+describe('Resumo do dia (apenas Admin)', () => {
+  const api = {
+    cashClosure: vi.fn(),
+    activityReport: vi.fn(),
+    dailySummary: vi.fn(),
+  };
+
+  const sampleSummary: DailySummaryReport = {
+    date: '2026-11-25',
+    revenue: {
+      articles: 40,
+      sessions: 110,
+      other: 0,
+      total: 150,
+    },
+    sessions: {
+      individual: 2,
+      pack: 1,
+      total: 3,
+    },
+    byClient: [
+      {
+        patientId: null,
+        patientName: 'Sem cliente',
+        lines: [{ description: 'Creme hidratante', quantity: 2, amount: 40 }],
+        total: 40,
+      },
+      {
+        patientId: 'p-1',
+        patientName: 'Maria Costa',
+        lines: [{ description: 'Sessão de fisioterapia', quantity: 1, amount: 60 }],
+        total: 60,
+      },
+      {
+        patientId: 'p-2',
+        patientName: 'João Silva',
+        lines: [{ description: 'Sessão de pilates', quantity: 1, amount: 50 }],
+        total: 50,
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    api.cashClosure.mockReset().mockReturnValue(of(null));
+    api.activityReport.mockReset().mockReturnValue(of(null));
+    api.dailySummary.mockReset().mockReturnValue(of(sampleSummary));
+    TestBed.configureTestingModule({
+      imports: [Reports],
+      providers: [
+        { provide: ClinicApi, useValue: api },
+        { provide: LOCALE_ID, useValue: 'pt-PT' },
+      ],
+    });
+  });
+
+  function setRole(roles: string[]): void {
+    TestBed.inject(Session).user.set({
+      id: 'user-1',
+      name: 'Ana Líder',
+      roles,
+      clinicId: 'clinic-1',
+      clinicName: 'Gabinete Central',
+      timeZone: 'Europe/Lisbon',
+      activeModules: ['Core', 'Reports'],
+    });
+  }
+
+  it('oculta o separador Resumo do dia para a receção e não chama o endpoint', async () => {
+    setRole(['Receptionist']);
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const tabs = Array.from(page.querySelectorAll('.tab-nav button')).map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(tabs.some((t) => t?.includes('Resumo do dia'))).toBe(false);
+    expect(tabs.some((t) => t?.includes('Fecho de caixa'))).toBe(true);
+    expect(api.dailySummary).not.toHaveBeenCalled();
+
+    // Even if activeTab were forced programmatically, non-admin falls back to cash-close.
+    fixture.componentInstance['activeTab'].set('daily-summary');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['activeTab']()).toBe('cash-close');
+    expect(api.dailySummary).not.toHaveBeenCalled();
+  });
+
+  it('mostra KPIs, 2 donuts (Outros só se > 0) e tabela com Sem cliente no fim e total no tfoot', async () => {
+    setRole(['Admin']);
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    button(page, 'Resumo do dia').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.dailySummary).toHaveBeenCalledTimes(1);
+    expect(page.textContent).toContain('Gabinete Central');
+    expect(page.textContent).toContain('150,00');
+
+    const donuts = Array.from(page.querySelectorAll('gf-donut'));
+    expect(donuts.length).toBe(2);
+    expect(donuts[0].textContent).toContain('Artigos');
+    expect(donuts[0].textContent).toContain('Sessões');
+    expect(donuts[0].textContent).not.toContain('Outros');
+    expect(donuts[1].textContent).toContain('Avulsas');
+    expect(donuts[1].textContent).toContain('Packs');
+
+    const table = page.querySelector('table.daily-summary-table')!;
+    expect(table.classList.contains('table-cards')).toBe(true);
+    const bodyRows = Array.from(table.querySelectorAll('tbody tr'));
+    expect(bodyRows.length).toBe(3);
+    expect(bodyRows[0].textContent).toContain('Maria Costa');
+    expect(bodyRows[0].textContent).toContain('Sessão de fisioterapia ×1');
+    expect(bodyRows[1].textContent).toContain('João Silva');
+    expect(bodyRows[2].textContent).toContain('Sem cliente');
+    expect(bodyRows[2].textContent).toContain('Creme hidratante ×2');
+
+    const tfoot = table.querySelector('tfoot')!;
+    expect(tfoot.textContent).toContain('Total do dia');
+    expect(tfoot.textContent).toContain('150,00');
+  });
+
+  it('inclui a fatia Outros no donut de receita quando revenue.other > 0', async () => {
+    setRole(['Admin']);
+    api.dailySummary.mockReturnValue(
+      of({
+        ...sampleSummary,
+        revenue: { articles: 40, sessions: 100, other: 10, total: 150 },
+      }),
+    );
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    button(page, 'Resumo do dia').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const revenueDonut = page.querySelectorAll('gf-donut')[0];
+    expect(revenueDonut.textContent).toContain('Outros');
+  });
+
+  it('mostra erro com Tentar novamente sem apresentar 0,00 € nem donuts em caso de falha', async () => {
+    setRole(['Admin']);
+    api.dailySummary
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 500 })))
+      .mockReturnValueOnce(of(sampleSummary));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    button(page, 'Resumo do dia').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(page.querySelector('gf-alert')).not.toBeNull();
+    expect(page.querySelector('gf-donut')).toBeNull();
+    expect(page.querySelector('table.daily-summary-table')).toBeNull();
+    expect(page.textContent).not.toContain('0,00 €');
+    expect(button(page, 'Exportar CSV').disabled).toBe(true);
+    expect(button(page, 'Imprimir resumo do dia (A4)').disabled).toBe(true);
+
+    button(page, 'Tentar novamente').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(page.querySelector('gf-alert')).toBeNull();
+    expect(page.querySelectorAll('gf-donut').length).toBe(2);
+    expect(button(page, 'Exportar CSV').disabled).toBe(false);
+    expect(button(page, 'Imprimir resumo do dia (A4)').disabled).toBe(false);
+  });
+
+  it('mostra estado vazio quando não há movimentos no dia', async () => {
+    setRole(['Admin']);
+    api.dailySummary.mockReturnValue(
+      of({
+        date: '2026-11-25',
+        revenue: { articles: 0, sessions: 0, other: 0, total: 0 },
+        sessions: { individual: 0, pack: 0, total: 0 },
+        byClient: [],
+      }),
+    );
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    button(page, 'Resumo do dia').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(page.querySelector('gf-empty-state')?.textContent).toContain('Sem movimentos neste dia');
+    expect(page.querySelector('table.daily-summary-table')).toBeNull();
+  });
+
+  it('mostra esqueleto enquanto carrega e ignora respostas obsoletas ao mudar de data', async () => {
+    setRole(['Admin']);
+    const first = new Subject<DailySummaryReport>();
+    const second = new Subject<DailySummaryReport>();
+    api.dailySummary.mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    button(page, 'Resumo do dia').click();
+    fixture.detectChanges();
+    expect(page.querySelector('gf-skeleton')).not.toBeNull();
+    expect(button(page, 'Exportar CSV').disabled).toBe(true);
+
+    const dateInput = page.querySelector<HTMLInputElement>('#daily-summary-date')!;
+    enterValue(dateInput, '2026-11-20', 'change');
+    fixture.detectChanges();
+    expect(api.dailySummary).toHaveBeenLastCalledWith('2026-11-20');
+
+    first.next({ ...sampleSummary, revenue: { articles: 0, sessions: 999, other: 0, total: 999 } });
+    second.next({ ...sampleSummary, date: '2026-11-20' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(page.textContent).not.toContain('999,00');
+    expect(page.textContent).toContain('150,00');
+    expect(page.querySelector('gf-skeleton')).toBeNull();
+  });
+
+  it('gera CSV em UTF-8 com separador ponto e vírgula, Sem cliente no fim e proteção de fórmulas', () => {
+    const csv = buildDailySummaryCsv(
+      {
+        ...sampleSummary,
+        byClient: [
+          ...sampleSummary.byClient,
+          {
+            patientId: 'p-3',
+            patientName: '=CMD()',
+            lines: [{ description: 'Artigo A', quantity: 1, amount: 12.5 }],
+            total: 12.5,
+          },
+        ],
+      },
+      'Gabinete Central',
+    );
+    expect(csv.startsWith('\uFEFFData;Gabinete;Cliente;Conteúdo;Valor (€)\r\n')).toBe(true);
+    expect(csv).toContain("'=CMD();Artigo A ×1;12,50");
+    const lines = csv.trim().split('\r\n');
+    expect(lines[lines.length - 2]).toContain('Sem cliente;Creme hidratante ×2;40,00');
+    expect(lines[lines.length - 1]).toBe('2026-11-25;Gabinete Central;Total do dia;;150,00');
   });
 });
