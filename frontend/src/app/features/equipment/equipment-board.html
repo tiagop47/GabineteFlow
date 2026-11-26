@@ -121,9 +121,9 @@
     </button>
     }
   </div>
-  @if (machine.nextFreeServiceName) {
-  <p class="mt-0 mb-3 text-sm text-muted">
-    Próxima vaga para {{ machine.nextFreeServiceName }} ({{ machine.nextFreeDurationMinutes }} min).
+  @if (nextFreeServiceLabel(machine); as nextService) {
+  <p class="mt-0 mb-3 text-sm text-muted" data-testid="next-free-service">
+    Próxima vaga para {{ nextService }}.
   </p>
   } @if (machine.sessions.length) {
   <ul class="m-0 flex list-none flex-col gap-2 p-0" data-testid="machine-sessions">
