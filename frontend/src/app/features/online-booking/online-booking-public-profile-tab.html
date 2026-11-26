@@ -142,10 +142,20 @@
             />
             <span class="text-sm font-medium text-ink">Mostrar contactos e horários</span>
           </label>
+          <label
+            class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle sm:col-span-2"
+          >
+            <input
+              type="checkbox"
+              formControlName="showPrices"
+              class="size-5 shrink-0 accent-brand-700"
+            />
+            <span class="text-sm font-medium text-ink">Mostrar preços na página pública</span>
+          </label>
         </div>
         <p class="m-0 text-xs text-muted">
           A secção de equipamentos mostra apenas máquinas ativas marcadas como públicas em
-          Configuração. Os preços nunca são publicados.
+          Configuração. Os preços só aparecem na página pública quando ativa a opção acima.
         </p>
       </fieldset>
     </div>

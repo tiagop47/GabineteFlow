@@ -159,7 +159,15 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
             admin,
             HttpMethod.Put,
             "/api/online-booking/settings",
-            new SaveOnlineBookingSettings(true, slug, 0, 30, [service, hiddenService], null, 0)
+            new SaveOnlineBookingSettings(
+                true,
+                slug,
+                0,
+                30,
+                [service, hiddenService],
+                null,
+                await SettingsVersion(admin)
+            )
         );
         Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
         var patient = await Patient(admin, "Carla Fictícia Pública");
@@ -195,6 +203,68 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
             "/api/public/booking/endereco-inexistente/equipment-availability"
         );
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Public_equipment_availability_searches_up_to_seven_days_ahead_without_leaking_clients()
+    {
+        var admin = await Login(fixture.Client(), "admin");
+        // 2030-09-09 is Monday; practitioner only works on Wednesday (day +2), so today has no slots.
+        var today = new DateOnly(2030, 9, 9);
+        var wednesday = today.AddDays(2);
+        var published = await Machine(admin, "Solário 7 dias " + Suffix(), cleanup: 5, published: true);
+        var service = await MachineService(admin, "Sessão 7 dias " + Suffix(), published);
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional 7 dias");
+        var hours = await Send(
+            admin,
+            HttpMethod.Put,
+            $"/api/practitioners/{practitioner}/availability",
+            new AvailabilityDefinition(
+                true,
+                [new WeeklyWindow((int)wednesday.DayOfWeek, 9 * 60, 12 * 60)],
+                [],
+                0
+            )
+        );
+        Assert.True(hours.StatusCode == HttpStatusCode.OK, await hours.Content.ReadAsStringAsync());
+        const string slug = "solarios-sete-dias";
+        var settings = await Send(
+            admin,
+            HttpMethod.Put,
+            "/api/online-booking/settings",
+            new SaveOnlineBookingSettings(true, slug, 0, 30, [service], null, await SettingsVersion(admin))
+        );
+        Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
+
+        var visitor = ClockClient(At(today.ToString("yyyy-MM-dd"), "10:00"));
+        var response = await visitor.GetAsync($"/api/public/booking/{slug}/equipment-availability");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+        var items = JsonSerializer
+            .Deserialize<JsonElement>(await response.Content.ReadAsStringAsync())
+            .EnumerateArray()
+            .ToList();
+        var item = Assert.Single(items, x => x.GetProperty("equipmentId").GetGuid() == published);
+        var nextFree = item.GetProperty("nextFreeStartsAtUtc").GetDateTimeOffset();
+        // Published hours are local: Lisbon's 09:00 in September is 08:00 UTC.
+        Assert.Equal(At(wednesday.ToString("yyyy-MM-dd"), "08:00"), nextFree);
+        var localStart = TimeZoneInfo.ConvertTime(
+            nextFree,
+            TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon")
+        );
+        Assert.Equal(wednesday, DateOnly.FromDateTime(localStart.DateTime));
+        Assert.Equal(new TimeOnly(9, 0), TimeOnly.FromDateTime(localStart.DateTime));
+        Assert.Equal(service, item.GetProperty("serviceId").GetGuid());
+    }
+
+    private static async Task<int> SettingsVersion(HttpClient client)
+    {
+        // Scenarios share the fixture's clinic, so settings may already exist.
+        var response = await client.GetAsync("/api/online-booking/settings");
+        if (response.StatusCode == HttpStatusCode.NoContent)
+            return 0;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<OnlineBookingSettingsView>())!.Version;
     }
 
     private HttpClient ClockClient(DateTimeOffset now) =>

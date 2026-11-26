@@ -261,7 +261,12 @@ public sealed class OnlineBookingRepository(
         ).SingleOrDefaultAsync(ct);
         if (home is null)
             return null;
-        var services = await ListHomeServicesAsync(clinic, home.ServiceIds, ct);
+        var services = await ListHomeServicesAsync(
+            clinic,
+            home.ServiceIds,
+            home.Profile?.ShowPrices == true,
+            ct
+        );
         var team = await ListBookablePractitionersAsync(clinic, ct);
         var equipment = home.Profile?.ShowEquipment == true ? await ListHomeEquipmentAsync(clinic, ct) : [];
         var news = await ListPublishedNewsAsync(clinic, ct);
@@ -421,6 +426,7 @@ public sealed class OnlineBookingRepository(
     private async Task<IReadOnlyList<PublicHomeService>> ListHomeServicesAsync(
         Guid clinic,
         IReadOnlyList<Guid> ids,
+        bool includePrices,
         CancellationToken ct
     ) =>
         await PublishedServices(clinic, ids)
@@ -432,7 +438,8 @@ public sealed class OnlineBookingRepository(
                 db.CatalogTypes.Where(t => t.ClinicId == clinic && t.Id == x.TypeId)
                     .Select(t => t.Name)
                     .FirstOrDefault(),
-                x.EquipmentId
+                x.EquipmentId,
+                includePrices ? x.Price : null
             ))
             .ToListAsync(ct);
 
