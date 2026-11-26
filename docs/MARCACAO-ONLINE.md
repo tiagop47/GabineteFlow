@@ -4,7 +4,7 @@
 
 A Área de cliente autentica por link de email. Os percursos públicos de leitura — `/g/:slug` e `/marcar/:slug` com serviços, equipa, horários e o texto de privacidade — continuam acessíveis a visitantes anónimos, mas o envio do pedido exige sessão autenticada: `POST /api/patient-portal/session/{slug}/requests` e o alias `POST /api/public/booking/{slug}/requests` devolvem 401 a anónimos. «Os meus pedidos» mostra serviço, profissional, data no fuso do gabinete e estado. [Contrato da sessão](PACIENTES-ORGANIZACAO-API.md#sessão-da-área-do-paciente).
 
-Quem começa a marcação sem sessão pode entrar ou criar conta na Área de cliente e retomar o pedido: o formulário transporta um `bookingResume` opaco — base64url, até 320 caracteres, sem dados pessoais nem tokens — preservado em `?retomar=` na marcação e em `#link=...&resume=...` no link do email. Com sessão, `GET /api/patient-portal/session/{slug}` devolve `{ token, contact }`; `contact` traz `{ name, phone, email }`, com o email verificado da conta e, só enquanto houver pedido pendente por verificar do próprio titular, o nome e telefone desse pedido. O pré-preenchimento do formulário é opcional.
+Quem começa a marcação sem sessão pode entrar ou criar conta na Área de cliente e retomar o pedido: o formulário transporta um `bookingResume` opaco — base64url, até 320 caracteres, sem dados pessoais nem tokens — preservado em `?retomar=` na marcação e em `#link=...&resume=...` no link do email. Com sessão, `GET /api/patient-portal/session/{slug}` devolve `{ token, contact }` com `Cache-Control: no-store`. O contacto inclui o email verificado e, só enquanto houver pedido pendente por verificar do próprio titular, o nome e telefone desse pedido.
 
 ## Página pública do gabinete
 
@@ -62,7 +62,7 @@ Numa instalação com vários gabinetes, `/lojas` apresenta os cartões das loja
 
 1. Serviço e duração do catálogo público, pesquisáveis por nome sem acentos quando há mais de cinco serviços.
 2. Profissional ou toda a equipa e seleção de dia e hora no fuso do gabinete. Pessoas diferentes podem ter vagas à mesma hora.
-3. Identificação na Área de cliente por link de email, sem palavra-passe; sem sessão, o passo de identificação oferece entrar ou criar conta e preserva o pedido em `retomar`. Nome, telemóvel, email opcional e consentimento para gerir e contactar sobre o pedido; o pedido fica associado à conta autenticada.
+3. Identificação na Área de cliente por link de email. A sessão preenche os contactos disponíveis e, quando são suficientes, abre a revisão com «A marcar como», o nome do cliente e o ícone «Terminar sessão». «Alterar dados» edita os contactos deste pedido. Sem sessão, os campos ficam visíveis e a ligação à Área de cliente preserva o serviço e horário em `retomar`. Se a sessão terminar durante a marcação, os contactos e o consentimento são retirados e a seleção mantém-se. Os contactos ficam apenas em memória. O envio exige nome, telemóvel, consentimento e sessão confirmada e fica associado à conta autenticada.
 4. Revisão dos dados atuais de serviço, horário e contacto, com possibilidade de voltar e corrigir.
 5. Comprovativo «Aguarda confirmação» com referência, exportável como texto sem contactos.
 

@@ -163,7 +163,7 @@
           class="booking-step h-full min-h-11 w-full flex-col gap-1 rounded-full! px-0 py-2 text-xs leading-tight sm:flex-row sm:gap-2 sm:px-3 sm:text-sm"
           variant="quiet"
           [attr.aria-current]="step() === $index ? 'step' : null"
-          [disabled]="$index > step() || sending()"
+          [disabled]="$index > step() || sending() || loggingOut()"
           (click)="go($index)"
         >
           <span
@@ -504,36 +504,29 @@
           Voltar a verificar sessão
         </button>
       </section>
-      } @else if (sessionState() === 'anonymous') {
-      <section
-        class="flex flex-col gap-4 rounded-xl bg-brand-50 p-4 sm:p-5"
-        aria-labelledby="booking-auth-title"
+      } @else {
+      <ng-container [ngTemplateOutlet]="bookingIdentity" />
+      @if (usingSavedContact()) {
+      <button
+        gfButton
+        class="min-h-11 rounded-full!"
+        variant="primary"
+        type="button"
+        [disabled]="loggingOut()"
+        (click)="continueWithSavedContact()"
       >
-        <div class="flex flex-col gap-1">
-          <h3 id="booking-auth-title" class="m-0 text-base font-semibold">
-            Entre na sua Área de Cliente para concluir o pedido
-          </h3>
-          <p class="m-0 text-sm text-muted">
-            Para evitar pedidos anónimos, a marcação é concluída com a sua Área de Cliente. O
-            horário escolhido fica guardado enquanto entra ou cria conta.
-          </p>
-        </div>
-        <div class="flex flex-col gap-2">
-          <a
-            gfButton
-            variant="primary"
-            class="min-h-11 self-start rounded-full!"
-            [routerLink]="['/marcar', slug(), 'conta']"
-            [queryParams]="portalQueryParams()"
-          >
-            Continuar para a Área de cliente
-          </a>
-          <p class="m-0 text-sm text-muted">
-            Se for a primeira vez, a conta é criada automaticamente quando abrir o link enviado para
-            o seu email.
-          </p>
-        </div>
-      </section>
+        Rever o meu pedido
+      </button>
+      <button
+        gfButton
+        class="min-h-11 rounded-full!"
+        variant="quiet"
+        type="button"
+        [disabled]="loggingOut()"
+        (click)="editContact()"
+      >
+        Alterar dados
+      </button>
       } @else {
       <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="review()">
         <label class="flex flex-col gap-1 text-sm font-medium"
@@ -604,6 +597,7 @@
           >
           }
         </label>
+        @if (sessionState() === 'authenticated') {
         <label
           class="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl bg-subtle p-4 text-sm"
         >
@@ -625,11 +619,48 @@
           É necessário autorizar o contacto para continuar.
         </p>
         }
-        <button gfButton class="min-h-11 rounded-full!" variant="primary" type="submit">
+        <button
+          gfButton
+          class="min-h-11 rounded-full!"
+          variant="primary"
+          type="submit"
+          [disabled]="loggingOut()"
+        >
           Rever o meu pedido
         </button>
+        }
       </form>
-      } } @case (3) { @if (chosen(); as slot) {
+      } @if (sessionState() === 'anonymous') {
+      <section
+        class="flex flex-col gap-4 rounded-xl bg-brand-50 p-4 sm:p-5"
+        aria-labelledby="booking-auth-title"
+      >
+        <div class="flex flex-col gap-1">
+          <h3 id="booking-auth-title" class="m-0 text-base font-semibold">
+            Entre na sua Área de Cliente para concluir o pedido
+          </h3>
+          <p class="m-0 text-sm text-muted">
+            Para evitar pedidos anónimos, a marcação é concluída com a sua Área de Cliente. O
+            horário escolhido fica guardado enquanto entra ou cria conta.
+          </p>
+        </div>
+        <div class="flex flex-col gap-2">
+          <a
+            gfButton
+            variant="primary"
+            class="min-h-11 self-start rounded-full!"
+            [routerLink]="['/marcar', slug(), 'conta']"
+            [queryParams]="portalQueryParams()"
+          >
+            Continuar para a Área de cliente
+          </a>
+          <p class="m-0 text-sm text-muted">
+            Se for a primeira vez, a conta é criada automaticamente quando abrir o link enviado para
+            o seu email.
+          </p>
+        </div>
+      </section>
+      } } } @case (3) { @if (chosen(); as slot) {
       <div class="flex flex-col gap-3 rounded-xl bg-subtle p-5">
         <div class="flex flex-wrap items-center justify-between gap-x-3">
           <p class="m-0 font-semibold wrap-anywhere">{{ service()?.name }}</p>
@@ -637,7 +668,7 @@
             gfButton
             class="min-h-11 rounded-full!"
             variant="quiet"
-            [disabled]="sending()"
+            [disabled]="sending() || loggingOut()"
             (click)="go(0)"
           >
             Alterar serviço
@@ -655,7 +686,7 @@
             gfButton
             class="min-h-11 rounded-full!"
             variant="quiet"
-            [disabled]="sending()"
+            [disabled]="sending() || loggingOut()"
             (click)="go(1)"
           >
             Alterar horário
@@ -663,11 +694,14 @@
         </div>
       </div>
       }
+      <ng-container [ngTemplateOutlet]="bookingIdentity" />
       <dl class="m-0 grid gap-3 rounded-xl border border-line p-5 sm:grid-cols-2">
+        @if (!usingSavedContact()) {
         <div>
           <dt class="text-sm text-muted">Nome</dt>
           <dd class="m-0 wrap-anywhere">{{ form.controls.name.value }}</dd>
         </div>
+        }
         <div>
           <dt class="text-sm text-muted">Telemóvel para confirmação</dt>
           <dd class="m-0">{{ formattedPhone() }}</dd>
@@ -708,7 +742,7 @@
         gfButton
         class="min-h-11 rounded-full!"
         variant="primary"
-        [disabled]="sending() || form.controls.consent.invalid"
+        [disabled]="sending() || loggingOut() || form.controls.consent.invalid"
         [attr.aria-describedby]="form.controls.consent.invalid ? 'booking-review-consent-help' : null"
         (click)="submit()"
       >
@@ -718,10 +752,10 @@
         gfButton
         class="min-h-11 rounded-full!"
         variant="quiet"
-        [disabled]="sending()"
-        (click)="go(2)"
+        [disabled]="sending() || loggingOut()"
+        (click)="editContact()"
       >
-        Corrigir os meus dados
+        {{ usingSavedContact() ? 'Alterar dados' : 'Corrigir os meus dados' }}
       </button>
       } }
     </section>
@@ -775,3 +809,31 @@
   } }
 </main>
 }
+
+<ng-template #bookingIdentity>
+  @if (sessionContact()?.name || sessionContact()?.email; as identity) {
+  <div
+    class="flex flex-wrap items-center justify-between gap-x-4 rounded-xl border border-line px-4 py-2"
+  >
+    <p class="m-0 min-w-0 wrap-anywhere">
+      {{ sessionContact()?.name ? 'A marcar como' : 'Sessão confirmada como' }}
+      <strong>{{ identity }}</strong>
+    </p>
+    <div class="flex shrink-0 items-center gap-2">
+      <span class="text-sm text-muted">Não é você?</span>
+      <button
+        gfButton
+        type="button"
+        class="size-11 min-h-11 shrink-0 p-0!"
+        aria-label="Terminar sessão"
+        title="Terminar sessão"
+        [attr.aria-busy]="loggingOut() ? 'true' : null"
+        [disabled]="loggingOut() || sending()"
+        (click)="logout()"
+      >
+        <gf-icon name="logout" />
+      </button>
+    </div>
+  </div>
+  }
+</ng-template>
