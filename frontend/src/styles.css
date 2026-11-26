@@ -36,6 +36,7 @@
 
     /* Completely suppress application chrome, navigation, headers, footers and action bars */
     .skip-link,
+    .sidebar-rail,
     .sidebar,
     aside.sidebar,
     .brand-row,
@@ -238,21 +239,29 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 9px;
-    border-radius: 8px;
-    padding: 12px 17px;
-    font-size: 12px;
+    gap: 8px;
+    border-radius: var(--radius-md);
+    padding: 8px 14px;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
     font-weight: 600;
-    min-height: 42px;
+    min-height: 40px;
     text-decoration: none;
     border: 1px solid transparent;
+    transition:
+      background-color var(--duration-micro) var(--ease-motion),
+      border-color var(--duration-micro) var(--ease-motion),
+      color var(--duration-micro) var(--ease-motion);
   }
   .primary {
     background: var(--color-brand-700);
+    border-color: var(--color-brand-700);
     color: var(--color-surface);
+    box-shadow: var(--shadow-card);
   }
   .primary:hover {
     background: var(--color-brand-800);
+    border-color: var(--color-brand-800);
   }
   .secondary {
     background: var(--color-surface);
@@ -261,11 +270,15 @@
   }
   .secondary:hover {
     background: var(--color-subtle);
+    border-color: var(--color-line-strong);
   }
   .danger-button {
     background: var(--color-danger-soft);
     border-color: var(--color-danger);
     color: var(--color-danger);
+  }
+  .danger-button:hover {
+    background: var(--color-surface);
   }
   .icon-button {
     width: 40px;
@@ -275,23 +288,39 @@
     border: 1px solid var(--color-line);
     background: transparent;
     color: var(--color-ink);
-    border-radius: 7px;
+    border-radius: var(--radius-md);
     flex-shrink: 0;
+    transition:
+      background-color var(--duration-micro) var(--ease-motion),
+      border-color var(--duration-micro) var(--ease-motion);
+  }
+  .icon-button:hover {
+    background: var(--color-subtle);
   }
   .text-button {
-    border: 0;
-    background: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: transparent;
     color: var(--color-brand-700);
-    padding: 7px 0;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    font-size: 12px;
+    padding: 6px 10px;
+    text-decoration: none;
+    font-size: 0.875rem;
+    font-weight: 600;
+    transition: background-color var(--duration-micro) var(--ease-motion);
+  }
+  .text-button:hover {
+    background: var(--color-subtle);
   }
   .panel {
     background: var(--color-surface);
     border: 1px solid var(--color-line);
-    border-radius: 13px;
+    border-radius: var(--radius-lg);
     padding: 24px;
+    box-shadow: var(--shadow-card);
   }
   .alert {
     padding: 13px 16px;
@@ -393,21 +422,15 @@
   .badge {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    border-radius: 5px;
-    padding: 5px 8px;
-    font-size: 12px;
-    font-weight: 600;
+    gap: 6px;
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.25;
     white-space: nowrap;
     background: var(--color-subtle);
     color: var(--color-ink);
-  }
-  .badge:before {
-    content: '';
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: currentColor;
   }
   .badge[data-status='Confirmed'] {
     background: var(--color-brand-50);
