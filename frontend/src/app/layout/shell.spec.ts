@@ -94,7 +94,7 @@ describe('Gaveta da navegação', () => {
         const menu = html.querySelector<HTMLButtonElement>('.topbar .menu-button')!;
         const workspace = html.querySelector('.workspace')!;
         const aside = html.querySelector<HTMLElement>('aside')!;
-        for (const path of ['/agenda', '/pacientes', '/vendas', '/caixa', '/equipamentos'])
+        for (const path of ['/agenda', '/pacientes', '/caixa'])
           expect(html.querySelector('nav > a[href="' + path + '"]')).not.toBeNull();
 
         // SH-02: truncated user name carries full title.

@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Menu lateral simples (concluído, aceitação pendente)
+
+Dono: executor em `ux/menu-simples`. Shell, testes, atalho existente «Nova venda» na Caixa e contrato UI; rotas/capacidades/backend preservados. Vitest shell: 26/26; lint, lint:ui, format:check e build passam. Edge sintético: 4/4; capturas líder/receção 1440/390 em `.local/captures/`. Teste visual antigo mantém a asserção de zero scroll e falha com Gestão aberta (742/604 px a 1366×768); decisão e baselines pendentes em `ESTADO-PRODUTO.md`. Reservas libertadas; revisão e gate integral do integrador. Sem contentores nem push.
+
 ### 2026-11-26 — Codex — Regressões EquipmentBoard da página pública (concluído)
 
 `EquipmentBoardTests`: corrigida a expectativa UTC de setembro (09:00 Lisboa = 08:00 UTC), com asserções de data/hora local; os dois cenários leem a versão atual das definições pela API, pois partilham o gabinete do fixture. Antes: 2 falhas/5; depois: 5/5. Filtro conjunto EquipmentBoard/PublicHome/PublicBooking/OnlineBooking: 84/84, zero ignorados; `dotnet csharpier check .` em `backend/`: 741 ficheiros conformes. Catálogo e cache sem alterações. Reservas libertadas; sem contentores, SMS/XD ou push. Gate integral pendente para o integrador, conforme âmbito limitado aos testes pedido pelo coordenador.
