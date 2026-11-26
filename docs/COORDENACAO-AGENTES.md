@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Devin — Qualidade da página pública (concluído)
+
+Worktree `gf-wt/qualidade`, branch `feat/qualidade-pagina`. Cartão «Qualidade da página pública» no topo de `/marcacao-online`, cálculo no frontend a partir dos dados já carregados (sem endpoints novos), confirmação ao ativar com pontos essenciais em falta, botão «Pré-visualizar página», dicas de conteúdo e aviso de resolução baixa nos uploads de capa e fotografia de equipamentos. Ficheiros: `frontend/src/app/features/online-booking/` (`page-quality.*`, `online-booking-quality-card.*`, `image-size.ts` novos; `online-booking-settings.*`, tabs e specs), `docs/MARCACAO-ONLINE.md`, `docs/GUIA-ARRANQUE-LOJAS.md`. Sem backend, sem push. Provas: Vitest 44/44 nos 3 specs afetados, ESLint, lint:ui, lint:contrast, Prettier e `ng build` limpos; capturas Edge com API simulada a 390/1440 px em `.local/captures/` (não commitadas). Desvio: tagline validada a 20–120 caracteres (limite real do contrato; o enunciado dizia 140). Gate integral pendente.
+
 ### 2026-11-26 — Devin — Escolha de loja pública `/lojas` (concluído)
 
 Worktree `gf-wt/lojas`, branch `feat/escolha-loja`, commit `15b0b0c`, a partir de `main`. Endpoint anónimo `GET /api/public/booking/stores` (limite `public-booking`, `no-store`), página `/lojas` com redirect com uma loja, link «Outras lojas» via `hasOtherStores`, metadados estáticos e contrato em `docs/MARCACAO-ONLINE.md`. Provas: `dotnet test` filtro `~Public` 88/88 com PostgreSQL (só publicados, campos exatos, inativo ausente); Vitest `public-stores`+`public-home` 45/45; ESLint, lint:ui, Prettier, `ng build` e `dotnet build` limpos; CSharpier nos 12 ficheiros. E2E: casos `/lojas` adicionados ao `responsive.spec.ts` e fixture/handler em `mock-api.ts`, sem correr (sem contentores/autorização). Sem push; gate integral a cargo do coordenador.
