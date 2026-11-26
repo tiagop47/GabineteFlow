@@ -62,13 +62,13 @@ const basePreferences = {
   version: 1,
 };
 
-describe('Direitos RGPD do paciente', () => {
+describe('Direitos RGPD do cliente', () => {
   it('anonimizar exige confirmação e envia o nome escrito e a versão carregada', async () => {
     const { fixture, page } = setup();
     const http = TestBed.inject(HttpTestingController);
     expect(page.textContent).not.toContain('Confirmar anonimização');
 
-    button(page, 'Anonimizar paciente')!.click();
+    button(page, 'Anonimizar cliente')!.click();
     fixture.detectChanges();
 
     const anonymized = vi.fn();
@@ -92,7 +92,7 @@ describe('Direitos RGPD do paciente', () => {
     const { fixture, page } = setup();
     const http = TestBed.inject(HttpTestingController);
 
-    button(page, 'Anonimizar paciente')!.click();
+    button(page, 'Anonimizar cliente')!.click();
     fixture.detectChanges();
     const input = page.querySelector<HTMLInputElement>('input[autocomplete="off"]')!;
     input.value = 'Ana';
@@ -110,7 +110,7 @@ describe('Direitos RGPD do paciente', () => {
     expect(button(rgpd, 'Tentar novamente')).toBeUndefined();
 
     // Closing confirmation via the toggle clears the error and invalidates the confirmation.
-    button(rgpd, 'Anonimizar paciente')!.click();
+    button(rgpd, 'Anonimizar cliente')!.click();
     fixture.detectChanges();
 
     expect(rgpd.querySelector('[role="alert"]')).toBeNull();
@@ -118,7 +118,7 @@ describe('Direitos RGPD do paciente', () => {
     expect(button(rgpd, 'Tentar novamente')).toBeUndefined();
 
     // Reopening starts with a blank input and sends no request by itself.
-    button(rgpd, 'Anonimizar paciente')!.click();
+    button(rgpd, 'Anonimizar cliente')!.click();
     fixture.detectChanges();
     expect(page.querySelector<HTMLInputElement>('input[autocomplete="off"]')!.value).toBe('');
     http.expectNone('/api/patients/p1/anonymize');
@@ -184,7 +184,7 @@ describe('Direitos RGPD do paciente', () => {
       expect(clickSpy).toHaveBeenCalledOnce();
       expect(page.textContent).toContain('Transferência iniciada.');
       expect(page.textContent).not.toContain('Descarregar agora?');
-      const downloadLink = page.querySelector<HTMLAnchorElement>('a[download="paciente-p1.json"]');
+      const downloadLink = page.querySelector<HTMLAnchorElement>('a[download="cliente-p1.json"]');
       expect(downloadLink).not.toBeNull();
       expect(downloadLink?.getAttribute('href')).toBe('blob:patient-export');
 
@@ -274,7 +274,7 @@ describe('Direitos RGPD do paciente', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(page.textContent).toContain('Permitir SMS sobre consultas');
+    expect(page.textContent).toContain('Permitir SMS sobre marcações');
     expect(first.querySelector('[role="alert"]')).toBeNull();
     http.verify();
     fixture.destroy();
@@ -325,7 +325,7 @@ describe('Direitos RGPD do paciente', () => {
     );
     // Latest server decision (concurrent revocation) is visible for review.
     const summary = form.querySelector('[data-testid="preferences-conflict-summary"]')!;
-    expect(summary.textContent).toContain('SMS sobre consultas:');
+    expect(summary.textContent).toContain('SMS sobre marcações:');
     expect(summary.textContent).toContain('Recusado');
 
     // Saving again sends the refreshed version (2) rather than looping 412 with version 1.
@@ -456,7 +456,7 @@ describe('Direitos RGPD do paciente', () => {
       fixture.detectChanges();
 
       // 4) Anonymize busy label + dedupe
-      button(page, 'Anonimizar paciente')!.click();
+      button(page, 'Anonimizar cliente')!.click();
       fixture.detectChanges();
       page.querySelector<HTMLInputElement>('input[autocomplete="off"]')!.value = 'Ana';
       const confirmBtn = button(page, 'Confirmar anonimização')!;

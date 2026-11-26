@@ -58,13 +58,13 @@ public sealed class ModelTests
             ClinicRepository.UniqueConstraintMessage(clinicalViolation)
         );
         Assert.DoesNotContain(
-            "cliente ou paciente",
+            "ficha ou cliente XD",
             ClinicRepository.UniqueConstraintMessage(clinicalViolation)
         );
 
         Assert.False(ClinicRepository.IsClinicalRecordSubmissionConflict(otherViolation));
         Assert.Equal(
-            "Já existe uma associação para este cliente ou paciente.",
+            "Já existe uma associação para esta ficha ou cliente XD.",
             ClinicRepository.UniqueConstraintMessage(otherViolation)
         );
     }

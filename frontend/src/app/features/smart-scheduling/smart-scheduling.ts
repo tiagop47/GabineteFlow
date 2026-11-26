@@ -286,7 +286,7 @@ export class SmartScheduling {
     const errors: WaitlistFormErrors = {};
     let firstInvalidId: string | null = null;
     if (!this.patientId) {
-      errors.patientId = 'Selecione um paciente.';
+      errors.patientId = 'Selecione um cliente.';
       firstInvalidId ??= 'waitlist-patient';
     }
     if (!this.serviceId) {
@@ -325,7 +325,7 @@ export class SmartScheduling {
           latestEnd: toInstant(this.latest, this.session.timeZone()),
         }),
       );
-      this.success.set('Paciente adicionado à lista de espera.');
+      this.success.set('Cliente adicionado à lista de espera.');
       this.search('');
       this.serviceId = '';
       this.practitionerId = '';

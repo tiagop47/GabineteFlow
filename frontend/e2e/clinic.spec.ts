@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { writeFile } from 'node:fs/promises';
 
-test('criar paciente, configurar serviço, marcar, reagendar e cancelar através da interface', async ({
+test('criar cliente, configurar serviço, marcar, reagendar e cancelar através da interface', async ({
   page,
 }, testInfo) => {
   const username = process.env['GF_E2E_USER'];
@@ -27,7 +27,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
       .getByRole('link', { name: 'Hoje', exact: true }),
   ).toBeVisible();
   await page.getByRole('link', { name: 'Abrir agenda', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Agenda de marcações' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Hoje', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Configuração', exact: true }).click();
   await page.getByRole('button', { name: 'Novo serviço', exact: true }).click();
@@ -51,16 +51,16 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await expect(page.locator('gf-alert[tone="success"]').getByRole('status')).toContainText(
     'Conta de funcionário criada',
   );
-  await page.getByRole('link', { name: 'Pacientes', exact: true }).click();
-  await page.getByRole('button', { name: 'Novo paciente', exact: true }).click();
-  await page.getByLabel('Nome', { exact: true }).fill(`Paciente ${suffix}`);
+  await page.getByRole('link', { name: 'Clientes', exact: true }).click();
+  await page.getByRole('button', { name: 'Novo cliente', exact: true }).click();
+  await page.getByLabel('Nome', { exact: true }).fill(`Cliente ${suffix}`);
   await page.getByLabel('Telefone / Telemóvel', { exact: true }).fill('+351910000000');
   await page
     .getByRole('dialog')
-    .getByRole('button', { name: 'Criar paciente', exact: true })
+    .getByRole('button', { name: 'Criar cliente', exact: true })
     .click();
-  await expect(page.getByRole('heading', { name: `Paciente ${suffix}` })).toBeVisible();
-  await page.getByRole('button', { name: 'Marcar consulta' }).click();
+  await expect(page.getByRole('heading', { name: `Cliente ${suffix}` })).toBeVisible();
+  await page.getByRole('button', { name: 'Nova marcação' }).click();
   const dialog = page.getByRole('dialog');
   await dialog
     .getByRole('combobox', { name: 'Serviço', exact: true })
@@ -77,7 +77,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await page.getByLabel('Data da agenda').fill('2026-10-15');
   await page.getByLabel('Data da agenda').dispatchEvent('change');
   await expect(
-    page.getByRole('button', { name: new RegExp(`Paciente ${suffix}.*Agendada`) }),
+    page.getByRole('button', { name: new RegExp(`Cliente ${suffix}.*Agendada`) }),
   ).toBeVisible();
   // A second resource and client are test fixtures; book through the real resource-column UI.
   const csrf = (await (await page.request.get('/api/auth/csrf')).json()).token;
@@ -113,16 +113,14 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   await expect(dialog.getByRole('combobox', { name: 'Profissional', exact: true })).toHaveValue(
     colleague.id,
   );
-  await dialog.getByLabel('Paciente', { exact: true }).fill(`Cliente paralelo ${suffix}`);
+  await dialog.getByLabel('Cliente', { exact: true }).fill(`Cliente paralelo ${suffix}`);
   await dialog.getByRole('button', { name: new RegExp(`Cliente paralelo ${suffix}`) }).click();
   await dialog
     .getByRole('combobox', { name: 'Serviço', exact: true })
     .selectOption({ label: `Sessão ${suffix}` });
   await dialog.getByRole('button', { name: 'Guardar marcação' }).click();
   await expect(dialog).not.toBeVisible();
-  const firstBlock = page
-    .locator('.resource-appointment')
-    .filter({ hasText: `Paciente ${suffix}` });
+  const firstBlock = page.locator('.resource-appointment').filter({ hasText: `Cliente ${suffix}` });
   const secondBlock = page
     .locator('.resource-appointment')
     .filter({ hasText: `Cliente paralelo ${suffix}` });
@@ -151,11 +149,11 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: testInfo.outputPath('agenda-desktop.png'), fullPage: true });
-  await page.getByRole('button', { name: new RegExp(`Paciente ${suffix}.*Agendada`) }).click();
+  await page.getByRole('button', { name: new RegExp(`Cliente ${suffix}.*Agendada`) }).click();
   await expect(dialog.getByText('Detalhes da marcação')).toBeVisible();
   await expect(dialog.locator('a[href="tel:+351910000000"]')).toBeVisible();
   await expect(
-    dialog.getByRole('link', { name: 'Abrir conversa com o paciente no WhatsApp' }),
+    dialog.getByRole('link', { name: 'Abrir conversa com o cliente no WhatsApp' }),
   ).toHaveAttribute('href', 'https://wa.me/351910000000');
   await dialog.getByRole('button', { name: 'Registar chegada', exact: true }).click();
   await expect(
@@ -180,7 +178,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
     .click();
   await expect(receipt).not.toBeVisible();
   await dialog.getByRole('button', { name: 'Fechar', exact: true }).click();
-  await page.getByRole('button', { name: new RegExp(`Paciente ${suffix}.*Agendada`) }).click();
+  await page.getByRole('button', { name: new RegExp(`Cliente ${suffix}.*Agendada`) }).click();
   await expect(dialog.getByText(/Pagamento registado ·/)).toBeVisible();
   await expect(dialog.getByRole('button', { name: /Registar pagamento/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Confirmar presença' }).click();
@@ -316,7 +314,7 @@ test('criar paciente, configurar serviço, marcar, reagendar e cancelar através
   ).toEqual([]);
   await page.goto('/agenda');
   await page.reload();
-  await expect(page.getByRole('region', { name: 'Agenda de consultas' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Agenda de marcações' })).toBeVisible();
   // Mobile: account actions live in the navigation drawer.
   await page.getByRole('button', { name: 'Abrir menu' }).click();
   await page.getByRole('button', { name: 'Terminar sessão', exact: true }).click();

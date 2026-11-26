@@ -177,11 +177,11 @@ public sealed class PatientPrivacyRepository(
         {
             if (await HasUpcomingAppointmentsAsync(organizationId, patientId, clock.GetUtcNow(), ct))
                 throw new ConflictException(
-                    "O paciente tem consultas futuras. Cancele-as antes de anonimizar."
+                    "O cliente tem marcações futuras. Cancele-as antes de anonimizar."
                 );
             if (await HasActiveSessionPackAsync(organizationId, patientId, clock.GetUtcNow(), ct))
                 throw new ConflictException(
-                    "O paciente tem packs de sessões por utilizar. Anule as vendas ou aguarde a expiração antes de anonimizar."
+                    "O cliente tem packs de sessões por utilizar. Anule as vendas ou aguarde a expiração antes de anonimizar."
                 );
             patient.Anonymize(PatientPrivacyService.AnonymizedName);
         }

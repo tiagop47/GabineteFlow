@@ -22,7 +22,7 @@ public sealed class WaitlistEntry : ClinicEntity
         : base(clinic)
     {
         OrganizationId = Rules.Identifier(organization, "Organização");
-        PatientId = Rules.Identifier(patient, "Paciente");
+        PatientId = Rules.Identifier(patient, "Cliente");
         ServiceId = Rules.Identifier(service, "Serviço");
         if (preferredPractitioner.HasValue)
             Rules.Identifier(preferredPractitioner.Value, "Profissional");

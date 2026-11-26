@@ -53,8 +53,8 @@ export class Personal {
       },
       {
         path: '/pacientes',
-        title: 'Consultar pacientes',
-        description: 'Abrir contactos e fichas dos pacientes da organização.',
+        title: 'Consultar clientes',
+        description: 'Abrir contactos e fichas dos clientes da organização.',
         allowed: this.session.can('Patients.Manage'),
       },
       {

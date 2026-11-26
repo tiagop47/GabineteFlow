@@ -105,14 +105,14 @@ type Tab = 'templates' | 'automatic' | 'logs';
 
 export const AUTOMATIC_EVENTS = [
   { key: 'confirmationTemplateId', label: 'Confirmação ao marcar' },
-  { key: 'reminderTemplateId', label: 'Lembrete antes da consulta' },
+  { key: 'reminderTemplateId', label: 'Lembrete antes da marcação' },
   { key: 'rescheduleTemplateId', label: 'Aviso de alteração' },
   { key: 'cancellationTemplateId', label: 'Aviso de cancelamento' },
 ] as const;
 
 export const PLACEHOLDERS = [
-  { key: 'nome_paciente', label: 'Nome do paciente' },
-  { key: 'data_consulta', label: 'Data da consulta' },
+  { key: 'nome_paciente', label: 'Nome do cliente' },
+  { key: 'data_consulta', label: 'Data da marcação' },
   { key: 'hora_consulta', label: 'Hora' },
   { key: 'profissional', label: 'Profissional' },
   { key: 'servico', label: 'Serviço' },

@@ -48,7 +48,7 @@ function appointment(
     patientId: 'patient',
     patientName: patient,
     serviceId: 'service',
-    serviceName: 'Consulta',
+    serviceName: 'Marcação',
     practitionerId: 'ana',
     practitionerName: 'Ana',
     startsAt,
@@ -151,7 +151,7 @@ describe('Hoje', () => {
     expect(fixture.nativeElement.textContent).toContain('Peça ao líder');
   });
 
-  it('exclui consultas concluídas de A seguir mesmo que a hora de fim ainda seja futura', async () => {
+  it('exclui marcações concluídas de A seguir mesmo que a hora de fim ainda seja futura', async () => {
     api.today.mockReturnValue(
       of({
         ...day,
@@ -160,7 +160,7 @@ describe('Hoje', () => {
           appointments: [
             appointment(
               'done',
-              'Paciente concluído',
+              'Cliente concluído',
               'Completed',
               '2026-11-07T09:30:00Z',
               '2026-11-07T11:00:00Z',
@@ -171,7 +171,7 @@ describe('Hoje', () => {
       }),
     );
     const fixture = await start(reception);
-    expect(fixture.nativeElement.textContent).not.toContain('Paciente concluído');
+    expect(fixture.nativeElement.textContent).not.toContain('Cliente concluído');
     expect(fixture.nativeElement.textContent).toContain('Maria Silva');
   });
 
@@ -506,7 +506,7 @@ describe('Hoje — atualização controlada', () => {
     expect(fixture.nativeElement.textContent).toContain('08/11/2026');
   });
 
-  it('avança A decorrer e retira consultas terminadas sem recalcular contagens', async () => {
+  it('avança A decorrer e retira marcações terminadas sem recalcular contagens', async () => {
     api.today.mockReturnValue(of({ ...day, now: '2026-11-07T10:59:59Z' }));
     fixture = TestBed.createComponent(Today);
     await render();
@@ -532,7 +532,7 @@ describe('Hoje — atualização controlada', () => {
           appointments: [
             appointment(
               'dst',
-              'Paciente sintético',
+              'Cliente sintético',
               'Confirmed',
               '2026-10-25T01:00:00Z',
               '2026-10-25T01:30:00Z',
@@ -729,7 +729,7 @@ describe('Hoje — packs a expirar e pré-ficha', () => {
     Array.from({ length: Math.min(count, 5) }, (_, index) => ({
       packId: `pack-${index + 1}`,
       patientId: `pat-${index + 1}`,
-      patientName: `Paciente ${index + 1}`,
+      patientName: `Cliente ${index + 1}`,
       remainingSessions: index === 0 ? 1 : 3,
       expiresAt: '2026-11-20T14:30:00Z',
       emailFailed: index === 0,
@@ -770,9 +770,9 @@ describe('Hoje — packs a expirar e pré-ficha', () => {
     const text = html.textContent ?? '';
 
     expect(text).toContain('Packs a expirar');
-    expect(text).toContain('Paciente 1');
-    expect(text).toContain('Paciente 5');
-    expect(text).not.toContain('Paciente 6');
+    expect(text).toContain('Cliente 1');
+    expect(text).toContain('Cliente 5');
+    expect(text).not.toContain('Cliente 6');
     expect(text).toContain('1 sessão');
     expect(text).toContain('3 sessões');
     expect(text).toContain('20/11/2026');

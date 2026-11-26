@@ -115,7 +115,7 @@ export class Shell implements OnInit {
       },
       {
         path: '/pacientes',
-        label: 'Pacientes',
+        label: 'Clientes',
         icon: 'people',
         visible: () => this.session.can('Patients.Manage'),
       },
