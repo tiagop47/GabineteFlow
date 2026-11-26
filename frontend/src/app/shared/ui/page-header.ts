@@ -13,7 +13,12 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
   host: { class: 'mb-5 flex flex-col gap-4 md:mb-6 md:flex-row md:items-end md:justify-between' },
   template: `
     <div class="min-w-0">
-      <h1 class="m-0 text-2xl font-semibold tracking-tight text-ink md:text-3xl">{{ title() }}</h1>
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h1 class="m-0 text-2xl font-semibold tracking-tight text-ink md:text-3xl">{{
+          title()
+        }}</h1>
+        <ng-content select="[title-meta]" />
+      </div>
       @if (description()) {
         <p class="mt-1 mb-0 text-sm text-muted">{{ description() }}</p>
       }
