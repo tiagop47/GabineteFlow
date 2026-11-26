@@ -109,6 +109,7 @@ describe('Ficha do paciente', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
     expect(trigger.hasAttribute('aria-haspopup')).toBe(false);
     expect(actions.querySelector('[role="menuitem"]')).toBeNull();
+    expect(document.activeElement).toBe(actions.querySelector('button:enabled'));
 
     edit.focus();
     expect(document.activeElement).toBe(edit);
@@ -117,6 +118,21 @@ describe('Ficha do paciente', () => {
 
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('fecha Mais ações ao sair da lista sem tirar o foco ao destino', async () => {
+    const { fixture } = setup(['Admin']);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    openMoreActions(root, () => fixture.detectChanges());
+    const trigger = root.querySelector<HTMLButtonElement>('[data-more-actions] button')!;
+    const tab = root.querySelector<HTMLButtonElement>('[role="tab"]')!;
+    tab.focus();
+    fixture.detectChanges();
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(tab);
   });
 
   it('repete a leitura da ficha, anuncia a carga e retira o alerta após recuperar', async () => {
