@@ -198,15 +198,22 @@ export class EquipmentBoardPage {
     return alreadyMentionsDuration ? name : `${name} (${minutes} min)`;
   }
 
-  /** «10:00–10:20 · Ana Silva · Solário 20 min · +5 min limpeza» */
+  /** «10:00–10:20 · Ana Silva · Solário 20 min · +5 min limpeza»; a colleague's session the
+   * employee may not identify collapses to a single «Ocupada» next to its times. */
   protected sessionLine(session: EquipmentBoardSession): string {
     const cleanup = Math.round(
       (Date.parse(session.busyUntilUtc) - Date.parse(session.endsAtUtc)) / 60_000,
     );
+    const details =
+      session.patientName == null && session.serviceName == null
+        ? ['Ocupada']
+        : [
+            session.patientName ?? 'Cliente de outro profissional',
+            session.serviceName ?? 'Ocupada',
+          ];
     return [
       `${this.time(session.startsAtUtc)}–${this.time(session.endsAtUtc)}`,
-      session.patientName ?? 'Cliente de outro profissional',
-      session.serviceName ?? 'Ocupada',
+      ...details,
       ...(cleanup > 0 ? [`+${cleanup} min limpeza`] : []),
     ].join(' · ');
   }
