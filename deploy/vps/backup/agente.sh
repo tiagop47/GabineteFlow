@@ -17,6 +17,12 @@ key=$state/id_ed25519
 sep=$'\x1f'
 active_work=""
 active_child=""
+active_known=""
+active_batch=""
+active_sftp_out=""
+active_probe=""
+active_partial=""
+active_restore_db=""
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -25,21 +31,65 @@ cleanup_work() {
         rm -rf -- "$active_work"
         active_work=""
     fi
+    local temp
+    for temp in "${active_known:-}" "${active_batch:-}" "${active_sftp_out:-}" "${active_probe:-}" "${active_partial:-}"; do
+        [[ -n $temp ]] && rm -f -- "$temp"
+    done
+    active_known=""
+    active_batch=""
+    active_sftp_out=""
+    active_probe=""
+    active_partial=""
+    if [[ -n ${active_restore_db:-} ]]; then
+        dropdb --if-exists "$active_restore_db" >/dev/null 2>&1 || true
+        active_restore_db=""
+    fi
 }
 
 cleanup_stale_work() {
-    [[ -d $backups ]] || return 0
-    find "$backups" -mindepth 1 -maxdepth 1 -type d -name '.work.*' -exec rm -rf -- {} +
+    if [[ -d $backups ]]; then
+        find "$backups" -mindepth 1 -maxdepth 1 -type d -name '.work.*' -exec rm -rf -- {} +
+        find "$backups" -mindepth 1 -maxdepth 1 -type f -name '*.partial' -delete
+    fi
+    if [[ -d $state ]]; then
+        find "$state" -mindepth 1 -maxdepth 1 -type f \
+            \( -name 'known.*' -o -name 'batch.*' -o -name 'sftp.*' -o -name '.probe' \) -delete
+    fi
+}
+
+cleanup_stale_restore_dbs() {
+    local dbs db
+    dbs=$(query -c "SELECT datname FROM pg_database WHERE datname LIKE 'gabineteflow!_restore!_check!_%' ESCAPE '!'" 2>/dev/null) || return 0
+    while IFS= read -r db; do
+        [[ $db =~ ^gabineteflow_restore_check_[A-Za-z0-9_]+$ ]] || continue
+        if dropdb --if-exists "$db" >/dev/null 2>&1; then
+            log "Base de teste de restauro orfa removida: $db"
+        else
+            log "Nao foi possivel remover a base de teste de restauro orfa: $db"
+        fi
+    done <<<"$dbs"
+}
+
+stop_active_child() {
+    local child=${active_child:-}
+    [[ -n $child ]] || return 0
+    active_child=""
+    kill -TERM -- "-$child" 2>/dev/null || kill -TERM "$child" 2>/dev/null || true
+    wait "$child" 2>/dev/null || true
+    local i
+    for (( i = 0; i < 50; i++ )); do
+        kill -0 -- "-$child" 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -KILL -- "-$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null || true
+    sleep 0.1
 }
 
 handle_signal() {
     local code=$1
+    set +e
     trap - EXIT INT TERM HUP
-    if [[ -n ${active_child:-} ]]; then
-        kill -TERM "$active_child" 2>/dev/null || true
-        wait "$active_child" 2>/dev/null || true
-        active_child=""
-    fi
+    stop_active_child
     cleanup_work
     exit "$code"
 }
@@ -52,8 +102,16 @@ install_traps() {
 }
 
 run_interruptible() {
+    local pgid_mode=0
+    if [[ $- != *m* ]]; then
+        set -m
+        pgid_mode=1
+    fi
     "$@" &
     active_child=$!
+    if (( pgid_mode )); then
+        set +m
+    fi
     local status=0
     wait "$active_child" || status=$?
     active_child=""
@@ -105,6 +163,7 @@ load_policy() {
 
 sftp_options() { # host port hostkey -> sets opts[] and known file
     known=$(mktemp "$state/known.XXXXXX")
+    active_known=$known
     if [[ $2 == 22 ]]; then printf '%s %s\n' "$1" "$3" > "$known"; else printf '[%s]:%s %s\n' "$1" "$2" "$3" > "$known"; fi
     opts=(-i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known"
         -o GlobalKnownHostsFile=/dev/null -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -P "$2")
@@ -140,6 +199,8 @@ test_destination() { # id host port user dir hostkey
     else
         sftp_options "$host" "$port" "$hostkey"
         batch=$(mktemp "$state/batch.XXXXXX")
+        active_batch=$batch
+        active_probe=$state/.probe
         printf 'gabineteflow %s\n' "$(date -u +%FT%TZ)" > "$state/.probe"
         { mkdir_batch "$dir"; printf 'put "%s" "%s/.gabineteflow-probe"\nrm "%s/.gabineteflow-probe"\n' "$state/.probe" "$dir" "$dir"; } > "$batch"
         if output=$(sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" 2>&1); then
@@ -148,6 +209,7 @@ test_destination() { # id host port user dir hostkey
             message="SFTP falhou: $(clip "$output")"
         fi
         rm -f -- "$batch" "$known" "$state/.probe"
+        active_batch="" active_known="" active_probe=""
     fi
     $schema && write -v id="$id" -v ok="$ok" -v msg="$(clip "$message")" -v observed="$observed" <<'SQL'
 UPDATE admin.backup_destinations SET last_test_at = now(), last_test_succeeded = :'ok'::boolean,
@@ -161,7 +223,9 @@ upload() { # id host port user dir hostkey file -> 0 on success; sets result
     name=$(basename "$file")
     sftp_options "$host" "$port" "$hostkey"
     batch=$(mktemp "$state/batch.XXXXXX")
+    active_batch=$batch
     sftp_out=$(mktemp "$state/sftp.XXXXXX")
+    active_sftp_out=$sftp_out
     { mkdir_batch "$dir"
       printf 'put "%s" "%s/%s.partial"\n' "$file" "$dir" "$name"
       printf -- '-rm "%s/%s"\n' "$dir" "$name"
@@ -177,9 +241,11 @@ upload() { # id host port user dir hostkey file -> 0 on success; sets result
             result="falhou: $(clip "$output")"
         fi
         rm -f -- "$batch" "$known" "$sftp_out"
+        active_batch="" active_known="" active_sftp_out=""
         return 1
     fi
     rm -f -- "$sftp_out"
+    active_sftp_out=""
     # Remote retention by the UTC timestamp in the file name; only files this agent created.
     cutoff=$(date -u -d "-$remote_days days" +%Y%m%dT%H%M%SZ)
     printf 'ls -1 "%s"\n' "$dir" > "$batch"
@@ -192,6 +258,7 @@ upload() { # id host port user dir hostkey file -> 0 on success; sets result
     done <<<"$listing"
     [[ -s $batch ]] && sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" >/dev/null 2>&1
     rm -f -- "$batch" "$known"
+    active_batch="" active_known=""
     $schema && write -v id="$id" <<'SQL'
 UPDATE admin.backup_destinations SET last_upload_at = now() WHERE id = :'id';
 SQL
@@ -208,12 +275,14 @@ restore_due() {
 verify_restore() { # dump -> 0 when the dump restores into a scratch database
     local dump=$1 scratch="gabineteflow_restore_check_$(date -u +%Y%m%d%H%M%S)" ok=1
     createdb "$scratch" || return 1
-    if pg_restore --no-owner --no-privileges --exit-on-error -d "$scratch" "$dump" >/dev/null 2>&1 \
+    active_restore_db=$scratch
+    if run_interruptible pg_restore --no-owner --no-privileges --exit-on-error -d "$scratch" "$dump" >/dev/null 2>&1 \
         && [[ $(psql -X -tA -d "$scratch" -c "SELECT count(*) >= 0 FROM \"Patients\"" 2>/dev/null) == t ]] \
         && { ! $schema || [[ $(psql -X -tA -d "$scratch" -c "SELECT count(*) >= 0 FROM admin.organizations" 2>/dev/null) == t ]]; }; then
         ok=0
     fi
     dropdb --if-exists "$scratch" || log "Nao foi possivel remover $scratch."
+    active_restore_db=""
     return $ok
 }
 
@@ -264,16 +333,19 @@ run_backup() { # run_id
         fi
     fi
     # A full disk must end as a failure, never as a success pointing at a file that does not exist.
+    active_partial="$backups/$final.partial"
     if ! mv -- "$work/$final" "$backups/$final.partial" \
         || ! mv -- "$backups/$final.partial" "$backups/$final" \
         || ! sha=$(sha256sum "$backups/$final" | awk '{ print $1 }') || [[ -z $sha ]] \
         || ! size=$(stat -c %s "$backups/$final") \
         || ! printf '%s  %s\n' "$sha" "$final" > "$backups/$final.sha256"; then
         rm -f -- "$backups/$final.partial" "$backups/$final" "$backups/$final.sha256"
+        active_partial=""
         finish "$run" Failed "Nao foi possivel guardar o arquivo em $backups: verifique o espaco em disco." "" "" "" false ""
         cleanup_work
         return
     fi
+    active_partial=""
 
     if restore_due; then
         if verify_restore "$work/database.dump"; then restored=true; date +%s > "$state/last-restore-test"; else restored=false; status=PartiallySucceeded; message+="Teste de restauro falhou. "; fi
@@ -368,6 +440,7 @@ main() {
     flock -n 8 || { log 'Outro agente ja esta ativo.'; exit 1; }
     install_traps
     cleanup_stale_work
+    cleanup_stale_restore_dbs
     ensure_key
     log "Agente iniciado. Chave publica: $(cat "$key.pub")"
     schema=false
