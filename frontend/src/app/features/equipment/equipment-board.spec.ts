@@ -100,7 +100,7 @@ describe('Máquinas hoje', () => {
     api.equipmentBoard.mockReturnValue(of(board));
     api.services.mockReturnValue(
       of([
-        { id: 'svc-other', name: 'Consulta', durationMinutes: 45, price: 30, active: true },
+        { id: 'svc-other', name: 'Marcação', durationMinutes: 45, price: 30, active: true },
         { id: 'svc-20', name: 'Solário 20 min', durationMinutes: 20, price: 12, active: true },
       ]),
     );

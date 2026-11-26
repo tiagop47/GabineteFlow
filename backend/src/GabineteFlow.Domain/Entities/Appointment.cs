@@ -62,10 +62,10 @@ public sealed class Appointment : ClinicEntity
     public void SettleFree(DateTimeOffset now)
     {
         if (PaymentRecorded)
-            throw new DomainException("Esta consulta já tem a liquidação registada.");
+            throw new DomainException("Esta marcação já tem a liquidação registada.");
         if (ExpectedPrice != 0m)
             throw new DomainException(
-                "Apenas consultas com valor previsto de 0,00 € podem ser liquidadas como gratuitas."
+                "Apenas marcações com valor previsto de 0,00 € podem ser liquidadas como gratuitas."
             );
         if (Status == AppointmentStatus.Cancelled)
             throw new DomainException("Não é possível liquidar uma marcação cancelada.");
@@ -134,7 +134,7 @@ public sealed class Appointment : ClinicEntity
             throw new ConflictException("O horário proposto já passou.");
         if (EffectiveRequestExpiresAt <= utcNow)
             throw new ConflictException(
-                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+                "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );
         ProposalStatus = AppointmentProposalStatus.Proposed;
         ProposalVersion++;
@@ -248,10 +248,10 @@ public sealed class Appointment : ClinicEntity
             throw new DomainException("Os dados não pertencem ao gabinete.");
         if (patient.IsArchived)
             throw new ConflictException(
-                "O paciente encontra-se arquivado. Reative a ficha antes de criar novas marcações."
+                "O cliente encontra-se arquivado. Reative a ficha antes de criar novas marcações."
             );
         if (!patient.Active || patient.IsAnonymized || !service.Active || !practitioner.Active)
-            throw new DomainException("Paciente, serviço e profissional devem estar ativos.");
+            throw new DomainException("Cliente, serviço e profissional devem estar ativos.");
         var minutes = duration ?? service.DurationMinutes;
         var amount = price ?? service.Price;
         Rules.Duration(minutes);
@@ -284,14 +284,14 @@ public sealed class Appointment : ClinicEntity
         if (target == AppointmentStatus.Scheduled || target == Status || !Enum.IsDefined(target))
             throw new DomainException("Transição de estado inválida.");
         if (target is AppointmentStatus.Completed or AppointmentStatus.NoShow && now < StartsAt)
-            throw new DomainException("A consulta ainda não começou.");
+            throw new DomainException("A marcação ainda não começou.");
         // A pending online request can only be cancelled (declined); anything else needs acceptance first.
         if (PendingApproval && target != AppointmentStatus.Cancelled)
             throw new DomainException("Aceite primeiro o pedido online.");
         if (target == AppointmentStatus.Completed)
         {
             if (now == StartsAt)
-                throw new DomainException("A consulta tem de ter uma duração positiva.");
+                throw new DomainException("A marcação tem de ter uma duração positiva.");
             if (now < EndsAt)
                 MoveEnd(now.ToUniversalTime());
         }

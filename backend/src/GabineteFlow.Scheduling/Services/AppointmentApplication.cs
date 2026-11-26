@@ -40,7 +40,7 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         string? portalOwnerId = null
     )
     {
-        Rules.Identifier(request.PatientId, "Paciente");
+        Rules.Identifier(request.PatientId, "Cliente");
         Rules.Identifier(request.ServiceId, "Serviço");
         Rules.Identifier(request.PractitionerId, "Profissional");
         if (request.DurationMinutes is int minutes)

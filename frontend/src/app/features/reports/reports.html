@@ -37,7 +37,7 @@
       <div>
         <h3>Produtividade e vendas</h3>
         <p>
-          Métricas de faturação total, número de consultas concluídas, taxa de comparência e valor
+          Métricas de faturação total, número de marcações concluídas, taxa de comparência e valor
           médio por profissional e serviço.
         </p>
       </div>
@@ -674,7 +674,7 @@
       <div>
         <h3 class="m-0 mb-1">Filtrar período de atividade</h3>
         <p class="subtle m-0">
-          Consulte o volume de consultas e faturação por profissional e especialidade.
+          Consulte o volume de marcações e faturação por profissional e especialidade.
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -714,7 +714,7 @@
 
   <p class="subtle no-print m-0" role="status">
     @if (activity(); as previous) { Última atualização: {{ previous.updatedAt }}. @if
-    (!canPrintActivity()) { Dados da última consulta. } } @else if (loadingActivity()) { A calcular
+    (!canPrintActivity()) { Dados da última marcação. } } @else if (loadingActivity()) { A calcular
     o relatório de atividade. }
   </p>
   <section [attr.aria-busy]="loadingActivity()" [class.no-print]="!canPrintActivity()">
@@ -745,7 +745,7 @@
       <div class="kpi-card">
         <span class="kpi-label">Faturação concluída</span>
         <span class="kpi-value">{{ act.totalCompletedRevenue | number: '1.2-2' }} €</span>
-        <span class="kpi-sub">Valor de consultas já realizadas</span>
+        <span class="kpi-sub">Valor de marcações já realizadas</span>
       </div>
 
       <div class="kpi-card">
@@ -770,7 +770,7 @@
         <thead>
           <tr>
             <th>Profissional</th>
-            <th class="num">Total de consultas</th>
+            <th class="num">Total de marcações</th>
             <th class="num">Concluídas</th>
             <th class="num">Faltas</th>
             <th class="num">Faturação concluída</th>
@@ -782,7 +782,7 @@
           @for (p of act.byPractitioner; track p.practitionerId) {
           <tr>
             <td><strong>{{ p.practitionerName }}</strong></td>
-            <td class="num" data-label="Total de consultas">{{ p.totalAppointments }}</td>
+            <td class="num" data-label="Total de marcações">{{ p.totalAppointments }}</td>
             <td class="num" data-label="Concluídas">{{ p.completedAppointments }}</td>
             <td
               class="num"
@@ -820,7 +820,7 @@
         <thead>
           <tr>
             <th>Serviço / procedimento</th>
-            <th class="num">Total de consultas</th>
+            <th class="num">Total de marcações</th>
             <th class="num">Concluídas</th>
             <th class="num">Faturação concluída</th>
             <th class="num">Preço médio praticado</th>
@@ -830,7 +830,7 @@
           @for (s of act.byService; track s.serviceId) {
           <tr>
             <td><strong>{{ s.serviceName }}</strong></td>
-            <td class="num" data-label="Total de consultas">{{ s.totalAppointments }}</td>
+            <td class="num" data-label="Total de marcações">{{ s.totalAppointments }}</td>
             <td class="num" data-label="Concluídas">{{ s.completedAppointments }}</td>
             <td class="num font-semibold" data-label="Faturação concluída">
               {{ s.completedRevenue | number: '1.2-2' }} €

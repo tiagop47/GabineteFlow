@@ -171,7 +171,7 @@ describe('Equipa e Gabinetes da organização', () => {
     );
   });
 
-  it('oferece perfis antigos sem funcionário e entrega o escolhido com as suas consultas', async () => {
+  it('oferece perfis antigos sem funcionário e entrega o escolhido com as suas marcações', async () => {
     const member = {
       id: 'member',
       userId: 'staff-user',
@@ -248,8 +248,8 @@ describe('Equipa e Gabinetes da organização', () => {
       (o) => o.textContent!.trim(),
     );
     expect(options).toEqual([
-      'Manter José Tiago — sem consultas',
-      'Usar perfil antigo: Tiago Peixoto — 21 consultas, 2 futuras',
+      'Manter José Tiago — sem marcações',
+      'Usar perfil antigo: Tiago Peixoto — 21 marcações, 2 futuras',
     ]);
     instance['assignmentForm'].controls.practitionerId.setValue('old');
     await instance['assign']();
@@ -603,7 +603,7 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(compiled.querySelectorAll<HTMLInputElement>('.permissions input')[1].checked).toBe(true);
   });
 
-  it('oferece a agenda da equipa só com consultas faturadas no XD e mantém as outras escolhas', async () => {
+  it('oferece a agenda da equipa só com marcações faturadas no XD e mantém as outras escolhas', async () => {
     const employee = {
       id: 'emp-2',
       userId: 'usr-employee-2',
@@ -624,7 +624,7 @@ describe('Equipa e Gabinetes da organização', () => {
     fixture.componentInstance['select'](employee);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.textContent).toContain('só consultas faturadas no XD');
+    expect(compiled.textContent).toContain('só marcações faturadas no XD');
     const boxes = Array.from(compiled.querySelectorAll<HTMLInputElement>('.permissions input'));
     expect(boxes[1].checked).toBe(true);
     expect(boxes[2].checked).toBe(false);

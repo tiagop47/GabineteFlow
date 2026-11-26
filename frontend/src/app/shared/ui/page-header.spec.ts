@@ -5,8 +5,8 @@ import { PageHeader } from './page-header';
 @Component({
   imports: [PageHeader],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<gf-page-header title="Pacientes" [description]="description()">
-    <button actions type="button">Novo paciente</button>
+  template: `<gf-page-header title="Clientes" [description]="description()">
+    <button actions type="button">Novo cliente</button>
   </gf-page-header>`,
 })
 class Host {
@@ -19,9 +19,9 @@ describe('PageHeader', () => {
     await fixture.whenStable();
     const element: HTMLElement = fixture.nativeElement;
     expect(element.querySelectorAll('h1').length).toBe(1);
-    expect(element.querySelector('h1')?.textContent?.trim()).toBe('Pacientes');
+    expect(element.querySelector('h1')?.textContent?.trim()).toBe('Clientes');
     expect(element.querySelector('p')?.textContent).toContain('Contactos e marcações.');
-    expect(element.querySelector('button')?.textContent).toContain('Novo paciente');
+    expect(element.querySelector('button')?.textContent).toContain('Novo cliente');
   });
 
   it('omits the description paragraph when there is none', async () => {

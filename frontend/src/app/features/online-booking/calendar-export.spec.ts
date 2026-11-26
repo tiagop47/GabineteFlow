@@ -49,7 +49,7 @@ describe('buildAppointmentIcs', () => {
     const ics = unfoldIcs(buildAppointmentIcs(base)!);
     const properties = ics.split('\r\n').filter((line) => /^(SUMMARY|DESCRIPTION):/.test(line));
     expect(properties).toHaveLength(2);
-    expect(properties[0]).toBe('SUMMARY:Consulta — Gabinete de Teste');
+    expect(properties[0]).toBe('SUMMARY:Marcação — Gabinete de Teste');
     expect(properties[1]).toContain('Gabinete: Gabinete de Teste');
     expect(properties[1]).toContain('Profissional: Ana Silva');
     expect(properties[1]).toContain('Área de cliente: https://app.example/marcar/gabinete/conta');
@@ -58,7 +58,7 @@ describe('buildAppointmentIcs', () => {
     expect(properties.join('\n')).not.toContain('@');
   });
 
-  it('omite campos opcionais vazios e usa "Consulta" sem nome de gabinete', () => {
+  it('omite campos opcionais vazios e usa "Marcação" sem nome de gabinete', () => {
     const ics = unfoldIcs(
       buildAppointmentIcs({
         id: 'x',
@@ -68,7 +68,7 @@ describe('buildAppointmentIcs', () => {
         portalUrl: null,
       })!,
     );
-    expect(ics).toContain('SUMMARY:Consulta\r\n');
+    expect(ics).toContain('SUMMARY:Marcação\r\n');
     expect(ics).not.toContain('DESCRIPTION:');
   });
 
@@ -93,7 +93,7 @@ describe('buildAppointmentIcs', () => {
         practitionerName: 'Ana\nSilva',
       })!,
     );
-    expect(ics).toContain('SUMMARY:Consulta — Gabinete\\;A\\,B\\\\C\\nINJECT:yes');
+    expect(ics).toContain('SUMMARY:Marcação — Gabinete\\;A\\,B\\\\C\\nINJECT:yes');
     expect(ics).toContain('Profissional: Ana\\nSilva');
     expect(ics).not.toMatch(/\rINJECT/);
     // Nenhuma linha física contém a injeção como nova linha ICS.
@@ -102,7 +102,7 @@ describe('buildAppointmentIcs', () => {
 
   it('remove caracteres de controlo que poderiam injetar linhas', () => {
     const ics = buildAppointmentIcs({ ...base, clinicName: 'Gab\u0007inete' })!;
-    expect(ics).toContain('SUMMARY:Consulta — Gabinete');
+    expect(ics).toContain('SUMMARY:Marcação — Gabinete');
     expect(ics).not.toContain('\u0007');
   });
 
@@ -124,7 +124,7 @@ describe('buildAppointmentIcs', () => {
       unfolded += physicalLines[i].slice(1);
       i++;
     }
-    expect(unfolded).toBe(`SUMMARY:Consulta — ${escapeExpected(longClinic)}`);
+    expect(unfolded).toBe(`SUMMARY:Marcação — ${escapeExpected(longClinic)}`);
     expect(i).toBeGreaterThan(summaryStart + 1);
   });
 
@@ -143,7 +143,7 @@ describe('buildAppointmentIcs', () => {
     }
     const unfolded = unfoldIcs(ics);
     const summary = unfolded.split('\r\n').find((line) => line.startsWith('SUMMARY:'));
-    expect(summary).toBe(`SUMMARY:Consulta — ${escapeExpected(longClinic)}`);
+    expect(summary).toBe(`SUMMARY:Marcação — ${escapeExpected(longClinic)}`);
   });
 
   it('não rebenta com identificadores com caracteres especiais', () => {
@@ -179,7 +179,7 @@ describe('buildGoogleCalendarUrl', () => {
     const url = new URL(buildGoogleCalendarUrl(base)!);
     expect(url.origin + url.pathname).toBe('https://calendar.google.com/calendar/render');
     expect(url.searchParams.get('action')).toBe('TEMPLATE');
-    expect(url.searchParams.get('text')).toBe('Consulta — Gabinete de Teste');
+    expect(url.searchParams.get('text')).toBe('Marcação — Gabinete de Teste');
     expect(url.searchParams.get('dates')).toBe('20990510T100000Z/20990510T104500Z');
     expect(url.searchParams.get('details')).toContain('Profissional: Ana Silva');
     expect(url.searchParams.get('details')).toContain('Área de cliente:');
@@ -199,7 +199,7 @@ describe('buildGoogleCalendarUrl', () => {
         startsAt: '2099-05-10T10:00:00Z',
       })!,
     );
-    expect(bare.searchParams.get('text')).toBe('Consulta');
+    expect(bare.searchParams.get('text')).toBe('Marcação');
     expect(bare.searchParams.get('details')).toBeNull();
     expect(bare.searchParams.get('ctz')).toBeNull();
   });
@@ -212,8 +212,8 @@ describe('buildGoogleCalendarUrl', () => {
 
 describe('calendarEventFilename', () => {
   it('sanitiza o id e termina em .ics', () => {
-    expect(calendarEventFilename('pedido 123/ç')).toBe('consulta-pedido-123.ics');
-    expect(calendarEventFilename('')).toBe('consulta-consulta.ics');
+    expect(calendarEventFilename('pedido 123/ç')).toBe('marcacao-pedido-123.ics');
+    expect(calendarEventFilename('')).toBe('marcacao-marcacao.ics');
   });
 });
 
@@ -231,7 +231,7 @@ describe('downloadIcsFile', () => {
     vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     try {
-      downloadIcsFile('consulta-x.ics', 'BEGIN:VCALENDAR\r\n');
+      downloadIcsFile('marcacao-x.ics', 'BEGIN:VCALENDAR\r\n');
       expect(createObjectURL).toHaveBeenCalledOnce();
       const blob = createObjectURL.mock.calls[0][0];
       expect(blob.type).toBe('text/calendar;charset=utf-8');
@@ -258,7 +258,7 @@ describe('downloadIcsFile', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     vi.useFakeTimers();
     try {
-      downloadIcsFile('consulta-x.ics', 'BEGIN:VCALENDAR\r\n');
+      downloadIcsFile('marcacao-x.ics', 'BEGIN:VCALENDAR\r\n');
       const blob = createObjectURL.mock.calls[0][0];
       const bytes = new Uint8Array(await blob.arrayBuffer());
       expect(bytes[0]).not.toBe(0xef);

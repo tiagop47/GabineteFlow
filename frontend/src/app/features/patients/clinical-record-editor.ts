@@ -303,7 +303,7 @@ export class ClinicalRecordEditor implements OnInit {
   private showSaveError(error: unknown): void {
     this.error.set(
       error instanceof HttpErrorResponse && error.status === 403
-        ? 'O pedido foi recusado. Verifique se ainda tem acesso clínico a este paciente. ' +
+        ? 'O pedido foi recusado. Verifique se ainda tem acesso clínico a este cliente. ' +
             (this.unknownOutcome()
               ? 'O pedido original continua por confirmar.'
               : 'As alterações continuam por guardar.')

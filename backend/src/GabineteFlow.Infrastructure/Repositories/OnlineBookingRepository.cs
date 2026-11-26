@@ -1003,7 +1003,7 @@ public sealed class OnlineBookingRepository(
             || appointment.ProposalStatus == AppointmentProposalStatus.Expired
         )
             throw new ConflictException(
-                "Este pedido expirou. Contacte o paciente para combinar outro horário."
+                "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );
         if (appointment.Version != version)
             throw new StaleVersionException();
@@ -1018,7 +1018,7 @@ public sealed class OnlineBookingRepository(
                 "Apenas pedidos associados à Área de cliente aceitam contrapropostas."
             );
         if (!patient.Active)
-            throw new ConflictException("O paciente encontra-se inativo ou anonimizado.");
+            throw new ConflictException("O cliente encontra-se inativo ou anonimizado.");
 
         var settings = await db
             .OnlineBookingSettings.AsNoTracking()
@@ -1217,7 +1217,7 @@ public sealed class OnlineBookingRepository(
         if (appointment.ProposalExpiresAt.Value <= now || proposedStart <= now)
             throw new ConflictException("O prazo desta proposta terminou.");
         if (!patient.Active)
-            throw new ConflictException("A ficha do paciente encontra-se inativa.");
+            throw new ConflictException("A ficha do cliente encontra-se inativa.");
 
         if (!settings.ServiceIds.Contains(appointment.ServiceId))
             throw new ConflictException("Este serviço já não está disponível para marcação online.");

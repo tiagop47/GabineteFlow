@@ -215,7 +215,7 @@ test('todas as rotas cabem no telemóvel e têm alvos de toque suficientes', asy
     }
   }
   const dialogs = [
-    { name: 'novo-paciente', route: 'pacientes', button: 'Novo paciente' },
+    { name: 'novo-paciente', route: 'pacientes', button: 'Novo cliente' },
     { name: 'nova-marcacao', route: 'agenda', button: 'Nova marcação' },
   ];
   for (const { name, route, button } of dialogs) {

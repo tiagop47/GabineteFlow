@@ -74,6 +74,7 @@ Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõe
 
 - **Português de Portugal**, frases curtas, tratamento por "você" implícito ("Guarde", "Escolha"). Sem inglês: "Modelos de mensagem" (não "Templates"), "Lembretes de faltas" (não "Anti-No-Show"), "Pré-visualização" (não "Live Mockup").
 - Títulos e botões com maiúscula só na primeira palavra ("Nova marcação", não "Nova Marcação").
+- Terminologia genérica (a aplicação serve clínicas, solários e estética): nos textos visíveis, «paciente(s)» → «cliente(s)» e «consulta(s)» → «marcação(ões)» ("Consultas do dia" → "Marcações do dia", "Nova consulta" → "Nova marcação"), com concordância correta ("a consulta" → "a marcação"). Rotas (`/pacientes`), identificadores, nomes de variáveis de template SMS e comentários ficam como estão; o verbo «consultar» não muda. Registos clínicos, documentos de assinatura e comunicações SMS/email têm regras próprias.
 - Números, moeda, percentagens e datas sempre via `pt-PT`: registar `LOCALE_ID` `pt-PT` e `registerLocaleData(localePt)` no `app.config.ts`; moeda com `currency:'EUR'` → `1 234,50 €`; percentagem `89,7 %`. Datas `18/10/2026`, horas `14:30`, sempre no fuso do gabinete (`core/clinic-time.ts`).
 - Estados reais apenas: um módulo bloqueado ou não configurado diz isso e explica como ativar; nunca "ativo", "enviado" ou "sucesso" simulados.
 - Erros: o que aconteceu + o que fazer ("Não foi possível guardar: o horário sobrepõe-se a outra marcação. Escolha outra hora.").

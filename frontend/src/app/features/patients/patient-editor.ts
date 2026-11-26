@@ -69,7 +69,7 @@ export class PatientEditor implements OnInit {
   protected readonly submitLabel = computed(() => {
     if (this.busy()) return 'A guardar…';
     if (this.birthDateLoading()) return 'A consultar a data…';
-    return this.patient() ? 'Guardar alterações' : 'Criar paciente';
+    return this.patient() ? 'Guardar alterações' : 'Criar cliente';
   });
   protected readonly birthDateHelp = computed(() => {
     if (this.birthDateLoading()) return 'A consultar a origem da data…';
@@ -187,7 +187,7 @@ export class PatientEditor implements OnInit {
     const control = this.form.controls[name];
     if (name === 'name') {
       return control.hasError('required')
-        ? 'Indique o nome do paciente.'
+        ? 'Indique o nome do cliente.'
         : 'O nome não pode exceder 100 caracteres.';
     }
     if (name === 'email') {

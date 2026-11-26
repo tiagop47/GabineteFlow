@@ -107,7 +107,7 @@ public sealed class SmartSchedulingService(
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
         {
-            throw new ConflictException("O paciente já está em espera por este serviço no gabinete.");
+            throw new ConflictException("O cliente já está em espera por este serviço no gabinete.");
         }
         return new(entry.Id, entry.Version);
     }

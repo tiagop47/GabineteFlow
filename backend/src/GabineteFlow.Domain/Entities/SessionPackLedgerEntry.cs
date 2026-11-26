@@ -36,7 +36,7 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
         if (balanceAfter < 0)
             throw new DomainException("O saldo de sessões não pode ser negativo.");
         PackId = Rules.Identifier(packId, "Pack");
-        PatientId = Rules.Identifier(patientId, "Paciente");
+        PatientId = Rules.Identifier(patientId, "Cliente");
         Kind = kind;
         Delta = delta;
         BalanceAfter = balanceAfter;

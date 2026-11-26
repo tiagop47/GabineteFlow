@@ -13,7 +13,7 @@ function baseInput(overrides: Partial<PageQualityInput> = {}): PageQualityInput 
     showContacts: true,
     showTeam: true,
     services: [
-      { id: 's1', name: 'Consulta', description: 'Avaliação inicial.' },
+      { id: 's1', name: 'Marcação', description: 'Avaliação inicial.' },
       { id: 's2', name: 'Seguimento', description: null },
     ],
     selectedServiceIds: new Set(['s1', 's2']),
@@ -91,7 +91,7 @@ describe('Qualidade da página pública', () => {
     const undescribed = computePageQuality(
       baseInput({
         services: [
-          { id: 's1', name: 'Consulta', description: 'Avaliação.' },
+          { id: 's1', name: 'Marcação', description: 'Avaliação.' },
           { id: 's2', name: 'Seguimento', description: null },
         ],
         selectedServiceIds: new Set(['s1', 's2']),
@@ -106,7 +106,7 @@ describe('Qualidade da página pública', () => {
 
     const allBare = computePageQuality(
       baseInput({
-        services: [{ id: 's1', name: 'Consulta', description: null }],
+        services: [{ id: 's1', name: 'Marcação', description: null }],
         selectedServiceIds: new Set(['s1']),
       }),
     );
@@ -114,7 +114,7 @@ describe('Qualidade da página pública', () => {
 
     const allDescribed = computePageQuality(
       baseInput({
-        services: [{ id: 's1', name: 'Consulta', description: 'Avaliação.' }],
+        services: [{ id: 's1', name: 'Marcação', description: 'Avaliação.' }],
         selectedServiceIds: new Set(['s1']),
       }),
     );
