@@ -14,7 +14,7 @@ A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fon
 
 ## 3. Tokens (`src/tokens.css`)
 
-[tokens.css](../frontend/src/tokens.css) é a fonte dos valores de `@theme static`, incluindo cor, raio, sombra e movimento. Usar primeiro nomes semânticos e reservar a escala de marca para casos específicos. Usar os tokens de duração e suavização de movimento, incluindo `--duration-micro`, `--duration-panel` e `--ease-motion`.
+[tokens.css](../frontend/src/tokens.css) é a fonte dos valores de `@theme static`, incluindo cor, raio, sombra e movimento. Usar primeiro nomes semânticos e reservar a escala de marca para casos específicos. Usar os tokens de duração e suavização de movimento, incluindo `--duration-micro`, `--duration-panel` e `--ease-motion`. Para cartões e barra fixa das páginas públicas (Material 3), os tokens incluem `--radius-xl` (`20px`), `--radius-2xl` (`28px`), `--shadow-card-hover` e `--shadow-bar`.
 
 **Tipografia** — só estes tamanhos (classes Tailwind): `text-xs` 12px (legendas, nunca abaixo), `text-sm` 14px (tabelas, ajuda), `text-base` 16px (corpo, campos), `text-lg` 18px (títulos de cartão), `text-xl` 20px, `text-2xl` 24px (título de página no telemóvel), `text-3xl` 30px (título de página). Pesos: 400 texto, 500 rótulos/botões, 600 títulos. Uma só família; números de tabelas e totais com `tabular-nums`.
 
