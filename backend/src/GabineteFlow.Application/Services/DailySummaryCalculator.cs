@@ -102,8 +102,8 @@ public static class DailySummaryCalculator
             new DailySummaryRevenue(articles, sessionsRevenue, other, total),
             new DailySummarySessions(
                 individual.Count,
-                snapshot.ConsumedPackSessions,
-                individual.Count + snapshot.ConsumedPackSessions
+                snapshot.NetPackSessions,
+                individual.Count + snapshot.NetPackSessions
             ),
             all
         );

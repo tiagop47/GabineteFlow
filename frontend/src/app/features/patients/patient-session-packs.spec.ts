@@ -54,6 +54,7 @@ const samplePack = {
   entries: [
     { kind: 'Purchase', delta: 10, balanceAfter: 10, occurredAtUtc: '2026-11-01T10:00:00Z' },
     { kind: 'Consume', delta: -1, balanceAfter: 9, occurredAtUtc: '2026-11-02T10:00:00Z' },
+    { kind: 'Restore', delta: 1, balanceAfter: 10, occurredAtUtc: '2026-11-03T10:00:00Z' },
   ],
 };
 
@@ -75,6 +76,10 @@ describe('Packs de sessões do paciente', () => {
     const summary = el.querySelector('summary')!;
     expect(summary.className).toContain('min-h-10');
     expect(summary.querySelector('gf-icon')).not.toBeNull();
+    const restored = Array.from(el.querySelectorAll('details li')).find((entry) =>
+      entry.textContent?.includes('Sessão devolvida'),
+    );
+    expect(restored?.textContent).toContain('+1');
     http.verify();
     fixture.destroy();
   });
