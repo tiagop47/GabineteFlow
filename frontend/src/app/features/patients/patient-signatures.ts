@@ -70,6 +70,7 @@ export class PatientSignatures {
   protected readonly collectDialogOpen = signal(false);
   protected readonly witnessOptions = signal<WitnessOption[]>([]);
   protected readonly witnessLoading = signal(false);
+  protected readonly witnessError = signal('');
   protected readonly selectedWitnessId = signal('');
   protected readonly createBusy = signal(false);
   protected readonly createError = signal('');
@@ -80,6 +81,7 @@ export class PatientSignatures {
   protected readonly copyDialogOpen = signal(false);
   protected readonly copyLoading = signal(false);
   protected readonly copyError = signal('');
+  protected readonly activeCopyDocumentId = signal<string | null>(null);
   protected readonly activeCopy = signal<SignedDocumentCopy | null>(null);
 
   protected readonly canCollect = computed(() => {
@@ -160,6 +162,7 @@ export class PatientSignatures {
 
   protected openCollectDialog(): void {
     this.createError.set('');
+    this.witnessError.set('');
     this.actionError.set('');
     const currentUser = this.session.user();
     const defaultWitnessId = currentUser?.staffMemberId ?? '';
@@ -175,8 +178,14 @@ export class PatientSignatures {
     }
   }
 
+  protected retryWitnesses(): void {
+    if (this.witnessLoading() || !this.session.canManageTeam()) return;
+    void this.loadWitnesses(this.session.user()?.staffMemberId ?? '');
+  }
+
   private async loadWitnesses(defaultWitnessId: string): Promise<void> {
     this.witnessLoading.set(true);
+    this.witnessError.set('');
     try {
       const result = await firstValueFrom(this.teamApi.list('', 1, true));
       const clinicId = this.session.establishmentId() ?? this.session.user()?.clinicId ?? null;
@@ -198,8 +207,8 @@ export class PatientSignatures {
           this.selectedWitnessId.set(eligible[0].id);
         }
       }
-    } catch {
-      /* Keep current user as default witness if team list cannot be loaded. */
+    } catch (err) {
+      this.witnessError.set(errorMessage(err));
     } finally {
       this.witnessLoading.set(false);
     }
@@ -209,6 +218,7 @@ export class PatientSignatures {
     if (this.createBusy()) return;
     this.collectDialogOpen.set(false);
     this.createError.set('');
+    this.witnessError.set('');
   }
 
   protected async startSigning(event: Event): Promise<void> {
@@ -257,6 +267,7 @@ export class PatientSignatures {
   }
 
   protected async openCopyDialog(signedDocumentId: string): Promise<void> {
+    this.activeCopyDocumentId.set(signedDocumentId);
     this.copyDialogOpen.set(true);
     this.copyLoading.set(true);
     this.copyError.set('');
@@ -271,8 +282,15 @@ export class PatientSignatures {
     }
   }
 
+  protected retryCopy(): void {
+    const documentId = this.activeCopyDocumentId();
+    if (!documentId || this.copyLoading()) return;
+    void this.openCopyDialog(documentId);
+  }
+
   protected closeCopyDialog(): void {
     this.copyDialogOpen.set(false);
+    this.activeCopyDocumentId.set(null);
     this.activeCopy.set(null);
     this.copyError.set('');
   }
