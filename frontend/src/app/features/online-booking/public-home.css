@@ -1,19 +1,16 @@
-.public-home-hero {
-  background-image: linear-gradient(135deg, var(--color-brand-50), var(--color-surface) 75%);
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .public-home-card {
     transition:
-      border-color var(--duration-micro) var(--ease-motion),
-      box-shadow var(--duration-micro) var(--ease-motion),
-      transform var(--duration-micro) var(--ease-motion);
+      border-color var(--duration-panel) var(--ease-motion),
+      box-shadow var(--duration-panel) var(--ease-motion),
+      transform var(--duration-panel) var(--ease-motion);
   }
 
   /* Lift only when the card itself has a link/button (not decorative equipment cards). */
   .public-home-card:has(a, button):hover {
     border-color: var(--color-brand-200);
-    transform: translateY(-1px);
+    box-shadow: var(--shadow-card-hover);
+    transform: translateY(-2px);
   }
 }
 
@@ -23,7 +20,7 @@
 
 /* The homepage scrolls on the document, outside the component's scoped styles. */
 ::ng-deep html:has(gf-public-home > gf-public-header) {
-  scroll-padding-top: 4.25rem;
+  scroll-padding-top: 4.75rem;
 }
 
 @media (width < 40rem) {
