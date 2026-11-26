@@ -3,6 +3,9 @@
 } @else if (failed()) {
 <gf-public-state kind="server-error" (retry)="retry()" />
 } @else {
+<a class="skip-link" href="/lojas#main" (click)="focusMain($event, main)">
+  Saltar para o conteúdo principal
+</a>
 <header class="sticky top-0 z-20 border-b border-line/60 bg-canvas/90 backdrop-blur-md">
   <div class="mx-auto flex min-h-16 max-w-5xl items-center gap-3 px-4 py-2 sm:px-6">
     <span
@@ -16,9 +19,10 @@
 </header>
 
 <main
+  #main
   id="main"
   tabindex="-1"
-  class="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 px-4 py-8 sm:px-6 md:py-12"
+  class="mx-auto flex w-full max-w-5xl flex-1 scroll-mt-16 flex-col gap-8 px-4 py-8 sm:px-6 md:py-12"
 >
   <div class="flex flex-col gap-2">
     <h1 class="m-0 text-public-display font-semibold text-ink">Escolha o estabelecimento</h1>
