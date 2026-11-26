@@ -75,6 +75,8 @@ public sealed class Appointment : ClinicEntity
         Version++;
     }
 
+    public void ClearRecordedPayment() => PaymentRecorded = false;
+
     public string Attendance { get; private set; } = "Expected";
 
     /// <summary>"Staff" (created in the app) or "Online" (public booking page).</summary>
