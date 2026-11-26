@@ -4,6 +4,7 @@ import { longReadContext } from './http-timeout';
 import {
   CatalogType,
   Equipment,
+  EquipmentBoard,
   EquipmentUtilizationPeriod,
   EquipmentUtilizationReport,
   CashOpeningStatus,
@@ -115,6 +116,9 @@ export class ClinicApi {
           ...(value.cleanupMinutes !== undefined ? { cleanupMinutes: value.cleanupMinutes } : {}),
           ...(value.inMaintenance !== undefined ? { inMaintenance: value.inMaintenance } : {}),
         });
+  }
+  equipmentBoard() {
+    return this.http.get<EquipmentBoard>('/api/equipment/board');
   }
   equipmentUtilization(period: EquipmentUtilizationPeriod = '30d') {
     return this.http.get<EquipmentUtilizationReport>('/api/equipment/utilization', {

@@ -15,7 +15,21 @@ import {
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { RouterLink } from '@angular/router';
-import { catchError, EMPTY, map, merge, startWith, Subject, switchMap, takeUntil } from 'rxjs';
+import {
+  catchError,
+  EMPTY,
+  exhaustMap,
+  filter,
+  fromEvent,
+  interval,
+  map,
+  merge,
+  of,
+  startWith,
+  Subject,
+  switchMap,
+  takeUntil,
+} from 'rxjs';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
@@ -26,6 +40,7 @@ import {
   PortalRequestItem,
   PortalRequests,
   PortalRequestStatus,
+  PublicEquipmentAvailability,
   PublicHomePage,
   PublicHomeService,
 } from './online-booking-api';
@@ -102,6 +117,10 @@ export class PublicHome {
   protected readonly home = signal<PublicHomePage | null>(null);
   protected readonly coverFailed = signal(false);
   protected readonly failedEquipmentImages = signal<ReadonlySet<string>>(new Set());
+  /** Last successful estimate per machine; a failed refresh keeps it. */
+  protected readonly equipmentAvailability = signal<
+    ReadonlyMap<string, PublicEquipmentAvailability>
+  >(new Map());
   protected readonly portalRequests = signal<PortalRequests | null>(null);
   protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly privacyFailed = signal(false);
@@ -315,6 +334,22 @@ export class PublicHome {
     return 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3';
   });
 
+  protected equipmentEstimate(id: string): { label: string; serviceId: string | null } | null {
+    const item = this.equipmentAvailability().get(id);
+    const home = this.home();
+    if (!item || !home) return null;
+    if (item.inMaintenance)
+      // The card already shows the maintenance badge from the homepage reading.
+      return home.equipment.some((machine) => machine.id === id && machine.inMaintenance)
+        ? null
+        : { label: 'Em manutenção', serviceId: null };
+    if (!item.nextFreeStartsAtUtc) return { label: 'Sem vagas hoje', serviceId: null };
+    return {
+      label: `Próxima vaga estimada: ${timeLabel(item.nextFreeStartsAtUtc, home.timeZone)}`,
+      serviceId: item.serviceId,
+    };
+  }
+
   protected markEquipmentImageFailed(id: string): void {
     this.failedEquipmentImages.update((failed) => new Set([...failed, id]));
   }
@@ -356,6 +391,28 @@ export class PublicHome {
 
   constructor() {
     this.crash.reset();
+
+    // Estimated next free start per machine: on load, every 60 s while visible and when the tab regains focus.
+    toObservable(this.home)
+      .pipe(
+        switchMap((home) => {
+          this.equipmentAvailability.set(new Map());
+          const view = this.doc.defaultView;
+          if (!home || !home.bookingAvailable || !home.equipment.length || !view) return EMPTY;
+          return merge(of(0), interval(60_000), fromEvent(view, 'focus')).pipe(
+            filter(() => this.doc.visibilityState !== 'hidden'),
+            exhaustMap(() =>
+              this.api.equipmentAvailability(home.slug).pipe(catchError(() => EMPTY)),
+            ),
+            map((items) => ({ slug: home.slug, items })),
+          );
+        }),
+        takeUntilDestroyed(this.destroy),
+      )
+      .subscribe(({ slug, items }) => {
+        if (slug !== this.home()?.slug) return;
+        this.equipmentAvailability.set(new Map(items.map((item) => [item.equipmentId, item])));
+      });
 
     effect((onCleanup) => {
       const target = this.heroCta()?.nativeElement;

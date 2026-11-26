@@ -93,6 +93,7 @@ const DEFAULT_DATA_ENDPOINTS: (string | RegExp)[] = [
   '/api/catalog-types',
   '/api/equipment',
   '/api/equipment/utilization',
+  '/api/equipment/board',
   '/api/services/page',
   '/api/practitioners/page',
   '/api/team/members',
@@ -465,6 +466,15 @@ export async function installMockApi(
       });
       return;
     }
+    if (method === 'GET' && path === '/api/equipment/board') {
+      await route.fulfill({
+        json: {
+          ...EQUIPMENT_BOARD_FIXTURE,
+          items: state === 'empty' ? [] : EQUIPMENT_BOARD_FIXTURE.items,
+        },
+      });
+      return;
+    }
     if (method === 'GET' && path === '/api/equipment/utilization') {
       const requested = url.searchParams.get('period') ?? '30d';
       const period = requested in EQUIPMENT_UTILIZATION_RANGES ? requested : '30d';
@@ -735,3 +745,74 @@ export async function installMockApi(
     },
   };
 }
+
+// Machine board with one machine per state; long names exercise wrapping at phone width.
+const EQUIPMENT_BOARD_FIXTURE = {
+  date: '2026-04-20',
+  timeZone: 'Europe/Lisbon',
+  nowUtc: '2026-04-20T09:22:00Z',
+  items: [
+    {
+      id: 'board-a',
+      name: 'Solário vertical de alta pressão número um',
+      imageUrl: null,
+      active: true,
+      inMaintenance: false,
+      cleanupMinutes: 5,
+      status: 'Cleaning',
+      currentEndsAtUtc: null,
+      busyUntilUtc: '2026-04-20T09:25:00Z',
+      nextFreeStartsAtUtc: '2026-04-20T09:25:00Z',
+      nextFreeServiceId: 'svc-solario',
+      nextFreeServiceName: 'Solário 20 min',
+      nextFreeDurationMinutes: 20,
+      nextFreePractitionerId: 'p-1',
+      sessions: [
+        {
+          appointmentId: 'board-ap-1',
+          startsAtUtc: '2026-04-20T09:00:00Z',
+          endsAtUtc: '2026-04-20T09:20:00Z',
+          busyUntilUtc: '2026-04-20T09:25:00Z',
+          patientName: 'Maria Fictícia de Albuquerque e Vasconcelos',
+          serviceName: 'Solário 20 min',
+          durationMinutes: 20,
+          status: 'Scheduled',
+        },
+      ],
+    },
+    {
+      id: 'board-b',
+      name: 'Solário 2',
+      imageUrl: null,
+      active: true,
+      inMaintenance: false,
+      cleanupMinutes: 0,
+      status: 'InSession',
+      currentEndsAtUtc: '2026-04-20T09:30:00Z',
+      busyUntilUtc: '2026-04-20T09:30:00Z',
+      nextFreeStartsAtUtc: '2026-04-20T09:30:00Z',
+      nextFreeServiceId: 'svc-solario',
+      nextFreeServiceName: 'Solário 20 min',
+      nextFreeDurationMinutes: 20,
+      nextFreePractitionerId: 'p-1',
+      sessions: [],
+    },
+    {
+      id: 'board-c',
+      name: 'Solário 3',
+      imageUrl: null,
+      active: true,
+      inMaintenance: true,
+      cleanupMinutes: 0,
+      status: 'Maintenance',
+      currentEndsAtUtc: null,
+      busyUntilUtc: null,
+      nextFreeStartsAtUtc: null,
+      nextFreeServiceId: null,
+      nextFreeServiceName: null,
+      nextFreeDurationMinutes: null,
+      nextFreePractitionerId: null,
+      sessions: [],
+    },
+  ],
+};

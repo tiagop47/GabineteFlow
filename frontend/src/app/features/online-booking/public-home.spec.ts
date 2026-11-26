@@ -100,6 +100,8 @@ describe('Página pública (/g/:slug)', () => {
   });
 
   afterEach(() => {
+    // The machine estimate is a background read covered by its own test.
+    http.match((request) => request.url.endsWith('/equipment-availability'));
     http.verify();
     fixture.destroy();
   });
@@ -506,6 +508,78 @@ describe('Página pública (/g/:slug)', () => {
     expect(links[0].textContent).toContain('Sessão 1 · 45 min');
     expect(card.querySelector('a[href="/g/gabinete-exemplo#servicos"]')?.textContent).toContain(
       '+1 serviços',
+    );
+  });
+
+  it('mostra a próxima vaga estimada por máquina e mantém a última leitura numa falha', () => {
+    fixture.detectChanges();
+    const equipment = [
+      fullHome.equipment[0],
+      { id: 'eq-2', name: 'Solário 2', description: null },
+      { id: 'eq-3', name: 'Solário 3', description: null },
+    ];
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+      ...fullHome,
+      timeZone: 'Europe/Lisbon',
+      equipment,
+      services: [{ ...fullHome.services[0], equipmentId: 'eq-1' }],
+    });
+    flushAnonymousPortal();
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/equipment-availability').flush([
+      {
+        equipmentId: 'eq-1',
+        name: 'Ondas de Choque',
+        imageUrl: null,
+        inMaintenance: false,
+        nextFreeStartsAtUtc: '2026-11-07T15:25:00Z',
+        serviceId: fullHome.services[0].id,
+      },
+      {
+        equipmentId: 'eq-2',
+        name: 'Solário 2',
+        imageUrl: null,
+        inMaintenance: false,
+        nextFreeStartsAtUtc: null,
+        serviceId: null,
+      },
+      {
+        equipmentId: 'eq-3',
+        name: 'Solário 3',
+        imageUrl: null,
+        inMaintenance: true,
+        nextFreeStartsAtUtc: null,
+        serviceId: null,
+      },
+    ]);
+    fixture.detectChanges();
+
+    const estimates = Array.from(
+      root().querySelectorAll('#equipamentos [data-testid="equipment-estimate"]'),
+    ).map((x) => x.textContent?.replace(/\s+/g, ' ').trim());
+    expect(estimates).toEqual([
+      'Próxima vaga estimada: 15:25Marcar',
+      'Sem vagas hoje',
+      'Em manutenção',
+    ]);
+    const cta = root().querySelector<HTMLAnchorElement>(
+      '#equipamentos [data-testid="equipment-estimate"] a',
+    );
+    expect(cta?.getAttribute('href')).toBe(
+      `/marcar/gabinete-exemplo?servico=${fullHome.services[0].id}`,
+    );
+    expect(root().querySelector('#equipamentos')?.textContent).toContain(
+      'Pedido sujeito a confirmação do gabinete.',
+    );
+
+    // A failed refresh (on focus) keeps the previous estimate.
+    window.dispatchEvent(new Event('focus'));
+    http
+      .expectOne('/api/public/booking/gabinete-exemplo/equipment-availability')
+      .flush(null, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(root().querySelector('#equipamentos')?.textContent).toContain(
+      'Próxima vaga estimada: 15:25',
     );
   });
 
