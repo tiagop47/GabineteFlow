@@ -80,7 +80,7 @@ describe('PublicEquipmentCard', () => {
     expect(cta?.classList.contains('after:inset-0')).toBe(true);
   });
 
-  it('mostra Livre agora, Livre amanhã às HH:MM e Livre <dia> às HH:MM conforme a data', () => {
+  it('mostra sempre a hora para hoje (incluindo nos próximos 15 min), amanhã e dia da semana', () => {
     fixture.componentRef.setInput('availability', {
       ...baseAvailability,
       nextFreeStartsAtUtc: '2026-11-07T10:10:00Z',
@@ -88,7 +88,7 @@ describe('PublicEquipmentCard', () => {
     fixture.detectChanges();
     expect(
       root().querySelector('[data-testid="equipment-status-badge"]')?.textContent?.trim(),
-    ).toBe('Livre agora');
+    ).toBe('Livre às 10:10');
 
     fixture.componentRef.setInput('availability', {
       ...baseAvailability,
