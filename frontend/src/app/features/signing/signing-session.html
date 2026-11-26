@@ -196,7 +196,7 @@
           }
           <div class="grid grid-cols-2 gap-3 sm:max-w-sm">
             <label
-              class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium"
+              class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700"
               [class.border-brand-700]="optionValues()[opt.key] === true"
               [class.bg-brand-50]="optionValues()[opt.key] === true"
               [class.border-line-strong]="optionValues()[opt.key] !== true"
@@ -212,7 +212,7 @@
               <span>Sim</span>
             </label>
             <label
-              class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium"
+              class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700"
               [class.border-brand-700]="optionValues()[opt.key] === false"
               [class.bg-brand-50]="optionValues()[opt.key] === false"
               [class.border-line-strong]="optionValues()[opt.key] !== false"
@@ -308,7 +308,7 @@
       <legend class="px-1 text-sm font-medium text-ink">Quem sai?</legend>
       <div class="grid gap-2">
         <label
-          class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium"
+          class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700"
           [class.border-brand-700]="unlockActor() === 'self'"
           [class.bg-brand-50]="unlockActor() === 'self'"
           [class.border-line-strong]="unlockActor() !== 'self'"
@@ -324,7 +324,7 @@
           <span>Eu — {{ self.name }}</span>
         </label>
         <label
-          class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium"
+          class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700"
           [class.border-brand-700]="unlockActor() === 'witness'"
           [class.bg-brand-50]="unlockActor() === 'witness'"
           [class.border-line-strong]="unlockActor() !== 'witness'"

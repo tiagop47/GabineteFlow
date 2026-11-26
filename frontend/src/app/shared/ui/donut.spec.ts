@@ -78,6 +78,36 @@ describe('UiDonut (gf-donut)', () => {
     expect(html.textContent).not.toContain('Sem receita registada neste dia.');
   });
 
+  it('formata valores monetários com separador de milhares pt-PT e ajusta escala para totais longos', () => {
+    const fixture = TestBed.createComponent(DonutHost);
+    fixture.componentInstance.valueFormat.set('currency');
+    fixture.componentInstance.slices.set([
+      { label: 'Artigos', value: 345.5, tone: 'brand' },
+      { label: 'Sessões', value: 980, tone: 'info' },
+    ]);
+    fixture.componentInstance.total.set(1325.5);
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const centerTotal = html.querySelector('[data-testid="donut-total"]')!;
+    const normalizeSpaces = (s: string) => s.replace(/\u00a0/g, ' ').trim();
+    expect(normalizeSpaces(centerTotal.textContent ?? '')).toBe('1 325,50 €');
+    expect(normalizeSpaces(html.querySelector('dl')?.textContent ?? '')).toContain('1 325,50 €');
+    expect(centerTotal.classList).toContain('text-sm');
+
+    fixture.componentInstance.slices.set([
+      { label: 'Artigos', value: 2345.67, tone: 'brand' },
+      { label: 'Sessões', value: 10000, tone: 'info' },
+    ]);
+    fixture.componentInstance.total.set(12345.67);
+    fixture.detectChanges();
+
+    expect(normalizeSpaces(centerTotal.textContent ?? '')).toBe('12 345,67 €');
+    expect(normalizeSpaces(html.querySelector('dl')?.textContent ?? '')).toContain('12 345,67 €');
+    expect(centerTotal.classList).toContain('text-xs');
+    expect(centerTotal.classList).toContain('whitespace-nowrap');
+  });
+
   it('formata inteiros sem casas decimais quando valueFormat é integer', () => {
     const fixture = TestBed.createComponent(DonutHost);
     fixture.componentInstance.valueFormat.set('integer');

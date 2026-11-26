@@ -11,7 +11,7 @@
     >
       <gf-icon name="building" />
     </span>
-    <p class="m-0 text-sm font-semibold tracking-tight text-ink sm:text-base">Escolha a sua loja</p>
+    <p class="m-0 text-sm font-semibold tracking-tight text-ink sm:text-base">Lojas</p>
   </div>
 </header>
 
@@ -20,6 +20,7 @@
   tabindex="-1"
   class="mx-auto flex w-full max-w-5xl flex-col gap-6 px-4 py-8 sm:px-6 md:py-12"
 >
+  <h1 class="m-0 text-2xl font-semibold tracking-tight text-ink md:text-3xl">Escolha a sua loja</h1>
   @if (loading()) {
   <p class="sr-only" role="status">A carregar lojas.</p>
   <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
@@ -43,8 +44,8 @@
   <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
     @for (store of stores(); track store.slug) {
     <article gfCard class="flex flex-col overflow-hidden p-0 shadow-card">
-      @if (coverFor(store); as cover) {
-      <div class="aspect-video w-full overflow-hidden bg-subtle">
+      <div class="aspect-video w-full overflow-hidden border-b border-line/60 bg-brand-50">
+        @if (coverFor(store); as cover) {
         <img
           [src]="cover"
           alt=""
@@ -56,8 +57,18 @@
           (error)="markCoverFailed(store.slug)"
           class="block size-full object-cover"
         />
+        } @else {
+        <div
+          class="grid size-full place-items-center text-brand-700"
+          aria-hidden="true"
+          data-testid="store-cover-placeholder"
+        >
+          <span class="grid size-12 place-items-center rounded-xl bg-brand-100">
+            <gf-icon name="building" class="size-6" />
+          </span>
+        </div>
+        }
       </div>
-      }
       <div class="flex flex-1 flex-col gap-3 p-5">
         <h2 class="m-0 text-lg leading-snug font-semibold wrap-anywhere text-ink">
           {{ store.name }}
@@ -69,7 +80,7 @@
         </p>
         } @if (store.phone; as phone) { @if (telHref(phone); as tel) {
         <a
-          class="m-0 inline-flex min-h-10 items-center gap-2 text-sm font-medium text-brand-700 underline"
+          class="m-0 inline-flex min-h-11 items-center gap-2 text-sm font-medium text-brand-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           [href]="tel"
         >
           <gf-icon name="phone" class="shrink-0" />
@@ -83,11 +94,11 @@
         } }
         <div class="mt-auto flex flex-wrap gap-2 pt-3">
           <a gfButton variant="secondary" class="min-h-11" [routerLink]="['/g', store.slug]">
-            Ver loja
+            Ver loja<span class="sr-only">: {{ store.name }}</span>
           </a>
           @if (store.bookingEnabled) {
           <a gfButton variant="primary" class="min-h-11" [routerLink]="['/marcar', store.slug]">
-            Marcar
+            Marcar<span class="sr-only">: {{ store.name }}</span>
           </a>
           }
         </div>

@@ -32,14 +32,18 @@ const TONE_STYLES: Record<DonutTone, { stroke: string; swatchClass: string }> = 
   danger: { stroke: 'var(--color-danger)', swatchClass: 'bg-danger' },
 };
 
+// `useGrouping: 'always'` is ES2023+ (supported in all target browsers/Node) and matches
+// Angular's `currency: 'EUR'` pipe in pt-PT so 4-digit totals also use the thousands separator.
 const currencyFormatter = new Intl.NumberFormat('pt-PT', {
   style: 'currency',
   currency: 'EUR',
-});
+  useGrouping: 'always',
+} as unknown as Intl.NumberFormatOptions);
 
 const integerFormatter = new Intl.NumberFormat('pt-PT', {
   maximumFractionDigits: 0,
-});
+  useGrouping: 'always',
+} as unknown as Intl.NumberFormatOptions);
 
 const percentFormatter = new Intl.NumberFormat('pt-PT', {
   minimumFractionDigits: 1,
@@ -96,9 +100,9 @@ export function formatDonutPercent(percent: number): string {
 @Component({
   selector: 'gf-donut',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block min-w-0' },
+  host: { class: 'block min-w-0 @container' },
   template: `
-    <div class="flex flex-col items-center gap-6 sm:flex-row sm:items-center">
+    <div class="flex flex-col items-center gap-6 @sm:flex-row @sm:items-center">
       <div class="relative h-40 w-40 shrink-0">
         <svg viewBox="0 0 160 160" class="h-full w-full" aria-hidden="true" focusable="false">
           <circle
@@ -129,13 +133,19 @@ export function formatDonutPercent(percent: number): string {
           }
         </svg>
         <div
-          class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-5 text-center"
+          class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-3 text-center"
           aria-hidden="true"
         >
           <span class="text-xs font-medium text-muted">{{ totalLabel() }}</span>
-          <span class="mt-0.5 text-base font-semibold text-ink tabular-nums">{{
-            totalText()
-          }}</span>
+          <span
+            class="mt-0.5 font-semibold whitespace-nowrap text-ink tabular-nums"
+            [class.text-xs]="isCompactTotal()"
+            [class.text-sm]="valueFormat() === 'currency' && !isCompactTotal()"
+            [class.leading-tight]="valueFormat() === 'currency'"
+            [class.text-base]="valueFormat() !== 'currency' && !isCompactTotal()"
+            data-testid="donut-total"
+            >{{ totalText() }}</span
+          >
         </div>
       </div>
 
@@ -187,6 +197,8 @@ export class UiDonut {
   protected readonly totalText = computed(() =>
     formatDonutValue(this.resolvedTotal(), this.valueFormat()),
   );
+
+  protected readonly isCompactTotal = computed(() => this.totalText().length >= 11);
 
   protected readonly hasPositiveData = computed(() =>
     this.slices().some((slice) => Number.isFinite(slice.value) && slice.value > 0),

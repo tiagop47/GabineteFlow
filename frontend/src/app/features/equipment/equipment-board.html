@@ -52,8 +52,10 @@
   <button
     type="button"
     gfCard
-    class="flex min-h-11 w-full min-w-0 cursor-pointer flex-col items-stretch gap-3 p-4 text-left hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 md:p-5"
-    [class.border-brand-700]="selectedId() === item.id"
+    class="flex min-h-11 w-full min-w-0 cursor-pointer flex-col items-stretch gap-3 p-4 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 md:p-5"
+    [class.hover:bg-subtle]="item.status !== 'Cleaning'"
+    [class.ring-2]="selectedId() === item.id"
+    [class.ring-brand-700]="selectedId() === item.id"
     [class.bg-warning-soft]="item.status === 'Cleaning'"
     [attr.aria-pressed]="selectedId() === item.id"
     [attr.data-machine]="item.id"
@@ -119,9 +121,9 @@
     </button>
     }
   </div>
-  @if (machine.nextFreeServiceName) {
-  <p class="mt-0 mb-3 text-sm text-muted">
-    Próxima vaga para {{ machine.nextFreeServiceName }} ({{ machine.nextFreeDurationMinutes }} min).
+  @if (nextFreeServiceLabel(machine); as nextService) {
+  <p class="mt-0 mb-3 text-sm text-muted" data-testid="next-free-service">
+    Próxima vaga para {{ nextService }}.
   </p>
   } @if (machine.sessions.length) {
   <ul class="m-0 flex list-none flex-col gap-2 p-0" data-testid="machine-sessions">
