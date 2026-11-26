@@ -89,6 +89,22 @@ describe('Raiz pública (/)', () => {
     expect(TestBed.inject(Router).serializeUrl(result as UrlTree)).toContain('/entrar');
   });
 
+  it('preserva o returnUrl da raiz no fluxo da equipa em vez de /lojas', async () => {
+    const pending = TestBed.runInInjectionContext(() =>
+      rootLanding(
+        {} as ActivatedRouteSnapshot,
+        { url: '/?returnUrl=%2Fagenda' } as RouterStateSnapshot,
+      ),
+    );
+    denySession();
+
+    const result = await pending;
+    const url = TestBed.inject(Router).serializeUrl(result as UrlTree);
+    expect(url.startsWith('/entrar')).toBe(true);
+    expect(decodeURIComponent(url)).toContain('returnUrl=/agenda');
+    http.expectNone('/api/public/stores');
+  });
+
   it('não desvia rotas internas nem URLs erradas para a página pública', async () => {
     const pending = TestBed.runInInjectionContext(() =>
       rootLanding(
