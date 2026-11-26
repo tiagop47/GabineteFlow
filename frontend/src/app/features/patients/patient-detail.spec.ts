@@ -135,6 +135,30 @@ describe('Ficha do paciente', () => {
     expect(document.activeElement).toBe(tab);
   });
 
+  it('foca Comunicações quando é a única ação disponível na lista', async () => {
+    const { fixture } = setup(
+      ['Admin'],
+      () =>
+        of({
+          id: 'patient',
+          name: 'Cliente anonimizado',
+          email: null,
+          phone: null,
+          taxNumber: null,
+          active: false,
+          isAnonymized: true,
+        }),
+      { capabilities: ['Communications.Manage'], modules: ['Communications'] },
+    );
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+
+    openMoreActions(root, () => fixture.detectChanges());
+    const link = root.querySelector('#patient-more-actions a[href="/comunicacoes"]');
+    expect(link).not.toBeNull();
+    expect(document.activeElement).toBe(link);
+  });
+
   it('repete a leitura da ficha, anuncia a carga e retira o alerta após recuperar', async () => {
     const recovered = new Subject<Patient>();
     const read = vi
