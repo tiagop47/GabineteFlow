@@ -452,6 +452,12 @@ public interface IClinicApplicationService
     );
 
     /// <summary>
+    /// Resumo do dia para o líder: receita do dia de caixa por origem (artigos, sessões, outros),
+    /// sessões pagas nesse dia e movimentos agrupados por cliente. Só Admin do gabinete.
+    /// </summary>
+    Task<DailySummaryReport> GetDailySummaryAsync(Guid clinic, string? dateString, CancellationToken ct);
+
+    /// <summary>
     /// Emite um relatório de reconciliação de caixa comparando os pagamentos registados
     /// com as consultas faturadas do dia.
     /// </summary>
