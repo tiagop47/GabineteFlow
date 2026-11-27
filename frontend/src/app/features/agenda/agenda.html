@@ -431,7 +431,9 @@ session.user()?.roles?.includes('Reception'))) {
           <th scope="col">Hora</th>
           <th scope="col">Cliente</th>
           <th scope="col">Serviço</th>
+          @if (canReadBoard()) {
           <th scope="col">Funcionário</th>
+          }
           <th scope="col">Estado</th>
         </tr>
       </thead>
@@ -449,7 +451,9 @@ session.user()?.roles?.includes('Reception'))) {
             </button>
           </td>
           <td data-label="Serviço">{{ appointment.serviceName }}</td>
+          @if (canReadBoard()) {
           <td data-label="Funcionário">{{ appointment.practitionerName }}</td>
+          }
           <td data-label="Estado">
             <div>
               <gf-status [status]="appointment.status" /> @if (appointment.status === 'Scheduled' ||

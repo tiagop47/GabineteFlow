@@ -8,6 +8,9 @@ import { ClinicApi } from '../../core/clinic-api';
 import { DEFAULT_HTTP_READ_TIMEOUT_MS, httpReadTimeoutInterceptor } from '../../core/http-timeout';
 import { Appointment, TodayExpiringPacks, TodayView, User } from '../../core/models';
 import { Today } from './today';
+import { By } from '@angular/platform-browser';
+import { AppointmentDetail } from '../agenda/appointment-detail';
+import { Dialog } from '../../shared/dialog';
 
 const reception: User = {
   id: 'reception',
@@ -84,7 +87,7 @@ const day: TodayView = {
 };
 
 describe('Hoje', () => {
-  const api = { today: vi.fn() };
+  const api = { today: vi.fn(), appointment: vi.fn() };
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -104,6 +107,30 @@ describe('Hoje', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('abre o detalhe ao tocar numa linha, atualiza após alteração e limpa ao trocar gabinete', async () => {
+    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
+    api.appointment.mockReturnValue(new Subject());
+    const fixture = await start(reception);
+    const row = fixture.nativeElement.querySelector('ol button') as HTMLButtonElement;
+    expect(row.textContent).toContain('Maria Silva');
+    row.click();
+    fixture.detectChanges();
+    const detail = fixture.debugElement.query(By.directive(AppointmentDetail))
+      .componentInstance as AppointmentDetail;
+    expect(detail.id()).toBe('a1');
+    detail.changed.emit();
+    expect(api.today).toHaveBeenCalledTimes(2);
+    detail.closed.emit();
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.directive(AppointmentDetail))).toBeNull();
+    row.click();
+    fixture.detectChanges();
+    TestBed.inject(Session).establishmentId.set('other');
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.directive(AppointmentDetail))).toBeNull();
+    vi.restoreAllMocks();
+  });
 
   it('resume o dia e leva cada aviso ao ecrã que o resolve', async () => {
     const fixture = await start(reception);
