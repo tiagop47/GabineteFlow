@@ -57,8 +57,6 @@ const globalAllowed = {
     '#fff': 2,
     '#000': 1,
   },
-  // WhatsApp's own green identifies the contact action (label in ink, 6.06:1; see lint:contrast).
-  'styles-components.css': { '#25d366': 1 },
 };
 const globalDir = new URL('../src/', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 let globalFailures = 0;
