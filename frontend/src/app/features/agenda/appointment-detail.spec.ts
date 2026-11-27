@@ -140,8 +140,50 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(fixture.nativeElement.querySelector('[data-detail-skeleton]')).not.toBeNull();
   });
 
+  function openMore(fixture: { nativeElement: HTMLElement; detectChanges(): void }) {
+    fixture.nativeElement
+      .querySelector<HTMLButtonElement>('[aria-controls="appointment-more-actions"]')!
+      .click();
+    fixture.detectChanges();
+  }
+
+  it('anula chegada com a versão lida e deixa de oferecer a reversão após iniciar atendimento', async () => {
+    const arrived: Appointment = { ...appointment, attendance: 'Arrived', version: 7 };
+    api.appointment.mockReturnValue(of({ ...details, appointment: arrived }));
+    api.attendance.mockReturnValue(of({ ...arrived, attendance: 'Expected', version: 8 }));
+    const fixture = await render();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelectorAll('.action-grid button').length).toBeLessThanOrEqual(3);
+    expect(html.textContent).not.toContain('Cancelar marcação');
+    openMore(fixture);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect((document.activeElement as HTMLElement).textContent).toContain('Anular chegada');
+    Array.from(html.querySelectorAll<HTMLButtonElement>('button'))
+      .find((b) => b.textContent?.trim() === 'Anular chegada')!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.attendance).toHaveBeenCalledExactlyOnceWith(arrived, 'Expected');
+    expect(html.textContent).toContain('Registar chegada');
+    api.appointment.mockReturnValue(
+      of({ ...details, appointment: { ...arrived, attendance: 'InService' } }),
+    );
+    fixture.componentInstance.reload();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    flushSessionPacks();
+    flushPreIntake();
+    fixture.detectChanges();
+    openMore(fixture);
+    expect(html.textContent).not.toContain('Anular chegada');
+  });
+
   it('tem uma só ação principal quando a marcação já começou', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T10:15:00Z'));
+    api.appointment.mockReturnValue(
+      of({ ...details, appointment: { ...appointment, attendance: 'InService' } }),
+    );
     const fixture = await render();
     const primaries = Array.from(
       fixture.nativeElement.querySelectorAll(
@@ -151,12 +193,13 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(primaries.map((button) => button.textContent?.trim())).toEqual([
       'Terminar agora e libertar agenda',
     ]);
+    openMore(fixture);
     const confirm = Array.from(
       fixture.nativeElement.querySelectorAll(
-        '.action-grid button[gfButton]',
+        '[data-appointment-more] button[gfButton]',
       ) as NodeListOf<HTMLElement>,
     ).find((button) => button.textContent?.includes('Confirmar presença'))!;
-    expect(confirm.classList).toContain('bg-surface');
+    expect(confirm.classList).toContain('bg-transparent');
     expect(confirm.classList).not.toContain('bg-brand-700');
   });
 
@@ -166,24 +209,36 @@ describe('Autorização clínica e recebimento integral', () => {
     api.attendance.mockReturnValue(pending);
     const fixture = await render();
     const html = fixture.nativeElement as HTMLElement;
-    const actions = Array.from(html.querySelectorAll<HTMLButtonElement>('.action-grid button'));
-    const blocked = [
-      'Confirmar presença',
-      'Registar pagamento',
-      'Reagendar',
-      'Registar falta',
-      'Cancelar marcação',
-    ].map((label) => actions.find((button) => button.textContent?.trim() === label)!);
+    openMore(fixture);
+    const actions = Array.from(
+      html.querySelectorAll<HTMLButtonElement>(
+        '.action-grid button, [data-appointment-more] button',
+      ),
+    );
+    const blocked = ['Registar pagamento'].map((label) =>
+      actions.find((button) => button.textContent?.trim() === label)!,
+    );
     actions.find((button) => button.textContent?.includes('Registar chegada'))!.click();
     fixture.detectChanges();
     for (const button of blocked) {
       expect(button.disabled).toBe(true);
       expect(button.textContent).toContain('A guardar…');
     }
+    openMore(fixture);
+    const menuActions = Array.from(
+      html.querySelectorAll<HTMLButtonElement>('#appointment-more-actions button'),
+    );
+    expect(menuActions).toHaveLength(5);
+    expect(menuActions.every((button) => button.disabled)).toBe(true);
     pending.next({ ...appointment, attendance: 'Arrived' });
     await fixture.whenStable();
     fixture.detectChanges();
     expect(blocked.every((button) => !button.disabled)).toBe(true);
+    expect(
+      Array.from(
+        html.querySelectorAll<HTMLButtonElement>('#appointment-more-actions button'),
+      ).every((button) => !button.disabled),
+    ).toBe(true);
   });
 
   it.each(['Registar falta', 'Cancelar marcação'])(
@@ -192,7 +247,8 @@ describe('Autorização clínica e recebimento integral', () => {
       vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T10:15:00Z'));
       const fixture = await render();
       const html = fixture.nativeElement as HTMLElement;
-      Array.from(html.querySelectorAll<HTMLButtonElement>('.action-grid button'))
+      openMore(fixture);
+      Array.from(html.querySelectorAll<HTMLButtonElement>('[data-appointment-more] button'))
         .find((button) => button.textContent?.includes(label))!
         .click();
       fixture.detectChanges();
@@ -202,6 +258,14 @@ describe('Autorização clínica e recebimento integral', () => {
       expect(back.textContent).toContain('Voltar');
       expect(document.activeElement).toBe(back);
       expect(confirm.classList).toContain('bg-danger-soft');
+      if (label === 'Cancelar marcação') {
+        expect(confirm.textContent).toContain('Confirmar cancelamento');
+        expect(html.querySelector('.confirmation')?.textContent).toContain('Cliente');
+        expect(html.querySelector('.confirmation')?.textContent).toContain('10:00');
+        expect(html.querySelector('.confirmation')?.textContent).toContain(
+          'não pode ser revertido',
+        );
+      }
       back.click();
       fixture.detectChanges();
       expect(api.transition).not.toHaveBeenCalled();
@@ -360,6 +424,7 @@ describe('Autorização clínica e recebimento integral', () => {
     const fixture = await render();
     const changed = vi.fn();
     fixture.componentInstance.changed.subscribe(changed);
+    openMore(fixture);
     const finish = Array.from(
       fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
     ).find((button) => button.textContent?.includes('Terminar agora e libertar agenda'))!;
@@ -398,6 +463,7 @@ describe('Autorização clínica e recebimento integral', () => {
     active.detectChanges();
     expect(active.nativeElement.textContent).not.toContain('Terminar agora e libertar agenda');
     expect(active.nativeElement.textContent).toContain('depois da hora de início');
+    openMore(active);
     clock.mockReturnValue(Date.parse('2030-01-07T10:01:00Z'));
     await vi.advanceTimersByTimeAsync(15000);
     active.detectChanges();
@@ -1141,6 +1207,7 @@ describe('Autorização clínica e recebimento integral', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Sessão descontada do pack');
 
+    openMore(fixture);
     const cancelButton = Array.from(
       fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
     ).find((item) => item.textContent?.includes('Cancelar marcação'))!;

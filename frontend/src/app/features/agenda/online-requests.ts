@@ -219,7 +219,7 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
                   }
                   <button
                     gfButton
-                    variant="primary"
+                    variant="secondary"
                     [disabled]="!canApprove(r)"
                     (click)="approve(r)"
                   >
