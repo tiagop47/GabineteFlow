@@ -29,6 +29,59 @@ public sealed class PublicBookingApplicationService(
         return await HasOtherPublishedStoreAsync(target, ct) ? home with { HasOtherStores = true } : home;
     }
 
+    public async Task<PublicCompanyHomePage> GetCompanyHomeAsync(CancellationToken ct)
+    {
+        var scope = await stores.GetScopeAsync(ct);
+        if (
+            scope is null
+            || scope.ClinicIds.Count == 0
+            || !await modules.HasModuleAsync(scope.OrganizationId, OnlineBookingModule.Code, ct)
+        )
+            return new("", []);
+
+        var rows = await repository.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
+        var built = new List<(Guid ClinicId, PublicHomePage Home)>(rows.Count);
+        foreach (var row in rows)
+        {
+            try
+            {
+                var home = await booking.GetHomeAsync(
+                    new PublicBookingTarget(ClinicId: row.ClinicId, OrganizationId: scope.OrganizationId)
+                    {
+                        ClinicName = row.Name,
+                    },
+                    row.Slug,
+                    ct
+                );
+                built.Add((row.ClinicId, home));
+            }
+            catch (NotFoundException)
+            {
+                // Zone became unpublished or changed slug concurrently: omit it rather than failing the company page.
+            }
+        }
+        var currentScope = await stores.GetScopeAsync(ct);
+        if (
+            currentScope is null
+            || currentScope.OrganizationId != scope.OrganizationId
+            || !await modules.HasModuleAsync(currentScope.OrganizationId, OnlineBookingModule.Code, ct)
+        )
+            return new("", []);
+        var activeIds = currentScope.ClinicIds.ToHashSet();
+        var active = built
+            .Where(item => activeIds.Contains(item.ClinicId))
+            .Select(item => item.Home)
+            .ToList();
+        var hasOtherStores = active.Count > 1;
+        var zones = active.Select(home => home with { HasOtherStores = hasOtherStores }).ToList();
+        var companyName =
+            currentScope.OrganizationName
+            ?? scope.OrganizationName
+            ?? zones.FirstOrDefault()?.ClinicName
+            ?? "";
+        return new(companyName, zones);
+    }
+
     /// <summary>Published stores of the installation for the anonymous chooser (/lojas). Empty while the
     /// company is not provisioned, inactive or the OnlineBooking module is not licensed; unpublished and
     /// inactive establishments never appear.</summary>

@@ -108,6 +108,7 @@ const DEFAULT_DATA_ENDPOINTS: (string | RegExp)[] = [
   /^\/api\/practitioners\/[^/]+\/availability$/,
   '/api/modules',
   '/api/online-booking/profile',
+  '/api/public/home',
   '/api/public/stores',
   /^\/api\/public\/booking\/[^/]+$/,
   /^\/api\/public\/booking\/[^/]+\/home$/,
@@ -714,6 +715,34 @@ export async function installMockApi(
                 nextFreeStartsAtUtc: '2026-10-15T14:30:00Z',
                 serviceId: PUBLIC_HOME_FIXTURE.services[0]?.id ?? null,
               })),
+      });
+      return;
+    }
+    if (method === 'GET' && path === '/api/public/home') {
+      await route.fulfill({
+        json:
+          state === 'empty'
+            ? { companyName: '', zones: [] }
+            : {
+                companyName: 'Clínica Tejo',
+                zones: PUBLIC_STORES_FIXTURE.stores.map((store, index) => ({
+                  ...PUBLIC_HOME_FIXTURE,
+                  clinicName: store.name,
+                  slug: store.slug,
+                  coverImageUrl: store.coverImageUrl,
+                  bookingAvailable: store.bookingEnabled,
+                  hasOtherStores: true,
+                  contacts: {
+                    addressLine: store.addressLine,
+                    postalCode: store.postalCode,
+                    city: store.city,
+                    phone: store.phone,
+                    email: PUBLIC_HOME_FIXTURE.contacts?.email ?? null,
+                    openingHours: PUBLIC_HOME_FIXTURE.contacts?.openingHours ?? null,
+                  },
+                  news: index === 0 ? PUBLIC_HOME_FIXTURE.news : [],
+                })),
+              },
       });
       return;
     }
