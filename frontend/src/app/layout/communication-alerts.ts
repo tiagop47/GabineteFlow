@@ -8,7 +8,17 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { EMPTY, interval, startWith, switchMap, catchError, of } from 'rxjs';
+import {
+  EMPTY,
+  catchError,
+  filter,
+  fromEvent,
+  interval,
+  merge,
+  of,
+  startWith,
+  switchMap,
+} from 'rxjs';
 import { Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 
@@ -45,11 +55,21 @@ export class CommunicationAlerts implements OnInit {
   ngOnInit(): void {
     if (!this.session.can('Communications.Manage') || !this.session.hasModule('Communications'))
       return;
-    interval(REFRESH_MS)
+    const visibility$ =
+      typeof document !== 'undefined'
+        ? fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden))
+        : EMPTY;
+    merge(interval(REFRESH_MS), visibility$)
       .pipe(
         startWith(-1),
         switchMap((tick) => {
-          if (tick >= 0 && typeof document !== 'undefined' && document.hidden) return EMPTY;
+          if (
+            typeof tick === 'number' &&
+            tick >= 0 &&
+            typeof document !== 'undefined' &&
+            document.hidden
+          )
+            return EMPTY;
           return this.api.communicationsHealth().pipe(catchError(() => of(null)));
         }),
         takeUntilDestroyed(this.destroyed),

@@ -350,20 +350,23 @@ export class Agenda {
     destroyRef.onDestroy(() => {
       if (this.searchTimer) clearTimeout(this.searchTimer);
     });
-    interval(60000)
-      .pipe(takeUntilDestroyed(destroyRef))
-      .subscribe(() => {
-        if (typeof document !== 'undefined' && document.hidden) return;
-        this.now.set(Date.now());
-        if (
-          !this.refreshing() &&
-          !this.editor() &&
-          !this.detail() &&
-          !this.preview() &&
-          !this.cancelledGroup().length
-        )
-          this.refresh.update((value) => value + 1);
-      });
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.now.set(Date.now());
+      if (
+        !this.refreshing() &&
+        !this.editor() &&
+        !this.detail() &&
+        !this.preview() &&
+        !this.cancelledGroup().length
+      )
+        this.refresh.update((value) => value + 1);
+    };
+    interval(60000).pipe(takeUntilDestroyed(destroyRef)).subscribe(tick);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', tick);
+      destroyRef.onDestroy(() => document.removeEventListener('visibilitychange', tick));
+    }
     if (this.session.user()?.staffProfileRequired) {
       this.loading.set(false);
       return;

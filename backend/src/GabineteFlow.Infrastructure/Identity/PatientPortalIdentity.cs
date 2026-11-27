@@ -1,8 +1,6 @@
-using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using GabineteFlow.Application.Abstractions;
-using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -18,9 +16,6 @@ public sealed class PatientPortalIdentity(
     TimeProvider clock
 ) : IPatientPortalIdentity
 {
-    private const string OwnNameClaim = "portal_own_name";
-    private const string OwnPhoneClaim = "portal_own_phone";
-
     private readonly IDataProtector emailProtector = protection.CreateProtector(
         "PatientPortal.Link.Email.v1"
     );
@@ -148,62 +143,6 @@ public sealed class PatientPortalIdentity(
             && user.SecurityStamp == securityStamp
             && await IsPatientAsync(user)
             && !await users.IsLockedOutAsync(user);
-    }
-
-    public async Task<PortalOwnContact?> GetOwnContactAsync(
-        Guid clinicId,
-        string userId,
-        CancellationToken ct
-    )
-    {
-        var user = await users.FindByIdAsync(userId);
-        if (
-            user is null
-            || user.ClinicId != clinicId
-            || !await IsPatientAsync(user)
-            || await users.IsLockedOutAsync(user)
-        )
-            return null;
-        var claims = await users.GetClaimsAsync(user);
-        var name = claims.FirstOrDefault(x => x.Type == OwnNameClaim)?.Value?.Trim();
-        var phone = claims.FirstOrDefault(x => x.Type == OwnPhoneClaim)?.Value?.Trim();
-        if (string.IsNullOrEmpty(name) && string.IsNullOrEmpty(phone))
-            return null;
-        return new(name ?? "", phone ?? "");
-    }
-
-    public async Task SaveOwnContactAsync(
-        Guid clinicId,
-        string userId,
-        string name,
-        string phone,
-        CancellationToken ct
-    )
-    {
-        var trimmedName = name.Trim();
-        var trimmedPhone = phone.Trim();
-        if (string.IsNullOrEmpty(trimmedName) && string.IsNullOrEmpty(trimmedPhone))
-            return;
-        var user = await users.FindByIdAsync(userId);
-        if (
-            user is null
-            || user.ClinicId != clinicId
-            || !await IsPatientAsync(user)
-            || await users.IsLockedOutAsync(user)
-        )
-            return;
-        var existing = (await users.GetClaimsAsync(user))
-            .Where(x => x.Type is OwnNameClaim or OwnPhoneClaim)
-            .ToList();
-        if (existing.Count > 0)
-            await users.RemoveClaimsAsync(user, existing);
-        var next = new List<Claim>(2);
-        if (!string.IsNullOrEmpty(trimmedName))
-            next.Add(new(OwnNameClaim, trimmedName));
-        if (!string.IsNullOrEmpty(trimmedPhone))
-            next.Add(new(OwnPhoneClaim, trimmedPhone));
-        if (next.Count > 0)
-            await users.AddClaimsAsync(user, next);
     }
 
     private static string TokenHash(string token) =>
