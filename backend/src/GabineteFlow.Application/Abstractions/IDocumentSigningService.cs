@@ -101,6 +101,9 @@ public interface IDocumentSigningService
     /// <summary>Accepts a session whose request was closed elsewhere too: only the PIN clears its cookie.</summary>
     Task UnlockAsync(SigningSessionClaims session, SigningUnlockRequest request, CancellationToken ct);
 
+    /// <summary>Ends the signing session without a PIN so the controller can also sign out the team session.</summary>
+    Task AbandonAsync(SigningSessionClaims session, CancellationToken ct);
+
     /// <summary>True while the cookie still names the session of an existing request; the team API stays locked
     /// on that device until the PIN exit removes the cookie.</summary>
     Task<bool> IsSessionCookieCurrentAsync(SigningSessionClaims session, CancellationToken ct);

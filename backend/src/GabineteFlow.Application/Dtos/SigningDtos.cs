@@ -136,7 +136,8 @@ public sealed record SigningSessionView(
     int RendererVersion,
     DateTimeOffset ExpiresAtUtc,
     Guid? SignedDocumentId,
-    DateTimeOffset? SignedAtUtc
+    DateTimeOffset? SignedAtUtc,
+    bool HasDistinctIssuer = false
 );
 
 public sealed record SigningPreviewRequest(SigningChoices? Options);
@@ -153,4 +154,4 @@ public sealed record SignDocumentRequest(
 
 public sealed record SigningReceipt(Guid SignedDocumentId, string DocumentSha256, DateTimeOffset SignedAtUtc);
 
-public sealed record SigningUnlockRequest(Guid? StaffMemberId, string? Pin);
+public sealed record SigningUnlockRequest(Guid? StaffMemberId, string? Pin, string? Actor = null);
