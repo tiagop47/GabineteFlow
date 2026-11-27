@@ -159,7 +159,11 @@ export class Agenda {
       const id = this.session.user()!.practitionerId!;
       if (!all.has(id)) all.set(id, { id, name: this.session.user()!.name, active: true });
     }
-    return [...all.values()].filter((p) => !this.practitioner() || p.id === this.practitioner());
+    return [...all.values()].filter((p) =>
+      !this.canReadBoard() && this.session.ownAgendaOnly()
+        ? p.id === this.session.user()?.practitionerId
+        : !this.practitioner() || p.id === this.practitioner(),
+    );
   });
   protected readonly matching = computed(() => this.filtered().filter((a) => this.matches(a)));
   /** Cancelled bookings stay visible on the board but are noise in the reception list. */
