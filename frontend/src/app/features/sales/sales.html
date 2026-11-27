@@ -103,25 +103,110 @@
       />
     </label>
 
-    @if (showsBack()) {
-    <p class="sales-path">
-      @for (family of path(); track family.id) {
-      <span>{{ family.name }}</span>
+    @if (!search().trim() && (hasMultipleKinds() || showFamilyChips())) {
+    <div class="sales-filters" role="group" aria-label="Filtros do catálogo">
+      @if (hasMultipleKinds()) {
+      <div class="sales-chips" role="group" aria-label="Tipo de item">
+        <button
+          type="button"
+          class="sales-chip"
+          [class.active]="selectedKind() === 'all'"
+          [attr.aria-pressed]="selectedKind() === 'all'"
+          (click)="selectKind('all')"
+        >
+          Todos
+        </button>
+        <button
+          type="button"
+          class="sales-chip"
+          [class.active]="selectedKind() === 'Service'"
+          [attr.aria-pressed]="selectedKind() === 'Service'"
+          (click)="selectKind('Service')"
+        >
+          Serviços
+        </button>
+        <button
+          type="button"
+          class="sales-chip"
+          [class.active]="selectedKind() === 'Product'"
+          [attr.aria-pressed]="selectedKind() === 'Product'"
+          (click)="selectKind('Product')"
+        >
+          Produtos
+        </button>
+      </div>
+      } @if (showFamilyChips()) {
+      <div class="sales-chips" role="group" aria-label="Famílias">
+        <button
+          type="button"
+          class="sales-chip"
+          [class.active]="selectedFamilyId() === null"
+          [attr.aria-pressed]="selectedFamilyId() === null"
+          (click)="selectFamily(null)"
+        >
+          Todas
+        </button>
+        @for (family of rootFamilies(); track family.id) {
+        <button
+          type="button"
+          class="sales-chip"
+          [class.active]="
+            selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
+          "
+          [attr.aria-pressed]="
+            selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
+          "
+          (click)="selectFamily(family.id)"
+        >
+          {{ family.name }}
+        </button>
+        } @if (hasUnassignedArticles()) {
+        <button
+          type="button"
+          class="sales-chip"
+          [class.active]="selectedFamilyId() === noFamilyId"
+          [attr.aria-pressed]="selectedFamilyId() === noFamilyId"
+          (click)="selectFamily(noFamilyId)"
+        >
+          Sem família
+        </button>
+        }
+      </div>
+      } @if (subfamilyFilter(); as sub) {
+      <div class="sales-chips sales-subchips" role="group" aria-label="Subfamílias">
+        <button
+          type="button"
+          class="sales-chip"
+          [attr.data-subfamily-all]="sub.parent.id"
+          [class.active]="selectedFamilyId() === sub.parent.id"
+          [attr.aria-pressed]="selectedFamilyId() === sub.parent.id"
+          (click)="selectFamily(sub.parent.id)"
+        >
+          Tudo em {{ sub.parent.name }}
+        </button>
+        @for (child of sub.children; track child.id) {
+        <button
+          type="button"
+          class="sales-chip"
+          [class.active]="selectedFamilyId() === child.id"
+          [attr.aria-pressed]="selectedFamilyId() === child.id"
+          (click)="selectFamily(child.id)"
+        >
+          {{ child.name }}
+        </button>
+        }
+      </div>
       }
-    </p>
+    </div>
     }
 
     <div class="sales-tiles">
-      @if (showsBack()) {
-      <button type="button" class="sales-tile sales-tile-back" (click)="back()">Voltar</button>
-      } @for (family of pageTiles().families; track family.id) {
-      <button type="button" class="sales-tile sales-tile-family" (click)="open(family)">
-        {{ family.name }}
-      </button>
-      } @for (article of pageTiles().articles; track article.id) {
+      @for (article of pageTiles().articles; track article.id) {
       <button type="button" class="sales-tile" [disabled]="frozen()" (click)="add(article)">
-        <span>{{ article.name }}</span>
-        @if (packSessions(article.id); as sessions) {
+        <span class="sales-tile-title">{{ article.name }}</span>
+        @if (familyName(article.familyId); as famName) {
+        <span class="sales-tile-meta">{{ famName }}</span>
+        } @if (packSessions(article.id); as sessions) {
         <gf-badge tone="info"
           >Pack · {{ sessions }} {{ sessions === 1 ? 'sessão' : 'sessões' }}</gf-badge
         >
@@ -145,7 +230,7 @@
       description="Experimente outro nome ou código."
     />
     } @else if (articles().length) {
-    <gf-empty-state title="Sem artigos nesta família" />
+    <gf-empty-state title="Sem artigos para este filtro" />
     } @else {
     <gf-empty-state title="Ainda não há artigos para vender">
       @if (isAdmin()) {

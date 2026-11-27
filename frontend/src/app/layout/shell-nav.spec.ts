@@ -77,94 +77,131 @@ describe('Navegação da shell', () => {
     roles: ['Reception'],
     capabilities: ['Agenda.ReadTeam', 'Patients.Manage', 'Finance.Read'],
   };
-  const primary = ['/hoje', '/agenda', '/maquinas-hoje', '/pacientes', '/caixa'];
-  const management = [
-    '/agenda-inteligente',
-    '/equipamentos',
-    '/artigos',
-    '/relatorios',
-    '/comunicacoes',
-    '/funcionarios',
-    '/horarios',
-    '/gabinetes',
-    '/marcacao-online',
-    '/modulos',
-    '/configuracao',
-    '/meu-gabinete',
+  const primaryWithFinance = [
+    '/vendas',
+    '/hoje',
+    '/agenda',
+    '/maquinas-hoje',
+    '/pacientes',
+    '/caixa',
   ];
+  const negocioGroup = ['/relatorios', '/comunicacoes', '/agenda-inteligente', '/marcacao-online'];
+  const recursosGroup = ['/artigos', '/equipamentos', '/funcionarios', '/horarios'];
+  const definicoesGroup = ['/gabinetes', '/configuracao', '/modulos', '/meu-gabinete'];
+  const allGroupItems = [...negocioGroup, ...recursosGroup, ...definicoesGroup];
 
   it.each([
-    { role: 'leader', user: leader, top: primary, children: management },
+    {
+      role: 'leader',
+      user: leader,
+      top: primaryWithFinance,
+      groups: 3,
+      children: allGroupItems,
+    },
     {
       role: 'reception',
       user: reception,
-      top: primary,
+      top: primaryWithFinance,
+      groups: 2,
       children: ['/relatorios', '/modulos', '/meu-gabinete'],
     },
     {
       role: 'own agenda',
       user: baseUser,
       top: ['/hoje', '/agenda'],
+      groups: 1,
       children: ['/modulos', '/meu-gabinete'],
     },
     {
       role: 'practitioner with patients',
       user: { ...baseUser, capabilities: ['Agenda.ReadOwn', 'Patients.Manage'] },
       top: ['/hoje', '/agenda', '/pacientes'],
+      groups: 1,
       children: ['/modulos', '/meu-gabinete'],
     },
-  ])('keeps the exact permitted destinations for $role', async ({ user, top, children }) => {
-    TestBed.inject(Session).user.set(user);
-    const harness = await RouterTestingHarness.create('/hoje');
-    const html = harness.routeNativeElement as HTMLElement;
-    const paths = (selector: string) =>
-      Array.from(html.querySelectorAll(selector)).map((a) => a.getAttribute('href'));
-    expect(paths('nav > a')).toEqual(top);
-    expect(paths('.nav-group-items a')).toEqual(children);
-    expect(new Set(paths('nav a')).size).toBe(top.length + children.length);
-    expect(html.querySelectorAll('.nav-group-toggle')).toHaveLength(1);
-    expect(html.querySelector('.nav-group-toggle')?.getAttribute('aria-expanded')).toBe('false');
-    expect(html.querySelector('.nav-group-items')).toMatchObject({ hidden: true });
-    if (user === baseUser) {
-      expect(html.querySelector('a[href="/agenda"]')?.textContent).toContain('A minha agenda');
-      expect(top.length + 1).toBeLessThanOrEqual(5);
-    }
-  });
+  ])(
+    'keeps the exact permitted destinations for $role',
+    async ({ user, top, groups, children }) => {
+      TestBed.inject(Session).user.set(user);
+      const harness = await RouterTestingHarness.create('/hoje');
+      const html = harness.routeNativeElement as HTMLElement;
+      const paths = (selector: string) =>
+        Array.from(html.querySelectorAll(selector)).map((a) => a.getAttribute('href'));
+      expect(paths('nav > a')).toEqual(top);
+      expect(paths('.nav-group-items a')).toEqual(children);
+      expect(new Set(paths('nav a')).size).toBe(top.length + children.length);
+      expect(html.querySelectorAll('.nav-group-toggle')).toHaveLength(groups);
+      for (const toggle of Array.from(html.querySelectorAll('.nav-group-toggle'))) {
+        expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      }
+      for (const container of Array.from(html.querySelectorAll<HTMLElement>('.nav-group-items'))) {
+        expect(container.hidden).toBe(true);
+      }
+      if (user === baseUser) {
+        expect(html.querySelector('a[href="/agenda"]')?.textContent).toContain('A minha agenda');
+        expect(top.length + 1).toBeLessThanOrEqual(5);
+      }
+    },
+  );
 
-  it.each(management)('opens management on the deep link %s', async (path) => {
+  it.each([
+    ...negocioGroup.map((path) => ({ path, group: 'Negócio' })),
+    ...recursosGroup.map((path) => ({ path, group: 'Catálogo e equipa' })),
+    ...definicoesGroup.map((path) => ({ path, group: 'Definições' })),
+  ])('opens only $group on the deep link $path', async ({ path, group }) => {
     TestBed.inject(Session).user.set(leader);
     const harness = await RouterTestingHarness.create(path + '?tab=test#details');
     const html = harness.routeNativeElement as HTMLElement;
-    expect(html.querySelector('.nav-group-toggle')?.getAttribute('aria-expanded')).toBe('true');
-    expect(html.querySelector('.nav-group-items')).toMatchObject({ hidden: false });
+    const toggles = Array.from(html.querySelectorAll<HTMLButtonElement>('.nav-group-toggle'));
+    const expanded = toggles
+      .filter((t) => t.getAttribute('aria-expanded') === 'true')
+      .map((t) => t.textContent?.trim());
+    expect(expanded).toEqual([group]);
   });
 
-  it('reopens management after navigating to another management page', async () => {
+  it('reopens the active group and collapses the previous one on navigation', async () => {
     TestBed.inject(Session).user.set(leader);
     const harness = await RouterTestingHarness.create('/artigos');
     const html = harness.routeNativeElement as HTMLElement;
-    const toggle = html.querySelector<HTMLButtonElement>('.nav-group-toggle')!;
-    toggle.focus();
-    expect(document.activeElement).toBe(toggle);
-    toggle.click();
+    const recursosToggle = Array.from(
+      html.querySelectorAll<HTMLButtonElement>('.nav-group-toggle'),
+    ).find((t) => t.textContent?.includes('Catálogo e equipa'))!;
+    const definicoesToggle = Array.from(
+      html.querySelectorAll<HTMLButtonElement>('.nav-group-toggle'),
+    ).find((t) => t.textContent?.includes('Definições'))!;
+    expect(recursosToggle.getAttribute('aria-expanded')).toBe('true');
+    recursosToggle.focus();
+    expect(document.activeElement).toBe(recursosToggle);
+    recursosToggle.click();
     harness.detectChanges();
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(recursosToggle.getAttribute('aria-expanded')).toBe('false');
     await harness.navigateByUrl('/modulos');
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(definicoesToggle.getAttribute('aria-expanded')).toBe('true');
+    expect(recursosToggle.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it.each(['/vendas', '/vendas?search=test', '/vendas/example', '/caixa#details'])(
-    'marks Caixa active for %s',
+  it.each(['/vendas', '/vendas?search=test', '/vendas/historico'])(
+    'marks POS active for %s without highlighting Caixa',
     async (path) => {
       TestBed.inject(Session).user.set(reception);
       const harness = await RouterTestingHarness.create(path);
       const html = harness.routeNativeElement as HTMLElement;
-      expect(html.querySelector('nav a[href="/caixa"]')?.classList.contains('active')).toBe(true);
-      expect(html.querySelector('nav a[href="/caixa"]')?.getAttribute('aria-current')).toBe('page');
-      expect(html.querySelector('nav a[href="/vendas"]')).toBeNull();
-      expect(html.querySelector('.nav-group-toggle')?.getAttribute('aria-expanded')).toBe('false');
+      expect(html.querySelector('nav a[href="/vendas"]')?.classList.contains('active')).toBe(true);
+      expect(html.querySelector('nav a[href="/vendas"]')?.getAttribute('aria-current')).toBe(
+        'page',
+      );
+      expect(html.querySelector('nav a[href="/caixa"]')?.classList.contains('active')).toBe(false);
     },
   );
+
+  it('marks Caixa active for /caixa#details without highlighting POS', async () => {
+    TestBed.inject(Session).user.set(reception);
+    const harness = await RouterTestingHarness.create('/caixa#details');
+    const html = harness.routeNativeElement as HTMLElement;
+    expect(html.querySelector('nav a[href="/caixa"]')?.classList.contains('active')).toBe(true);
+    expect(html.querySelector('nav a[href="/caixa"]')?.getAttribute('aria-current')).toBe('page');
+    expect(html.querySelector('nav a[href="/vendas"]')?.classList.contains('active')).toBe(false);
+  });
 
   it('starts collapsed even with the old persisted groups open', async () => {
     localStorage.setItem(
@@ -173,19 +210,20 @@ describe('Navegação da shell', () => {
     );
     TestBed.inject(Session).user.set(leader);
     const harness = await RouterTestingHarness.create('/hoje');
-    expect(
-      harness.routeNativeElement?.querySelector('.nav-group-toggle')?.getAttribute('aria-expanded'),
-    ).toBe('false');
+    for (const toggle of Array.from(
+      harness.routeNativeElement!.querySelectorAll('.nav-group-toggle'),
+    )) {
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    }
   });
 
-  it('preserves the previous menu path set with sales reachable through Caixa', async () => {
-    // Frozen before the regrouping; /vendas moves to the existing cash header link.
-    const previousPaths = [
+  it('preserves the full 18-destination path set with POS at 1 click', async () => {
+    const expectedPaths = [
+      '/vendas',
       '/hoje',
       '/agenda',
       '/maquinas-hoje',
       '/pacientes',
-      '/vendas',
       '/caixa',
       '/equipamentos',
       '/agenda-inteligente',
@@ -205,6 +243,6 @@ describe('Navegação da shell', () => {
     const paths = Array.from(harness.routeNativeElement!.querySelectorAll('nav a')).map((a) =>
       a.getAttribute('href'),
     );
-    expect([...paths, '/vendas'].sort()).toEqual(previousPaths.sort());
+    expect(paths.sort()).toEqual(expectedPaths.sort());
   });
 });
