@@ -13,6 +13,7 @@ import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, catchError, firstValueFrom, switchMap, timer } from 'rxjs';
 import { Session } from '../../core/auth';
+import { ReloadProtection } from '../../core/app-update';
 import { ClinicApi } from '../../core/clinic-api';
 import { euros } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
@@ -77,6 +78,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Sales implements OnInit {
+  private readonly reloadProtection = inject(ReloadProtection);
   private readonly api = inject(ClinicApi);
   private readonly packs = inject(SessionPacksApi);
   private readonly store = inject(SaleRecoveryStore);
@@ -213,6 +215,11 @@ export class Sales implements OnInit {
   });
 
   ngOnInit(): void {
+    // A basket is a draft even when it contains no editable form fields.
+    this.reloadProtection.register(
+      () => this.busy() || this.cart().length > 0 || this.frozen(),
+      this.destroyRef,
+    );
     this.destroyRef.onDestroy(() => (this.destroyed = true));
     this.patientSearch
       .pipe(

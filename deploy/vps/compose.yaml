@@ -5,6 +5,8 @@ x-application: &application
   build:
     context: ../..
     dockerfile: Dockerfile
+    args:
+      DEPLOY_REVISION: ${DEPLOY_REVISION:-development}
     labels:
       pt.gabineteflow.project: gabineteflow-vps
       pt.gabineteflow.service: app
