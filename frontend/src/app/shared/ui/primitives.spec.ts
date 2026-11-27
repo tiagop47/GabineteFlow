@@ -58,14 +58,14 @@ describe('Primitivas partilhadas', () => {
     expect(html.querySelector('th')!.scope).toBe('col');
     expect(html.textContent).toContain('Sem registos');
   });
-  it('usa os raios do contrato: campos e botões radius-md, cartões radius-lg', () => {
+  it('usa os raios do contrato Material 3: botões pílula (rounded-full), campos e cartões rounded-xl', () => {
     const fixture = TestBed.createComponent(Example);
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
     const classes = (selector: string) => html.querySelector(selector)!.className.split(/\s+/);
-    expect(classes('input')).toContain('rounded-md');
-    expect(classes('button')).toContain('rounded-md');
-    expect(classes('[gfCard]')).toContain('rounded-lg');
+    expect(classes('input')).toContain('rounded-xl');
+    expect(classes('button')).toContain('rounded-full');
+    expect(classes('[gfCard]')).toContain('rounded-xl');
     expect(classes('[gfCard]')).not.toContain('rounded-md');
   });
   it('mostra o mesmo anel de foco em campos e botões', () => {

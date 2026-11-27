@@ -812,14 +812,14 @@ describe('Hoje — packs a expirar e pré-ficha', () => {
     );
     expect(fichaLinks).toHaveLength(5);
     expect(fichaLinks[0].getAttribute('href')).toBe('/pacientes/pat-1');
-    // gfButton garante o alvo de toque de 40 px.
-    expect(fichaLinks[0].className).toContain('min-h-10');
+    // gfButton garante o alvo de toque de 44 px.
+    expect(fichaLinks[0].className).toContain('min-h-11');
 
     const allLink = Array.from(html.querySelectorAll('a')).find((a) =>
       a.textContent?.includes('Ver todos os clientes'),
     );
     expect(allLink?.getAttribute('href')).toBe('/pacientes');
-    expect(allLink?.className).toContain('min-h-10');
+    expect(allLink?.className).toContain('min-h-11');
   });
 
   it('permite quebrar nomes longos sem espaços nos packs e na agenda', async () => {

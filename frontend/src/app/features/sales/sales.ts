@@ -431,10 +431,16 @@ export class Sales implements OnInit {
     this.requestedPage.set(1);
   }
 
+  protected clearSearch(): void {
+    this.changeSearch('');
+    setTimeout(() => document.getElementById('pos-search-input')?.focus());
+  }
+
   protected clearFilters(): void {
     this.selectedKind.set('all');
     this.selectedFamilyId.set(null);
     this.requestedPage.set(1);
+    setTimeout(() => document.getElementById('pos-search-input')?.focus());
   }
 
   protected cartQuantity(articleId: string): number {
@@ -447,7 +453,9 @@ export class Sales implements OnInit {
   }
 
   protected scrollToBasket(): void {
-    document.getElementById('pos-basket')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const basket = document.getElementById('pos-basket');
+    basket?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    basket?.focus({ preventScroll: true });
   }
 
   protected familyName(familyId?: string | null): string | null {

@@ -312,7 +312,7 @@ describe('Autorização clínica e recebimento integral', () => {
       expect(stylesFor(selector)?.getPropertyValue('min-width')).toMatch(/^0(?:px)?$/);
       expect(stylesFor(selector)?.getPropertyValue('overflow-wrap')).toBe('anywhere');
     }
-    expect(html.querySelector('.action-grid button')?.classList).toContain('min-h-10');
+    expect(html.querySelector('.action-grid button')?.classList).toContain('min-h-11');
   });
 
   it('usa minúsculas no recebimento e campos com o tamanho do produto', async () => {

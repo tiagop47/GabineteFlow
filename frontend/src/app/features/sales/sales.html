@@ -110,7 +110,7 @@
           type="button"
           class="sales-search-clear"
           aria-label="Limpar pesquisa"
-          (click)="changeSearch('')"
+          (click)="clearSearch()"
         >
           <gf-icon name="close" />
         </button>
@@ -120,9 +120,8 @@
 
     @if (!search().trim() && (hasMultipleKinds() || showFamilyChips())) {
     <div class="sales-filters" role="group" aria-label="Filtros do catálogo">
-      @if (hasMultipleKinds() || hasActiveFilters()) {
+      @if (hasMultipleKinds()) {
       <div class="sales-chips" role="group" aria-label="Tipo de item">
-        @if (hasMultipleKinds()) {
         <button
           type="button"
           class="sales-chip"
@@ -150,11 +149,6 @@
         >
           @if (selectedKind() === 'Product') { <gf-icon name="check" /> } Produtos
         </button>
-        } @if (hasActiveFilters()) {
-        <button type="button" class="sales-chip sales-chip-clear" (click)="clearFilters()">
-          <gf-icon name="close" /> Limpar filtros
-        </button>
-        }
       </div>
       } @if (showFamilyChips()) {
       <div class="sales-chips" role="group" aria-label="Famílias">
@@ -219,6 +213,12 @@
         </button>
         }
       </div>
+      } @if (hasActiveFilters()) {
+      <div class="flex justify-start">
+        <button type="button" class="sales-chip sales-chip-clear" (click)="clearFilters()">
+          <gf-icon name="close" /> Limpar filtros
+        </button>
+      </div>
       }
     </div>
     }
@@ -233,6 +233,7 @@
         [disabled]="frozen()"
         (click)="add(article)"
       >
+        <span class="sales-tile-title">{{ article.name }}</span>
         <div class="sales-tile-top">
           <span class="sales-tile-meta">
             {{ familyName(article.familyId) ?? (article.kind === 'Service' ? 'Serviço' : 'Produto')
@@ -242,7 +243,6 @@
           <span class="sales-tile-qty" [attr.aria-label]="qty + ' no cesto'">×{{ qty }}</span>
           }
         </div>
-        <span class="sales-tile-title">{{ article.name }}</span>
         <div class="sales-tile-bottom">
           @if (packSessions(article.id); as sessions) {
           <gf-badge tone="info"
@@ -279,7 +279,7 @@
     } }
   </section>
 
-  <aside id="pos-basket" class="panel sales-basket" aria-label="Artigos da venda">
+  <aside id="pos-basket" tabindex="-1" class="panel sales-basket" aria-label="Artigos da venda">
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <h2>Cesto</h2>

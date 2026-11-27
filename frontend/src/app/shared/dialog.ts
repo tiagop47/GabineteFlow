@@ -54,12 +54,12 @@ import { Icon } from './icon';
       --dialog-padding: 26px;
       margin: auto;
       border: 1px solid var(--color-line);
-      border-radius: 20px;
+      border-radius: var(--radius-2xl);
       padding: 0;
       width: min(580px, calc(100vw - 16px));
       max-height: 90dvh;
       overflow: hidden;
-      box-shadow: 0 24px 80px color-mix(in srgb, var(--color-brand-900) 19%, transparent);
+      box-shadow: var(--shadow-overlay);
       background: var(--color-surface);
       color: var(--color-ink);
     }
@@ -97,7 +97,7 @@ import { Icon } from './icon';
     @media (max-width: 640px) {
       dialog {
         --dialog-padding: 16px;
-        border-radius: 14px;
+        border-radius: var(--radius-xl);
       }
       .dialog-header {
         margin-bottom: 16px;
