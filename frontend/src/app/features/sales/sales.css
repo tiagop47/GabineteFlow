@@ -109,7 +109,7 @@
   flex-wrap: nowrap;
   gap: 0.5rem;
   overflow-x: auto;
-  padding: 0.125rem;
+  padding: 0.25rem;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
 }
@@ -220,6 +220,7 @@
 }
 
 .sales-tile-top {
+  order: -1;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -440,6 +441,17 @@
 
 .article-actions button + button {
   margin-left: 0.75rem;
+}
+
+@media (min-width: 1024px) {
+  .sales-mobile-bar {
+    display: none;
+  }
+
+  .sales-chips {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
 }
 
 @media (max-width: 639px) {

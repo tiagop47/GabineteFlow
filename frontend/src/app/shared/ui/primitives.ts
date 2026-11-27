@@ -23,10 +23,10 @@ export class UiButton {
   readonly layout = input<'inline' | 'stack'>('inline');
   protected readonly classes = computed(
     () =>
-      `inline-flex min-h-10 gap-2 rounded-md border px-3.5 py-2 text-sm font-semibold no-underline transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start text-left whitespace-normal' : 'items-center justify-center'} ${
+      `inline-flex min-h-11 gap-2 border text-sm font-semibold no-underline transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start rounded-xl px-4 py-3 text-left whitespace-normal' : 'items-center justify-center rounded-full px-5 py-2.5'} ${
         {
           primary:
-            'border-brand-700 bg-brand-700 text-white shadow-card hover:border-brand-800 hover:bg-brand-800 print:shadow-none',
+            'border-brand-700 bg-brand-700 text-white shadow-card hover:border-brand-800 hover:bg-brand-800 hover:shadow-card-hover print:shadow-none',
           secondary: 'border-line bg-surface text-ink hover:border-line-strong hover:bg-subtle',
           danger: 'border-danger bg-danger-soft text-danger hover:bg-surface',
           quiet: 'border-transparent bg-transparent text-brand-700 hover:bg-subtle',
@@ -39,7 +39,7 @@ export class UiButton {
   selector: 'input[gfField], select[gfField], textarea[gfField]',
   host: {
     // line-strong: a control boundary needs 3:1 (WCAG 1.4.11); 16px text avoids the iOS zoom on focus.
-    class: `min-h-10 w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-base text-ink transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
+    class: `min-h-11 w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-base text-ink transition-colors duration-150 hover:border-brand-500 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
   },
 })
 export class UiField {}
@@ -48,7 +48,7 @@ export class UiField {}
   selector: '[gfCard]',
   host: {
     class:
-      'min-w-0 rounded-lg border border-line bg-surface text-ink shadow-card print:shadow-none',
+      'min-w-0 rounded-xl border border-line bg-surface text-ink shadow-card print:shadow-none',
   },
 })
 export class UiCard {}
@@ -102,7 +102,7 @@ export class UiAlert {
   readonly tone = input<'info' | 'success' | 'warning' | 'danger'>('info');
   protected readonly classes = computed(
     () =>
-      `rounded-md border p-3 text-sm ${
+      `rounded-xl border px-4 py-3 text-sm ${
         {
           info: 'border-info bg-info-soft text-info',
           success: 'border-success bg-success-soft text-success',
@@ -153,7 +153,7 @@ export class UiSkeleton {
       this.shape() === 'circle'
         ? 'h-10 w-10 rounded-full'
         : this.shape() === 'block'
-          ? `h-24 rounded-md ${skeletonWidths[this.width()]}`
+          ? `h-24 rounded-xl ${skeletonWidths[this.width()]}`
           : `h-4 rounded-sm ${skeletonWidths[this.width()]}`;
     return `block animate-pulse bg-subtle motion-reduce:animate-none ${shape}`;
   });

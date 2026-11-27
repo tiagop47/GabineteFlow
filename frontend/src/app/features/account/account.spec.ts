@@ -140,7 +140,7 @@ describe('A minha conta', () => {
     const logout = Array.from(harness.routeNativeElement!.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Terminar sessão'),
     );
-    expect(logout?.classList.contains('min-h-10')).toBe(true);
+    expect(logout?.classList.contains('min-h-11')).toBe(true);
     logout!.click();
     logout!.click();
     harness.detectChanges();
@@ -301,7 +301,7 @@ describe('A minha conta', () => {
     fixture.detectChanges();
 
     const input = fixture.nativeElement.querySelector('#account-new') as HTMLInputElement;
-    expect(input.className).toContain('min-h-10'); // gfField primitive applied
+    expect(input.className).toContain('min-h-11'); // gfField primitive applied
     expect(input.getAttribute('aria-invalid')).toBe('true');
     const describedBy = input.getAttribute('aria-describedby') ?? '';
     expect(describedBy).toContain('account-password-rules');
