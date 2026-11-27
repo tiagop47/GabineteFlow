@@ -124,12 +124,11 @@ public sealed class PatientPortalSessionController(
         if (User.FindFirstValue(PatientPortalSession.Clinic) != target.ClinicId.ToString())
             return Unauthorized();
         var ownerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var own = ownerId is null
-            ? null
-            : await identity.GetOwnContactAsync(target.ClinicId, ownerId, ct)
-                ?? await booking.GetPortalOwnContactAsync(target, ownerId, ct);
+        var pending = ownerId is null ? null : await booking.GetPortalOwnContactAsync(target, ownerId, ct);
+        var name = pending?.Name ?? User.FindFirstValue(PatientPortalSession.OwnName);
+        var phone = pending?.Phone ?? User.FindFirstValue(PatientPortalSession.OwnPhone);
         var email = User.FindFirstValue(PatientPortalSession.VerifiedEmail);
-        var contact = new PatientPortalContactView(own?.Name, own?.Phone, email);
+        var contact = new PatientPortalContactView(name, phone, email);
         return Ok(
             new PatientPortalSessionView(antiforgery.GetAndStoreTokens(HttpContext).RequestToken, contact)
         );
@@ -177,14 +176,44 @@ public sealed class PatientPortalSessionController(
         if (PortalOwner(target) is not { } ownerId)
             return Unauthorized();
         var receipt = await booking.RequestAsync(target, request, key, ownerId, ct);
-        await identity.SaveOwnContactAsync(
-            target.ClinicId,
-            ownerId,
-            request.Name ?? "",
-            request.Phone ?? "",
-            ct
-        );
+        await RememberContactInCookieAsync(request.Name, request.Phone);
         return StatusCode(201, receipt);
+    }
+
+    private async Task RememberContactInCookieAsync(string? name, string? phone)
+    {
+        var trimmedName = name?.Trim();
+        var trimmedPhone = phone?.Trim();
+        if (string.IsNullOrEmpty(trimmedName) && string.IsNullOrEmpty(trimmedPhone))
+            return;
+        var auth = await HttpContext.AuthenticateAsync(PatientPortalSession.Scheme);
+        var claims = User
+            .Claims.Where(c => c.Type is not (PatientPortalSession.OwnName or PatientPortalSession.OwnPhone))
+            .ToList();
+        if (!string.IsNullOrEmpty(trimmedName))
+            claims.Add(
+                new(PatientPortalSession.OwnName, trimmedName.Length > 100 ? trimmedName[..100] : trimmedName)
+            );
+        if (!string.IsNullOrEmpty(trimmedPhone))
+            claims.Add(
+                new(
+                    PatientPortalSession.OwnPhone,
+                    trimmedPhone.Length > 30 ? trimmedPhone[..30] : trimmedPhone
+                )
+            );
+        var props = auth.Properties is not null
+            ? new AuthenticationProperties
+            {
+                IssuedUtc = auth.Properties.IssuedUtc,
+                ExpiresUtc = auth.Properties.ExpiresUtc,
+                IsPersistent = auth.Properties.IsPersistent,
+            }
+            : null;
+        await HttpContext.SignInAsync(
+            PatientPortalSession.Scheme,
+            new ClaimsPrincipal(new ClaimsIdentity(claims, PatientPortalSession.Scheme)),
+            props
+        );
     }
 
     [HttpGet("{slug}/requests/{appointmentId:guid}/pre-intake")]

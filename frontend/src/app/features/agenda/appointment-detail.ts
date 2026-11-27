@@ -284,12 +284,16 @@ export class AppointmentDetail {
     IdentityMismatch: 'A identificação XD precisa de revisão.',
   };
   constructor() {
-    interval(15000)
-      .pipe(takeUntilDestroyed())
-      .subscribe(() => {
-        if (typeof document !== 'undefined' && document.hidden) return;
-        this.now.set(Date.now());
-      });
+    const destroyRef = inject(DestroyRef);
+    const tick = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.now.set(Date.now());
+    };
+    interval(15000).pipe(takeUntilDestroyed(destroyRef)).subscribe(tick);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', tick);
+      destroyRef.onDestroy(() => document.removeEventListener('visibilitychange', tick));
+    }
     effect((onCleanup) => {
       const id = this.id();
       this.refresh();
