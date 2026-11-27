@@ -353,6 +353,7 @@ export class Agenda {
     interval(60000)
       .pipe(takeUntilDestroyed(destroyRef))
       .subscribe(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
         this.now.set(Date.now());
         if (
           !this.refreshing() &&

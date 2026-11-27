@@ -1,42 +1,86 @@
 <main class="login-layout">
   <section class="intro">
-    <span class="login-brand">+ gabinete<span>flow</span></span>
-    <div>
-      <h1>Até já.</h1>
-      <p>Introduza a sua palavra-passe para voltar ao gabinete.</p>
+    <div class="login-brand">
+      <span class="brand-mark" aria-hidden="true">+</span>
+      @if (branding.custom()) { {{ branding.name() }} } @else {
+      <span>gabinete<b>flow</b></span>
+      }
+    </div>
+    <div class="flex flex-col gap-3">
+      <h1 class="intro-title">Até já.</h1>
+      <p class="m-0 text-sm text-brand-100">
+        Introduza a sua palavra-passe para voltar ao gabinete.
+      </p>
     </div>
   </section>
-  <section class="login-side">
+  <section class="login-side" aria-labelledby="lock-title">
     @if (account) {
     <form [formGroup]="form" (ngSubmit)="unlock()">
-      <h2>Ecrã bloqueado</h2>
-      <p>{{ account.username }}</p>
-      <label
-        >Palavra-passe<input
+      <h1 id="lock-title">Ecrã bloqueado</h1>
+      <div class="my-5 flex items-center gap-3 rounded-xl border border-line bg-subtle px-4 py-3">
+        <span class="avatar" aria-hidden="true">
+          {{ account.username.slice(0, 1).toUpperCase() }}
+        </span>
+        <span class="min-w-0 flex-1 font-semibold wrap-anywhere text-ink">
+          {{ account.username }}
+        </span>
+        <gf-icon name="lock" class="text-muted" />
+      </div>
+      <div class="field">
+        <label for="lock-password" class="text-sm font-medium text-ink">Palavra-passe</label>
+        <input
+          id="lock-password"
           #passwordInput
+          gfField
           type="password"
           formControlName="password"
           autocomplete="current-password"
           required
           maxlength="512"
-      /></label>
-      @if (error()) {
-      <div class="alert" role="alert">
-        {{ error() }} @if (navigationFailed()) {
-        <button class="text-button" type="button" (click)="reloadPage()">Recarregar página</button>
-        }
+        />
       </div>
+      @if (error()) {
+      <gf-alert tone="danger" class="my-4">
+        {{ error() }} @if (navigationFailed()) {
+        <button gfButton variant="quiet" type="button" class="mt-2" (click)="reloadPage()">
+          Recarregar página
+        </button>
+        }
+      </gf-alert>
       }
-      <button class="primary" type="submit" [disabled]="busy() || form.invalid">
+      <button
+        gfButton
+        variant="primary"
+        type="submit"
+        class="mt-2 w-full"
+        [disabled]="busy() || form.invalid"
+      >
         {{ busy() ? 'A desbloquear…' : 'Desbloquear' }}
       </button>
-      <button class="text-button" type="button" [disabled]="busy()" (click)="switchAccount()">
+      <button
+        gfButton
+        variant="quiet"
+        type="button"
+        class="mt-3 w-full"
+        [disabled]="busy()"
+        (click)="switchAccount()"
+      >
         Entrar com outra conta
       </button>
     </form>
     } @else {
-    <h2>Entre no gabinete</h2>
-    <button class="primary" (click)="switchAccount()">Entrar</button>
+    <div class="w-full max-w-sm">
+      <h1 id="lock-title">Entre no gabinete</h1>
+      <button
+        gfButton
+        variant="primary"
+        type="button"
+        class="mt-6 w-full"
+        (click)="switchAccount()"
+      >
+        Entrar
+      </button>
+    </div>
     }
   </section>
 </main>

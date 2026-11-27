@@ -124,7 +124,10 @@ public sealed class PatientPortalSessionController(
         if (User.FindFirstValue(PatientPortalSession.Clinic) != target.ClinicId.ToString())
             return Unauthorized();
         var ownerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var own = ownerId is null ? null : await booking.GetPortalOwnContactAsync(target, ownerId, ct);
+        var own = ownerId is null
+            ? null
+            : await identity.GetOwnContactAsync(target.ClinicId, ownerId, ct)
+                ?? await booking.GetPortalOwnContactAsync(target, ownerId, ct);
         var email = User.FindFirstValue(PatientPortalSession.VerifiedEmail);
         var contact = new PatientPortalContactView(own?.Name, own?.Phone, email);
         return Ok(
@@ -173,7 +176,15 @@ public sealed class PatientPortalSessionController(
         var target = await booking.ResolveAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
             return Unauthorized();
-        return StatusCode(201, await booking.RequestAsync(target, request, key, ownerId, ct));
+        var receipt = await booking.RequestAsync(target, request, key, ownerId, ct);
+        await identity.SaveOwnContactAsync(
+            target.ClinicId,
+            ownerId,
+            request.Name ?? "",
+            request.Phone ?? "",
+            ct
+        );
+        return StatusCode(201, receipt);
     }
 
     [HttpGet("{slug}/requests/{appointmentId:guid}/pre-intake")]

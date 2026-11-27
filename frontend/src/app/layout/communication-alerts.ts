@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { interval, startWith, switchMap, catchError, of } from 'rxjs';
+import { EMPTY, interval, startWith, switchMap, catchError, of } from 'rxjs';
 import { Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 
@@ -47,8 +47,11 @@ export class CommunicationAlerts implements OnInit {
       return;
     interval(REFRESH_MS)
       .pipe(
-        startWith(0),
-        switchMap(() => this.api.communicationsHealth().pipe(catchError(() => of(null)))),
+        startWith(-1),
+        switchMap((tick) => {
+          if (tick >= 0 && typeof document !== 'undefined' && document.hidden) return EMPTY;
+          return this.api.communicationsHealth().pipe(catchError(() => of(null)));
+        }),
         takeUntilDestroyed(this.destroyed),
       )
       .subscribe((health) => this.warnings.set(health?.warnings ?? []));

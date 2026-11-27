@@ -73,6 +73,22 @@ import { Icon } from './icon';
     dialog[open] {
       display: flex;
       flex-direction: column;
+      animation: gf-dialog-in var(--duration-panel) var(--ease-motion);
+    }
+    @keyframes gf-dialog-in {
+      from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.98);
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      dialog[open] {
+        animation: none;
+      }
     }
     .dialog-header {
       flex: none;
