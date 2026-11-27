@@ -40,7 +40,8 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         await db
             .Articles.AsNoTracking()
             .Where(x => x.ClinicId == clinic)
-            .OrderBy(x => x.Name)
+            .OrderByDescending(x => x.Active && !x.DiscontinuedInXd && x.Price > 0)
+            .ThenBy(x => x.Name)
             .Take(MaxCatalogRows)
             .Select(x => new ArticleView(
                 x.Id,

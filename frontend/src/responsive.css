@@ -28,7 +28,7 @@
   }
 }
 
-/* Phones and tablets: below 16px iOS zooms the page when a field gets focus, and every target stays at 40px.
+/* Phones and tablets: below 16px iOS zooms the page when a field gets focus, and every target stays at 44px.
    Sits in a cascade layer, so !important is what wins over component styles. */
 @media screen and (max-width: 1024px), screen and (pointer: coarse) {
   input:not([type='checkbox']):not([type='radio']):not([type='range']),
@@ -37,20 +37,20 @@
     font-size: 16px !important;
   }
   .icon-button {
-    width: 40px !important;
-    height: 40px !important;
+    width: 44px !important;
+    height: 44px !important;
   }
   .chip-preset {
-    min-height: 40px !important;
+    min-height: 44px !important;
   }
   .text-button {
     display: inline-flex;
     align-items: center;
-    min-height: 40px !important;
+    min-height: 44px !important;
   }
   label:has(> input[type='checkbox']),
   label:has(> input[type='radio']) {
-    min-height: 40px !important;
+    min-height: 44px !important;
     align-items: center;
   }
 }
