@@ -227,6 +227,7 @@ public sealed class Appointment : ClinicEntity
         if (
             !(Attendance == "Expected" && target == "Arrived")
             && !(Attendance == "Arrived" && target == "InService")
+            && !(Attendance == "Arrived" && target == "Expected")
         )
             throw new DomainException("Transição de presença inválida.");
         Attendance = target;
