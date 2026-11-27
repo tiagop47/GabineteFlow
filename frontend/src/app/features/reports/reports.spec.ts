@@ -8,6 +8,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { ActivityReport, DailySummaryReport } from '../../core/models';
 import { buildDailySummaryCsv, Reports } from './reports';
+import { ReloadProtection } from '../../core/app-update';
 
 registerLocaleData(localePt);
 
@@ -40,6 +41,24 @@ describe('Datas dos relatórios no fuso do gabinete', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+  });
+
+  it('protects a draft count even when it belongs to another day', () => {
+    const fixture = TestBed.createComponent(Reports);
+    const reports = fixture.componentInstance;
+    const protection = TestBed.inject(ReloadProtection);
+    expect(protection.blocked()).toBe(false);
+    reports['blindForm'].markAsDirty();
+    expect(protection.blocked()).toBe(true);
+    reports['cashDrafts'].set('2026-11-20', reports['blindForm'].getRawValue());
+    reports['blindForm'].markAsPristine();
+    expect(protection.blocked()).toBe(true);
+    reports['cashDrafts'].clear();
+    expect(protection.blocked()).toBe(false);
+    reports['busy'].set(true);
+    expect(protection.blocked()).toBe(true);
+    fixture.destroy();
+    expect(protection.blocked()).toBe(false);
   });
 
   describe.each([

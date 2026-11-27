@@ -13,6 +13,13 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Caixa e aviso de atualização (concluído, aceitação pendente)
+
+Dono: executor ux/caixa-pwa. Caixa/Relatórios: atalho, aviso prévio de fecho, método sob o tipo, botões partilhados e cabeçalho a 1024 px. Revisão carregada no build e comparação com health, com proteção de formulários, contagens, movimentos e cestos/vendas pendentes.
+Prova local em 27/11: 148 testes Vitest (5 ficheiros), 2 cenários Edge com API simulada, lint, lint:ui, contraste, format:check e build aprovados; revisão no HTML compilado verificada. Capturas em `.local/captures/*1024.png`, logs `.local/caixa-*-final.log`.
+Reservas libertadas; revisão/integração pelo coordenador. Sem backend, contentores, dados reais, SMS ou push. Falta confirmar troca de revisão em deploy HTTPS na VPS.
+
+
 ### 2026-11-26 — Codex — Menu lateral simples (concluído, aceitação pendente)
 
 Dono: executor em `ux/menu-simples`. Shell, testes, atalho existente «Nova venda» na Caixa e contrato UI; rotas/capacidades/backend preservados. Vitest shell: 26/26; lint, lint:ui, format:check e build passam. Edge sintético: 4/4; capturas líder/receção 1440/390 em `.local/captures/`. Teste visual antigo mantém a asserção de zero scroll e falha com Gestão aberta (742/604 px a 1366×768); decisão e baselines pendentes em `ESTADO-PRODUTO.md`. Reservas libertadas; revisão e gate integral do integrador. Sem contentores nem push.
