@@ -394,10 +394,23 @@
         </button>
       </div>
       <p class="help">
-        Registe as máquinas que só podem ser usadas por um cliente de cada vez. Num serviço que
-        precisa de uma máquina, a marcação só é possível quando o profissional e a máquina estão
-        livres.
+        Máquinas de uso exclusivo: cada uma só pode ser usada por um cliente de cada vez.
       </p>
+      <details class="group">
+        <summary
+          class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+        >
+          <gf-icon
+            name="chevron"
+            class="transition-transform duration-150 ease-out group-open:rotate-90"
+          />
+          <span>Saber mais</span>
+        </summary>
+        <p class="help mt-1">
+          Num serviço que precisa de uma máquina, a marcação só é possível quando o profissional e a
+          máquina estão livres.
+        </p>
+      </details>
       @if (equipmentError()) {
       <gf-alert tone="danger" class="mt-3">
         {{ equipmentError() }}
@@ -569,10 +582,21 @@
           <gf-icon name="plus" />{{ typeFormOpen() ? 'Fechar formulário' : 'Novo tipo' }}
         </button>
       </div>
-      <p class="help">
-        Agrupe os serviços e, se necessário, defina especialidades como Fisioterapia ou Osteopatia.
-        Funcionários e líder fazem parte da organização independentemente destas classificações.
-      </p>
+      <p class="help">Tipos agrupam serviços; especialidades como Fisioterapia são opcionais.</p>
+      <details class="group">
+        <summary
+          class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+        >
+          <gf-icon
+            name="chevron"
+            class="transition-transform duration-150 ease-out group-open:rotate-90"
+          />
+          <span>Saber mais</span>
+        </summary>
+        <p class="help mt-1">
+          Funcionários e líder fazem parte da organização independentemente destas classificações.
+        </p>
+      </details>
       @if (typesError()) {
       <gf-alert tone="danger" class="mt-3">
         {{ typesError() }}
@@ -996,10 +1020,23 @@
       </div>
       }
       <p class="help">
-        A conta é criada em Funcionários. Este perfil associa a pessoa à agenda do gabinete; a
-        especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda se
-        também atender clientes.
+        A conta é criada em Funcionários; aqui associa-se a pessoa à agenda do gabinete.
       </p>
+      <details class="group">
+        <summary
+          class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+        >
+          <gf-icon
+            name="chevron"
+            class="transition-transform duration-150 ease-out group-open:rotate-90"
+          />
+          <span>Saber mais</span>
+        </summary>
+        <p class="help mt-1">
+          A especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda
+          se também atender clientes.
+        </p>
+      </details>
     </section>
     }
   </div>
@@ -1028,8 +1065,8 @@
         <h2 id="workspace-heading">Identifique o gabinete</h2>
       </div>
       <p class="help">
-        Configure este espaço de trabalho e a sua impressão. Os clientes pertencem à organização e
-        são partilhados entre os seus gabinetes.
+        Nome, fuso e impressão deste espaço de trabalho; os clientes são partilhados entre os
+        gabinetes da organização.
       </p>
       <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
         <div class="form-actions">
@@ -1086,10 +1123,23 @@
           }
         </fieldset>
         <p class="help">
-          O fuso define as horas apresentadas na agenda. A alteração mantém o instante das marcações
-          existentes, mas pode mudar a hora apresentada. A largura de impressão é própria deste
-          gabinete; a altura do talão adapta-se ao conteúdo.
+          O fuso define as horas da agenda; a largura do talão é própria deste gabinete.
         </p>
+        <details class="group">
+          <summary
+            class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+          >
+            <gf-icon
+              name="chevron"
+              class="transition-transform duration-150 ease-out group-open:rotate-90"
+            />
+            <span>Saber mais</span>
+          </summary>
+          <p class="help mt-1">
+            A alteração do fuso mantém o instante das marcações existentes, mas pode mudar a hora
+            apresentada. A altura do talão adapta-se ao conteúdo.
+          </p>
+        </details>
         @if (workspaceForm.touched && workspaceForm.invalid) {
         <p class="field-error" role="alert">
           Indique um nome com até 100 caracteres, um fuso horário e uma largura inteira entre 40 e
@@ -1104,8 +1154,8 @@
         <h2 id="modules-heading">Módulos da organização</h2>
       </div>
       <p class="help">
-        As licenças aplicam-se a todos os gabinetes da empresa. A ativação é gerida pela
-        administração da plataforma.
+        As licenças aplicam-se a todos os gabinetes; a ativação é gerida pela administração da
+        plataforma.
       </p>
 
       <div class="modules-grid">
