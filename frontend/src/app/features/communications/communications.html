@@ -468,17 +468,24 @@
         />
         Automação de aniversário ativa
       </label>
-      <p class="m-0 text-sm text-muted">
-        Às 12:00 no fuso do gabinete, para clientes com data de nascimento válida na ficha e
-        telemóvel, exceto quem recusou. Com ligação XD, prevalece a data do XD. Um SMS por cliente e
-        por ano, mesmo com vários gabinetes. Em anos comuns, 29/02 é celebrado a 28/02.
-      </p>
-      <p class="m-0 mt-2 text-sm text-muted">
-        Texto: «Parabens, [primeiro nome]! A equipa de [gabinete] deseja-lhe um feliz aniversario.»,
-        sem acentos para ocupar um só SMS. Não segue para quem recusou o SMS de aniversário na
-        ficha. Exige canal SMS configurado, licença e créditos. Ativar esta automação não ativa o
-        modo Live.
-      </p>
+      <details>
+        <summary
+          class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+        >
+          Como funciona
+        </summary>
+        <p class="m-0 mt-2 text-sm text-muted">
+          Às 12:00 no fuso do gabinete, para clientes com data de nascimento válida na ficha e
+          telemóvel, exceto quem recusou. Com ligação XD, prevalece a data do XD. Um SMS por cliente
+          e por ano, mesmo com vários gabinetes. Em anos comuns, 29/02 é celebrado a 28/02.
+        </p>
+        <p class="m-0 mt-2 text-sm text-muted">
+          Texto: «Parabens, [primeiro nome]! A equipa de [gabinete] deseja-lhe um feliz
+          aniversario.», sem acentos para ocupar um só SMS. Não segue para quem recusou o SMS de
+          aniversário na ficha. Exige canal SMS configurado, licença e créditos. Ativar esta
+          automação não ativa o modo Live.
+        </p>
+      </details>
       @if (settings()?.birthdayLastResult) {
       <p class="m-0 mt-2 text-sm" role="status">{{ settings()?.birthdayLastResult }}</p>
       <p class="m-0 mt-1 text-xs text-muted">
