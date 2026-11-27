@@ -148,6 +148,16 @@ public sealed class PublicStoresPersistenceTests(PostgresFixture fixture) : ICla
             .EnumerateArray()
             .ToList();
 
+        using var companyResponse = await client.GetAsync("/api/public/home");
+        companyResponse.EnsureSuccessStatusCode();
+        Assert.True(companyResponse.Headers.CacheControl!.NoStore);
+        var companyHome =
+            await companyResponse.Content.ReadFromJsonAsync<GabineteFlow.Application.Dtos.PublicCompanyHomePage>();
+        Assert.Equal(2, companyHome!.Zones.Count);
+        Assert.Equal(["loja-dois", "loja-um"], companyHome.Zones.Select(x => x.Slug).OrderBy(x => x));
+        Assert.All(companyHome.Zones, zone => Assert.True(zone.HasOtherStores));
+        Assert.Null(companyHome.Zones.Single(x => x.Slug == "loja-dois").Contacts);
+
         Assert.Equal(2, stores.Count);
         var bySlug = stores.ToDictionary(x => x.GetProperty("slug").GetString()!);
         Assert.Equal(["loja-dois", "loja-um"], bySlug.Keys.OrderBy(x => x).ToArray());

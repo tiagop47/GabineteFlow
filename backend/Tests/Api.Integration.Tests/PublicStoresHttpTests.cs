@@ -248,6 +248,94 @@ public sealed class PublicStoresHttpTests
         Assert.False(body.GetProperty("hasOtherStores").GetBoolean());
     }
 
+    [Theory]
+    [InlineData("Empresa publicada")]
+    [InlineData(null)]
+    public async Task PublicBooking_company_home_returns_public_zones_and_company_name(string? companyName)
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var clinic = Guid.NewGuid();
+        var otherClinic = Guid.NewGuid();
+        var directory = new Mock<IPublicStoreDirectory>(MockBehavior.Strict);
+        directory
+            .Setup(x => x.GetScopeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicStoreScope(Organization, [clinic, otherClinic], companyName));
+        var repository = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
+        repository
+            .Setup(x =>
+                x.ListPublishedStoresAsync(
+                    Organization,
+                    It.Is<IReadOnlyCollection<Guid>>(ids =>
+                        ids.Count == 2 && ids.Contains(clinic) && ids.Contains(otherClinic)
+                    ),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([
+                new PublicStoreRow(clinic, "norte", "Norte", null, null, null, null, false, true),
+                new PublicStoreRow(otherClinic, "sul", "Sul", null, null, null, null, false, false),
+            ]);
+        repository
+            .Setup(x => x.GetEnabledHomeAsync(clinic, "norte", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicHomeContent("Norte", "Europe/Lisbon", null, null, [], [], []));
+        repository
+            .Setup(x => x.GetEnabledHomeAsync(otherClinic, "sul", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new PublicHomeContent("Sul", "Europe/Lisbon", null, null, [], [], [], BookingEnabled: false)
+            );
+        var modules = new Mock<IOrganizationModules>(MockBehavior.Strict);
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(Organization, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        using var factory = Public(root, repository, directory, modules);
+        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var response = await client.GetAsync("/api/public/home");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var body = await response.Content.ReadFromJsonAsync<PublicCompanyHomePage>();
+        Assert.Equal(companyName ?? "Norte", body!.CompanyName);
+        Assert.Equal(["norte", "sul"], body.Zones.Select(zone => zone.Slug));
+        Assert.All(body.Zones, zone => Assert.True(zone.HasOtherStores));
+        Assert.True(body.Zones[1].BookingPaused);
+        repository.VerifyAll();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task PublicBooking_company_home_fails_closed_without_scope_active_clinics_or_license(
+        int scenario
+    )
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        var directory = new Mock<IPublicStoreDirectory>(MockBehavior.Strict);
+        directory
+            .Setup(x => x.GetScopeAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                scenario == 0
+                    ? null
+                    : new PublicStoreScope(
+                        Organization,
+                        scenario == 1 ? [] : [Guid.NewGuid()],
+                        "Private company"
+                    )
+            );
+        var repository = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
+        var modules = new Mock<IOrganizationModules>();
+        using var factory = Public(root, repository, directory, modules);
+        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var response = await client.GetAsync("/api/public/home");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var body = await response.Content.ReadFromJsonAsync<PublicCompanyHomePage>();
+        Assert.Equal("", body!.CompanyName);
+        Assert.Empty(body.Zones);
+        repository.VerifyNoOtherCalls();
+    }
+
     private static WebApplicationFactory<Program> Public(
         ControllerTests.ControllerFactory root,
         Mock<IOnlineBookingRepository> booking,

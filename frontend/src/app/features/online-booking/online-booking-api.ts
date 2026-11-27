@@ -324,6 +324,11 @@ export interface PublicHomePage {
   hasOtherStores?: boolean;
 }
 
+export interface PublicCompanyHomePage {
+  companyName: string;
+  zones: PublicHomePage[];
+}
+
 export interface PublicStoreItem {
   slug: string;
   name: string;
@@ -400,6 +405,12 @@ export class OnlineBookingApi {
       `/api/public/booking/${encodeURIComponent(slug)}/equipment-availability`,
       { context: this.anonymousContext() },
     );
+  }
+
+  companyHome() {
+    return this.http.get<PublicCompanyHomePage>('/api/public/home', {
+      context: this.anonymousContext(),
+    });
   }
 
   stores() {

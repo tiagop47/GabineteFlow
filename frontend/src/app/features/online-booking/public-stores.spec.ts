@@ -1,189 +1,209 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+﻿import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Meta, Title } from '@angular/platform-browser';
-import { provideRouter, Router } from '@angular/router';
-import { PublicStoreItem } from './online-booking-api';
+import { Title } from '@angular/platform-browser';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
+import { BehaviorSubject } from 'rxjs';
+import { PublicHomePage } from './online-booking-api';
 import { PublicStores } from './public-stores';
 
 @Component({ template: '', changeDetection: ChangeDetectionStrategy.OnPush })
 class StorePageStub {}
 
-describe('Escolha de estabelecimento (/lojas)', () => {
+describe('Página pública da empresa (/lojas)', () => {
   let fixture: ComponentFixture<PublicStores>;
   let http: HttpTestingController;
-  let title: Title;
-  let meta: Meta;
-
-  const stores: PublicStoreItem[] = [
-    {
-      slug: 'espaco-lousada',
-      name: 'Espaço Lousada',
-      addressLine: 'Rua Central, 10',
-      postalCode: '4620-000',
-      city: 'Lousada',
-      phone: '+351 255 000 001',
-      coverImageUrl: '/api/public/booking/espaco-lousada/cover',
-      bookingEnabled: true,
+  const params = new BehaviorSubject(convertToParamMap({}));
+  const zone = (slug: string, name: string): PublicHomePage => ({
+    slug,
+    clinicName: name,
+    timeZone: 'Europe/Lisbon',
+    tagline: null,
+    about: null,
+    intro: null,
+    highlights: [],
+    bookingAvailable: true,
+    contacts: {
+      addressLine: 'Rua de teste, 10',
+      postalCode: '4000-000',
+      city: 'Porto',
+      phone: '+351 220 000 001',
+      email: 'teste@example.invalid',
+      openingHours: 'Segunda a sexta: 09:00–18:00',
     },
-    {
-      slug: 'espaco-paredes',
-      name: 'Espaço Paredes',
-      addressLine: null,
-      postalCode: '4590-000',
-      city: 'Paredes',
-      phone: null,
-      coverImageUrl: null,
-      bookingEnabled: false,
-    },
-    {
-      slug: 'espaco-penafiel',
-      name: 'Espaço Penafiel',
-      addressLine: 'Avenida Sul, 5',
-      postalCode: '4560-000',
-      city: 'Penafiel',
-      phone: '---',
-      coverImageUrl: null,
-      bookingEnabled: true,
-    },
-  ];
-
+    services: [
+      {
+        id: 'service',
+        name: `Serviço ${name}`,
+        durationMinutes: 30,
+        description: 'Descrição pública',
+        category: null,
+      },
+    ],
+    team: [{ id: 'person', name: `Profissional ${name}`, imageUrl: null }],
+    equipment: [
+      { id: 'equipment', name: `Equipamento ${name}`, description: 'Equipamento publicado' },
+    ],
+    news: [
+      {
+        id: 'news',
+        title: `Novidade ${name}`,
+        body: 'Texto publicado',
+        publishedAt: slug === 'norte' ? '2026-11-01T12:00:00Z' : '2026-11-20T12:00:00Z',
+      },
+    ],
+  });
+  const zones = [zone('norte', 'Norte'), zone('sul', 'Sul')];
   const root = () => fixture.nativeElement as HTMLElement;
+  const load = (items = zones) => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/home').flush({ companyName: 'Empresa de teste', zones: items });
+    fixture.detectChanges();
+  };
+  const chip = (text: string) =>
+    Array.from(root().querySelectorAll<HTMLButtonElement>('[role="group"] button')).find(
+      (button) => button.textContent?.trim() === text,
+    )!;
 
   beforeEach(() => {
+    params.next(convertToParamMap({}));
     TestBed.configureTestingModule({
       imports: [PublicStores],
       providers: [
-        provideRouter([
-          { path: 'lojas', component: PublicStores },
-          { path: 'g/:slug', component: StorePageStub },
-        ]),
+        provideRouter([{ path: 'g/:slug', component: StorePageStub }]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: { queryParamMap: params } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
-    title = TestBed.inject(Title);
-    meta = TestBed.inject(Meta);
-    title.setTitle('GabineteFlow');
-    meta.removeTag('name="description"');
     fixture = TestBed.createComponent(PublicStores);
   });
-
   afterEach(() => {
     http.verify();
     fixture.destroy();
   });
 
-  it('mostra esqueleto enquanto carrega e lista os estabelecimentos com estado, ações e contactos', () => {
+  it('agrega as secções públicas, contactos e ligações de marcação de todas as zonas', () => {
     fixture.detectChanges();
-    expect(root().querySelector('.sr-only[role="status"]')?.textContent).toContain(
-      'A carregar estabelecimentos.',
-    );
     expect(root().querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
-
-    http.expectOne('/api/public/stores').flush({ stores });
-    fixture.detectChanges();
-
-    expect(title.getTitle()).toBe('Estabelecimentos · GabineteFlow');
-    const description = meta.getTag('name="description"')?.getAttribute('content') ?? '';
-    expect(description).toContain('estabelecimento');
-    expect(description).not.toContain('consulta');
-    expect(description).not.toContain('loja');
-
-    const cards = root().querySelectorAll('article');
-    expect(cards).toHaveLength(3);
-    expect(cards[0].textContent).toContain('Espaço Lousada');
-    expect(cards[0].textContent).toContain('Rua Central, 10, 4620-000 Lousada');
-    expect(cards[0].textContent).toContain('+351 255 000 001');
-    expect(cards[0].querySelector('[data-testid="store-status-badge"]')?.textContent?.trim()).toBe(
-      'Marcação online',
-    );
-    const cover = cards[0].querySelector('img');
-    expect(cover?.getAttribute('src')).toContain('/api/public/booking/espaco-lousada/cover');
-    expect(cover?.getAttribute('alt')).toBe('');
-
-    expect(root().querySelector('h1')?.textContent?.trim()).toBe('Escolha o estabelecimento');
-
-    const links = Array.from(cards[0].querySelectorAll<HTMLAnchorElement>('a[gfButton]'));
-    expect(links.map((a) => a.getAttribute('href'))).toEqual([
-      '/marcar/espaco-lousada',
-      '/g/espaco-lousada',
+    load();
+    expect(TestBed.inject(Title).getTitle()).toBe('Empresa de teste · GabineteFlow');
+    expect(root().querySelector('h1')?.textContent).toContain('Empresa de teste');
+    expect(chip('Todas as zonas').getAttribute('aria-pressed')).toBe('true');
+    for (const id of ['servicos', 'equipamentos', 'equipa', 'novidades', 'contactos']) {
+      expect(
+        root().querySelectorAll(`#${id} article, #${id} gf-public-equipment-card`).length,
+      ).toBeGreaterThanOrEqual(2);
+    }
+    expect(root().querySelectorAll('#servicos gf-badge')).toHaveLength(2);
+    expect(root().querySelector('a[href="/marcar/norte?servico=service"]')).not.toBeNull();
+    expect(root().querySelector('a[href="/marcar/sul?profissional=person"]')).not.toBeNull();
+    expect(root().querySelector('a[href="/g/norte"]')).not.toBeNull();
+    expect(root().querySelector('a[href^="tel:"]')).not.toBeNull();
+    expect(root().querySelector('a[href="mailto:teste@example.invalid"]')).not.toBeNull();
+    expect(root().querySelector('#contactos')?.textContent).toContain('09:00–18:00');
+    const news = root().querySelectorAll('#novidades h3');
+    expect(Array.from(news).map((item) => item.textContent?.trim())).toEqual([
+      'Novidade Sul',
+      'Novidade Norte',
     ]);
-    expect(links[0].textContent?.trim()).toBe('Marcar: Espaço Lousada');
-    expect(links[1].textContent?.trim()).toBe('Ver página: Espaço Lousada');
+  });
 
-    // Estabelecimento sem marcação online não oferece «Marcar», mostra estado e capa neutra.
-    const paredes = cards[1].querySelectorAll('a[gfButton]');
-    expect(paredes).toHaveLength(1);
-    expect(paredes[0].getAttribute('href')).toBe('/g/espaco-paredes');
-    expect(cards[1].querySelector('[data-testid="store-status-badge"]')?.textContent?.trim()).toBe(
-      'Só informações',
+  it('sincroniza o chip Zona com a URL sem recarregar os dados', async () => {
+    load();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    chip('Sul').click();
+    expect(navigate).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({ queryParams: { zona: 'sul' }, queryParamsHandling: 'merge' }),
     );
-    expect(cards[1].querySelector('img')).toBeNull();
-    expect(cards[1].querySelector('[data-testid="store-cover-placeholder"]')).not.toBeNull();
-
-    // Telefone sem algarismos fica como texto, sem ligação tel:.
-    const penafiel = cards[2];
-    expect(penafiel.querySelector('a[href^="tel:"]')).toBeNull();
-    expect(penafiel.textContent).toContain('---');
-
-    // Uma capa indisponível cai para a ilustração neutra sem afetar o cartão.
-    cover?.dispatchEvent(new Event('error'));
+    params.next(convertToParamMap({ zona: 'sul' }));
     fixture.detectChanges();
-    expect(cards[0].querySelector('img')).toBeNull();
-    expect(cards[0].querySelector('[data-testid="store-cover-placeholder"]')).not.toBeNull();
-    expect(cards[0].textContent).toContain('Espaço Lousada');
+    expect(chip('Sul').getAttribute('aria-pressed')).toBe('true');
+    for (const id of ['servicos', 'equipamentos', 'equipa', 'novidades', 'contactos']) {
+      expect(root().querySelector(`#${id}`)?.textContent).toContain('Sul');
+      expect(root().querySelector(`#${id}`)?.textContent).not.toContain('Norte');
+    }
+    expect(root().querySelectorAll('#servicos gf-badge')).toHaveLength(0);
+    chip('Todas as zonas').click();
+    expect(navigate).toHaveBeenLastCalledWith(
+      [],
+      expect.objectContaining({ queryParams: { zona: null } }),
+    );
+    params.next(convertToParamMap({}));
+    fixture.detectChanges();
+    expect(root().querySelectorAll('#servicos article')).toHaveLength(2);
   });
 
-  it('redireciona para a página do estabelecimento quando só existe um publicado', async () => {
+  it('aplica ?zona= inicial e acompanha voltar/avançar; zona desconhecida mostra todas', () => {
+    params.next(convertToParamMap({ zona: 'norte' }));
+    load();
+    expect(root().querySelectorAll('#servicos article')).toHaveLength(1);
+    expect(root().querySelector('#servicos')?.textContent).toContain('Norte');
+    params.next(convertToParamMap({ zona: 'inexistente' }));
     fixture.detectChanges();
-    http.expectOne('/api/public/stores').flush({ stores: [stores[0]] });
+    expect(chip('Todas as zonas').getAttribute('aria-pressed')).toBe('true');
+    expect(root().querySelectorAll('#servicos article')).toHaveLength(2);
+  });
+
+  it('redireciona uma só zona com replaceUrl e sem mostrar filtros', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate');
+    load([zones[0]]);
     await fixture.whenStable();
-    fixture.detectChanges();
-    expect(TestBed.inject(Router).url).toBe('/g/espaco-lousada');
+    expect(navigate).toHaveBeenCalledWith(['/g', 'norte'], { replaceUrl: true });
+    expect(TestBed.inject(Router).url).toBe('/g/norte');
+    expect(root().querySelector('[aria-label="Filtrar por zona"]')).toBeNull();
   });
 
-  it('mostra erro quando o redirecionamento de estabelecimento único falha', async () => {
+  it('mostra erro quando o redirecionamento falha', async () => {
     vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
-    fixture.detectChanges();
-    http.expectOne('/api/public/stores').flush({ stores: [stores[0]] });
+    load([zones[0]]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect(root().textContent).toContain('Não foi possível carregar a página');
-    expect(root().querySelector('.sr-only[role="status"]')).toBeNull();
   });
 
-  it('mostra o link discreto «Área da equipa» para /entrar', () => {
-    fixture.detectChanges();
-    http.expectOne('/api/public/stores').flush({ stores });
-    fixture.detectChanges();
-
-    const link = root().querySelector<HTMLAnchorElement>('footer a[href="/entrar"]');
-    expect(link?.textContent?.trim()).toBe('Área da equipa');
+  it('esconde secções vazias e não oferece marcação quando suspensa', () => {
+    load(
+      zones.map((zone) => ({
+        ...zone,
+        contacts: null,
+        services: [],
+        team: [],
+        equipment: [],
+        news: [],
+        bookingAvailable: false,
+      })),
+    );
+    expect(root().querySelector('#servicos')).toBeNull();
+    expect(root().querySelector('#equipamentos')).toBeNull();
+    expect(root().querySelector('#equipa')).toBeNull();
+    expect(root().querySelector('#novidades')).toBeNull();
+    expect(root().querySelector('a[href^="/marcar"]')).toBeNull();
+    expect(root().querySelector('a[href^="tel:"]')).toBeNull();
+    expect(root().querySelectorAll('#contactos article')).toHaveLength(2);
   });
 
-  it('mostra estado vazio quando não há estabelecimentos publicados', () => {
-    fixture.detectChanges();
-    http.expectOne('/api/public/stores').flush({ stores: [] });
-    fixture.detectChanges();
+  it('mantém a ligação discreta Área da equipa', () => {
+    load();
+    expect(root().querySelector('footer a[href="/entrar"]')?.textContent?.trim()).toBe(
+      'Área da equipa',
+    );
+  });
+  it('mostra estado vazio', () => {
+    load([]);
     expect(root().textContent).toContain('Sem estabelecimentos disponíveis');
-    expect(root().querySelectorAll('article')).toHaveLength(0);
+    expect(root().querySelector('[aria-label="Filtrar por zona"]')).toBeNull();
   });
-
-  it('mostra erro com repetição quando a leitura falha', () => {
+  it('permite repetir após falha', () => {
     fixture.detectChanges();
-    http.expectOne('/api/public/stores').flush('erro', { status: 500, statusText: 'Erro' });
+    http.expectOne('/api/public/home').flush('erro', { status: 500, statusText: 'Erro' });
     fixture.detectChanges();
     expect(root().textContent).toContain('Não foi possível carregar a página');
-
-    const retry = root().querySelector<HTMLButtonElement>('button[gfButton]');
-    expect(retry?.textContent?.trim()).toBe('Tentar novamente');
-    retry?.click();
-    fixture.detectChanges();
-    http.expectOne('/api/public/stores').flush({ stores });
-    fixture.detectChanges();
-    expect(root().querySelectorAll('article')).toHaveLength(3);
+    root().querySelector<HTMLButtonElement>('button[gfButton]')?.click();
+    load();
+    expect(root().querySelectorAll('#servicos article')).toHaveLength(2);
   });
 });

@@ -286,8 +286,8 @@ const LOADED_CASES: LoadedScreenCase[] = [
     options: { role: 'anonymous' },
     auditAllViewports: true,
     ready: async (page) => {
-      await expect(page.getByRole('heading', { name: 'Escolha o estabelecimento' })).toBeVisible();
-      await expect(page.getByTestId('store-status-badge')).toHaveCount(3);
+      await expect(page.getByRole('heading', { level: 1, name: 'Clínica Tejo' })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Filtrar por zona' })).toBeVisible();
     },
     checkKeyboard: async (page) => {
       await page.keyboard.press('Tab');

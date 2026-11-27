@@ -33,7 +33,7 @@ public sealed class DatabasePublicStoreDirectory(string connectionString) : IPub
                 .OrderBy(x => x.Name)
                 .Select(x => x.Id)
                 .ToListAsync(ct);
-            scope = new PublicStoreScope(company.Id, clinicIds);
+            scope = new PublicStoreScope(company.Id, clinicIds, company.TradeName ?? company.LegalName);
         }
         await transaction.CommitAsync(ct);
         return scope;

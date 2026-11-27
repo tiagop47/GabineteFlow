@@ -34,6 +34,13 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
         return Ok(await booking.GetHomeAsync(slug, ct));
     }
 
+    [HttpGet("~/api/public/home")]
+    public async Task<ActionResult<PublicCompanyHomePage>> CompanyHome(CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await booking.GetCompanyHomeAsync(ct));
+    }
+
     /// <summary>Store chooser of the installation (/lojas): only published pages of active establishments.
     /// Lives outside the {slug} route so a clinic literally named "stores" keeps its own address.</summary>
     [HttpGet("~/api/public/stores")]
