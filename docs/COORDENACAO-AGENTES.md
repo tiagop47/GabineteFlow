@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Devin — Menos ruído em gestão/ficha/pública (concluído)
+
+Dono: executor delegado em `ux/simples-ui`. Só templates/estilos/asserções E2E: `team.html`, `articles.html`, `patients.html`, `communications.html`, `settings.html`, `online-booking-rules-tab.html`, `patient-detail.html`, `public-equipment-card.html`, `offline.html`, `menu.visual.ts`, `shell.visual.ts`; sem comportamento, backend ou rotas. Vitest dos 9 specs tocados: 220/220; ESLint, lint:ui, format:check e build passam. `menu.visual.ts` 4/4; `shell.visual.ts` aplica a decisão do coordenador (Gestão pode rolar; menu fechado sem scroll). Snapshots visuais já estavam desatualizados em HEAD antes deste lote (falhas idênticas com e sem as alterações: shell, loaded 26/27, booking-equipment) — regeneração fica para o integrador. Capturas 1024 px em `.local/captures/`. Reservas libertadas; sem contentores nem push.
+
 ### 2026-11-26 — Codex — Menu lateral simples (concluído, aceitação pendente)
 
 Dono: executor em `ux/menu-simples`. Shell, testes, atalho existente «Nova venda» na Caixa e contrato UI; rotas/capacidades/backend preservados. Vitest shell: 26/26; lint, lint:ui, format:check e build passam. Edge sintético: 4/4; capturas líder/receção 1440/390 em `.local/captures/`. Teste visual antigo mantém a asserção de zero scroll e falha com Gestão aberta (742/604 px a 1366×768); decisão e baselines pendentes em `ESTADO-PRODUTO.md`. Reservas libertadas; revisão e gate integral do integrador. Sem contentores nem push.
