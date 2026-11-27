@@ -55,9 +55,9 @@ Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_
 
 | Primitiva | Utilização |
 | --- | --- |
-| Botão/link | `<button gfButton variant="primary">Guardar</button>`; primary, secondary, quiet, danger; type=button por omissão, type=submit explícito em formulários |
-| Campo | `<label>Nome<input gfField required /></label>`; também select/textarea; validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável |
-| Cartão | `<section gfCard class="p-4">...</section>`; conteúdo e espaçamento compostos com utilitários |
+| Botão/link | `<button gfButton variant="primary">Guardar</button>`; primary, secondary, quiet, danger; pílula (`rounded-full`, `min-h-11`) por omissão e cartão (`rounded-xl`) em `layout="stack"`; type=button por omissão, type=submit explícito em formulários |
+| Campo | `<label>Nome<input gfField required /></label>`; também select/textarea (`rounded-xl`, `min-h-11`); validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável |
+| Cartão | `<section gfCard class="p-4">...</section>`; superfície `rounded-xl` composta com utilitários |
 | Badge | `<gf-badge tone="success">Ativa</gf-badge>`; neutral, success, warning, danger, info; `gf-status` compõe esta primitiva |
 | Vazio | `<gf-empty-state title="Sem registos" description="Escolha outra data." />` |
 | Alerta | `<gf-alert tone="danger">Falha ao guardar</gf-alert>`; danger anuncia alert, restantes status |
