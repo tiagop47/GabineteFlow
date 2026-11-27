@@ -22,7 +22,11 @@
 } } @else if (patient(); as p) {
 <gf-page-header
   [title]="p.name"
-  description="Acompanhamento clínico, histórico de marcações e dados do cliente."
+  [description]="
+    canManageClinical()
+      ? 'Acompanhamento clínico, histórico de marcações e dados do cliente.'
+      : 'Marcações e dados do cliente.'
+  "
 >
   @if (p.isAnonymized) {
   <gf-badge title-meta tone="neutral">Anonimizado</gf-badge>
@@ -163,7 +167,9 @@
           <a [href]="'tel:' + p.phone">{{ p.phone }}</a>
           @if (whatsappUrl(p.phone); as contactUrl) {
           <a
-            class="btn-whatsapp"
+            gfButton
+            variant="quiet"
+            class="min-h-10"
             [href]="contactUrl"
             target="_blank"
             rel="noopener noreferrer"
@@ -567,9 +573,18 @@
   </div>
 </gf-dialog>
 } @if (session.isAdmin()) {
-<section class="mt-6" aria-label="Dados pessoais e RGPD">
+<details class="group mt-6">
+  <summary
+    class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+  >
+    <gf-icon
+      name="chevron"
+      class="transition-transform duration-150 ease-out group-open:rotate-90"
+    />
+    <span>Privacidade e dados pessoais (RGPD)</span>
+  </summary>
   <gf-patient-privacy [patient]="p" (changed)="reload()" (anonymized)="patientAnonymized($event)" />
-</section>
+</details>
 } } @else {
 <p class="sr-only" role="status">A carregar ficha.</p>
 <div class="mt-4" aria-hidden="true" data-testid="patient-skeleton">

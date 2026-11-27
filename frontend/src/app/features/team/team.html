@@ -4,9 +4,21 @@
 />
 @if (mode !== 'employees') {
 <section class="panel establishments-panel">
-  <div class="panel-header">
-    <h2>Gabinetes da empresa</h2>
-    <p class="subtle">Espaços de trabalho e consultórios pertencentes à sua organização.</p>
+  <div class="panel-header flex flex-wrap items-start justify-between gap-3">
+    <div>
+      <h2>Gabinetes da empresa</h2>
+      <p class="subtle">Espaços de trabalho e consultórios pertencentes à sua organização.</p>
+    </div>
+    <button
+      gfButton
+      type="button"
+      [variant]="mode === 'establishments' && !showEstablishmentForm() ? 'primary' : 'secondary'"
+      [attr.aria-expanded]="showEstablishmentForm()"
+      aria-controls="new-establishment-form"
+      (click)="showEstablishmentForm.set(!showEstablishmentForm())"
+    >
+      {{ showEstablishmentForm() ? 'Fechar formulário' : 'Novo gabinete' }}
+    </button>
   </div>
   @if (establishmentsError(); as failure) {
   <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -47,7 +59,8 @@
       <gf-empty-state title="Nenhum gabinete registado para a organização" />
       }
     </div>
-    <div class="new-establishment-box">
+    @if (showEstablishmentForm()) {
+    <div class="new-establishment-box" id="new-establishment-form">
       <h3>Novo gabinete</h3>
       <form [formGroup]="establishmentForm" (ngSubmit)="createEstablishment()">
         <label
@@ -80,6 +93,7 @@
         </button>
       </form>
     </div>
+    }
   </div>
   @if (editingEstablishment(); as est) {
   <form
@@ -323,32 +337,6 @@
       {{ busy() ? 'A guardar…' : 'Guardar funcionário' }}
     </button>
   </form>
-  @if (!isLeaderSelf(member)) {
-  <h3>O que pode ver</h3>
-  <p class="subtle">
-    Por omissão, cada funcionário vê e gere apenas a própria agenda. O que escolher aqui vale para
-    esta pessoa em todos os gabinetes da empresa e aplica-se de imediato. Receção e Responsável do
-    gabinete já veem a agenda da equipa.
-  </p>
-  <div class="permissions">
-    <label class="check"
-      ><input type="checkbox" checked disabled /> Ver e gerir a própria agenda</label
-    >
-    @for (option of permissionOptions; track option.code) {
-    <label class="check"
-      ><input
-        #box
-        type="checkbox"
-        [checked]="hasPermission(member, option.code)"
-        [disabled]="busy() || !member.active"
-        (change)="togglePermission(option.code, box.checked)"
-      />
-      {{ option.label }}</label
-    >
-    <p class="subtle">{{ option.hint }}</p>
-    }
-  </div>
-  }
   <h3>Acessos aos estabelecimentos</h3>
   @if (mode === 'employees' && establishmentsError(); as failure) {
   <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -452,37 +440,71 @@
     [memberName]="member.name"
     [disabled]="busy()"
   />
-  } @if (member.userId !== session.user()?.id && member.active) {
-  <div class="danger-zone">
-    <div>
-      <strong>Repor palavra-passe</strong>
+  } @if (!isLeaderSelf(member) || member.userId !== session.user()?.id) {
+  <details class="advanced">
+    <summary>Avançado</summary>
+    <div class="advanced-body">
+      @if (!isLeaderSelf(member)) {
+      <h3>O que pode ver</h3>
       <p class="subtle">
-        Gera uma palavra-passe temporária, mostrada uma só vez. A pessoa tem de a substituir ao
-        entrar e as sessões abertas terminam. Não se aplica a líderes.
+        Por omissão, cada funcionário vê e gere apenas a própria agenda; as opções abaixo alargam-no
+        em todos os gabinetes da empresa.
       </p>
+      <div class="permissions">
+        <label class="check"
+          ><input type="checkbox" checked disabled /> Ver e gerir a própria agenda</label
+        >
+        @for (option of permissionOptions; track option.code) {
+        <label class="check"
+          ><input
+            #box
+            type="checkbox"
+            [checked]="hasPermission(member, option.code)"
+            [disabled]="busy() || !member.active"
+            (change)="togglePermission(option.code, box.checked)"
+          />
+          {{ option.label }}</label
+        >
+        <details class="permission-help">
+          <summary>Saber mais</summary>
+          <p class="subtle">{{ option.hint }}</p>
+        </details>
+        }
+      </div>
+      } @if (member.userId !== session.user()?.id && member.active) {
+      <div class="danger-zone">
+        <div>
+          <strong>Repor palavra-passe</strong>
+          <p class="subtle">
+            Gera uma palavra-passe temporária, mostrada uma só vez. A pessoa tem de a substituir ao
+            entrar e as sessões abertas terminam. Não se aplica a líderes.
+          </p>
+        </div>
+        <button type="button" class="secondary" [disabled]="busy()" (click)="askReset(member)">
+          Repor palavra-passe
+        </button>
+      </div>
+      } @if (member.userId !== session.user()?.id) {
+      <div class="danger-zone">
+        <div>
+          <strong>Remover colaborador da organização</strong>
+          <p class="subtle">
+            Revoga todos os acessos imediatamente e impede o início de sessão. O histórico de
+            marcações e dados clínicos é conservado para conformidade legal.
+          </p>
+        </div>
+        <button
+          type="button"
+          class="secondary danger-button"
+          [disabled]="busy()"
+          (click)="delete(member)"
+        >
+          Remover funcionário
+        </button>
+      </div>
+      }
     </div>
-    <button type="button" class="secondary" [disabled]="busy()" (click)="askReset(member)">
-      Repor palavra-passe
-    </button>
-  </div>
-  } @if (member.userId !== session.user()?.id) {
-  <div class="danger-zone">
-    <div>
-      <strong>Remover colaborador da organização</strong>
-      <p class="subtle">
-        Revoga todos os acessos imediatamente e impede o início de sessão. O histórico de marcações
-        e dados clínicos é conservado para conformidade legal.
-      </p>
-    </div>
-    <button
-      type="button"
-      class="secondary danger-button"
-      [disabled]="busy()"
-      (click)="delete(member)"
-    >
-      Remover funcionário
-    </button>
-  </div>
+  </details>
   }
 </section>
 } } @if (revoking(); as pending) {
