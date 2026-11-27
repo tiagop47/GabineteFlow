@@ -76,13 +76,20 @@
     @if (activeTab() === 'cash-close') {
     <button
       type="button"
-      class="secondary"
+      gfButton
+      variant="secondary"
       [disabled]="!cashConfirmed()"
       (click)="openThermalClose()"
     >
       <gf-icon name="printer" /> Talão térmico (80 mm)
     </button>
-    <button type="button" class="primary" [disabled]="!cashConfirmed()" (click)="printA4()">
+    <button
+      type="button"
+      gfButton
+      variant="primary"
+      [disabled]="!cashConfirmed()"
+      (click)="printA4()"
+    >
       <gf-icon name="printer" /> Imprimir relatório de fecho (A4)
     </button>
     } @else if (activeTab() === 'daily-summary' && session.isAdmin()) {
@@ -105,7 +112,13 @@
       <gf-icon name="printer" /> Imprimir resumo do dia (A4)
     </button>
     } @else {
-    <button type="button" class="primary" [disabled]="!canPrintActivity()" (click)="printA4()">
+    <button
+      type="button"
+      gfButton
+      variant="primary"
+      [disabled]="!canPrintActivity()"
+      (click)="printA4()"
+    >
       <gf-icon name="printer" /> Imprimir relatório de atividade (A4)
     </button>
     }
@@ -238,7 +251,8 @@
         </label>
         <button
           type="button"
-          class="secondary"
+          gfButton
+          variant="secondary"
           [disabled]="!cashConfirmed() || !reopenReason().trim()"
           (click)="reopenCashClose()"
         >
@@ -319,8 +333,17 @@
             </label>
           </div>
 
+          <gf-alert tone="warning" class="mt-5 block" id="cash-close-warning">
+            Isto fecha o dia; para corrigir é preciso o líder reabrir.
+          </gf-alert>
           <div class="mt-5 flex justify-end">
-            <button type="submit" class="primary" [disabled]="busy() || blindForm.invalid">
+            <button
+              type="submit"
+              gfButton
+              variant="primary"
+              aria-describedby="cash-close-warning"
+              [disabled]="busy() || blindForm.invalid"
+            >
               {{ busy() ? 'A conferir…' : 'Conferir e gerar relatório de fecho' }}
             </button>
           </div>
@@ -678,9 +701,13 @@
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
-        <button type="button" class="secondary" (click)="setRangeToday()">Hoje</button>
-        <button type="button" class="secondary" (click)="setRangeThisWeek()">Esta semana</button>
-        <button type="button" class="secondary" (click)="setRangeThisMonth()">Este mês</button>
+        <button type="button" gfButton variant="secondary" (click)="setRangeToday()">Hoje</button>
+        <button type="button" gfButton variant="secondary" (click)="setRangeThisWeek()">
+          Esta semana
+        </button>
+        <button type="button" gfButton variant="secondary" (click)="setRangeThisMonth()">
+          Este mês
+        </button>
       </div>
     </div>
 
@@ -693,7 +720,13 @@
         <span class="text-sm font-medium">Até:</span>
         <input type="date" [value]="actTo()" (change)="onActToChange($event)" />
       </label>
-      <button type="button" class="primary" [disabled]="loadingActivity()" (click)="loadActivity()">
+      <button
+        type="button"
+        gfButton
+        variant="primary"
+        [disabled]="loadingActivity()"
+        (click)="loadActivity()"
+      >
         {{ loadingActivity() ? 'A calcular…' : 'Atualizar relatório' }}
       </button>
     </div>

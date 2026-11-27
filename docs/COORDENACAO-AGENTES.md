@@ -13,6 +13,13 @@
 
 ## Reservas e pedidos
 
+### 2026-11-26 — Codex — Caixa e aviso de atualização (concluído, aceitação pendente)
+
+Dono: executor ux/caixa-pwa. Caixa/Relatórios: atalho, aviso prévio de fecho, método sob o tipo, botões partilhados e cabeçalho a 1024 px. Revisão carregada no build e comparação com health, com proteção de formulários, contagens, movimentos e cestos/vendas pendentes.
+Prova local em 27/11: 148 testes Vitest (5 ficheiros), 2 cenários Edge com API simulada, lint, lint:ui, contraste, format:check e build aprovados; revisão no HTML compilado verificada. Capturas em `.local/captures/*1024.png`, logs `.local/caixa-*-final.log`.
+Reservas libertadas; revisão/integração pelo coordenador. Sem backend, contentores, dados reais, SMS ou push. Falta confirmar troca de revisão em deploy HTTPS na VPS.
+
+
 ### 2026-11-27 — Devin — Agenda e Hoje simples (concluído, aceitação pendente)
 
 Continuação do WIP do Codex em `ux/agx`, base `ux/menu-simples`. Anular chegada com versão/auditoria antes do atendimento; confirmação explícita de cancelamento, até três ações no detalhe e restantes em «Mais ações» com foco no primeiro item; Hoje abre o detalhe; Aceitar secundário; coluna própria e lista sem Funcionário na agenda pessoal, mantendo a coluna quando há leitura do quadro. Contrato em `SCHEDULING.md`; reservas libertadas.
