@@ -517,7 +517,7 @@ describe('Página pública (/g/:slug)', () => {
     fixture.detectChanges();
 
     const card = root().querySelector('#equipamentos article')!;
-    const links = Array.from(card.querySelectorAll('a[href^="/marcar/"]:not([gfButton])'));
+    const links = Array.from(card.querySelectorAll('a[href^="/marcar/"]:not([gfButton]):not([aria-label^="Ver disponibilidade"])'));
     expect(links.map((link) => link.getAttribute('href'))).toEqual(
       services.slice(0, 3).map((service) => `/marcar/gabinete-exemplo?servico=${service.id}`),
     );
