@@ -299,13 +299,45 @@ public sealed class TodayServiceTests
         clinic.Verify(x => x.GetWorkspaceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
-    private TodayService Service() =>
+    [Fact]
+    public async Task Direct_counts_are_not_capped_by_the_pending_and_issue_lists()
+    {
+        var queries = new Mock<ITodayQueries>();
+        queries
+            .Setup(x => x.CountPendingOnlineRequestsAsync(Clinic, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(201);
+        queries
+            .Setup(x => x.CountXdContactIssuesAsync(Clinic, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(101);
+
+        var result = await Service(queries.Object)
+            .GetAsync(Clinic, "Reception", Modules("Core", "OnlineBooking"), default);
+
+        Assert.Contains(result.Attention, x => x.Kind == "online-requests" && x.Count == 201);
+        Assert.Contains(result.Attention, x => x.Kind == "xd-contacts" && x.Count == 101);
+        booking.Verify(
+            x =>
+                x.ListPendingAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        clinic.Verify(
+            x => x.XdContactIssuesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
+    private TodayService Service(ITodayQueries? queries = null) =>
         new(
             clinic.Object,
             new OnlineBookingService(booking.Object, clinics.Object, Mock.Of<ISlotRepository>(), clock),
             new CashOpeningService(cashStore.Object, clinics.Object, clock),
             communications.Object,
-            clock
+            clock,
+            queries
         );
 
     private static HashSet<string> Modules(params string[] codes) => new(codes);
