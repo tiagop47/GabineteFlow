@@ -375,6 +375,11 @@ export class Sales implements OnInit {
   protected async load(): Promise<void> {
     this.loading.set(true);
     this.packTemplatesLoading.set(true);
+    // Only a reminder: selling never depends on it; start in parallel with catalog reads.
+    this.api.cashOpening().subscribe({
+      next: (status) => this.cashClosedToday.set(!status.opened),
+      error: () => this.cashClosedToday.set(false),
+    });
     try {
       // A failed read never blocks the POS, but it is tracked: an unknown catalog cannot
       // prove that an article is not a pack, so sales then require a patient.
@@ -400,11 +405,6 @@ export class Sales implements OnInit {
       this.articles.set(articles.filter((x) => x.sellable));
       const attempt = this.pending();
       if (attempt) this.restoreBasket(attempt);
-      // Only a reminder: selling never depends on it.
-      this.api.cashOpening().subscribe({
-        next: (status) => this.cashClosedToday.set(!status.opened),
-        error: () => this.cashClosedToday.set(false),
-      });
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {
