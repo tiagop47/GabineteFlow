@@ -45,8 +45,9 @@
       } @if (session.isAdmin()) {
       <button
         gfButton
-        [variant]="archivedOnly() ? 'primary' : 'secondary'"
+        variant="secondary"
         type="button"
+        class="aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
         [attr.aria-pressed]="archivedOnly()"
         (click)="toggleArchived()"
       >

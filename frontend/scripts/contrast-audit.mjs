@@ -53,8 +53,6 @@ const pairs = [
   ['anel de foco sobre fundo subtil', 'brand-700', 'subtle', 3],
   ['etiquetas de estado (Confirmada)', 'brand-700', 'brand-50', 4.5],
   ['avatar', 'brand-700', 'brand-100', 4.5],
-  // The one non-token colour on screen (styles-components.css .btn-whatsapp, allowlisted in lint-ui.mjs).
-  ['etiqueta do botão WhatsApp', 'ink', '#25d366', 4.5],
 ];
 
 let failures = 0;

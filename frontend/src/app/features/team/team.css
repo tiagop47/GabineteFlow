@@ -87,6 +87,29 @@ small {
 .permissions .subtle {
   margin: 0 0 0.4rem 1.6rem;
 }
+.permission-help {
+  margin: -0.2rem 0 0.4rem 1.6rem;
+}
+.permission-help summary,
+.advanced > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--color-ink);
+}
+.permission-help summary {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--color-brand-700);
+}
+.advanced {
+  margin-top: 1.5rem;
+}
+.advanced-body {
+  margin-top: 0.75rem;
+}
+.advanced-body h3 {
+  margin-top: 1.25rem;
+}
 .notice {
   padding: 1rem;
   background: var(--color-success-soft);
@@ -99,6 +122,9 @@ small {
 }
 .establishments-panel {
   margin-bottom: 1.5rem;
+}
+.establishments-grid > :only-child {
+  grid-column: 1 / -1;
 }
 .establishments-grid {
   display: grid;
