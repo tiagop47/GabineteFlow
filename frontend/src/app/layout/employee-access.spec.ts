@@ -160,7 +160,7 @@ describe('Área restrita do funcionário', () => {
       expect(TestBed.inject(Router).url).toBe('/hoje');
       const html = harness.routeNativeElement!;
       expect(html.querySelector('h1')?.textContent?.trim()).toBe('Hoje');
-      expect(html.querySelectorAll('nav a[href="/hoje"]')).toHaveLength(1);
+      expect(html.querySelectorAll('.sidebar nav a[href="/hoje"]')).toHaveLength(1);
     },
   );
 

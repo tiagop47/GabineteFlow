@@ -127,9 +127,9 @@ describe('Navegação da shell', () => {
       const html = harness.routeNativeElement as HTMLElement;
       const paths = (selector: string) =>
         Array.from(html.querySelectorAll(selector)).map((a) => a.getAttribute('href'));
-      expect(paths('nav > a')).toEqual(top);
+      expect(paths('.sidebar nav > a')).toEqual(top);
       expect(paths('.nav-group-items a')).toEqual(children);
-      expect(new Set(paths('nav a')).size).toBe(top.length + children.length);
+      expect(new Set(paths('.sidebar nav a')).size).toBe(top.length + children.length);
       expect(html.querySelectorAll('.nav-group-toggle')).toHaveLength(groups);
       for (const toggle of Array.from(html.querySelectorAll('.nav-group-toggle'))) {
         expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -240,8 +240,8 @@ describe('Navegação da shell', () => {
     ];
     TestBed.inject(Session).user.set(leader);
     const harness = await RouterTestingHarness.create('/hoje');
-    const paths = Array.from(harness.routeNativeElement!.querySelectorAll('nav a')).map((a) =>
-      a.getAttribute('href'),
+    const paths = Array.from(harness.routeNativeElement!.querySelectorAll('.sidebar nav a')).map(
+      (a) => a.getAttribute('href'),
     );
     expect(paths.sort()).toEqual(expectedPaths.sort());
   });
