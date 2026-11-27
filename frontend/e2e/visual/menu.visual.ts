@@ -45,6 +45,11 @@ for (const role of ['leader', 'reception'] as const) {
           body: JSON.stringify(overflow),
           contentType: 'application/json',
         });
+        // «Gestão» aberto pode exceder a altura (decisão do coordenador): a barra lateral tem de
+        // rolar até ao último destino do grupo.
+        const lastItem = nav.locator('.nav-group-items a').last();
+        await lastItem.scrollIntoViewIfNeeded();
+        await expect(lastItem).toBeInViewport();
         await page.setViewportSize({ width, height: 900 });
       }
       if (width === 390) await page.keyboard.press('Escape');
