@@ -99,6 +99,7 @@ export class Articles implements OnInit {
   protected readonly confirmArticleDiscard = signal(false);
   protected readonly familyName = signal('');
   protected readonly familyParent = signal('');
+  protected readonly showFamilyForm = signal(false);
   protected readonly pendingDeactivation = signal<
     | { kind: 'family'; family: ArticleFamily }
     | { kind: 'pack'; template: SessionPackTemplate }
