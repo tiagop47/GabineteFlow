@@ -128,28 +128,9 @@ export class Shell implements OnInit {
   });
   protected readonly navGroups = computed<NavGroup[]>(() => [
     {
-      id: 'gestao',
-      label: 'Gestão',
+      id: 'negocio',
+      label: 'Negócio',
       items: [
-        {
-          path: '/agenda-inteligente',
-          label: 'Agenda Inteligente',
-          icon: 'sparkles',
-          visible: () =>
-            this.session.can('Patients.Manage') && this.session.hasModule('SmartScheduling'),
-        },
-        {
-          path: '/equipamentos',
-          label: 'Máquinas e equipamentos',
-          icon: 'tag',
-          visible: () => this.session.isAdmin(),
-        },
-        {
-          path: '/artigos',
-          label: 'Artigos',
-          icon: 'tag',
-          visible: () => this.session.can('Finance.Read') && this.session.isAdmin(),
-        },
         {
           path: '/relatorios',
           label: 'Relatórios',
@@ -165,6 +146,37 @@ export class Shell implements OnInit {
           visible: () => this.session.can('Communications.Manage'),
         },
         {
+          path: '/agenda-inteligente',
+          label: 'Agenda Inteligente',
+          icon: 'sparkles',
+          visible: () =>
+            this.session.can('Patients.Manage') && this.session.hasModule('SmartScheduling'),
+        },
+        {
+          path: '/marcacao-online',
+          label: 'Marcação online',
+          icon: 'link',
+          visible: () => this.session.isAdmin() && this.session.hasModule('OnlineBooking'),
+        },
+      ],
+    },
+    {
+      id: 'recursos',
+      label: 'Catálogo e equipa',
+      items: [
+        {
+          path: '/artigos',
+          label: 'Artigos',
+          icon: 'tag',
+          visible: () => this.session.can('Finance.Read') && this.session.isAdmin(),
+        },
+        {
+          path: '/equipamentos',
+          label: 'Máquinas e equipamentos',
+          icon: 'tag',
+          visible: () => this.session.isAdmin(),
+        },
+        {
           path: '/funcionarios',
           label: 'Funcionários',
           icon: 'people',
@@ -176,6 +188,12 @@ export class Shell implements OnInit {
           icon: 'clock',
           visible: () => this.session.can('Availability.Manage'),
         },
+      ],
+    },
+    {
+      id: 'definicoes',
+      label: 'Definições',
+      items: [
         {
           path: '/gabinetes',
           label: 'Gabinetes',
@@ -183,22 +201,16 @@ export class Shell implements OnInit {
           visible: () => this.session.canManageTeam(),
         },
         {
-          path: '/marcacao-online',
-          label: 'Marcação online',
-          icon: 'link',
-          visible: () => this.session.isAdmin() && this.session.hasModule('OnlineBooking'),
+          path: '/configuracao',
+          label: 'Configuração',
+          icon: 'settings',
+          visible: () => this.session.isAdmin(),
         },
         {
           path: '/modulos',
           label: 'Módulos',
           icon: 'star',
           visible: () => true,
-        },
-        {
-          path: '/configuracao',
-          label: 'Configuração',
-          icon: 'settings',
-          visible: () => this.session.isAdmin(),
         },
         {
           path: '/meu-gabinete',
@@ -273,7 +285,6 @@ export class Shell implements OnInit {
 
   protected isItemActive(path: string): boolean {
     const url = this.currentUrl().split(/[?#]/)[0];
-    if (path === '/caixa' && (url === '/vendas' || url.startsWith('/vendas/'))) return true;
     return url === path || url.startsWith(`${path}/`);
   }
 

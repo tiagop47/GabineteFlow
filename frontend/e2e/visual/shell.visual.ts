@@ -21,7 +21,9 @@ test('shell lateral sem scroll vertical com todos os módulos (390, 1024, 1366, 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/hoje');
   await expect(page.getByRole('heading', { level: 1, name: 'Hoje' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Gestão' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Negócio' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Catálogo e equipa' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Definições' })).toBeVisible();
   await stabilizePage(page);
 
   const auditReport: Record<string, Awaited<ReturnType<typeof runAxeAudit>>> = {};
@@ -67,8 +69,6 @@ test('shell lateral sem scroll vertical com todos os módulos (390, 1024, 1366, 
   ).toBeLessThanOrEqual(sidebarOverflow.clientHeight);
 
   // Worst case: each group in turn, with all its children shown, must still fit without scrolling.
-  // Exception accepted by the coordinator (26/11/2026): «Gestão» aberto pode exceder a altura e a
-  // barra lateral rola; o menu fechado continua sem scroll (asserções acima).
   const toggles = page.locator('.nav-group-toggle');
   for (let index = 0; index < (await toggles.count()); index++) {
     const toggle = toggles.nth(index);
@@ -79,18 +79,16 @@ test('shell lateral sem scroll vertical com todos os módulos (390, 1024, 1366, 
       clientHeight: nav.clientHeight,
     }));
     const label = ((await toggle.textContent()) ?? '').trim();
-    if (label !== 'Gestão') {
-      expect(overflow.scrollHeight, `Scroll vertical com ${label} aberto`).toBeLessThanOrEqual(
-        overflow.clientHeight,
-      );
-    }
+    expect(overflow.scrollHeight, `Scroll vertical com ${label} aberto`).toBeLessThanOrEqual(
+      overflow.clientHeight,
+    );
     expect
       .soft(await page.locator('.nav-group-toggle[aria-expanded="true"]').count())
       .toBeLessThanOrEqual(1);
   }
-  // Capture the single management group with all its children shown.
-  const management = page.getByRole('button', { name: 'Gestão' });
-  if ((await management.getAttribute('aria-expanded')) === 'false') await management.click();
+  // Capture one group with all its children shown.
+  const negocio = page.getByRole('button', { name: 'Negócio' });
+  if ((await negocio.getAttribute('aria-expanded')) === 'false') await negocio.click();
   await stabilizePage(page);
   await expect.soft(page).toHaveScreenshot('shell-admin-1366-grupo-aberto.png', {
     fullPage: true,

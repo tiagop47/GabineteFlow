@@ -213,20 +213,23 @@ describe('Sales', () => {
   }
 
   interface Page {
-    tiles(): { families: ArticleFamily[]; articles: Article[] };
-    open(family: ArticleFamily): void;
-    back(): void;
+    tiles(): { articles: Article[] };
     add(article: Article): void;
     setQuantity(line: unknown, quantity: number): void;
     cart(): { article: Article; quantity: number }[];
     total(): number;
     search: { set(value: string): void };
-    pageTiles(): { families: ArticleFamily[]; articles: Article[] };
+    pageTiles(): { articles: Article[] };
     page(): number;
     pageSize(): number;
     tileCount(): number;
     goToPage(page: number): void;
     changeSearch(text: string): void;
+    selectFamily(familyId: string | null): void;
+    selectKind(kind: 'all' | 'Service' | 'Product'): void;
+    rootFamilies(): ArticleFamily[];
+    subfamilyFilter(): { parent: ArticleFamily; children: ArticleFamily[] } | null;
+    hasMultipleKinds(): boolean;
     finish(): Promise<void>;
     error: { (): string; set(value: string): void };
     ticket(): Sale | null;
@@ -240,24 +243,89 @@ describe('Sales', () => {
     paymentError(): string;
   }
 
-  it('navigates families, hides empty ones and never offers unsellable articles', async () => {
-    const { page } = await start();
-    expect(page.tiles().families.map((x) => x.id)).toEqual(['a']);
-    expect(page.tiles().articles.map((x) => x.id)).toEqual(['solto']);
-
-    page.open(page.tiles().families[0]);
-    expect(page.tiles().families.map((x) => x.id)).toEqual(['b']);
-    page.open(page.tiles().families[0]);
-    expect(page.tiles().articles.map((x) => x.id)).toEqual(['funda']);
-    page.back();
-    expect(page.tiles().families.map((x) => x.id)).toEqual(['b']);
+  it('shows all sellable articles directly on open, hides empty families and never offers unsellable articles', async () => {
+    const { fixture, page } = await start();
+    expect(page.tiles().articles.map((x) => x.id)).toEqual(['solto', 'funda']);
+    expect(page.rootFamilies().map((x) => x.id)).toEqual(['a']);
+    const element = fixture.nativeElement as HTMLElement;
+    const chipTexts = Array.from(element.querySelectorAll('.sales-chip')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(chipTexts).toEqual(['Todas', 'Família a', 'Sem família']);
   });
 
-  it('searches across families, ignoring accents', async () => {
+  it('filters by root family including descendants and refines by subfamily', async () => {
+    api.articles.mockReturnValue(
+      of([article('solto', 10), article('raiz', 8, 'a'), article('funda', 5, 'b')]),
+    );
+    const { fixture, page } = await start();
+    expect(page.tiles().articles.map((x) => x.id)).toEqual(['solto', 'raiz', 'funda']);
+
+    page.selectFamily('a');
+    fixture.detectChanges();
+    expect(page.tiles().articles.map((x) => x.id)).toEqual(['raiz', 'funda']);
+    expect(page.subfamilyFilter()?.children.map((x) => x.id)).toEqual(['b']);
+
+    page.selectFamily('b');
+    fixture.detectChanges();
+    expect(page.tiles().articles.map((x) => x.id)).toEqual(['funda']);
+
+    page.selectFamily(null);
+    fixture.detectChanges();
+    expect(page.tiles().articles.map((x) => x.id)).toEqual(['solto', 'raiz', 'funda']);
+    expect(page.subfamilyFilter()).toBeNull();
+  });
+
+  it('moves focus to the "Tudo em" button when drilling into an intermediate subfamily (A -> B -> C)', async () => {
+    api.articleFamilies.mockReturnValue(of([family('a'), family('b', 'a'), family('c', 'b')]));
+    api.articles.mockReturnValue(of([article('deep', 12, 'c')]));
+    const { fixture, page } = await start();
+    document.body.appendChild(fixture.nativeElement);
+    try {
+      page.selectFamily('a');
+      fixture.detectChanges();
+      const bButton = Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.sales-chip'),
+      ).find((el) => el.textContent?.trim() === 'Família b')!;
+      bButton.focus();
+      bButton.click();
+      fixture.detectChanges();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(document.activeElement?.getAttribute('data-subfamily-all')).toBe('b');
+    } finally {
+      (fixture.nativeElement as HTMLElement).remove();
+    }
+  });
+
+  it('shows kind filter only when both services and products exist and filters accurately', async () => {
+    const singleKind = await start();
+    expect(singleKind.page.hasMultipleKinds()).toBe(false);
+
+    api.articles.mockReturnValue(
+      of([article('prod', 10), { ...article('serv', 30), kind: 'Service' as const }]),
+    );
+    const both = await start();
+    expect(both.page.hasMultipleKinds()).toBe(true);
+    expect(both.page.tiles().articles.map((x) => x.id)).toEqual(['prod', 'serv']);
+
+    both.page.selectKind('Service');
+    expect(both.page.tiles().articles.map((x) => x.id)).toEqual(['serv']);
+
+    both.page.selectKind('Product');
+    expect(both.page.tiles().articles.map((x) => x.id)).toEqual(['prod']);
+
+    both.page.selectKind('all');
+    expect(both.page.tiles().articles.map((x) => x.id)).toEqual(['prod', 'serv']);
+  });
+
+  it('searches across families, ignoring accents and active family filter', async () => {
     api.articles.mockReturnValue(
       of([{ ...article('m', 2, 'b'), name: 'Máscara Facial' }, article('solto', 10)]),
     );
     const { page } = await start();
+    page.selectFamily('a');
+    page.search.set('solto');
+    expect(page.tiles().articles.map((x) => x.id)).toEqual(['solto']);
     page.search.set('mascara');
     expect(page.tiles().articles.map((x) => x.id)).toEqual(['m']);
   });
@@ -339,10 +407,7 @@ describe('Sales', () => {
       );
     const many = (count: number, familyId: string | null = null) =>
       Array.from({ length: count }, (_, i) => article(`a${i}`, 1, familyId));
-    const shown = (page: Page) => [
-      ...page.pageTiles().families.map((x) => x.id),
-      ...page.pageTiles().articles.map((x) => x.id),
-    ];
+    const shown = (page: Page) => page.pageTiles().articles.map((x) => x.id);
 
     afterEach(() => vi.unstubAllGlobals());
 
@@ -358,7 +423,7 @@ describe('Sales', () => {
       expect(desktop.pageSize()).toBe(24);
     });
 
-    it('goes through every tile once, families first, across pages', async () => {
+    it('goes through every sellable article once across pages', async () => {
       api.articles.mockReturnValue(
         of([article('solto', 1), ...many(10), article('dentro', 1, 'a')]),
       );
@@ -370,27 +435,21 @@ describe('Sales', () => {
         page.goToPage(number);
         seen.push(...shown(page));
       }
-      expect(seen[0]).toBe('a');
       expect(seen).toHaveLength(page.tileCount());
       expect(new Set(seen).size).toBe(page.tileCount());
     });
 
-    it('keeps room for the back tile and returns to the page that was left', async () => {
-      api.articleFamilies.mockReturnValue(
-        of(Array.from({ length: 10 }, (_, i) => family(`f${i}`))),
-      );
-      api.articles.mockReturnValue(
-        of([...Array.from({ length: 10 }, (_, i) => article(`x${i}`, 1, `f${i}`))]),
-      );
+    it('resets to page 1 when changing family filter', async () => {
+      api.articleFamilies.mockReturnValue(of([family('f0')]));
+      api.articles.mockReturnValue(of([...many(10), article('x0', 1, 'f0')]));
       screen(true);
       const { page } = await start();
       page.goToPage(2);
-      page.open(page.pageTiles().families[0]);
-      expect(page.page()).toBe(1);
-      expect(page.pageSize()).toBe(7);
-      page.back();
       expect(page.page()).toBe(2);
+      page.selectFamily('f0');
+      expect(page.page()).toBe(1);
       expect(page.pageSize()).toBe(8);
+      expect(shown(page)).toEqual(['x0']);
     });
 
     it('stays on the page when adding to the basket and restarts on a new search', async () => {

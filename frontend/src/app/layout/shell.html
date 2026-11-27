@@ -42,7 +42,16 @@
         </button>
       </div>
       <nav #navigation aria-label="Navegação principal" class="main-nav">
-        @for (item of topNavItems(); track item.path) {
+        @if (session.can('Finance.Read')) {
+        <a
+          routerLink="/vendas"
+          class="nav-pos-cta"
+          [class.active]="isItemActive('/vendas')"
+          [attr.aria-current]="isItemActive('/vendas') ? 'page' : null"
+        >
+          <gf-icon name="bag" />POS
+        </a>
+        } @for (item of topNavItems(); track item.path) {
         <a
           routerLink="{{ item.path }}"
           [class.active]="isItemActive(item.path)"
@@ -50,7 +59,9 @@
         >
           <gf-icon [name]="item.icon" />{{ item.label }}
         </a>
-        } @for (group of navGroups(); track group.id) { @let visible = visibleItems(group); @if
+        }
+        <hr class="nav-divider" />
+        @for (group of navGroups(); track group.id) { @let visible = visibleItems(group); @if
         (visible.length > 0) {
         <div class="nav-group" [class.expanded]="isGroupExpanded(group)">
           <button

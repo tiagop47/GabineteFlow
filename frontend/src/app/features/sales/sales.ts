@@ -20,6 +20,7 @@ import { errorMessage } from '../../core/errors';
 import {
   Article,
   ArticleFamily,
+  ArticleKind,
   CreateSale,
   PAYMENT_METHOD_OPTIONS,
   Patient,
@@ -94,8 +95,11 @@ export class Sales implements OnInit {
   protected readonly paymentError = signal('');
   protected readonly families = signal<ArticleFamily[]>([]);
   protected readonly articles = signal<Article[]>([]);
-  protected readonly path = signal<ArticleFamily[]>([]);
   protected readonly search = signal('');
+  // null shows everything; the noFamilyId sentinel groups articles without a family.
+  protected readonly selectedFamilyId = signal<string | null>(null);
+  protected readonly selectedKind = signal<'all' | ArticleKind>('all');
+  protected readonly noFamilyId = '__none__';
   protected readonly cart = signal<CartLine[]>([]);
   protected readonly patient = signal<Patient | null>(null);
   protected readonly choosingPatient = signal(false);
@@ -123,8 +127,6 @@ export class Sales implements OnInit {
   protected readonly packTemplatesFailed = signal(false);
   private readonly compact = compactScreen();
   private readonly requestedPage = signal(1);
-  // The page each open family was left on, so that going back returns to it.
-  private readonly pagesLeft: number[] = [];
   private destroyed = false;
 
   // Kept until the sale is confirmed, so a retry after a lost response cannot charge twice.
@@ -157,60 +159,163 @@ export class Sales implements OnInit {
     return this.cart().some((line) => this.packSessionsByArticle().has(line.article.id));
   });
 
+  private readonly familyById = computed(
+    () => new Map(this.families().map((family) => [family.id, family])),
+  );
+
   private readonly familiesWithStock = computed(() => {
-    const parents = new Map(this.families().map((x) => [x.id, x.parentId]));
+    const byId = this.familyById();
     const shown = new Set<string>();
     for (const article of this.articles()) {
       let current = article.familyId ?? null;
-      while (current && !shown.has(current)) {
+      const visited = new Set<string>();
+      while (current && !visited.has(current)) {
+        visited.add(current);
+        const family = byId.get(current);
+        if (!family || !family.active) break;
         shown.add(current);
-        current = parents.get(current) ?? null;
+        current = family.parentId ?? null;
       }
     }
     return shown;
   });
 
-  protected readonly tiles = computed(() => {
-    const parent = this.path().at(-1)?.id ?? null;
+  private readonly childrenByParent = computed(() => {
+    const withStock = this.familiesWithStock();
+    const map = new Map<string | null, ArticleFamily[]>();
+    const sorted = [...this.families()]
+      .filter((family) => family.active && withStock.has(family.id))
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'pt-PT'));
+    for (const family of sorted) {
+      const parentId = family.parentId && withStock.has(family.parentId) ? family.parentId : null;
+      const list = map.get(parentId) ?? [];
+      list.push(family);
+      map.set(parentId, list);
+    }
+    return map;
+  });
+
+  private readonly descendantsByFamily = computed(() => {
+    const children = this.childrenByParent();
+    const result = new Map<string, Set<string>>();
+    const collect = (id: string, visited: Set<string>): Set<string> => {
+      const cached = result.get(id);
+      if (cached) return cached;
+      const set = new Set<string>([id]);
+      if (visited.has(id)) return set;
+      visited.add(id);
+      for (const child of children.get(id) ?? []) {
+        for (const desc of collect(child.id, visited)) {
+          set.add(desc);
+        }
+      }
+      result.set(id, set);
+      return set;
+    };
+    for (const family of this.families()) {
+      if (family.active && this.familiesWithStock().has(family.id)) {
+        collect(family.id, new Set<string>());
+      }
+    }
+    return result;
+  });
+
+  protected readonly rootFamilies = computed(() => this.childrenByParent().get(null) ?? []);
+
+  protected readonly hasUnassignedArticles = computed(() =>
+    this.articles().some((article) => !article.familyId),
+  );
+
+  protected readonly showFamilyChips = computed(() => this.rootFamilies().length > 0);
+
+  protected readonly hasMultipleKinds = computed(() => {
+    let hasService = false;
+    let hasProduct = false;
+    for (const article of this.articles()) {
+      if (article.kind === 'Service') hasService = true;
+      else if (article.kind === 'Product') hasProduct = true;
+      if (hasService && hasProduct) return true;
+    }
+    return false;
+  });
+
+  private readonly selectedFamilyBranch = computed(() => {
+    const selected = this.selectedFamilyId();
+    if (!selected || selected === this.noFamilyId) return [];
+    const byId = this.familyById();
+    const branch: ArticleFamily[] = [];
+    let current: string | null = selected;
+    const visited = new Set<string>();
+    while (current && !visited.has(current)) {
+      visited.add(current);
+      const family = byId.get(current);
+      if (!family || !family.active) break;
+      branch.unshift(family);
+      current = family.parentId ?? null;
+    }
+    return branch;
+  });
+
+  protected readonly selectedRootFamilyId = computed(
+    () => this.selectedFamilyBranch()[0]?.id ?? null,
+  );
+
+  protected readonly subfamilyFilter = computed<{
+    parent: ArticleFamily;
+    children: ArticleFamily[];
+  } | null>(() => {
+    const branch = this.selectedFamilyBranch();
+    if (!branch.length) return null;
+    const childrenMap = this.childrenByParent();
+    const current = branch[branch.length - 1];
+    const directChildren = childrenMap.get(current.id) ?? [];
+    if (directChildren.length > 0) {
+      return { parent: current, children: directChildren };
+    }
+    if (branch.length >= 2) {
+      const parent = branch[branch.length - 2];
+      const siblings = childrenMap.get(parent.id) ?? [];
+      if (siblings.length > 0) {
+        return { parent, children: siblings };
+      }
+    }
+    return null;
+  });
+
+  protected readonly filteredArticles = computed(() => {
     const query = plain(this.search().trim());
     if (query) {
-      return {
-        families: [],
-        articles: this.articles().filter((x) => plain(`${x.name} ${x.code ?? ''}`).includes(query)),
-      };
+      return this.articles().filter((x) => plain(`${x.name} ${x.code ?? ''}`).includes(query));
     }
-    return {
-      families: this.families().filter(
-        (x) => x.active && (x.parentId ?? null) === parent && this.familiesWithStock().has(x.id),
-      ),
-      articles: this.articles().filter((x) => (x.familyId ?? null) === parent),
-    };
+    const kind = this.selectedKind();
+    const familyId = this.selectedFamilyId();
+    const allowedFamilies =
+      familyId && familyId !== this.noFamilyId ? this.descendantsByFamily().get(familyId) : null;
+    return this.articles().filter((article) => {
+      if (kind !== 'all' && article.kind !== kind) return false;
+      if (familyId === this.noFamilyId) return !article.familyId;
+      if (allowedFamilies) return !!article.familyId && allowedFamilies.has(article.familyId);
+      return true;
+    });
   });
 
-  protected readonly showsBack = computed(() => !!this.path().length && !this.search().trim());
+  protected readonly tiles = computed(() => ({
+    articles: this.filteredArticles(),
+  }));
 
-  /** Tiles per page, leaving room for the back tile, which stays on every page. */
-  protected readonly pageSize = computed(() => {
-    const size = this.compact() ? TILES_PER_PAGE_COMPACT : TILES_PER_PAGE_WIDE;
-    return this.showsBack() ? size - 1 : size;
-  });
-  protected readonly tileCount = computed(
-    () => this.tiles().families.length + this.tiles().articles.length,
+  protected readonly pageSize = computed(() =>
+    this.compact() ? TILES_PER_PAGE_COMPACT : TILES_PER_PAGE_WIDE,
   );
+  protected readonly tileCount = computed(() => this.filteredArticles().length);
   // Clamped: resizing the window or a smaller catalog must never leave an empty page.
   protected readonly page = computed(() =>
     Math.min(this.requestedPage(), Math.max(1, Math.ceil(this.tileCount() / this.pageSize()))),
   );
   protected readonly pageTiles = computed(() => {
-    const { families, articles } = this.tiles();
+    const articles = this.filteredArticles();
     const start = (this.page() - 1) * this.pageSize();
-    const end = start + this.pageSize();
     return {
-      families: families.slice(start, end),
-      articles: articles.slice(
-        Math.max(0, start - families.length),
-        Math.max(0, end - families.length),
-      ),
+      articles: articles.slice(start, start + this.pageSize()),
     };
   });
 
@@ -294,15 +399,28 @@ export class Sales implements OnInit {
     }
   }
 
-  protected open(family: ArticleFamily): void {
-    this.pagesLeft.push(this.page());
+  protected selectFamily(familyId: string | null): void {
+    const next = familyId !== null && this.selectedFamilyId() === familyId ? null : familyId;
+    this.selectedFamilyId.set(next);
     this.requestedPage.set(1);
-    this.path.update((path) => [...path, family]);
+    // When selecting an intermediate family (A -> B -> C), the clicked chip is replaced by
+    // "Tudo em B"; move focus there so keyboard users do not lose focus on DOM replacement.
+    if (next && this.subfamilyFilter()?.parent.id === next) {
+      setTimeout(() => {
+        const target = document.querySelector<HTMLButtonElement>(`[data-subfamily-all="${next}"]`);
+        target?.focus();
+      });
+    }
   }
 
-  protected back(): void {
-    this.requestedPage.set(this.pagesLeft.pop() ?? 1);
-    this.path.update((path) => path.slice(0, -1));
+  protected selectKind(kind: 'all' | ArticleKind): void {
+    this.selectedKind.set(kind);
+    this.requestedPage.set(1);
+  }
+
+  protected familyName(familyId?: string | null): string | null {
+    if (!familyId) return null;
+    return this.familyById().get(familyId)?.name ?? null;
   }
 
   protected add(article: Article): void {

@@ -24,16 +24,18 @@ for (const role of ['leader', 'reception'] as const) {
       if (width === 390) await page.getByRole('button', { name: 'Abrir menu' }).click();
       const nav = page.getByRole('navigation', { name: 'Navegação principal' });
       await expect(nav).toBeVisible();
-      await expect(nav.locator(':scope > a')).toHaveCount(5);
-      const management = nav.getByRole('button', { name: 'Gestão' });
-      await expect(management).toHaveAttribute('aria-expanded', 'false');
+      await expect(nav.locator(':scope > a')).toHaveCount(6);
+      const pos = nav.getByRole('link', { name: 'POS', exact: true });
+      await expect(pos).toHaveAttribute('href', '/vendas');
+      const definitions = nav.getByRole('button', { name: 'Definições' });
+      await expect(definitions).toHaveAttribute('aria-expanded', 'false');
       await stabilizePage(page);
       await page.screenshot({
         path: `../.local/captures/menu-${role}-${width}.png`,
         fullPage: false,
       });
-      await management.click();
-      await expect(management).toHaveAttribute('aria-expanded', 'true');
+      await definitions.click();
+      await expect(definitions).toHaveAttribute('aria-expanded', 'true');
       await expect(nav.getByRole('link', { name: 'O meu gabinete' })).toBeVisible();
       if (role === 'leader' && width === 1440) {
         await page.setViewportSize({ width: 1366, height: 768 });
@@ -45,22 +47,17 @@ for (const role of ['leader', 'reception'] as const) {
           body: JSON.stringify(overflow),
           contentType: 'application/json',
         });
-        // «Gestão» aberto pode exceder a altura (decisão do coordenador): a barra lateral tem de
-        // rolar até ao último destino do grupo.
         const lastItem = nav.locator('.nav-group-items a').last();
         await lastItem.scrollIntoViewIfNeeded();
         await expect(lastItem).toBeInViewport();
         await page.setViewportSize({ width, height: 900 });
       }
       if (width === 390) await page.keyboard.press('Escape');
-      await page.goto('/caixa');
-      const sale = page.getByRole('link', { name: 'Nova venda', exact: true });
-      await expect(sale).toBeVisible();
-      await expect(sale).toHaveAttribute('href', '/vendas');
-      await sale.click();
+      if (width === 390) await page.getByRole('button', { name: 'Abrir menu' }).click();
+      await pos.click();
       await expect(page).toHaveURL(/\/vendas$/);
       if (width === 390) await page.getByRole('button', { name: 'Abrir menu' }).click();
-      await expect(nav.locator('a[href="/caixa"]')).toHaveAttribute('aria-current', 'page');
+      await expect(nav.locator('a[href="/vendas"]')).toHaveAttribute('aria-current', 'page');
       api.assertClean();
     });
   }

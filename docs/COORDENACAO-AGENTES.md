@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-27 — Gemini/Devin/Codex 6.1 & 6.2 — Shell Google-like e POS direto (concluído, aceitação pendente)
+
+Dono: coordenador (OpenCode indisponível por quota/rota; supervisor do Devin `devin-swe-2` caiu após os primeiros ajustes em `sales.ts`, concluído pelo coordenador; revisões independentes concluídas por Codex 6.1 `codex-gpt-6.1-sol` e Codex 6.2 `codex-gpt-6.2-sol`). Shell: CTA `POS` (`/vendas`) a 1 clique no topo da navegação (`Finance.Read`), `/vendas*` destaca `POS` e não `Caixa`, e 3 grupos recolhíveis (`Negócio`, `Catálogo e equipa`, `Definições`) com máx. 4 itens por grupo. POS: catálogo direto de artigos e serviços vendáveis, chips por família/subfamília (com guarda de ciclos e foco preservado em subfamílias intermédias) e tipo (`Todos`/`Serviços`/`Produtos`), mantendo recuperação, idempotência e packs. Provas: Prettier, ESLint, `lint:ui --strict`, `lint:contrast`, `ng build` e Vitest (`102` ficheiros / `1383+` testes) após as correções finais das revisões. Reservas libertadas; E2E Playwright/visuais, gate com contentores (`scripts/Validar.ps1`) e commit/push para `main` pendentes de autorização.
+
 ### 2026-11-26 — Devin — Menos ruído em gestão/ficha/pública (concluído)
 
 Dono: executor delegado em `ux/simples-ui`. Só templates/estilos/asserções E2E: `team.html`, `articles.html`, `patients.html`, `communications.html`, `settings.html`, `online-booking-rules-tab.html`, `patient-detail.html`, `public-equipment-card.html`, `offline.html`, `menu.visual.ts`, `shell.visual.ts`; sem comportamento, backend ou rotas. Vitest dos 9 specs tocados: 220/220; ESLint, lint:ui, format:check e build passam. `menu.visual.ts` 4/4; `shell.visual.ts` aplica a decisão do coordenador (Gestão pode rolar; menu fechado sem scroll). Snapshots visuais já estavam desatualizados em HEAD antes deste lote (falhas idênticas com e sem as alterações: shell, loaded 26/27, booking-equipment) — regeneração fica para o integrador. Capturas 1024 px em `.local/captures/`. Reservas libertadas; sem contentores nem push.
