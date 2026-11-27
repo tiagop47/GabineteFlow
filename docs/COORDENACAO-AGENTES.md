@@ -13,6 +13,11 @@
 
 ## Reservas e pedidos
 
+### 2026-11-27 — Codex — Navegação móvel e contagens Hoje (concluído, aceitação pendente)
+
+Executor delegado: shell.html/css/ts/spec.ts, sales.css, ITodayQueries/TodayQueries/TodayService, TodayServiceTests e contrato UI. Barra inferior por capacidades, retorno de foco a Mais e margem segura no POS; contagens EF sequenciais com filtros de gabinete/validade e fallback preservado. Sem pesquisa global, contentores, commit ou push; reservas libertadas.
+Provas: CSharpier format/check (742 ficheiros), Hoje 9/9 sem ignorados (restore e `.csproj` explícito com `--artifacts-path .local/final-polish-tests`; comando inicial sem restore não descobriu testes), shell/vendas 49/49; Prettier, ESLint, lint:ui, contraste, format:check e build aprovados. Edge sintético 1/1: 390/1024/1440, foco, alvos ≥48px, axe móvel, POS sem sobreposição e impressão; capturas `.local/captures/final-polish-*.png`, logs `.local/final-polish-*.log`, cenário auxiliar em `.local/final-polish-browser.visual.ts`. Sem execução das contagens em PostgreSQL nem atualização de baselines; gate integral e aceitação pelo coordenador.
+
 ### 2026-11-27 — Gemini/Devin/Codex 6.1 & 6.2 — Shell Google-like e POS direto (concluído, aceitação pendente)
 
 Dono: coordenador (OpenCode indisponível por quota/rota; supervisor do Devin `devin-swe-2` caiu após os primeiros ajustes em `sales.ts`, concluído pelo coordenador; revisões independentes concluídas por Codex 6.1 `codex-gpt-6.1-sol` e Codex 6.2 `codex-gpt-6.2-sol`). Shell: CTA `POS` (`/vendas`) a 1 clique no topo da navegação (`Finance.Read`), `/vendas*` destaca `POS` e não `Caixa`, e 3 grupos recolhíveis (`Negócio`, `Catálogo e equipa`, `Definições`) com máx. 4 itens por grupo. POS: catálogo direto de artigos e serviços vendáveis, chips por família/subfamília (com guarda de ciclos e foco preservado em subfamílias intermédias) e tipo (`Todos`/`Serviços`/`Produtos`), mantendo recuperação, idempotência e packs. Provas: Prettier, ESLint, `lint:ui --strict`, `lint:contrast`, `ng build` e Vitest (`102` ficheiros / `1383+` testes) após as correções finais das revisões. Reservas libertadas; E2E Playwright/visuais, gate com contentores (`scripts/Validar.ps1`) e commit/push para `main` pendentes de autorização.

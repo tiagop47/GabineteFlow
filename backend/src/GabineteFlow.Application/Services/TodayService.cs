@@ -57,9 +57,11 @@ public sealed class TodayService(
 
         if (staff && onlineBookingLicensed)
         {
-            var pending = await booking.ListPendingAsync(clinicId, ct);
-            if (pending.Count > 0)
-                attention.Add(new TodayAttentionView("online-requests", pending.Count));
+            var pendingCount = todayQueries is not null
+                ? await todayQueries.CountPendingOnlineRequestsAsync(clinicId, ct)
+                : (await booking.ListPendingAsync(clinicId, ct)).Count;
+            if (pendingCount > 0)
+                attention.Add(new TodayAttentionView("online-requests", pendingCount));
         }
 
         if (agenda.PendingConfirmation > 0)
@@ -76,9 +78,11 @@ public sealed class TodayService(
 
         if (staff)
         {
-            var issues = await clinic.XdContactIssuesAsync(clinicId, ct);
-            if (issues.Count > 0)
-                attention.Add(new TodayAttentionView("xd-contacts", issues.Count));
+            var issueCount = todayQueries is not null
+                ? await todayQueries.CountXdContactIssuesAsync(clinicId, ct)
+                : (await clinic.XdContactIssuesAsync(clinicId, ct)).Count;
+            if (issueCount > 0)
+                attention.Add(new TodayAttentionView("xd-contacts", issueCount));
 
             // Opened=false is the truthful v1 signal: no float has been declared for today yet.
             var cashStatus = await cash.GetStatusAsync(clinicId, ct);

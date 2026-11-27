@@ -167,7 +167,8 @@ export class ToastItem implements OnInit, OnDestroy {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4"
+      class="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4"
+      style="bottom: calc(1rem + var(--gf-mobile-nav-height, 0px))"
       role="status"
       aria-live="polite"
       aria-atomic="false"
