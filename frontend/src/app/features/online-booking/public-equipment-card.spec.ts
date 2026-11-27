@@ -74,7 +74,7 @@ describe('PublicEquipmentCard', () => {
 
     const estimate = root().querySelector('[data-testid="equipment-estimate"]');
     expect(estimate?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Ver disponibilidade');
-    const cta = estimate?.querySelector<HTMLAnchorElement>('a[gfButton]');
+    const cta = estimate?.querySelector<HTMLAnchorElement>('a[aria-label]');
     expect(cta?.getAttribute('href')).toBe('/marcar/espaco-exemplo?servico=srv-1');
     expect(cta?.getAttribute('aria-label')).toBe('Ver disponibilidade de Cabine 01');
     expect(cta?.classList.contains('after:inset-0')).toBe(true);
@@ -161,7 +161,7 @@ describe('PublicEquipmentCard', () => {
       root().querySelector('[data-testid="equipment-status-badge"]')?.textContent?.trim(),
     ).toBe('Sem vagas esta semana');
     const cta = root().querySelector<HTMLAnchorElement>(
-      '[data-testid="equipment-estimate"] a[gfButton]',
+      '[data-testid="equipment-estimate"] a[aria-label]',
     );
     expect(cta?.textContent?.trim()).toBe('Ver disponibilidade');
     expect(cta?.getAttribute('href')).toBe('/marcar/espaco-exemplo?servico=srv-1');
