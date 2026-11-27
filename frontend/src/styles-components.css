@@ -329,29 +329,3 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-
-/* WhatsApp green identifies the action; white on it is ~2:1, so the label uses ink (6.06:1, WCAG AA).
-   #25d366 is the only third-party colour allowed in the global CSS (scripts/lint-ui.mjs). */
-.btn-whatsapp {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 40px;
-  background-color: #25d366;
-  color: var(--color-ink) !important;
-  font-size: 0.875rem;
-  font-weight: 600;
-  padding: 6px 12px;
-  border-radius: var(--radius-md);
-  text-decoration: none;
-  line-height: 1.4;
-}
-
-.btn-whatsapp:hover {
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.btn-whatsapp svg {
-  flex-shrink: 0;
-}
