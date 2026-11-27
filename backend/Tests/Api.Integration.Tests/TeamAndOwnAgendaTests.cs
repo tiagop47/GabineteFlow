@@ -1953,6 +1953,100 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             .ToArray();
 
     [PostgresFact]
+    public async Task Undo_arrival_requires_current_version_own_booking_and_audits_only_success()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var person = await Employee(world, leader);
+        var colleague = await Employee(world, leader);
+        using var employee = await Login(world, person.Username);
+        using var other = await Login(world, colleague.Username);
+        var resources = await Resources(world.Clinic);
+        using var created = await Send(
+            employee,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(resources, person.Practitioner),
+            Guid.NewGuid().ToString()
+        );
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var booking = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = booking.GetProperty("id").GetGuid();
+        var path = $"/api/appointments/{id}/attendance";
+        using var arrived = await Send(
+            employee,
+            HttpMethod.Post,
+            path,
+            new { state = "Arrived" },
+            version: 1
+        );
+        Assert.Equal(HttpStatusCode.OK, arrived.StatusCode);
+        using var forbidden = await Send(
+            other,
+            HttpMethod.Post,
+            path,
+            new { state = "Expected" },
+            version: 2
+        );
+        Assert.Equal(HttpStatusCode.NotFound, forbidden.StatusCode);
+        using var stale = await Send(employee, HttpMethod.Post, path, new { state = "Expected" }, version: 1);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        using var undone = await Send(
+            employee,
+            HttpMethod.Post,
+            path,
+            new { state = "Expected" },
+            version: 2
+        );
+        Assert.Equal(HttpStatusCode.OK, undone.StatusCode);
+        var updated = await undone.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Expected", updated.GetProperty("attendance").GetString());
+        Assert.Equal(3, updated.GetProperty("version").GetInt32());
+        Assert.Equal(
+            booking.GetProperty("startsAt").GetString(),
+            updated.GetProperty("startsAt").GetString()
+        );
+        Assert.Equal(booking.GetProperty("endsAt").GetString(), updated.GetProperty("endsAt").GetString());
+        using var repeated = await Send(
+            employee,
+            HttpMethod.Post,
+            path,
+            new { state = "Expected" },
+            version: 3
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
+        using var again = await Send(employee, HttpMethod.Post, path, new { state = "Arrived" }, version: 3);
+        Assert.Equal(HttpStatusCode.OK, again.StatusCode);
+        using var started = await Send(
+            employee,
+            HttpMethod.Post,
+            path,
+            new { state = "InService" },
+            version: 4
+        );
+        Assert.Equal(HttpStatusCode.OK, started.StatusCode);
+        using var tooLate = await Send(
+            employee,
+            HttpMethod.Post,
+            path,
+            new { state = "Expected" },
+            version: 5
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, tooLate.StatusCode);
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.Equal(
+            4,
+            await db.AuditEntries.CountAsync(x =>
+                x.ResourceId == id && x.Action == "Appointment.AttendanceChanged"
+            )
+        );
+        var stored = await db.Appointments.SingleAsync(x => x.Id == id);
+        Assert.Equal("InService", stored.Attendance);
+        Assert.Equal(5, stored.Version);
+    }
+
+    [PostgresFact]
     public async Task Different_staff_can_book_the_exact_same_interval_and_share_a_minimal_board()
     {
         await using var world = await CreateWorld();

@@ -170,28 +170,32 @@
   @if (nextAppointments().length) {
   <ol class="m-0 flex list-none flex-col divide-y divide-line p-0">
     @for (appointment of nextAppointments(); track appointment.id) {
-    <li
-      class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div class="flex min-w-0 items-start gap-3">
-        <span class="w-14 shrink-0 text-sm font-semibold text-brand-700 tabular-nums"
-          >{{ time(appointment.startsAt) }}</span
-        >
-        <div class="min-w-0">
-          <p class="m-0 font-medium wrap-anywhere">{{ appointment.patientName }}</p>
-          <p class="m-0 text-sm wrap-anywhere text-muted">
-            {{ appointment.serviceName }} · {{ appointment.practitionerName }}
-          </p>
-          @if (appointment.hasPreIntake) {
-          <p class="m-0 mt-1"><gf-badge tone="success">Pré-ficha entregue</gf-badge></p>
-          } @else if (appointment.preIntakePending) {
-          <p class="m-0 mt-1"><gf-badge tone="info">Pré-ficha por preencher</gf-badge></p>
-          } @if (isRunning(appointment)) {
-          <p class="m-0 mt-1 text-xs font-semibold text-info">A decorrer</p>
-          }
+    <li>
+      <button
+        type="button"
+        class="flex min-h-11 w-full flex-col gap-2 rounded-md border-0 bg-transparent px-2 py-3 text-left hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:flex-row sm:items-center sm:justify-between"
+        (click)="selectedAppointment.set(appointment.id)"
+      >
+        <div class="flex min-w-0 items-start gap-3">
+          <span class="w-14 shrink-0 text-sm font-semibold text-brand-700 tabular-nums"
+            >{{ time(appointment.startsAt) }}</span
+          >
+          <div class="min-w-0">
+            <p class="m-0 font-medium wrap-anywhere">{{ appointment.patientName }}</p>
+            <p class="m-0 text-sm wrap-anywhere text-muted">
+              {{ appointment.serviceName }} · {{ appointment.practitionerName }}
+            </p>
+            @if (appointment.hasPreIntake) {
+            <p class="m-0 mt-1"><gf-badge tone="success">Pré-ficha entregue</gf-badge></p>
+            } @else if (appointment.preIntakePending) {
+            <p class="m-0 mt-1"><gf-badge tone="info">Pré-ficha por preencher</gf-badge></p>
+            } @if (isRunning(appointment)) {
+            <p class="m-0 mt-1 text-xs font-semibold text-info">A decorrer</p>
+            }
+          </div>
         </div>
-      </div>
-      <gf-status [status]="appointment.status" />
+        <gf-status [status]="appointment.status" />
+      </button>
     </li>
     }
   </ol>
@@ -210,4 +214,6 @@
 
 @if (session.ownAgendaOnly()) {
 <p class="mt-4 text-sm text-muted">Está a ver apenas a sua agenda.</p>
-} } }
+} } } @if (selectedAppointment(); as id) {
+<gf-appointment-detail [id]="id" (closed)="selectedAppointment.set(null)" (changed)="load()" />
+}
