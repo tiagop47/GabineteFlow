@@ -1,6 +1,15 @@
-import { ChangeDetectionStrategy, Component, effect, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { Session } from '../core/auth';
 import { errorMessage } from '../core/errors';
 import { TeamApi } from '../core/team-api';
 import { Dialog } from './dialog';
@@ -202,12 +211,14 @@ let nextInstanceId = 0;
 })
 export class StaffPinSection {
   private readonly api = inject(TeamApi);
+  private readonly session = inject(Session);
   private readonly instanceId = ++nextInstanceId;
 
   readonly staffMemberId = input.required<string>();
   readonly memberName = input<string | null>(null);
   readonly headingLevel = input<2 | 3>(3);
   readonly disabled = input(false);
+  readonly pinChanged = output<boolean>();
 
   protected readonly headingId = `staff-pin-heading-${this.instanceId}`;
   protected readonly pinInputId = `staff-pin-input-${this.instanceId}`;
@@ -299,6 +310,10 @@ export class StaffPinSection {
     this.dialogError.set('');
     try {
       await firstValueFrom(this.api.setPin(targetId, pin));
+      if (targetId === this.session.user()?.staffMemberId) {
+        this.session.user.update((u) => (u ? { ...u, hasSigningPin: true } : u));
+      }
+      this.pinChanged.emit(true);
       this.setDialogOpen.set(false);
       this.form.reset({ pin: '', confirmation: '' });
       const name = this.memberName();
@@ -317,6 +332,10 @@ export class StaffPinSection {
     this.dialogError.set('');
     try {
       await firstValueFrom(this.api.removePin(targetId));
+      if (targetId === this.session.user()?.staffMemberId) {
+        this.session.user.update((u) => (u ? { ...u, hasSigningPin: false } : u));
+      }
+      this.pinChanged.emit(false);
       this.removeDialogOpen.set(false);
       const name = this.memberName();
       this.statusMessage.set(name ? `PIN de ${name} removido.` : 'PIN removido.');

@@ -84,8 +84,10 @@ export class SigningSession implements OnInit {
   protected readonly pin = signal('');
   protected readonly unlockBusy = signal(false);
   protected readonly unlockError = signal('');
-  /** 'self' is the logged staff member; 'witness' lets the backend fall back to the request witness. */
-  protected readonly unlockActor = signal<'self' | 'witness'>('witness');
+  protected readonly hasDistinctIssuer = signal(false);
+  protected readonly abandonConfirming = signal(false);
+  /** 'self' is the logged staff member; 'issuer'/'witness' let the backend resolve from the request even after reload. */
+  protected readonly unlockActor = signal<'self' | 'issuer' | 'witness'>('witness');
 
   protected readonly clinicTimeZone = computed(() => this.session.timeZone() || 'Europe/Lisbon');
 
@@ -166,6 +168,7 @@ export class SigningSession implements OnInit {
 
   private applySessionState(state: SigningSessionState): void {
     this.csrfToken.set(state.csrfToken ?? null);
+    this.hasDistinctIssuer.set(Boolean(state.hasDistinctIssuer));
 
     if (state.status === 'Signed') {
       this.phase.set('signed');
@@ -377,7 +380,10 @@ export class SigningSession implements OnInit {
   protected openUnlockDialog(): void {
     this.pin.set('');
     this.unlockError.set('');
-    this.unlockActor.set(this.unlockSelf() ? 'self' : 'witness');
+    this.abandonConfirming.set(false);
+    this.unlockActor.set(
+      this.unlockSelf() ? 'self' : this.hasDistinctIssuer() ? 'issuer' : 'witness',
+    );
     this.unlockDialogOpen.set(true);
   }
 
@@ -385,6 +391,7 @@ export class SigningSession implements OnInit {
     if (this.unlockBusy()) return;
     this.pin.set('');
     this.unlockError.set('');
+    this.abandonConfirming.set(false);
     this.unlockDialogOpen.set(false);
   }
 
@@ -400,6 +407,7 @@ export class SigningSession implements OnInit {
         this.api.unlock(
           {
             staffMemberId: this.unlockActor() === 'self' ? (this.unlockSelf()?.id ?? null) : null,
+            actor: this.unlockActor() === 'issuer' ? 'issuer' : null,
             pin: pinValue,
           },
           this.csrfToken(),
@@ -419,6 +427,26 @@ export class SigningSession implements OnInit {
       } else {
         this.unlockError.set(errorMessage(error));
       }
+    } finally {
+      this.unlockBusy.set(false);
+    }
+  }
+
+  protected async abandonSession(): Promise<void> {
+    if (this.unlockBusy()) return;
+    this.unlockBusy.set(true);
+    this.unlockError.set('');
+    try {
+      await firstValueFrom(this.api.abandon(this.csrfToken()));
+      this.unlockDialogOpen.set(false);
+      this.pin.set('');
+      this.abandonConfirming.set(false);
+      this.handoff.clearAll();
+      this.session.user.set(null);
+      this.session.signingModeActive.set(false);
+      await this.router.navigate(['/entrar'], { replaceUrl: true });
+    } catch (error) {
+      this.unlockError.set(errorMessage(error));
     } finally {
       this.unlockBusy.set(false);
     }

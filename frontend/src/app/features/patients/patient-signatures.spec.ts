@@ -328,4 +328,62 @@ describe('PatientSignatures', () => {
     expect(select.value).toBe('staff-1');
     fixture.destroy();
   });
+
+  it('requires inline PIN setup before starting when current user hasSigningPin is false', async () => {
+    session.user.set({
+      id: 'u-rec',
+      name: 'Sofia Receção',
+      roles: ['Reception'],
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+      staffMemberId: 'staff-rec-1',
+      hasSigningPin: false,
+    });
+
+    const fixture = TestBed.createComponent(PatientSignatures);
+    fixture.componentRef.setInput('patient', patient);
+    fixture.detectChanges();
+    http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([]);
+    fixture.detectChanges();
+
+    const collectBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Recolher assinatura RGPD'))!;
+    collectBtn.click();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Ainda não tem um PIN de assinatura definido');
+    const startBtn = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Iniciar no tablet'),
+    ) as HTMLButtonElement;
+    expect(startBtn.disabled).toBe(true);
+
+    const inputs = Array.from(
+      el.querySelectorAll('input[type="password"]') as NodeListOf<HTMLInputElement>,
+    );
+    inputs[0].value = '2468';
+    inputs[0].dispatchEvent(new Event('input'));
+    inputs[1].value = '2468';
+    inputs[1].dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const savePinBtn = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Guardar PIN'),
+    ) as HTMLButtonElement;
+    savePinBtn.click();
+    fixture.detectChanges();
+
+    const pinReq = http.expectOne('/api/team/members/staff-rec-1/pin');
+    expect(pinReq.request.method).toBe('PUT');
+    expect(pinReq.request.body).toEqual({ pin: '2468' });
+    pinReq.flush(null);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(session.user()?.hasSigningPin).toBe(true);
+    expect(startBtn.disabled).toBe(false);
+    fixture.destroy();
+  });
 });

@@ -39,6 +39,7 @@ export interface SigningSessionState {
   expiresAtUtc: string;
   signedDocumentId: string | null;
   signedAtUtc: string | null;
+  hasDistinctIssuer?: boolean;
 }
 
 export interface SigningPreviewResponse {
@@ -86,6 +87,7 @@ export interface SignedDocumentCopy {
 export interface UnlockSessionRequest {
   staffMemberId?: string | null;
   pin: string;
+  actor?: 'issuer' | 'witness' | null;
 }
 
 export interface CreateSigningRequestBody {
@@ -226,6 +228,27 @@ export class SigningApi {
         context: this.isolatedContext(),
         headers: { 'X-CSRF-TOKEN': token },
       });
+    if (csrfToken) return post(csrfToken);
+    return this.http
+      .get<{ token: string }>('/api/signing/session/csrf', {
+        withCredentials: true,
+        context: this.isolatedContext(),
+      })
+      .pipe(switchMap(({ token }) => post(token)));
+  }
+
+  /** Ends signing mode without a PIN by also logging out the team session on this browser. */
+  abandon(csrfToken?: string | null): Observable<void> {
+    const post = (token: string) =>
+      this.http.post<void>(
+        '/api/signing/session/abandon',
+        {},
+        {
+          withCredentials: true,
+          context: this.isolatedContext(),
+          headers: { 'X-CSRF-TOKEN': token },
+        },
+      );
     if (csrfToken) return post(csrfToken);
     return this.http
       .get<{ token: string }>('/api/signing/session/csrf', {

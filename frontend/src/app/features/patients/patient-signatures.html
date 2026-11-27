@@ -131,6 +131,58 @@
       Não existe nenhuma testemunha ativa neste gabinete. Crie o seu perfil de colaborador em Equipa
       ou associe um colaborador ao gabinete antes de recolher assinaturas.
     </gf-alert>
+    } @if (showInlinePinSetup()) {
+    <div class="flex flex-col gap-3 rounded-md border border-line bg-subtle p-4">
+      <gf-alert tone="warning">
+        Ainda não tem um PIN de assinatura definido. Defina um PIN de 4 a 8 algarismos antes de
+        entregar o tablet ao cliente.
+      </gf-alert>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="flex flex-col gap-1.5 text-sm font-medium text-ink">
+          <span>PIN (4 a 8 algarismos)</span>
+          <input
+            gfField
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            class="min-h-11"
+            [value]="inlinePin()"
+            [disabled]="inlinePinBusy() || createBusy()"
+            (input)="inlinePin.set($any($event.target).value)"
+          />
+        </label>
+        <label class="flex flex-col gap-1.5 text-sm font-medium text-ink">
+          <span>Confirmar PIN</span>
+          <input
+            gfField
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            class="min-h-11"
+            [value]="inlinePinConfirm()"
+            [disabled]="inlinePinBusy() || createBusy()"
+            (input)="inlinePinConfirm.set($any($event.target).value)"
+          />
+        </label>
+      </div>
+      @if (inlinePinError()) {
+      <gf-alert tone="danger">{{ inlinePinError() }}</gf-alert>
+      }
+      <div class="flex justify-end">
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="min-h-11"
+          [disabled]="inlinePinBusy() || createBusy()"
+          (click)="saveInlinePin()"
+        >
+          {{ inlinePinBusy() ? 'A guardar PIN…' : 'Guardar PIN' }}
+        </button>
+      </div>
+    </div>
+    } @else if (inlinePinSaved()) {
+    <gf-alert tone="success">PIN definido. Já pode iniciar a assinatura no tablet.</gf-alert>
     } @if (createError()) {
     <gf-alert tone="danger">{{ createError() }}</gf-alert>
     }
@@ -141,7 +193,7 @@
         variant="secondary"
         type="button"
         class="min-h-11"
-        [disabled]="createBusy()"
+        [disabled]="createBusy() || inlinePinBusy()"
         (click)="closeCollectDialog()"
       >
         Cancelar
@@ -151,7 +203,7 @@
         variant="primary"
         type="submit"
         class="min-h-11"
-        [disabled]="createBusy() || !selectedWitnessId()"
+        [disabled]="createBusy() || inlinePinBusy() || !selectedWitnessId() || needsOwnPin()"
       >
         {{ createBusy() ? 'A abrir modo assinatura…' : 'Iniciar no tablet' }}
       </button>

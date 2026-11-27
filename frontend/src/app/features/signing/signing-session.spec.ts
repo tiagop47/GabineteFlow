@@ -278,7 +278,7 @@ describe('SigningSession', () => {
     http.expectOne('/api/signing/session/csrf').flush({ token: 'session-unlock-csrf' });
     const unlockReq = http.expectOne('/api/signing/session/unlock');
     expect(unlockReq.request.headers.get('X-CSRF-TOKEN')).toBe('session-unlock-csrf');
-    expect(unlockReq.request.body).toEqual({ staffMemberId: null, pin: '123456' });
+    expect(unlockReq.request.body).toEqual({ staffMemberId: null, actor: null, pin: '123456' });
     unlockReq.flush(null);
 
     await fixture.whenStable();
@@ -334,7 +334,7 @@ describe('SigningSession', () => {
     fixture.detectChanges();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'unlock-csrf' });
     const selfReq = http.expectOne('/api/signing/session/unlock');
-    expect(selfReq.request.body).toEqual({ staffMemberId: 'staff-9', pin: '1234' });
+    expect(selfReq.request.body).toEqual({ staffMemberId: 'staff-9', actor: null, pin: '1234' });
     selfReq.flush(null);
 
     await fixture.whenStable();
@@ -388,7 +388,7 @@ describe('SigningSession', () => {
     fixture.detectChanges();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'unlock-csrf' });
     const witnessReq = http.expectOne('/api/signing/session/unlock');
-    expect(witnessReq.request.body).toEqual({ staffMemberId: null, pin: '9999' });
+    expect(witnessReq.request.body).toEqual({ staffMemberId: null, actor: null, pin: '9999' });
     witnessReq.flush({ code: 'PinRefused' }, { status: 403, statusText: 'Forbidden' });
     await fixture.whenStable();
     fixture.detectChanges();
@@ -410,6 +410,61 @@ describe('SigningSession', () => {
 
     expect(fixture.nativeElement.textContent).toContain('cancelado');
     expect(fixture.nativeElement.textContent).toContain('Sair com PIN de funcionário');
+    fixture.destroy();
+  });
+
+  it('offers issuer vs witness after reload when hasDistinctIssuer is true and supports abandon to /entrar', async () => {
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+
+    http.expectOne('/api/signing/session').flush({
+      status: 'Pending',
+      csrfToken: 'csrf-pending',
+      kind: 'RgpdMarketingConsent',
+      title: 'Consentimento RGPD',
+      clinicName: 'Clínica Sol',
+      options: [
+        { key: 'promotionalSms', label: 'SMS' },
+        { key: 'promotionalEmail', label: 'Email' },
+      ],
+      renderedText: 'Texto',
+      renderedSha256: 'abc',
+      rendererVersion: 1,
+      expiresAtUtc: '2026-11-27T19:00:00Z',
+      signedDocumentId: null,
+      signedAtUtc: null,
+      hasDistinctIssuer: true,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Emissor do pedido');
+    expect(el.textContent).toContain('Testemunha do pedido');
+
+    const abandonTrigger = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Terminar sessão da equipa e sair'),
+    )!;
+    abandonTrigger.click();
+    fixture.detectChanges();
+
+    const confirmBtn = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Confirmar fim de sessão'),
+    )!;
+    confirmBtn.click();
+    fixture.detectChanges();
+
+    const abandonReq = http.expectOne('/api/signing/session/abandon');
+    expect(abandonReq.request.headers.get('X-CSRF-TOKEN')).toBe('csrf-pending');
+    abandonReq.flush(null);
+
+    await fixture.whenStable();
+    await Promise.resolve();
+    expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
     fixture.destroy();
   });
 });

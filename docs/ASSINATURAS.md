@@ -4,8 +4,8 @@ Assinatura eletrónica simples, desenhada no tablet, com testemunha da equipa. *
 
 ## Percurso e invariantes
 
-1. Na ficha, líder ou receção (`Admin`/`Reception`) confirma presencialmente a identidade do cliente e cria o pedido com a versão publicada e a testemunha (por omissão, o próprio colaborador). A resposta traz o segredo **uma única vez**. Um novo pedido para o mesmo cliente substitui o pendente (`StatusReason = Superseded`).
-2. **Mesmo dispositivo.** O frontend guarda o segredo só em memória (nunca no URL) e chama `open`, que consome o segredo e cria o cookie isolado. Recarregar antes do `open` perde o segredo e obriga a criar novo pedido.
+1. Na ficha, líder ou receção (`Admin`/`Reception`) confirma presencialmente a identidade do cliente e cria o pedido com a versão publicada e a testemunha (por omissão, o próprio colaborador). **O pedido exige que a testemunha ou o emissor tenham um PIN de saída utilizável (`409 SigningPinRequired` caso contrário)**; quando o utilizador atual não tem PIN, o diálogo permite defini-lo antes de iniciar. A resposta traz o segredo **uma única vez**. Um novo pedido para o mesmo cliente substitui o pendente (`StatusReason = Superseded`).
+2. **Mesmo dispositivo.** O frontend guarda o segredo só em memória (nunca no URL) e chama `open`, que revalida o PIN de saída, consome o segredo e cria o cookie isolado. Recarregar antes do `open` perde o segredo e obriga a criar novo pedido.
 3. O cliente lê o texto, escolhe cada opção (SMS e email promocionais, sem pré-seleção), vê a nova renderização (`preview`), indica o nome e desenha a assinatura. O `sign` confirma o hash que viu.
 4. Numa transação: lock do paciente (`schedule-patient`, ordem global de `AvailabilityRepository`) → linha do pedido `FOR UPDATE` → prova `SignedDocument` + pedido `Signed` + auditoria + consentimento promocional por canal (`ApplyPromotionalConsentAsync`, upsert atómico que preserva transacionais e aniversário). As alterações de consentimento são atribuídas ao cliente (`patient:{id}`).
 5. A cópia fica disponível logo após assinar (`GET /api/signing/session/copy`) e para o líder. Sair do modo exige PIN de um colaborador `Admin`/`Reception` (ou líder) com acesso ao gabinete; o diálogo deixa escolher o colaborador logado ou a testemunha do pedido (sem `staffMemberId`, o servidor usa a testemunha). O desbloqueio termina a sessão de assinatura (e cancela o pedido se ainda estiver pendente, `Unlocked`); **nunca autentica a API da equipa**.
@@ -42,7 +42,7 @@ Equipa: política `Clinic` com papéis `Admin,Reception` (profissional → 403).
 Onde definir ou remover o PIN na interface:
 - **Equipa → Funcionários** (`/funcionarios`, ficha do funcionário, só para quem gere a equipa): secção «PIN do tablet de assinatura» com «Definir / alterar PIN» e «Remover PIN».
 - **A minha conta** (`/conta`, para qualquer utilizador autenticado com `staffMemberId` em `/api/auth/me` fora da mudança forçada de palavra-passe): a mesma secção para o próprio PIN.
-- Não existe leitura do estado de existência do PIN na API; a interface mostra texto neutro sem presumir se já existe PIN definido.
+- `/api/auth/me` devolve `hasSigningPin` apenas para o próprio utilizador autenticado; a lista da equipa continua sem expor o estado do PIN de terceiros.
 
 Tablet (`[Authorize(AuthenticationSchemes = SigningSession)]`, CSRF do token devolvido pela própria sessão):
 
@@ -53,7 +53,8 @@ Tablet (`[Authorize(AuthenticationSchemes = SigningSession)]`, CSRF do token dev
 | `POST /api/signing/session/preview` | `{options:{promotionalSms, promotionalEmail}}` → 200 `{renderedText, renderedSha256, rendererVersion}`, sem gravar. |
 | `POST /api/signing/session/sign` | `{options, signerName, strokes, expectedRenderedSha256, rendererVersion?}` → 201 `{signedDocumentId, documentSha256, signedAtUtc}`. Repetição idêntica → 200 com o mesmo resultado; outra submissão depois de assinado ou hash diferente da renderização do servidor → 409 (`DocumentChanged`). |
 | `GET /api/signing/session/copy` | Cópia exata após assinar. |
-| `POST /api/signing/session/unlock` | `{staffMemberId?, pin}` (omissão: testemunha) → 204 e cookie removido. 403 PIN errado, bloqueado, sem PIN ou sem acesso; 400 formato. |
+| `POST /api/signing/session/unlock` | `{staffMemberId?, pin, actor?}` (`actor: "issuer"` usa o emissor do pedido; omissão: testemunha) → 204 e cookie removido. 403 PIN errado, bloqueado, sem PIN ou sem acesso; 400 formato. |
+| `POST /api/signing/session/abandon` | Saída de emergência sem PIN: termina a sessão de assinatura, cancela pedido pendente (`Abandoned`) e termina também a sessão da equipa (ambos os cookies removidos → `/entrar`). |
 
 Cópia (formato v1, JSON): `title`, `clinicName`, `documentText` exato, `documentSha256`, `options`, `signerName`, `signedAtUtc`, `strokes`, revisão, IDs técnicos e testemunha. **A versão imprimível/PDF é gerada pelo frontend a partir deste JSON**; o backend não gera PDF.
 

@@ -115,6 +115,23 @@ public sealed class AuthenticationService(
             else if (profile.Has(StaffPermissions.TeamAgendaBilled))
                 capabilities.AddRange(["Agenda.ReadBoard", "Agenda.ReadBoardBilledOnly"]);
         }
+        var staffMemberId =
+            profile?.StaffMemberId
+            ?? (
+                tenant?.OrganizationId is { } orgId
+                    ? await db
+                        .StaffMembers.AsNoTracking()
+                        .Where(x => x.OrganizationId == orgId && x.UserId == user.Id && x.Active)
+                        .Select(x => (Guid?)x.Id)
+                        .SingleOrDefaultAsync(ct)
+                    : null
+            );
+        var hasSigningPin =
+            staffMemberId.HasValue
+            && tenant?.OrganizationId is { } pinOrgId
+            && await db
+                .StaffPinCredentials.AsNoTracking()
+                .AnyAsync(x => x.OrganizationId == pinOrgId && x.StaffMemberId == staffMemberId.Value, ct);
         return new(
             user.Id,
             user.UserName,
@@ -125,11 +142,12 @@ public sealed class AuthenticationService(
             activeModules,
             tenant?.OrganizationId,
             tenant?.OrganizationRole ?? "Member",
-            profile?.StaffMemberId,
+            staffMemberId,
             profile?.PractitionerId,
             capabilities,
             profileRequired,
-            (await users.GetClaimsAsync(user)).Any(x => x.Type == PasswordPolicy.MustChangeClaim)
+            (await users.GetClaimsAsync(user)).Any(x => x.Type == PasswordPolicy.MustChangeClaim),
+            hasSigningPin
         );
     }
 }

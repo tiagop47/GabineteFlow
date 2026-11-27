@@ -91,22 +91,38 @@
       </button>
     </div>
 
-    <label class="sales-search">
-      Procurar artigo
-      <input
-        gfField
-        type="search"
-        autocomplete="off"
-        placeholder="Nome ou código"
-        [ngModel]="search()"
-        (ngModelChange)="changeSearch($event)"
-      />
-    </label>
+    <div class="sales-search">
+      <label class="sr-only" for="pos-search-input">Procurar artigo</label>
+      <div class="sales-search-box">
+        <gf-icon name="search" class="sales-search-icon" />
+        <input
+          id="pos-search-input"
+          gfField
+          type="search"
+          autocomplete="off"
+          class="sales-search-input"
+          placeholder="Procurar artigo por nome ou código…"
+          [ngModel]="search()"
+          (ngModelChange)="changeSearch($event)"
+        />
+        @if (search().trim()) {
+        <button
+          type="button"
+          class="sales-search-clear"
+          aria-label="Limpar pesquisa"
+          (click)="changeSearch('')"
+        >
+          <gf-icon name="close" />
+        </button>
+        }
+      </div>
+    </div>
 
     @if (!search().trim() && (hasMultipleKinds() || showFamilyChips())) {
     <div class="sales-filters" role="group" aria-label="Filtros do catálogo">
-      @if (hasMultipleKinds()) {
+      @if (hasMultipleKinds() || hasActiveFilters()) {
       <div class="sales-chips" role="group" aria-label="Tipo de item">
+        @if (hasMultipleKinds()) {
         <button
           type="button"
           class="sales-chip"
@@ -114,7 +130,7 @@
           [attr.aria-pressed]="selectedKind() === 'all'"
           (click)="selectKind('all')"
         >
-          Todos
+          @if (selectedKind() === 'all') { <gf-icon name="check" /> } Todos
         </button>
         <button
           type="button"
@@ -123,7 +139,7 @@
           [attr.aria-pressed]="selectedKind() === 'Service'"
           (click)="selectKind('Service')"
         >
-          Serviços
+          @if (selectedKind() === 'Service') { <gf-icon name="check" /> } Serviços
         </button>
         <button
           type="button"
@@ -132,8 +148,13 @@
           [attr.aria-pressed]="selectedKind() === 'Product'"
           (click)="selectKind('Product')"
         >
-          Produtos
+          @if (selectedKind() === 'Product') { <gf-icon name="check" /> } Produtos
         </button>
+        } @if (hasActiveFilters()) {
+        <button type="button" class="sales-chip sales-chip-clear" (click)="clearFilters()">
+          <gf-icon name="close" /> Limpar filtros
+        </button>
+        }
       </div>
       } @if (showFamilyChips()) {
       <div class="sales-chips" role="group" aria-label="Famílias">
@@ -144,7 +165,7 @@
           [attr.aria-pressed]="selectedFamilyId() === null"
           (click)="selectFamily(null)"
         >
-          Todas
+          @if (selectedFamilyId() === null) { <gf-icon name="check" /> } Todas
         </button>
         @for (family of rootFamilies(); track family.id) {
         <button
@@ -158,7 +179,8 @@
           "
           (click)="selectFamily(family.id)"
         >
-          {{ family.name }}
+          @if (selectedFamilyId() === family.id || selectedRootFamilyId() === family.id) {
+          <gf-icon name="check" /> } {{ family.name }}
         </button>
         } @if (hasUnassignedArticles()) {
         <button
@@ -168,7 +190,7 @@
           [attr.aria-pressed]="selectedFamilyId() === noFamilyId"
           (click)="selectFamily(noFamilyId)"
         >
-          Sem família
+          @if (selectedFamilyId() === noFamilyId) { <gf-icon name="check" /> } Sem família
         </button>
         }
       </div>
@@ -182,7 +204,8 @@
           [attr.aria-pressed]="selectedFamilyId() === sub.parent.id"
           (click)="selectFamily(sub.parent.id)"
         >
-          Tudo em {{ sub.parent.name }}
+          @if (selectedFamilyId() === sub.parent.id) { <gf-icon name="check" /> } Tudo em {{
+          sub.parent.name }}
         </button>
         @for (child of sub.children; track child.id) {
         <button
@@ -192,7 +215,7 @@
           [attr.aria-pressed]="selectedFamilyId() === child.id"
           (click)="selectFamily(child.id)"
         >
-          {{ child.name }}
+          @if (selectedFamilyId() === child.id) { <gf-icon name="check" /> } {{ child.name }}
         </button>
         }
       </div>
@@ -201,17 +224,33 @@
     }
 
     <div class="sales-tiles">
-      @for (article of pageTiles().articles; track article.id) {
-      <button type="button" class="sales-tile" [disabled]="frozen()" (click)="add(article)">
+      @for (article of pageTiles().articles; track article.id) { @let qty =
+      cartQuantity(article.id);
+      <button
+        type="button"
+        class="sales-tile"
+        [class.sales-tile-in-cart]="qty > 0"
+        [disabled]="frozen()"
+        (click)="add(article)"
+      >
+        <div class="sales-tile-top">
+          <span class="sales-tile-meta">
+            {{ familyName(article.familyId) ?? (article.kind === 'Service' ? 'Serviço' : 'Produto')
+            }}
+          </span>
+          @if (qty > 0) {
+          <span class="sales-tile-qty" [attr.aria-label]="qty + ' no cesto'">×{{ qty }}</span>
+          }
+        </div>
         <span class="sales-tile-title">{{ article.name }}</span>
-        @if (familyName(article.familyId); as famName) {
-        <span class="sales-tile-meta">{{ famName }}</span>
-        } @if (packSessions(article.id); as sessions) {
-        <gf-badge tone="info"
-          >Pack · {{ sessions }} {{ sessions === 1 ? 'sessão' : 'sessões' }}</gf-badge
-        >
-        }
-        <strong class="tabular-nums">{{ euros(article.price) }}</strong>
+        <div class="sales-tile-bottom">
+          @if (packSessions(article.id); as sessions) {
+          <gf-badge tone="info"
+            >Pack · {{ sessions }} {{ sessions === 1 ? 'sessão' : 'sessões' }}</gf-badge
+          >
+          }
+          <strong class="sales-tile-price tabular-nums">{{ euros(article.price) }}</strong>
+        </div>
       </button>
       }
     </div>
@@ -240,8 +279,20 @@
     } }
   </section>
 
-  <aside class="panel sales-basket" aria-label="Artigos da venda">
-    <h2>Artigos</h2>
+  <aside id="pos-basket" class="panel sales-basket" aria-label="Artigos da venda">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <h2>Cesto</h2>
+        @if (totalItems() > 0) {
+        <gf-badge tone="info">{{ totalItems() }}</gf-badge>
+        }
+      </div>
+      @if (cart().length > 0 && !frozen()) {
+      <button gfButton variant="quiet" type="button" class="min-h-11 text-sm" (click)="clearCart()">
+        Limpar
+      </button>
+      }
+    </div>
     @if (needsPatientForPack()) {
     <gf-alert tone="warning">
       {{ packTemplatesFailed() ? 'Não foi possível verificar os packs de sessões. Selecione um
@@ -290,8 +341,10 @@
       <strong class="tabular-nums">{{ euros(total()) }}</strong>
     </div>
     <button
+      gfButton
+      variant="primary"
       type="button"
-      class="primary"
+      class="min-h-14 w-full rounded-full! text-lg font-semibold"
       [disabled]="(!cart().length && !pending()) || packTemplatesLoading()"
       (click)="openPayment()"
     >
@@ -299,7 +352,37 @@
     </button>
   </aside>
 </div>
-} @if (choosingPatient()) {
+@if (cart().length > 0 || pending()) {
+<div class="sales-mobile-bar lg:hidden" role="region" aria-label="Resumo rápido do cesto">
+  <div class="min-w-0">
+    <p class="m-0 text-xs font-medium text-muted">
+      {{ totalItems() }} {{ totalItems() === 1 ? 'artigo' : 'artigos' }}
+    </p>
+    <p class="m-0 text-xl font-semibold text-ink tabular-nums">{{ euros(total()) }}</p>
+  </div>
+  <div class="flex items-center gap-2">
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      class="min-h-12 rounded-full!"
+      (click)="scrollToBasket()"
+    >
+      Cesto
+    </button>
+    <button
+      gfButton
+      variant="primary"
+      type="button"
+      class="min-h-12 rounded-full! px-5 font-semibold"
+      [disabled]="packTemplatesLoading()"
+      (click)="openPayment()"
+    >
+      Cobrar
+    </button>
+  </div>
+</div>
+} } @if (choosingPatient()) {
 <gf-dialog title="Cliente da venda" [busy]="busy()" (closed)="requestClosePatientDialog()">
   @if (creatingPatient()) {
   <form (submit)="$event.preventDefault(); createPatient()">
@@ -423,20 +506,30 @@
     </button>
     }
   </p>
-  <label>
-    Método de pagamento
-    <select
-      gfField
-      [ngModel]="method()"
-      (ngModelChange)="method.set($event)"
-      [disabled]="busy() || !!pending()"
-      [attr.aria-describedby]="paymentError() ? 'sale-payment-error' : null"
-    >
+  <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+    <legend class="mb-1 text-sm font-medium text-ink">Método de pagamento</legend>
+    <div class="grid grid-cols-2 gap-3">
       @for (option of methods; track option.value) {
-      <option [value]="option.value">{{ option.label }}</option>
+      <button
+        type="button"
+        class="flex min-h-14 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        [class.border-brand-700]="method() === option.value"
+        [class.bg-brand-50]="method() === option.value"
+        [class.text-brand-700]="method() === option.value"
+        [class.font-semibold]="method() === option.value"
+        [class.border-line-strong]="method() !== option.value"
+        [class.bg-surface]="method() !== option.value"
+        [class.text-ink]="method() !== option.value"
+        [attr.aria-pressed]="method() === option.value"
+        [disabled]="busy() || !!pending()"
+        (click)="method.set(option.value)"
+      >
+        @if (method() === option.value) { <gf-icon name="check" /> }
+        <span>{{ option.label }}</span>
+      </button>
       }
-    </select>
-  </label>
+    </div>
+  </fieldset>
   <p class="sales-note">O talão não serve de fatura. A fatura é emitida à parte.</p>
   @if (paymentError()) {
   <gf-alert id="sale-payment-error" tone="danger">

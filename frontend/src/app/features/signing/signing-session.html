@@ -341,6 +341,44 @@
         </label>
       </div>
     </fieldset>
+    } @else if (hasDistinctIssuer()) {
+    <fieldset class="m-0 flex flex-col gap-2">
+      <legend class="px-1 text-sm font-medium text-ink">Quem sai?</legend>
+      <div class="grid gap-2">
+        <label
+          class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700"
+          [class.border-brand-700]="unlockActor() === 'issuer'"
+          [class.bg-brand-50]="unlockActor() === 'issuer'"
+          [class.border-line-strong]="unlockActor() !== 'issuer'"
+        >
+          <input
+            type="radio"
+            class="h-5 w-5 accent-brand-700"
+            name="unlock-actor"
+            [checked]="unlockActor() === 'issuer'"
+            [disabled]="unlockBusy()"
+            (change)="unlockActor.set('issuer')"
+          />
+          <span>Emissor do pedido</span>
+        </label>
+        <label
+          class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700"
+          [class.border-brand-700]="unlockActor() === 'witness'"
+          [class.bg-brand-50]="unlockActor() === 'witness'"
+          [class.border-line-strong]="unlockActor() !== 'witness'"
+        >
+          <input
+            type="radio"
+            class="h-5 w-5 accent-brand-700"
+            name="unlock-actor"
+            [checked]="unlockActor() === 'witness'"
+            [disabled]="unlockBusy()"
+            (change)="unlockActor.set('witness')"
+          />
+          <span>Testemunha do pedido</span>
+        </label>
+      </div>
+    </fieldset>
     } @else {
     <p class="m-0 text-sm text-muted">Será pedido o PIN da testemunha do pedido.</p>
     }
@@ -385,6 +423,48 @@
       >
         {{ unlockBusy() ? 'A validar PIN…' : 'Confirmar saída' }}
       </button>
+    </div>
+
+    <div class="mt-2 border-t border-line pt-4">
+      <p class="m-0 text-xs text-muted">
+        Sem acesso ao PIN? Pode terminar a sessão da equipa neste dispositivo e voltar ao início de
+        sessão.
+      </p>
+      @if (!abandonConfirming()) {
+      <button
+        gfButton
+        variant="quiet"
+        type="button"
+        class="mt-2 min-h-11 text-danger"
+        [disabled]="unlockBusy()"
+        (click)="abandonConfirming.set(true)"
+      >
+        Terminar sessão da equipa e sair
+      </button>
+      } @else {
+      <div class="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          gfButton
+          variant="danger"
+          type="button"
+          class="min-h-11"
+          [disabled]="unlockBusy()"
+          (click)="abandonSession()"
+        >
+          {{ unlockBusy() ? 'A terminar sessão…' : 'Confirmar fim de sessão' }}
+        </button>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          class="min-h-11"
+          [disabled]="unlockBusy()"
+          (click)="abandonConfirming.set(false)"
+        >
+          Voltar
+        </button>
+      </div>
+      }
     </div>
   </form>
 </gf-dialog>

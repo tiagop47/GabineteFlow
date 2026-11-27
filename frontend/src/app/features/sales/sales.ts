@@ -137,6 +137,19 @@ export class Sales implements OnInit {
   protected readonly total = computed(() =>
     this.cart().reduce((sum, line) => sum + line.article.price * line.quantity, 0),
   );
+  protected readonly totalItems = computed(() =>
+    this.cart().reduce((sum, line) => sum + line.quantity, 0),
+  );
+  private readonly cartQuantityByArticle = computed(() => {
+    const map = new Map<string, number>();
+    for (const line of this.cart()) {
+      map.set(line.article.id, line.quantity);
+    }
+    return map;
+  });
+  protected readonly hasActiveFilters = computed(
+    () => this.selectedKind() !== 'all' || this.selectedFamilyId() !== null,
+  );
   protected readonly isAdmin = computed(() => this.session.can('Clinical.Manage'));
 
   // Only active templates turn an article into a pack; a failed read never blocks the POS.
@@ -416,6 +429,25 @@ export class Sales implements OnInit {
   protected selectKind(kind: 'all' | ArticleKind): void {
     this.selectedKind.set(kind);
     this.requestedPage.set(1);
+  }
+
+  protected clearFilters(): void {
+    this.selectedKind.set('all');
+    this.selectedFamilyId.set(null);
+    this.requestedPage.set(1);
+  }
+
+  protected cartQuantity(articleId: string): number {
+    return this.cartQuantityByArticle().get(articleId) ?? 0;
+  }
+
+  protected clearCart(): void {
+    if (this.frozen()) return;
+    this.changeBasket(() => []);
+  }
+
+  protected scrollToBasket(): void {
+    document.getElementById('pos-basket')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   protected familyName(familyId?: string | null): string | null {

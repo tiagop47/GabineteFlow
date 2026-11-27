@@ -22,6 +22,7 @@ export interface User {
   staffProfileRequired?: boolean;
   /** Set after someone else reset the password: only the password change is reachable until done. */
   mustChangePassword?: boolean;
+  hasSigningPin?: boolean;
 }
 export interface CatalogType {
   id: string;
