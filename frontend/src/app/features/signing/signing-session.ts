@@ -73,6 +73,7 @@ export class SigningSession implements OnInit {
 
   protected readonly previewPending = signal(false);
   protected readonly previewError = signal('');
+  private previewSeq = 0;
   protected readonly submitting = signal(false);
   protected readonly submitError = signal('');
 
@@ -251,14 +252,17 @@ export class SigningSession implements OnInit {
   protected async refreshPreview(): Promise<void> {
     const token = this.csrfToken();
     if (!token) return;
+    const seq = ++this.previewSeq;
     this.previewPending.set(true);
     this.previewError.set('');
     try {
       const result = await firstValueFrom(this.api.preview(this.currentPreviewChoices(), token));
+      if (seq !== this.previewSeq) return;
       this.renderedText.set(result.renderedText);
       this.renderedSha256.set(result.renderedSha256);
       this.rendererVersion.set(result.rendererVersion);
     } catch (error) {
+      if (seq !== this.previewSeq) return;
       if (error instanceof HttpErrorResponse && error.status === 410) {
         this.phase.set('expired');
         return;
@@ -271,7 +275,9 @@ export class SigningSession implements OnInit {
         'Não foi possível atualizar o documento com as opções escolhidas. Tente novamente antes de confirmar.',
       );
     } finally {
-      this.previewPending.set(false);
+      if (seq === this.previewSeq) {
+        this.previewPending.set(false);
+      }
     }
   }
 

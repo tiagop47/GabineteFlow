@@ -12,12 +12,15 @@ import {
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
-import { ScreenLock } from '../../core/screen-lock';
+import { Branding } from '../../core/branding';
 import { errorMessage } from '../../core/errors';
+import { ScreenLock } from '../../core/screen-lock';
+import { Icon } from '../../shared/icon';
+import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-screen-lock',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, Icon, UiAlert, UiButton, UiField],
   templateUrl: './screen-lock.html',
   styleUrls: ['../login/login.css', './screen-lock.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -28,6 +31,7 @@ export class ScreenLockPage {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
+  protected readonly branding = inject(Branding);
   protected readonly account = this.lock.read();
   protected readonly busy = signal(false);
   protected readonly error = signal('');

@@ -286,7 +286,10 @@ export class AppointmentDetail {
   constructor() {
     interval(15000)
       .pipe(takeUntilDestroyed())
-      .subscribe(() => this.now.set(Date.now()));
+      .subscribe(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        this.now.set(Date.now());
+      });
     effect((onCleanup) => {
       const id = this.id();
       this.refresh();
