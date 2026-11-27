@@ -12,6 +12,7 @@ import { CommonModule, CurrencyPipe, DatePipe, DecimalPipe } from '@angular/comm
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ReloadProtection } from '../../core/app-update';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
@@ -263,6 +264,14 @@ export class Reports {
   });
 
   constructor() {
+    inject(ReloadProtection).register(
+      () =>
+        this.busy() ||
+        this.blindForm.dirty ||
+        this.cashDrafts.size > 0 ||
+        !!this.reopenReason().trim(),
+      this.destroyRef,
+    );
     effect(() => {
       if (this.session.hasModule('Reports') && this.activeTab() === 'activity') {
         untracked(() => {

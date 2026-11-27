@@ -13,6 +13,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { ReloadProtection } from '../../core/app-update';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -194,6 +195,15 @@ export class CashRegister {
   });
 
   constructor() {
+    inject(ReloadProtection).register(
+      () =>
+        this.busy() ||
+        !!this.pendingMovement() ||
+        this.movementRecoveryUnreadable() ||
+        (this.showManualModal() && this.manualForm.dirty) ||
+        (this.showOpening() && this.openingDirty()),
+      this.destroyRef,
+    );
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
     });
