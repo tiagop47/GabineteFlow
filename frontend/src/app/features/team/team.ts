@@ -85,6 +85,7 @@ export class Team {
   protected readonly deactivating = signal<TeamMember | null>(null);
   protected readonly deactivationError = signal('');
   protected readonly editingEstablishment = signal<CreatedEstablishment | null>(null);
+  protected readonly showEstablishmentForm = signal(false);
   protected readonly establishmentEditForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
     timeZone: ['Europe/Lisbon', Validators.required],
