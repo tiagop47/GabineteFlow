@@ -68,6 +68,20 @@ public sealed class SigningSessionController(IDocumentSigningService signing) : 
         return NoContent();
     }
 
+    // Emergency escape when no PIN is available: ends signing mode and signs out the team session too.
+    [HttpPost("abandon")]
+    [EnableRateLimiting("signing-unlock")]
+    public async Task<IActionResult> Abandon(
+        [FromServices] GabineteFlow.Application.Abstractions.IAuthenticationService auth,
+        CancellationToken ct
+    )
+    {
+        await signing.AbandonAsync(Claims(), ct);
+        await HttpContext.SignOutAsync(SigningSession.Scheme);
+        await auth.LogoutAsync();
+        return NoContent();
+    }
+
     private SigningSessionClaims Claims() =>
         SigningSession.Claims(User) ?? throw new SigningSessionException(401, "SigningSessionInvalid");
 }

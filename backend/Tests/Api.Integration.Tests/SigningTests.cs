@@ -923,6 +923,21 @@ public sealed class SigningTests : IAsyncLifetime
 
     private static async Task<(Guid Id, string Secret)> CreateRequest(HttpClient client, Guid patient)
     {
+        var me = await client.GetFromJsonAsync<JsonElement>("/api/auth/me");
+        if (
+            me.TryGetProperty("staffMemberId", out var staffProp)
+            && staffProp.ValueKind == JsonValueKind.String
+            && (!me.TryGetProperty("hasSigningPin", out var hasPinProp) || !hasPinProp.GetBoolean())
+        )
+        {
+            using var setPin = await Send(
+                client,
+                HttpMethod.Put,
+                $"/api/team/members/{staffProp.GetGuid()}/pin",
+                new { pin = "135790" }
+            );
+            Assert.Equal(HttpStatusCode.NoContent, setPin.StatusCode);
+        }
         using var created = await Send(
             client,
             HttpMethod.Post,
@@ -932,6 +947,70 @@ public sealed class SigningTests : IAsyncLifetime
         Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var body = await created.Content.ReadFromJsonAsync<JsonElement>();
         return (body.GetProperty("requestId").GetGuid(), body.GetProperty("accessSecret").GetString()!);
+    }
+
+    [PostgresFact]
+    public async Task Creating_or_opening_without_a_usable_exit_pin_is_refused_and_abandon_logs_out_both_sessions()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var leaderMember = await LeaderMember(leader);
+        var patient = await Patient(leader);
+
+        using (
+            var noPin = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/documents/signing-requests",
+                new { patientId = patient }
+            )
+        )
+        {
+            Assert.Equal(HttpStatusCode.Conflict, noPin.StatusCode);
+            Assert.Contains("SigningPinRequired", await noPin.Content.ReadAsStringAsync());
+        }
+
+        // Define PIN, create request, then remove PIN before open: open must refuse without redeeming.
+        using (
+            var setPin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{leaderMember}/pin",
+                new { pin = "246810" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, setPin.StatusCode);
+
+        var (id, secret) = await CreateRequest(leader, patient);
+        using (var removePin = await Send(leader, HttpMethod.Delete, $"/api/team/members/{leaderMember}/pin"))
+            Assert.Equal(HttpStatusCode.NoContent, removePin.StatusCode);
+
+        using (var openDenied = await Open(leader, id, secret))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, openDenied.StatusCode);
+            Assert.Contains("SigningPinRequired", await openDenied.Content.ReadAsStringAsync());
+        }
+
+        // Re-set PIN, open session, then abandon without PIN: clears both signing and team cookies.
+        using (
+            var restorePin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{leaderMember}/pin",
+                new { pin = "246810" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, restorePin.StatusCode);
+        using (var opened = await Open(leader, id, secret))
+            Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
+
+        using (var abandoned = await SendSigning(leader, "/api/signing/session/abandon", new { }))
+            Assert.Equal(HttpStatusCode.NoContent, abandoned.StatusCode);
+
+        using (var signingAfter = await leader.GetAsync("/api/signing/session"))
+            Assert.Equal(HttpStatusCode.Unauthorized, signingAfter.StatusCode);
+        using (var teamAfter = await leader.GetAsync("/api/auth/me"))
+            Assert.Equal(HttpStatusCode.Unauthorized, teamAfter.StatusCode);
     }
 
     private static async Task<HttpResponseMessage> Open(HttpClient tablet, Guid id, string secret) =>

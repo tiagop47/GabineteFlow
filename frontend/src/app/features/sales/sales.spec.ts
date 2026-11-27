@@ -619,15 +619,17 @@ describe('Sales', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const dialog = fixture.nativeElement.querySelector('dialog') as HTMLDialogElement;
-    const select = dialog.querySelector('select')!;
-    select.value = 'Card';
-    select.dispatchEvent(new Event('change'));
+    const cardBtn = Array.from(dialog.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Cartão'),
+    )!;
+    expect(cardBtn).toBeTruthy();
+    cardBtn.click();
     fixture.detectChanges();
     await page.finish();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('dialog')).toBe(dialog);
     expect(dialog.querySelector('gf-alert')?.textContent?.trim()).toBeTruthy();
-    expect(select.value).toBe('Card');
+    expect(cardBtn.getAttribute('aria-pressed')).toBe('true');
     expect(page.cart()).toHaveLength(1);
     expect(page.total()).toBe(10);
     expect(page.error()).toBe('Aviso anterior da página');
@@ -642,7 +644,10 @@ describe('Sales', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('dialog gf-alert')).toBeNull();
     expect(page.error()).toBe('Aviso anterior da página');
-    expect(fixture.nativeElement.querySelector('dialog select').value).toBe('Card');
+    const reopenedCardBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('dialog button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Cartão'))!;
+    expect(reopenedCardBtn.getAttribute('aria-pressed')).toBe('true');
   });
 
   it.each([408, 429])(
@@ -1025,5 +1030,29 @@ describe('Sales', () => {
     fixture.detectChanges();
     expect(component.patientError()).toBe('');
     expect(root.querySelectorAll('dialog .alert[role="alert"]').length).toBe(0);
+  });
+
+  it('highlights in-cart tiles with quantity badge, shows mobile checkout bar, and clears filters', async () => {
+    const { fixture, page } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+
+    page.selectFamily('a');
+    fixture.detectChanges();
+    const clearBtn = Array.from(root.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Limpar filtros'),
+    );
+    expect(clearBtn).toBeTruthy();
+    clearBtn!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['selectedFamilyId']()).toBeNull();
+
+    const tile = root.querySelector('button.sales-tile') as HTMLButtonElement;
+    tile.click();
+    tile.click();
+    fixture.detectChanges();
+
+    expect(tile.classList.contains('sales-tile-in-cart')).toBe(true);
+    expect(tile.querySelector('.sales-tile-qty')?.textContent?.trim()).toBe('×2');
+    expect(root.querySelector('.sales-mobile-bar')?.textContent).toContain('2 artigos');
   });
 });

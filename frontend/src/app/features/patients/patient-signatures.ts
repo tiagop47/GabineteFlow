@@ -75,6 +75,24 @@ export class PatientSignatures {
   protected readonly createBusy = signal(false);
   protected readonly createError = signal('');
 
+  protected readonly inlinePin = signal('');
+  protected readonly inlinePinConfirm = signal('');
+  protected readonly inlinePinBusy = signal(false);
+  protected readonly inlinePinError = signal('');
+  protected readonly inlinePinSaved = signal(false);
+
+  protected readonly showInlinePinSetup = computed(() => {
+    const user = this.session.user();
+    return Boolean(user?.staffMemberId && user.hasSigningPin === false);
+  });
+
+  protected readonly needsOwnPin = computed(() => {
+    const user = this.session.user();
+    if (!user?.staffMemberId || user.hasSigningPin !== false) return false;
+    const witnessId = this.selectedWitnessId().trim();
+    return !witnessId || witnessId === user.staffMemberId;
+  });
+
   protected readonly cancelBusyId = signal<string | null>(null);
   protected readonly actionError = signal('');
 
@@ -164,6 +182,10 @@ export class PatientSignatures {
     this.createError.set('');
     this.witnessError.set('');
     this.actionError.set('');
+    this.inlinePin.set('');
+    this.inlinePinConfirm.set('');
+    this.inlinePinError.set('');
+    this.inlinePinSaved.set(false);
     const currentUser = this.session.user();
     const defaultWitnessId = currentUser?.staffMemberId ?? '';
     const defaultOptions: WitnessOption[] = defaultWitnessId
@@ -215,10 +237,40 @@ export class PatientSignatures {
   }
 
   protected closeCollectDialog(): void {
-    if (this.createBusy()) return;
+    if (this.createBusy() || this.inlinePinBusy()) return;
     this.collectDialogOpen.set(false);
     this.createError.set('');
     this.witnessError.set('');
+    this.inlinePinError.set('');
+  }
+
+  protected async saveInlinePin(): Promise<void> {
+    const staffId = this.session.user()?.staffMemberId;
+    if (!staffId || this.inlinePinBusy()) return;
+    const pin = this.inlinePin().trim();
+    const confirm = this.inlinePinConfirm().trim();
+    if (!/^[0-9]{4,8}$/.test(pin)) {
+      this.inlinePinError.set('O PIN deve ter entre 4 e 8 algarismos.');
+      return;
+    }
+    if (pin !== confirm) {
+      this.inlinePinError.set('Os PINs não coincidem.');
+      return;
+    }
+    this.inlinePinBusy.set(true);
+    this.inlinePinError.set('');
+    try {
+      await firstValueFrom(this.teamApi.setPin(staffId, pin));
+      this.session.user.update((u) => (u ? { ...u, hasSigningPin: true } : u));
+      this.inlinePin.set('');
+      this.inlinePinConfirm.set('');
+      this.inlinePinSaved.set(true);
+      this.createError.set('');
+    } catch (err) {
+      this.inlinePinError.set(errorMessage(err));
+    } finally {
+      this.inlinePinBusy.set(false);
+    }
   }
 
   protected async startSigning(event: Event): Promise<void> {

@@ -197,6 +197,14 @@ public sealed class DocumentSigningService(
 
         var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var now = clock.GetUtcNow();
+        await EnsureExitPinAvailableAsync(
+            tenant.OrganizationId,
+            tenant.EstablishmentId,
+            witness.Id,
+            own,
+            now,
+            ct
+        );
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AvailabilityRepository.LockPatientAsync(db, tenant.EstablishmentId, request.PatientId, ct);
         var patient =
@@ -580,6 +588,14 @@ public sealed class DocumentSigningService(
         var now = clock.GetUtcNow();
         await EnsureOpenAsync(row, now, transaction, ct);
         await EnsurePatientAndModuleAsync(row, ct);
+        await EnsureExitPinAvailableAsync(
+            row.OrganizationId,
+            row.ClinicId,
+            row.WitnessStaffMemberId,
+            row.CreatedByStaffMemberId,
+            now,
+            ct
+        );
         var sessionId = row.Redeem(now);
         db.AuditEntries.Add(new(row.ClinicId, row.CreatedByUserId, "SigningSession.Opened", row.Id, now));
         await db.SaveChangesAsync(ct);
@@ -603,6 +619,9 @@ public sealed class DocumentSigningService(
         var template = await TemplateAsync(row, ct);
         var clinicName = await ClinicNameAsync(row.ClinicId, ct);
         var options = SigningDocumentRenderer.ParseTemplateOptions(template.OptionsJson);
+        var hasDistinctIssuer =
+            row.CreatedByStaffMemberId.HasValue
+            && row.CreatedByStaffMemberId.Value != row.WitnessStaffMemberId;
         if (row.Status == SigningRequestStatus.Signed)
         {
             var signedAt = await db
@@ -621,7 +640,8 @@ public sealed class DocumentSigningService(
                 template.RendererVersion,
                 row.ExpiresAtUtc,
                 row.SignedDocumentId,
-                signedAt
+                signedAt,
+                hasDistinctIssuer
             );
         }
         var patientName = await PatientNameAsync(row, ct);
@@ -646,7 +666,8 @@ public sealed class DocumentSigningService(
             template.RendererVersion,
             row.ExpiresAtUtc,
             null,
-            null
+            null,
+            hasDistinctIssuer
         );
     }
 
@@ -802,7 +823,14 @@ public sealed class DocumentSigningService(
                 )
                 .SingleOrDefaultAsync(ct)
             ?? throw Session401();
-        var staffId = request.StaffMemberId ?? head.WitnessStaffMemberId;
+        var staffId =
+            request.StaffMemberId
+            ?? (
+                string.Equals(request.Actor, "issuer", StringComparison.OrdinalIgnoreCase)
+                && head.CreatedByStaffMemberId is { } issuerId
+                    ? issuerId
+                    : head.WitnessStaffMemberId
+            );
         var staff =
             await db
                 .StaffMembers.AsNoTracking()
@@ -864,6 +892,42 @@ public sealed class DocumentSigningService(
         await transaction.CommitAsync(ct);
     }
 
+    public async Task AbandonAsync(SigningSessionClaims session, CancellationToken ct)
+    {
+        var head =
+            await db
+                .SigningRequests.AsNoTracking()
+                .Where(x =>
+                    x.ClinicId == session.ClinicId
+                    && x.Id == session.RequestId
+                    && x.SessionId == session.SessionId
+                )
+                .Select(x => new { x.ClinicId, x.PatientId })
+                .SingleOrDefaultAsync(ct)
+            ?? throw Session401();
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await AvailabilityRepository.LockPatientAsync(db, head.ClinicId, head.PatientId, ct);
+        var row = await db
+            .SigningRequests.Where(x => x.ClinicId == session.ClinicId && x.Id == session.RequestId)
+            .ForUpdate()
+            .SingleAsync(ct);
+        if (row.SessionId != session.SessionId)
+            throw Session401();
+        var now = clock.GetUtcNow();
+        if (row.SessionEndedAtUtc is null)
+        {
+            if (row.Status == SigningRequestStatus.Pending && !row.IsExpired(now))
+                row.Cancel("Abandoned", row.CreatedByUserId, now);
+            else
+                row.Expire(now);
+            row.EndSession(now);
+        }
+        db.AuditEntries.Add(new(row.ClinicId, row.CreatedByUserId, "SigningSession.Abandoned", row.Id, now));
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
     public Task<bool> IsSessionCookieCurrentAsync(SigningSessionClaims session, CancellationToken ct) =>
         db.SigningRequests.AnyAsync(
             x =>
@@ -874,6 +938,59 @@ public sealed class DocumentSigningService(
         );
 
     // ---------------------------------------------------------------- helpers
+
+    private async Task EnsureExitPinAvailableAsync(
+        Guid organizationId,
+        Guid clinicId,
+        Guid witnessStaffMemberId,
+        Guid? issuerStaffMemberId,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        if (await HasUsableExitPinAsync(organizationId, clinicId, witnessStaffMemberId, now, ct))
+            return;
+        if (
+            issuerStaffMemberId.HasValue
+            && issuerStaffMemberId.Value != witnessStaffMemberId
+            && await HasUsableExitPinAsync(organizationId, clinicId, issuerStaffMemberId.Value, now, ct)
+        )
+            return;
+        throw new ConflictException(
+            "Defina um PIN de assinatura antes de iniciar o modo assinatura no tablet.",
+            "SigningPinRequired"
+        );
+    }
+
+    private async Task<bool> HasUsableExitPinAsync(
+        Guid organizationId,
+        Guid clinicId,
+        Guid staffMemberId,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        var staff = await db
+            .StaffMembers.AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && x.Id == staffMemberId && x.Active)
+            .Select(x => new { x.UserId })
+            .SingleOrDefaultAsync(ct);
+        if (staff is null)
+            return false;
+        var staffAccess = await access.ResolveContextAsync(staff.UserId, clinicId, ct);
+        if (
+            staffAccess.Status != EstablishmentAccessStatus.Authorized
+            || staffAccess.Context is not { } context
+            || context.EstablishmentId != clinicId
+            || (context.UserRole is not ("Admin" or "Reception") && context.OrganizationRole != "Leader")
+        )
+            return false;
+        var credential = await db
+            .StaffPinCredentials.AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && x.StaffMemberId == staffMemberId)
+            .SingleOrDefaultAsync(ct);
+        return credential is not null && !credential.IsLocked(now);
+    }
 
     private static void RequireLeader(EstablishmentExecutionContext tenant)
     {
