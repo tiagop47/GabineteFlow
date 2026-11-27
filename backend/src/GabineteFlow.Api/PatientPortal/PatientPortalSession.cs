@@ -13,10 +13,6 @@ public static class PatientPortalSession
     /// <summary>Mailbox proven by the redeemed link, kept only inside the protected session cookie.</summary>
     public const string VerifiedEmail = "portal_email_v1";
 
-    /// <summary>Self-submitted contact kept only inside the protected session cookie for the active session.</summary>
-    public const string OwnName = "portal_name_v1";
-    public const string OwnPhone = "portal_phone_v1";
-
     public static void Configure(CookieAuthenticationOptions options)
     {
         options.Cookie.Name = "__Host-GabineteFlow-Patient";
