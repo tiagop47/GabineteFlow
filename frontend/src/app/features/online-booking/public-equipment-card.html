@@ -59,9 +59,7 @@
     >
       @if (canBookOnline()) { @if (primaryServiceId(); as serviceId) {
       <a
-        gfButton
-        variant="primary"
-        class="min-h-11 w-full rounded-full! px-5 after:absolute after:inset-0 sm:w-auto"
+        class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors after:absolute after:inset-0 hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
         [routerLink]="['/marcar', slug()]"
         [queryParams]="{ servico: serviceId }"
         [attr.aria-label]="'Ver disponibilidade de ' + equipment().name"
