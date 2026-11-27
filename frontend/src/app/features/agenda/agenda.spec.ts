@@ -348,6 +348,9 @@ describe('Agenda partilhada por funcionário', () => {
     expect(blocks[0].style.gridColumn).not.toBe(blocks[1].style.gridColumn);
     expect(fixture.nativeElement.querySelector('h1').textContent?.trim()).toBe('Agenda');
     expect(fixture.nativeElement.querySelectorAll('.resource-heading')).toHaveLength(2);
+    expect(fixture.nativeElement.querySelector('thead')?.textContent ?? '').toContain(
+      'Funcionário',
+    );
     expect(api.appointments).not.toHaveBeenCalled();
   });
 
@@ -379,7 +382,7 @@ describe('Agenda partilhada por funcionário', () => {
         capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'],
       }));
       api.appointments.mockReturnValue(of(hasAppointments ? [first] : []));
-      api.practitioners.mockReturnValue(of([resources[0]]));
+      api.practitioners.mockReturnValue(of(resources));
       const fixture = await mount();
       const html = fixture.nativeElement as HTMLElement;
       expect(api.teamAgenda).not.toHaveBeenCalled();
@@ -387,6 +390,9 @@ describe('Agenda partilhada por funcionário', () => {
       expect(html.querySelector('[aria-label="Marcar com Ana às 00:00"]')).not.toBeNull();
       expect(html.querySelector('[aria-label="Marcar com Ana às 23:45"]')).not.toBeNull();
       expect(html.textContent).not.toContain('Bruno');
+      expect(html.querySelectorAll('.resource-heading')).toHaveLength(1);
+      expect(html.querySelector('[data-label="Funcionário"]')).toBeNull();
+      expect(html.querySelector('thead')?.textContent ?? '').not.toContain('Funcionário');
       html.querySelector<HTMLButtonElement>('[aria-label="Marcar com Ana às 23:45"]')!.click();
       fixture.detectChanges();
       const editor = fixture.debugElement.query(By.directive(BookingEditor))

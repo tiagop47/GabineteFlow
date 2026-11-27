@@ -214,7 +214,13 @@
   } @else if (confirming(); as actionName) {
   <div class="confirmation">
     <p>{{ actionNames[actionName] }} para {{ details.appointment.patientName }}?</p>
-    @if (actionName === 'complete' && endsEarly()) {
+    @if (actionName === 'cancel') {
+    <p>
+      {{ dateLabel(localDate(details.appointment.startsAt, session.timeZone())) }} às {{
+      timeLabel(details.appointment.startsAt, session.timeZone()) }}.
+    </p>
+    <p>O cancelamento não pode ser revertido. Se precisar, crie uma nova marcação.</p>
+    } @if (actionName === 'complete' && endsEarly()) {
     <p>
       A marcação será concluída agora e o tempo restante ficará livre na agenda. O valor e o
       pagamento mantêm-se.
@@ -235,33 +241,24 @@
         [disabled]="busy()"
         (click)="action(actionName)"
       >
-        {{ busy() ? 'A guardar…' : 'Sim, continuar' }}
+        {{ busy() ? 'A guardar…' : actionName === 'cancel' ? 'Confirmar cancelamento' : 'Sim,
+        continuar' }}
       </button>
     </div>
   </div>
   } @else {
   <div class="action-grid">
     @if (!details.appointment.attendance || details.appointment.attendance === 'Expected') {
-    <button gfButton variant="secondary" [disabled]="busy()" (click)="recordAttendance('Arrived')">
+    <button gfButton variant="primary" [disabled]="busy()" (click)="recordAttendance('Arrived')">
       Registar chegada
     </button>
     } @else if (details.appointment.attendance === 'Arrived') {
-    <button
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="recordAttendance('InService')"
-    >
+    <button gfButton variant="primary" [disabled]="busy()" (click)="recordAttendance('InService')">
       Iniciar atendimento
     </button>
-    } @if (details.appointment.status === 'Scheduled') {
-    <button
-      gfButton
-      [variant]="started() ? 'secondary' : 'primary'"
-      [disabled]="busy()"
-      (click)="startConfirmation('confirm')"
-    >
-      {{ busy() ? 'A guardar…' : 'Confirmar presença' }}
+    } @else if (started()) {
+    <button gfButton variant="primary" [disabled]="busy()" (click)="startConfirmation('complete')">
+      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}
     </button>
     } @if (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded)
     { @if (details.appointment.expectedPrice === 0) {<button
@@ -304,29 +301,79 @@
       rest.)
     </button>
     } }
+  </div>
+  <div class="relative mt-3" data-appointment-more (focusout)="leaveMoreActions($event)">
     <button
+      #moreTrigger
       gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="!busy() && rescheduling.set(true)"
+      variant="quiet"
+      aria-controls="appointment-more-actions"
+      [attr.aria-expanded]="moreOpen()"
+      (click)="toggleMoreActions()"
     >
-      {{ busy() ? 'A guardar…' : 'Reagendar' }}
+      Mais ações <gf-icon name="chevronDown" />
     </button>
-    @if (started()) {
-    <button gfButton variant="primary" [disabled]="busy()" (click)="startConfirmation('complete')">
-      {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}</button
-    ><button
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="startConfirmation('no-show')"
+    @if (moreOpen()) {
+    <div
+      #moreActions
+      id="appointment-more-actions"
+      class="absolute left-0 z-20 mt-1 flex w-64 flex-col gap-0.5 rounded-md border border-line bg-surface p-1 text-left shadow-card"
     >
-      {{ busy() ? 'A guardar…' : 'Registar falta' }}
-    </button>
+      @if (details.appointment.attendance === 'Arrived') {
+      <button
+        gfButton
+        variant="quiet"
+        [disabled]="busy()"
+        (click)="moreOpen.set(false); recordAttendance('Expected')"
+      >
+        Anular chegada
+      </button>
+      } @if (details.appointment.status === 'Scheduled') {
+      <button
+        gfButton
+        variant="quiet"
+        [disabled]="busy()"
+        (click)="moreOpen.set(false); startConfirmation('confirm')"
+      >
+        Confirmar presença
+      </button>
+      }
+      <button
+        gfButton
+        variant="quiet"
+        [disabled]="busy()"
+        (click)="moreOpen.set(false); !busy() && rescheduling.set(true)"
+      >
+        {{ busy() ? 'A guardar…' : 'Reagendar' }}
+      </button>
+      @if (started()) { @if (details.appointment.attendance !== 'InService') {
+      <button
+        gfButton
+        variant="quiet"
+        [disabled]="busy()"
+        (click)="moreOpen.set(false); startConfirmation('complete')"
+      >
+        {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}</button
+      >}<button
+        gfButton
+        variant="quiet"
+        [disabled]="busy()"
+        (click)="moreOpen.set(false); startConfirmation('no-show')"
+      >
+        {{ busy() ? 'A guardar…' : 'Registar falta' }}
+      </button>
+      }
+      <button
+        gfButton
+        variant="quiet"
+        class="text-danger"
+        [disabled]="busy()"
+        (click)="moreOpen.set(false); startConfirmation('cancel')"
+      >
+        {{ busy() ? 'A guardar…' : 'Cancelar marcação' }}
+      </button>
+    </div>
     }
-    <button gfButton variant="danger" [disabled]="busy()" (click)="startConfirmation('cancel')">
-      {{ busy() ? 'A guardar…' : 'Cancelar marcação' }}
-    </button>
   </div>
   @if (!started()) {
   <p class="help">Pode concluir a marcação e libertar o tempo restante depois da hora de início.</p>

@@ -97,6 +97,10 @@ function definitivePaymentRejection(error: unknown): boolean {
   templateUrl: './appointment-detail.html',
   styleUrl: './appointment-detail.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(document:click)': 'dismissMoreActions($event)',
+    '(keydown.escape)': 'escapeMoreActions($event)',
+  },
 })
 export class AppointmentDetail {
   readonly id = input.required<string>();
@@ -130,6 +134,39 @@ export class AppointmentDetail {
   protected readonly rescheduling = signal(false);
   protected readonly confirming = signal<Action | null>(null);
   protected readonly paying = signal(false);
+  protected readonly moreOpen = signal(false);
+  private readonly moreTrigger = viewChild<ElementRef<HTMLButtonElement>>('moreTrigger');
+  private readonly moreActions = viewChild<ElementRef<HTMLElement>>('moreActions');
+
+  protected toggleMoreActions(): void {
+    this.moreOpen.update((open) => !open);
+    if (!this.moreOpen()) return;
+    afterNextRender(
+      () => {
+        if (this.moreOpen())
+          this.moreActions()?.nativeElement.querySelector<HTMLElement>('button:enabled')?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  protected dismissMoreActions(event: Event): void {
+    if (!(event.target instanceof Element) || !event.target.closest('[data-appointment-more]'))
+      this.moreOpen.set(false);
+  }
+
+  protected leaveMoreActions(event: FocusEvent): void {
+    if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null))
+      this.moreOpen.set(false);
+  }
+
+  protected escapeMoreActions(event: Event): void {
+    if (!this.moreOpen()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.moreOpen.set(false);
+    this.moreTrigger()?.nativeElement.focus();
+  }
   protected readonly confirmDiscard = signal(false);
   private patientAfterDiscard: string | null = null;
   /** The payment attempt in flight: one idempotency key per attempt, kept for retries. */
@@ -368,7 +405,7 @@ export class AppointmentDetail {
       injector: this.injector,
     });
   }
-  async recordAttendance(state: 'Arrived' | 'InService'): Promise<void> {
+  async recordAttendance(state: 'Expected' | 'Arrived' | 'InService'): Promise<void> {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
     this.busy.set(true);
     this.error.set('');
