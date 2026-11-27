@@ -57,7 +57,10 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
 
   await page.goto('/vendas');
   await expect(page.getByText('A caixa de hoje ainda não foi aberta')).toHaveCount(0);
-  await page.getByRole('button', { name: `Rosto ${suffix}` }).click();
+  await page
+    .getByRole('group', { name: 'Famílias' })
+    .getByRole('button', { name: `Rosto ${suffix}`, exact: true })
+    .click();
   const tile = page.getByRole('button', { name: new RegExp(`^Creme ${suffix}`) });
   await tile.click();
   await tile.click();
@@ -126,7 +129,11 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/vendas');
-  await expect(page.getByRole('button', { name: `Rosto ${suffix}` })).toBeVisible();
+  await expect(
+    page
+      .getByRole('group', { name: 'Famílias' })
+      .getByRole('button', { name: `Rosto ${suffix}`, exact: true }),
+  ).toBeVisible();
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
