@@ -4,7 +4,8 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 COPY backend/src/GabineteFlow.Admin.Api/Pages/ /backend/src/GabineteFlow.Admin.Api/Pages/
-RUN npm run build
+ARG DEPLOY_REVISION=development
+RUN DEPLOY_REVISION=$DEPLOY_REVISION npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0.401 AS build
 WORKDIR /source/backend

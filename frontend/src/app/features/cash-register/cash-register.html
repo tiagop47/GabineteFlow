@@ -1,15 +1,17 @@
 <gf-page-header
+  class="md:flex-col! md:items-stretch! xl:flex-row! xl:items-end!"
   title="Caixa"
   description="Entradas e saídas do dia e conferência com a faturação do XD. O GabineteFlow não emite faturas; a faturação é feita no XD."
 >
   <div actions class="cash-actions">
-    <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/vendas"
-      ><gf-icon name="bag" /> Nova venda</a
-    >
+    <a gfButton variant="secondary" routerLink="/vendas"><gf-icon name="bag" /> Nova venda</a>
+
+    <a gfButton variant="secondary" routerLink="/relatorios">Fechar caixa</a>
 
     <button
       type="button"
-      [class]="
+      gfButton
+      [variant]="
         opening() && !opening()!.opened && selectedDate() === opening()!.date
           ? 'secondary'
           : 'primary'
@@ -52,7 +54,9 @@
     A caixa de hoje ainda não foi aberta. @if (status.lastCloseDate) { O último fecho contou {{
     status.suggestedAmount | number: '1.2-2' }} €. }
   </span>
-  <button type="button" class="primary" (click)="startOpening(status)">Abrir caixa</button>
+  <button type="button" gfButton variant="primary" (click)="startOpening(status)">
+    Abrir caixa
+  </button>
 </div>
 } @if (status.opened && status.difference && selectedDate() === status.date) {
 <gf-alert tone="warning" class="mb-4">
@@ -236,7 +240,9 @@
     <gf-empty-state title="Nenhum movimento de caixa neste dia">
       <button
         type="button"
-        class="secondary mt-4"
+        gfButton
+        variant="secondary"
+        class="mt-4"
         [disabled]="movementRecoveryUnreadable()"
         (click)="openManualModal()"
       >
@@ -250,8 +256,7 @@
           <tr>
             <th>Hora</th>
             <th>Tipo</th>
-            <th>Método</th>
-            <th>Descrição / utente</th>
+            <th>Descrição / cliente</th>
             <th>Registado por</th>
             <th class="text-right">Valor</th>
             <th class="text-center">Ações</th>
@@ -263,8 +268,8 @@
             <td data-label="Hora" class="tabular-nums">{{ movementTime(m.createdAt) }}</td>
             <td data-label="Tipo">
               <gf-badge [tone]="movementTone(m.type)">{{ movementTypeLabels[m.type] }}</gf-badge>
+              <div class="mt-1 text-xs text-muted">{{ paymentMethodLabels[m.method] }}</div>
             </td>
-            <td data-label="Método">{{ paymentMethodLabels[m.method] }}</td>
             <td data-label="Descrição">
               <div>
                 @if (m.patientName) {
@@ -289,7 +294,8 @@
               @if (m.type === 'Income') {
               <button
                 type="button"
-                class="icon-button"
+                gfButton
+                variant="quiet"
                 title="Imprimir talão"
                 aria-label="Imprimir talão"
                 (click)="printMovementReceipt(m)"
@@ -522,7 +528,8 @@
       }
       <button
         type="button"
-        class="secondary"
+        gfButton
+        variant="secondary"
         [disabled]="busy()"
         (click)="requestCloseManualModal()"
       >
@@ -530,7 +537,8 @@
       </button>
       <button
         type="submit"
-        class="primary"
+        gfButton
+        variant="primary"
         [disabled]="busy() || (!pendingMovement() && manualForm.invalid)"
       >
         {{ busy() ? 'A registar…' : pendingMovement() ? 'Repetir movimento' : 'Registar movimento'

@@ -17,7 +17,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "build:admin": "node scripts/build-admin-css.mjs",
-    "prebuild": "npm run build:admin"
+    "prebuild": "npm run build:admin",
+    "postbuild": "node scripts/stamp-revision.mjs"
   },
   "dependencies": {
     "@angular/common": "21.2.25",

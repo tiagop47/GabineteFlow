@@ -7,6 +7,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Article, ArticleFamily, Sale } from '../../core/models';
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
 import { Sales } from './sales';
+import { ReloadProtection } from '../../core/app-update';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
@@ -145,6 +146,21 @@ describe('Sales', () => {
     fixture.detectChanges();
     return { fixture, page: fixture.componentInstance as unknown as Page };
   }
+
+  it('protects the basket and unresolved sale from an app reload', async () => {
+    const { fixture } = await start();
+    const sales = fixture.componentInstance;
+    const protection = TestBed.inject(ReloadProtection);
+    expect(protection.blocked()).toBe(false);
+    sales['cart'].set([{ article: article('draft', 10), quantity: 1 }]);
+    expect(protection.blocked()).toBe(true);
+    sales['cart'].set([]);
+    expect(protection.blocked()).toBe(false);
+    sales['recoveryUnreadable'].set(true);
+    expect(protection.blocked()).toBe(true);
+    fixture.destroy();
+    expect(protection.blocked()).toBe(false);
+  });
 
   it('cancela pesquisas A → B → A e invalida resultados clicáveis logo ao mudar o texto', async () => {
     const { fixture } = await start();

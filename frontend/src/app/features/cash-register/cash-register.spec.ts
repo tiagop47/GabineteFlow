@@ -10,6 +10,7 @@ import { Session } from '../../core/auth';
 import { CashReconciliationReport, CashRegisterSummary } from '../../core/models';
 import { CashMovementRecoveryStore } from './cash-movement-recovery';
 import { CashRegister } from './cash-register';
+import { ReloadProtection } from '../../core/app-update';
 
 registerLocaleData(localePt);
 
@@ -65,6 +66,22 @@ describe('Cash register availability', () => {
     if (originalShowModal)
       Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
     else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+  });
+
+  it('protects a cash draft and a pending movement from an app reload', () => {
+    const fixture = TestBed.createComponent(CashRegister);
+    const page = fixture.componentInstance;
+    const protection = TestBed.inject(ReloadProtection);
+    expect(protection.blocked()).toBe(false);
+    page['showManualModal'].set(true);
+    page['manualForm'].markAsDirty();
+    expect(protection.blocked()).toBe(true);
+    page['showManualModal'].set(false);
+    expect(protection.blocked()).toBe(false);
+    page['movementRecoveryUnreadable'].set(true);
+    expect(protection.blocked()).toBe(true);
+    fixture.destroy();
+    expect(protection.blocked()).toBe(false);
   });
 
   it('usa o fuso do gabinete para a tabela e ambos os talões, incluindo a mudança de dia', async () => {
@@ -431,7 +448,9 @@ describe('Cash register availability', () => {
     };
     expect(fixture.nativeElement.textContent).toContain('ainda não foi aberta');
     const primaries = Array.from(
-      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.primary'),
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>(
+        '[gfButton].bg-brand-700',
+      ),
     );
     expect(primaries.map((b) => b.textContent?.trim())).toEqual(['Abrir caixa']);
     const headerRegister = Array.from(
@@ -439,7 +458,7 @@ describe('Cash register availability', () => {
         'gf-page-header button',
       ),
     ).find((b) => b.textContent?.includes('Registar movimento'));
-    expect(headerRegister?.classList.contains('secondary')).toBe(true);
+    expect(headerRegister?.classList.contains('bg-surface')).toBe(true);
 
     const status = closedYesterday(date);
     page.startOpening(status);
@@ -647,7 +666,7 @@ describe('Cash register availability', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    const primaries = page.querySelectorAll('gf-page-header .primary');
+    const primaries = page.querySelectorAll('gf-page-header [gfButton].bg-brand-700');
     expect(primaries.length).toBe(1);
     expect(primaries[0].textContent).toContain('Registar movimento');
     const day = page.querySelector<HTMLInputElement>('input[type="date"]')!;
