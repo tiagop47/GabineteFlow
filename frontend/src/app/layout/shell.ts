@@ -227,6 +227,7 @@ export class Shell implements OnInit {
   private readonly switcher = viewChild<ElementRef<HTMLElement>>('switcher');
   private readonly switcherButton = viewChild<ElementRef<HTMLButtonElement>>('switcherButton');
   private establishmentsRequest = 0;
+  private navTrigger: HTMLElement | null = null;
 
   private readonly compact = compactScreen();
   protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
@@ -314,7 +315,8 @@ export class Shell implements OnInit {
     setTimeout(() => this.routeAnnouncement.set(document.title.replace(' · GabineteFlow', '')), 0);
   }
 
-  openNav(): void {
+  openNav(trigger?: HTMLElement): void {
+    this.navTrigger = trigger ?? this.menuButton()?.nativeElement ?? null;
     this.navOpen.set(true);
     // Move focus into the drawer once it is visible, so keyboard users land on the first link.
     setTimeout(() => this.navigation()?.nativeElement.querySelector<HTMLElement>('a')?.focus());
@@ -323,7 +325,7 @@ export class Shell implements OnInit {
   closeNav(): void {
     if (!this.navOpen()) return;
     this.navOpen.set(false);
-    setTimeout(() => this.menuButton()?.nativeElement.focus());
+    setTimeout(() => (this.navTrigger ?? this.menuButton()?.nativeElement)?.focus());
   }
 
   /** Keeps Tab / Shift+Tab inside the mobile drawer so keyboard focus never leaves the modal. */

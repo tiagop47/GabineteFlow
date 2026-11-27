@@ -1,5 +1,8 @@
 /* App shell (docs/UI-GUIDELINES.md §4). Colours and radii come from src/tokens.css only.
    ≥1024px: fixed sidebar. <1024px: top bar with a menu button; the sidebar becomes a drawer. */
+:host {
+  --gf-mobile-nav-height: 0px;
+}
 .app-layout {
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
@@ -552,7 +555,66 @@ main {
   font-size: 0.75rem;
 }
 
+.mobile-bottom-nav {
+  display: none;
+}
+
 @media (max-width: 1023px) {
+  :host {
+    --gf-mobile-nav-height: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  }
+  .workspace {
+    padding-bottom: var(--gf-mobile-nav-height);
+  }
+  .mobile-bottom-nav {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    min-height: 4.75rem;
+    padding: 0.5rem 0.25rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
+    background: var(--color-surface);
+    box-shadow: var(--shadow-bar);
+  }
+  .mobile-bottom-nav a,
+  .mobile-bottom-nav button {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    min-width: 0;
+    min-height: 48px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .mobile-nav-indicator {
+    display: grid;
+    place-items: center;
+    width: 4rem;
+    height: 2rem;
+    border-radius: var(--radius-2xl);
+  }
+  .mobile-bottom-nav a.active {
+    color: var(--color-brand-800);
+  }
+  .mobile-bottom-nav a.active .mobile-nav-indicator {
+    background: var(--color-brand-100);
+  }
+  .mobile-bottom-nav a:focus-visible,
+  .mobile-bottom-nav button:focus-visible {
+    outline: 2px solid var(--color-brand-700);
+    outline-offset: 2px;
+    border-radius: var(--radius-md);
+  }
+
   .app-layout {
     display: block;
   }
@@ -562,8 +624,8 @@ main {
   .menu-button {
     display: inline-grid;
     flex-shrink: 0;
-    width: 40px;
-    height: 40px;
+    width: 44px;
+    height: 44px;
   }
   .topbar {
     padding: 8px 16px;
@@ -645,6 +707,7 @@ main {
 }
 
 @media print {
+  .mobile-bottom-nav,
   .sidebar-rail,
   .sidebar,
   .topbar,
@@ -658,6 +721,7 @@ main {
   }
   .workspace {
     display: block !important;
+    padding-bottom: 0 !important;
     width: 100% !important;
   }
   main {

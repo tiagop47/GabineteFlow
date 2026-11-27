@@ -461,6 +461,10 @@
 }
 
 @media (max-width: 1023px) {
+  .sales-mobile-bar {
+    bottom: calc(var(--gf-mobile-nav-height, 4.75rem) + 0.5rem);
+  }
+
   .sales-layout {
     grid-template-columns: minmax(0, 1fr);
   }

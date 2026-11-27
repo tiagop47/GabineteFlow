@@ -1,12 +1,42 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class TodayQueries(ApplicationDbContext db) : ITodayQueries
+public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : ITodayQueries
 {
+    public Task<int> CountPendingOnlineRequestsAsync(Guid clinicId, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        return db
+            .Appointments.AsNoTracking()
+            .CountAsync(
+                appointment =>
+                    appointment.ClinicId == clinicId
+                    && appointment.Patient.OrganizationId == appointment.OrganizationId
+                    && appointment.Practitioner.ClinicId == appointment.ClinicId
+                    && appointment.PendingApproval
+                    && appointment.Status == AppointmentStatus.Scheduled
+                    && (
+                        appointment.ProposalStatus == AppointmentProposalStatus.Proposed
+                            ? appointment.ProposalExpiresAt > now && appointment.ProposedEndsAt > now
+                            : appointment.OnlineRequestExpiresAt > now
+                                && appointment.EndsAt > now
+                                && appointment.StartsAt
+                                    > now.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                    ),
+                ct
+            );
+    }
+
+    public Task<int> CountXdContactIssuesAsync(Guid clinicId, CancellationToken ct) =>
+        db
+            .XdContactStates.AsNoTracking()
+            .CountAsync(x => x.ClinicId == clinicId && x.Issue != XdContactIssue.None, ct);
+
     public async Task<TodayExpiringPacks> GetExpiringPacksAsync(
         Guid clinicId,
         DateTimeOffset nowUtc,
