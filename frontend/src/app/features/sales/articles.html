@@ -66,42 +66,58 @@
 <p class="sr-only" role="status">A atualizar artigos.</p>
 }
 <section class="panel" aria-labelledby="families-heading" [attr.aria-busy]="refreshing()">
-  <h2 id="families-heading">Famílias</h2>
-  <form class="form-grid" (submit)="$event.preventDefault(); addFamily()">
-    <label>
-      Nome da família
-      <input
-        gfField
-        type="text"
-        maxlength="60"
-        name="familyName"
-        [ngModel]="familyName()"
-        (ngModelChange)="familyName.set($event)"
-      />
-    </label>
-    <label>
-      Dentro de
-      <select
-        gfField
-        name="familyParent"
-        [ngModel]="familyParent()"
-        (ngModelChange)="familyParent.set($event)"
-      >
-        <option value="">Nenhuma</option>
-        @for (family of activeFamilies(); track family.id) {
-        <option [value]="family.id">{{ family.label }}</option>
-        }
-      </select>
-    </label>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="families-heading">Famílias</h2>
     <button
-      type="submit"
-      class="secondary"
-      [disabled]="busy() || !familyName().trim()"
-      [attr.aria-busy]="addingFamily()"
+      gfButton
+      type="button"
+      variant="secondary"
+      [attr.aria-expanded]="showFamilyForm()"
+      aria-controls="family-create-form"
+      (click)="showFamilyForm.set(!showFamilyForm())"
     >
-      {{ addingFamily() ? 'A adicionar…' : 'Adicionar família' }}
+      {{ showFamilyForm() ? 'Fechar formulário' : 'Nova família' }}
     </button>
-  </form>
+  </div>
+  <div id="family-create-form">
+    @if (showFamilyForm()) {
+    <form class="form-grid" (submit)="$event.preventDefault(); addFamily()">
+      <label>
+        Nome da família
+        <input
+          gfField
+          type="text"
+          maxlength="60"
+          name="familyName"
+          [ngModel]="familyName()"
+          (ngModelChange)="familyName.set($event)"
+        />
+      </label>
+      <label>
+        Dentro de
+        <select
+          gfField
+          name="familyParent"
+          [ngModel]="familyParent()"
+          (ngModelChange)="familyParent.set($event)"
+        >
+          <option value="">Nenhuma</option>
+          @for (family of activeFamilies(); track family.id) {
+          <option [value]="family.id">{{ family.label }}</option>
+          }
+        </select>
+      </label>
+      <button
+        type="submit"
+        class="secondary"
+        [disabled]="busy() || !familyName().trim()"
+        [attr.aria-busy]="addingFamily()"
+      >
+        {{ addingFamily() ? 'A adicionar…' : 'Adicionar família' }}
+      </button>
+    </form>
+    }
+  </div>
   @if (!familyPages.total() && !error()) {
   <gf-empty-state title="Ainda não há famílias" />
   }
@@ -128,82 +144,92 @@
   <gf-list-pages [list]="familyPages" label="Páginas de famílias" />
 </section>
 
-<section class="panel mt-6" aria-labelledby="packs-heading" [attr.aria-busy]="refreshing()">
-  <h2 id="packs-heading">Packs de sessões</h2>
-  <p class="sales-note">
-    Um pack vende várias sessões de um artigo local; as sessões são descontadas ao liquidar a
-    marcação do cliente.
-  </p>
-  @if (packTemplatesFailed()) {
-  <div class="flex flex-wrap items-center gap-3">
-    <gf-alert tone="danger" class="min-w-0 flex-1"
-      >Não foi possível carregar os packs de sessões.</gf-alert
-    >
-    <button type="button" class="secondary" [disabled]="loading()" (click)="load()">
-      {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
-    </button>
-  </div>
-  } @else { @if (!packTemplates().length) { @if (!error()) {
-  <gf-empty-state
-    title="Ainda não há packs de sessões"
-    description="Configure um pack sobre um artigo local para o vender no POS."
-  />
-  } } @else {
-  <div class="overflow-x-auto">
-    <table gfTable class="table-cards">
-      <caption class="sr-only">
-        Packs de sessões configurados
-      </caption>
-      <thead>
-        <tr>
-          <th scope="col">Pack</th>
-          <th scope="col">Sessões</th>
-          <th scope="col">Serviço</th>
-          <th scope="col">Validade</th>
-          <th scope="col">Estado</th>
-          <th scope="col"><span class="sr-only">Ações</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        @for (template of packTemplates(); track template.id) {
-        <tr>
-          <td data-label="Pack">{{ template.articleName }}</td>
-          <td data-label="Sessões" class="tabular-nums">{{ template.sessionCount }} sessões</td>
-          <td data-label="Serviço">{{ packServiceName(template) }}</td>
-          <td data-label="Validade" class="tabular-nums">
-            {{ template.validityDays ? template.validityDays + ' dias' : 'Sem validade' }}
-          </td>
-          <td data-label="Estado">{{ template.active ? 'Ativo' : 'Inativo' }}</td>
-          <td class="article-actions">
-            <button type="button" class="text-button" (click)="openPackForm(template)">
-              Editar
-            </button>
-            <button
-              type="button"
-              class="text-button"
-              [disabled]="busy()"
-              [attr.aria-busy]="!template.active && activatingPackId() === template.id"
-              (click)="
+<details class="panel group mt-6" aria-labelledby="packs-heading" [attr.aria-busy]="refreshing()">
+  <summary
+    class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden"
+  >
+    <h2 id="packs-heading" class="m-0 text-lg font-semibold text-ink">Packs de sessões</h2>
+    <gf-icon
+      name="chevron"
+      class="shrink-0 text-muted transition-transform duration-150 ease-out group-open:rotate-90"
+    />
+  </summary>
+  <div class="mt-4">
+    <p class="sales-note">
+      Um pack vende várias sessões de um artigo local; as sessões são descontadas ao liquidar a
+      marcação do cliente.
+    </p>
+    @if (packTemplatesFailed()) {
+    <div class="flex flex-wrap items-center gap-3">
+      <gf-alert tone="danger" class="min-w-0 flex-1"
+        >Não foi possível carregar os packs de sessões.</gf-alert
+      >
+      <button type="button" class="secondary" [disabled]="loading()" (click)="load()">
+        {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
+      </button>
+    </div>
+    } @else { @if (!packTemplates().length) { @if (!error()) {
+    <gf-empty-state
+      title="Ainda não há packs de sessões"
+      description="Configure um pack sobre um artigo local para o vender no POS."
+    />
+    } } @else {
+    <div class="overflow-x-auto">
+      <table gfTable class="table-cards">
+        <caption class="sr-only">
+          Packs de sessões configurados
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Pack</th>
+            <th scope="col">Sessões</th>
+            <th scope="col">Serviço</th>
+            <th scope="col">Validade</th>
+            <th scope="col">Estado</th>
+            <th scope="col"><span class="sr-only">Ações</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (template of packTemplates(); track template.id) {
+          <tr>
+            <td data-label="Pack">{{ template.articleName }}</td>
+            <td data-label="Sessões" class="tabular-nums">{{ template.sessionCount }} sessões</td>
+            <td data-label="Serviço">{{ packServiceName(template) }}</td>
+            <td data-label="Validade" class="tabular-nums">
+              {{ template.validityDays ? template.validityDays + ' dias' : 'Sem validade' }}
+            </td>
+            <td data-label="Estado">{{ template.active ? 'Ativo' : 'Inativo' }}</td>
+            <td class="article-actions">
+              <button type="button" class="text-button" (click)="openPackForm(template)">
+                Editar
+              </button>
+              <button
+                type="button"
+                class="text-button"
+                [disabled]="busy()"
+                [attr.aria-busy]="!template.active && activatingPackId() === template.id"
+                (click)="
                 template.active ? requestDeactivatePack(template) : setPackActive(template, true)
               "
-            >
-              {{ template.active ? 'Desativar' : activatingPackId() === template.id ? 'A ativar…' :
-              'Ativar' }}
-            </button>
-          </td>
-        </tr>
-        }
-      </tbody>
-    </table>
+              >
+                {{ template.active ? 'Desativar' : activatingPackId() === template.id ? 'A ativar…'
+                : 'Ativar' }}
+              </button>
+            </td>
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    }
+    <div class="form-actions mt-6">
+      <button type="button" class="secondary" (click)="openPackForm(null)">
+        <gf-icon name="plus" /> Novo pack
+      </button>
+    </div>
+    }
   </div>
-  }
-  <div class="form-actions mt-6">
-    <button type="button" class="secondary" (click)="openPackForm(null)">
-      <gf-icon name="plus" /> Novo pack
-    </button>
-  </div>
-  }
-</section>
+</details>
 
 <section class="panel mt-6" aria-labelledby="articles-heading" [attr.aria-busy]="refreshing()">
   <h2 id="articles-heading">Artigos</h2>

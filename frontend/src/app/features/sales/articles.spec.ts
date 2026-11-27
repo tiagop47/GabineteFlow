@@ -161,7 +161,7 @@ describe('Articles', () => {
   function openDeactivation(fixture: Awaited<ReturnType<typeof start>>, kind: 'article' | 'pack') {
     const element = fixture.nativeElement as HTMLElement;
     const heading = kind === 'article' ? 'articles-heading' : 'packs-heading';
-    const table = element.querySelector(`section[aria-labelledby="${heading}"] table`)!;
+    const table = element.querySelector(`[aria-labelledby="${heading}"] table`)!;
     button(table, 'Desativar').click();
     fixture.detectChanges();
     return element.querySelector('dialog')!;
@@ -435,14 +435,18 @@ describe('Articles', () => {
 
     expect(element.querySelector('gf-skeleton')).toBeNull();
     expect(element.querySelector('table')?.textContent).toContain('Creme');
-    expect(element.querySelectorAll('section[aria-busy="true"]').length).toBe(3);
+    expect(
+      element.querySelectorAll('section[aria-busy="true"], details[aria-busy="true"]').length,
+    ).toBe(3);
 
     reloadArticles.next([updated]);
     reloadArticles.complete();
     await saving;
     fixture.detectChanges();
 
-    expect(element.querySelectorAll('section[aria-busy="true"]').length).toBe(0);
+    expect(
+      element.querySelectorAll('section[aria-busy="true"], details[aria-busy="true"]').length,
+    ).toBe(0);
     expect(element.querySelector('table')?.textContent).toContain('Creme hidratante');
   });
 
@@ -820,6 +824,10 @@ describe('Articles', () => {
     const page = fixture.nativeElement as HTMLElement;
 
     // 1. Add family busy label
+    button(page, 'Nova família').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
     const familyInput = page.querySelector<HTMLInputElement>('input[name="familyName"]')!;
     familyInput.value = 'Nova família';
     familyInput.dispatchEvent(new Event('input'));
