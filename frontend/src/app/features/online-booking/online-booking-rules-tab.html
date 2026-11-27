@@ -139,9 +139,7 @@
       ></textarea>
       <span id="online-booking-privacy-help" class="text-sm font-normal text-muted">
         Este texto é público quando a página está ativa. Identifique a entidade responsável e o
-        contacto de privacidade. Inclua finalidades, bases legais, destinatários e transferências,
-        prazos de conservação, direitos e como reclamar à CNPD. Use texto simples e evite dados de
-        clientes.
+        contacto de privacidade.
       </span>
       @if (fieldError('privacyNotice'); as privacyErr) {
       <span id="online-booking-privacy-error" class="text-xs font-normal text-danger">
@@ -149,6 +147,17 @@
       </span>
       }
     </label>
+    <details class="group -mt-3">
+      <summary
+        class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+      >
+        Saber mais sobre o aviso de privacidade
+      </summary>
+      <span class="block text-sm font-normal text-muted">
+        Inclua finalidades, bases legais, destinatários e transferências, prazos de conservação,
+        direitos e como reclamar à CNPD. Use texto simples e evite dados de clientes.
+      </span>
+    </details>
 
     <label
       class="flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
