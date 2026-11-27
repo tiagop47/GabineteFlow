@@ -237,7 +237,7 @@ export class ClinicApi {
       context: longReadContext(),
     });
   }
-  attendance(appointment: Appointment, state: 'Arrived' | 'InService') {
+  attendance(appointment: Appointment, state: 'Expected' | 'Arrived' | 'InService') {
     return this.http.post<Appointment>(
       `/api/appointments/${appointment.id}/attendance`,
       { state },

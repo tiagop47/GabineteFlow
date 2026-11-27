@@ -13,6 +13,11 @@
 
 ## Reservas e pedidos
 
+### 2026-11-27 — Devin — Agenda e Hoje simples (concluído, aceitação pendente)
+
+Continuação do WIP do Codex em `ux/agx`, base `ux/menu-simples`. Anular chegada com versão/auditoria antes do atendimento; confirmação explícita de cancelamento, até três ações no detalhe e restantes em «Mais ações» com foco no primeiro item; Hoje abre o detalhe; Aceitar secundário; coluna própria e lista sem Funcionário na agenda pessoal, mantendo a coluna quando há leitura do quadro. Contrato em `SCHEDULING.md`; reservas libertadas.
+Provas em 27/11: domínio 5/5 e PostgreSQL 2/2 (zero ignorados); Angular filtrado 121/121 em agenda, detalhe, pedidos online e Hoje; Edge sintético 3/3 a 1024 px; ESLint, lint:ui, format:check, `npm run build`, `dotnet build GabineteFlow.slnx` e `dotnet csharpier check .` (742 ficheiros) aprovados. Cinco capturas `agx-*-1024.png` em `.local/captures/`. Sem contentores, SMS/XD ou push. Gate integral e aceitação real a cargo do coordenador, conforme âmbito de validação limitado pedido.
+
 ### 2026-11-26 — Codex — Menu lateral simples (concluído, aceitação pendente)
 
 Dono: executor em `ux/menu-simples`. Shell, testes, atalho existente «Nova venda» na Caixa e contrato UI; rotas/capacidades/backend preservados. Vitest shell: 26/26; lint, lint:ui, format:check e build passam. Edge sintético: 4/4; capturas líder/receção 1440/390 em `.local/captures/`. Teste visual antigo mantém a asserção de zero scroll e falha com Gestão aberta (742/604 px a 1366×768); decisão e baselines pendentes em `ESTADO-PRODUTO.md`. Reservas libertadas; revisão e gate integral do integrador. Sem contentores nem push.
@@ -130,11 +135,9 @@ Track 3. DTO, serviço, controlador, DI, cálculo partilhado e consulta em `Equi
 
 UX-MO-02. Pedido explícito do utilizador para /g/:slug e /marcar/:slug e a Área de cliente necessária à retoma, incluindo contrato HTTP e regressões. Três worktrees de API, fluxo cliente e homepage. Só o coordenador integra e corre o gate. Preservar a refatoração local de /marcacao-online e as reservas da configuração de máquinas e serviços.
 
-
 ### 2026-11-21 — Codex / Neon — Separadores da configuração de marcação online (concluído)
 
 UX-MO-01. Quatro separadores na configuração interna, ligação direta, estado central dos formulários e atalhos públicos. Revisão Neon e Argon. Gate rápido aprovado com 659 testes Angular, build, lint e contraste. Sete cenários Edge com API simulada a 390/1024/1440 px, incluindo teclado, rascunhos, gravações e validação. Gate integral e E2E com PostgreSQL pendentes. Reserva libertada.
-
 
 ### 2026-11-21 — Neon — Regressões PostgreSQL das contrapropostas (concluído)
 
