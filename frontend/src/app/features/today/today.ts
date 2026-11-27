@@ -21,6 +21,7 @@ import { Icon } from '../../shared/icon';
 import { StatusBadge } from '../../shared/status-badge';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { AppointmentDetail } from '../agenda/appointment-detail';
 
 interface AttentionPresentation {
   title: string;
@@ -68,7 +69,7 @@ const DAY_ROLL_RETRY_MS = 5_000;
 /** Default screen: the clinic day, the next appointments and what needs a person now. */
 @Component({
   selector: 'gf-today',
-  imports: [RouterLink, Icon, StatusBadge, PageHeader, ...UI_PRIMITIVES],
+  imports: [RouterLink, Icon, StatusBadge, PageHeader, AppointmentDetail, ...UI_PRIMITIVES],
   templateUrl: './today.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -76,6 +77,7 @@ export class Today {
   private readonly api = inject(ClinicApi);
   private readonly zone = inject(NgZone);
   protected readonly session = inject(Session);
+  protected readonly selectedAppointment = signal<string | null>(null);
   private readonly snapshot = signal<TodayView | null>(null);
   private owner: ReturnType<Session['user']> = null;
   private establishment: string | null = null;
@@ -165,6 +167,7 @@ export class Today {
         this.owner = user;
         this.establishment = establishment;
         this.snapshot.set(null);
+        this.selectedAppointment.set(null);
         this.error.set('');
         this.loading.set(false);
         this.refreshing.set(false);
@@ -304,6 +307,7 @@ export class Today {
     const date = data ? localDate(new Date(this.now()).toISOString(), data.timeZone) : '';
     const rolled = !!date && date !== this.requestedDate;
     if (
+      !this.selectedAppointment() &&
       !this.denied &&
       !this.refreshing() &&
       (performance.now() - this.lastRequest >= 60_000 ||
