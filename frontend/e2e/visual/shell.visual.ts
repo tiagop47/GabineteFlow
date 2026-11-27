@@ -67,6 +67,8 @@ test('shell lateral sem scroll vertical com todos os módulos (390, 1024, 1366, 
   ).toBeLessThanOrEqual(sidebarOverflow.clientHeight);
 
   // Worst case: each group in turn, with all its children shown, must still fit without scrolling.
+  // Exception accepted by the coordinator (26/11/2026): «Gestão» aberto pode exceder a altura e a
+  // barra lateral rola; o menu fechado continua sem scroll (asserções acima).
   const toggles = page.locator('.nav-group-toggle');
   for (let index = 0; index < (await toggles.count()); index++) {
     const toggle = toggles.nth(index);
@@ -76,10 +78,12 @@ test('shell lateral sem scroll vertical com todos os módulos (390, 1024, 1366, 
       scrollHeight: nav.scrollHeight,
       clientHeight: nav.clientHeight,
     }));
-    expect(
-      overflow.scrollHeight,
-      `Scroll vertical com ${await toggle.textContent()} aberto`,
-    ).toBeLessThanOrEqual(overflow.clientHeight);
+    const label = ((await toggle.textContent()) ?? '').trim();
+    if (label !== 'Gestão') {
+      expect(overflow.scrollHeight, `Scroll vertical com ${label} aberto`).toBeLessThanOrEqual(
+        overflow.clientHeight,
+      );
+    }
     expect
       .soft(await page.locator('.nav-group-toggle[aria-expanded="true"]').count())
       .toBeLessThanOrEqual(1);
