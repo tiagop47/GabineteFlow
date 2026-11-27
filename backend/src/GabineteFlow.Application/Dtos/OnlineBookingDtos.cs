@@ -375,3 +375,5 @@ public sealed record PublicEquipmentAvailability(
     DateTimeOffset? NextFreeStartsAtUtc,
     Guid? ServiceId
 );
+
+public sealed record PublicCompanyHomePage(string CompanyName, IReadOnlyList<PublicHomePage> Zones);

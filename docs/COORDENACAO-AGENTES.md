@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-11-27 — Codex — Homepage unificada da empresa (concluído, aceitação pendente)
+
+Implementados GET /api/public/home, PublicStoreScope com nome da empresa e /lojas com filtros Zona e testes; contrato em MARCACAO-ONLINE.md. CSharpier format/check; backend filtrado: 56 passaram, 30 ignorados sem PostgreSQL. Frontend: Prettier, ESLint, UI, contraste, 55 testes e build passaram. Browser Edge com dados sintéticos a 390/1024/1440 px: sem overflow, filtro/URL e cabeçalho verificados; screenshots e logs em `.local/company-home-*`. Sem dados reais, contentores, commit ou push. Gate integral e testes PostgreSQL pendentes; validação conjunta a cargo do coordenador. Reserva libertada.
+
 ### 2026-11-27 — Codex — Navegação móvel e contagens Hoje (concluído, aceitação pendente)
 
 Executor delegado: shell.html/css/ts/spec.ts, sales.css, ITodayQueries/TodayQueries/TodayService, TodayServiceTests e contrato UI. Barra inferior por capacidades, retorno de foco a Mais e margem segura no POS; contagens EF sequenciais com filtros de gabinete/validade e fallback preservado. Sem pesquisa global, contentores, commit ou push; reservas libertadas.
