@@ -65,7 +65,14 @@
         [attr.aria-label]="'Ver disponibilidade de ' + equipment().name"
         >Ver disponibilidade</a
       >
-      } } @else if (isInStoreOnly() && phone(); as phoneText) { @if (telHref(); as href) {
+      } } @else if (servicesHidden() && bookingAvailable() && !isUnavailable()) {
+      <a
+        class="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-brand-100 px-5 text-sm font-semibold text-brand-900 no-underline transition-colors after:absolute after:inset-0 hover:bg-brand-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:w-auto"
+        [routerLink]="['/g', slug()]"
+        [attr.aria-label]="'Ver disponibilidade de ' + equipment().name"
+        >Ver disponibilidade</a
+      >
+      } @else if (isInStoreOnly() && phone(); as phoneText) { @if (telHref(); as href) {
       <a
         gfButton
         variant="secondary"

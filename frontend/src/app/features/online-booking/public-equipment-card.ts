@@ -28,6 +28,7 @@ export class PublicEquipmentCard {
   readonly timeZone = input.required<string>();
   readonly bookingAvailable = input.required<boolean>();
   readonly services = input<readonly PublicHomeService[]>([]);
+  readonly servicesHidden = input(false);
   readonly availability = input<PublicEquipmentAvailability | null>(null);
   readonly phone = input<string | null>(null);
   readonly toneIndex = input(0);
@@ -51,7 +52,9 @@ export class PublicEquipmentCard {
   );
 
   protected readonly isInStoreOnly = computed(
-    () => !this.isUnavailable() && (!this.bookingAvailable() || !this.primaryServiceId()),
+    () =>
+      !this.isUnavailable() &&
+      (!this.bookingAvailable() || (!this.primaryServiceId() && !this.servicesHidden())),
   );
 
   protected readonly telHref = computed(() => sanitizeTelHref(this.phone()));
