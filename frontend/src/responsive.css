@@ -115,6 +115,6 @@
 
 @media (max-width: 1023px) {
   html {
-    scroll-padding-block-end: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+    scroll-padding-block-end: env(safe-area-inset-bottom, 0px);
   }
 }

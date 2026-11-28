@@ -224,12 +224,13 @@ export class Shell implements OnInit {
   private readonly sidebar = viewChild<ElementRef<HTMLElement>>('sidebar');
   private readonly navigation = viewChild<ElementRef<HTMLElement>>('navigation');
   private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
+  private readonly navCloseButton = viewChild<ElementRef<HTMLButtonElement>>('navCloseButton');
   private readonly switcher = viewChild<ElementRef<HTMLElement>>('switcher');
   private readonly switcherButton = viewChild<ElementRef<HTMLButtonElement>>('switcherButton');
   private establishmentsRequest = 0;
-  private navTrigger: HTMLElement | null = null;
+  private navSwipe: { id: number; x: number; y: number; opening: boolean } | null = null;
 
-  private readonly compact = compactScreen();
+  protected readonly compact = compactScreen();
   protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
 
   protected readonly currentUrl = signal(this.router.url);
@@ -250,6 +251,7 @@ export class Shell implements OnInit {
         const currentUrl = (event as NavigationEnd).urlAfterRedirects;
         this.currentUrl.set(currentUrl);
         this.syncActiveGroup();
+        this.cancelNavSwipe();
         this.navOpen.set(false);
         const queryChanged =
           previousUrl !== currentUrl &&
@@ -315,17 +317,58 @@ export class Shell implements OnInit {
     setTimeout(() => this.routeAnnouncement.set(document.title.replace(' · GabineteFlow', '')), 0);
   }
 
-  openNav(trigger?: HTMLElement): void {
-    this.navTrigger = trigger ?? this.menuButton()?.nativeElement ?? null;
+  openNav(): void {
+    if (!this.compact() || this.navOpen()) return;
+    this.cancelNavSwipe();
     this.navOpen.set(true);
-    // Move focus into the drawer once it is visible, so keyboard users land on the first link.
-    setTimeout(() => this.navigation()?.nativeElement.querySelector<HTMLElement>('a')?.focus());
+    // Collapsed groups can contain every link available to this user.
+    setTimeout(() => {
+      if (!this.modalNavOpen()) return;
+      const links = this.navigation()?.nativeElement.querySelectorAll<HTMLAnchorElement>('a[href]');
+      const firstLink = links && Array.from(links).find((link) => !link.closest('[hidden]'));
+      (firstLink ?? this.navCloseButton()?.nativeElement)?.focus();
+    });
   }
 
   closeNav(): void {
     if (!this.navOpen()) return;
+    this.cancelNavSwipe();
     this.navOpen.set(false);
-    setTimeout(() => (this.navTrigger ?? this.menuButton()?.nativeElement)?.focus());
+    setTimeout(() => {
+      if (this.compact() && !this.navOpen()) this.menuButton()?.nativeElement.focus();
+    });
+  }
+
+  protected startNavSwipe(event: PointerEvent, opening: boolean): void {
+    this.cancelNavSwipe();
+    if (event.pointerType !== 'touch' || !event.isPrimary || !this.canSwipeNav(opening)) return;
+    this.navSwipe = { id: event.pointerId, x: event.clientX, y: event.clientY, opening };
+  }
+
+  protected finishNavSwipe(event: PointerEvent): void {
+    const start = this.navSwipe;
+    this.cancelNavSwipe();
+    if (start?.id !== event.pointerId || !this.canSwipeNav(start.opening)) return;
+    const distance = (event.clientX - start.x) * (start.opening ? 1 : -1);
+    if (distance < 48 || distance < 1.5 * Math.abs(event.clientY - start.y)) return;
+
+    if (start.opening) this.openNav();
+    else this.closeNav();
+  }
+
+  protected cancelNavSwipe(): void {
+    this.navSwipe = null;
+  }
+
+  private canSwipeNav(opening: boolean): boolean {
+    return (
+      this.compact() &&
+      this.navOpen() !== opening &&
+      !this.isSwitcherOpen() &&
+      !this.session.reauthenticationRequired() &&
+      !this.internalCrash.crashed() &&
+      !document.querySelector('dialog[open]')
+    );
   }
 
   /** Keeps Tab / Shift+Tab inside the mobile drawer so keyboard focus never leaves the modal. */
