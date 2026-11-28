@@ -13,6 +13,11 @@
 
 ## Reservas e pedidos
 
+### 2026-11-28 — Codex — Gaveta móvel sem navegação inferior (concluído, aceitação pendente)
+
+Shell, POS, notificações, scroll e contrato de UI. Gestos limitados ao botão e à gaveta; revisão de acessibilidade corrigiu o foco em grupos recolhidos e os alvos de navegação móveis passaram a 48 px. Revisão Devin e três revisões locais concluídas; Cursor atingiu o limite de utilização e a revisão automática bloqueou OpenCode e Neon. Reserva libertada.
+Provas: 1391 testes Angular, build, ESLint, UI, contraste, Prettier e seis percursos Edge com dados sintéticos (390/1024/1440, axe, scroll, gesto, foco e «Cobrar» no POS). Capturas em `.local/mobile-nav-final-results`. Gate integral e verificação em Android/iOS reais pendentes; baselines antigas por atualizar conforme pendências de UI.
+
 ### 2026-11-27 — Codex — Homepage unificada da empresa (concluído, aceitação pendente)
 
 Implementados GET /api/public/home, PublicStoreScope com nome da empresa e /lojas com filtros Zona e testes; contrato em MARCACAO-ONLINE.md. CSharpier format/check; backend filtrado: 56 passaram, 30 ignorados sem PostgreSQL. Frontend: Prettier, ESLint, UI, contraste, 55 testes e build passaram. Browser Edge com dados sintéticos a 390/1024/1440 px: sem overflow, filtro/URL e cabeçalho verificados; screenshots e logs em `.local/company-home-*`. Sem dados reais, contentores, commit ou push. Gate integral e testes PostgreSQL pendentes; validação conjunta a cargo do coordenador. Reserva libertada.
