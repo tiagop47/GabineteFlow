@@ -1,8 +1,5 @@
 /* App shell (docs/UI-GUIDELINES.md §4). Colours and radii come from src/tokens.css only.
    ≥1024px: fixed sidebar. <1024px: top bar with a menu button; the sidebar becomes a drawer. */
-:host {
-  --gf-mobile-nav-height: 0px;
-}
 .app-layout {
   display: grid;
   grid-template-columns: 256px minmax(0, 1fr);
@@ -555,66 +552,7 @@ main {
   font-size: 0.75rem;
 }
 
-.mobile-bottom-nav {
-  display: none;
-}
-
 @media (max-width: 1023px) {
-  :host {
-    --gf-mobile-nav-height: calc(4.75rem + env(safe-area-inset-bottom, 0px));
-  }
-  .workspace {
-    padding-bottom: var(--gf-mobile-nav-height);
-  }
-  .mobile-bottom-nav {
-    position: fixed;
-    inset: auto 0 0;
-    z-index: 40;
-    display: flex;
-    align-items: center;
-    min-height: 4.75rem;
-    padding: 0.5rem 0.25rem calc(0.5rem + env(safe-area-inset-bottom, 0px));
-    background: var(--color-surface);
-    box-shadow: var(--shadow-bar);
-  }
-  .mobile-bottom-nav a,
-  .mobile-bottom-nav button {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
-    min-height: 48px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--color-muted);
-    font-size: 0.75rem;
-    font-weight: 500;
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .mobile-nav-indicator {
-    display: grid;
-    place-items: center;
-    width: 4rem;
-    height: 2rem;
-    border-radius: var(--radius-2xl);
-  }
-  .mobile-bottom-nav a.active {
-    color: var(--color-brand-800);
-  }
-  .mobile-bottom-nav a.active .mobile-nav-indicator {
-    background: var(--color-brand-100);
-  }
-  .mobile-bottom-nav a:focus-visible,
-  .mobile-bottom-nav button:focus-visible {
-    outline: 2px solid var(--color-brand-700);
-    outline-offset: 2px;
-    border-radius: var(--radius-md);
-  }
-
   .app-layout {
     display: block;
   }
@@ -624,11 +562,15 @@ main {
   .menu-button {
     display: inline-grid;
     flex-shrink: 0;
-    width: 44px;
-    height: 44px;
+    min-inline-size: 48px;
+    min-block-size: 48px;
+    touch-action: pan-y pinch-zoom;
   }
   .topbar {
     padding: 8px 16px;
+  }
+  .establishment-switcher-btn {
+    min-height: 48px;
   }
   .sidebar {
     position: fixed;
@@ -637,10 +579,12 @@ main {
     width: min(288px, 85vw);
     height: 100dvh;
     border-right: 1px solid var(--color-line);
+    border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
     box-shadow: var(--shadow-overlay);
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
+    touch-action: pan-y pinch-zoom;
     transform: translateX(-100%);
     visibility: hidden;
     transition:
@@ -651,6 +595,29 @@ main {
     transform: translateX(0);
     visibility: visible;
     transition: transform var(--duration-panel) var(--ease-motion);
+  }
+  .main-nav {
+    touch-action: pan-y pinch-zoom;
+  }
+  .main-nav a,
+  .nav-group-toggle {
+    min-height: 48px;
+  }
+  .main-nav a.active,
+  .main-nav a.nav-pos-cta.active {
+    background: var(--color-brand-100);
+    color: var(--color-brand-800);
+    box-shadow: none;
+  }
+  .main-nav a.nav-pos-cta.active gf-icon {
+    color: var(--color-brand-700);
+  }
+  .main-nav a:focus-visible,
+  .nav-group-toggle:focus-visible {
+    outline-offset: -2px;
+  }
+  .main-nav a.nav-pos-cta:not(.active):focus-visible {
+    outline-color: var(--color-surface);
   }
   .nav-backdrop {
     display: block;
@@ -707,7 +674,6 @@ main {
 }
 
 @media print {
-  .mobile-bottom-nav,
   .sidebar-rail,
   .sidebar,
   .topbar,

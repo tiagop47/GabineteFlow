@@ -17,9 +17,13 @@
       id="main-navigation"
       class="sidebar"
       [class.open]="navOpen()"
+      [attr.inert]="compact() && !navOpen() ? '' : null"
       [attr.role]="modalNavOpen() ? 'dialog' : null"
       [attr.aria-modal]="modalNavOpen() ? 'true' : null"
       [attr.aria-label]="modalNavOpen() ? 'Navegação principal' : null"
+      (pointerdown)="startNavSwipe($event, false)"
+      (pointerup)="finishNavSwipe($event)"
+      (pointercancel)="cancelNavSwipe()"
     >
       <div class="brand-row">
         <a class="brand" routerLink="/hoje"
@@ -33,6 +37,7 @@
           ></a
         >
         <button
+          #navCloseButton
           type="button"
           class="icon-button menu-button"
           aria-label="Fechar menu"
@@ -153,6 +158,9 @@
           aria-controls="main-navigation"
           [attr.aria-expanded]="navOpen()"
           (click)="openNav()"
+          (pointerdown)="startNavSwipe($event, true)"
+          (pointerup)="finishNavSwipe($event)"
+          (pointercancel)="cancelNavSwipe()"
         >
           <gf-icon name="menu" />
         </button>
@@ -296,54 +304,6 @@
       <router-outlet />
       }
     </main>
-    <nav class="mobile-bottom-nav no-print" aria-label="Navegação rápida">
-      @if (session.canReadAgenda()) {
-      <a
-        routerLink="/hoje"
-        [class.active]="isItemActive('/hoje')"
-        [attr.aria-current]="isItemActive('/hoje') ? 'page' : null"
-      >
-        <span class="mobile-nav-indicator"><gf-icon name="sun" /></span>
-        <span>Hoje</span>
-      </a>
-      <a
-        routerLink="/agenda"
-        [class.active]="isItemActive('/agenda')"
-        [attr.aria-current]="isItemActive('/agenda') ? 'page' : null"
-      >
-        <span class="mobile-nav-indicator"><gf-icon name="calendar" /></span>
-        <span>Agenda</span>
-      </a>
-      } @if (session.can('Finance.Read')) {
-      <a
-        routerLink="/vendas"
-        [class.active]="isItemActive('/vendas')"
-        [attr.aria-current]="isItemActive('/vendas') ? 'page' : null"
-      >
-        <span class="mobile-nav-indicator"><gf-icon name="bag" /></span>
-        <span>POS</span>
-      </a>
-      } @if (session.can('Patients.Manage')) {
-      <a
-        routerLink="/pacientes"
-        [class.active]="isItemActive('/pacientes')"
-        [attr.aria-current]="isItemActive('/pacientes') ? 'page' : null"
-      >
-        <span class="mobile-nav-indicator"><gf-icon name="people" /></span>
-        <span>Clientes</span>
-      </a>
-      }
-      <button
-        #mobileMore
-        type="button"
-        aria-controls="main-navigation"
-        [attr.aria-expanded]="navOpen()"
-        (click)="openNav(mobileMore)"
-      >
-        <span class="mobile-nav-indicator"><gf-icon name="menu" /></span>
-        <span>Mais</span>
-      </button>
-    </nav>
     <p class="sr-only" aria-live="polite">{{ routeAnnouncement() }}</p>
     <gf-toast-outlet />
     <footer class="app-footer">

@@ -59,7 +59,7 @@ describe('Gaveta da navegação', () => {
     TestBed.resetTestingModule();
   });
 
-  it('mostra os atalhos apenas com as capacidades atuais da sessão', () => {
+  it('mostra os destinos da gaveta segundo as capacidades atuais da sessão', () => {
     TestBed.configureTestingModule({
       imports: [Shell],
       providers: [
@@ -81,6 +81,11 @@ describe('Gaveta da navegação', () => {
       timeZone: 'Europe/Lisbon',
     };
     const fixture = TestBed.createComponent(Shell);
+    const root = fixture.nativeElement as HTMLElement;
+    const primaryDestinations = () =>
+      ['/hoje', '/agenda', '/vendas', '/pacientes'].filter((path) =>
+        root.querySelector(`.main-nav > a[href="${path}"]`),
+      );
     for (const [capabilities, paths] of [
       [[], []],
       [['Agenda.ReadOwn'], ['/hoje', '/agenda']],
@@ -94,13 +99,11 @@ describe('Gaveta da navegação', () => {
     ] as [string[], string[]][]) {
       session.user.set({ ...user, capabilities });
       fixture.detectChanges();
-      const nav = (fixture.nativeElement as HTMLElement).querySelector('.mobile-bottom-nav')!;
-      expect(Array.from(nav.querySelectorAll('a'), (a) => a.getAttribute('href'))).toEqual(paths);
-      expect(nav.querySelector('button')?.textContent).toContain('Mais');
+      expect(primaryDestinations()).toEqual(paths);
     }
     session.user.set({ ...user, capabilities: [], staffProfileRequired: true });
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelectorAll('.mobile-bottom-nav a').length).toBe(2);
+    expect(primaryDestinations()).toEqual(['/hoje', '/agenda']);
   });
 
   it('isola o fundo abaixo de lg, expõe semântica modal, contém Tab/Shift+Tab e restaura o foco', async () => {
@@ -148,10 +151,10 @@ describe('Gaveta da navegação', () => {
 
         expect(aside.getAttribute('role')).toBeNull();
         expect(aside.getAttribute('aria-modal')).toBeNull();
+        expect(aside.hasAttribute('inert')).toBe(true);
 
-        const more = html.querySelector<HTMLButtonElement>('.mobile-bottom-nav button')!;
-        more.focus();
-        more.click();
+        menu.focus();
+        menu.click();
         fixture.detectChanges();
         expect(aside.getAttribute('role')).toBe('dialog');
         expect(aside.getAttribute('aria-modal')).toBe('true');
@@ -218,7 +221,7 @@ describe('Gaveta da navegação', () => {
         await new Promise((resolve) => setTimeout(resolve));
         expect(workspace.hasAttribute('inert')).toBe(false);
         expect(document.body.classList.contains('overflow-hidden')).toBe(false);
-        expect(document.activeElement).toBe(more);
+        expect(document.activeElement).toBe(menu);
 
         // Backdrop click also closes and restores focus.
         menu.click();
@@ -229,9 +232,15 @@ describe('Gaveta da navegação', () => {
         expect(document.body.classList.contains('overflow-hidden')).toBe(false);
         expect(document.activeElement).toBe(menu);
 
+        const session = TestBed.inject(Session);
+        session.user.update((user) => (user ? { ...user, capabilities: [] } : user));
+        fixture.detectChanges();
         menu.click();
         fixture.detectChanges();
         expect(document.body.classList.contains('overflow-hidden')).toBe(true);
+        await vi.waitFor(() =>
+          expect(document.activeElement).toBe(aside.querySelector('[aria-label="Fechar menu"]')),
+        );
         fixture.destroy();
         expect(document.body.classList.contains('overflow-hidden')).toBe(false);
       } finally {

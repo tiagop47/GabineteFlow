@@ -462,7 +462,7 @@
 
 @media (max-width: 1023px) {
   .sales-mobile-bar {
-    bottom: calc(var(--gf-mobile-nav-height, 4.75rem) + 0.5rem);
+    bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
   }
 
   .sales-layout {
