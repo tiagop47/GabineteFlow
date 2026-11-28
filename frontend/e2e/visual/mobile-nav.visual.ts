@@ -59,6 +59,7 @@ test('a gaveta móvel distingue gestos horizontais de scroll', async ({ page }) 
 
   const pos = sidebar.getByRole('link', { name: 'POS', exact: true });
   await expect(pos).toBeFocused();
+  await expect(pos).toHaveCSS('outline-offset', '-4px');
   const close = (await sidebar.getByRole('button', { name: 'Fechar menu' }).boundingBox())!;
   expect(close.width).toBeGreaterThanOrEqual(48);
   expect(close.height).toBeGreaterThanOrEqual(48);
@@ -90,9 +91,14 @@ test('a gaveta móvel distingue gestos horizontais de scroll', async ({ page }) 
   await expect(menu).toBeFocused();
   await expect(page).toHaveURL(/\/hoje$/);
 
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { bottom: 24 } });
+  await expect(sidebar).toHaveCSS('padding-bottom', '36px');
+  await expect(page.locator('.app-footer')).toHaveCSS('padding-bottom', '34px');
+
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(menu).toBeHidden();
   await expect(nav).toBeVisible();
+  await expect(sidebar).toHaveCSS('padding-bottom', '12px');
   await capture('menu-desktop-1440');
   api.assertClean();
 });
