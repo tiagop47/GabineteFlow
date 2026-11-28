@@ -581,6 +581,7 @@ main {
     border-right: 1px solid var(--color-line);
     border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
     box-shadow: var(--shadow-overlay);
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
     overflow-x: hidden;
     overscroll-behavior: contain;
@@ -618,6 +619,7 @@ main {
   }
   .main-nav a.nav-pos-cta:not(.active):focus-visible {
     outline-color: var(--color-surface);
+    outline-offset: -4px;
   }
   .nav-backdrop {
     display: block;
@@ -631,7 +633,7 @@ main {
     padding: 24px 16px;
   }
   .app-footer {
-    padding: 10px 16px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
   }
 }
 @media (max-width: 640px) {
