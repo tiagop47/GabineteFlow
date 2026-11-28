@@ -13,6 +13,11 @@
 
 ## Reservas e pedidos
 
+### 2026-11-28 — Codex — Revisão final da gaveta móvel (concluído, aceitação pendente)
+
+Revisão Neon concluída com autorização. Corrigido o contorno do foco no POS e aplicado o inset inferior da gaveta e do rodapé. OpenCode sem parecer: três modelos Go indisponíveis e OpenCode Zen sem saldo.
+Provas: teste de foco falhou antes da correção (`-2px`); seis percursos Edge passaram depois, incluindo inset de 24 px simulado e desktop. Build, Prettier, lint:ui e diff check passaram. Capturas em `.local/mobile-nav-neon-results`. Rotação de tablet já existente registada em UX-03. Reserva libertada; gate integral e dispositivos físicos pendentes.
+
 ### 2026-11-28 — Codex — Gaveta móvel sem navegação inferior (concluído, aceitação pendente)
 
 Shell, POS, notificações, scroll e contrato de UI. Gestos limitados ao botão e à gaveta; revisão de acessibilidade corrigiu o foco em grupos recolhidos e os alvos de navegação móveis passaram a 48 px. Revisão Devin e três revisões locais concluídas; Cursor atingiu o limite de utilização e a revisão automática bloqueou OpenCode e Neon. Reserva libertada.
