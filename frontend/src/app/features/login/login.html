@@ -1,10 +1,17 @@
 <main class="login-layout">
   <div class="intro">
     <div class="login-brand">
-      <span class="brand-mark" aria-hidden="true">+</span>
+      <span class="brand-mark" aria-hidden="true"><gf-icon name="calendar" /></span>
       @if (branding.custom()) { {{ branding.name() }} } @else { <span>gabinete<b>flow</b></span> }
     </div>
-    <p class="intro-title">Menos gestão.<br />Mais tempo<br /><em>para cuidar.</em></p>
+    <div class="intro-message">
+      <p class="intro-title">O dia do seu negócio,<br /><em>num só lugar.</em></p>
+      <ul class="intro-list">
+        <li><gf-icon name="calendar" />Agenda e marcações</li>
+        <li><gf-icon name="people" />Clientes e equipa</li>
+        <li><gf-icon name="wallet" />Vendas e caixa</li>
+      </ul>
+    </div>
   </div>
   <section class="login-side" aria-labelledby="login-title">
     <form [formGroup]="form" (ngSubmit)="submit()">
@@ -60,7 +67,8 @@
         [disabled]="busy()"
         [attr.aria-busy]="busy() ? 'true' : null"
       >
-        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} <span aria-hidden="true">→</span>
+        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }}
+        <gf-icon name="arrowRight" />
       </button>
       <p class="login-help">
         Para obter acesso ou repor a palavra-passe, contacte o líder do gabinete.

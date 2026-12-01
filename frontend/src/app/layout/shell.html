@@ -27,13 +27,13 @@
     >
       <div class="brand-row">
         <a class="brand" routerLink="/hoje"
-          ><span class="brand-mark">+</span
+          ><span class="brand-mark" aria-hidden="true"><gf-icon name="calendar" /></span
           ><span
             >@if (branding.custom()) { {{ branding.name() }} } @else { gabinete<span
               class="brand-light"
               >flow</span
             >
-            }<small>Mais tempo para cuidar</small></span
+            }</span
           ></a
         >
         <button
@@ -306,8 +306,6 @@
     </main>
     <p class="sr-only" aria-live="polite">{{ routeAnnouncement() }}</p>
     <gf-toast-outlet />
-    <footer class="app-footer">
-      {{ branding.name() }} <span>Organizar. Acompanhar. Cuidar.</span>
-    </footer>
+    <footer class="app-footer">{{ branding.name() }}</footer>
   </div>
 </div>
