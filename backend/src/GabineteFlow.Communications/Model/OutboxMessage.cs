@@ -175,8 +175,13 @@ internal sealed class OutboxMessage : ClinicEntity
     public void MarkRejected(string error, DateTimeOffset? failedAt = null)
     {
         AttemptCount++;
+        FailBeforeRetry(error, failedAt ?? DateTimeOffset.UtcNow);
+    }
+
+    public void FailBeforeRetry(string error, DateTimeOffset failedAt)
+    {
         Status = OutboxMessageStatus.Failed;
-        FailedAt = failedAt ?? DateTimeOffset.UtcNow;
+        FailedAt = failedAt;
         LastError = Error(error);
     }
 
@@ -225,14 +230,17 @@ internal sealed class OutboxMessage : ClinicEntity
         return true;
     }
 
-    /// <summary>Nothing left our side (e.g. connection refused, credits unavailable): safe to try again later,
-    /// with exponential backoff, until <see cref="MaxAttempts"/>.</summary>
-    public void MarkFailed(string error, DateTimeOffset now)
+    /// <summary>Safe to retry up to <see cref="MaxAttempts"/>. A deadline-checked <paramref name="provenRetryAt"/>
+    /// is reserved for mandatory SMS with proof nothing was scheduled.</summary>
+    public void MarkFailed(string error, DateTimeOffset now, DateTimeOffset? provenRetryAt = null)
     {
         AttemptCount++;
         LastError = Error(error);
+        if (provenRetryAt is not null && MaxAttempts < int.MaxValue)
+            // Preserve the remaining budget for failures other than proven non-submission.
+            MaxAttempts++;
 
-        if (AttemptCount >= MaxAttempts)
+        if (AttemptCount >= MaxAttempts && provenRetryAt is null)
         {
             Status = OutboxMessageStatus.Failed;
             FailedAt = now;
@@ -241,8 +249,12 @@ internal sealed class OutboxMessage : ClinicEntity
         {
             Status = OutboxMessageStatus.Pending;
             // Backoff exponencial: 1m (tentativa 1), 4m (2), 16m (3), 64m (4)...
-            var delayMinutes = Math.Pow(4, AttemptCount - 1);
-            NextAttemptAt = now.AddMinutes(delayMinutes);
+            var exponent =
+                Channel == "sms"
+                && MessageType is AppointmentNotificationPlanner.Reminder or BirthdaySchedule.MessageType
+                    ? Math.Min(AttemptCount - 1, 3)
+                    : AttemptCount - 1;
+            NextAttemptAt = provenRetryAt ?? now.AddMinutes(Math.Pow(4, exponent));
         }
     }
 

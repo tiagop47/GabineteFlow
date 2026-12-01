@@ -21,6 +21,82 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
 {
     private static int customerId = 10000;
 
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Mandatory_birthday_retry_never_sends_after_the_window_or_the_expiry(bool canRetry)
+    {
+        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        await using var factory = scenario.Factory;
+        var services = factory.Services;
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        var message = Assert.Single(await MessagesAsync(scenario));
+        var expiry = message.ExpiresAt!.Value;
+        scenario.Clock.Now = canRetry ? expiry.AddHours(-4) : expiry.AddHours(-3).AddMinutes(-1);
+        scenario.Sms.Result = new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_401");
+        var worker = services.GetRequiredService<OutboxProcessor>();
+        await worker.ProcessBatchAsync(default);
+        var after = Assert.Single(await MessagesAsync(scenario));
+        Assert.Equal(canRetry ? OutboxMessageStatus.Pending : OutboxMessageStatus.Failed, after.Status);
+        if (!canRetry)
+            Assert.Contains("contacte o paciente", after.LastError);
+        scenario.Clock.Now = expiry;
+        await worker.ProcessBatchAsync(default);
+        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
+        Assert.Single(scenario.Sms.Sent, x => x.MessageId == message.Id);
+    }
+
+    [PostgresFact]
+    public async Task Birthday_opt_out_during_extended_retries_stops_the_sms_and_refunds_the_reservation()
+    {
+        var scenario = await SetupAsync(linked: false, consent: true, birthDate: new(2000, 2, 29));
+        await using var factory = scenario.Factory;
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        var message = Assert.Single(await MessagesAsync(scenario));
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        scenario.Sms.Result = new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_401");
+        for (var i = 0; i < 6; i++)
+        {
+            await worker.ProcessBatchAsync(default);
+            var pending = Assert.Single(await MessagesAsync(scenario));
+            Assert.Equal(OutboxMessageStatus.Pending, pending.Status);
+            Assert.Equal(i + 1, pending.AttemptCount);
+            scenario.Clock.Now = pending.NextAttemptAt;
+        }
+        Assert.Equal(6, scenario.Sms.Sent.Count(x => x.MessageId == message.Id));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var preferences = scope.ServiceProvider.GetRequiredService<IRecipientPreferencesService>();
+            var current = await preferences.GetAsync(scenario.Organization, scenario.Patient, default);
+            await preferences.UpdateAsync(
+                fixture.ClinicId,
+                "birthday-test",
+                scenario.Organization,
+                scenario.Patient,
+                new(true, true, false, false, current.Version, BirthdaySmsAllowed: false),
+                default
+            );
+        }
+        scenario.Sms.Result = new(DeliveryOutcome.Accepted, "fixture-birthday");
+        await worker.ProcessBatchAsync(default);
+        var refused = Assert.Single(await MessagesAsync(scenario));
+        Assert.Equal(OutboxMessageStatus.Failed, refused.Status);
+        Assert.Equal("Não enviado: promotional_consent_required", refused.LastError);
+        Assert.Equal(6, scenario.Sms.Sent.Count(x => x.MessageId == message.Id));
+        scenario.Credits.Verify(
+            x =>
+                x.RefundAsync(
+                    scenario.Organization,
+                    message.Id,
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
+        );
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2031, 2, 28, 11, 0, 0, TimeSpan.Zero);
@@ -104,7 +180,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
         var cooldown = new Mock<IRecipientCooldown>();
         cooldown
             .Setup(x =>
-                x.TryReserveAsync(
+                x.ReserveAsync(
                     It.IsAny<Guid>(),
                     It.IsAny<string>(),
                     It.IsAny<string>(),
@@ -113,7 +189,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(true);
+            .ReturnsAsync(new RecipientReservation(true));
         var safeguards = new Mock<ISendSafeguards>();
         safeguards.Setup(x => x.RecipientAllowed(It.IsAny<string>(), It.IsAny<string>())).Returns(true);
         safeguards

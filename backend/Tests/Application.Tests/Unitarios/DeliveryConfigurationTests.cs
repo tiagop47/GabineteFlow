@@ -186,7 +186,7 @@ public sealed class DeliveryConfigurationTests
                 "https://exemplo.invalid/", // any other host
             }
         )
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<ExternalHttpSafety.BlockedRequestException>(() =>
                 factory.CreateClient().PostAsync(blocked, new StringContent(""))
             );
         Assert.Equal(1, probe.Calls);
@@ -194,7 +194,7 @@ public sealed class DeliveryConfigurationTests
         // Mode Off with the same credentials: nothing at all leaves.
         var off = new Probe();
         using var closed = Services(Config("Off", SmsReady), off);
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ExternalHttpSafety.BlockedRequestException>(() =>
             closed
                 .GetRequiredService<IHttpClientFactory>()
                 .CreateClient(UsenditSmsGateway.HttpClientName)
@@ -233,7 +233,7 @@ public sealed class DeliveryConfigurationTests
         Assert.DoesNotContain("evil.example.com", delivery.EmailAllowedHosts);
         Assert.Contains("api.resend.com", delivery.EmailAllowedHosts);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        await Assert.ThrowsAsync<ExternalHttpSafety.BlockedRequestException>(() =>
             factory.CreateClient().PostAsync("https://evil.example.com/emails", new StringContent(""))
         );
         Assert.Equal(0, probe.Calls);
