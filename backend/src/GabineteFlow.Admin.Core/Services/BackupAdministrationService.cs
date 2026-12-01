@@ -10,7 +10,8 @@ public sealed record BackupOverview(
     IReadOnlyList<BackupDestination> Destinations,
     IReadOnlyList<BackupRun> Runs,
     DateTimeOffset? LastOffsiteSuccess,
-    bool AgentOnline
+    bool AgentOnline,
+    DateTimeOffset? RestoreTestFailureAt
 );
 
 public sealed record SaveBackupPolicy(
@@ -59,7 +60,17 @@ public sealed class BackupAdministrationService(AdminDbContext db, TimeProvider 
             .Where(x => x.Active)
             .MaxAsync(x => x.LastUploadAt, ct);
         var online = policy.AgentSeenAt is { } seen && clock.GetUtcNow() - seen < AgentHeartbeat;
-        return new(policy, destinations, runs, lastOffsite, online);
+        // The overview keeps only the last 30 runs: the restore verdict must come from the newest
+        // run that actually tested, wherever it is in the history. Runs without a test (null)
+        // neither raise nor clear the alert.
+        var lastRestore = await db
+            .BackupRuns.AsNoTracking()
+            .Where(x => x.RestoreVerified != null)
+            .OrderByDescending(x => x.FinishedAt ?? x.RequestedAt)
+            .Select(x => new { Verified = x.RestoreVerified == true, At = x.FinishedAt ?? x.RequestedAt })
+            .FirstOrDefaultAsync(ct);
+        var restoreFailure = lastRestore is { Verified: false } ? lastRestore.At : (DateTimeOffset?)null;
+        return new(policy, destinations, runs, lastOffsite, online, restoreFailure);
     }
 
     public async Task SavePolicyAsync(string actor, SaveBackupPolicy request, CancellationToken ct)

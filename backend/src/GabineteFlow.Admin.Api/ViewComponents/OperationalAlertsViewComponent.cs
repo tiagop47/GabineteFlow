@@ -35,6 +35,15 @@ public sealed class OperationalAlertsViewComponent(
                     "/admin/backups"
                 )
             );
+        // A failed restore test pauses retention on the server: copies pile up on disk until a
+        // later run verifies again, so this is critical and stays until a verified run clears it.
+        if (backup.RestoreTestFailureAt is { } failedAt)
+            alerts.Add(
+                new(
+                    $"O último teste de restauro falhou ({failedAt:dd/MM/yyyy HH:mm} UTC). A retenção de cópias está pausada e os backups acumulam-se em disco até à próxima verificação.",
+                    "/admin/backups"
+                )
+            );
         var summary = await errors.GetSummaryAsync(ct);
         if (summary.Last24HoursCount > 0)
             alerts.Add(

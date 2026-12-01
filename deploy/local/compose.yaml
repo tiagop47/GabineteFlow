@@ -9,7 +9,8 @@ x-application: &application
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
     AllowedHosts: localhost
-    ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false
+    # One connection string backs three pools here (EF, the communications ledger and the Admin reads).
+    ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false;Maximum Pool Size=${APP_POOL_SIZE:-12}
     DataProtection__Path: /data/keys
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
     DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
@@ -39,7 +40,7 @@ x-admin: &admin
     ASPNETCORE_URLS: https://+:8443
     AllowedHosts: localhost;127.0.0.1
     Setup__InitializeOnStart: 'false'
-    ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false
+    ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false;Maximum Pool Size=${ADMIN_POOL_SIZE:-8}
     DataProtection__Path: /data/keys
     IntegrationSecrets__Path: /data/keys/integrations
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx

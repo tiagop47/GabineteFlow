@@ -23,6 +23,14 @@ active_sftp_out=""
 active_probe=""
 active_partial=""
 active_restore_db=""
+# Restore guard shared with backup.sh through the backups directory: it records the newest archive
+# whose dump passed a restore test and whether the last test failed. Retention never deletes the
+# guarded copy; a failed test pauses retention everywhere until a later test succeeds.
+guard_file=$backups/.restore-guard
+guard_blocked=0
+guard_verified=""
+guard_corrupt=0
+restore_failed=0
 
 log() { printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
 
@@ -253,16 +261,26 @@ upload() { # id host port user dir hostkey file -> 0 on success; sets result
     rm -f -- "$sftp_out"
     active_sftp_out=""
     # Remote retention by the UTC timestamp in the file name; only files this agent created.
-    cutoff=$(date -u -d "-$remote_days days" +%Y%m%dT%H%M%SZ)
-    printf 'ls -1 "%s"\n' "$dir" > "$batch"
-    listing=$(sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" 2>/dev/null || true)
-    : > "$batch"
-    while read -r old; do
-        old=$(basename "$old")
-        [[ $old =~ ^gabineteflow-([0-9]{8}T[0-9]{6}Z)\.tar\.gz\.age(\.sha256)?$ && ${BASH_REMATCH[1]} < $cutoff ]] \
-            && printf -- '-rm "%s/%s"\n' "$dir" "$old" >> "$batch"
-    done <<<"$listing"
-    [[ -s $batch ]] && sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" >/dev/null 2>&1
+    # Paused while the restore guard blocks, and the guarded copy is never deleted here either.
+    if ! retention_paused; then
+        cutoff=$(date -u -d "-$remote_days days" +%Y%m%dT%H%M%SZ)
+        printf 'ls -1 "%s"\n' "$dir" > "$batch"
+        listing=$(sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" 2>/dev/null || true)
+        : > "$batch"
+        local floor="" names=""
+        while read -r old; do
+            old=$(basename -- "$old")
+            [[ $old =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz\.age(\.sha256)?$ ]] && names+=$old$'\n'
+        done <<<"$listing"
+        if retention_floor <<<"$names"; then
+            while read -r old; do
+                [[ $old == "$floor" || $old == "$floor.sha256" ]] && continue
+                [[ $old =~ ^gabineteflow-([0-9]{8}T[0-9]{6}Z)\.tar\.gz\.age(\.sha256)?$ && ${BASH_REMATCH[1]} < $cutoff ]] \
+                    && printf -- '-rm "%s/%s"\n' "$dir" "$old" >> "$batch"
+            done <<<"$names"
+        fi
+        [[ -s $batch ]] && sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" >/dev/null 2>&1
+    fi
     rm -f -- "$batch" "$known"
     active_batch="" active_known=""
     $schema && write -v id="$id" <<'SQL'
@@ -290,6 +308,142 @@ verify_restore() { # dump -> 0 when the dump restores into a scratch database
     dropdb --if-exists "$scratch" || log "Nao foi possivel remover $scratch."
     active_restore_db=""
     return $ok
+}
+
+# Guard file format (key=value, one per line, written atomically):
+#   version=1
+#   blocked=0|1        1 while the newest restore test failed and none succeeded after it
+#   verified=<name>    one line per archive whose dump passed a restore test (none or several)
+# The history matters: a destination may have missed the newest verified copy and hold an older one.
+# A corrupt file pauses retention until a test succeeds and rewrites it.
+guard_read() {
+    guard_blocked=0 guard_verified="" guard_corrupt=0
+    [[ -f $guard_file ]] || return 0
+    local seen_version=0 seen_blocked=0 line name
+    while IFS= read -r line || [[ -n $line ]]; do
+        case $line in
+            version=1) seen_version=$((seen_version + 1)) ;;
+            blocked=0 | blocked=1) seen_blocked=$((seen_blocked + 1)); guard_blocked=${line#blocked=} ;;
+            verified=*)
+                name=${line#verified=}
+                if [[ $name =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz(\.age)?$ ]]; then
+                    guard_verified+=$name$'\n'
+                else
+                    guard_corrupt=1
+                fi
+                ;;
+            *) guard_corrupt=1 ;;
+        esac
+    done < "$guard_file"
+    (( seen_version == 1 && seen_blocked == 1 )) || guard_corrupt=1
+    if (( guard_corrupt )); then
+        guard_blocked=1 guard_verified=""
+        log "Ficheiro de estado de restauro ilegivel ($guard_file); retencao pausada."
+    fi
+}
+
+guard_write() { # blocked verified-names (one per line) -> atomic replace, under the retention lock
+    local status=0
+    (
+        exec 9>"$backups/.retention.lock" || exit 1
+        ! command -v flock >/dev/null 2>&1 || flock 9 || exit 1
+        guard_store "$1" "$2"
+    ) || status=$?
+    if (( status )); then
+        log "Nao foi possivel atualizar $guard_file."
+        return 1
+    fi
+    guard_blocked=$1 guard_verified=$2 guard_corrupt=0
+}
+
+guard_store() {
+    local tmp="$guard_file.tmp.$$" name
+    if { printf 'version=1\nblocked=%s\n' "$1" \
+            && while IFS= read -r name; do [[ -z $name ]] || printf 'verified=%s\n' "$name" || exit 1; done <<<"$2"; } > "$tmp" \
+        && sync -- "$tmp" && mv -f -- "$tmp" "$guard_file" && sync -- "$backups"; then
+        return 0
+    fi
+    rm -f -- "$tmp"
+    return 1
+}
+
+guard_record_success() { # archive name
+    local names
+    guard_read
+    # More entries than the longest remote retention with weekly tests (3650 days) would need.
+    names=$(printf '%s%s\n' "$guard_verified" "$1" | tail -n 1000)
+    guard_write 0 "$names"$'\n' && restore_failed=0
+}
+
+# Called before every restore test: only a recorded success unblocks, so a failed test, a crash or a
+# restart leaves the block on disk. If it cannot be stored, this process stops retention in memory.
+guard_begin_test() {
+    restore_failed=1
+    guard_read # keep the verified history; a corrupt file yields none
+    guard_write 1 "$guard_verified"
+}
+
+retention_paused() { (( restore_failed || guard_blocked || guard_corrupt )); }
+
+# Reads archive names from stdin; sets floor to the newest verified archive among them. Without one
+# it fails and nothing may be deleted there, also when restore tests are turned off.
+retention_floor() {
+    floor=""
+    local name
+    while IFS= read -r name; do
+        [[ $name =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz(\.age)?$ ]] || continue
+        [[ $name > $floor && $'\n'$guard_verified == *$'\n'"$name"$'\n'* ]] && floor=$name
+    done
+    [[ -n $floor ]]
+}
+
+local_retention() {
+    # backup.sh deletes from the same directory: both sides take this lock around retention.
+    # Best effort: the agent cannot even start without flock, but minimal test environments may lack it.
+    local locked=0
+    if command -v flock >/dev/null 2>&1; then
+        exec 9>"$backups/.retention.lock"
+        flock 9 || { log "Retencao adiada: outra retencao em curso."; return 0; }
+        locked=1
+    fi
+    guard_read
+    if (( guard_corrupt )); then
+        log "Retencao de copias pausada: estado de restauro ilegivel."
+        if (( locked )); then flock -u 9; fi
+        return 0
+    fi
+    if retention_paused; then
+        log "Retencao de copias pausada: o ultimo teste de restauro falhou."
+        if (( locked )); then flock -u 9; fi
+        return 0
+    fi
+    local cutoff=$(( $(date +%s) - local_days * 86400 )) name base mtime i floor=""
+    local -a names=() mtimes=()
+    while IFS=' ' read -r mtime name; do
+        names+=("$name") mtimes+=("${mtime%.*}")
+    done < <(find "$backups" -mindepth 1 -maxdepth 1 -type f -name 'gabineteflow-*.tar.gz*' -printf '%T@ %f\n')
+    if ! retention_floor < <(printf '%s\n' "${names[@]}"); then
+        (( ${#names[@]} == 0 )) || log "Retencao de copias adiada: ainda nao ha copia verificada nesta pasta."
+        if (( locked )); then flock -u 9; fi
+        return 0
+    fi
+    for (( i = 0; i < ${#names[@]}; i++ )); do
+        name=${names[$i]}
+        (( ${mtimes[$i]} < cutoff )) || continue
+        case $name in
+            *.sha256)
+                # Checksums leave only with their archive; orphans go by age like before.
+                base=${name%.sha256}
+                [[ -f $backups/$base ]] || rm -f -- "$backups/$name"
+                ;;
+            gabineteflow-*.tar.gz | gabineteflow-*.tar.gz.age)
+                [[ $name == "$floor" ]] && continue
+                rm -f -- "$backups/$name" "$backups/$name.sha256"
+                ;;
+            *) rm -f -- "$backups/$name" ;;
+        esac
+    done
+    if (( locked )); then flock -u 9; fi
 }
 
 run_backup() { # run_id
@@ -353,9 +507,25 @@ run_backup() { # run_id
     fi
     active_partial=""
 
+    guard_read
     if restore_due; then
-        if verify_restore "$work/database.dump"; then restored=true; date +%s > "$state/last-restore-test"; else restored=false; status=PartiallySucceeded; message+="Teste de restauro falhou. "; fi
+        if ! guard_begin_test; then
+            # backup.sh could still see the old state: the test must not start without the block on disk.
+            restored=false
+            status=PartiallySucceeded
+            message+="Teste de restauro nao executado: estado impossivel de gravar. "
+        elif verify_restore "$work/database.dump" && guard_record_success "$final"; then
+            # The date comes last: without the recorded success the test is due again in the next run.
+            restored=true
+            date +%s > "$state/last-restore-test"
+        else
+            restored=false
+            status=PartiallySucceeded
+            message+="Teste de restauro falhou. "
+        fi
     fi
+    # A failed last test (possibly from an earlier run) pauses every retention until a success.
+    if retention_paused; then message+="Retencao de copias pausada: sem teste de restauro com exito. "; fi
 
     if $encrypted && $schema; then
         local id host port user dir hostkey requested
@@ -374,7 +544,7 @@ run_backup() { # run_id
         message+="Sem chave de cifra: so copia local, nao cifrada. "
     fi
 
-    find "$backups" -maxdepth 1 -type f -name 'gabineteflow-*.tar.gz*' -mtime "+$local_days" -delete
+    local_retention
     cleanup_work
     finish "$run" "$status" "${message% }" "$final" "$size" "$sha" "$encrypted" "$restored" "${results%$'\n'}"
 }

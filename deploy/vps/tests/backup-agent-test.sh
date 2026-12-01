@@ -219,7 +219,129 @@ wait "$holder_pid" 2>/dev/null || true
 [[ -d $BACKUP_DIR/.work.active999 ]] || fail 'segunda instancia apagou .work.* de instancia ativa'
 rm -rf -- "$BACKUP_DIR/.work.active999"
 
-echo 'Agente de backup: sucesso, falha, repeticao espaçada, disco cheio, SIGTERM e limpeza de .work.* verificados.'
+# Restore guard: a failed test pauses local retention until a later success; the failed test is
+# due again on the next run and scheduled days without a test never clear the block.
+rm -f -- "$state/last-scheduled" "$state/last-restore-test" "$BACKUP_DIR"/gabineteflow-* \
+    "$BACKUP_DIR"/.restore-guard* "$BACKUP_DIR"/.retention.lock
+enabled=t zone=UTC daily_at=00:00 local_days=30 remote_days=90 restore_days=7 recipients=()
+verified_old=gabineteflow-20200101T000000Z.tar.gz other_old=gabineteflow-20200102T000000Z.tar.gz
+printf old > "$BACKUP_DIR/$verified_old"; printf sha > "$BACKUP_DIR/$verified_old.sha256"
+printf old > "$BACKUP_DIR/$other_old"; printf sha > "$BACKUP_DIR/$other_old.sha256"
+touch -d '40 days ago' "$BACKUP_DIR"/gabineteflow-*
+createdb() { return 1; }
+pg_restore() { [[ ${1:-} == --list ]] && return 0; return 1; }
+run_scheduled
+[[ $last_status == PartiallySucceeded ]] || fail "restauro falhado devia dar parcialmente: $last_status"
+[[ -f $BACKUP_DIR/$verified_old && -f $BACKUP_DIR/$other_old ]] || fail 'a retencao correu apesar do restauro falhado'
+[[ -f $BACKUP_DIR/$verified_old.sha256 && -f $BACKUP_DIR/$other_old.sha256 ]] || fail 'checksums apagados com a retencao pausada'
+grep -q '^blocked=1$' "$BACKUP_DIR/.restore-guard" || fail 'a guarda nao registsou o bloqueio'
+restore_due || fail 'um teste falhado devia estar devido na corrida seguinte'
+
+rm -f -- "$state/last-scheduled"
+createdb() { return 0; }
+dropdb() { return 0; }
+pg_restore() { return 0; }
+psql() { printf 't\n'; }
+run_scheduled
+[[ $last_status == Succeeded ]] || fail "restauro recuperado devia suceder: $last_status"
+[[ $(grep -c '^blocked=0$' "$BACKUP_DIR/.restore-guard") == 1 ]] || fail 'o sucesso nao desbloqueou a guarda'
+verified_name=$(sed -n 's/^verified=//p' "$BACKUP_DIR/.restore-guard")
+[[ $verified_name == gabineteflow-*.tar.gz ]] || fail "copia verificada inesperada: $verified_name"
+[[ ! -e $BACKUP_DIR/$verified_old && ! -e $BACKUP_DIR/$other_old ]] || fail 'a retencao devia apagar copias antigas depois do sucesso'
+[[ -f $BACKUP_DIR/$verified_name && -f $BACKUP_DIR/$verified_name.sha256 ]] || fail 'a copia nova verificada nao ficou guardada'
+
+# The verified copy survives retention even past the cutoff; without a verified copy the newest
+# archive stays as the last possibly good one; a corrupt guard retains everything.
+rm -f -- "$BACKUP_DIR"/gabineteflow-* "$BACKUP_DIR"/.restore-guard*
+printf old > "$BACKUP_DIR/$verified_old"; printf sha > "$BACKUP_DIR/$verified_old.sha256"
+printf old > "$BACKUP_DIR/$other_old"
+touch -d '40 days ago' "$BACKUP_DIR"/gabineteflow-*
+guard_write 0 "$verified_old"$'\n'
+local_retention
+[[ -f $BACKUP_DIR/$verified_old && -f $BACKUP_DIR/$verified_old.sha256 ]] || fail 'a copia verificada devia sobreviver a retencao'
+[[ ! -e $BACKUP_DIR/$other_old ]] || fail 'a copia antiga nao verificada devia sair'
+rm -f -- "$BACKUP_DIR"/gabineteflow-* "$BACKUP_DIR"/.restore-guard*
+printf old > "$BACKUP_DIR/$verified_old"; printf old > "$BACKUP_DIR/$other_old"
+touch -d '40 days ago' "$BACKUP_DIR"/gabineteflow-*
+local_retention
+[[ -f $BACKUP_DIR/$verified_old && -f $BACKUP_DIR/$other_old ]] || fail 'sem copia verificada nada pode ser apagado'
+restore_days=0
+local_retention
+[[ -f $BACKUP_DIR/$verified_old && -f $BACKUP_DIR/$other_old ]] || fail 'com testes desligados nada pode ser apagado'
+restore_days=7
+rm -f -- "$BACKUP_DIR/$verified_old"
+# An older verified copy protects a place that missed the newest one; unverified newer copies do not count.
+printf old > "$BACKUP_DIR/$verified_old"; touch -d '40 days ago' "$BACKUP_DIR/$verified_old"
+guard_write 0 "$verified_old"$'\n'gabineteflow-20260101T000000Z.tar.gz$'\n'
+local_retention
+[[ -f $BACKUP_DIR/$verified_old && ! -e $BACKUP_DIR/$other_old ]] || fail 'a copia verificada mais antiga devia proteger esta pasta'
+printf old > "$BACKUP_DIR/$other_old"; touch -d '40 days ago' "$BACKUP_DIR/$other_old"
+# A full disk: the failure cannot be written, and retention must stop anyway.
+mv() { [[ ${*: -1} == "$guard_file" ]] && return 1; command mv "$@"; }
+! guard_begin_test || fail 'a falha de escrita devia ser comunicada'
+grep -q '^blocked=0$' "$BACKUP_DIR/.restore-guard" || fail 'o ensaio devia manter o estado antigo em disco'
+verify_calls=0
+verify_restore() { verify_calls=1; return 1; }
+rm -f -- "$state/last-restore-test"
+run_backup ""
+[[ $verify_calls == 0 && $last_status == PartiallySucceeded ]] || fail 'o teste arrancou sem o bloqueio gravado'
+[[ -f $BACKUP_DIR/$other_old ]] || fail 'a retencao correu sem o bloqueio gravado'
+local_retention
+[[ -f $BACKUP_DIR/$other_old ]] || fail 'a retencao correu sem conseguir gravar o restauro falhado'
+unset -f mv
+# The block is on disk while the test runs, so a crash or restart in the middle keeps every copy.
+restore_failed=0
+verify_restore() { grep -q '^blocked=1$' "$BACKUP_DIR/.restore-guard" || fail 'bloqueio ausente durante o teste'; return 1; }
+run_backup ""
+restore_failed=0 # what a restart forgets
+local_retention
+[[ -f $BACKUP_DIR/$other_old ]] || fail 'um reinicio depois da falha perdeu o bloqueio'
+restore_due || fail 'o teste falhado devia continuar devido'
+printf 'lixo\n' > "$BACKUP_DIR/.restore-guard"
+local_retention
+[[ -f $BACKUP_DIR/$other_old ]] || fail 'estado corrompido devia reter as copias'
+rm -f -- "$BACKUP_DIR"/.restore-guard*
+
+# Remote retention protects the verified copy per destination and stops while blocked.
+rm -f -- "$root/remote-listing" "$root/rm.log" "$BACKUP_DIR"/gabineteflow-*
+remote_archive=$BACKUP_DIR/gabineteflow-20261130T030000Z.tar.gz.age
+printf archive > "$remote_archive"; printf sha > "$remote_archive.sha256"
+cat > "$root/remote-listing" <<'EOF'
+gabineteflow-20200101T000000Z.tar.gz.age
+gabineteflow-20200101T000000Z.tar.gz.age.sha256
+gabineteflow-20250101T000000Z.tar.gz.age
+gabineteflow-20250101T000000Z.tar.gz.age.sha256
+outro.txt
+EOF
+sftp() {
+    local batch=""
+    while [[ $# -gt 0 ]]; do
+        case $1 in -b) batch=$2; shift 2 ;; *) shift ;; esac
+    done
+    [[ -n $batch && -f $batch ]] || return 0
+    if grep -q '^ls -1' "$batch"; then cat "$root/remote-listing"; return 0; fi
+    if ! grep -q 'put ' "$batch" && grep -q '^-rm' "$batch"; then cat "$batch" >> "$root/rm.log"; fi
+    return 0
+}
+guard_write 0 gabineteflow-20250101T000000Z.tar.gz.age$'\n'gabineteflow-20260601T000000Z.tar.gz.age$'\n'
+upload dest-1 example.invalid 22 backup /srv/gf "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey" "$remote_archive" \
+    || fail 'upload devia suceder com sftp simulado'
+grep -q 'gabineteflow-20200101T000000Z\.tar\.gz\.age"' "$root/rm.log" || fail 'a copia remota antiga devia sair'
+grep -q 'gabineteflow-20200101T000000Z\.tar\.gz\.age\.sha256"' "$root/rm.log" || fail 'o checksum antigo devia sair com o arquivo'
+! grep -q '20250101' "$root/rm.log" || fail 'a copia verificada remota nao devia sair'
+! grep -q 'outro\.txt' "$root/rm.log" || fail 'ficheiros fora do padrao nao podem sair'
+rm -f -- "$root/rm.log"
+guard_write 0 gabineteflow-20260601T000000Z.tar.gz.age$'\n'
+upload dest-1 example.invalid 22 backup /srv/gf "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey" "$remote_archive" \
+    || fail 'upload devia suceder com sftp simulado'
+[[ ! -e $root/rm.log ]] || fail 'destino sem copia verificada perdeu copias'
+guard_write 1 gabineteflow-20250101T000000Z.tar.gz.age$'\n'
+upload dest-1 example.invalid 22 backup /srv/gf "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey" "$remote_archive" \
+    || fail 'upload devia suceder com sftp simulado'
+[[ ! -e $root/rm.log ]] || fail 'a retencao remota correu apesar do bloqueio'
+rm -f -- "$BACKUP_DIR"/.restore-guard* "$BACKUP_DIR"/gabineteflow-*
+
+echo 'Agente de backup: sucesso, falha, repeticao espaçada, disco cheio, SIGTERM, limpeza de .work.* e guarda de restauro verificados.'
 
 # Manual backup (backup.sh) with docker replaced by a stub: age policy, safe failure and compatibility.
 [[ $EUID == 0 ]] || fail 'o backup manual exige root: execute no contentor de scripts/Validar.ps1'
@@ -272,8 +394,9 @@ recent=gabineteflow-20260101T000000Z.tar.gz
 manual_backup() { # success|failure -> sets created (new archive names)
     rm -rf -- "$manual" "$STUB_INPUT"
     mkdir -p "$manual"
-    printf old > "$manual/$old_plain"; printf old > "$manual/$old_age"; printf recent > "$manual/$recent"
+    printf old > "$manual/$old_plain"; printf sha > "$manual/$old_plain.sha256"; printf old > "$manual/$old_age"; printf recent > "$manual/$recent"
     touch -d '40 days ago' "$manual/$old_plain" "$manual/$old_age"
+    [[ $manual_guard == none ]] || printf "$manual_guard" > "$manual/.restore-guard"
     : > "$STUB_LOG"
     local status=0
     PATH="$root/bin:$PATH" bash "$vps/backup.sh" > "$root/out" 2> "$root/err" || status=$?
@@ -283,7 +406,7 @@ manual_backup() { # success|failure -> sets created (new archive names)
         (( status != 0 )) || fail 'backup manual devia falhar'
     fi
     created=$(find "$manual" -maxdepth 1 -type f -name 'gabineteflow-*' \
-        ! -name "$old_plain" ! -name "$old_age" ! -name "$recent" -printf '%f\n')
+        ! -name "$old_plain" ! -name "$old_plain.sha256" ! -name "$old_age" ! -name "$recent" -printf '%f\n')
     [[ -z $(find "$manual" -mindepth 1 -maxdepth 1 -name 'backup.*') ]] || fail 'ficou uma pasta de trabalho'
     [[ -f $manual/$old_age && -f $manual/$recent ]] || fail 'um backup anterior foi apagado'
     if [[ $1 == failure ]]; then
@@ -297,11 +420,32 @@ plain_ok() { # name -> the former unencrypted archive, with a warning and withou
     [[ $1 =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz$ ]] || fail "arquivo local inesperado: $1"
     # No grep -q on a pipe: an early exit sends SIGPIPE to tar and pipefail turns that into a flaky failure.
     tar -tzf "$manual/$1" | grep -x database.dump > /dev/null || fail 'arquivo local sem dump'
-    [[ ! -e $manual/$old_plain ]] || fail 'a retencao local de 30 dias deixou de ser aplicada'
+    [[ ! -e $manual/$old_plain && ! -e $manual/$old_plain.sha256 ]] || fail 'a retencao local de 30 dias deixou de ser aplicada'
     grep -q 'NAO cifrada' "$root/err" || fail 'falta o aviso de copia nao cifrada'
     ! grep -q -- '--entrypoint age' "$STUB_LOG" || fail 'sem chaves nao se chama age'
 }
 export STUB_PSQL=ok STUB_AGE=ok STUB_SCHEMA=t STUB_RECIPIENTS=''
+verified_guard="version=1
+blocked=0
+verified=$recent
+"
+
+# Without a verified copy here, after a failed restore test or with an unreadable state nothing is deleted.
+for manual_guard in none "version=1
+blocked=1
+verified=$recent
+" 'lixo
+' 'version=1
+blocked=0
+'     'version=1
+blocked=0
+verified=gabineteflow-20260202T000000Z.tar.gz
+'; do
+    manual_backup success
+    [[ -f $manual/$old_plain ]] || fail "backup manual apagou copias com a guarda: $manual_guard"
+    grep -q 'copias antigas mantidas' "$root/err" || fail 'falta o aviso de copias mantidas'
+done
+manual_guard=$verified_guard
 
 # Installation older than the Admin schema: local unencrypted copy, as before.
 STUB_SCHEMA=f

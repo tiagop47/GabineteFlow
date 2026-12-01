@@ -73,6 +73,15 @@ public static class DependencyInjection
         );
     }
 
+    /// <summary>Planning a reminder reads the Admin account while the appointment transaction holds its own
+    /// connection. With one shared pool, as many saves as connections would all wait for a second one. Npgsql
+    /// pools by connection string, so another application name gives these short reads their own pool.</summary>
+    public static string AdminReadPool(string connection) =>
+        new Npgsql.NpgsqlConnectionStringBuilder(connection)
+        {
+            ApplicationName = "gabineteflow-admin-reads",
+        }.ConnectionString;
+
     public static void AddInstallationDatabase(this WebApplicationBuilder builder)
     {
         var adminDbConn =
@@ -83,6 +92,7 @@ public static class DependencyInjection
 
         if (!string.IsNullOrWhiteSpace(adminDbConn))
         {
+            adminDbConn = AdminReadPool(adminDbConn);
             builder.Services.AddDbContext<GabineteFlow.Admin.Core.Persistence.AdminDbContext>(options =>
                 options.UseNpgsql(adminDbConn)
             );
