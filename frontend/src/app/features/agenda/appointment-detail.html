@@ -278,11 +278,10 @@
       >Pack a utilizar<select
         gfField
         class="tabular-nums"
-        [value]="selectedPackId() || selectedPack.id"
         (change)="selectedPackId.set($any($event.target).value)"
       >
         @for (pack of eligiblePacks(); track pack.id) {
-        <option [value]="pack.id">
+        <option [value]="pack.id" [selected]="pack.id === selectedPack.id">
           {{ pack.name }} ({{ pack.remainingSessions }}/{{ pack.grantedSessions }} rest.)
         </option>
         }
@@ -397,11 +396,10 @@
       >Pack a utilizar<select
         gfField
         class="tabular-nums"
-        [value]="selectedPackId() || selectedPack.id"
         (change)="selectedPackId.set($any($event.target).value)"
       >
         @for (pack of eligiblePacks(); track pack.id) {
-        <option [value]="pack.id">
+        <option [value]="pack.id" [selected]="pack.id === selectedPack.id">
           {{ pack.name }} ({{ pack.remainingSessions }}/{{ pack.grantedSessions }} rest.)
         </option>
         }
