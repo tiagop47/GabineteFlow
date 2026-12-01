@@ -61,6 +61,8 @@
   >Não foi possível atualizar. O resumo da última leitura mantém-se disponível. {{ error()
   }}</gf-alert
 >
+} @if (!previousDay() && day.agenda.total === 0) {
+<gf-first-steps />
 }
 <section gfCard class="mb-6 p-4 md:p-6" aria-labelledby="today-next-title">
   <div class="mb-3 flex flex-wrap items-center justify-between gap-3">

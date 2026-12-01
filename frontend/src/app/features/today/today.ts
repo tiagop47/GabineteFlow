@@ -22,6 +22,7 @@ import { StatusBadge } from '../../shared/status-badge';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { AppointmentDetail } from '../agenda/appointment-detail';
+import { FirstSteps } from './first-steps';
 
 interface AttentionPresentation {
   title: string;
@@ -69,7 +70,15 @@ const DAY_ROLL_RETRY_MS = 5_000;
 /** Default screen: the clinic day, the next appointments and what needs a person now. */
 @Component({
   selector: 'gf-today',
-  imports: [RouterLink, Icon, StatusBadge, PageHeader, AppointmentDetail, ...UI_PRIMITIVES],
+  imports: [
+    RouterLink,
+    Icon,
+    StatusBadge,
+    PageHeader,
+    AppointmentDetail,
+    FirstSteps,
+    ...UI_PRIMITIVES,
+  ],
   templateUrl: './today.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

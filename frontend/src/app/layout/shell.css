@@ -33,14 +33,6 @@
 .brand-light {
   font-weight: 400;
 }
-.brand small {
-  display: block;
-  margin-top: 2px;
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0;
-  color: var(--color-muted);
-}
 .brand-mark {
   display: grid;
   place-items: center;
@@ -49,9 +41,7 @@
   background: var(--color-brand-700);
   color: var(--color-surface);
   border-radius: var(--radius-md);
-  font-size: 1.75rem;
-  font-weight: 300;
-  line-height: 1;
+  font-size: 1.125rem;
 }
 .brand-row {
   display: flex;
