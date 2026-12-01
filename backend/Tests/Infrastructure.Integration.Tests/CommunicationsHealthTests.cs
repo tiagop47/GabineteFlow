@@ -178,15 +178,37 @@ public sealed class CommunicationsHealthPostgresTests(PostgresFixture fixture)
         );
         third.MarkRejected("invalid_number");
 
-        db.Set<OutboxMessage>().AddRange(first, second, third);
+        var now = DateTimeOffset.UtcNow;
+        var future = Retry("future", AppointmentNotificationPlanner.Reminder, now);
+        var overdueRetry = Retry("overdue", AppointmentNotificationPlanner.Reminder, now.AddHours(-1));
+        var bounded = Retry("bounded", AppointmentNotificationPlanner.Confirmation, now);
+        db.Set<OutboxMessage>().AddRange(first, second, third, future, overdueRetry, bounded);
         await db.SaveChangesAsync();
 
         var service = new CommunicationsService(new Database(db), new ClosedGate());
         var health = await service.GetHealthAsync(clinicId, default);
 
         Assert.Equal(3, health.FailedLast24Hours);
+        Assert.Equal(2, health.OverdueMessages);
         Assert.Equal(2, health.RecentFailures.Count);
         Assert.Equal(new CommunicationFailureCount("provider_timeout", 2), health.RecentFailures[0]);
         Assert.Equal(new CommunicationFailureCount("invalid_number", 1), health.RecentFailures[1]);
+
+        OutboxMessage Retry(string key, string type, DateTimeOffset attemptedAt)
+        {
+            var message = OutboxMessage.Create(
+                clinicId,
+                orgId,
+                "sms",
+                "+351910000004",
+                null,
+                null,
+                "Teste",
+                key,
+                type
+            );
+            message.MarkFailed("Fornecedor indisponível", attemptedAt);
+            return message;
+        }
     }
 }

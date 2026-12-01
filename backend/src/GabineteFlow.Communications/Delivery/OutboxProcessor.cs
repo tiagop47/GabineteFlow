@@ -23,6 +23,8 @@ internal sealed class OutboxProcessor(
 ) : BackgroundService
 {
     private const int BatchSize = 10;
+    private const string RetryDeadlinePassed =
+        "Não enviado: não resta tempo para nova tentativa no horário de envio; contacte o paciente.";
     private static readonly TimeSpan StaleProcessing = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ReconcileEvery = TimeSpan.FromMinutes(5);
 
@@ -232,12 +234,7 @@ internal sealed class OutboxProcessor(
                 CancellationToken.None
             );
         else if (result.Outcome == DeliveryOutcome.Rejected)
-            await credits.RefundAsync(
-                message.OrganizationId,
-                message.Id,
-                "SMS não agendado pelo fornecedor",
-                CancellationToken.None
-            );
+            await TryRefundAsync(credits, message, "SMS não agendado pelo fornecedor");
     }
 
     private async Task RequeueReconciliationAsync(DbContext db, Guid messageId, CancellationToken ct)
@@ -280,6 +277,7 @@ internal sealed class OutboxProcessor(
         // a credit or a unit of the daily limit.
         var cooldownReserved = false;
         var providerNotReached = false;
+        string? rejectedRefundReason = null;
         var reserved = 0;
         try
         {
@@ -325,7 +323,9 @@ internal sealed class OutboxProcessor(
                 await TryRefundAsync(credits, message, "SMS de aniversário expirado");
                 return;
             }
-            if (!gate.ChannelReady(message.Channel))
+            var channelReady = gate.ChannelReady(message.Channel);
+            var mandatorySms = HasMandatorySmsDeadline(message);
+            if (!channelReady && !mandatorySms)
             {
                 // The channel lost a setting after this message was planned: it waits, nothing is attempted.
                 message.Postpone(clock.GetUtcNow().AddMinutes(15));
@@ -333,7 +333,25 @@ internal sealed class OutboxProcessor(
                 return;
             }
 
-            var context = await ResolveAsync(services, db, message, clock.GetUtcNow(), ct);
+            var context = await ResolveAsync(services, db, message, clock.GetUtcNow(), channelReady, ct);
+            async Task PostponeAsync(DateTimeOffset next)
+            {
+                if ((context.RetryDeadline ?? message.ExpiresAt) is not { } deadline)
+                {
+                    message.Postpone(next);
+                    return;
+                }
+                if (context.RetryDeadline is not null)
+                    next = WithinSendingWindow(next, context.TimeZone);
+                if (next < deadline)
+                    message.Postpone(next);
+                else
+                {
+                    message.FailBeforeRetry(RetryDeadlinePassed, clock.GetUtcNow());
+                    await TryRefundAsync(credits, message, "SMS sem horário útil para nova tentativa");
+                }
+            }
+
             if (context.Denied == "quiet_hours")
             {
                 message.Postpone(clock.GetUtcNow().AddMinutes(30));
@@ -347,6 +365,28 @@ internal sealed class OutboxProcessor(
                     await TryRefundAsync(credits, message, "SMS não enviado: " + denied);
                 return;
             }
+            if (!channelReady)
+            {
+                MarkNotAttempted(
+                    message,
+                    "Canal por configurar; ver o estado dos envios em Comunicações.",
+                    clock.GetUtcNow(),
+                    context.RetryDeadline,
+                    context.TimeZone
+                );
+                if (message.Status == OutboxMessageStatus.Failed)
+                    await TryRefundAsync(credits, message, "SMS sem horário útil para nova tentativa");
+                return;
+            }
+            if (context.RetryDeadline is { } retryDeadline && message.AttemptCount > 0)
+            {
+                var now = clock.GetUtcNow();
+                if (now >= retryDeadline || WithinSendingWindow(now, context.TimeZone) != now)
+                {
+                    await PostponeAsync(now);
+                    return;
+                }
+            }
 
             // Before every check on the recipient: the allowed list and the cooldown judge the current contact.
             if (context.CurrentRecipient is { } currentRecipient)
@@ -359,12 +399,14 @@ internal sealed class OutboxProcessor(
                     "Não enviado: destinatário fora da lista de destinatários permitidos.",
                     clock.GetUtcNow()
                 );
+                if (mandatorySms)
+                    await TryRefundAsync(credits, message, "Destinatário fora da lista permitida");
                 return;
             }
             if (await safeguards.BlockedUntilAsync(message.Channel, ct) is { } blockedUntil)
             {
                 // The provider failed repeatedly: wait without counting an attempt.
-                message.Postpone(blockedUntil);
+                await PostponeAsync(blockedUntil);
                 return;
             }
 
@@ -377,6 +419,8 @@ internal sealed class OutboxProcessor(
                     "Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…).",
                     clock.GetUtcNow()
                 );
+                if (mandatorySms)
+                    await TryRefundAsync(credits, message, "Preço por segmento SMS não confirmado");
                 return;
             }
             reserved = sms
@@ -398,8 +442,9 @@ internal sealed class OutboxProcessor(
             {
                 // Daily limit of the organization or of the platform reached: no attempt counted, it waits for the
                 // next UTC day, but never goes out to the patient in the middle of the night.
-                message.Postpone(AfterDailyLimit(clock.GetUtcNow(), context.TimeZone));
-                message.Note("Limite diário de envios atingido; adiada para amanhã.");
+                await PostponeAsync(AfterDailyLimit(clock.GetUtcNow(), context.TimeZone));
+                if (message.Status == OutboxMessageStatus.Pending)
+                    message.Note("Limite diário de envios atingido; adiada para amanhã.");
                 return;
             }
             if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
@@ -415,51 +460,38 @@ internal sealed class OutboxProcessor(
                 }
             }
 
-            // Marked before the call: a statement may have been committed even when it reports an error.
-            // Releasing a reservation that was never created is a no-op.
+            // Marked before the call: the reservation may have been committed even when it reports an error. A
+            // Pending message never reached the provider, so the cleanup may release its own event.
             cooldownReserved = true;
-            if (
-                !await cooldown.TryReserveAsync(
-                    message.OrganizationId,
-                    message.Channel,
-                    message.Recipient,
-                    message.EventKey,
-                    context.PatientId?.ToString("N"),
-                    ct
-                )
-            )
+            var reservation = await cooldown.ReserveAsync(
+                message.OrganizationId,
+                message.Channel,
+                message.Recipient,
+                message.EventKey,
+                context.PatientId?.ToString("N"),
+                ct
+            );
+            // A definite refusal leaves nothing of ours to release.
+            cooldownReserved = reservation.Acquired;
+            if (!cooldownReserved)
             {
-                cooldownReserved = false;
-                // Nothing left. Either the minimum interval since this recipient's last message has not passed
-                // (a later attempt succeeds) or this event was already reserved (every attempt fails until
-                // MaxAttempts). The reservation cannot tell them apart; both are free and never send twice.
+                if (context.RetryDeadline is not null && reservation.IntervalRemaining is { } interval)
+                {
+                    await PostponeAsync(clock.GetUtcNow() + interval);
+                    return;
+                }
+
+                // An existing event or an unclassified conflict stays bounded.
                 // The reservation is kept for the next attempt and returned only when the message gives up.
                 message.MarkFailed(
                     "Aguardar: mensagem recente para este destinatário ou evento já reservado.",
                     clock.GetUtcNow()
                 );
                 if (sms && message.Status == OutboxMessageStatus.Failed)
-                    await credits.RefundAsync(
-                        message.OrganizationId,
-                        message.Id,
-                        "Bloqueado pelo intervalo entre mensagens",
-                        ct
-                    );
+                    await TryRefundAsync(credits, message, "Bloqueado pelo intervalo entre mensagens");
                 return;
             }
 
-            // Database/credit checks may cross midnight after the first expiry check.
-            if (message.ExpiresAt is { } deadline && deadline <= clock.GetUtcNow())
-            {
-                message.MarkRejected(
-                    "Não enviado: o dia do aniversário terminou antes do pedido ao fornecedor.",
-                    clock.GetUtcNow()
-                );
-                await cooldown.ReleaseAsync(message.OrganizationId, message.Channel, message.EventKey, ct);
-                if (sms)
-                    await TryRefundAsync(credits, message, "SMS de aniversário expirado antes do pedido");
-                return;
-            }
             // Persist the actual destination before HTTP, so erasure can retain only its callback fingerprint.
             // If erasure or stale recovery already won the row, no identifying payload may leave this worker's snapshot.
             var ready = await db.Set<OutboxMessage>()
@@ -482,6 +514,23 @@ internal sealed class OutboxProcessor(
                 return;
             }
             ct.ThrowIfCancellationRequested();
+            var sendAt = clock.GetUtcNow();
+            if (
+                (context.RetryDeadline ?? message.ExpiresAt) is { } cutoff
+                && (
+                    sendAt >= cutoff
+                    || (
+                        context.RetryDeadline is not null
+                        && message.AttemptCount > 0
+                        && WithinSendingWindow(sendAt, context.TimeZone) != sendAt
+                    )
+                )
+            )
+            {
+                await TryReleaseCooldownAsync(cooldown, message);
+                await PostponeAsync(sendAt);
+                return;
+            }
             attempted = true;
             // Beyond this point do not cancel on host shutdown: the provider HTTP client has a 30 s timeout and
             // finishing settlement/persistence avoids stranding the row in Processing for 15 minutes.
@@ -525,37 +574,28 @@ internal sealed class OutboxProcessor(
                     );
                     break;
                 case DeliveryOutcome.NotAttempted:
-                    // Nothing reached the provider (no connection, request blocked before leaving): free this
-                    // message's event reservation and try again with backoff until MaxAttempts. The credits stay
-                    // reserved for the retry and return only when it gives up.
+                    // Release the event reservation. Wallet credits remain reserved across safe retries.
                     await cooldown.ReleaseAsync(
                         message.OrganizationId,
                         message.Channel,
                         message.EventKey,
                         CancellationToken.None
                     );
-                    message.MarkFailed(
+                    MarkNotAttempted(
+                        message,
                         "Não enviado (" + result.ErrorCode + "); nova tentativa automática.",
-                        clock.GetUtcNow()
+                        clock.GetUtcNow(),
+                        context.RetryDeadline,
+                        context.TimeZone
                     );
                     providerNotReached = true;
                     if (sms && message.Status == OutboxMessageStatus.Failed)
-                        await credits.RefundAsync(
-                            message.OrganizationId,
-                            message.Id,
-                            "SMS não enviado: " + result.ErrorCode,
-                            CancellationToken.None
-                        );
+                        await TryRefundAsync(credits, message, "SMS não enviado: " + result.ErrorCode);
                     break;
                 case DeliveryOutcome.Rejected:
                     message.MarkRejected("Não enviado (" + result.ErrorCode + ").", clock.GetUtcNow());
                     if (sms)
-                        await credits.RefundAsync(
-                            message.OrganizationId,
-                            message.Id,
-                            "SMS não enviado: " + result.ErrorCode,
-                            CancellationToken.None
-                        );
+                        rejectedRefundReason = "SMS não enviado: " + result.ErrorCode;
                     break;
                 default:
                     throw new InvalidOperationException("Unexpected provider outcome.");
@@ -643,13 +683,16 @@ internal sealed class OutboxProcessor(
             }
             else
             {
-                await PersistAsync(
+                var affected = await PersistAsync(
                     db,
                     message,
                     OutboxMessageStatus.Processing,
                     CancellationToken.None,
                     item.NextAttemptAt
                 );
+                // Durably record the rejection before attempting the refund, and only for this worker's claim.
+                if (affected == 1 && rejectedRefundReason is not null)
+                    await TryRefundAsync(credits, message, rejectedRefundReason);
             }
             logger.LogInformation(
                 "Outbox: mensagem {Id} ({Channel}) → {Status}.",
@@ -659,6 +702,33 @@ internal sealed class OutboxProcessor(
             );
         }
     }
+
+    internal static void MarkNotAttempted(
+        OutboxMessage message,
+        string reason,
+        DateTimeOffset now,
+        DateTimeOffset? deadline,
+        string? timeZone
+    )
+    {
+        if (deadline is null || !HasMandatorySmsDeadline(message))
+        {
+            message.MarkFailed(reason, now);
+            return;
+        }
+
+        // The delay grows with total attempts. Proven retries preserve the separate bounded budget.
+        var delay = TimeSpan.FromMinutes(Math.Pow(4, Math.Min(message.AttemptCount, 3)));
+        var next = WithinSendingWindow(now + delay, timeZone);
+        if (next < deadline.Value)
+            message.MarkFailed(reason, now, provenRetryAt: next);
+        else
+            message.MarkRejected(RetryDeadlinePassed, now);
+    }
+
+    private static bool HasMandatorySmsDeadline(OutboxMessage message) =>
+        message.Channel == "sms"
+        && message.MessageType is AppointmentNotificationPlanner.Reminder or BirthdaySchedule.MessageType;
 
     private async Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason)
     {
@@ -746,6 +816,7 @@ internal sealed class OutboxProcessor(
                         x => x.Recipient.StartsWith(ErasedRecipient.Prefix) ? x.Recipient : message.Recipient
                     )
                     .SetProperty(x => x.AttemptCount, message.AttemptCount)
+                    .SetProperty(x => x.MaxAttempts, message.MaxAttempts)
                     .SetProperty(x => x.NextAttemptAt, message.NextAttemptAt)
                     .SetProperty(x => x.AcceptedAt, message.AcceptedAt)
                     .SetProperty(x => x.DeliveredAt, message.DeliveredAt)
@@ -778,14 +849,17 @@ internal sealed class OutboxProcessor(
         string? SmsSender,
         Guid? PatientId = null,
         string? CurrentRecipient = null,
-        string? TimeZone = null
+        string? TimeZone = null,
+        DateTimeOffset? RetryDeadline = null
     );
 
     /// <summary>The daily limits reset at midnight UTC; the message waits for that, and if it falls outside 08:00–21:00
     /// at the clinic (midnight in Lisbon, 23:00 in the Azores), for the next 08:00 there.</summary>
-    internal static DateTimeOffset AfterDailyLimit(DateTimeOffset now, string? timeZone)
+    internal static DateTimeOffset AfterDailyLimit(DateTimeOffset now, string? timeZone) =>
+        WithinSendingWindow(new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero), timeZone);
+
+    private static DateTimeOffset WithinSendingWindow(DateTimeOffset instant, string? timeZone)
     {
-        var reset = new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero);
         TimeZoneInfo zone;
         try
         {
@@ -795,10 +869,18 @@ internal sealed class OutboxProcessor(
         {
             zone = TimeZoneInfo.Utc;
         }
-        var local = TimeZoneInfo.ConvertTime(reset, zone);
+        var local = TimeZoneInfo.ConvertTime(instant, zone);
         if (local.Hour is >= 8 and < 21)
-            return reset;
+            return instant;
         var morning = (local.Hour < 8 ? local.Date : local.Date.AddDays(1)).AddHours(8);
+        while (zone.IsInvalidTime(morning))
+        {
+            morning = morning.AddMinutes(1);
+            if (morning.Hour >= 21)
+                morning = morning.Date.AddDays(1).AddHours(8);
+        }
+        if (zone.IsAmbiguousTime(morning))
+            return new DateTimeOffset(morning, zone.GetAmbiguousTimeOffsets(morning).Max()).ToUniversalTime();
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(morning, zone), TimeSpan.Zero);
     }
 
@@ -809,6 +891,7 @@ internal sealed class OutboxProcessor(
         DbContext db,
         OutboxMessage message,
         DateTimeOffset now,
+        bool channelReady,
         CancellationToken ct
     )
     {
@@ -841,7 +924,7 @@ internal sealed class OutboxProcessor(
                 )
         )
             return Deny("modelo removido ou desativado");
-        if (channel == CommunicationChannel.Sms && string.IsNullOrWhiteSpace(sender))
+        if (channelReady && channel == CommunicationChannel.Sms && string.IsNullOrWhiteSpace(sender))
             return Deny("remetente SMS não configurado");
 
         var licensed =
@@ -854,11 +937,12 @@ internal sealed class OutboxProcessor(
         var preferences = new RecipientPreferences(false, new(false, false), new(false, false));
         Guid? patientId = null;
         string? currentRecipient = null;
+        DateTimeOffset? retryDeadline = null;
         if (message.AppointmentId is { } appointmentId)
         {
             var appointment = await db.Set<Appointment>()
                 .AsNoTracking()
-                .Where(x => x.Id == appointmentId)
+                .Where(x => x.Id == appointmentId && x.ClinicId == message.ClinicId)
                 .Select(x => new
                 {
                     x.PatientId,
@@ -868,6 +952,8 @@ internal sealed class OutboxProcessor(
                 .SingleOrDefaultAsync(ct);
             if (appointment is null)
                 return Deny("consulta inexistente");
+            if (HasMandatorySmsDeadline(message))
+                retryDeadline = appointment.StartsAt;
             if (
                 message.MessageType != AppointmentNotificationPlanner.Cancellation
                 && (
@@ -1011,6 +1097,7 @@ internal sealed class OutboxProcessor(
             // Its own choice, not the campaign consent: only a recorded birthday refusal stops it.
             preferences = new(false, new(false, granted?.BirthdaySmsAllowed ?? true), new(false, false));
             patientId = birthdayPatient;
+            retryDeadline = end;
         }
 
         var decision = CommunicationPolicy.Evaluate(
@@ -1037,7 +1124,7 @@ internal sealed class OutboxProcessor(
             )
         );
         return decision.Allowed
-            ? new(null, clinic.Name, sender, patientId, currentRecipient, clinic.TimeZone)
+            ? new(null, clinic.Name, sender, patientId, currentRecipient, clinic.TimeZone, retryDeadline)
             : Deny(decision.Code);
     }
 }

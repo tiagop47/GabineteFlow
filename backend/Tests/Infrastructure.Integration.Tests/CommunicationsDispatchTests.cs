@@ -19,7 +19,8 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 // The communications module end to end on PostgreSQL, with delivery opened only through a test gate and
 // providers replaced by local fakes: nothing reaches uSendit or Resend.
-public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
+    : IClassFixture<PostgresFixture>
 {
     private sealed class OpenGate : IDeliveryGate
     {
@@ -411,7 +412,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
 
     private sealed class BrokenCooldown : IRecipientCooldown
     {
-        public Task<bool> TryReserveAsync(
+        public Task<RecipientReservation> ReserveAsync(
             Guid organizationId,
             string channel,
             string recipient,
@@ -1274,7 +1275,9 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
         string phone,
         Action<IServiceCollection>? services = null,
         IReadOnlyDictionary<string, string>? settings = null,
-        bool? smsChoice = true
+        bool? smsChoice = true,
+        DateTimeOffset? startsAt = null,
+        bool onlyReminders = false
     )
     {
         // Independent scenarios must not inherit an open circuit from another test's deliberate provider failures.
@@ -1334,11 +1337,11 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
                     smsEnabled = true,
                     emailEnabled = false,
                     smsSender = "Gabinete",
-                    confirmationTemplateId = template,
+                    confirmationTemplateId = onlyReminders ? (Guid?)null : template,
                     reminderTemplateId = template,
                     reminderHoursBefore = 24,
-                    rescheduleTemplateId = template,
-                    cancellationTemplateId = template,
+                    rescheduleTemplateId = onlyReminders ? (Guid?)null : template,
+                    cancellationTemplateId = onlyReminders ? (Guid?)null : template,
                     version = current.TryGetProperty("version", out var version) ? version.GetInt32() : 0,
                 }
             )
@@ -1398,9 +1401,9 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
             default
         );
         // A distinct far-future slot per scenario: the shared practitioner-free clinic never conflicts.
-        var startsAt = new DateTimeOffset(2033, 1, 1, 9, 0, 0, TimeSpan.Zero).AddDays(
-            Random.Shared.Next(0, 3000)
-        );
+        var start =
+            startsAt
+            ?? new DateTimeOffset(2033, 1, 1, 9, 0, 0, TimeSpan.Zero).AddDays(Random.Shared.Next(0, 3000));
         using var booked = await SendAsync(
             client,
             HttpMethod.Post,
@@ -1410,7 +1413,7 @@ public sealed class CommunicationsDispatchTests(PostgresFixture fixture) : IClas
                 patientId = patient,
                 serviceId = service,
                 practitionerId = practitioner,
-                startsAt = startsAt.ToString("yyyy-MM-ddTHH:mm:ssZ"),
+                startsAt = start.ToString("yyyy-MM-ddTHH:mm:ssZ"),
             },
             key: Guid.NewGuid().ToString()
         );

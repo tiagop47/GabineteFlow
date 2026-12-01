@@ -17,10 +17,12 @@ internal interface ISmsCredits
     Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct);
 }
 
-/// <summary>Persistent per-recipient/event lock taken before an attempt (never released by failures).</summary>
+internal readonly record struct RecipientReservation(bool Acquired, TimeSpan? IntervalRemaining = null);
+
+/// <summary>Persistent recipient and event reservation taken before an attempt.</summary>
 internal interface IRecipientCooldown
 {
-    Task<bool> TryReserveAsync(
+    Task<RecipientReservation> ReserveAsync(
         Guid organizationId,
         string channel,
         string recipient,

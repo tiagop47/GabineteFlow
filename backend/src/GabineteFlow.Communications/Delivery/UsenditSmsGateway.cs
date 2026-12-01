@@ -235,17 +235,19 @@ internal sealed class UsenditSmsGateway(
             );
             return (new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_unreachable"), null);
         }
-        catch (InvalidOperationException ex)
+        catch (ExternalHttpSafety.BlockedRequestException)
         {
             // The HTTP safety handler (ExternalCommunicationSafety) refuses before any byte leaves.
-            logger.LogWarning("uSendit {Operation}: pedido bloqueado ({Message}).", operation, ex.Message);
+            logger.LogWarning("uSendit {Operation}: pedido bloqueado antes do envio.", operation);
             return (
                 new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "external_http_blocked"),
                 null
             );
         }
         catch (Exception ex)
-            when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException
+                && !ct.IsCancellationRequested
+            )
         {
             // Timeout or broken connection after the request may have arrived: never retried automatically.
             logger.LogWarning(
