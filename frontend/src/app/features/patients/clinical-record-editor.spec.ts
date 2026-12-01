@@ -4,7 +4,6 @@ import { Observable, of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { ClinicalRecord, Practitioner } from '../../core/models';
-import { Dialog } from '../../shared/dialog';
 import { ClinicalRecordEditor } from './clinical-record-editor';
 
 describe('ClinicalRecordEditor', () => {
@@ -54,8 +53,6 @@ describe('ClinicalRecordEditor', () => {
     api.clinicalTimeline.mockReturnValue(of([]));
     api.addClinicalRecord.mockReturnValue(of(mockRecord));
     api.updateClinicalRecord.mockReturnValue(of(mockRecord));
-
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
 
     TestBed.configureTestingModule({
       imports: [ClinicalRecordEditor],

@@ -6,7 +6,6 @@ import { Auth } from '../../core/auth';
 import { Session } from '../../core/auth';
 import { TeamApi, TeamMember } from '../../core/team-api';
 import { Team } from './team';
-import { Dialog } from '../../shared/dialog';
 import { ToastService } from '../../shared/ui/toast';
 import { ClinicApi } from '../../core/clinic-api';
 import { provideRouter, ActivatedRoute } from '@angular/router';
@@ -547,7 +546,6 @@ describe('Equipa e Gabinetes da organização', () => {
     mockTeamApi.delete.mockReturnValue(of(undefined));
     const nativeConfirm = vi.spyOn(window, 'confirm');
     // jsdom has no <dialog>.showModal; the app dialog itself is covered by its own tests.
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
 
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
@@ -607,7 +605,6 @@ describe('Equipa e Gabinetes da organização', () => {
       assignments: [],
     };
     mockTeamApi.resetPassword.mockReturnValue(of({ temporaryPassword: 'Gf!TEMP-0001a9' }));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -871,7 +868,6 @@ describe('Equipa e Gabinetes da organização', () => {
 
   it('mantém o diálogo de remoção aberto com erro inline quando a API falha', async () => {
     mockTeamApi.delete.mockReturnValue(throwError(() => new Error('falhou')));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -892,7 +888,6 @@ describe('Equipa e Gabinetes da organização', () => {
 
   it('mantém o diálogo de reposição de palavra-passe aberto com erro inline quando a API falha', async () => {
     mockTeamApi.resetPassword.mockReturnValue(throwError(() => new Error('falhou')));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -912,7 +907,6 @@ describe('Equipa e Gabinetes da organização', () => {
 
   it('pede confirmação em diálogo antes de desativar a conta de um funcionário', async () => {
     mockTeamApi.update.mockReturnValue(of({ ...employee, active: false }));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -958,7 +952,6 @@ describe('Equipa e Gabinetes da organização', () => {
       createdAt: '',
     };
     mockTeamApi.updateEstablishment.mockReturnValue(of({ ...establishment, active: false }));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -1131,7 +1124,6 @@ describe('Equipa e Gabinetes da organização', () => {
   it('mostra o estado ocupado no botão de confirmação durante a remoção', async () => {
     const pending = new Subject<unknown>();
     mockTeamApi.delete.mockReturnValue(pending);
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -1233,7 +1225,6 @@ describe('Equipa e Gabinetes da organização', () => {
   it('não mostra o erro de reposição de um funcionário no diálogo de outro', async () => {
     const other = { ...employee, id: 'emp-2', userId: 'usr-2', name: 'Dr. Rui Alves' };
     mockTeamApi.resetPassword.mockReturnValue(throwError(() => new Error('falhou')));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -1272,7 +1263,6 @@ describe('Equipa e Gabinetes da organização', () => {
   it('não mostra o erro de remoção de um funcionário no diálogo de outro', async () => {
     const other = { ...employee, id: 'emp-2', userId: 'usr-2', name: 'Dr. Rui Alves' };
     mockTeamApi.delete.mockReturnValue(throwError(() => new Error('falhou')));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -1310,7 +1300,6 @@ describe('Equipa e Gabinetes da organização', () => {
 
   it('mantém o diálogo de desativação aberto com erro inline e fecha após nova tentativa', async () => {
     mockTeamApi.update.mockReturnValue(throwError(() => new Error('falhou')));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -1375,7 +1364,6 @@ describe('Equipa e Gabinetes da organização', () => {
     };
     mockTeamApi.establishments.mockReturnValue(of([establishment]));
     mockTeamApi.updateEstablishment.mockReturnValue(throwError(() => new Error('falhou')));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;
@@ -1430,7 +1418,6 @@ describe('Equipa e Gabinetes da organização', () => {
       of({ items: [fresh], page: 1, pageSize: 20, totalCount: 1, totalPages: 1 }),
     );
     mockTeamApi.update.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     const instance = fixture.componentInstance;

@@ -6,7 +6,6 @@ import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment, AppointmentDetails } from '../../core/models';
-import { Dialog } from '../../shared/dialog';
 import { AppointmentDetail } from './appointment-detail';
 
 describe('Autorização clínica e recebimento integral', () => {
@@ -46,7 +45,6 @@ describe('Autorização clínica e recebimento integral', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     api.appointment.mockReturnValue(of(details));
     api.authorizeClinicalAccess.mockReturnValue(
       of({ ...appointment, version: 2, clinicalAccessAuthorized: true }),
@@ -656,7 +654,6 @@ describe('Autorização clínica e recebimento integral', () => {
     TestBed.resetTestingModule();
 
     vi.clearAllMocks();
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     api.appointment.mockReturnValue(
       of({ ...details, appointment: { ...appointment, clinicalAccessAuthorized: true } }),
     );
