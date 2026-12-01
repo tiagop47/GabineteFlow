@@ -1509,6 +1509,10 @@ public sealed class ClinicRepository(
                         x.ClinicId == context.ClinicId
                         && x.Id == appointmentId
                         && x.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
+                        && !x.PendingApproval
+                        // An approval may move the request to another patient between the read and this claim.
+                        && x.PatientId == appointment.PatientId
+                        && x.ExpectedPrice == movement.Amount
                         && !x.PaymentRecorded
                         && !db.CashMovements.Any(m =>
                             m.ClinicId == context.ClinicId
@@ -1518,9 +1522,36 @@ public sealed class ClinicRepository(
                     )
                     .ExecuteUpdateAsync(set => set.SetProperty(x => x.PaymentRecorded, true), ct);
                 if (claimed != 1)
+                {
+                    // Paid (also a request paid while pending, before this rule) or cancelled keeps the existing
+                    // conflict; the other messages apply only when they are the actual cause.
+                    var current = await db
+                        .Appointments.AsNoTracking()
+                        .Where(x => x.ClinicId == context.ClinicId && x.Id == appointmentId)
+                        .Select(x => new
+                        {
+                            x.PendingApproval,
+                            Changed = x.PatientId != appointment.PatientId
+                                || x.ExpectedPrice != movement.Amount,
+                            Settled = x.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
+                                || x.PaymentRecorded
+                                || db.CashMovements.Any(m =>
+                                    m.ClinicId == context.ClinicId
+                                    && m.AppointmentId == appointmentId
+                                    && m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income
+                                ),
+                        })
+                        .SingleOrDefaultAsync(ct);
+                    if (current is { Settled: false, PendingApproval: true })
+                        throw new DomainException("Aceite primeiro o pedido online.");
+                    if (current is { Settled: false, Changed: true })
+                        throw new ConflictException(
+                            "A marcação foi alterada entretanto. Atualize antes de registar o pagamento."
+                        );
                     throw new ConflictException(
                         "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
                     );
+                }
             }
         }
         db.CashMovements.Add(movement);
@@ -2456,6 +2487,18 @@ public sealed class ClinicRepository(
         CancellationToken ct
     )
     {
+        var timeZoneId =
+            await db
+                .Clinics.AsNoTracking()
+                .Where(c => c.Id == closure.ClinicId)
+                .Select(c => c.TimeZone)
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        CashRegisterCalculator.RejectFutureClosureDate(
+            closure.Date,
+            closure.ClosedAt,
+            TimeZoneInfo.FindSystemTimeZoneById(timeZoneId)
+        );
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await CashDayLock.AcquireAsync(db, closure.ClinicId, closure.Date, ct);
         db.CashClosures.Add(closure);
@@ -2490,6 +2533,7 @@ public sealed class ClinicRepository(
             ?? throw new NotFoundException();
         var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
         var closureDate = CashRegisterCalculator.ParseOrToday(request.Date, closedAt, tz);
+        CashRegisterCalculator.RejectFutureClosureDate(closureDate, closedAt, tz);
         await CashDayLock.AcquireAsync(db, context.ClinicId, closureDate, ct);
         if (
             await db.CashClosures.AnyAsync(
