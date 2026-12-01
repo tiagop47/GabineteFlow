@@ -1,7 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { ThermalTicket } from './thermal-ticket';
-import { Dialog } from './dialog';
 import { Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 
@@ -9,7 +8,6 @@ describe('Talão com formato do gabinete', () => {
   const api = { workspace: vi.fn() };
   beforeEach(() => {
     api.workspace.mockReturnValue(of({ ticketWidthMm: 80 }));
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     vi.spyOn(window, 'print').mockImplementation(() => {});
     TestBed.configureTestingModule({ providers: [{ provide: ClinicApi, useValue: api }] });
   });
