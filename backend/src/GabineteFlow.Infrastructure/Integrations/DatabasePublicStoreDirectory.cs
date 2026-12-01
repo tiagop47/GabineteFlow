@@ -38,4 +38,19 @@ public sealed class DatabasePublicStoreDirectory(string connectionString) : IPub
         await transaction.CommitAsync(ct);
         return scope;
     }
+
+    public async Task<bool> IsActiveAsync(Guid establishmentId, CancellationToken ct)
+    {
+        var options = new DbContextOptionsBuilder<AdminDbContext>()
+            .UseNpgsql(connectionString, o => o.CommandTimeout(5))
+            .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)
+            .Options;
+        await using var db = new AdminDbContext(options);
+        var active = await db
+            .Establishments.AsNoTracking()
+            .Where(x => x.Id == establishmentId)
+            .Select(x => (bool?)x.Active)
+            .SingleOrDefaultAsync(ct);
+        return active != false;
+    }
 }
