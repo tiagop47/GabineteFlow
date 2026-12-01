@@ -10,12 +10,47 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
+    [PostgresFact]
+    public async Task Communications_reservation_uses_the_latest_recipient_or_client_interval()
+    {
+        var org = await Organization();
+        const string phone = "+351912345678";
+        var guard = Guard();
+        Assert.True(await guard.TryReserveAsync(org, "sms", phone, "first", "client-1", default));
+        Assert.True(await guard.TryReserveAsync(org, "sms", "+351923456789", "second", "client-2", default));
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.ApplicationDbContext>();
+        await db.Set<CommunicationReservation>()
+            .Where(x => x.OrganizationId == org)
+            .OrderBy(x => x.ReservedAt)
+            .Take(1)
+            .ExecuteUpdateAsync(set =>
+                set.SetProperty(x => x.ReservedAt, x => x.ReservedAt.AddSeconds(-30))
+                    .SetProperty(x => x.BlockedUntil, x => x.BlockedUntil.AddSeconds(-30))
+            );
+        var blocked = await guard.ReserveAsync(org, "sms", phone, "third", "client-2", default);
+        Assert.False(blocked.Acquired);
+        Assert.InRange(blocked.IntervalRemaining!.Value, TimeSpan.FromSeconds(55), TimeSpan.FromSeconds(60));
+    }
+
+    [PostgresFact]
+    public async Task Communications_reservation_serializes_the_same_event_across_different_contacts_and_clients()
+    {
+        var org = await Organization();
+        var attempts = await Task.WhenAll(
+            Guard().ReserveAsync(org, "sms", "+351912345678", "same", "client-1", default),
+            Guard().ReserveAsync(org, "sms", "+351923456789", "same", "client-2", default)
+        );
+        Assert.Single(attempts, x => x.Acquired);
+        Assert.Null(Assert.Single(attempts, x => !x.Acquired).IntervalRemaining);
+    }
+
     private DbContextOptions<AdminDbContext> Options =>
         new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options;
 
     private NpgsqlDataSource? source;
 
-    // The module's ledger connections: autocommit, outside any caller transaction.
+    // The guard owns its transaction, independently of the caller.
     private RecipientGuard Guard() =>
         new(
             source ??= NpgsqlDataSource.Create(fixture.Connection),

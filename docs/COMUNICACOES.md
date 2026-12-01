@@ -31,7 +31,9 @@ O host regista `AddCommunications`, integra o modelo EF e o interceptor da agend
 | Failed / Cancelled | Falha terminal ou retirada antes do envio |
 | Unknown | Pode ter sido aceite; apenas reconciliar, nunca reenviar automaticamente |
 
-`NotAttempted` só permite backoff quando há prova de que o pedido não chegou ao fornecedor. Uma ausência em `GetPartnerEvents` não prova ausência de envio. Mensagens por reconciliar mantêm proteção contra repetição; uma falha de uma mensagem não deve bloquear a reconciliação das restantes.
+`NotAttempted` só permite nova tentativa quando há prova de que o pedido não chegou ao fornecedor ou foi recusado antes de ser agendado, como em HTTP 401, 403 ou 429. Os lembretes SMS e aniversários voltam à fila com intervalos de 1, 4, 16 e até 64 minutos, limitados às 08:00–21:00 no fuso do gabinete. Se a próxima tentativa já não couber antes do início atual da consulta ou da expiração do aniversário, a mensagem fica falhada e a receção pode contactar o paciente. Cada nova tentativa por `NotAttempted` incrementa o contador e o limite persistentes em conjunto, preservando as tentativas disponíveis para erros internos, eventos já reservados e conflitos cuja causa não foi confirmada. As novas tentativas pendentes aparecem em Comunicações e em Hoje, mesmo antes de vencer o próximo horário.
+
+Uma ausência em `GetPartnerEvents` não prova ausência de envio. Mensagens por reconciliar mantêm proteção contra repetição; uma falha de uma mensagem não deve bloquear a reconciliação das restantes.
 
 O registo persistente em `Processing` precede o pedido ao fornecedor. Se a gravação do resultado falhar, a recuperação de um processamento antigo só o pode mover para `Unknown`. Uma falha no registo de saúde do fornecedor conserva o resultado já conhecido. Os workers registam o tipo do erro e voltam a correr após o intervalo normal. Um `Retention:IntervalHours` inválido usa seis horas e gera um aviso. O intervalo configurável vai de 1 a 1193 horas devido ao limite dos temporizadores.
 
@@ -57,7 +59,7 @@ Cada nova reserva guarda o dia UTC e as unidades debitadas. Quando há prova de 
 
 Reservas anteriores à migração `SmsQuotaAndRequestIdempotency` só guardam o dia e ficam com `Units = NULL`. O custo atual, os segmentos e o saldo da carteira não permitem apurar o débito original. O processador conserva a reserva e, numa falha terminal antes do envio, regista os identificadores da mensagem e da empresa para reconciliação. Na investigação, cruzar esses identificadores com `communications.send_quota_usage` e registar o dia original. A utilização permanece no dia original e a quota do dia seguinte é independente. A retenção remove os registos antigos conforme a política de quotas.
 
-`RecipientGuard` reserva contacto e cliente por empresa/canal, com intervalo mínimo de 60 segundos. Contacto, cliente e evento são resolvidos pelo servidor e persistidos como HMAC; não guardar o telefone/email na reserva. Mesmo evento não volta a ser enviado por mudar o contacto. Falha ambígua nunca liberta a reserva para reenvio.
+`RecipientGuard` reserva contacto e cliente por empresa/canal, com intervalo mínimo de 60 segundos medido pelo PostgreSQL. Contacto, cliente e evento são resolvidos pelo servidor e persistidos como HMAC. A reserva do evento impede a repetição mesmo que mudem o contacto e o cliente. Quando o bloqueio de um lembrete SMS ou aniversário resulta apenas de intervalos confirmados, o envio é adiado até ao fim do último intervalo e ajustado à janela e ao prazo útil, sem consumir uma tentativa. Uma falha ambígua conserva a reserva.
 
 A carteira interna mantém ledger imutável, unicidade por mensagem/tipo e reservas/acertos/devoluções transacionais. O percurso de conta uSendit guardada usa o saldo do fornecedor e não exige uma segunda atribuição interna.
 

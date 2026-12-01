@@ -146,7 +146,19 @@ internal sealed class CommunicationsService(
         var messages = Db.Set<OutboxMessage>().Where(m => m.OrganizationId == orgId);
         var overdueBefore = now - OverdueAfter;
         var overdue = await messages.CountAsync(
-            m => m.Status == OutboxMessageStatus.Pending && m.NextAttemptAt < overdueBefore,
+            m =>
+                m.Status == OutboxMessageStatus.Pending
+                && (
+                    m.NextAttemptAt < overdueBefore
+                    || (
+                        m.AttemptCount > 0
+                        && m.Channel == "sms"
+                        && (
+                            m.MessageType == AppointmentNotificationPlanner.Reminder
+                            || m.MessageType == BirthdaySchedule.MessageType
+                        )
+                    )
+                ),
             ct
         );
         var unknown = await messages.CountAsync(m => m.Status == OutboxMessageStatus.Unknown, ct);

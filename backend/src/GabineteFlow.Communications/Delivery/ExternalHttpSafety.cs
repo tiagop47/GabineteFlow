@@ -11,6 +11,11 @@ namespace GabineteFlow.Communications;
 /// incomplete, nothing leaves. Does not cover new HttpClient(), SMTP, sockets or SQL; do not add such paths.</summary>
 internal static class ExternalHttpSafety
 {
+    internal sealed class BlockedRequestException()
+        : InvalidOperationException(
+            "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado."
+        );
+
     public static IServiceCollection AddExternalHttpSafety(this IServiceCollection services)
     {
         services.AddHttpClient();
@@ -66,11 +71,7 @@ internal static class ExternalHttpSafety
                 && uri is { Scheme: "https", Port: 443, Query: "", UserInfo: "" }
                 && (uri.Host == "api.usendit.pt" || uri.Host == "apitest.usendit.pt")
                 && uri.AbsolutePath == "/v2/remoteusendit.asmx/AuthenticateUser";
-            return allowed
-                ? base.SendAsync(request, ct)
-                : throw new InvalidOperationException(
-                    "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado."
-                );
+            return allowed ? base.SendAsync(request, ct) : throw new BlockedRequestException();
         }
     }
 }

@@ -35,7 +35,9 @@ public sealed class ExternalCommunicationSafetyTests
                     i % 3 == 0 ? HttpMethod.Get : HttpMethod.Post,
                     "https://provider.invalid/messages"
                 );
-                await Assert.ThrowsAsync<InvalidOperationException>(() => client.SendAsync(request));
+                await Assert.ThrowsAsync<ExternalHttpSafety.BlockedRequestException>(() =>
+                    client.SendAsync(request)
+                );
             });
         await Task.WhenAll(tasks);
         Assert.Equal(0, probe.Calls);

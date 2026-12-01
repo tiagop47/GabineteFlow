@@ -7,8 +7,7 @@ using Npgsql;
 namespace GabineteFlow.Communications;
 
 /// <summary>Reserves permission to attempt once; never sends or retries anything.
-/// One autocommit statement on its own connection: it survives a rollback or crash of the caller, and database
-/// time plus exclusion constraints arbitrate concurrent processes (no read-then-write race, no memory lock).</summary>
+/// Its own transaction survives caller rollback. Database time and exclusion constraints arbitrate intervals.</summary>
 internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration configuration)
     : IRecipientCooldown
 {
@@ -16,6 +15,15 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
 
     // Inputs must come from authorized server-side business records, never trusted request identity fields.
     public async Task<bool> TryReserveAsync(
+        Guid organizationId,
+        string channel,
+        string recipient,
+        string businessEventId,
+        string? clientId,
+        CancellationToken ct
+    ) => (await ReserveAsync(organizationId, channel, recipient, businessEventId, clientId, ct)).Acquired;
+
+    public async Task<RecipientReservation> ReserveAsync(
         Guid organizationId,
         string channel,
         string recipient,
@@ -47,25 +55,104 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
                 )
             );
 
-        await using var command = dataSource.CreateCommand(
+        var recipientKey = Hash(channel, contact);
+        var clientKey = clientId is null ? null : Hash("client", clientId.Trim());
+        var eventKey = Hash("event", businessEventId.Trim());
+
+        await using var connection = await dataSource.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(
+            System.Data.IsolationLevel.ReadCommitted,
+            ct
+        );
+        // The indexes also include recipient or client. Serialize the event even when both identities change.
+        await using (
+            var lockEvent = new NpgsqlCommand(
+                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+                connection,
+                transaction
+            )
+        )
+        {
+            lockEvent.Parameters.Add(new() { Value = $"communications:event:{channel}:{eventKey}" });
+            await lockEvent.ExecuteNonQueryAsync(ct);
+        }
+
+        await using var command = new NpgsqlCommand(
             $"""
-            WITH instant AS MATERIALIZED (SELECT clock_timestamp() AS now)
-            INSERT INTO {CommunicationsSchema.Name}.communication_reservations
-                ("Id", "OrganizationId", "Channel", "RecipientKey", "ClientKey", "EventKey", "ReservedAt", "BlockedUntil")
-            SELECT $1, $2, $3, $4, $5, $6, now, now + $7 * interval '1 second' FROM instant
-            ON CONFLICT DO NOTHING
-            """
+            WITH instant AS MATERIALIZED (SELECT clock_timestamp() AS now),
+            existing_event AS MATERIALIZED (
+                SELECT 1 FROM {CommunicationsSchema.Name}.communication_reservations
+                WHERE "OrganizationId" = $2 AND "Channel" = $3 AND "EventKey" = $6
+            ),
+            inserted AS (
+                INSERT INTO {CommunicationsSchema.Name}.communication_reservations
+                    ("Id", "OrganizationId", "Channel", "RecipientKey", "ClientKey", "EventKey", "ReservedAt", "BlockedUntil")
+                SELECT $1, $2, $3, $4, $5, $6, now, now + $7 * interval '1 second' FROM instant
+                WHERE NOT EXISTS (SELECT 1 FROM existing_event)
+                ON CONFLICT DO NOTHING RETURNING 1
+            )
+            SELECT EXISTS (SELECT 1 FROM inserted), EXISTS (SELECT 1 FROM existing_event), now FROM instant
+            """,
+            connection,
+            transaction
         );
         command.Parameters.Add(new() { Value = Guid.NewGuid() });
         command.Parameters.Add(new() { Value = organizationId });
         command.Parameters.Add(new() { Value = channel });
-        command.Parameters.Add(new() { Value = Hash(channel, contact) });
+        command.Parameters.Add(new() { Value = recipientKey });
         command.Parameters.Add(
-            new() { Value = clientId is null ? DBNull.Value : Hash("client", clientId.Trim()) }
+            new() { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text, Value = (object?)clientKey ?? DBNull.Value }
         );
-        command.Parameters.Add(new() { Value = Hash("event", businessEventId.Trim()) });
+        command.Parameters.Add(new() { Value = eventKey });
         command.Parameters.Add(new() { Value = MinimumIntervalSeconds });
-        return await command.ExecuteNonQueryAsync(ct) == 1;
+        bool acquired;
+        bool eventReserved;
+        DateTime attemptedAt;
+        await using (var result = await command.ExecuteReaderAsync(ct))
+        {
+            await result.ReadAsync(ct);
+            acquired = result.GetBoolean(0);
+            eventReserved = result.GetBoolean(1);
+            attemptedAt = result.GetDateTime(2);
+        }
+
+        TimeSpan? remaining = null;
+        if (!acquired && !eventReserved)
+        {
+            // A fresh snapshot can see the row a concurrent INSERT committed while our INSERT waited.
+            // Only overlapping rows explain the conflict. If the evidence disappeared, stay bounded.
+            await using var blockers = new NpgsqlCommand(
+                $"""
+                SELECT CASE WHEN bool_or("EventKey" = $3) THEN NULL
+                       ELSE max("BlockedUntil") - clock_timestamp() END
+                FROM {CommunicationsSchema.Name}.communication_reservations
+                WHERE "OrganizationId" = $1 AND "Channel" = $2
+                  AND ("EventKey" = $3 OR (
+                    ("RecipientKey" = $4 OR "ClientKey" = $5)
+                    AND "BlockedUntil" > $6 AND "ReservedAt" < $6 + $7 * interval '1 second'
+                  ))
+                """,
+                connection,
+                transaction
+            );
+            blockers.Parameters.Add(new() { Value = organizationId });
+            blockers.Parameters.Add(new() { Value = channel });
+            blockers.Parameters.Add(new() { Value = eventKey });
+            blockers.Parameters.Add(new() { Value = recipientKey });
+            blockers.Parameters.Add(
+                new()
+                {
+                    NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text,
+                    Value = (object?)clientKey ?? DBNull.Value,
+                }
+            );
+            blockers.Parameters.Add(new() { Value = attemptedAt });
+            blockers.Parameters.Add(new() { Value = MinimumIntervalSeconds });
+            if (await blockers.ExecuteScalarAsync(ct) is TimeSpan interval)
+                remaining = interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1);
+        }
+        await transaction.CommitAsync(ct);
+        return new(acquired, remaining);
     }
 
     public async Task ReleaseAsync(Guid organizationId, string channel, string eventKey, CancellationToken ct)
