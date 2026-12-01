@@ -1022,4 +1022,360 @@ public sealed class CashAndAdminConcurrencyTests(PostgresFixture fixture) : ICla
             .CountAsync(x => x.EstablishmentId == estId);
         Assert.Equal(1, mapped);
     }
+
+    // P1: a closure date later than the clinic's local day is refused before anything is written,
+    // while today, past days and reopening a stored future closure keep working.
+    [PostgresFact]
+    public async Task Future_closure_date_is_rejected_and_stored_future_closure_can_be_reopened()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "cash-future-close");
+        // Noon UTC is the same civil day in Europe/Lisbon (the fixture clinic's zone).
+        var noon = new DateTimeOffset(2026, 11, 30, 12, 0, 0, TimeSpan.Zero);
+        var today = new DateOnly(2026, 11, 30);
+        var tomorrow = today.AddDays(1);
+        var dayAfter = today.AddDays(2);
+
+        await using var db = AppDb();
+        var repo = new ClinicRepository(db, new FixedClock(noon));
+        var auditsBefore = await db.AuditEntries.CountAsync(x =>
+            x.ClinicId == fixture.ClinicId && x.Action == "CashClosure.Created"
+        );
+
+        var future = await Assert.ThrowsAsync<DomainException>(() =>
+            repo.CloseCashDayAsync(
+                context,
+                new(tomorrow.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+                noon,
+                "Fechado",
+                default
+            )
+        );
+        Assert.Equal("Não é possível fechar um dia futuro. Indique uma data até hoje.", future.Message);
+
+        // The older save-a-given-closure path is guarded too.
+        var bypass = await Assert.ThrowsAsync<DomainException>(() =>
+            repo.AddCashClosureAsync(
+                new CashClosure(
+                    fixture.ClinicId,
+                    dayAfter,
+                    "admin",
+                    noon,
+                    0m,
+                    0m,
+                    0m,
+                    0m,
+                    0m,
+                    0m,
+                    "Exato",
+                    null
+                ),
+                "admin",
+                "Já fechado",
+                default
+            )
+        );
+        Assert.Equal("Não é possível fechar um dia futuro. Indique uma data até hoje.", bypass.Message);
+
+        await using (var verify = AppDb())
+        {
+            Assert.False(
+                await verify.CashClosures.AnyAsync(x =>
+                    x.ClinicId == fixture.ClinicId && (x.Date == tomorrow || x.Date == dayAfter)
+                )
+            );
+            Assert.Equal(
+                auditsBefore,
+                await verify.AuditEntries.CountAsync(x =>
+                    x.ClinicId == fixture.ClinicId && x.Action == "CashClosure.Created"
+                )
+            );
+        }
+
+        // A closure stored before the fix (or by a repaired path) stays readable and reopenable.
+        await using (var seed = AppDb())
+        {
+            seed.CashClosures.Add(
+                new CashClosure(
+                    fixture.ClinicId,
+                    tomorrow,
+                    "admin",
+                    noon,
+                    10m,
+                    0m,
+                    0m,
+                    10m,
+                    0m,
+                    0m,
+                    "Exato",
+                    null
+                )
+            );
+            await seed.SaveChangesAsync();
+        }
+
+        Assert.NotNull(await repo.GetOpenCashClosureAsync(fixture.ClinicId, tomorrow, default));
+        await repo.ReopenCashClosureAsync(
+            context,
+            tomorrow,
+            "Data introduzida errada",
+            noon.AddMinutes(1),
+            default
+        );
+        Assert.Null(await repo.GetOpenCashClosureAsync(fixture.ClinicId, tomorrow, default));
+
+        // Today and past days keep closing normally.
+        var (todayClosure, _) = await repo.CloseCashDayAsync(
+            context,
+            new(today.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+            noon,
+            "Fechado",
+            default
+        );
+        Assert.Equal(today, todayClosure.Date);
+        await repo.CloseCashDayAsync(
+            context,
+            new(today.AddDays(-1).ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+            noon,
+            "Fechado",
+            default
+        );
+    }
+
+    // P1: an Income payment for an online request still pending approval is refused inside the
+    // atomic claim; approval, replay and cancelled requests keep their behaviour.
+    [PostgresFact]
+    public async Task Income_payment_for_pending_online_request_is_refused_then_accepted_after_approval()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "cash-pending");
+        var at = new DateTimeOffset(
+            UniqueDay(Random.Shared.Next(2700, 2900)).ToDateTime(new TimeOnly(10, 0)),
+            TimeSpan.Zero
+        );
+        var appt = await SeedAppointmentAsync(at, 30m, pendingApproval: true);
+        var clock = new FixedClock(at);
+
+        CashMovement Payment(Appointment a, string key) =>
+            CashMovement.Create(
+                fixture.ClinicId,
+                CashMovementType.Income,
+                PaymentMethod.Cash,
+                a.ExpectedPrice,
+                "Pagamento consulta",
+                context.ActorId,
+                at,
+                appointmentId: a.Id,
+                patientId: a.PatientId,
+                idempotencyKey: key
+            );
+
+        await using var db = AppDb();
+        var repo = new ClinicRepository(db, clock);
+        var auditsBefore = await db.AuditEntries.CountAsync(x =>
+            x.ClinicId == fixture.ClinicId && x.Action == "CashMovement.Created"
+        );
+
+        var key = $"pay-{Guid.NewGuid():N}";
+        var pending = await Assert.ThrowsAsync<DomainException>(() =>
+            repo.AddCashMovementWithIdempotencyAsync(context, Payment(appt, key), default)
+        );
+        Assert.Equal("Aceite primeiro o pedido online.", pending.Message);
+
+        // Atomic refusal: no marker, no movement, no audit entry.
+        Assert.False(
+            await db.Appointments.Where(x => x.Id == appt.Id).Select(x => x.PaymentRecorded).SingleAsync()
+        );
+        Assert.False(await db.CashMovements.AnyAsync(x => x.AppointmentId == appt.Id));
+        Assert.Equal(
+            auditsBefore,
+            await db.AuditEntries.CountAsync(x =>
+                x.ClinicId == fixture.ClinicId && x.Action == "CashMovement.Created"
+            )
+        );
+
+        // Two concurrent attempts while still pending both fail; the row lock cannot be claimed twice.
+        await using var db2 = AppDb();
+        await using var db3 = AppDb();
+        var race = await Task.WhenAll(
+            Record.ExceptionAsync(() =>
+                repo.AddCashMovementWithIdempotencyAsync(context, Payment(appt, $"{key}-a"), default)
+            ),
+            Record.ExceptionAsync(() =>
+                new ClinicRepository(db2, clock).AddCashMovementWithIdempotencyAsync(
+                    context,
+                    Payment(appt, $"{key}-b"),
+                    default
+                )
+            ),
+            Record.ExceptionAsync(() =>
+                new ClinicRepository(db3, clock).AddCashMovementWithIdempotencyAsync(
+                    context,
+                    Payment(appt, $"{key}-c"),
+                    default
+                )
+            )
+        );
+        Assert.All(race, x => Assert.IsType<DomainException>(x));
+        Assert.False(
+            await db.Appointments.Where(x => x.Id == appt.Id).Select(x => x.PaymentRecorded).SingleAsync()
+        );
+
+        // Once reception approves the request, the same Idempotency-Key is not burned: it pays.
+        await using (var approveDb = AppDb())
+        {
+            var tracked = await approveDb.Appointments.SingleAsync(x => x.Id == appt.Id);
+            tracked.ApproveOnlineRequest();
+            await approveDb.SaveChangesAsync();
+        }
+        var paid = await repo.AddCashMovementWithIdempotencyAsync(context, Payment(appt, key), default);
+        Assert.False(paid.Replayed);
+        var replay = await repo.AddCashMovementWithIdempotencyAsync(context, Payment(appt, key), default);
+        Assert.True(replay.Replayed);
+        Assert.Equal(paid.Movement.Id, replay.Movement.Id);
+        Assert.True(
+            await db.Appointments.Where(x => x.Id == appt.Id).Select(x => x.PaymentRecorded).SingleAsync()
+        );
+
+        // A declined (cancelled) request keeps the pre-existing conflict message, not the pending one.
+        var declinedAt = at.AddDays(1);
+        var declined = await SeedAppointmentAsync(declinedAt, 30m, pendingApproval: true);
+        await using (var cancelDb = AppDb())
+        {
+            var tracked = await cancelDb.Appointments.SingleAsync(x => x.Id == declined.Id);
+            tracked.Transition(AppointmentStatus.Cancelled, declinedAt);
+            await cancelDb.SaveChangesAsync();
+        }
+        var cancelled = await Assert.ThrowsAsync<ConflictException>(() =>
+            repo.AddCashMovementWithIdempotencyAsync(
+                context,
+                Payment(declined, $"pay-{Guid.NewGuid():N}"),
+                default
+            )
+        );
+        Assert.Equal(
+            "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão.",
+            cancelled.Message
+        );
+    }
+
+    // P1: the payment validates patient A, then waits on the row while an approval links patient B.
+    [PostgresFact]
+    public async Task Payment_waiting_for_a_patient_change_is_refused_without_moving_money()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "cash-patient-race");
+        var at = new DateTimeOffset(
+            UniqueDay(Random.Shared.Next(3000, 3200)).ToDateTime(new TimeOnly(10, 0)),
+            TimeSpan.Zero
+        );
+        var appointment = await SeedAppointmentAsync(at, 30m, pendingApproval: false);
+        var other = await SeedAppointmentAsync(at.AddHours(3), 30m, pendingApproval: false);
+
+        await using var approval = AppDb();
+        await using var transaction = await approval.Database.BeginTransactionAsync();
+        await approval
+            .Appointments.Where(x => x.Id == appointment.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.PatientId, other.PatientId));
+
+        await using var db = AppDb();
+        var payment = Record.ExceptionAsync(() =>
+            new ClinicRepository(db, new FixedClock(at)).AddCashMovementWithIdempotencyAsync(
+                context,
+                PaymentOf(appointment, at, context.ActorId),
+                default
+            )
+        );
+        // The claim must really be waiting for the uncommitted row, otherwise the race is not exercised.
+        await using var monitor = AppDb();
+        var waiting = false;
+        for (var i = 0; i < 100 && !waiting; i++)
+        {
+            await Task.Delay(50);
+            waiting = await monitor
+                .Database.SqlQuery<bool>(
+                    $"SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%PaymentRecorded%') AS \"Value\""
+                )
+                .SingleAsync();
+        }
+        Assert.True(waiting);
+        await transaction.CommitAsync();
+
+        var conflict = Assert.IsType<ConflictException>(await payment);
+        Assert.Contains("alterada entretanto", conflict.Message);
+        await using var verify = AppDb();
+        Assert.False(
+            await verify
+                .Appointments.Where(x => x.Id == appointment.Id)
+                .Select(x => x.PaymentRecorded)
+                .SingleAsync()
+        );
+        Assert.False(await verify.CashMovements.AnyAsync(x => x.AppointmentId == appointment.Id));
+    }
+
+    [PostgresFact]
+    public async Task Request_paid_while_pending_by_an_older_version_keeps_the_paid_conflict()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "cash-legacy-pending");
+        var at = new DateTimeOffset(
+            UniqueDay(Random.Shared.Next(3300, 3500)).ToDateTime(new TimeOnly(10, 0)),
+            TimeSpan.Zero
+        );
+        var appointment = await SeedAppointmentAsync(at, 30m, pendingApproval: true);
+        await using var db = AppDb();
+        await db
+            .Appointments.Where(x => x.Id == appointment.Id)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.PaymentRecorded, true));
+
+        var conflict = await Assert.ThrowsAsync<ConflictException>(() =>
+            new ClinicRepository(db, new FixedClock(at)).AddCashMovementWithIdempotencyAsync(
+                context,
+                PaymentOf(appointment, at, context.ActorId),
+                default
+            )
+        );
+        Assert.Contains("já tem um pagamento registado", conflict.Message);
+    }
+
+    private CashMovement PaymentOf(Appointment appointment, DateTimeOffset at, string actor) =>
+        CashMovement.Create(
+            fixture.ClinicId,
+            CashMovementType.Income,
+            PaymentMethod.Cash,
+            appointment.ExpectedPrice,
+            "Pagamento consulta",
+            actor,
+            at,
+            appointmentId: appointment.Id,
+            patientId: appointment.PatientId,
+            idempotencyKey: $"pay-{Guid.NewGuid():N}"
+        );
+
+    private async Task<Appointment> SeedAppointmentAsync(
+        DateTimeOffset at,
+        decimal price,
+        bool pendingApproval
+    )
+    {
+        await using var setup = AppDb();
+        var orgId = await setup
+            .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+        var patient = new Patient(orgId, $"Utente {Guid.NewGuid():N}"[..24], at);
+        var service = new Service(fixture.ClinicId, $"Consulta {Guid.NewGuid():N}"[..24], 30, price);
+        var practitioner = new Practitioner(fixture.ClinicId, $"Dr {Guid.NewGuid():N}"[..20]);
+        var appointment = Appointment.Schedule(
+            fixture.ClinicId,
+            patient,
+            service,
+            practitioner,
+            at.AddHours(1),
+            null,
+            null,
+            null
+        );
+        if (pendingApproval)
+            appointment.MarkOnlineRequest(at);
+        setup.AddRange(patient, service, practitioner, appointment);
+        await setup.SaveChangesAsync();
+        return appointment;
+    }
 }

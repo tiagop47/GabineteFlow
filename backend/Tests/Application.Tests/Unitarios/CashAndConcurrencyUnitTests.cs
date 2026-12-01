@@ -306,6 +306,43 @@ public sealed class CashAndConcurrencyUnitTests
         Assert.Equal(0, to.Ticks % TimeSpan.TicksPerSecond);
     }
 
+    [Theory]
+    // Non-UTC clinic already on the next day while UTC is still today.
+    [InlineData("Pacific/Auckland", "2026-11-30T11:30:00+00:00", "2026-12-01", true)]
+    [InlineData("Pacific/Auckland", "2026-11-30T11:30:00+00:00", "2026-12-02", false)]
+    // Same instant: UTC date is still 30/11 but Auckland is already on 01/12.
+    [InlineData("Pacific/Auckland", "2026-11-30T10:30:00+00:00", "2026-12-01", false)]
+    [InlineData("Pacific/Auckland", "2026-11-30T10:30:00+00:00", "2026-11-30", true)]
+    // DST fall-back day in Lisbon: local today is still 25/10.
+    [InlineData("Europe/Lisbon", "2026-10-25T00:30:00+00:00", "2026-10-26", false)]
+    [InlineData("Europe/Lisbon", "2026-10-25T00:30:00+00:00", "2026-10-25", true)]
+    // Past days always close, even far in the past.
+    [InlineData("Europe/Lisbon", "2026-11-30T12:00:00+00:00", "2020-01-01", true)]
+    [InlineData("UTC", "2026-11-30T23:59:00+00:00", "2026-11-30", true)]
+    [InlineData("UTC", "2026-11-30T23:59:00+00:00", "2026-12-01", false)]
+    public void RejectFutureClosureDate_compares_with_the_clinic_local_day(
+        string zoneId,
+        string closedAtText,
+        string closureDateText,
+        bool allowed
+    )
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        var act = () =>
+            CashRegisterCalculator.RejectFutureClosureDate(
+                DateOnly.Parse(closureDateText),
+                DateTimeOffset.Parse(closedAtText),
+                zone
+            );
+        if (allowed)
+            act();
+        else
+        {
+            var ex = Assert.Throws<DomainException>(act);
+            Assert.Equal("Não é possível fechar um dia futuro. Indique uma data até hoje.", ex.Message);
+        }
+    }
+
     [Fact]
     public void NextCashDayNotice_formats_pt_pt_notice_only_when_rolled_over_to_next_day()
     {
