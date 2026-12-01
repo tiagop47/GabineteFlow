@@ -99,13 +99,14 @@
       <select
         gfField
         class="min-h-11"
-        [value]="selectedWitnessId()"
         [disabled]="createBusy() || witnessLoading()"
         (change)="selectedWitnessId.set($any($event.target).value)"
         required
       >
         @for (witness of witnessOptions(); track witness.id) {
-        <option [value]="witness.id">{{ witness.name }}</option>
+        <option [value]="witness.id" [selected]="witness.id === selectedWitnessId()">
+          {{ witness.name }}
+        </option>
         } @empty {
         <option value="">Sem testemunha disponível</option>
         }

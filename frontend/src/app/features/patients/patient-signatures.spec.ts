@@ -329,6 +329,36 @@ describe('PatientSignatures', () => {
     fixture.destroy();
   });
 
+  it('shows the selected witness even when it is not the first option rendered with it', () => {
+    session.user.set({
+      id: 'u-rec',
+      name: 'Sofia Receção',
+      roles: ['Reception'],
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+    });
+    const fixture = TestBed.createComponent(PatientSignatures);
+    fixture.componentRef.setInput('patient', patient);
+    fixture.detectChanges();
+    http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([]);
+    const component = fixture.componentInstance;
+    component['collectDialogOpen'].set(true);
+    fixture.detectChanges();
+
+    // Options and selection arrive in the same render, as after loading the team.
+    component['witnessOptions'].set([
+      { id: 'staff-1', name: 'Carla' },
+      { id: 'staff-2', name: 'Rui' },
+    ]);
+    component['selectedWitnessId'].set('staff-2');
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('gf-dialog select') as HTMLSelectElement;
+    expect(select.value).toBe('staff-2');
+    fixture.destroy();
+  });
+
   it('requires inline PIN setup before starting when current user hasSigningPin is false', async () => {
     session.user.set({
       id: 'u-rec',
