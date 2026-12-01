@@ -61,6 +61,17 @@ public static class CashRegisterCalculator
         return $"Caixa de hoje já fechada: {what} registado na caixa de amanhã, {cashDate.ToString("dd/MM", CultureInfo.InvariantCulture)}.";
     }
 
+    /// <summary>A closure may only cover the clinic's today or a past day; a future one would block that day's sales.</summary>
+    public static void RejectFutureClosureDate(
+        DateOnly closureDate,
+        DateTimeOffset closedAt,
+        TimeZoneInfo zone
+    )
+    {
+        if (closureDate > LocalDate(closedAt, zone))
+            throw new DomainException("Não é possível fechar um dia futuro. Indique uma data até hoje.");
+    }
+
     public static void ValidateBlindCloseRequest(BlindCashCloseRequest request)
     {
         if (
