@@ -16,7 +16,7 @@
 ### 2026-12-01 — Claude Code — UX para demonstração e venda (concluído, aceitação pendente)
 
 Pedido explícito do utilizador. Entrada e marca neutras, «Primeiros passos» em Hoje para quem gere, título genérico em Relatórios. Por indicação expressa do utilizador, passaram para este trabalho só dois pontos de `online-booking/`: entrada antes dos dados na marcação e estado/botões na Área de cliente. Sem alterar backend, permissões, rotas nem a lógica de sessão, rascunho e envio. Estes dois pontos ficam fechados; as outras reservas de `online-booking/` e `settings/` mantêm-se.
-Provas: 1416 testes Angular (os dois pontos falhavam antes), lints, contraste, formatação, build e capturas com axe a 390/1024/1440 px. `public-home-news` continua com a diferença de imagem já registada. Por decisão do utilizador, este push usou `--no-verify`: o gate completo não correu nesta revisão (o último aprovado é `5fe6fba`; desde então só mudaram frontend, testes e documentação). O E2E com servidor e a entrada com email real continuam pendentes.
+Provas: 1416 testes Angular (os dois pontos falhavam antes), lints, contraste, formatação, build e capturas com axe a 390/1024/1440 px. `public-home-news` continua com a diferença de imagem já registada. A auditoria encontrou um aviso crítico em `cross-spawn` e outro moderado em `glob`, só em ferramentas de desenvolvimento; corrigidos por decisão do utilizador antes do envio. Gate completo no hook `pre-push`, com contentores descartáveis autorizados. O E2E com servidor e a entrada com email real continuam pendentes.
 
 ### 2026-12-01 — Claude Code — Correções P1 e acabamento visual (concluído, aceitação pendente)
 
