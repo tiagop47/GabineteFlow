@@ -162,8 +162,9 @@ test('cliente anónimo escolhe serviço e profissional e é direcionado para a �
     await expect(
       page.getByRole('heading', { name: 'Entre na sua Área de Cliente para concluir o pedido' }),
     ).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Entrar', exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'Criar conta', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: 'Continuar para a Área de cliente' }),
+    ).toBeVisible();
     await expect(page.getByLabel('Nome completo', { exact: true })).toHaveCount(0);
     expect(
       (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze())

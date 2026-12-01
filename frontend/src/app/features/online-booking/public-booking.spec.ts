@@ -739,10 +739,11 @@ describe('Marcação online para o cliente', () => {
     expect(links[0].getAttribute('href')).toContain('retomar=');
     expect(text()).toContain('a conta é criada automaticamente');
     expect(text()).not.toContain('Criar conta');
-    for (const field of ['name', 'phone', 'email']) {
-      expect(root.querySelector<HTMLInputElement>(`[formcontrolname="${field}"]`)?.value).toBe('');
-    }
+    // Nothing to fill in before signing in: what is typed here would be lost on the way to the email link.
+    expect(root.querySelectorAll('[formcontrolname]')).toHaveLength(0);
+    expect(text()).not.toContain('Precisamos apenas destes dados');
     expect(root.querySelector('button[type="submit"]')).toBeNull();
+    expect(sessionStorage.getItem('gabineteflow.booking-draft.gabinete')).toContain('startsAt');
     TestBed.inject(HttpTestingController).expectNone(portalSession + '/requests');
   });
 
@@ -817,7 +818,19 @@ describe('Marcação online para o cliente', () => {
     );
   });
 
-  it('volta ao formulário vazio com o mesmo serviço e horário quando a sessão expira', async () => {
+  // Hidden fields would not prove it: the values themselves must be gone from the form.
+  function expectContactErased(root: HTMLElement): void {
+    const { name, phone, email, consent } = fixture.componentInstance['form'].getRawValue();
+    expect({ name, phone, email, consent }).toEqual({
+      name: '',
+      phone: '',
+      email: '',
+      consent: false,
+    });
+    expect(root.querySelectorAll('[formcontrolname]')).toHaveLength(0);
+  }
+
+  it('volta à entrada, sem contactos e com o mesmo serviço e horário quando a sessão expira', async () => {
     await openIdentification(true, contact);
     const root = fixture.nativeElement as HTMLElement;
     root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
@@ -829,9 +842,7 @@ describe('Marcação online para o cliente', () => {
     http.expectNone(portalSession + '/requests');
     expect(text()).toContain('A sessão terminou');
     expect(text()).not.toContain(contact.name);
-    for (const field of ['name', 'phone', 'email']) {
-      expect(root.querySelector<HTMLInputElement>(`[formcontrolname="${field}"]`)?.value).toBe('');
-    }
+    expectContactErased(root);
     const summary = root.querySelector('aside');
     expect(summary?.textContent).toContain('Avaliação');
     expect(summary?.textContent).toContain('09:00');
@@ -850,7 +861,7 @@ describe('Marcação online para o cliente', () => {
     request.flush(null, { status: 204, statusText: 'No Content' });
     await settle();
     expect(root.querySelector('button[aria-label="Terminar sessão"]')).toBeNull();
-    expect(root.querySelector<HTMLInputElement>('[formcontrolname="name"]')?.value).toBe('');
+    expectContactErased(root);
     expect(root.querySelector('aside')?.textContent).toContain('09:00');
   });
 
@@ -867,7 +878,7 @@ describe('Marcação online para o cliente', () => {
     });
     await settle();
     http.verify();
-    expect(root.querySelector<HTMLInputElement>('[formcontrolname="name"]')?.value).toBe('');
+    expectContactErased(root);
     expect(text()).not.toContain(contact.name);
   });
 
