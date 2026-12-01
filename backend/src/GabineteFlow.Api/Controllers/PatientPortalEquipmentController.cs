@@ -23,7 +23,7 @@ public sealed class PatientPortalEquipmentController(
     public async Task<ActionResult<PatientPortalEquipmentResponse>> List(string slug, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
-        var target = await booking.ResolvePublicAccessAsync(slug, ct);
+        var target = await booking.ResolveActivePublicAccessAsync(slug, ct);
         var ownerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         var verifiedEmail = User.FindFirstValue(PatientPortalSession.VerifiedEmail);
         if (

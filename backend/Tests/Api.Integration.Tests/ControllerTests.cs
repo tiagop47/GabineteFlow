@@ -592,6 +592,8 @@ public sealed class ControllerTests
     {
         public Task<PublicStoreScope?> GetScopeAsync(CancellationToken ct) =>
             Task.FromResult<PublicStoreScope?>(null);
+
+        public Task<bool> IsActiveAsync(Guid establishmentId, CancellationToken ct) => Task.FromResult(true);
     }
 
     private sealed class TestAuthentication(
