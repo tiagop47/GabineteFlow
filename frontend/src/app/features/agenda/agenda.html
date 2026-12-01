@@ -75,7 +75,7 @@ session.user()?.roles?.includes('Reception'))) {
       >
         <option value="">Todos os profissionais</option>
         @for (person of practitioners(); track person.id) {
-        <option [value]="person.id">
+        <option [value]="person.id" [selected]="person.id === practitioner()">
           {{ person.name }}@switch (resourceState(person)) { @case ('unlinked') { · sem funcionário
           } @case ('inactive') { · inativo } }
         </option>

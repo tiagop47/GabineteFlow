@@ -832,6 +832,34 @@ describe('Autorização clínica e recebimento integral', () => {
     );
   });
 
+  it('mostra o pack que vai ser descontado quando não é o primeiro da lista', async () => {
+    const first = {
+      id: 'pack-1',
+      name: 'Pack A',
+      serviceId: 'service',
+      serviceName: 'Marcação',
+      grantedSessions: 10,
+      consumedSessions: 4,
+      remainingSessions: 6,
+      status: 'Active' as const,
+      purchasedAtUtc: '2030-01-01T10:00:00Z',
+      expiresAtUtc: '2031-01-01T10:00:00Z',
+      lowBalance: false,
+      version: 1,
+    };
+    const fixture = await render({ packs: [first] });
+    const component = fixture.componentInstance;
+    const only = component['packs']()[0];
+    // The list and the selection arrive in the same render.
+    component['packs'].set([only, { ...only, id: 'pack-2', name: 'Pack B' }]);
+    component['selectedPackId'].set('pack-2');
+    fixture.detectChanges();
+
+    const select = fixture.nativeElement.querySelector('select.tabular-nums') as HTMLSelectElement;
+    expect(select.options).toHaveLength(2);
+    expect(select.value).toBe('pack-2');
+  });
+
   it('Practitioner nunca dispara GET /api/session-packs/patients/...', async () => {
     TestBed.inject(Session).user.set({
       id: 'practitioner',
