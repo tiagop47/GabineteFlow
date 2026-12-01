@@ -4,10 +4,11 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
+import { Icon } from '../../shared/icon';
 import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 @Component({
   selector: 'gf-login',
-  imports: [ReactiveFormsModule, UiAlert, UiButton, UiField],
+  imports: [ReactiveFormsModule, Icon, UiAlert, UiButton, UiField],
   templateUrl: './login.html',
   styleUrl: './login.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
