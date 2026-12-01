@@ -2,7 +2,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Auth, Session } from '../core/auth';
-import { Dialog } from '../shared/dialog';
 import { Reauthentication } from './reauthentication';
 
 describe('Reauthentication', () => {
@@ -13,7 +12,6 @@ describe('Reauthentication', () => {
   };
 
   beforeEach(() => {
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => undefined);
     auth = {
       reauthenticate: vi.fn().mockResolvedValue(undefined),
       endServerSession: vi.fn().mockResolvedValue(undefined),

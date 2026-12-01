@@ -4,7 +4,6 @@ import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient, Service } from '../../core/models';
-import { Dialog } from '../../shared/dialog';
 import { BookingEditor } from './booking-editor';
 import { Session } from '../../core/auth';
 
@@ -43,7 +42,6 @@ describe('Criar cliente durante uma marcação', () => {
     api.createPatient.mockReturnValue(created);
     api.book.mockReturnValue(booked);
     // These tests cover the form flow, independently of native dialog support in jsdom.
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     TestBed.configureTestingModule({
       imports: [BookingEditor],
       providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],

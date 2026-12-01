@@ -10,7 +10,6 @@ import { Appointment, TodayExpiringPacks, TodayView, User } from '../../core/mod
 import { Today } from './today';
 import { By } from '@angular/platform-browser';
 import { AppointmentDetail } from '../agenda/appointment-detail';
-import { Dialog } from '../../shared/dialog';
 
 const reception: User = {
   id: 'reception',
@@ -109,7 +108,6 @@ describe('Hoje', () => {
   }
 
   it('abre o detalhe ao tocar numa linha, atualiza após alteração e limpa ao trocar gabinete', async () => {
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     api.appointment.mockReturnValue(new Subject());
     const fixture = await start(reception);
     const row = fixture.nativeElement.querySelector('ol button') as HTMLButtonElement;
