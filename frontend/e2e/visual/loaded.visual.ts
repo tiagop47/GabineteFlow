@@ -145,7 +145,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
       await page.getByRole('button', { name: /Produtividade e vendas/ }).click();
     },
     ready: async (page) => {
-      await expect(page.getByText('Desempenho por profissional de saúde')).toBeVisible();
+      await expect(page.getByText('Desempenho por profissional')).toBeVisible();
     },
   },
   {
