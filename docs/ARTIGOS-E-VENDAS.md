@@ -101,6 +101,8 @@ O fecho calcula os valores esperados sob o mesmo lock que protege as vendas, os 
 
 Há um fecho ativo por gabinete/dia. As diferenças só são apresentadas depois de guardar; reabrir exige Admin, motivo e auditoria, conservando a contagem anterior. Os totais eletrónicos são líquidos e podem ser negativos; numerário contado não é negativo.
 
+O fecho recusa uma data posterior ao dia civil atual do gabinete no fuso do gabinete (à hora do fecho, incluindo viradas de dia e mudanças de horário de verão) com 400, antes de gravar fecho ou auditoria: um dia futuro bloquearia as vendas desse dia e, depois de hoje fechado, também os recebimentos e movimentos de hoje. Dias atuais e passados continuam a fechar. A leitura de um dia futuro e a reabertura de um fecho de data futura já gravado mantêm-se, para recuperar de um erro antigo.
+
 O formulário de fecho começa com os três montantes em branco. O operador introduz cada total, incluindo zero quando for o valor contado.
 
 A impressão segue o [contrato dos talões](IMPRESSAO-TALOES.md). Erros de movimentos, vendas e artigos aparecem no diálogo com os valores preservados para correção, sem repetição automática.

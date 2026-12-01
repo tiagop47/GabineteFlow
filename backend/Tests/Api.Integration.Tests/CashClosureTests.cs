@@ -100,8 +100,9 @@ public sealed class CashClosureTests(PostgresFixture fixture) : IClassFixture<Po
         );
     }
 
+    // Past days only: closing a future date is refused, so fixtures must stay on or before today.
     private static string Day() =>
-        new DateOnly(2030, 1, 1).AddDays(Random.Shared.Next(0, 3000)).ToString("yyyy-MM-dd");
+        DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-Random.Shared.Next(1, 3000)).ToString("yyyy-MM-dd");
 
     private async Task<HttpClient> LoginAsync()
     {
