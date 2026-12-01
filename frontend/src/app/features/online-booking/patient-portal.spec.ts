@@ -1489,6 +1489,13 @@ describe('Área de cliente', () => {
     const root = fixture.nativeElement as HTMLElement;
     const upcoming = root.querySelector('section[aria-labelledby="portal-upcoming-title"]')!;
     const pastSection = root.querySelector('section[aria-labelledby="portal-past-title"]')!;
+    // The status is read together with the service, before the actions, in both lists.
+    const headings = (scope: ParentNode) =>
+      Array.from(scope.querySelectorAll('[data-request-heading]')).map((heading) =>
+        heading.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+    expect(headings(upcoming).length).toBeGreaterThan(0);
+    expect(headings(pastSection)).toContain('Cancelado Cancelado');
     const calendarButtons = (scope: ParentNode) =>
       Array.from(scope.querySelectorAll('button')).filter((button) =>
         button.textContent?.includes('Adicionar ao calendário'),

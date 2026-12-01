@@ -357,13 +357,19 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                               />
                             </li>
                           } @else {
-                            <li
-                              class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
-                            >
-                              <div class="min-w-0">
-                                <p class="m-0 font-semibold wrap-anywhere">
-                                  {{ item.serviceName }}
-                                </p>
+                            <li class="min-w-0 py-4">
+                              <div class="w-full min-w-0">
+                                <div
+                                  data-request-heading
+                                  class="flex items-start justify-between gap-3"
+                                >
+                                  <p class="m-0 min-w-0 font-semibold wrap-anywhere">
+                                    {{ item.serviceName }}
+                                  </p>
+                                  <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
+                                    {{ statusBadge(item).label }}
+                                  </gf-badge>
+                                </div>
                                 <time
                                   class="mt-1 block text-sm tabular-nums"
                                   [attr.datetime]="displayStartsAt(item)"
@@ -374,10 +380,10 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                                   {{ item.practitionerName }}
                                 </p>
                                 @if (calendarActionsById().get(item.id); as meta) {
-                                  <div class="mt-2 flex flex-wrap items-center gap-2">
+                                  <div class="mt-3 flex flex-col gap-2 sm:flex-row">
                                     <button
                                       gfButton
-                                      variant="quiet"
+                                      variant="secondary"
                                       type="button"
                                       (click)="downloadCalendarEvent(meta.event)"
                                     >
@@ -390,7 +396,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                                     @if (meta.googleUrl; as googleUrl) {
                                       <a
                                         gfButton
-                                        variant="quiet"
+                                        variant="secondary"
                                         [href]="googleUrl"
                                         target="_blank"
                                         rel="noopener noreferrer"
@@ -438,9 +444,6 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                                   </div>
                                 }
                               </div>
-                              <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
-                                {{ statusBadge(item).label }}
-                              </gf-badge>
                             </li>
                           }
                         }
@@ -780,11 +783,16 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 <h2 id="portal-past-title" class="m-0 text-lg font-semibold">Anteriores</h2>
                 <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
                   @for (item of groupedRequests().past; track item.id) {
-                    <li
-                      class="flex min-w-0 flex-col items-start gap-2 py-4 sm:flex-row sm:justify-between"
-                    >
-                      <div class="min-w-0">
-                        <p class="m-0 font-semibold wrap-anywhere">{{ item.serviceName }}</p>
+                    <li class="min-w-0 py-4">
+                      <div class="w-full min-w-0">
+                        <div data-request-heading class="flex items-start justify-between gap-3">
+                          <p class="m-0 min-w-0 font-semibold wrap-anywhere">
+                            {{ item.serviceName }}
+                          </p>
+                          <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
+                            {{ statusBadge(item).label }}
+                          </gf-badge>
+                        </div>
                         <time
                           class="mt-1 block text-sm tabular-nums"
                           [attr.datetime]="displayStartsAt(item)"
@@ -798,7 +806,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                           <a
                             gfButton
                             variant="quiet"
-                            class="mt-2"
+                            class="mt-2 -ml-5"
                             [routerLink]="['/marcar', slug()]"
                             [queryParams]="rebookParams"
                             >Voltar a marcar</a
@@ -820,9 +828,6 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                           </div>
                         }
                       </div>
-                      <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
-                        {{ statusBadge(item).label }}
-                      </gf-badge>
                     </li>
                   }
                 </ul>
