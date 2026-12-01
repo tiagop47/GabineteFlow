@@ -57,7 +57,9 @@ x-admin: &admin
     Kestrel__Certificates__Default__Password: ${ADMIN_TLS_PASSWORD:?Defina ADMIN_TLS_PASSWORD}
     AllowedHosts: localhost;127.0.0.1;[::1]
     Setup__InitializeOnStart: "false"
-    ConnectionStrings__Admin: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_OWNER:?Defina DB_OWNER};Password=${DB_OWNER_PASSWORD:?Defina DB_OWNER_PASSWORD};Include Error Detail=false
+    # Pool budget shared with the platform PostgreSQL: the application string backs
+    # three pools (EF, the communications ledger and the Admin reads); the cap is per pool (deploy/vps/README.md).
+    ConnectionStrings__Admin: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_OWNER:?Defina DB_OWNER};Password=${DB_OWNER_PASSWORD:?Defina DB_OWNER_PASSWORD};Include Error Detail=false;Maximum Pool Size=${DB_POOL_ADMIN:-4}
     DataProtection__Path: /data/keys
     IntegrationSecrets__Path: /data/keys/integrations
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
@@ -76,8 +78,8 @@ services:
         aliases: ["app-${CLIENT_SLUG:?Defina CLIENT_SLUG}"]
     environment:
       <<: *app-environment
-      ConnectionStrings__Clinic: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_APP:?Defina DB_APP};Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD};Include Error Detail=false
-      ConnectionStrings__Entitlements: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_ENT:?Defina DB_ENT};Password=${ENTITLEMENTS_DB_PASSWORD:?Defina ENTITLEMENTS_DB_PASSWORD};Include Error Detail=false
+      ConnectionStrings__Clinic: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_APP:?Defina DB_APP};Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD};Include Error Detail=false;Maximum Pool Size=${DB_POOL_APP:-8}
+      ConnectionStrings__Entitlements: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_ENT:?Defina DB_ENT};Password=${ENTITLEMENTS_DB_PASSWORD:?Defina ENTITLEMENTS_DB_PASSWORD};Include Error Detail=false;Maximum Pool Size=${DB_POOL_ENT:-4}
       Communications__Delivery__Mode: ${GF_DELIVERY_OVERRIDE:-${Communications__Delivery__Mode:-Off}}
       Communications__RecipientHashKey: ${Communications__RecipientHashKey:?Defina Communications__RecipientHashKey}
       Communications__RestrictRecipients: ${Communications__RestrictRecipients:-true}
@@ -114,7 +116,7 @@ services:
     command: ["--migrate"]
     environment:
       <<: *app-environment
-      ConnectionStrings__Clinic: Host=gf-postgres;Database=${GF_MIGRATE_DB:-${DB_NAME}};Username=${DB_OWNER:?Defina DB_OWNER};Password=${DB_OWNER_PASSWORD:?Defina DB_OWNER_PASSWORD};Include Error Detail=false
+      ConnectionStrings__Clinic: Host=gf-postgres;Database=${GF_MIGRATE_DB:-${DB_NAME}};Username=${DB_OWNER:?Defina DB_OWNER};Password=${DB_OWNER_PASSWORD:?Defina DB_OWNER_PASSWORD};Include Error Detail=false;Maximum Pool Size=${DB_POOL_MIGRATE:-5}
 
   admin:
     <<: *admin
