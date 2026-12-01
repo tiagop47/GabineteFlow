@@ -13,6 +13,7 @@ public static class PostgresLocks
 {
     private const string ForUpdateTag = "gf:for-update";
     private const string SkipLockedTag = "gf:for-update-skip-locked";
+    private const string ForShareTag = "gf:for-share";
 
     /// <summary>Serialises work on <paramref name="key"/> across API instances until the transaction ends.</summary>
     public static Task AdvisoryLockAsync(this DatabaseFacade database, string key, CancellationToken ct) =>
@@ -44,6 +45,10 @@ public static class PostgresLocks
     /// <summary>Locks the rows read and skips those another transaction holds.</summary>
     public static IQueryable<T> ForUpdateSkipLocked<T>(this IQueryable<T> query) =>
         query.TagWith(SkipLockedTag);
+
+    /// <summary>Shares the rows read until the transaction ends; conflicts with FOR UPDATE writers
+    /// but not with other FOR SHARE readers.</summary>
+    public static IQueryable<T> ForShare<T>(this IQueryable<T> query) => query.TagWith(ForShareTag);
 
     /// <summary>Registered by every context that uses <see cref="ForUpdate{T}"/>.</summary>
     public static DbContextOptionsBuilder AddRowLocking(this DbContextOptionsBuilder options) =>
@@ -80,6 +85,8 @@ public static class PostgresLocks
             var text = command.CommandText;
             if (text.StartsWith($"-- {SkipLockedTag}", StringComparison.Ordinal))
                 command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR UPDATE SKIP LOCKED";
+            else if (text.StartsWith($"-- {ForShareTag}", StringComparison.Ordinal))
+                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR SHARE";
             else if (text.StartsWith($"-- {ForUpdateTag}", StringComparison.Ordinal))
                 command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR UPDATE";
         }

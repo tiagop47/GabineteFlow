@@ -9,6 +9,7 @@ using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 
@@ -55,6 +56,7 @@ public sealed class OnlineBookingRepository(
         var replay = await ReplaySubmissionAsync(clinic, key, hash, ct);
         if (replay is not null)
             return replay;
+        await RequireActiveEstablishmentAsync(clinic, ct);
         if (await db.Appointments.CountAsync(x => x.ClinicId == clinic && x.PendingApproval, ct) >= 200)
         {
             // Sweep only a bounded mini-batch when the cap is reached instead of scanning on every submission.
@@ -69,6 +71,27 @@ public sealed class OnlineBookingRepository(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return receipt;
+    }
+
+    // Suspension lives in the admin schema on the same database and the leader's update holds
+    // FOR UPDATE on the establishment row until commit. FOR SHARE here waits for that commit and
+    // then sees the new state; concurrent public writers share the lock and never block each other.
+    // A missing row belongs to a standalone clinic, which cannot be suspended; read errors propagate.
+    private async Task RequireActiveEstablishmentAsync(Guid clinic, CancellationToken ct)
+    {
+        await using var admin = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(db.Database.GetDbConnection()).Options
+        );
+        if (db.Database.CurrentTransaction is { } transaction)
+            await admin.Database.UseTransactionAsync(transaction.GetDbTransaction(), ct);
+        var active = await admin
+            .Establishments.AsNoTracking()
+            .Where(x => x.Id == clinic)
+            .ForShare()
+            .Select(x => (bool?)x.Active)
+            .SingleOrDefaultAsync(ct);
+        if (active == false)
+            throw new NotFoundException();
     }
 
     private async Task<OnlineBookingReceipt?> ReplaySubmissionAsync(
@@ -1131,6 +1154,7 @@ public sealed class OnlineBookingRepository(
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await RequireActiveEstablishmentAsync(target.ClinicId, ct);
         var resources = await db
             .Appointments.AsNoTracking()
             .Where(x =>
@@ -1801,6 +1825,7 @@ public sealed class OnlineBookingRepository(
         if (!request.ConsentAccepted)
             throw new DomainException("Aceite o tratamento dos dados de saúde para enviar a pré-ficha.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await RequireActiveEstablishmentAsync(target.ClinicId, ct);
         var stub = await PortalPreIntakeStubAsync(target, ownerId, appointmentId, ct);
         if (stub is null || stub.PatientAnonymized)
             throw new NotFoundException();

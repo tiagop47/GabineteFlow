@@ -198,6 +198,7 @@ public sealed class PublicStoresHttpTests
         scope
             .Setup(x => x.GetScopeAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync((PublicStoreScope?)null);
+        scope.Setup(x => x.IsActiveAsync(clinic, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var modules = new Mock<IOrganizationModules>();
         modules
             .Setup(x =>
@@ -232,6 +233,7 @@ public sealed class PublicStoresHttpTests
         scope
             .Setup(x => x.GetScopeAsync(It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("directory unavailable"));
+        scope.Setup(x => x.IsActiveAsync(clinic, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         var modules = new Mock<IOrganizationModules>();
         modules
             .Setup(x =>
