@@ -103,18 +103,18 @@ export class Today {
     const data = this.data();
     return !!data && localDate(new Date(this.now()).toISOString(), data.timeZone) !== data.date;
   });
-  protected readonly updatedAt = computed(() => {
+  protected readonly updatedLabel = computed(() => {
     const data = this.data();
-    return data
-      ? new Intl.DateTimeFormat('pt-PT', {
-          timeZone: data.timeZone,
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-        }).format(new Date(data.now))
-      : '';
+    if (!data) return '';
+    const time = timeLabel(data.now, data.timeZone);
+    if (!this.previousDay()) return `Atualizado às ${time}`;
+    const day = new Intl.DateTimeFormat('pt-PT', {
+      timeZone: data.timeZone,
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    }).format(new Date(data.now));
+    return `Atualizado em ${day} às ${time}`;
   });
   protected readonly summaryDate = computed(() => {
     const data = this.data();

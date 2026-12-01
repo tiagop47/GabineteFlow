@@ -116,6 +116,40 @@ describe('Criar cliente durante uma marcação', () => {
     expect(api.book).not.toHaveBeenCalled();
   });
 
+  it('só apresenta resultados de clientes depois de escrever na pesquisa', async () => {
+    api.patients.mockReturnValue(of([patient]));
+    mount();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector('.patient-options')).toBeNull();
+    expect(html.textContent).not.toContain('A procurar clientes');
+    expect(html.textContent).not.toContain('Nenhum cliente encontrado');
+
+    const search = html.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'Maria';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    await vi.waitFor(() => expect(api.patients).toHaveBeenCalledWith('Maria'));
+    fixture.detectChanges();
+    expect(html.querySelector('.patient-options')?.textContent).toContain(patient.name);
+  });
+
+  it('lembra ao profissional que a pesquisa de clientes exige dois caracteres', () => {
+    TestBed.inject(Session).user.set({
+      id: 'employee',
+      name: 'Employee',
+      roles: ['Practitioner'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      practitionerId: 'practitioner',
+      capabilities: ['Agenda.ReadOwn', 'Appointments.Manage'],
+    });
+    mount();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.textContent).toContain('Pesquise pelo menos dois caracteres');
+    expect(html.querySelector('.patient-options')).toBeNull();
+  });
+
   it('foca a pesquisa se faltar paciente e associa a mensagem de seleção ao campo', () => {
     mount();
     click('Guardar marcação');
@@ -186,7 +220,9 @@ describe('Criar cliente durante uma marcação', () => {
   it('distingue erro de vazio e repete a pesquisa com o mesmo nome', async () => {
     api.patients.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
     mount();
-    fixture.componentInstance['search'].setValue('Maria');
+    const search = fixture.nativeElement.querySelector('input[type="search"]')!;
+    search.value = 'Maria';
+    search.dispatchEvent(new Event('input'));
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('A procurar clientes');
     await vi.waitFor(() => expect(api.patients).toHaveBeenCalledWith('Maria'));

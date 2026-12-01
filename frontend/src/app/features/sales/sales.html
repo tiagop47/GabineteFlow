@@ -1,13 +1,9 @@
-<gf-page-header title="Vendas" description="Registe serviços ou produtos avulso e imprima o talão.">
+<gf-page-header title="POS" description="Registe serviços ou produtos avulso e imprima o talão.">
   <div actions class="sales-actions">
-    <a
-      class="secondary inline-flex items-center gap-1.5 no-underline"
-      routerLink="/vendas/historico"
+    <a gfButton variant="secondary" routerLink="/vendas/historico"
       ><gf-icon name="fileText" /> Histórico</a
     >
-    <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/caixa"
-      ><gf-icon name="wallet" /> Caixa</a
-    >
+    <a gfButton variant="secondary" routerLink="/caixa"><gf-icon name="wallet" /> Caixa</a>
   </div>
 </gf-page-header>
 
@@ -18,7 +14,7 @@
 } @if (error()) {
 <div class="mb-4 flex flex-wrap items-center gap-3">
   <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
-  <button type="button" class="secondary" [disabled]="loading()" (click)="load()">
+  <button type="button" gfButton variant="secondary" [disabled]="loading()" (click)="load()">
     {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
   </button>
 </div>
@@ -31,7 +27,7 @@
     } @else { Contacte o suporte para confirmar a venda anterior antes de registar outra. }
   </gf-alert>
   @if (unreadableRecoveryKey()) {
-  <button type="button" class="secondary" [disabled]="busy()" (click)="recover()">
+  <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="recover()">
     {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar venda anterior' }}
   </button>
   }
@@ -51,7 +47,7 @@
     >
       {{ recoveryAction() === 'retrying' ? 'A repetir…' : 'Repetir venda' }}
     </button>
-    <button type="button" class="secondary" [disabled]="busy()" (click)="recover()">
+    <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="recover()">
       {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar' }}
     </button>
   </div>
@@ -86,7 +82,13 @@
         <small>Cliente</small>
         {{ patient()?.name ?? 'Cliente final' }}
       </span>
-      <button type="button" class="secondary" [disabled]="frozen()" (click)="openPatientDialog()">
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        [disabled]="frozen()"
+        (click)="openPatientDialog()"
+      >
         <gf-icon name="people" /> Selecionar
       </button>
     </div>
@@ -101,7 +103,7 @@
           type="search"
           autocomplete="off"
           class="sales-search-input"
-          placeholder="Procurar artigo por nome ou código…"
+          placeholder="Nome ou código…"
           [ngModel]="search()"
           (ngModelChange)="changeSearch($event)"
         />
@@ -425,10 +427,21 @@
     <p class="alert" role="alert">{{ patientError() }}</p>
     }
     <div class="form-actions mt-6">
-      <button type="button" class="secondary" [disabled]="busy()" (click)="backToPatientSearch()">
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        [disabled]="busy()"
+        (click)="backToPatientSearch()"
+      >
         Voltar
       </button>
-      <button type="submit" class="primary" [disabled]="busy() || !newPatient().name.trim()">
+      <button
+        type="submit"
+        gfButton
+        variant="primary"
+        [disabled]="busy() || !newPatient().name.trim()"
+      >
         {{ busy() ? 'A criar…' : 'Criar e usar nesta venda' }}
       </button>
     </div>
@@ -450,7 +463,7 @@
   <ul class="sales-patients">
     @for (option of patientResults(); track option.id) {
     <li>
-      <button type="button" class="secondary" (click)="chooseSearchResult(option)">
+      <button type="button" gfButton variant="secondary" (click)="chooseSearchResult(option)">
         {{ option.name }} @if (option.phone) { · {{ option.phone }} } @if (option.taxNumber) { · NIF
         {{ option.taxNumber }} }
       </button>
@@ -461,8 +474,10 @@
   <p class="alert" role="alert">{{ patientError() }}</p>
   }
   <div class="form-actions mt-6">
-    <button type="button" class="secondary" (click)="choosePatient(null)">Sem cliente</button>
-    <button type="button" class="primary" (click)="startNewPatient()">
+    <button type="button" gfButton variant="secondary" (click)="choosePatient(null)">
+      Sem cliente
+    </button>
+    <button type="button" gfButton variant="primary" (click)="startNewPatient()">
       <gf-icon name="plus" /> Novo cliente
     </button>
   </div>
@@ -486,68 +501,84 @@
 </gf-dialog>
 } @if (paying()) {
 <gf-dialog title="Finalizar venda" [busy]="busy()" (closed)="paying.set(false)">
-  <p class="sales-due">
-    <span>A pagar</span>
-    <strong class="tabular-nums">{{ euros(total()) }}</strong>
-  </p>
-  <p class="sales-customer">
-    @if (pending()) {
-    <span class="sales-customer-name">
-      <small>Cliente</small>
-      Mantido na venda por confirmar
-    </span>
-    } @else {
-    <span class="sales-customer-name">
-      <small>Cliente</small>
-      {{ patient()?.name ?? 'Sem cliente (Cliente final)' }}
-    </span>
-    <button type="button" class="secondary" [disabled]="busy()" (click)="openPatientDialog()">
-      {{ patient() ? 'Trocar' : 'Indicar cliente' }}
-    </button>
-    }
-  </p>
-  <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
-    <legend class="mb-1 text-sm font-medium text-ink">Método de pagamento</legend>
-    <div class="grid grid-cols-2 gap-3">
-      @for (option of methods; track option.value) {
+  <div class="sales-pay">
+    <p class="sales-due">
+      <span>A pagar</span>
+      <strong class="tabular-nums">{{ euros(total()) }}</strong>
+    </p>
+    <p class="sales-customer">
+      @if (pending()) {
+      <span class="sales-customer-name">
+        <small>Cliente</small>
+        Mantido na venda por confirmar
+      </span>
+      } @else {
+      <span class="sales-customer-name">
+        <small>Cliente</small>
+        {{ patient()?.name ?? 'Sem cliente (Cliente final)' }}
+      </span>
       <button
         type="button"
-        class="flex min-h-14 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-        [class.border-brand-700]="method() === option.value"
-        [class.bg-brand-50]="method() === option.value"
-        [class.text-brand-700]="method() === option.value"
-        [class.font-semibold]="method() === option.value"
-        [class.border-line-strong]="method() !== option.value"
-        [class.bg-surface]="method() !== option.value"
-        [class.text-ink]="method() !== option.value"
-        [attr.aria-pressed]="method() === option.value"
-        [disabled]="busy() || !!pending()"
-        (click)="method.set(option.value)"
+        gfButton
+        variant="secondary"
+        [disabled]="busy()"
+        (click)="openPatientDialog()"
       >
-        @if (method() === option.value) { <gf-icon name="check" /> }
-        <span>{{ option.label }}</span>
+        {{ patient() ? 'Trocar' : 'Indicar cliente' }}
       </button>
       }
+    </p>
+    <fieldset class="m-0 flex flex-col gap-2 border-0 p-0">
+      <legend class="mb-1 text-sm font-medium text-ink">Método de pagamento</legend>
+      <div class="sales-methods grid grid-cols-2 gap-3">
+        @for (option of methods; track option.value) {
+        <button
+          type="button"
+          class="flex min-h-14 items-center justify-center gap-2 rounded-xl border px-3 py-2 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          [class.border-brand-700]="method() === option.value"
+          [class.bg-brand-50]="method() === option.value"
+          [class.text-brand-700]="method() === option.value"
+          [class.font-semibold]="method() === option.value"
+          [class.border-line-strong]="method() !== option.value"
+          [class.bg-surface]="method() !== option.value"
+          [class.text-ink]="method() !== option.value"
+          [attr.aria-pressed]="method() === option.value"
+          [disabled]="busy() || !!pending()"
+          (click)="method.set(option.value)"
+        >
+          @if (method() === option.value) { <gf-icon name="check" /> }
+          <span>{{ option.label }}</span>
+        </button>
+        }
+      </div>
+    </fieldset>
+    <p class="sales-note">O talão não serve de fatura. A fatura é emitida à parte.</p>
+    @if (paymentError()) {
+    <gf-alert id="sale-payment-error" tone="danger">
+      Não foi possível confirmar o registo da venda. {{ paymentError() }}
+    </gf-alert>
+    }
+    <div class="form-actions">
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        [disabled]="busy()"
+        (click)="paying.set(false)"
+      >
+        Cancelar
+      </button>
+      <button
+        type="button"
+        gfButton
+        variant="primary"
+        [disabled]="busy() || packTemplatesLoading()"
+        (click)="finish()"
+      >
+        @if (busy()) { A registar… } @else if (pending()) { Repetir venda } @else { Confirmar venda
+        }
+      </button>
     </div>
-  </fieldset>
-  <p class="sales-note">O talão não serve de fatura. A fatura é emitida à parte.</p>
-  @if (paymentError()) {
-  <gf-alert id="sale-payment-error" tone="danger">
-    Não foi possível confirmar o registo da venda. {{ paymentError() }}
-  </gf-alert>
-  }
-  <div class="form-actions mt-6">
-    <button type="button" class="secondary" [disabled]="busy()" (click)="paying.set(false)">
-      Cancelar
-    </button>
-    <button
-      type="button"
-      class="primary"
-      [disabled]="busy() || packTemplatesLoading()"
-      (click)="finish()"
-    >
-      @if (busy()) { A registar… } @else if (pending()) { Repetir venda } @else { Confirmar venda }
-    </button>
   </div>
 </gf-dialog>
 } @if (ticket(); as sale) {

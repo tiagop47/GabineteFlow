@@ -260,8 +260,9 @@
     <button gfButton variant="primary" [disabled]="busy()" (click)="startConfirmation('complete')">
       {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}
     </button>
-    } @if (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded)
-    { @if (details.appointment.expectedPrice === 0) {<button
+    } @if (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded
+    && (!details.appointment.pendingApproval || hasUncertainPayment())) { @if
+    (details.appointment.expectedPrice === 0) {<button
       gfButton
       variant="secondary"
       [disabled]="busy()"

@@ -59,7 +59,9 @@ test('a gaveta móvel distingue gestos horizontais de scroll', async ({ page }) 
 
   const pos = sidebar.getByRole('link', { name: 'POS', exact: true });
   await expect(pos).toBeFocused();
-  await expect(pos).toHaveCSS('outline-offset', '-4px');
+  // brand-700 ring on the tonal POS link.
+  await expect(pos).toHaveCSS('outline-color', 'rgb(40, 85, 72)');
+  await expect(pos).toHaveCSS('outline-offset', '-2px');
   const close = (await sidebar.getByRole('button', { name: 'Fechar menu' }).boundingBox())!;
   expect(close.width).toBeGreaterThanOrEqual(48);
   expect(close.height).toBeGreaterThanOrEqual(48);
