@@ -46,15 +46,21 @@ interface SessionPack {
   selector: 'gf-patient-session-packs',
   imports: [...UI_PRIMITIVES, FormsModule, Icon],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // The primitive's p-6 reads as a large void inside the card; keep the empty state compact.
+  styles: ['gf-empty-state{padding-block:0.5rem;padding-inline:0}'],
   template: `
-    <section class="flex flex-col gap-3" aria-label="Packs de sessões">
+    <section gfCard class="mt-6 flex flex-col gap-4 p-4 md:p-6" aria-label="Packs de sessões">
       <h2 class="m-0 text-lg font-semibold text-ink">Packs de sessões</h2>
 
       @if (loading()) {
         <p class="sr-only" role="status">A carregar packs de sessões.</p>
-        <div class="flex flex-col gap-3" aria-hidden="true" data-testid="packs-skeleton">
+        <div
+          class="flex flex-col divide-y divide-line"
+          aria-hidden="true"
+          data-testid="packs-skeleton"
+        >
           @for (row of skeletonCards; track row) {
-            <div gfCard class="rounded-md border border-line bg-surface p-4">
+            <div class="py-4 first:pt-0">
               <gf-skeleton width="half" />
               <gf-skeleton class="mt-3" width="three-quarters" />
             </div>
@@ -71,13 +77,9 @@ interface SessionPack {
           description="Este cliente ainda não tem packs de sessões ativos."
         />
       } @else {
-        <div class="flex flex-col gap-3">
+        <div class="flex flex-col divide-y divide-line">
           @for (pack of packs(); track pack.id) {
-            <article
-              gfCard
-              class="rounded-md border border-line bg-surface p-4"
-              [attr.data-pack-id]="pack.id"
-            >
+            <article class="py-4 first:pt-0 last:pb-0" [attr.data-pack-id]="pack.id">
               <header class="flex flex-wrap items-start justify-between gap-2">
                 <div class="min-w-0">
                   <strong class="block wrap-anywhere">{{ pack.name }}</strong>

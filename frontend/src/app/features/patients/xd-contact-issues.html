@@ -1,42 +1,62 @@
 @if (showSection()) {
-<section class="panel mb-4" aria-label="Contactos por rever" [attr.aria-busy]="loading() || busy()">
-  <h2>Contactos do XD por rever @if (issues().length) { ({{ issues().length }}) }</h2>
-  @for (issue of issues(); track issue.id) {
-  <div class="mb-4">
-    <p class="m-0">
-      <a [routerLink]="['/pacientes', issue.patientId]"><strong>{{ issue.patientName }}</strong></a>
-      · {{ fieldName(issue) }}
-    </p>
-    <p class="help">{{ explanation(issue) }}</p>
-    <p class="m-0 wrap-anywhere">
-      Na ficha: <strong class="wrap-anywhere">{{ issue.appValue || 'vazio' }}</strong> · No XD:
-      <strong class="wrap-anywhere">{{ issue.xdValue || 'vazio' }}</strong>
-    </p>
-    @if (issue.xdValue) {
-    <p class="help m-0 wrap-anywhere">
-      «Substituir na ficha» altera {{ fieldName(issue).toLowerCase() }} de
-      <strong>{{ issue.appValue || 'vazio' }}</strong> para <strong>{{ issue.xdValue }}</strong>.
-    </p>
-    }
-    <div class="form-actions">
-      <button
-        class="secondary"
-        type="button"
-        [disabled]="busy() || loading()"
-        (click)="resolve(issue, false)"
+<section
+  class="panel xd-issues-panel mb-4"
+  aria-label="Contactos por rever"
+  [attr.aria-busy]="loading() || busy()"
+>
+  @if (issues().length) {
+  <details class="xd-issues">
+    <summary class="xd-issues-summary">
+      <gf-icon name="link" class="xd-issues-icon" />
+      <span class="xd-issues-title"
+        >Contactos do XD por rever
+        <span class="xd-issues-count">({{ issues().length }})</span></span
       >
-        {{ resolveLabel(issue, false) }}
-      </button>
-      <button
-        class="secondary"
-        type="button"
-        [disabled]="busy() || loading() || !issue.xdValue"
-        (click)="resolve(issue, true)"
-      >
-        {{ resolveLabel(issue, true) }}
-      </button>
+      <gf-icon name="chevronDown" class="xd-issues-chevron" />
+    </summary>
+    <div class="xd-issues-body">
+      @for (issue of issues(); track issue.id) {
+      <div>
+        <p class="m-0">
+          <a [routerLink]="['/pacientes', issue.patientId]"
+            ><strong>{{ issue.patientName }}</strong></a
+          >
+          · {{ fieldName(issue) }}
+        </p>
+        <p class="help">{{ explanation(issue) }}</p>
+        <p class="m-0 wrap-anywhere">
+          Na ficha: <strong class="wrap-anywhere">{{ issue.appValue || 'vazio' }}</strong> · No XD:
+          <strong class="wrap-anywhere">{{ issue.xdValue || 'vazio' }}</strong>
+        </p>
+        @if (issue.xdValue) {
+        <p class="help m-0 wrap-anywhere">
+          «Substituir na ficha» altera {{ fieldName(issue).toLowerCase() }} de
+          <strong>{{ issue.appValue || 'vazio' }}</strong> para
+          <strong>{{ issue.xdValue }}</strong>.
+        </p>
+        }
+        <div class="form-actions">
+          <button
+            class="secondary"
+            type="button"
+            [disabled]="busy() || loading()"
+            (click)="resolve(issue, false)"
+          >
+            {{ resolveLabel(issue, false) }}
+          </button>
+          <button
+            class="secondary"
+            type="button"
+            [disabled]="busy() || loading() || !issue.xdValue"
+            (click)="resolve(issue, true)"
+          >
+            {{ resolveLabel(issue, true) }}
+          </button>
+        </div>
+      </div>
+      }
     </div>
-  </div>
+  </details>
   } @if (resolveError()) {
   <p class="alert" role="alert">{{ resolveError() }}</p>
   } @if (loadError() || retryingLoad()) { @if (loadError()) {

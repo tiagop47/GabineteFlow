@@ -15,6 +15,7 @@ import { Subscription } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
 import { XdContactIssue } from '../../core/models';
+import { Icon } from '../../shared/icon';
 
 const explanations: Record<XdContactIssue['issue'], string> = {
   Conflict: 'Mudou nos dois lados. Escolha o contacto certo.',
@@ -27,8 +28,9 @@ const explanations: Record<XdContactIssue['issue'], string> = {
 /** Contacts the app must not decide alone. Hidden when there is nothing to review and no error. */
 @Component({
   selector: 'gf-xd-contact-issues',
-  imports: [RouterLink],
+  imports: [RouterLink, Icon],
   templateUrl: './xd-contact-issues.html',
+  styleUrls: ['./xd-contact-issues.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class XdContactIssues {

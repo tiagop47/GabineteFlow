@@ -157,104 +157,35 @@
       </div>
       } @else if (showHeroMedia) {
       <div
-        class="overflow-hidden rounded-2xl border border-line bg-surface shadow-card-hover lg:col-span-5 lg:col-start-8 lg:row-start-1"
+        class="relative aspect-video overflow-hidden rounded-2xl border border-line bg-brand-50 shadow-card-hover lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:aspect-4/3"
         aria-hidden="true"
       >
         <svg
           viewBox="0 0 640 480"
           preserveAspectRatio="xMidYMid slice"
-          class="block aspect-video w-full lg:aspect-4/3"
+          class="absolute inset-0 size-full"
         >
           <rect width="640" height="480" fill="var(--color-brand-50)" />
-          <rect x="0" y="0" width="460" height="368" fill="var(--color-surface)" />
-          <polygon points="0,368 460,368 640,480 0,480" fill="var(--color-subtle)" />
-          <polygon points="460,0 640,0 640,480 460,368" fill="var(--color-canvas)" />
-          <path d="M136,368 L136,166 A104,104 0 0,1 344,166 L344,368 Z" fill="var(--color-line)" />
-          <path
-            d="M150,368 L150,170 A96,96 0 0,1 338,170 L338,368 Z"
-            fill="var(--color-brand-100)"
-          />
-          <line x1="244" y1="74" x2="244" y2="368" stroke="var(--color-surface)" stroke-width="3" />
-          <line
-            x1="150"
-            y1="224"
-            x2="338"
-            y2="224"
-            stroke="var(--color-surface)"
-            stroke-width="3"
-          />
-          <line
-            x1="150"
-            y1="298"
-            x2="338"
-            y2="298"
-            stroke="var(--color-surface)"
-            stroke-width="2.5"
-          />
-          <circle cx="286" cy="144" r="32" fill="var(--color-surface)" opacity="0.85" />
-          <line
-            x1="454"
-            y1="0"
-            x2="454"
-            y2="132"
-            stroke="var(--color-brand-200)"
-            stroke-width="2.5"
-          />
+          <circle cx="540" cy="70" r="200" fill="var(--color-brand-100)" opacity="0.7" />
+          <circle cx="60" cy="430" r="220" fill="var(--color-brand-100)" opacity="0.5" />
+          <circle cx="610" cy="430" r="140" fill="var(--color-surface)" opacity="0.7" />
           <circle
-            cx="454"
-            cy="148"
-            r="22"
-            fill="var(--color-surface)"
-            stroke="var(--color-line)"
+            cx="500"
+            cy="40"
+            r="160"
+            fill="none"
+            stroke="var(--color-brand-200)"
             stroke-width="2"
           />
-          <ellipse cx="378" cy="414" rx="142" ry="18" fill="var(--color-line)" opacity="0.7" />
-          <rect
-            x="252"
-            y="298"
-            width="246"
-            height="110"
-            rx="28"
-            fill="var(--color-surface)"
-            stroke="var(--color-line)"
-            stroke-width="2"
-          />
-          <rect x="278" y="322" width="114" height="14" rx="7" fill="var(--color-brand-100)" />
-          <rect x="278" y="346" width="74" height="10" rx="5" fill="var(--color-subtle)" />
-          <g transform="translate(432, 232)">
-            <path d="M24,42 C8,22 2,4 16,-10 C28,2 28,22 26,42 Z" fill="var(--color-brand-500)" />
-            <path d="M30,42 C38,16 54,2 64,12 C56,28 42,36 32,44 Z" fill="var(--color-brand-700)" />
-            <path
-              d="M22,44 C-2,34 -12,20 -2,12 C10,16 18,30 24,44 Z"
-              fill="var(--color-brand-200)"
-            />
-            <path
-              d="M10,38 L46,38 L52,66 C53,74 46,80 38,80 L18,80 C10,80 3,74 4,66 Z"
-              fill="var(--color-brand-600)"
-            />
-          </g>
-          <circle cx="110" cy="388" r="34" fill="var(--color-brand-700)" opacity="0.12" />
-          <rect
-            x="76"
-            y="338"
-            width="68"
-            height="72"
-            rx="22"
-            fill="var(--color-surface)"
-            stroke="var(--color-line)"
-            stroke-width="2"
-          />
-          <circle cx="110" cy="366" r="12" fill="var(--color-brand-100)" />
-          <rect
-            x="92"
-            y="388"
-            width="36"
-            height="7"
-            rx="3.5"
-            fill="var(--color-brand-700)"
-            opacity="0.75"
-          />
+          <circle cx="80" cy="60" r="56" fill="var(--color-surface)" opacity="0.6" />
+          <circle cx="80" cy="60" r="34" fill="var(--color-brand-200)" opacity="0.5" />
         </svg>
+        <div class="absolute inset-0 grid place-items-center p-6">
+          <span
+            class="grid size-24 place-items-center rounded-3xl border border-brand-200 bg-surface text-5xl font-bold tracking-tight text-brand-700 shadow-card sm:size-28 sm:text-6xl"
+            >{{ heroMonogram() }}</span
+          >
+        </div>
       </div>
       }
       <div
@@ -531,6 +462,7 @@
           <article
             class="public-home-card flex min-w-0 flex-col justify-between gap-6 rounded-xl border border-line bg-surface p-6 shadow-card"
             [class.max-sm:hidden]="!showAllMobileServices() && group.startIndex + i >= 3"
+            [class.sm:max-w-2xl]="group.items.length === 1"
           >
             <div class="flex flex-col items-start gap-3">
               <div class="flex flex-wrap items-center gap-2">

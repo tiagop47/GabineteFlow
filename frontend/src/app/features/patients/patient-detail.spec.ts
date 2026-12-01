@@ -290,6 +290,36 @@ describe('Ficha do paciente', () => {
     fixture.destroy();
   });
 
+  it('mostra «Ligar» e «WhatsApp» no cabeçalho quando a ficha tem telemóvel', async () => {
+    const { fixture } = setup(['Reception'], () =>
+      of({
+        id: 'patient',
+        name: 'Ana',
+        active: true,
+        phone: '+351910000222',
+        email: null,
+        taxNumber: null,
+      }),
+    );
+    await settle(fixture);
+    const header = (fixture.nativeElement as HTMLElement).querySelector('gf-page-header')!;
+    const call = header.querySelector<HTMLAnchorElement>('a[href="tel:+351910000222"]');
+    expect(call?.textContent).toContain('Ligar');
+    const whatsapp = header.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"]');
+    expect(whatsapp?.textContent).toContain('WhatsApp');
+    expect(whatsapp?.getAttribute('rel')).toContain('noopener');
+    fixture.destroy();
+  });
+
+  it('oculta «Ligar» e «WhatsApp» quando a ficha não tem telemóvel', async () => {
+    const { fixture } = setup(['Reception']);
+    await settle(fixture);
+    const header = (fixture.nativeElement as HTMLElement).querySelector('gf-page-header')!;
+    expect(header.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(header.querySelector('a[href^="https://wa.me/"]')).toBeNull();
+    fixture.destroy();
+  });
+
   it('retira o prontuário quando a sessão perde o papel clínico', async () => {
     const { fixture, clinicalTimeline, session } = setup(['Practitioner']);
     await settle(fixture);

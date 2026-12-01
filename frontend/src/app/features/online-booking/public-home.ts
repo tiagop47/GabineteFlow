@@ -45,7 +45,13 @@ import {
   PublicHomeService,
 } from './online-booking-api';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
-import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
+import {
+  capitalizeLabel,
+  initials,
+  PublicAvatar,
+  PublicHeader,
+  publicTimeZoneNote,
+} from './public-chrome';
 import { PublicEquipmentCard } from './public-equipment-card';
 import { PublicMapCard } from './public-map-card';
 import {
@@ -323,6 +329,16 @@ export class PublicHome {
     if (!h?.bookingAvailable) return null;
     const city = this.heroLocality();
     return city ? `Marcação online disponível · ${city}` : 'Marcação online disponível';
+  });
+
+  /** Monogram of the establishment for the cover fallback; never replaces a real photo. */
+  protected readonly heroMonogram = computed(() => {
+    const name = this.home()?.clinicName ?? '';
+    return (
+      initials(name) ||
+      name.trim().charAt(0).toLocaleUpperCase('pt-PT') ||
+      this.slug().charAt(0).toLocaleUpperCase('pt-PT')
+    );
   });
 
   protected readonly isSparse = computed(() => {

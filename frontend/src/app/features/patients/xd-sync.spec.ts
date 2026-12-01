@@ -317,6 +317,23 @@ describe('XdContactIssues', () => {
     expect(el.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('resume os contactos por rever numa linha que abre a comparação completa', async () => {
+    const fixture = create({ xdContactIssues: () => of([issue, { ...issue, id: 'i2' }]) });
+    fixture.detectChanges();
+    await settle(fixture);
+
+    const el = fixture.nativeElement as HTMLElement;
+    const details = el.querySelector('details.xd-issues')!;
+    expect(details).not.toBeNull();
+    expect(details.hasAttribute('open')).toBe(false);
+    const summary = details.querySelector('summary')!;
+    expect(summary.textContent).toContain('Contactos do XD por rever');
+    expect(summary.textContent).toContain('(2)');
+    // The full comparison stays reachable inside the disclosure.
+    expect(details.textContent).toContain('Substituir na ficha');
+    expect(details.textContent).toContain('Manter o da ficha');
+  });
+
   it('shows both values, explicit replacement text, wrap-anywhere for long emails, and no "null" label', async () => {
     const longEmail = `${'a'.repeat(120)}@exemplo-muito-comprido.pt`;
     const fixture = create({
