@@ -130,6 +130,37 @@ else
     echo 'Configure as chaves publicas no painel Admin, em Backups, para cifrar as copias seguintes.' >&2
 fi
 mv -- "$work/archive" "$archive"
-# Former retention, unchanged; the backup service removes .age copies according to the Admin policy.
-find "$backups" -maxdepth 1 -type f -name 'gabineteflow-*.tar.gz' -mtime +30 -delete
+# Retention shares the agent's guard file and lock. Only unencrypted copies are removed here: the backup
+# service removes .age copies according to the Admin policy. A failed restore test, an unreadable state or
+# no verified copy in this directory keeps everything.
+exec 9>"$backups/.retention.lock"
+flock 9
+guard_ok=1 guard_version=0 guard_state=0 floor=""
+if [[ -f $backups/.restore-guard ]]; then
+    # Same format and strictness as guard_read in backup/agente.sh.
+    while IFS= read -r line || [[ -n $line ]]; do
+        case $line in
+            version=1) guard_version=$((guard_version + 1)) ;;
+            blocked=0) guard_state=$((guard_state + 1)) ;;
+            verified=*)
+                name=${line#verified=}
+                if [[ ! $name =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz(\.age)?$ ]]; then
+                    guard_ok=0
+                elif [[ -f $backups/$name && $name > $floor ]]; then
+                    floor=$name
+                fi
+                ;;
+            *) guard_ok=0 ;;
+        esac
+    done < "$backups/.restore-guard"
+fi
+if (( guard_ok && guard_version == 1 && guard_state == 1 )) && [[ -n $floor ]]; then
+    while IFS= read -r name; do
+        rm -f -- "$backups/$name" "$backups/$name.sha256"
+    done < <(find "$backups" -mindepth 1 -maxdepth 1 -type f -name 'gabineteflow-*.tar.gz' ! -name "$floor" \
+        -mtime +30 -printf '%f\n')
+else
+    echo 'AVISO: copias antigas mantidas: sem copia verificada nesta pasta, ou ultimo teste de restauro falhado ou ilegivel.' >&2
+fi
+flock -u 9
 printf 'Backup criado: %s\n' "$archive"

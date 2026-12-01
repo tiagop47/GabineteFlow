@@ -235,6 +235,53 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
     }
 
     [Fact]
+    public async Task Restore_failure_survives_the_30_run_window_until_a_later_verified_run()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var service = scope.ServiceProvider.GetRequiredService<BackupAdministrationService>();
+        var db = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
+        // A verified run, then a failed one, then enough untested runs to push the failure out of
+        // the 30-run overview window: the alert must still see the latest non-null verdict.
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO admin.backup_runs
+                (id, trigger, requested_by, status, requested_at, started_at, finished_at, encrypted, restore_verified)
+            VALUES
+                (gen_random_uuid(), 'Schedule', 'backup-agent', 'Succeeded', now() - interval '10 days', now() - interval '10 days', now() - interval '10 days', false, true),
+                (gen_random_uuid(), 'Schedule', 'backup-agent', 'PartiallySucceeded', now() - interval '3 days', now() - interval '3 days', now() - interval '3 days', false, false)
+            """
+        );
+        for (var i = 0; i < 35; i++)
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                INSERT INTO admin.backup_runs (id, trigger, requested_by, status, requested_at, started_at, finished_at, encrypted)
+                VALUES (gen_random_uuid(), 'Schedule', 'backup-agent', 'Succeeded', now() - interval '2 days', now() - interval '2 days', now() - interval '2 days', false)
+                """
+            );
+        var overview = await service.GetAsync(default);
+        Assert.Equal(30, overview.Runs.Count);
+        Assert.DoesNotContain(overview.Runs, x => x.RestoreVerified == false);
+        Assert.NotNull(overview.RestoreTestFailureAt);
+
+        // Untested runs never clear the alert; only a later verified run does.
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO admin.backup_runs (id, trigger, requested_by, status, requested_at, started_at, finished_at, encrypted)
+            VALUES (gen_random_uuid(), 'Schedule', 'backup-agent', 'Succeeded', now(), now(), now(), false)
+            """
+        );
+        Assert.NotNull((await service.GetAsync(default)).RestoreTestFailureAt);
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            INSERT INTO admin.backup_runs
+                (id, trigger, requested_by, status, requested_at, started_at, finished_at, encrypted, restore_verified)
+            VALUES (gen_random_uuid(), 'Schedule', 'backup-agent', 'Succeeded', now(), now(), now(), false, true)
+            """
+        );
+        Assert.Null((await service.GetAsync(default)).RestoreTestFailureAt);
+    }
+
+    [Fact]
     public async Task Backups_page_requires_login_and_saves_a_destination_through_the_form()
     {
         using var anonymous = factory.CreateClient(
