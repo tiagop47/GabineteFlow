@@ -111,7 +111,7 @@ public sealed class SmsAccountConfigurationTests
         if (allowed)
             await client.PostAsync(url, new FormUrlEncodedContent(new Dictionary<string, string>()));
         else
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            await Assert.ThrowsAsync<ExternalHttpSafety.BlockedRequestException>(() =>
                 client.PostAsync(url, new FormUrlEncodedContent(new Dictionary<string, string>()))
             );
         Assert.Equal(allowed ? 1 : 0, transport.Bodies.Count);

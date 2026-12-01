@@ -1,10 +1,129 @@
 using GabineteFlow.Communications;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
 
 /// <summary>Cost, timing and provider answers that must never lose or double a mandatory SMS.</summary>
 public sealed class SmsRobustnessTests
 {
+    [Theory]
+    [InlineData(AppointmentNotificationPlanner.Reminder)]
+    [InlineData(BirthdaySchedule.MessageType)]
+    public void Mandatory_sms_retry_outlives_the_old_limit_but_other_failures_remain_bounded(
+        string messageType
+    )
+    {
+        var message = RetryMessage(messageType);
+        var now = new DateTimeOffset(2026, 11, 20, 12, 0, 0, TimeSpan.Zero);
+        var deadline = now.AddHours(8);
+
+        foreach (var delay in new[] { 1, 4, 16, 64, 64, 64 })
+        {
+            message.MarkProcessing();
+            OutboxProcessor.MarkNotAttempted(
+                message,
+                "Temporariamente indisponível",
+                now,
+                deadline,
+                "Europe/Lisbon"
+            );
+            Assert.Equal(OutboxMessageStatus.Pending, message.Status);
+            Assert.Equal(now.AddMinutes(delay), message.NextAttemptAt);
+            now = message.NextAttemptAt;
+        }
+
+        for (var failure = 1; failure < 5; failure++)
+        {
+            message.MarkProcessing();
+            message.MarkFailed("Erro interno antes do envio", now);
+            Assert.Equal(OutboxMessageStatus.Pending, message.Status);
+            Assert.Equal(now.AddMinutes(64), message.NextAttemptAt);
+            now = message.NextAttemptAt;
+        }
+
+        message.MarkProcessing();
+        message.MarkFailed("Evento já reservado", now);
+        Assert.Equal(OutboxMessageStatus.Failed, message.Status);
+        Assert.Equal(11, message.AttemptCount);
+    }
+
+    [Theory]
+    [InlineData("2026-03-28T20:59:00Z", "Europe/Lisbon", "2026-03-29T07:00:00Z", true)]
+    [InlineData("2026-10-24T20:00:00Z", "Europe/Lisbon", "2026-10-25T08:00:00Z", true)]
+    [InlineData("2026-01-15T21:59:00Z", "Atlantic/Azores", "2026-01-16T09:00:00Z", true)]
+    [InlineData("2026-03-28T20:59:00Z", "Europe/Lisbon", "2026-03-29T07:00:00Z", false)]
+    public void Mandatory_retry_uses_the_next_local_window_only_if_it_precedes_the_deadline(
+        string start,
+        string zone,
+        string opening,
+        bool useful
+    )
+    {
+        var message = RetryMessage(AppointmentNotificationPlanner.Reminder);
+        message.MarkProcessing();
+        var next = DateTimeOffset.Parse(opening);
+        OutboxProcessor.MarkNotAttempted(
+            message,
+            "Temporariamente indisponível",
+            DateTimeOffset.Parse(start),
+            useful ? next.AddMinutes(1) : next,
+            zone
+        );
+        Assert.Equal(useful ? OutboxMessageStatus.Pending : OutboxMessageStatus.Failed, message.Status);
+        if (useful)
+            Assert.Equal(next, message.NextAttemptAt);
+        else
+            Assert.Contains("contacte o paciente", message.LastError);
+    }
+
+    private static OutboxMessage RetryMessage(string type) =>
+        OutboxMessage.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "sms",
+            "+351900000000",
+            null,
+            null,
+            "Teste",
+            "key",
+            type
+        );
+
+    [Fact]
+    public async Task An_exception_during_the_provider_exchange_is_not_proof_of_no_send()
+    {
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["USendit:Username"] = "fixture",
+                    ["USendit:Password"] = "fixture",
+                }
+            )
+            .Build();
+        var gateway = new UsenditSmsGateway(
+            new InterruptedExchange(),
+            config,
+            NullLogger<UsenditSmsGateway>.Instance
+        );
+        var result = await gateway.SendAsync(
+            new(Guid.NewGuid(), "+351900000000", "Teste", "Gabinete"),
+            default
+        );
+        Assert.Equal(DeliveryOutcome.Unknown, result.Outcome);
+    }
+
+    private sealed class InterruptedExchange : HttpMessageHandler, IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken ct
+        ) => throw new InvalidOperationException("Falha sintética depois de iniciar o pedido.");
+    }
+
     [Theory]
     [InlineData("Maria da Conceição Simões", "Maria da Conceicao Simoes")]
     [InlineData("João Gonçalves Magalhães", "Joao Goncalves Magalhaes")]
