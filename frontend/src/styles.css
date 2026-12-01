@@ -214,7 +214,7 @@
     line-height: 1.6;
   }
   .subtle {
-    font-size: 13px;
+    font-size: 0.875rem;
     color: var(--color-muted);
   }
   .eyebrow {
@@ -329,18 +329,18 @@
     padding: 13px 16px;
     background: var(--color-danger-soft);
     border: 1px solid var(--color-danger);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-xl);
     color: var(--color-danger);
-    font-size: 12px;
+    font-size: 0.875rem;
     margin: 12px 0;
-    line-height: 1.7;
+    line-height: 1.5;
   }
   .success {
     padding: 13px 16px;
     background: var(--color-success-soft);
     border: 1px solid var(--color-success);
-    border-radius: var(--radius-lg);
-    font-size: 12px;
+    border-radius: var(--radius-xl);
+    font-size: 0.875rem;
     margin: 12px 0;
     color: var(--color-success);
   }
@@ -351,9 +351,9 @@
   label {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    font-size: 12px;
-    font-weight: 600;
+    gap: 6px;
+    font-size: 0.875rem;
+    font-weight: 500;
   }
   label:has(> input[type='checkbox']),
   label:has(> input[type='radio']),
@@ -375,10 +375,12 @@
     background: var(--color-surface);
     /* line-strong: a control boundary needs 3:1 (WCAG 1.4.11), as in the gfField primitive. */
     border: 1px solid var(--color-line-strong);
-    border-radius: var(--radius-lg);
+    border-radius: var(--radius-xl);
     color: var(--color-ink);
     padding: 10px 14px;
     font-size: 1rem;
+    /* Never the weight of the surrounding label. */
+    font-weight: 400;
   }
   input[type='checkbox'],
   input[type='radio'] {
@@ -501,7 +503,7 @@
   }
   .list-row strong {
     display: block;
-    font-size: 13px;
+    font-size: 0.875rem;
   }
   .list-row small {
     display: block;
@@ -569,8 +571,8 @@
     align-items: center;
     gap: 8px;
     text-decoration: none;
-    font-size: 12px;
-    margin-bottom: 24px;
+    font-size: 0.875rem;
+    margin-bottom: 16px;
   }
   @media (max-width: 720px) {
     h1 {

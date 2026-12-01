@@ -32,7 +32,6 @@ import { DonutSlice, UiDonut } from '../../shared/ui/donut';
 import {
   UiAlert,
   UiButton,
-  UiCard,
   UiEmptyState,
   UiField,
   UiSkeleton,
@@ -105,7 +104,6 @@ export function buildDailySummaryCsv(report: DailySummaryReport, clinicName: str
     PageHeader,
     UiAlert,
     UiButton,
-    UiCard,
     UiDonut,
     UiEmptyState,
     UiField,
@@ -379,8 +377,14 @@ export class Reports {
     void this.loadCashClosure();
   }
 
+  /** Only new closures are blocked: one stored by mistake must stay readable so it can be reopened. */
+  protected isFutureCashDate(): boolean {
+    return this.cashDate() > today(this.session.timeZone());
+  }
+
   async submitBlindClose(): Promise<void> {
     if (this.cashRead() !== 'absent' || this.blindForm.invalid || this.busy()) return;
+    if (this.isFutureCashDate()) return;
     const { countedCash, countedCard, countedMbWay, notes } = this.blindForm.getRawValue();
     if (countedCash === null || countedCard === null || countedMbWay === null) return;
     this.busy.set(true);

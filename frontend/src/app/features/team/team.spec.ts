@@ -1048,6 +1048,86 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(document.activeElement).toBe(panel.querySelector('input'));
   });
 
+  it('mantém o formulário de criação recolhido até ser pedido e preserva o rascunho', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const body = page.querySelector<HTMLElement>('#create-employee-body')!;
+    expect(body.hidden).toBe(true);
+
+    const toggle = Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mostrar formulário'),
+    )!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    fixture.detectChanges();
+    expect(body.hidden).toBe(false);
+
+    const name = body.querySelector<HTMLInputElement>('input')!;
+    name.value = 'Rascunho';
+    name.dispatchEvent(new Event('input'));
+    const hide = Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Ocultar formulário'),
+    )!;
+    hide.click();
+    fixture.detectChanges();
+    expect(body.hidden).toBe(true);
+
+    const show = Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Mostrar formulário'),
+    )!;
+    show.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['createForm'].controls.name.value).toBe('Rascunho');
+  });
+
+  it('resume os papéis do funcionário a partir das atribuições', () => {
+    const fixture = TestBed.createComponent(Team);
+    const instance = fixture.componentInstance;
+    expect(
+      instance['memberRoles']({
+        ...employee,
+        assignments: [
+          {
+            establishmentId: 'e1',
+            establishmentName: 'A',
+            role: 'Practitioner',
+            active: true,
+            practitionerId: null,
+            version: 1,
+          },
+          {
+            establishmentId: 'e2',
+            establishmentName: 'B',
+            role: 'Reception',
+            active: true,
+            practitionerId: null,
+            version: 1,
+          },
+          {
+            establishmentId: 'e3',
+            establishmentName: 'C',
+            role: 'Practitioner',
+            active: false,
+            practitionerId: null,
+            version: 1,
+          },
+        ],
+      }),
+    ).toBe('Funcionário · Receção');
+    expect(instance['memberRoles']({ ...employee, assignments: [] })).toBe('');
+    const revoked = {
+      establishmentId: 'e1',
+      establishmentName: 'A',
+      role: 'Reception',
+      active: false,
+      practitionerId: null,
+      version: 1,
+    };
+    expect(instance['memberRoles']({ ...employee, assignments: [revoked] })).toBe('');
+  });
+
   it('mostra o estado ocupado no botão de confirmação durante a remoção', async () => {
     const pending = new Subject<unknown>();
     mockTeamApi.delete.mockReturnValue(pending);

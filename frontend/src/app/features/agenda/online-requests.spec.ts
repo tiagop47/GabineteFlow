@@ -517,4 +517,88 @@ describe('Online requests', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(body.querySelector('[role="alert"]')?.textContent).toContain('Tentar novamente');
   });
+
+  function stubCompactViewport(): () => void {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn(
+      (query) =>
+        Object.assign(new EventTarget(), {
+          matches: query === '(max-width: 1023px)',
+          media: query,
+        }) as MediaQueryList,
+    );
+    return () => {
+      window.matchMedia = original;
+    };
+  }
+
+  it('recolhe por omissão num ecrã compacto e mostra um resumo do próximo pedido', async () => {
+    const restore = stubCompactViewport();
+    try {
+      const fixture = await start(request);
+      const html = fixture.nativeElement as HTMLElement;
+      const body = html.querySelector<HTMLElement>('#online-requests-body')!;
+      const toggle = html.querySelector<HTMLButtonElement>(
+        '[aria-controls="online-requests-body"]',
+      )!;
+      expect(body.hidden).toBe(true);
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(toggle.textContent).toContain('Abrir');
+      expect(html.querySelector('gf-badge')?.textContent?.trim()).toBe('1');
+      expect(html.textContent).toContain('Próximo:');
+      expect(html.textContent).toContain(request.patientName);
+
+      toggle.click();
+      fixture.detectChanges();
+      expect(body.hidden).toBe(false);
+      expect(buttons(html, 'Aceitar')[0]).toBeDefined();
+    } finally {
+      restore();
+    }
+  });
+
+  it('mantém a recuperação visível quando a leitura falha num ecrã compacto', async () => {
+    const restore = stubCompactViewport();
+    try {
+      api.pending.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      const fixture = TestBed.createComponent(OnlineRequests);
+      fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const html = fixture.nativeElement as HTMLElement;
+      const body = html.querySelector<HTMLElement>('#online-requests-body')!;
+      expect(body.hidden).toBe(false);
+      expect(body.textContent).toContain('Tentar novamente');
+    } finally {
+      restore();
+    }
+  });
+
+  it('mantém o erro de uma ação visível com o painel recolhido', async () => {
+    api.pending.mockReturnValue(of([request]));
+    api.approve.mockReturnValue(throwError(() => new Error('offline')));
+    const fixture = TestBed.createComponent(OnlineRequests);
+    fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const html = fixture.nativeElement as HTMLElement;
+    const body = html.querySelector<HTMLElement>('#online-requests-body')!;
+    const toggle = html.querySelector<HTMLButtonElement>('[aria-controls="online-requests-body"]')!;
+    toggle.click();
+    fixture.detectChanges();
+    expect(body.hidden).toBe(true);
+
+    accept(html);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(body.hidden).toBe(true);
+    const alert = html.querySelector('section [role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(body.contains(alert)).toBe(false);
+  });
 });

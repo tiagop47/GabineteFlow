@@ -213,3 +213,38 @@
   color: var(--color-brand-700);
   font-weight: 500;
 }
+
+/* Contact card: even rhythm and an aligned definition list (shared rules mix units). */
+.patient-contact-panel .large.avatar {
+  margin-bottom: 0;
+}
+
+.patient-contact-panel .contact-list {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  column-gap: 1rem;
+  row-gap: 0.75rem;
+  align-items: baseline;
+  margin-block: 1rem;
+}
+
+.patient-contact-panel .contact-list dt,
+.patient-contact-panel .contact-list dd {
+  margin: 0;
+}
+
+/* Beside the history the card is narrow: labels go above, so phone numbers stay on one line. */
+@media (min-width: 951px) {
+  .patient-contact-panel .contact-list {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 0.25rem;
+  }
+  .patient-contact-panel .contact-list dd:not(:last-child) {
+    margin-bottom: 0.75rem;
+  }
+}
+
+/* The shared width:100% plus margin-left pushed the status badge past the card padding. */
+.timeline-item {
+  width: calc(100% - 5px);
+}

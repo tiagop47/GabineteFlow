@@ -88,6 +88,18 @@ describe('Recebimento da marcação', () => {
     expect(api.addCashMovement.mock.calls[1]).toEqual(api.addCashMovement.mock.calls[0]);
   });
 
+  it('só oferece o pagamento de um pedido online depois de aceite, salvo para retomar uma tentativa', () => {
+    const labels = (root: HTMLElement) =>
+      Array.from(root.querySelectorAll('button')).map((button) => button.textContent!.trim());
+    expect(labels(mount().nativeElement)).toContain('Registar pagamento');
+
+    api.appointment.mockReturnValue(
+      of({ ...details, appointment: { ...appointment, pendingApproval: true } }),
+    );
+    const fixture = mount();
+    expect(labels(fixture.nativeElement)).not.toContain('Registar pagamento');
+  });
+
   it('protege o rascunho ao abrir a ficha e só permite descartar quando a operação termina', () => {
     const fixture = mount();
     const component = fixture.componentInstance;

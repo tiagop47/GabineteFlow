@@ -65,7 +65,7 @@
             [attr.aria-describedby]="patientRequired() ? 'booking-patient-error' : null"
             type="search"
             enterkeyhint="search"
-            placeholder="Pesquisar nome ou NIF"
+            placeholder="Nome, telemóvel ou NIF"
             maxlength="100"
             autocomplete="off"
             (keydown.enter)="$event.preventDefault()"
@@ -88,14 +88,14 @@
             ><small>{{ patient.phone || patient.email || 'Cliente selecionado' }}</small></span
           ><button gfButton variant="quiet" type="button" (click)="changePatient()">Alterar</button>
         </div>
-        } @else if (searching()) {
+        } @else if (searching() && search.value.trim()) {
         <p class="help" role="status">A procurar clientes…</p>
         } @else if (searchError()) {
         <p class="field-error" role="alert">{{ searchError() }}</p>
         <button gfButton type="button" variant="secondary" (click)="retrySearch()">
           Tentar novamente
         </button>
-        } @else {
+        } @else if (search.value.trim()) {
         <div class="patient-options" role="group" aria-label="Resultados da pesquisa">
           @for (patient of patients(); track patient.id) {
           <button type="button" class="min-h-10" (click)="selected.set(patient)">
@@ -110,6 +110,10 @@
           </p>
           }
         </div>
+        } @else if (session.ownAgendaOnly()) {
+        <p class="help">
+          Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.
+        </p>
         }
       </div>
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2">

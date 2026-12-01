@@ -160,6 +160,9 @@
   </section>
   } @else {
   <nav class="rounded-2xl bg-subtle p-2" aria-label="Etapas da marcação">
+    <p class="m-0 px-3 pt-1 pb-2 text-sm font-medium text-ink sm:hidden">
+      Passo {{ step() + 1 }} de {{ labels.length }} · {{ labels[step()] }}
+    </p>
     <ol class="m-0 grid list-none grid-cols-4 gap-1 p-0 sm:gap-2">
       @for (label of labels; track $index) {
       <li class="min-w-0">
@@ -176,7 +179,7 @@
             aria-hidden="true"
             >{{ $index + 1 }}</span
           >
-          <span>{{ label }}</span>
+          <span class="max-sm:sr-only">{{ label }}</span>
         </button>
       </li>
       }
@@ -250,7 +253,7 @@
                 {{ s.durationMinutes }} minutos
               </span>
             </span>
-            <span class="shrink-0 text-lg text-brand-700" aria-hidden="true">→</span>
+            <gf-icon name="arrowRight" class="shrink-0 text-lg text-brand-700" />
           </span>
         </button>
         } @empty {

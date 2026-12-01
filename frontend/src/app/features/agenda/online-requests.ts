@@ -19,7 +19,7 @@ import { errorMessage } from '../../core/errors';
 import { Session } from '../../core/auth';
 import { Icon } from '../../shared/icon';
 import { Dialog } from '../../shared/dialog';
-import { ListPages, paged } from '../../shared/paged';
+import { ListPages, compactScreen, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 import { BookingProposal } from '../online-booking/booking-proposal';
@@ -81,10 +81,19 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
           }
         }
       </p>
+      @if (!isOpen() && nextRequest(); as next) {
+        <p class="m-0 px-4 pb-2 text-sm text-muted">
+          Próximo: {{ day(next.startsAt) }} · {{ time(next.startsAt) }} ·
+          {{ next.patientName }}
+        </p>
+      }
+      @if (error()) {
+        <gf-alert tone="danger" class="mx-4 mb-3 wrap-anywhere">{{ error() }}</gf-alert>
+      }
       <div
         id="online-requests-body"
         [hidden]="!isOpen()"
-        class="max-h-64 overflow-y-auto border-t border-line px-4 py-2 md:max-h-44"
+        class="border-t border-line px-4 py-2"
         [attr.aria-busy]="loadingRequests()"
       >
         @if (loadError()) {
@@ -101,9 +110,6 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
               {{ loadingRequests() ? 'A carregar…' : 'Tentar novamente' }}
             </button>
           </gf-alert>
-        }
-        @if (error()) {
-          <gf-alert tone="danger" class="mb-3 wrap-anywhere">{{ error() }}</gf-alert>
         }
         @if (requests().length) {
           <p class="m-0 mb-1 text-xs text-muted">
@@ -490,10 +496,19 @@ export class OnlineRequests implements OnInit {
   protected readonly loadError = signal<string | null>(null);
   protected readonly loadingRequests = signal(false);
   protected readonly expanded = signal<boolean | null>(null);
+  private readonly compact = compactScreen();
   protected readonly isOpen = computed(() => {
+    // A failed read must stay reachable even on a compact screen that defaults to collapsed.
+    if (this.loadError()) return true;
     const manual = this.expanded();
     if (manual !== null) return manual;
-    return this.requests().length > 0 || !!this.loadError() || !!this.error();
+    return this.requests().length > 0 && !this.compact();
+  });
+  /** One-line summary of the soonest request, shown while the panel is collapsed. */
+  protected readonly nextRequest = computed(() => {
+    const items = this.requests();
+    if (!items.length) return null;
+    return items.reduce((a, b) => (Date.parse(a.startsAt) <= Date.parse(b.startsAt) ? a : b));
   });
   protected readonly chosen = signal<Partial<Record<string, string | null>>>({});
   private readonly proposalDayHeadingEl =

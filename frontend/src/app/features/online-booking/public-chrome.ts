@@ -14,10 +14,11 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { OnlineBookingApi, PublicStoreItem } from './online-booking-api';
 import { RouterLink } from '@angular/router';
+import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { safePublicBookingImageUrl } from './public-presentation';
 
-function initials(name: string): string {
+export function initials(name: string): string {
   return name
     .trim()
     .split(/\s+/)
@@ -58,7 +59,7 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
 
 @Component({
   selector: 'gf-public-header',
-  imports: [RouterLink, ...UI_PRIMITIVES],
+  imports: [RouterLink, Icon, ...UI_PRIMITIVES],
   host: {
     class: 'sticky top-0 z-20 block border-b border-line/80 bg-canvas/90 backdrop-blur-md',
     '(document:click)': 'onOutsideClick($event)',
@@ -83,7 +84,7 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
               (click)="toggleStores()"
             >
               <span class="truncate">{{ name }}</span>
-              <span aria-hidden="true">▾</span>
+              <gf-icon name="chevronDown" class="text-muted" />
             </button>
             @if (storesOpen()) {
               <nav
@@ -163,7 +164,7 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
           class="ml-auto min-h-11 shrink-0 rounded-full! whitespace-nowrap"
           [routerLink]="['/g', slug()]"
         >
-          <span aria-hidden="true">←</span> Página inicial
+          <gf-icon name="arrow" /> Página inicial
         </a>
       }
     </header>

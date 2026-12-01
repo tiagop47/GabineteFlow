@@ -15,34 +15,15 @@
 <section class="panel">
   <div class="toolbar flex-col items-stretch gap-3 md:flex-row md:items-center">
     <label class="search-box flex-1"
-      ><span class="sr-only">Pesquisar clientes por nome ou NIF</span
+      ><span class="sr-only">Pesquisar clientes por nome, telemóvel ou NIF</span
       ><gf-icon name="search" /><input
         type="search"
         [formControl]="list.query"
-        placeholder="Pesquisar por nome ou NIF…"
+        placeholder="Nome, telemóvel ou NIF…"
         maxlength="100"
     /></label>
     <div class="flex flex-wrap items-center gap-2">
-      @if (xdAvailable()) {
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        (click)="syncing.set(true)"
-        title="Mostra o que vai mudar antes de importar ou atualizar os clientes do XD"
-      >
-        <gf-icon name="link" />Sincronizar XD
-      </button>
-      <button
-        gfButton
-        variant="secondary"
-        type="button"
-        (click)="importing.set(true)"
-        title="Pesquisar especificamente na base XD"
-      >
-        <gf-icon name="search" />Pesquisa avulsa XD
-      </button>
-      } @if (session.isAdmin()) {
+      @if (session.isAdmin()) {
       <button
         gfButton
         variant="secondary"
@@ -52,6 +33,27 @@
         (click)="toggleArchived()"
       >
         Arquivados
+      </button>
+      } @if (xdAvailable()) {
+      <button
+        gfButton
+        variant="quiet"
+        type="button"
+        class="max-sm:px-2!"
+        (click)="syncing.set(true)"
+        title="Mostra o que vai mudar antes de importar ou atualizar os clientes do XD"
+      >
+        <gf-icon name="link" class="max-sm:hidden!" />Sincronizar XD
+      </button>
+      <button
+        gfButton
+        variant="quiet"
+        type="button"
+        class="max-sm:px-2!"
+        (click)="importing.set(true)"
+        title="Pesquisar especificamente na base XD"
+      >
+        <gf-icon name="search" class="max-sm:hidden!" />Pesquisa avulsa XD
       </button>
       }
     </div>
@@ -142,7 +144,7 @@
   } @else if (list.query.value) {
   <gf-empty-state
     title="Não encontrámos esse cliente."
-    description="Experimente outro nome ou NIF."
+    description="Experimente outro nome, telemóvel ou NIF."
   />
   } @else if (archivedOnly()) {
   <gf-empty-state

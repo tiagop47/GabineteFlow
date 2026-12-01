@@ -1,12 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  HostListener,
   computed,
   DestroyRef,
   effect,
   inject,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -116,7 +119,6 @@ export class CashRegister {
   protected readonly loadError = signal('');
   protected readonly reconNeedsRefresh = signal(true);
   private destroyed = false;
-  protected readonly skeletons = [1, 2, 3, 4];
   protected readonly reconLoading = signal(false);
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
@@ -126,6 +128,9 @@ export class CashRegister {
   protected readonly movementError = signal('');
   protected readonly notice = signal('');
   protected readonly activeTab = signal<'movements' | 'reconciliation'>('movements');
+  protected readonly moreActionsOpen = signal(false);
+  private readonly moreActionsToggle =
+    viewChild<ElementRef<HTMLButtonElement>>('moreActionsToggle');
   protected readonly pendingMovement = signal<CashMovementAttempt | null>(null);
   protected readonly movementRecoveryUnreadable = signal(false);
   protected readonly showDiscardConfirm = signal(false);
@@ -410,6 +415,39 @@ export class CashRegister {
   protected selectTab(tab: 'movements' | 'reconciliation'): void {
     this.activeTab.set(tab);
     if (this.reconNeedsRefresh()) void this.loadReconciliation();
+  }
+
+  protected toggleMoreActions(): void {
+    this.moreActionsOpen.update((open) => !open);
+  }
+
+  protected closeMoreActions(restoreFocus = false): void {
+    if (!this.moreActionsOpen()) return;
+    this.moreActionsOpen.set(false);
+    if (restoreFocus) {
+      setTimeout(() => this.moreActionsToggle()?.nativeElement.focus());
+    }
+  }
+
+  protected onMoreActionsFocusOut(event: FocusEvent): void {
+    const container = event.currentTarget as HTMLElement | null;
+    if (
+      this.moreActionsOpen() &&
+      container &&
+      !container.contains(event.relatedTarget as Node | null)
+    ) {
+      this.moreActionsOpen.set(false);
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  protected onDocumentEscape(): void {
+    if (!this.moreActionsOpen()) return;
+    const container = this.moreActionsToggle()?.nativeElement.parentElement;
+    // Only answer Escape aimed at the disclosure; dialogs handle their own.
+    if (container?.contains(container.ownerDocument.activeElement)) {
+      this.closeMoreActions(true);
+    }
   }
 
   protected navigateTabs(

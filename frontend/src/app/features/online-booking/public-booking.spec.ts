@@ -1408,6 +1408,19 @@ describe('Marcação online para o cliente', () => {
     expect(sessionStorage.getItem(draftKey)).toBeNull();
   });
 
+  it('resume a etapa atual e mantém o nome acessível de cada passo', () => {
+    const nav = (fixture.nativeElement as HTMLElement).querySelector(
+      'nav[aria-label="Etapas da marcação"]',
+    )!;
+    expect(nav.textContent).toContain('Passo 1 de 4 · Serviço');
+    const steps = Array.from(nav.querySelectorAll('button'));
+    expect(steps).toHaveLength(4);
+    const names = ['Serviço', 'Horário', 'Os seus dados', 'Rever pedido'];
+    steps.forEach((step, index) => expect(step.textContent).toContain(names[index]));
+    expect(steps[0].getAttribute('aria-current')).toBe('step');
+    expect(steps[1].getAttribute('aria-current')).toBeNull();
+  });
+
   it('repõe o título dinâmico do gabinete depois de limpar o ?retomar= do URL', async () => {
     fixture.destroy();
     const day = addDays(today('UTC'), 2);

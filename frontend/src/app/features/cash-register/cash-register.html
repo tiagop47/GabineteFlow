@@ -1,12 +1,56 @@
 <gf-page-header
   class="md:flex-col! md:items-stretch! xl:flex-row! xl:items-end!"
   title="Caixa"
-  description="Entradas e saídas do dia e conferência com a faturação do XD. O GabineteFlow não emite faturas; a faturação é feita no XD."
+  description="Movimentos de caixa do dia. As faturas são emitidas no XD."
 >
   <div actions class="cash-actions">
-    <a gfButton variant="secondary" routerLink="/vendas"><gf-icon name="bag" /> Nova venda</a>
-
     <a gfButton variant="secondary" routerLink="/relatorios">Fechar caixa</a>
+
+    <div class="relative" (focusout)="onMoreActionsFocusOut($event)">
+      <button
+        #moreActionsToggle
+        type="button"
+        gfButton
+        variant="secondary"
+        aria-controls="cash-more-actions"
+        [attr.aria-expanded]="moreActionsOpen()"
+        (click)="toggleMoreActions()"
+      >
+        Mais ações <gf-icon name="chevronDown" />
+      </button>
+      <div
+        id="cash-more-actions"
+        [hidden]="!moreActionsOpen()"
+        class="absolute right-0 z-20 mt-1 flex w-72 flex-col gap-0.5 rounded-xl border border-line bg-surface p-2 text-left shadow-card"
+      >
+        <a
+          gfButton
+          variant="quiet"
+          class="w-full justify-start"
+          routerLink="/vendas"
+          (click)="moreActionsOpen.set(false)"
+        >
+          <gf-icon name="bag" /> Nova venda
+        </a>
+        <button
+          type="button"
+          gfButton
+          variant="quiet"
+          class="w-full justify-start"
+          [disabled]="loading() || !summary() || !!loadError()"
+          [attr.title]="printSummaryTitle()"
+          [attr.aria-describedby]="loadError() && summary() ? 'cash-print-disabled-note' : null"
+          (click)="moreActionsOpen.set(false); openSummaryTicket()"
+        >
+          <gf-icon name="printer" /> Imprimir resumo do dia
+        </button>
+        @if (loadError() && summary()) {
+        <p id="cash-print-disabled-note" class="m-0 px-3 pt-1 pb-0.5 text-xs text-muted">
+          Atualize os movimentos para imprimir o resumo.
+        </p>
+        }
+      </div>
+    </div>
 
     <button
       type="button"
@@ -21,29 +65,12 @@
     >
       <gf-icon name="plus" /> Registar movimento
     </button>
-
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="loading() || !summary() || !!loadError()"
-      [attr.title]="printSummaryTitle()"
-      [attr.aria-describedby]="loadError() && summary() ? 'cash-print-disabled-note' : null"
-      (click)="openSummaryTicket()"
-    >
-      <gf-icon name="printer" /> Imprimir resumo do dia
-    </button>
-    @if (loadError() && summary()) {
-    <p id="cash-print-disabled-note" class="m-0 basis-full text-xs text-muted md:text-right">
-      Atualize os movimentos para imprimir o resumo.
-    </p>
-    }
   </div>
 </gf-page-header>
 
 <div class="cash-filters">
   <label class="cash-date">
-    Dia da caixa
+    <span class="cash-date-label">Dia da caixa</span>
     <input gfField type="date" [value]="selectedDate()" (change)="onDateChange($event)" />
   </label>
 </div>
@@ -134,14 +161,24 @@
 } @if (loading() && !summary()) {
 <p class="sr-only" role="status">A carregar movimentos de caixa.</p>
 <div aria-hidden="true">
-  <div class="cash-kpis mb-6 grid grid-cols-2 gap-3 *:min-h-37 lg:grid-cols-4 lg:*:min-h-32">
-    @for (item of skeletons; track item) {
+  <div class="cash-kpis mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <div gfCard class="col-span-2 p-4 lg:col-span-1">
+      <gf-skeleton width="half" />
+      <gf-skeleton class="mt-3" />
+      <gf-skeleton class="mt-3" width="quarter" />
+    </div>
     <div gfCard class="p-4">
       <gf-skeleton width="half" />
       <gf-skeleton class="mt-3" width="three-quarters" />
-      <gf-skeleton class="mt-3" width="quarter" />
     </div>
-    }
+    <div gfCard class="p-4">
+      <gf-skeleton width="half" />
+      <gf-skeleton class="mt-3" width="three-quarters" />
+    </div>
+    <div gfCard class="col-span-2 p-4 lg:col-span-1">
+      <gf-skeleton width="half" />
+      <gf-skeleton class="mt-3" width="three-quarters" />
+    </div>
   </div>
   <div class="panel">
     <gf-skeleton width="quarter" />
@@ -152,10 +189,18 @@
 </div>
 } @else if (summary(); as sum) {
 <!-- KPI Dashboard Grid -->
-<div class="cash-kpis mb-6 grid grid-cols-2 gap-3 *:min-h-37 lg:grid-cols-4 lg:*:min-h-32">
+<div class="cash-kpis mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+  <div gfCard class="cash-kpi-hero col-span-2 p-4 lg:col-span-1">
+    <p class="m-0 text-sm font-medium text-muted">Saldo esperado na gaveta</p>
+    <p class="mt-1 mb-0 text-3xl font-semibold text-brand-700 tabular-nums">
+      {{ sum.expectedCashDrawer | number: '1.2-2' }} €
+    </p>
+    <p class="mt-1 mb-0 text-xs text-muted">Valor físico que deve estar na gaveta</p>
+  </div>
+
   <div gfCard class="p-4">
     <p class="m-0 text-sm text-muted">Fundo de maneio</p>
-    <p class="mt-1 mb-0 text-2xl font-semibold tabular-nums">
+    <p class="mt-1 mb-0 text-xl font-semibold tabular-nums">
       {{ sum.totalFloat | number: '1.2-2' }} €
     </p>
     <p class="mt-1 mb-0 text-xs text-muted">Abertura de caixa do dia</p>
@@ -163,7 +208,7 @@
 
   <div gfCard class="p-4">
     <p class="m-0 text-sm text-muted">Total de entradas</p>
-    <p class="mt-1 mb-0 text-2xl font-semibold text-success tabular-nums">
+    <p class="mt-1 mb-0 text-xl font-semibold text-success tabular-nums">
       {{ sum.totalIncome | number: '1.2-2' }} €
     </p>
     <p class="mt-1 mb-0 text-xs text-muted">
@@ -172,23 +217,15 @@
     </p>
   </div>
 
-  <div gfCard class="p-4">
+  <div gfCard class="col-span-2 p-4 lg:col-span-1">
     <p class="m-0 text-sm text-muted">Saídas e sangrias</p>
-    <p class="mt-1 mb-0 text-2xl font-semibold text-danger tabular-nums">
+    <p class="mt-1 mb-0 text-xl font-semibold text-danger tabular-nums">
       {{ (sum.totalExpense + sum.totalWithdrawal) | number: '1.2-2' }} €
     </p>
     <p class="mt-1 mb-0 text-xs text-muted">
       Despesas: {{ sum.totalExpense | number: '1.2-2' }} € · Sangrias: {{ sum.totalWithdrawal |
       number: '1.2-2' }} €
     </p>
-  </div>
-
-  <div gfCard class="border-l-4 border-brand-700 p-4">
-    <p class="m-0 text-sm text-muted">Saldo esperado na gaveta</p>
-    <p class="mt-1 mb-0 text-2xl font-semibold text-brand-700 tabular-nums">
-      {{ sum.expectedCashDrawer | number: '1.2-2' }} €
-    </p>
-    <p class="mt-1 mb-0 text-xs text-muted">Valor físico que deve estar na gaveta</p>
   </div>
 </div>
 
@@ -350,8 +387,8 @@
     </button>
   </div>
   } @if (reconciliation(); as rec) {
-  <div class="panel">
-    <div gfCard class="mb-4 border-l-4 border-info p-4">
+  <div class="flex flex-col gap-6">
+    <div gfCard class="border-l-4 border-info p-4">
       <p class="m-0 text-sm text-muted">Conferência com o XD</p>
       <p class="mt-1 mb-0 text-2xl font-semibold text-brand-700 tabular-nums">
         {{ rec.xdConnected ? (rec.xdTotal | number: '1.2-2') + ' €' : 'Indisponível' }}
@@ -428,7 +465,7 @@
       </div>
     </div>
 
-    <div class="rec-box mt-4 bg-surface">
+    <div class="rec-box">
       <h4>Diferenças</h4>
       <div class="rec-row">
         <span>Total recebido no GabineteFlow:</span>

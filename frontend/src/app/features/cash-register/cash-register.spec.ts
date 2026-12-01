@@ -674,6 +674,36 @@ describe('Cash register availability', () => {
     expect(day.closest('label')?.textContent).toContain('Dia da caixa');
   });
 
+  it('folds secondary header actions into an accessible Mais ações disclosure', async () => {
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+
+    const toggle = Array.from(page.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
+      b.textContent?.includes('Mais ações'),
+    )!;
+    const panel = page.querySelector<HTMLElement>('#cash-more-actions')!;
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.hidden).toBe(true);
+    // Secondary actions stay reachable while folded.
+    expect(panel.textContent).toContain('Nova venda');
+    expect(panel.textContent).toContain('Imprimir resumo do dia');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.hidden).toBe(false);
+
+    toggle.focus();
+    toggle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(panel.hidden).toBe(true);
+    expect(document.activeElement).toBe(toggle);
+  });
+
   it('does not let an older response replace cash for the selected date', async () => {
     const older = new Subject<CashRegisterSummary>();
     const newer = new Subject<CashRegisterSummary>();

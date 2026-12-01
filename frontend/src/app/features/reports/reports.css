@@ -110,22 +110,11 @@
   background-color: var(--color-subtle);
 }
 
-/* Main Panel */
-.panel {
-  background: var(--paper, var(--color-surface));
-  border: 1px solid var(--line, var(--color-line));
-  border-radius: var(--radius-lg);
-  padding: 2rem;
-  margin-bottom: 2rem;
-}
+/* Main Panel: the shared .panel already supplies surface, radius-xl and padding. */
 
-/* Filter Box / Blind Box */
+/* Filter Box / Blind Box: flat grouping on the panel surface, no nested card. */
 .blind-box {
-  background: var(--color-canvas);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  padding: 1.5rem;
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
 }
 
 .form-grid-3 {
@@ -140,7 +129,7 @@
   flex-direction: column;
   gap: 0.4rem;
   font-size: 0.875rem;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--color-ink);
 }
 
@@ -159,6 +148,16 @@
   pointer-events: none;
 }
 
+/* Daily summary KPIs sit flat on the panel, separated by space instead of nested cards. */
+.daily-kpi-grid {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-line);
+}
+
+.daily-donut-card {
+  min-width: 0;
+}
+
 /* ==========================================================================
    KPI CARDS GRID (ULTRA-POLIDO & MODULAR)
    ========================================================================== */
@@ -167,22 +166,18 @@
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 1.25rem;
   margin: 1.5rem 0 2rem 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-line);
 }
 
 .kpi-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  padding: 1.35rem 1.5rem;
   display: flex;
   flex-direction: column;
-  position: relative;
-  overflow: hidden;
+  padding: 0;
 }
 
-.kpi-card.highlight {
-  border-color: var(--color-brand-700);
-  background: var(--color-canvas);
+.kpi-card.highlight .kpi-label {
+  color: var(--color-brand-700);
 }
 
 .kpi-label {
@@ -208,37 +203,37 @@
 
 /* Difference / Status Banners */
 .diff-banner {
-  padding: 1.25rem 1.75rem;
-  border-radius: var(--radius-md);
-  margin-bottom: 2rem;
+  padding: 1rem 1.25rem;
+  border-radius: var(--radius-xl);
+  margin-bottom: 1.5rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 1.25rem;
+  gap: 1rem;
 }
 
 .diff-banner.exact {
   background: var(--color-success-soft);
-  border: 2px solid var(--color-success);
+  border: 1px solid var(--color-success);
   color: var(--color-ink);
 }
 
 .diff-banner.shortage {
   background: var(--color-danger-soft);
-  border: 2px solid var(--color-danger);
+  border: 1px solid var(--color-danger);
   color: var(--color-ink);
 }
 
 .diff-banner.overage {
   background: var(--color-warning-soft);
-  border: 2px solid var(--color-warning);
+  border: 1px solid var(--color-warning);
   color: var(--color-ink);
 }
 
 .diff-title {
-  font-size: 1.25rem;
-  font-weight: 800;
+  font-size: 1.05rem;
+  font-weight: 600;
   margin: 0;
 }
 
@@ -255,7 +250,7 @@
   border-spacing: 0;
   margin: 1.5rem 0 2.5rem 0;
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-xl);
   overflow: hidden;
 }
 
@@ -269,9 +264,7 @@
 .report-table th {
   background: var(--color-subtle);
   font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-weight: 600;
   color: var(--color-muted);
 }
 
@@ -383,7 +376,7 @@
   max-width: 900px;
   margin: 2rem auto;
   padding: 3rem 2.5rem;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   background: var(--color-surface);
   border: 1px solid var(--color-line);
 }
@@ -432,15 +425,15 @@
   display: flex;
   gap: 1rem;
   padding: 1.25rem;
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
+  border-radius: var(--radius-xl);
+  background: var(--color-subtle);
   border: 1px solid var(--color-line);
 }
 
 .icon-circle {
   width: 42px;
   height: 42px;
-  border-radius: var(--radius-md);
+  border-radius: 9999px;
   background: var(--color-subtle);
   color: var(--color-ink);
   border: 1px solid var(--color-line);
@@ -472,7 +465,7 @@
 .status-box {
   background: var(--color-surface);
   border: 1px solid var(--color-brand-700);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-xl);
   padding: 1.25rem 1.5rem;
   color: var(--color-ink);
 }
@@ -498,11 +491,14 @@
   .tab-btn {
     flex: 1 1 0;
     min-width: 0;
-    padding: 0.75rem 0.5rem;
+    justify-content: center;
+    padding: 0.75rem 0.25rem;
     font-size: 0.875rem;
   }
-  .panel,
-  .blind-box {
+  .tab-btn gf-icon {
+    display: none;
+  }
+  .panel {
     padding: 1rem;
   }
 }

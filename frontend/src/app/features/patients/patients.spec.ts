@@ -139,7 +139,7 @@ describe('Lista de clientes', () => {
 
     const state = element.querySelector('gf-empty-state')?.textContent ?? '';
     expect(state).toContain('Não encontrámos esse cliente.');
-    expect(state).toContain('Experimente outro nome ou NIF.');
+    expect(state).toContain('Experimente outro nome, telemóvel ou NIF.');
     expect(element.textContent).not.toContain('Criar cliente');
     fixture.destroy();
   });

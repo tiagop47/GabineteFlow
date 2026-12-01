@@ -73,29 +73,19 @@
   margin-bottom: 8px;
   padding: 8px 18px;
   border-radius: 999px;
-  background: var(--color-brand-700);
-  color: var(--color-surface);
+  /* Tonal: always at the top, but the solid green stays for the page's own primary action. */
+  background: var(--color-brand-100);
+  color: var(--color-brand-800);
   font-weight: 600;
-  box-shadow: var(--shadow-card);
-  transition:
-    background var(--duration-micro) var(--ease-motion),
-    box-shadow var(--duration-micro) var(--ease-motion);
+  transition: background var(--duration-micro) var(--ease-motion);
 }
 .main-nav a.nav-pos-cta gf-icon {
-  color: var(--color-surface);
+  color: var(--color-brand-700);
 }
-.main-nav a.nav-pos-cta:hover {
-  background: var(--color-brand-800);
-  box-shadow: var(--shadow-card-hover);
-}
+.main-nav a.nav-pos-cta:hover,
 .main-nav a.nav-pos-cta.active {
-  background: var(--color-brand-800);
-  color: var(--color-surface);
-  font-weight: 600;
-  box-shadow: var(--shadow-card-hover);
-}
-.main-nav a.nav-pos-cta.active gf-icon {
-  color: var(--color-surface);
+  background: var(--color-brand-200);
+  color: var(--color-brand-900);
 }
 .nav-divider {
   margin: 6px 8px;
@@ -604,22 +594,14 @@ main {
   .nav-group-toggle {
     min-height: 48px;
   }
-  .main-nav a.active,
-  .main-nav a.nav-pos-cta.active {
+  .main-nav a.active:not(.nav-pos-cta) {
     background: var(--color-brand-100);
     color: var(--color-brand-800);
     box-shadow: none;
   }
-  .main-nav a.nav-pos-cta.active gf-icon {
-    color: var(--color-brand-700);
-  }
   .main-nav a:focus-visible,
   .nav-group-toggle:focus-visible {
     outline-offset: -2px;
-  }
-  .main-nav a.nav-pos-cta:not(.active):focus-visible {
-    outline-color: var(--color-surface);
-    outline-offset: -4px;
   }
   .nav-backdrop {
     display: block;

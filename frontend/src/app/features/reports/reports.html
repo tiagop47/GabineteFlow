@@ -86,7 +86,7 @@
     <button
       type="button"
       gfButton
-      variant="primary"
+      variant="secondary"
       [disabled]="!cashConfirmed()"
       (click)="printA4()"
     >
@@ -104,7 +104,7 @@
     </button>
     <button
       gfButton
-      variant="primary"
+      variant="secondary"
       class="min-h-11"
       [disabled]="!canPrintDailySummary()"
       (click)="printA4()"
@@ -115,7 +115,7 @@
     <button
       type="button"
       gfButton
-      variant="primary"
+      variant="secondary"
       [disabled]="!canPrintActivity()"
       (click)="printA4()"
     >
@@ -134,7 +134,7 @@
     [attr.aria-pressed]="activeTab() === 'cash-close'"
     (click)="activeTab.set('cash-close')"
   >
-    <gf-icon name="wallet" /> Fecho de caixa e conferência com o XD
+    <gf-icon name="wallet" /> Fecho de caixa
   </button>
   @if (session.isAdmin()) {
   <button
@@ -198,12 +198,13 @@
           previamente o esperado. Introduza 0 quando o total contado for zero.
         </p>
       </div>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-3">
         <label for="cash-date-input" class="text-sm font-medium">Data do caixa:</label>
         <input
           id="cash-date-input"
           gfField
           type="date"
+          class="min-h-11 w-auto"
           [value]="cashDate()"
           [disabled]="busy()"
           (change)="onCashDateChange($event)"
@@ -334,7 +335,8 @@
           </div>
 
           <gf-alert tone="warning" class="mt-5 block" id="cash-close-warning">
-            Isto fecha o dia; para corrigir é preciso o líder reabrir.
+            @if (isFutureCashDate()) { Não é possível fechar um dia futuro. Escolha uma data até
+            hoje. } @else { Isto fecha o dia; para corrigir é preciso o líder reabrir. }
           </gf-alert>
           <div class="mt-5 flex justify-end">
             <button
@@ -342,7 +344,7 @@
               gfButton
               variant="primary"
               aria-describedby="cash-close-warning"
-              [disabled]="busy() || blindForm.invalid"
+              [disabled]="busy() || blindForm.invalid || isFutureCashDate()"
             >
               {{ busy() ? 'A conferir…' : 'Conferir e gerar relatório de fecho' }}
             </button>
@@ -466,7 +468,7 @@
   </div>
 
   <!-- Auditoria com Faturação XD -->
-  <div class="mt-6 rounded-md border border-line bg-subtle p-4">
+  <div class="mt-6 rounded-xl border border-line bg-subtle p-4">
     <h4 class="m-0 mb-2 text-ink">Auditoria de faturação com o XD</h4>
     @if (res.reconciliation.xdConnected) {
     <p class="m-0 text-sm text-ink">
@@ -561,8 +563,8 @@
     </div>
     } @else if (dailySummary()?.report; as summary) {
     <!-- KPIs do dia -->
-    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-      <div gfCard class="p-4 md:p-5">
+    <div class="daily-kpi-grid grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div>
         <p class="m-0 text-sm font-medium text-muted">Total do dia</p>
         <p class="mt-1 mb-0 text-2xl font-semibold text-ink tabular-nums">
           {{ summary.revenue.total | currency: 'EUR' }}
@@ -570,7 +572,7 @@
         <p class="mt-1 mb-0 text-xs text-muted">Data: {{ summary.date | date: 'dd/MM/yyyy' }}</p>
       </div>
 
-      <div gfCard class="p-4 md:p-5">
+      <div>
         <p class="m-0 text-sm font-medium text-muted">Sessões</p>
         <p class="mt-1 mb-0 text-2xl font-semibold text-ink tabular-nums">
           {{ summary.sessions.total }}
@@ -580,7 +582,7 @@
         </p>
       </div>
 
-      <div gfCard class="p-4 md:p-5">
+      <div>
         <p class="m-0 text-sm font-medium text-muted">Clientes</p>
         <p class="mt-1 mb-0 text-2xl font-semibold text-ink tabular-nums">
           {{ dailyNamedClientsCount() }}
@@ -595,7 +597,7 @@
 
     <!-- 2 Donuts -->
     <div class="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
-      <section gfCard class="daily-donut-card p-4 md:p-6">
+      <section class="daily-donut-card p-4 md:p-6">
         <h3 class="m-0 mb-4 text-lg font-semibold text-ink">Receita (€): artigos vs. sessões</h3>
         <gf-donut
           [slices]="dailyRevenueSlices()"
@@ -606,7 +608,7 @@
         />
       </section>
 
-      <section gfCard class="daily-donut-card p-4 md:p-6">
+      <section class="daily-donut-card p-4 md:p-6">
         <h3 class="m-0 mb-4 text-lg font-semibold text-ink">Sessões: avulsas vs. packs</h3>
         <gf-donut
           [slices]="dailySessionsSlices()"
@@ -622,14 +624,14 @@
     <div class="mt-6">
       <h3 class="m-0 mb-3 text-lg font-semibold text-ink">Movimentos por cliente</h3>
       @if (dailyClients().length === 0) {
-      <section gfCard>
+      <section>
         <gf-empty-state
           title="Sem movimentos neste dia"
           description="Não existem vendas nem sessões registadas para a data selecionada."
         />
       </section>
       } @else {
-      <div class="overflow-x-auto rounded-lg border border-line bg-surface">
+      <div class="overflow-x-auto rounded-xl border border-line bg-surface">
         <table gfTable class="table-cards daily-summary-table">
           <caption class="sr-only">
             Movimentos do dia por cliente

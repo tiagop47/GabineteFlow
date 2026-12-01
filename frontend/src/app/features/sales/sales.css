@@ -33,6 +33,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  margin: 0;
 }
 
 .sales-customer-name {
@@ -245,10 +246,7 @@
 .sales-tile-title {
   font-size: 0.9375rem;
   line-height: 1.3;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .sales-tile-bottom {
@@ -366,7 +364,22 @@
 
 .sales-patients button {
   width: 100%;
+  justify-content: flex-start;
   text-align: left;
+}
+
+/* Payment dialog: even vertical rhythm between total, client, method and note. */
+.sales-pay > * + * {
+  margin-top: 1rem;
+}
+
+.sales-pay > .form-actions {
+  margin-top: 1.5rem;
+}
+
+/* Five methods in two columns: the last option takes the remaining row width. */
+.sales-methods > :last-child {
+  grid-column: span 2;
 }
 
 .sales-reminder {

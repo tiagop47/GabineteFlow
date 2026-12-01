@@ -17,16 +17,16 @@ session.user()?.roles?.includes('Reception'))) {
 </section>
 } @else {
 <section gfCard class="calendar-panel overflow-hidden" aria-label="Agenda de marcações">
-  <div class="flex flex-wrap items-center justify-between gap-3 p-4">
-    <div class="flex items-center gap-2">
-      <button gfButton aria-label="Período anterior" (click)="move(-1)">
+  <div class="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+    <div class="flex items-center gap-1">
+      <button gfButton variant="quiet" aria-label="Período anterior" (click)="move(-1)">
         <gf-icon class="rotate-180" name="chevron" />
       </button>
-      <strong class="text-sm font-semibold capitalize"
+      <strong class="px-1 text-sm font-semibold capitalize"
         >{{ dateLabel(start(), true) }}@if (effectiveMode() === 'week') { — {{ dateLabel(days()[6],
         true) }} }</strong
       >
-      <button gfButton aria-label="Período seguinte" (click)="move(1)">
+      <button gfButton variant="quiet" aria-label="Período seguinte" (click)="move(1)">
         <gf-icon name="chevron" />
       </button>
       <button gfButton variant="quiet" (click)="goToday()">Hoje</button>
@@ -51,7 +51,7 @@ session.user()?.roles?.includes('Reception'))) {
       </button>
     </div>
   </div>
-  <div class="grid grid-cols-1 gap-3 px-4 pb-4 text-sm md:flex md:flex-wrap md:items-end">
+  <div class="grid grid-cols-1 gap-3 px-4 pb-3 text-sm md:flex md:flex-wrap md:items-end md:pb-4">
     <label class="flex flex-col gap-1 md:w-44 md:shrink-0" [class.max-md:hidden]="!filtersOpen()"
       ><span class="text-xs font-medium text-muted">Data</span
       ><input
