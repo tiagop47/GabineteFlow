@@ -28,10 +28,7 @@ import { Icon } from './icon';
       (pointercancel)="resetBackdropGesture()"
     >
       <header class="dialog-header">
-        <div>
-          <span class="eyebrow">GABINETEFLOW</span>
-          <h2 [id]="titleId">{{ title() }}</h2>
-        </div>
+        <h2 [id]="titleId">{{ title() }}</h2>
         @if (dismissible()) {
           <button
             type="button"
@@ -95,9 +92,9 @@ import { Icon } from './icon';
       display: flex;
       justify-content: space-between;
       gap: 20px;
-      align-items: start;
+      align-items: center;
       padding: var(--dialog-padding) var(--dialog-padding) 0;
-      margin-bottom: 24px;
+      margin-bottom: 20px;
     }
     .dialog-surface {
       flex: 1 1 auto;
@@ -107,8 +104,11 @@ import { Icon } from './icon';
       overscroll-behavior: contain;
     }
     h2 {
-      margin: 7px 0 0;
+      min-width: 0;
+      margin: 0;
       font-size: 1.5rem;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
     }
     @media (max-width: 640px) {
       dialog {

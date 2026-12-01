@@ -174,6 +174,17 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().querySelector('.public-home-hero svg')).not.toBeNull();
   });
 
+  it('apresenta o monograma do estabelecimento quando não há capa', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const fallback = root().querySelector<HTMLElement>('.public-home-hero .aspect-video');
+    expect(fallback?.getAttribute('aria-hidden')).toBe('true');
+    expect(fallback?.textContent).toContain('GE');
+  });
+
   it('divide o hero em grelha editorial com a capa, usa ilustração neutra em falha e mantém ordem das secções', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({

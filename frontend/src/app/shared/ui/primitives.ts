@@ -39,7 +39,7 @@ export class UiButton {
   selector: 'input[gfField], select[gfField], textarea[gfField]',
   host: {
     // line-strong: a control boundary needs 3:1 (WCAG 1.4.11); 16px text avoids the iOS zoom on focus.
-    class: `min-h-11 w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-base text-ink transition-colors duration-150 hover:border-brand-500 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
+    class: `min-h-11 w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-base font-normal text-ink transition-colors duration-150 hover:border-brand-500 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
   },
 })
 export class UiField {}

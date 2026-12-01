@@ -342,6 +342,28 @@ describe('Operador na conferência de caixa', () => {
     enterValue(input, date, 'change');
   }
 
+  it('não fecha um dia futuro, mas continua a permitir consultá-lo', async () => {
+    api.blindCashClose.mockReturnValue(of(saved));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const page = fixture.nativeElement as HTMLElement;
+    changeDate(page, '2099-01-01');
+    await fixture.whenStable();
+    for (const input of Array.from(
+      page.querySelectorAll<HTMLInputElement>('input[type="number"]'),
+    )) {
+      enterValue(input, '0');
+    }
+    fixture.detectChanges();
+
+    expect(api.cashClosure).toHaveBeenLastCalledWith('2099-01-01');
+    expect(page.querySelector('#cash-close-warning')!.textContent).toContain('dia futuro');
+    expect(page.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+    await fixture.componentInstance.submitBlindClose();
+    expect(api.blindCashClose).not.toHaveBeenCalled();
+  });
+
   it('só envia zeros depois de os introduzir nos três campos', async () => {
     api.blindCashClose.mockReturnValue(of(saved));
     const fixture = TestBed.createComponent(Reports);

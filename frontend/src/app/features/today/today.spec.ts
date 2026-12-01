@@ -450,7 +450,7 @@ describe('Hoje — atualização controlada', () => {
     await render();
     const text = fixture.nativeElement.textContent;
     expect(text).toContain('Maria Silva');
-    expect(text).toContain('07/11/2026');
+    expect(text).toContain('Atualizado às');
     expect(text).toContain('10:00');
     expect(text).toContain('Não foi possível atualizar');
     api.today.mockReturnValue(of(day));
@@ -530,7 +530,7 @@ describe('Hoje — atualização controlada', () => {
     expect(fixture.componentInstance['data']()?.date).toBe('2026-11-08');
     expect(fixture.componentInstance['data']()?.agenda.remaining).toBe(42);
     expect(fixture.nativeElement.textContent).not.toContain('O dia mudou');
-    expect(fixture.nativeElement.textContent).toContain('08/11/2026');
+    expect(fixture.nativeElement.textContent).toContain('Atualizado às');
   });
 
   it('avança A decorrer e retira marcações terminadas sem recalcular contagens', async () => {

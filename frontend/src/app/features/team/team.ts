@@ -25,6 +25,7 @@ import {
 } from '../../core/team-api';
 import { errorMessage } from '../../core/errors';
 import { PageHeader } from '../../shared/ui/page-header';
+import { Pagination } from '../../shared/pagination';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { StaffPinSection } from '../../shared/staff-pin-section';
@@ -52,6 +53,7 @@ const isConflict = (e: unknown) => e instanceof HttpErrorResponse && e.status ==
   imports: [
     ReactiveFormsModule,
     PageHeader,
+    Pagination,
     TeamAgendaSetup,
     Dialog,
     StaffPinSection,
@@ -93,6 +95,8 @@ export class Team {
   });
   protected readonly memberDetails = viewChild<ElementRef<HTMLElement>>('memberDetails');
   protected readonly createPanel = viewChild<ElementRef<HTMLElement>>('createPanel');
+  /** The create form stays mounted while collapsed so an unsent draft is never lost. */
+  protected readonly showCreateForm = signal(this.mode === 'employees');
   protected readonly establishmentEdit =
     viewChild<ElementRef<HTMLFormElement>>('establishmentEdit');
   protected readonly selected = signal<TeamMember | null>(null);
@@ -110,6 +114,7 @@ export class Team {
   protected readonly creatingEstablishment = signal(false);
   protected readonly page = signal(1);
   protected readonly totalPages = signal(1);
+  protected readonly totalCount = signal(0);
   protected readonly showInactive = signal(false);
   protected readonly query = this.fb.nonNullable.control('');
   protected readonly establishmentForm = this.fb.nonNullable.group({
@@ -334,6 +339,7 @@ export class Team {
       this.members.set(result.items);
       this.page.set(result.page);
       this.totalPages.set(result.totalPages);
+      this.totalCount.set(result.totalCount);
     } catch (e) {
       if (request === this.listRequest) {
         if (associatingLeader) this.leaderAssociation = undefined;
@@ -363,13 +369,21 @@ export class Team {
       section?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
     });
   }
-  /** The "empty team" action scrolls to the create form instead of leaving the button dead. */
+  /** The "empty team" action opens the collapsed create form and lands focus on its first field. */
   protected focusCreatePanel(): void {
+    this.showCreateForm.set(true);
     setTimeout(() => {
       const panel = this.createPanel()?.nativeElement;
       panel?.scrollIntoView?.({ block: 'start' });
-      panel?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+      const body = panel?.querySelector<HTMLElement>('#create-employee-body');
+      // Change detection may not have run yet (unit tests); the signal already asked for it open.
+      if (body) body.hidden = false;
+      body?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
     });
+  }
+  /** First letter of the name for the list avatar; never empty so the circle stays balanced. */
+  protected initial(name: string): string {
+    return name.trim().charAt(0).toUpperCase() || '·';
   }
   private focusEstablishmentEdit(): void {
     setTimeout(() => {
@@ -420,6 +434,11 @@ export class Team {
     } finally {
       this.busy.set(false);
     }
+  }
+  /** Distinct role labels across the person's current accesses (revoked ones grant nothing). */
+  protected memberRoles(member: TeamMember): string {
+    const current = member.assignments.filter((a) => a.active);
+    return [...new Set(current.map((a) => this.roles[a.role] ?? a.role))].join(' · ');
   }
   protected hasAgenda(member: TeamMember): boolean {
     return (
