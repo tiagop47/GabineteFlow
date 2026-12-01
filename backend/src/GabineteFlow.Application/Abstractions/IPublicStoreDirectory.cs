@@ -11,4 +11,8 @@ public sealed record PublicStoreScope(
 public interface IPublicStoreDirectory
 {
     Task<PublicStoreScope?> GetScopeAsync(CancellationToken ct);
+
+    /// <summary>False only when an establishment record exists and is suspended; standalone clinics
+    /// without one cannot be suspended. A failed read throws — callers must never fail open.</summary>
+    Task<bool> IsActiveAsync(Guid establishmentId, CancellationToken ct);
 }

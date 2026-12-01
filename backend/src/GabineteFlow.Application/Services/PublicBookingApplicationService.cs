@@ -154,7 +154,7 @@ public sealed class PublicBookingApplicationService(
 
     public async Task<byte[]> GetPhotoAsync(string slug, Guid subjectId, CancellationToken ct)
     {
-        var target = await ResolvePublicAccessAsync(slug, ct);
+        var target = await ResolveActivePublicAccessAsync(slug, ct);
         if (await booking.IsPublicPractitionerPhotoVisibleAsync(target, subjectId, ct))
             return await photos.GetPublishedAsync(target.ClinicId, subjectId, ct);
         if (await booking.IsPublicEquipmentPhotoVisibleAsync(target, subjectId, ct))
@@ -164,7 +164,7 @@ public sealed class PublicBookingApplicationService(
 
     public async Task<PublicBookingPrivacy> GetPrivacyAsync(string slug, CancellationToken ct)
     {
-        var target = await ResolvePublicAccessAsync(slug, ct);
+        var target = await ResolveActivePublicAccessAsync(slug, ct);
         return await booking.GetPrivacyAsync(target, ct);
     }
 
@@ -248,7 +248,7 @@ public sealed class PublicBookingApplicationService(
         );
 
     public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct) =>
-        await ResolveEnabledAsync(NormalizeSlug(slug), ct);
+        await RequireActiveAsync(await ResolveEnabledAsync(NormalizeSlug(slug), ct), ct);
 
     public async Task<PublicBookingTarget> ResolvePortalAccessAsync(string slug, CancellationToken ct) =>
         await RequireLicensedAsync(await repository.FindPortalAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
@@ -279,6 +279,13 @@ public sealed class PublicBookingApplicationService(
     public async Task<PublicBookingTarget> ResolvePublicAccessAsync(string slug, CancellationToken ct) =>
         await RequireLicensedAsync(await repository.FindPublicAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
 
+    /// <summary>For content of the establishment itself, also behind a portal session. The customer's own data
+    /// uses <see cref="ResolvePublicAccessAsync"/>, which stays available while it is suspended.</summary>
+    public async Task<PublicBookingTarget> ResolveActivePublicAccessAsync(
+        string slug,
+        CancellationToken ct
+    ) => await RequireActiveAsync(await ResolvePublicAccessAsync(slug, ct), ct);
+
     private static string NormalizeSlug(string slug)
     {
         try
@@ -295,7 +302,22 @@ public sealed class PublicBookingApplicationService(
         await RequireLicensedAsync(await repository.FindEnabledBySlugAsync(slug, ct), ct);
 
     private async Task<PublicBookingTarget> ResolvePublicPageAsync(string slug, CancellationToken ct) =>
-        await RequireLicensedAsync(await repository.FindPublicPageBySlugAsync(slug, ct), ct);
+        await RequireActiveAsync(
+            await RequireLicensedAsync(await repository.FindPublicPageBySlugAsync(slug, ct), ct),
+            ct
+        );
+
+    // Suspended establishments answer 404 like unknown slugs on every public read and booking write.
+    // Portal-own-data resolvers stay open so customers keep session, requests, decline and consent rights.
+    private async Task<PublicBookingTarget> RequireActiveAsync(
+        PublicBookingTarget target,
+        CancellationToken ct
+    )
+    {
+        if (!await stores.IsActiveAsync(target.ClinicId, ct))
+            throw new NotFoundException();
+        return target;
+    }
 
     private async Task<PublicBookingTarget> RequireLicensedAsync(
         PublicBookingTarget? target,
