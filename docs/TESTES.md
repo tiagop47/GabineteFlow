@@ -69,7 +69,7 @@ As regressões offline do próprio `Validar.ps1` (com stubs PowerShell, sem rede
 Na pasta `frontend/` (ou com `npm --prefix frontend`):
 
 - **Unitários (Vitest):** `npm test` (ou filtrado com `npx ng test --watch=false --include <ficheiro>`).
-- **Isolamento dos testes Angular:** os ficheiros de teste podem partilhar o ambiente do browser no mesmo processo. `frontend/src/test-cleanup.ts` (em `setupFiles`) repõe simulações e limpa `localStorage`/`sessionStorage` depois de cada teste. Uma falha que depende da ordem indica estado partilhado: reproduzir com os dois ficheiros em sequência em vez de repetir até passar.
+- **Isolamento dos testes Angular:** os ficheiros de teste podem partilhar o ambiente do browser no mesmo processo. `frontend/src/test-cleanup.ts` (em `setupFiles`) repõe simulações e limpa `localStorage`/`sessionStorage` depois de cada teste. Também simula `showModal`/`close`, que o jsdom não implementa. Não simular métodos de ciclo de vida de componentes (por exemplo `Dialog.prototype.ngAfterViewInit`): o efeito pode sobreviver à reposição. Uma falha que depende da ordem indica estado partilhado: reproduzir com os dois ficheiros em sequência em vez de repetir até passar.
 - **Regressão visual determinística (Playwright + Edge headless, sem contentores):** `npm run e2e:visual`. Corre sobre API simulada (`frontend/e2e/visual/mock-api.ts`), relógio/fuso fixos e viewports `390`, `1024` e `1440` (carregado, vazio, erro e carga), validando capturas, `axe-core`, ausência de scroll horizontal e alvos de toque. Para atualizar baselines após alterações visuais revistas e intencionais: `npm run e2e:visual:update`.
 - **E2E funcionais em stack descartável (cria contentor PostgreSQL 18 descartável; requer autorização):**
 

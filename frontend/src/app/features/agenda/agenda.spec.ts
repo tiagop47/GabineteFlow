@@ -6,7 +6,6 @@ import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment } from '../../core/models';
-import { Dialog } from '../../shared/dialog';
 import { ToastService } from '../../shared/ui/toast';
 import { Agenda } from './agenda';
 import { BookingEditor } from './booking-editor';
@@ -50,7 +49,6 @@ describe('Agenda partilhada por funcionário', () => {
   };
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     api.teamAgenda.mockReturnValue(of({ resources, appointments: [first, second] }));
     api.services.mockReturnValue(of([]));
     api.practitioners.mockReturnValue(of(resources));

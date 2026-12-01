@@ -10,7 +10,6 @@ import { Auth, Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 import { Appointment, TodayView, User } from '../core/models';
 import { AppointmentDetail } from '../features/agenda/appointment-detail';
-import { Dialog } from '../shared/dialog';
 import { today } from '../core/clinic-time';
 import { Shell } from './shell';
 import { AvailabilityApi } from '../features/availability/availability-api';
@@ -57,7 +56,6 @@ describe('Área restrita do funcionário', () => {
   };
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.spyOn(Dialog.prototype, 'ngAfterViewInit').mockImplementation(() => {});
     api.appointments.mockReturnValue(of([]));
     api.today.mockReturnValue(of(emptyDay));
     TestBed.configureTestingModule({
