@@ -9,6 +9,7 @@ import {
   licensed,
 } from './core/auth';
 import { rootLanding } from './features/online-booking/root-landing';
+import { onlineBookingLeaveGuard } from './features/online-booking/online-booking-leave.guard';
 export const routes: Routes = [
   {
     // Isolated tablet signing mode: no staff guard, outside the authenticated shell.
@@ -219,6 +220,7 @@ export const routes: Routes = [
         path: 'marcacao-online',
         title: 'Marcação online · GabineteFlow',
         canActivate: [administrator, licensed('OnlineBooking')],
+        canDeactivate: [onlineBookingLeaveGuard],
         loadComponent: () =>
           import('./features/online-booking/online-booking-settings').then(
             (m) => m.OnlineBookingSettingsPage,
@@ -233,5 +235,6 @@ export const routes: Routes = [
       },
     ],
   },
-  { path: '**', redirectTo: 'hoje' },
+  // Unmatched paths go through rootLanding so anonymous visitors reach /lojas instead of the staff login.
+  { path: '**', redirectTo: '/' },
 ];

@@ -31,6 +31,13 @@ export function sanitizeTelHref(phone: string | null | undefined): string | null
   return /^\+?\d+$/.test(cleaned) ? `tel:${cleaned}` : null;
 }
 
+/** mailto: is only safe for a bare address; anything else renders as plain text. */
+export function sanitizeMailto(email: string | null | undefined): string | null {
+  const trimmed = email?.trim() ?? '';
+  if (!trimmed || /[\s?&#]/.test(trimmed) || !trimmed.includes('@')) return null;
+  return `mailto:${trimmed}`;
+}
+
 /** Formats a future slot relative to now in the clinic's time zone:
  * "hoje às 15:30", "amanhã às 09:00", "sexta às 10:30". */
 export function formatPublicSlotRelative(

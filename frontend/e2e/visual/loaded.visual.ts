@@ -335,10 +335,8 @@ const LOADED_CASES: LoadedScreenCase[] = [
       await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
     },
     ready: async (page) => {
-      await expect(
-        page.getByRole('heading', { level: 3, name: 'Disponibilidade da equipa' }),
-      ).toBeVisible();
-      await expect(page.getByRole('button', { name: /Pedir este horário/ }).first()).toBeVisible();
+      // Slots render once in the period grid; there are no per-practitioner cards.
+      await expect(page.getByRole('button', { name: /14:00–14:45/ }).first()).toBeVisible();
     },
   },
   {

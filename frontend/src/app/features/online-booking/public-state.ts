@@ -8,7 +8,7 @@ export type PublicStateKind = 'not-found' | 'booking-unavailable' | 'server-erro
 interface StateCopy {
   title: string;
   description: string;
-  action: 'home' | 'clinic' | 'retry';
+  action: 'stores' | 'clinic' | 'retry';
   actionLabel: string;
 }
 
@@ -16,8 +16,9 @@ const COPY: Record<PublicStateKind, StateCopy> = {
   'not-found': {
     title: 'Página não encontrada',
     description: 'O endereço que indicou não existe ou já não está disponível.',
-    action: 'home',
-    actionLabel: 'Voltar ao início',
+    // Anonymous visitors must land on the public store list, never on the staff login.
+    action: 'stores',
+    actionLabel: 'Ver estabelecimentos',
   },
   'booking-unavailable': {
     title: 'Marcação online indisponível',
@@ -46,12 +47,14 @@ const COPY: Record<PublicStateKind, StateCopy> = {
   host: { class: 'block min-h-dvh bg-canvas text-ink' },
   template: `
     @if (slug(); as clinicSlug) {
-      <gf-public-header
-        [slug]="clinicSlug"
-        [clinicName]="clinicName() ?? null"
-        [backToHome]="backToHome()"
-        [compact]="true"
-      />
+      @if (clinicName() || backToHome()) {
+        <gf-public-header
+          [slug]="clinicSlug"
+          [clinicName]="clinicName() ?? null"
+          [backToHome]="backToHome()"
+          [compact]="true"
+        />
+      }
     }
     <main
       id="main"
@@ -142,12 +145,12 @@ const COPY: Record<PublicStateKind, StateCopy> = {
         </p>
         <div class="mt-2 flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row">
           @switch (copy().action) {
-            @case ('home') {
+            @case ('stores') {
               <a
                 gfButton
                 variant="primary"
                 class="min-h-11 justify-center rounded-full!"
-                routerLink="/"
+                routerLink="/lojas"
               >
                 {{ copy().actionLabel }}
               </a>
@@ -176,7 +179,7 @@ const COPY: Record<PublicStateKind, StateCopy> = {
               </button>
             }
           }
-          @if (secondaryHome() && copy().action !== 'home') {
+          @if (secondaryHome()) {
             <a
               gfButton
               variant="secondary"

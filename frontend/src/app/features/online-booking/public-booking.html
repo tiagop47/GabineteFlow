@@ -91,9 +91,7 @@
     <p class="m-0">
       Acompanhe o estado em
       <a
-        gfButton
-        class="min-h-11 rounded-full!"
-        variant="quiet"
+        class="font-semibold text-brand-700 underline underline-offset-2"
         [routerLink]="['/marcar', slug(), 'conta']"
       >
         Os meus pedidos</a
@@ -139,6 +137,15 @@
           (click)="copyReference()"
         >
           Copiar referência
+        </button>
+        <button
+          gfButton
+          class="min-h-11 rounded-full!"
+          variant="secondary"
+          type="button"
+          (click)="startOver()"
+        >
+          Fazer outra marcação
         </button>
       </div>
       <div role="status" aria-live="polite" aria-atomic="true">
@@ -259,13 +266,29 @@
         } @empty {
         <gf-empty-state
           [title]="
-                        p.services.length
-                          ? 'Nenhum serviço encontrado'
-                          : 'Ainda não há serviços disponíveis online'
-                      "
-          [description]="'Se precisar de ajuda a escolher, contacte ' + p.clinicName + '.'"
+            p.services.length
+              ? 'Nenhum serviço encontrado'
+              : 'Ainda não há serviços disponíveis online'
+          "
+          [description]="
+            p.services.length
+              ? 'Ajuste a pesquisa ou escolha um serviço da lista.'
+              : 'Se precisar de ajuda a escolher, contacte ' + p.clinicName + '.'
+          "
           class="sm:col-span-2"
-        />
+        >
+          @if (serviceSearch().trim()) {
+          <button
+            gfButton
+            variant="secondary"
+            class="mt-4 min-h-11 rounded-full!"
+            type="button"
+            (click)="serviceSearch.set('')"
+          >
+            Limpar pesquisa
+          </button>
+          }
+        </gf-empty-state>
         }
       </div>
       @if (services().length > 3 && !serviceSearch().trim()) {
@@ -312,10 +335,61 @@
           </select>
         </label>
       </div>
-      <div class="flex flex-wrap items-end gap-2">
-        <label class="flex min-w-0 basis-full flex-col gap-1 text-sm font-medium sm:flex-1"
+      <div class="flex items-center gap-1.5">
+        <button
+          gfButton
+          variant="secondary"
+          class="booking-day-arrow size-11 shrink-0 rounded-full! p-0!"
+          aria-label="Semana anterior"
+          [disabled]="!canPageDaysBack()"
+          (click)="pageDays(-1)"
+        >
+          <gf-icon name="chevron" class="-scale-x-100" />
+        </button>
+        <div
+          class="booking-day-strip flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1"
+          role="group"
+          aria-label="Dias disponíveis para pesquisa"
+        >
+          @for (day of days(); track day) {
+          <button
+            gfButton
+            variant="secondary"
+            class="booking-day min-h-11 shrink-0 rounded-full! px-3 text-sm whitespace-nowrap tabular-nums"
+            [attr.aria-pressed]="day === date()"
+            (click)="chooseDate(day)"
+          >
+            {{ chipDay(day) }}
+          </button>
+          }
+        </div>
+        <button
+          gfButton
+          variant="secondary"
+          class="booking-day-arrow size-11 shrink-0 rounded-full! p-0!"
+          aria-label="Semana seguinte"
+          [disabled]="!canPageDaysForward()"
+          (click)="pageDays(1)"
+        >
+          <gf-icon name="chevron" />
+        </button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button
+          gfButton
+          variant="quiet"
+          class="min-h-11 rounded-full!"
+          [attr.aria-expanded]="showOtherDate()"
+          aria-controls="booking-other-date"
+          (click)="showOtherDate.set(!showOtherDate())"
+        >
+          Outra data
+        </button>
+        @if (showOtherDate()) {
+        <label class="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium sm:max-w-56"
           >Escolher dia
           <input
+            id="booking-other-date"
             gfField
             type="date"
             [min]="firstDay()"
@@ -324,79 +398,8 @@
             (change)="chooseDate($any($event.target).value)"
           />
         </label>
-        <button
-          gfButton
-          class="min-h-11 rounded-full! max-sm:flex-1"
-          [disabled]="date() <= firstDay()"
-          (click)="chooseDate(shift(-7) < firstDay() ? firstDay() : shift(-7))"
-        >
-          Semana anterior
-        </button>
-        <button
-          gfButton
-          class="min-h-11 rounded-full! max-sm:flex-1"
-          [disabled]="shift(7) > lastDay()"
-          (click)="chooseDate(shift(7))"
-        >
-          Semana seguinte
-        </button>
-      </div>
-      <div
-        class="grid grid-cols-2 gap-2 sm:grid-cols-4"
-        role="group"
-        aria-label="Dias disponíveis para pesquisa"
-      >
-        @for (day of days(); track $index) {
-        <button
-          gfButton
-          variant="secondary"
-          class="booking-day min-h-11 rounded-full! tabular-nums"
-          [attr.aria-pressed]="day === date()"
-          (click)="chooseDate(day)"
-        >
-          {{ shortDay(day) }}
-        </button>
         }
       </div>
-      <p class="m-0 text-sm text-muted">
-        @if (timeZoneNote(); as zone) { {{ zone }}. } Pedido sujeito a confirmação.
-      </p>
-      @if (!practitionerId()) {
-      <gf-public-availability
-        [people]="visiblePractitioners()"
-        [slots]="slots()"
-        [day]="date()"
-        [timeZone]="p.timeZone"
-        [loading]="loadingSlots()"
-        [failed]="!!slotError()"
-        (selected)="selectSlot($event)"
-      />
-      } @if (serviceEquipment().length) {
-      <gf-public-availability
-        [people]="serviceEquipment()"
-        [slots]="slots()"
-        [day]="date()"
-        [timeZone]="p.timeZone"
-        [loading]="loadingSlots()"
-        [failed]="!!slotError()"
-        groupBy="equipment"
-        (selected)="selectSlot($event)"
-      />
-      } @if (slotsReadAt(); as readAt) {
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <p class="m-0 text-sm text-muted">
-          Consultado às {{ time(readAt) }}. As vagas podem mudar.
-        </p>
-        <button
-          gfButton
-          class="min-h-11 rounded-full!"
-          (click)="retrySlots()"
-          [disabled]="loadingSlots()"
-        >
-          Atualizar horários
-        </button>
-      </div>
-      }
       <div
         #slotResults
         class="flex min-h-44 flex-col gap-5"
@@ -461,6 +464,25 @@
         </button>
         }
       </div>
+      <p class="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
+        <span>
+          @if (timeZoneNote(); as zone) { {{ zone }}. } Pedido sujeito a confirmação. @if
+          (slotsReadAt(); as readAt) {
+          <span class="tabular-nums">Consultado às {{ time(readAt) }}. As vagas podem mudar.</span>
+          }
+        </span>
+        @if (slotsReadAt()) {
+        <button
+          gfButton
+          variant="quiet"
+          class="min-h-11 rounded-full!"
+          (click)="retrySlots()"
+          [disabled]="loadingSlots()"
+        >
+          Atualizar horários
+        </button>
+        }
+      </p>
       @if (nextSlot(); as next) {
       <div
         class="booking-next-slot fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 pt-3 shadow-card backdrop-blur-md sm:hidden"
@@ -519,10 +541,10 @@
       >
         <div class="flex flex-col gap-1">
           <h3 id="booking-auth-title" class="m-0 text-base font-semibold">
-            Entre na sua Área de Cliente para concluir o pedido
+            Entre na sua área de cliente para concluir o pedido
           </h3>
           <p class="m-0 text-sm text-muted">
-            Para evitar pedidos anónimos, a marcação é concluída com a sua Área de Cliente. O
+            Para evitar pedidos anónimos, a marcação é concluída com a sua área de cliente. O
             horário escolhido fica guardado enquanto entra ou cria conta.
           </p>
         </div>
@@ -534,7 +556,7 @@
             [routerLink]="['/marcar', slug(), 'conta']"
             [queryParams]="portalQueryParams()"
           >
-            Continuar para a Área de cliente
+            Continuar para a área de cliente
           </a>
           <p class="m-0 text-sm text-muted">
             Se for a primeira vez, a conta é criada automaticamente quando abrir o link enviado para
@@ -566,7 +588,7 @@
         Alterar dados
       </button>
       } @else {
-      <form class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="review()">
+      <form #contactForm class="flex flex-col gap-4" [formGroup]="form" (ngSubmit)="review()">
         <label class="flex flex-col gap-1 text-sm font-medium"
           >Nome completo
           <input
@@ -636,27 +658,6 @@
           }
         </label>
         @if (sessionState() === 'authenticated') {
-        <label
-          class="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl bg-subtle p-4 text-sm"
-        >
-          <input
-            type="checkbox"
-            formControlName="consent"
-            class="mt-1 size-4 shrink-0 accent-brand-700"
-            required
-            [attr.aria-invalid]="form.controls.consent.touched && form.controls.consent.invalid"
-            [attr.aria-describedby]="form.controls.consent.touched && form.controls.consent.invalid ? 'booking-consent-error' : null"
-          />
-          <span
-            >Autorizo {{ p.clinicName }} a usar estes dados para gerir esta marcação e me contactar
-            sobre ela.</span
-          >
-        </label>
-        @if (form.controls.consent.touched && form.controls.consent.invalid) {
-        <p id="booking-consent-error" class="m-0 text-sm text-danger">
-          É necessário autorizar o contacto para continuar.
-        </p>
-        }
         <button
           gfButton
           class="min-h-11 rounded-full!"
@@ -668,103 +669,109 @@
         </button>
         }
       </form>
-      } } } @case (3) { @if (chosen(); as slot) {
-      <div class="flex flex-col gap-3 rounded-xl bg-subtle p-5">
-        <div class="flex flex-wrap items-center justify-between gap-x-3">
-          <p class="m-0 font-semibold wrap-anywhere">{{ service()?.name }}</p>
-          <button
-            gfButton
-            class="min-h-11 rounded-full!"
-            variant="quiet"
-            [disabled]="sending() || loggingOut()"
-            (click)="go(0)"
-          >
-            Alterar serviço
-          </button>
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-x-3 border-t border-line pt-3">
-          <div class="min-w-0">
-            <p class="m-0">{{ longDate(slot.startsAt) }}</p>
-            <p class="m-0 tabular-nums">
-              {{ time(slot.startsAt) }}–{{ time(slot.endsAt) }} · {{ timeZoneLabel() }}
-            </p>
-            <p class="m-0 text-sm wrap-anywhere text-muted">Com {{ slot.practitionerName }}</p>
+      } } } @case (3) {
+      <form class="contents" novalidate [formGroup]="form" (ngSubmit)="submit()">
+        @if (chosen(); as slot) {
+        <div class="flex flex-col gap-3 rounded-xl bg-subtle p-5">
+          <div class="flex flex-wrap items-center justify-between gap-x-3">
+            <p class="m-0 font-semibold wrap-anywhere">{{ service()?.name }}</p>
+            <button
+              gfButton
+              class="min-h-11 rounded-full!"
+              variant="quiet"
+              [disabled]="sending() || loggingOut()"
+              (click)="go(0)"
+            >
+              Alterar serviço
+            </button>
           </div>
-          <button
-            gfButton
-            class="min-h-11 rounded-full!"
-            variant="quiet"
-            [disabled]="sending() || loggingOut()"
-            (click)="go(1)"
+          <div
+            class="flex flex-wrap items-center justify-between gap-x-3 border-t border-line pt-3"
           >
-            Alterar horário
-          </button>
-        </div>
-      </div>
-      }
-      <ng-container [ngTemplateOutlet]="bookingIdentity" />
-      <dl class="m-0 grid gap-3 rounded-xl border border-line p-5 sm:grid-cols-2">
-        @if (!usingSavedContact()) {
-        <div>
-          <dt class="text-sm text-muted">Nome</dt>
-          <dd class="m-0 wrap-anywhere">{{ form.controls.name.value }}</dd>
-        </div>
-        }
-        <div>
-          <dt class="text-sm text-muted">Telemóvel para confirmação</dt>
-          <dd class="m-0">{{ formattedPhone() }}</dd>
-        </div>
-        @if (form.controls.email.value) {
-        <div>
-          <dt class="text-sm text-muted">Email</dt>
-          <dd class="m-0 wrap-anywhere">{{ form.controls.email.value }}</dd>
+            <div class="min-w-0">
+              <p class="m-0">{{ longDate(slot.startsAt) }}</p>
+              <p class="m-0 tabular-nums">
+                {{ time(slot.startsAt) }}–{{ time(slot.endsAt) }} · {{ timeZoneLabel() }}
+              </p>
+              <p class="m-0 text-sm wrap-anywhere text-muted">Com {{ slot.practitionerName }}</p>
+            </div>
+            <button
+              gfButton
+              class="min-h-11 rounded-full!"
+              variant="quiet"
+              [disabled]="sending() || loggingOut()"
+              (click)="go(1)"
+            >
+              Alterar horário
+            </button>
+          </div>
         </div>
         }
-      </dl>
-      <gf-alert tone="info"
-        >Pedido sujeito a confirmação. Receberá um contacto por telefone. Pode enviar o pedido sem
-        pagar online.</gf-alert
-      >
-      <gf-booking-privacy [notice]="p.privacyNotice ?? null" />
-      <label
-        class="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl bg-subtle p-4 text-sm"
-      >
-        <input
-          type="checkbox"
-          [formControl]="form.controls.consent"
-          class="mt-1 size-4 shrink-0 accent-brand-700"
-          required
-          [attr.aria-describedby]="form.controls.consent.invalid ? 'booking-review-consent-help' : null"
-        />
-        <span
-          >Autorizo {{ p.clinicName }} a usar estes dados para gerir esta marcação e me contactar
-          sobre ela.</span
+        <ng-container [ngTemplateOutlet]="bookingIdentity" />
+        <dl class="m-0 grid gap-3 rounded-xl border border-line p-5 sm:grid-cols-2">
+          @if (!usingSavedContact()) {
+          <div>
+            <dt class="text-sm text-muted">Nome</dt>
+            <dd class="m-0 wrap-anywhere">{{ form.controls.name.value }}</dd>
+          </div>
+          }
+          <div>
+            <dt class="text-sm text-muted">Telemóvel para confirmação</dt>
+            <dd class="m-0">{{ formattedPhone() }}</dd>
+          </div>
+          @if (form.controls.email.value) {
+          <div>
+            <dt class="text-sm text-muted">Email</dt>
+            <dd class="m-0 wrap-anywhere">{{ form.controls.email.value }}</dd>
+          </div>
+          }
+        </dl>
+        <gf-alert tone="info"
+          >Pedido sujeito a confirmação. Receberá um contacto por telefone. Pode enviar o pedido sem
+          pagar online.</gf-alert
         >
-      </label>
-      @if (form.controls.consent.invalid) {
-      <p id="booking-review-consent-help" class="m-0 text-sm text-muted">
-        Autorize o contacto para poder enviar o pedido.
-      </p>
-      }
-      <button
-        gfButton
-        class="min-h-11 rounded-full!"
-        variant="primary"
-        [disabled]="sending() || loggingOut() || form.controls.consent.invalid"
-        [attr.aria-describedby]="form.controls.consent.invalid ? 'booking-review-consent-help' : null"
-        (click)="submit()"
-      >
-        {{ sending() ? 'A enviar pedido…' : 'Enviar pedido de marcação' }}
-      </button>
-      <button
-        gfButton
-        class="min-h-11 rounded-full!"
-        variant="quiet"
-        [disabled]="sending() || loggingOut()"
-        (click)="editContact()"
-      >
-        {{ usingSavedContact() ? 'Alterar dados' : 'Corrigir os meus dados' }}
-      </button>
+        <gf-booking-privacy [notice]="p.privacyNotice ?? null" />
+        <label
+          class="flex min-h-11 cursor-pointer items-start gap-3 rounded-xl bg-subtle p-4 text-sm"
+        >
+          <input
+            type="checkbox"
+            [formControl]="form.controls.consent"
+            class="mt-1 size-4 shrink-0 accent-brand-700"
+            required
+            [attr.aria-describedby]="form.controls.consent.invalid ? 'booking-review-consent-help' : null"
+          />
+          <span
+            >Autorizo {{ p.clinicName }} a usar estes dados para gerir esta marcação e me contactar
+            sobre ela.</span
+          >
+        </label>
+        @if (form.controls.consent.invalid) {
+        <p id="booking-review-consent-help" class="m-0 text-sm text-muted">
+          Autorize o contacto para poder enviar o pedido.
+        </p>
+        }
+        <button
+          gfButton
+          class="min-h-11 rounded-full!"
+          variant="primary"
+          type="submit"
+          [disabled]="sending() || loggingOut() || form.controls.consent.invalid"
+          [attr.aria-describedby]="form.controls.consent.invalid ? 'booking-review-consent-help' : null"
+        >
+          {{ sending() ? 'A enviar pedido…' : 'Enviar pedido de marcação' }}
+        </button>
+        <button
+          gfButton
+          class="min-h-11 rounded-full!"
+          variant="quiet"
+          type="button"
+          [disabled]="sending() || loggingOut()"
+          (click)="editContact()"
+        >
+          {{ usingSavedContact() ? 'Alterar dados' : 'Corrigir os meus dados' }}
+        </button>
+      </form>
       } }
     </section>
     @if (step() !== 3) {
@@ -779,10 +786,13 @@
       <div>
         <p class="m-0 font-semibold wrap-anywhere">{{ s.name }}</p>
         <p class="m-0 text-sm text-muted">{{ s.durationMinutes }} minutos</p>
+        @if (selectedEquipment(); as equipment) {
+        <p class="m-0 text-sm text-muted">Equipamento: {{ equipment.name }}</p>
+        }
       </div>
       <button
         gfButton
-        class="min-h-11 rounded-full!"
+        class="min-h-11 self-start rounded-full!"
         variant="quiet"
         [class]="step() === 1 ? 'max-lg:hidden' : ''"
         [disabled]="sending()"
@@ -800,7 +810,7 @@
       </div>
       <button
         gfButton
-        class="min-h-11 rounded-full!"
+        class="min-h-11 self-start rounded-full!"
         variant="quiet"
         [disabled]="sending()"
         (click)="go(1)"

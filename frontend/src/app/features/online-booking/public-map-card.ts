@@ -34,9 +34,6 @@ import { UiButton } from '../../shared/ui/primitives';
             <gf-icon name="mapPin" />
           </span>
           <div class="flex max-w-sm flex-col gap-1.5">
-            <p class="m-0 text-sm font-semibold wrap-anywhere text-ink">
-              {{ locality() || clinicName() }}
-            </p>
             <p class="m-0 text-xs leading-relaxed text-muted">
               O mapa é fornecido pelo Google; ao abrir, aplicam-se as regras de privacidade do
               Google.
@@ -57,7 +54,7 @@ import { UiButton } from '../../shared/ui/primitives';
     </div>
 
     <div
-      class="flex flex-wrap items-center justify-between gap-4 bg-surface px-5 py-4 sm:px-6 sm:py-5"
+      class="flex flex-col gap-3 bg-surface px-5 py-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-4 sm:px-6 sm:py-5"
     >
       <div class="min-w-0 flex-1">
         <p class="m-0 text-base font-semibold wrap-anywhere text-ink">

@@ -2,10 +2,11 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { AvailabilityApi } from '../availability/availability-api';
 import { OnlineBookingApi, PublicProfile } from './online-booking-api';
+import { onlineBookingLeaveGuard } from './online-booking-leave.guard';
 import { OnlineBookingSettingsPage } from './online-booking-settings';
 
 describe('Contrato HTTP da imagem de capa', () => {
@@ -1305,6 +1306,81 @@ describe('Preparar a marcação online', () => {
       expect(decode).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  async function openSettings() {
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  const leave = (component: OnlineBookingSettingsPage) =>
+    onlineBookingLeaveGuard(component, {} as never, {} as never, {} as never);
+
+  it('o guard de saída deixa passar sem alterações e pede confirmação com o rascunho sujo', async () => {
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    const root = fixture.nativeElement as HTMLElement;
+    try {
+      expect(component.hasUnsavedChanges()).toBe(false);
+      expect(leave(component)).toBe(true);
+
+      component['form'].controls.intro.setValue('rascunho por guardar');
+      component['form'].markAsDirty();
+      fixture.detectChanges();
+      expect(component.hasUnsavedChanges()).toBe(true);
+
+      const decision = leave(component);
+      expect(decision).not.toBe(true);
+      const values: boolean[] = [];
+      (decision as Observable<boolean>).subscribe((v) => values.push(v));
+      fixture.detectChanges();
+      expect(root.textContent).toContain('Sair sem guardar');
+
+      const stay = Array.from(root.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Continuar a editar'),
+      )!;
+      stay.click();
+      fixture.detectChanges();
+      expect(values).toEqual([false]);
+      expect(root.textContent).not.toContain('Sair sem guardar');
+
+      const again = leave(component);
+      const confirmed: boolean[] = [];
+      (again as Observable<boolean>).subscribe((v) => confirmed.push(v));
+      fixture.detectChanges();
+      const leaveButton = Array.from(root.querySelectorAll('button')).find((b) =>
+        b.textContent?.includes('Sair sem guardar'),
+      )!;
+      leaveButton.click();
+      fixture.detectChanges();
+      expect(confirmed).toEqual([true]);
+    } finally {
+      fixture.destroy();
+    }
+  });
+
+  it('o beforeunload só avisa o browser quando há alterações por guardar', async () => {
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    try {
+      const clean = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(clean);
+      expect(clean.defaultPrevented).toBe(false);
+
+      component['form'].controls.intro.setValue('rascunho por guardar');
+      component['form'].markAsDirty();
+      fixture.detectChanges();
+      const dirty = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(dirty);
+      expect(dirty.defaultPrevented).toBe(true);
+      // Per DOM spec a canceled beforeunload reports returnValue === false.
+      expect((dirty as BeforeUnloadEvent).returnValue).toBe(false);
+    } finally {
+      fixture.destroy();
     }
   });
 });

@@ -8,6 +8,7 @@ import {
 } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { errorMessage } from '../../core/errors';
+import { Dialog } from '../../shared/dialog';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import {
   OnlineBookingApi,
@@ -35,7 +36,7 @@ function trimmedRequired(maxLength: number) {
 /** Backoffice leader editor for public establishment news (draft, preview, publish, withdraw). */
 @Component({
   selector: 'gf-online-booking-news-editor',
-  imports: [ReactiveFormsModule, ...UI_PRIMITIVES],
+  imports: [ReactiveFormsModule, Dialog, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section gfCard class="flex flex-col gap-5 p-5 md:p-6" aria-labelledby="public-news-title">
@@ -185,12 +186,7 @@ function trimmedRequired(maxLength: number) {
               >
                 Cancelar
               </button>
-              <button
-                gfButton
-                variant="secondary"
-                type="submit"
-                [disabled]="form.invalid || busy()"
-              >
+              <button gfButton variant="secondary" type="submit" [disabled]="busy()">
                 {{
                   busy() ? 'A guardar…' : editingItem() ? 'Guardar alterações' : 'Guardar rascunho'
                 }}
@@ -247,7 +243,7 @@ function trimmedRequired(maxLength: number) {
                         variant="secondary"
                         type="button"
                         [disabled]="busy()"
-                        (click)="publish(item)"
+                        (click)="requestPublish(item)"
                       >
                         Publicar
                       </button>
@@ -257,7 +253,7 @@ function trimmedRequired(maxLength: number) {
                         variant="secondary"
                         type="button"
                         [disabled]="busy()"
-                        (click)="withdraw(item)"
+                        (click)="requestWithdraw(item)"
                       >
                         Retirar
                       </button>
@@ -301,6 +297,42 @@ function trimmedRequired(maxLength: number) {
         }
       }
     </section>
+
+    @if (pendingAction(); as pending) {
+      <gf-dialog
+        [title]="pending.action === 'publish' ? 'Publicar novidade' : 'Retirar novidade'"
+        (closed)="pendingAction.set(null)"
+      >
+        <p class="m-0 text-sm text-ink">
+          @if (pending.action === 'publish') {
+            Publicar «{{ pending.item.title }}»? A novidade fica visível na página pública de
+            imediato.
+          } @else {
+            Retirar «{{ pending.item.title }}»? A novidade deixa de estar visível na página pública.
+          }
+        </p>
+        <div class="mt-4 flex flex-wrap justify-end gap-2">
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            [disabled]="busy()"
+            (click)="pendingAction.set(null)"
+          >
+            Cancelar
+          </button>
+          <button
+            gfButton
+            [variant]="pending.action === 'publish' ? 'primary' : 'danger'"
+            type="button"
+            [disabled]="busy()"
+            (click)="confirmPendingAction()"
+          >
+            {{ pending.action === 'publish' ? 'Publicar' : 'Retirar' }}
+          </button>
+        </div>
+      </gf-dialog>
+    }
   `,
 })
 export class OnlineBookingNewsEditor implements OnInit {
@@ -320,6 +352,10 @@ export class OnlineBookingNewsEditor implements OnInit {
   protected readonly editingItem = signal<OnlineBookingNewsItem | null>(null);
   protected readonly editorPreviewOpen = signal(false);
   protected readonly previewItemId = signal<string | null>(null);
+  protected readonly pendingAction = signal<{
+    item: OnlineBookingNewsItem;
+    action: 'publish' | 'withdraw';
+  } | null>(null);
 
   protected readonly form = this.fb.nonNullable.group({
     title: ['', [trimmedRequired(120)]],
@@ -427,6 +463,24 @@ export class OnlineBookingNewsEditor implements OnInit {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  protected requestPublish(item: OnlineBookingNewsItem): void {
+    if (this.busy() || item.status === 'Published') return;
+    this.pendingAction.set({ item, action: 'publish' });
+  }
+
+  protected requestWithdraw(item: OnlineBookingNewsItem): void {
+    if (this.busy() || item.status !== 'Published') return;
+    this.pendingAction.set({ item, action: 'withdraw' });
+  }
+
+  protected async confirmPendingAction(): Promise<void> {
+    const pending = this.pendingAction();
+    if (!pending || this.busy()) return;
+    this.pendingAction.set(null);
+    if (pending.action === 'publish') await this.publish(pending.item);
+    else await this.withdraw(pending.item);
   }
 
   protected async publish(item: OnlineBookingNewsItem): Promise<void> {

@@ -7,6 +7,7 @@ import {
   computed,
   DestroyRef,
   ElementRef,
+  HostListener,
   inject,
   Injector,
   OnInit,
@@ -17,7 +18,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, Observable, Subject, finalize } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
@@ -428,14 +429,55 @@ export class OnlineBookingSettingsPage implements OnInit {
     return false;
   }
 
+  /** canDeactivate contract: any dirty tab counts, drafts survive tab switches but not route leaves. */
+  hasUnsavedChanges(): boolean {
+    return this.settingsFormDirty() || this.servicesDirty() || this.profileDirty();
+  }
+
+  private leaveDecision: Subject<boolean> | null = null;
+  protected readonly leavePromptOpen = signal(false);
+
+  /** Resolves true only when the user chooses to leave the page. */
+  requestLeaveConfirmation(): Observable<boolean> {
+    this.leaveDecision ??= new Subject<boolean>();
+    this.leavePromptOpen.set(true);
+    return this.leaveDecision.asObservable().pipe(
+      finalize(() => {
+        this.leavePromptOpen.set(false);
+        this.leaveDecision = null;
+      }),
+    );
+  }
+
+  protected resolveLeave(allow: boolean): void {
+    const decision = this.leaveDecision;
+    this.leaveDecision = null;
+    this.leavePromptOpen.set(false);
+    decision?.next(allow);
+    decision?.complete();
+  }
+
   protected async selectTab(tab: OnlineBookingTab, focusButton = false): Promise<void> {
     if (focusButton) this.focusTabButton(tab);
-    if (tab !== this.activeTab()) {
-      await this.router.navigate([], {
-        relativeTo: this.route,
-        queryParams: { tab },
-        queryParamsHandling: 'merge',
-      });
+    if (tab === this.activeTab()) return;
+    // Drafts persist across tabs (same component), so switching never drops work.
+    await this.navigateToTab(tab);
+  }
+
+  private async navigateToTab(tab: OnlineBookingTab): Promise<void> {
+    await this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { tab },
+      queryParamsHandling: 'merge',
+    });
+  }
+
+  /** Reload or tab close would drop every dirty tab silently; ask the browser first. */
+  @HostListener('window:beforeunload', ['$event'])
+  protected onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.hasUnsavedChanges()) {
+      event.preventDefault();
+      event.returnValue = '';
     }
   }
 

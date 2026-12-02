@@ -467,7 +467,7 @@ const STATE_CASES: StateScreenCase[] = [
       await expect(
         page.getByRole('heading', { level: 1, name: 'Página não encontrada' }),
       ).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Voltar ao início' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Ver estabelecimentos' })).toBeVisible();
     },
   },
   {
@@ -534,7 +534,7 @@ const STATE_CASES: StateScreenCase[] = [
       await expect(
         page.getByRole('heading', { level: 1, name: 'Página não encontrada' }),
       ).toBeVisible();
-      await expect(page.getByRole('link', { name: 'Voltar ao início' })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'Ver estabelecimentos' })).toBeVisible();
     },
   },
   {
