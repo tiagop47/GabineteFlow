@@ -465,7 +465,7 @@ describe('Página pública (/g/:slug)', () => {
     fixture.detectChanges();
 
     const grid = root().querySelector('#equipamentos gf-public-equipment-card')?.parentElement;
-    expect(grid?.classList.contains('max-w-xl')).toBe(true);
+    expect(grid?.classList.contains('max-w-4xl')).toBe(true);
     expect(grid?.classList.contains('grid-cols-1')).toBe(true);
     expect(grid?.classList.contains('md:grid-cols-2')).toBe(false);
   });

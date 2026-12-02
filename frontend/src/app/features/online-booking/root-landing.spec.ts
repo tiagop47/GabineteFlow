@@ -72,12 +72,18 @@ describe('Raiz pública (/)', () => {
   it.each([
     ['/agenda', '/entrar?returnUrl=%2Fagenda'],
     ['/?returnUrl=/agenda', '/entrar?returnUrl=%2Fagenda'],
-    ['/rota-inexistente', '/entrar?returnUrl=%2Fhoje'],
   ])('encaminha %s para %s sem consultar as lojas', async (url, destination) => {
     await router.navigateByUrl(url);
 
     expect(router.url).toBe(destination);
     expect(stores).not.toHaveBeenCalled();
+  });
+
+  it('encaminha um caminho inexistente pela raiz pública em vez do login da equipa', async () => {
+    await router.navigateByUrl('/rota-inexistente');
+
+    expect(router.url).toBe('/lojas');
+    expect(stores).toHaveBeenCalledOnce();
   });
 
   it('mantém a sessão da equipa em /hoje sem consultar as lojas públicas', async () => {

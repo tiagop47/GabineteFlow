@@ -32,6 +32,8 @@ export class PublicEquipmentCard {
   readonly availability = input<PublicEquipmentAvailability | null>(null);
   readonly phone = input<string | null>(null);
   readonly toneIndex = input(0);
+  /** Single-card layouts place media beside the content on large screens. */
+  readonly horizontal = input(false);
 
   readonly servicesJump = output<MouseEvent>();
 
