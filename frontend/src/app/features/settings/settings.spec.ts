@@ -1,10 +1,24 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { NEVER, of, throwError } from 'rxjs';
-import { HttpErrorResponse } from '@angular/common/http';
+import { NEVER, of, Subject, throwError } from 'rxjs';
+import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Settings } from './settings';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { ToastService } from '../../shared/ui/toast';
+
+const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
+beforeEach(() =>
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value: vi.fn(),
+  }),
+);
+afterEach(() => {
+  if (originalShowModal)
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
+  else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
+});
 
 describe('Configuração de contas da organização', () => {
   const empty = { items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 1 };
@@ -256,10 +270,14 @@ describe('Máquinas na configuração', () => {
     );
   });
 
-  it('desativa e reativa sem confirmação, preservando nome, publicação e descrição', async () => {
-    const { fixture, eqButton } = await render();
+  it('pede confirmação ao desativar máquina e reativa diretamente, preservando nome, publicação e descrição', async () => {
+    const { fixture, el, eqButton } = await render();
     eqButton('Desativar').click();
+    fixture.detectChanges();
+    expect(api['saveEquipment']).not.toHaveBeenCalled();
+    button(el, 'Confirmar desativação').click();
     await fixture.whenStable();
+    fixture.detectChanges();
     expect(api['saveEquipment']).toHaveBeenCalledWith(
       {
         name: 'Laser 1',
@@ -318,6 +336,8 @@ describe('Máquinas na configuração', () => {
     fixture.detectChanges();
 
     eqButton('Desativar').click();
+    fixture.detectChanges();
+    button(el, 'Confirmar desativação').click();
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -790,5 +810,215 @@ describe('Serviços ativos/inativos, descrição e tipos arquivados', () => {
     button(el, 'Restaurar').click();
     await fixture.whenStable();
     expect(api['setCatalogTypeActive']).toHaveBeenLastCalledWith(archivedType, true);
+  });
+});
+
+describe('CX-118 e handover de configuração', () => {
+  const svc1 = {
+    id: 'svc-1',
+    name: 'Consulta A',
+    description: null,
+    durationMinutes: 45,
+    price: 50,
+    active: true,
+    version: 1,
+    typeId: null,
+    equipmentId: null,
+  };
+  const svc2 = {
+    id: 'svc-2',
+    name: 'Consulta B',
+    description: null,
+    durationMinutes: 30,
+    price: 35,
+    active: true,
+    version: 1,
+    typeId: null,
+    equipmentId: null,
+  };
+  const laser = { id: 'laser', name: 'Laser 1', active: true, version: 1 };
+  const catType = {
+    id: 'type-1',
+    kind: 'Service' as const,
+    name: 'Sessão',
+    active: true,
+    version: 1,
+  };
+  const page = (items: unknown[]) => ({
+    items,
+    page: 1,
+    pageSize: 10,
+    totalCount: items.length,
+    totalPages: 1,
+  });
+
+  let api: Record<string, ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    api = {
+      workspace: vi.fn(() => of({ id: 'clinic', name: 'Gabinete', timeZone: 'Europe/Lisbon' })),
+      servicesPage: vi.fn(() => of(page([svc1, svc2]))),
+      practitionersPage: vi.fn(() => of(page([]))),
+      catalogTypes: vi.fn(() => of([catType])),
+      equipment: vi.fn(() => of([laser])),
+      saveEquipment: vi.fn(() => of({ ...laser, active: false, version: 2 })),
+      setCatalogTypeActive: vi.fn(() => of({ ...catType, active: false, version: 2 })),
+      createService: vi.fn(() => of(svc1)),
+      updateService: vi.fn(() => of(svc1)),
+      createPractitioner: vi.fn(() =>
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 409,
+              headers: new HttpHeaders({ 'X-Correlation-Id': '0HM0000000001:00000007' }),
+              error: { code: 'DomainRule', title: 'Já existe um profissional com este nome.' },
+            }),
+        ),
+      ),
+    };
+    TestBed.configureTestingModule({
+      imports: [Settings],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      capabilities: ['Team.Manage'],
+      activeModules: ['Core'],
+    });
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, el: fixture.nativeElement as HTMLElement };
+  }
+
+  function button(root: HTMLElement, text: string): HTMLButtonElement {
+    const found = Array.from(root.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === text,
+    );
+    if (!found) throw new Error(`Sem botão «${text}»`);
+    return found as HTMLButtonElement;
+  }
+
+  it('CX-118: pede confirmação antes de descartar alterações de serviço ao editar outro ou iniciar novo', async () => {
+    const { fixture, el } = await render();
+    const servicesSection = el.querySelector<HTMLElement>('#workspace-services')!;
+    const editButtons = Array.from(servicesSection.querySelectorAll('button')).filter(
+      (b) => b.textContent?.trim() === 'Editar',
+    );
+    (editButtons[0] as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const nameInput = servicesSection.querySelector<HTMLInputElement>(
+      'input[formcontrolname="name"]',
+    )!;
+    nameInput.value = 'Consulta A alterada';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Clicking Editar on another service must open a confirmation dialog instead of wiping edits.
+    (editButtons[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(el.querySelector('gf-dialog')).not.toBeNull();
+    expect(nameInput.value).toBe('Consulta A alterada');
+
+    // Keeping edits closes dialog and preserves input.
+    button(el, 'Continuar a editar').click();
+    fixture.detectChanges();
+    expect(el.querySelector('gf-dialog')).toBeNull();
+    expect(nameInput.value).toBe('Consulta A alterada');
+
+    // Confirming discard switches to the second service.
+    (editButtons[1] as HTMLButtonElement).click();
+    fixture.detectChanges();
+    button(el, 'Descartar alterações').click();
+    fixture.detectChanges();
+    expect(
+      servicesSection.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!.value,
+    ).toBe('Consulta B');
+
+    // Modifying and starting a new service (closing/opening) also asks confirmation.
+    const editedB = servicesSection.querySelector<HTMLInputElement>(
+      'input[formcontrolname="name"]',
+    )!;
+    editedB.value = 'Consulta B alterada';
+    editedB.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button(servicesSection, 'Cancelar').click();
+    fixture.detectChanges();
+    expect(el.querySelector('gf-dialog')).not.toBeNull();
+    button(el, 'Descartar alterações').click();
+    fixture.detectChanges();
+    expect(servicesSection.querySelector('#service-create-form form')).toBeNull();
+  });
+
+  it('handover: mostra feedback de sucesso na secção e via toast, erro inline nos tipos, confirmação ao desativar máquina, erro de profissional na secção e estado ocupado ao arquivar tipo', async () => {
+    const { fixture, el } = await render();
+    const toast = TestBed.inject(ToastService);
+
+    // 1. Machine deactivation requires confirmation dialog before calling API.
+    const eqPanel = el.querySelector<HTMLElement>('#settings-panel-maquinas')!;
+    button(eqPanel, 'Desativar').click();
+    fixture.detectChanges();
+    expect(api['saveEquipment']).not.toHaveBeenCalled();
+    expect(el.querySelector('gf-dialog')?.textContent).toContain('Laser 1');
+    button(el, 'Confirmar desativação').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api['saveEquipment']).toHaveBeenCalledTimes(1);
+    expect(toast.toasts().some((t) => t.tone === 'success')).toBe(true);
+    const sectionNotice = eqPanel.querySelector('[data-section-notice="maquinas"]');
+    expect(sectionNotice?.textContent).toContain('«Laser 1» desativada.');
+    expect(sectionNotice?.getAttribute('role')).toBeNull();
+    expect(sectionNotice?.getAttribute('aria-live')).toBeNull();
+    expect(eqPanel.querySelector('[role="status"], [role="alert"]')).toBeNull();
+
+    // 2. Type form shows inline field error with aria-describedby when submitted empty.
+    const typesPanel = el.querySelector<HTMLElement>('#settings-panel-tipos')!;
+    button(typesPanel, 'Novo tipo').click();
+    fixture.detectChanges();
+    typesPanel.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    fixture.detectChanges();
+    const typeInput = typesPanel.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+    expect(typeInput.getAttribute('aria-invalid')).toBe('true');
+    expect(typeInput.getAttribute('aria-describedby')).toBe('type-name-error');
+    expect(typesPanel.querySelector('#type-name-error')?.textContent).toContain('nome');
+
+    // 3. Archiving a type shows busy label while request is in flight.
+    const pendingArchive = new Subject<unknown>();
+    api['setCatalogTypeActive'].mockReturnValueOnce(pendingArchive);
+    button(typesPanel, 'Arquivar').click();
+    fixture.detectChanges();
+    expect(typesPanel.textContent).toContain('A arquivar…');
+    pendingArchive.next({ ...catType, active: false, version: 2 });
+    pendingArchive.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // 4. New practitioner error appears inside #workspace-practitioners (not top-level error) with copy-reference action.
+    const pracSection = el.querySelector<HTMLElement>('#workspace-practitioners')!;
+    button(pracSection, 'Novo profissional').click();
+    fixture.detectChanges();
+    const pracName = pracSection.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+    pracName.value = 'Ana Silva';
+    pracName.dispatchEvent(new Event('input'));
+    pracSection.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(pracSection.querySelector('gf-alert[tone="danger"]')?.textContent).toContain(
+      'Já existe um profissional com este nome.',
+    );
+    expect(pracSection.querySelector('gf-error-reference button')?.textContent?.trim()).toBe(
+      'Copiar referência',
+    );
+    expect(el.textContent).not.toContain('Atualizar gabinete');
   });
 });

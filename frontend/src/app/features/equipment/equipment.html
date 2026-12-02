@@ -26,13 +26,20 @@
     {{ option.label }}
   </button>
   } @if (refreshing()) {
-  <span class="text-sm text-muted" role="status">A atualizar…</span>
+  <span class="text-sm text-muted" role="status">
+    @if (showingStalePeriod() && report(); as current) { A carregar «{{ periodLabel(period()) }}»…
+    Os dados apresentados são de {{ periodLabel(current.period) }}. } @else { A atualizar… }
+  </span>
   }
 </div>
 
 @if (report(); as report) {
 <p class="mb-4 text-sm text-muted">
-  {{ rangeLabel() }} · Horas agendadas vs. disponibilidade do período
+  @if (showingStalePeriod()) {
+  <strong class="text-ink">A apresentar: {{ periodLabel(report.period) }}</strong>
+  ({{ rangeLabel() }}) · Horas agendadas vs. disponibilidade do período } @else { {{
+  periodLabel(report.period) }} ({{ rangeLabel() }}) · Horas agendadas vs. disponibilidade do
+  período }
 </p>
 } @else if (!loading()) {
 <p class="mb-4 text-sm text-muted">Horas agendadas vs. disponibilidade do período</p>
@@ -126,7 +133,10 @@
       </label>
     </fieldset>
     @if (formError()) {
-    <gf-alert tone="danger" class="my-3">{{ formError() }}</gf-alert>
+    <gf-alert tone="danger" class="my-3">
+      {{ formError() }}
+      <gf-error-reference [reference]="formErrorRef()" />
+    </gf-alert>
     } @if (form.controls.name.touched && form.controls.name.invalid) {
     <p class="field-error" id="equipment-name-error" role="alert">
       Indique o nome do equipamento (até 100 caracteres).
@@ -186,14 +196,31 @@
 } @else if (error() && !report()) {
 <gf-alert tone="danger">
   {{ error() }}
+  <gf-error-reference [reference]="errorRef()" />
   <button gfButton variant="secondary" class="mt-2 block" type="button" (click)="retry()">
     Tentar novamente
   </button>
 </gf-alert>
 } @else if (report(); as report) { @if (error()) {
 <gf-alert tone="danger" class="mb-4">
-  {{ error() }}
-  <button gfButton variant="secondary" class="mt-2 block" type="button" (click)="retry()">
+  @if (showingStalePeriod()) {
+  <p class="m-0">Não foi possível carregar «{{ periodLabel(period()) }}». {{ error() }}</p>
+  <p class="mt-1 mb-0 text-xs">
+    Os indicadores abaixo correspondem a
+    <strong>{{ periodLabel(report.period) }}</strong> ({{ rangeLabel() }}).
+  </p>
+  } @else { {{ error() }} }
+  <gf-error-reference [reference]="errorRef()" />
+  <button
+    gfButton
+    variant="secondary"
+    class="mt-2 block"
+    type="button"
+    [attr.aria-label]="
+      showingStalePeriod() ? 'Tentar novamente: ' + periodLabel(period()) : null
+    "
+    (click)="retry()"
+  >
     Tentar novamente
   </button>
 </gf-alert>

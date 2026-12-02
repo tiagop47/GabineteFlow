@@ -42,7 +42,10 @@
 <gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
 } @if (error()) {
 <div class="mb-4 flex flex-wrap items-center gap-3">
-  <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
+  <gf-alert tone="danger" class="min-w-0 flex-1">
+    {{ error() }}
+    <gf-error-reference [reference]="errorRef()" />
+  </gf-alert>
   <button gfButton variant="secondary" [disabled]="loading()" (click)="load()">
     {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
   </button>
@@ -428,6 +431,7 @@
     @if (formError()) {
     <gf-alert id="article-form-error" tone="danger">
       Não foi possível guardar o artigo. {{ formError() }}
+      <gf-error-reference [reference]="formErrorRef()" />
     </gf-alert>
     } @if (articleConflict() === 'confirm' && editing(); as latest) {
     <gf-alert tone="warning">
@@ -572,12 +576,52 @@
       </label>
       <label>
         Serviço
-        <select gfField formControlName="serviceId">
-          <option value="">Qualquer serviço</option>
-          @for (service of packServiceOptions(); track service.id) {
+        <select
+          gfField
+          formControlName="serviceId"
+          required
+          [attr.aria-invalid]="
+            packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid
+              ? 'true'
+              : null
+          "
+          [attr.aria-describedby]="
+            packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid
+              ? 'pack-service-error'
+              : servicesStatus() === 'error'
+                ? 'pack-services-load-error'
+                : null
+          "
+        >
+          <option value="" disabled>
+            {{ servicesStatus() === 'loading' ? 'A carregar serviços…' : 'Escolher serviço…' }}
+          </option>
+          @if (missingEditedServiceOption(); as missing) {
+          <option [value]="missing.id">{{ missing.name }}</option>
+          } @for (service of packServiceOptions(); track service.id) {
           <option [value]="service.id">{{ service.name }}</option>
           }
+          <option [value]="anyServiceValue">Qualquer serviço</option>
         </select>
+        @if (packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid) {
+        <p id="pack-service-error" class="field-error m-0" role="alert">
+          Escolha um serviço ou selecione «Qualquer serviço».
+        </p>
+        } @if (servicesStatus() === 'error') {
+        <gf-alert id="pack-services-load-error" tone="danger" class="mt-2">
+          Não foi possível carregar os serviços. {{ servicesError() }}
+          <gf-error-reference [reference]="servicesErrorRef()" />
+          <button
+            gfButton
+            variant="secondary"
+            type="button"
+            class="mt-2 block"
+            (click)="reloadServices()"
+          >
+            Tentar novamente
+          </button>
+        </gf-alert>
+        }
       </label>
       <label>
         Validade em dias (opcional)
@@ -618,6 +662,7 @@
     @if (packFormError()) {
     <gf-alert id="pack-form-error" tone="danger">
       Não foi possível guardar o pack. {{ packFormError() }}
+      <gf-error-reference [reference]="packFormErrorRef()" />
     </gf-alert>
     }
     <div class="form-actions mt-6">
@@ -693,7 +738,10 @@
   </p>
   <p>Preço atual: {{ euros(target.article.price) }}</p>
   } } } @if (deactivationError()) {
-  <gf-alert tone="danger" class="mt-4">{{ deactivationError() }}</gf-alert>
+  <gf-alert tone="danger" class="mt-4">
+    {{ deactivationError() }}
+    <gf-error-reference [reference]="deactivationErrorRef()" />
+  </gf-alert>
   }
   <div class="form-actions mt-6">
     <button

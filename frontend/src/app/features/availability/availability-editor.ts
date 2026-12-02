@@ -3,6 +3,7 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
   ElementRef,
   inject,
@@ -10,12 +11,14 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Practitioner } from '../../core/models';
-import { errorMessage } from '../../core/errors';
+import { errorDetails } from '../../core/errors';
+import { ErrorReference } from '../../shared/error-reference';
 import { UiAlert, UiButton, UiField, UiSkeleton } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { Availability, AvailabilityApi } from './availability-api';
@@ -37,7 +40,7 @@ type PendingUndo =
 
 @Component({
   selector: 'gf-availability-editor',
-  imports: [FormsModule, Dialog, UiAlert, UiButton, UiField, UiSkeleton],
+  imports: [FormsModule, Dialog, ErrorReference, UiAlert, UiButton, UiField, UiSkeleton],
   templateUrl: './availability-editor.html',
   styleUrl: './availability-editor.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -53,14 +56,16 @@ export class AvailabilityEditor {
   private readonly cancelPresetBtn = viewChild<ElementRef<HTMLButtonElement>>('cancelPresetBtn');
   private generation = 0;
   private loadedPractitionerId: string | null = null;
+  private readonly practitionerId = computed(() => this.practitioner().id);
   private readonly reloadTick = signal(0);
   protected readonly schedule = signal<Availability | null>(null);
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly closing = signal(false);
   protected readonly confirmingPreset = signal(false);
-  protected readonly stale = signal(false);
+  protected readonly conflict = signal<'reload' | 'confirm' | null>(null);
   protected readonly error = signal('');
+  protected readonly errorRef = signal<string | null>(null);
   protected readonly notice = signal('');
   protected readonly rowErrors = signal<Record<number, RowError>>({});
   protected readonly closedDateError = signal('');
@@ -81,19 +86,22 @@ export class AvailabilityEditor {
 
   constructor() {
     effect((cleanup) => {
-      const id = this.practitioner().id;
+      const id = this.practitionerId();
       this.reloadTick();
       const switchingPractitioner = this.loadedPractitionerId !== id;
+      // Preserve proposed edits across reloads while any 412 conflict state is active.
+      const preservingDraft = !switchingPractitioner && untracked(this.conflict) !== null;
       this.generation++;
       this.saving.set(false);
       this.closing.set(false);
       this.confirmingPreset.set(false);
       this.loading.set(true);
       this.error.set('');
+      this.errorRef.set(null);
       this.notice.set('');
       if (switchingPractitioner) {
         this.loadedPractitionerId = id;
-        this.stale.set(false);
+        this.conflict.set(null);
         this.schedule.set(null);
         this.rowErrors.set({});
         this.closedDateError.set('');
@@ -102,12 +110,20 @@ export class AvailabilityEditor {
       }
       const subscription = this.api.get(id).subscribe({
         next: (value) => {
-          this.stale.set(false);
-          this.apply(value);
+          if (preservingDraft) {
+            // Keep proposed windows and closed dates intact so the operator can review against the newer server version.
+            this.schedule.set(value);
+            this.conflict.set('confirm');
+          } else {
+            this.conflict.set(null);
+            this.apply(value);
+          }
           this.loading.set(false);
         },
         error: (error) => {
-          this.error.set(errorMessage(error));
+          const details = errorDetails(error);
+          this.error.set(details.message);
+          this.errorRef.set(details.reference);
           this.loading.set(false);
         },
       });
@@ -154,11 +170,48 @@ export class AvailabilityEditor {
     }
     return rowError;
   }
+  protected formatDate(iso: string): string {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : iso;
+  }
+  protected serverSummary(value: Availability): string {
+    const dayName = (dayOfWeek: number) =>
+      this.days.find((d) => d.value === dayOfWeek)?.label ?? String(dayOfWeek);
+    const windowsText =
+      value.windows.length === 0
+        ? 'sem intervalos semanais'
+        : value.windows
+            .slice(0, 4)
+            .map(
+              (w) =>
+                `${dayName(w.dayOfWeek)} ${this.time(w.startMinute)}–${this.time(w.endMinute)}`,
+            )
+            .join(', ') + (value.windows.length > 4 ? ` (+${value.windows.length - 4})` : '');
+    const datesText =
+      value.closedDates.length === 0
+        ? 'sem ausências'
+        : 'ausências: ' +
+          value.closedDates
+            .slice(0, 4)
+            .map((d) => this.formatDate(d))
+            .join(', ') +
+          (value.closedDates.length > 4 ? ` (+${value.closedDates.length - 4})` : '');
+    const enforcedText = value.enforced ? 'ativo nas sugestões' : 'inativo nas sugestões';
+    return `${enforcedText}; ${windowsText}; ${datesText}`;
+  }
+  protected useServerVersion(): void {
+    const value = this.schedule();
+    if (!value || this.saving() || this.loading()) return;
+    this.conflict.set(null);
+    this.error.set('');
+    this.errorRef.set(null);
+    this.apply(value);
+  }
   private validateClosedDate(raw: string): { date: string; error: string | null } {
     const date = raw.trim();
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
     if (!match) {
-      return { date, error: 'Indique uma data válida (AAAA-MM-DD).' };
+      return { date, error: 'Indique uma data válida.' };
     }
     const year = Number(match[1]);
     const month = Number(match[2]);
@@ -269,7 +322,7 @@ export class AvailabilityEditor {
     this.pendingUndo.set({
       kind: 'closedDate',
       date,
-      message: `Última remoção: ausência de ${date}.`,
+      message: `Última remoção: ausência de ${this.formatDate(date)}.`,
     });
   }
   protected undoRemoval(): void {
@@ -328,13 +381,21 @@ export class AvailabilityEditor {
     this.reloadTick.update((value) => value + 1);
   }
 
-  protected async save(): Promise<void> {
+  protected async save(confirmConflict = false): Promise<void> {
     const schedule = this.schedule();
-    if (!schedule || this.saving() || this.loading()) return;
+    const currentConflict = this.conflict();
+    if (
+      !schedule ||
+      this.saving() ||
+      this.loading() ||
+      currentConflict === 'reload' ||
+      (currentConflict === 'confirm' && !confirmConflict)
+    )
+      return;
     const generation = this.generation;
     const practitionerId = this.practitioner().id;
     this.error.set('');
-    this.stale.set(false);
+    this.errorRef.set(null);
     this.notice.set('');
     const errors: Record<number, RowError> = {};
     let firstInvalidId: string | null = null;
@@ -398,15 +459,18 @@ export class AvailabilityEditor {
         }),
       );
       if (generation !== this.generation) return;
+      this.conflict.set(null);
       this.apply(value);
       this.notice.set('Horário guardado.');
       this.saved.emit();
     } catch (error) {
       if (generation === this.generation) {
         if (error instanceof HttpErrorResponse && error.status === 412) {
-          this.stale.set(true);
+          this.conflict.set('reload');
         }
-        this.error.set(errorMessage(error));
+        const details = errorDetails(error);
+        this.error.set(details.message);
+        this.errorRef.set(details.reference);
       }
     } finally {
       if (generation === this.generation) this.saving.set(false);

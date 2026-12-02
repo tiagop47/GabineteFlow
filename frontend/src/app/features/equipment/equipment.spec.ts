@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { NEVER, Observable, Subject, of, throwError } from 'rxjs';
-import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, HttpHeaders, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { EquipmentPage } from './equipment';
 import { ClinicApi } from '../../core/clinic-api';
@@ -656,5 +656,45 @@ describe('Equipamentos', () => {
     expect(el.querySelector('.sr-only[role="status"]')?.textContent).toContain('A carregar');
     expect(el.querySelectorAll('gf-skeleton').length).toBeGreaterThan(0);
     fixture.destroy();
+  });
+
+  it('CX-116: identifica o período efetivamente apresentado quando o novo período falha e repete o período pedido', async () => {
+    const monthFail = new Subject<EquipmentUtilizationReport>();
+    api.equipmentUtilization
+      .mockReturnValueOnce(of(report([item({ name: 'Laser 30d' })], '30d')))
+      .mockReturnValueOnce(monthFail)
+      .mockReturnValueOnce(of(report([item({ name: 'Laser mês' })], 'month')));
+
+    const { fixture, el } = await render();
+    button(el, 'Mês atual').click();
+    fixture.detectChanges();
+
+    // While refreshing to 'month', status clarifies that displayed cards still belong to 'Últimos 30 dias'.
+    expect(el.textContent).toContain('Últimos 30 dias');
+
+    monthFail.error(
+      new HttpErrorResponse({
+        status: 503,
+        headers: new HttpHeaders({ 'X-Correlation-Id': '0HM0000000001:00000016' }),
+      }),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const alert = el.querySelector('gf-alert[tone="danger"]')!;
+    expect(alert.textContent).toContain('Mês atual');
+    expect(alert.textContent).toContain('Últimos 30 dias');
+    expect(alert.querySelector('gf-error-reference button')?.textContent?.trim()).toBe(
+      'Copiar referência',
+    );
+    expect(el.textContent).toContain('Laser 30d');
+
+    // Retrying requests 'month' (the requested period) and replaces stale data on success.
+    button(el, 'Tentar novamente').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.equipmentUtilization).toHaveBeenLastCalledWith('month');
+    expect(el.textContent).toContain('Laser mês');
+    expect(el.querySelector('gf-alert[tone="danger"]')).toBeNull();
   });
 });
