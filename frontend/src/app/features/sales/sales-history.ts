@@ -361,10 +361,14 @@ export class SalesHistory implements OnInit {
   }
 
   protected dateTime(instant: string): string {
-    return new Date(instant).toLocaleString('pt-PT', { timeZone: this.session.timeZone() });
+    return saleTicketDate(instant, this.session.timeZone());
   }
 
   protected summary(sale: Sale): string {
     return sale.lines.map((line) => `${line.quantity} x ${line.name}`).join(', ');
   }
+}
+
+export function saleTicketDate(instant: string, timeZone: string): string {
+  return new Date(instant).toLocaleString('pt-PT', { timeZone });
 }

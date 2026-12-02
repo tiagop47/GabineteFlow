@@ -129,8 +129,14 @@
         Manter os meus valores
       </button>
     </div>
+    } @if (refreshNotice()) {
+    <p class="help" role="status">{{ refreshNotice() }}</p>
     } @if (error()) {
     <p class="alert" role="alert">{{ error() }}</p>
+    } @if (refreshRequired()) {
+    <button class="secondary" type="button" [disabled]="busy()" (click)="retryPatientRefresh()">
+      {{ busy() ? 'A atualizar…' : 'Atualizar ficha' }}
+    </button>
     }
     <div class="form-actions">
       <button type="button" class="secondary" [disabled]="busy()" (click)="requestClose()">
@@ -140,7 +146,7 @@
         type="submit"
         class="primary"
         [class.disabled:opacity-100]="busy() || birthDateLoading()"
-        [disabled]="busy() || birthDateLoading() || !!contactConflict()"
+        [disabled]="busy() || birthDateLoading() || !!contactConflict() || refreshRequired()"
         [attr.aria-busy]="busy() || birthDateLoading() ? 'true' : null"
       >
         {{ submitLabel() }}

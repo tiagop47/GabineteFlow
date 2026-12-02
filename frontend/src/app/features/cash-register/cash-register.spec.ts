@@ -68,6 +68,46 @@ describe('Cash register availability', () => {
     else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
   });
 
+  it('CX-108 applies the description limit and associates the specific error with the field', () => {
+    const fixture = TestBed.createComponent(CashRegister);
+    const page = fixture.componentInstance;
+    page.openManualModal();
+    const notes = page['manualForm'].controls.notes;
+    notes.setValue('a'.repeat(201));
+    notes.markAsTouched();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const input = root.querySelector<HTMLInputElement>('[formcontrolname="notes"]')!;
+    expect(input.maxLength).toBe(200);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    const ids = input.getAttribute('aria-describedby')!.split(' ');
+    expect(
+      ids.some((id) => root.querySelector('#' + id)?.textContent?.includes('200 caracteres')),
+    ).toBe(true);
+    expect(api.addCashMovement).not.toHaveBeenCalled();
+  });
+
+  it('CX-112 shows a separate opening read error and retries without blocking cash movements', async () => {
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Não foi possível verificar a abertura');
+    expect(root.textContent).toContain('Registar movimento');
+    api.cashOpening.mockReturnValue(
+      of({ opened: false, date: fixture.componentInstance['selectedDate']() }),
+    );
+    Array.from(root.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Verificar abertura novamente')!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.cashOpening).toHaveBeenCalledTimes(2);
+    expect(api.cashRegisterSummary).toHaveBeenCalledOnce();
+    expect(root.textContent).toContain('Abrir caixa');
+  });
+
   it('protects a cash draft and a pending movement from an app reload', () => {
     const fixture = TestBed.createComponent(CashRegister);
     const page = fixture.componentInstance;

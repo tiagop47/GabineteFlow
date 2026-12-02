@@ -10,6 +10,7 @@
 <gf-dialog
   [title]="confirmDiscard() ? 'Descartar a marcação?' : 'Nova marcação'"
   [busy]="busy()"
+  [dismissible]="!pendingBooking()"
   (closed)="confirmDiscard() ? continueEditing() : requestClose()"
 >
   @if (loading()) {
@@ -34,7 +35,7 @@
     É necessário configurar pelo menos um serviço e um profissional. Peça ao administrador do
     gabinete.
   </gf-alert>
-  @if (session.can('Patients.Manage')) {
+  @if (session.isAdmin()) {
   <a gfButton variant="quiet" routerLink="/configuracao" (click)="closed.emit()"
     >Abrir configuração</a
   >
@@ -53,7 +54,7 @@
       <gf-icon name="calendar" class="text-muted" /><span class="tabular-nums">{{ summary }}</span>
     </p>
     }
-    <fieldset [disabled]="busy()" class="plain-fieldset">
+    <fieldset [disabled]="busy() || !!pendingBooking()" class="plain-fieldset">
       <div class="patient-select mb-4">
         @if (!selected()) {
         <label class="flex flex-col gap-1"
@@ -270,10 +271,35 @@
       Pode marcar fora do horário habitual, por exemplo em horas extra. Confirme a disponibilidade
       com o profissional.
     </p>
+    } @if (pendingBooking()) {
+    <gf-alert tone="warning" class="mt-3">
+      Não foi possível confirmar se a marcação ficou gravada. Confirme o envio com os mesmos dados
+      ou feche e verifique na agenda.
+    </gf-alert>
     } @if (error()) {
     <gf-alert tone="danger" class="mt-3">{{ error() }}</gf-alert>
     }
     <div class="form-actions">
+      @if (pendingBooking()) {
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="busy()"
+        (click)="closeAndCheckAgenda()"
+      >
+        Fechar e verificar na agenda
+      </button>
+      <button
+        gfButton
+        variant="primary"
+        type="button"
+        [disabled]="busy()"
+        (click)="confirmPendingBooking()"
+      >
+        {{ busy() ? 'A confirmar…' : 'Confirmar envio' }}
+      </button>
+      } @else {
       <button
         gfButton
         variant="secondary"
@@ -290,6 +316,7 @@
       >
         <gf-icon name="check" />{{ busy() ? 'A guardar…' : 'Guardar marcação' }}
       </button>
+      }
     </div>
   </form>
   } @if (loading() || catalogError() || !services().length || !practitioners().length) {

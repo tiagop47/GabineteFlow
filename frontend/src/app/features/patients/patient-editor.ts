@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -33,6 +34,7 @@ const contactLabels = {
   taxNumber: 'NIF',
 };
 type ContactField = keyof typeof contactLabels;
+type ReconciledField = ContactField | 'birthDate';
 
 @Component({
   selector: 'gf-patient-editor',
@@ -55,10 +57,13 @@ export class PatientEditor implements OnInit {
   private readonly uid = `pe-${++nextEditorId}`;
   protected readonly domId = (name: string) => `${this.uid}-${name}`;
   private latestPatient: Patient | null = null;
-  protected readonly contactConflict = signal<{ patient: Patient; fields: ContactField[] } | null>(
-    null,
-  );
-  protected readonly contactLabels = contactLabels;
+  protected readonly contactConflict = signal<{
+    patient: Patient;
+    fields: ReconciledField[];
+  } | null>(null);
+  protected readonly contactLabels = { ...contactLabels, birthDate: 'Data de nascimento' };
+  protected readonly refreshRequired = signal(false);
+  protected readonly refreshNotice = signal('');
   private destroyed = false;
   protected readonly busy = signal(false);
   protected readonly error = signal('');
@@ -118,9 +123,6 @@ export class PatientEditor implements OnInit {
         const current = await firstValueFrom(this.api.patient(patient.id));
         if (this.destroyed) return;
         this.reconcileContacts(patient, current);
-        this.form.controls.birthDate.setValue(current.birthDate ?? '');
-        this.birthDateReadOnly.set(current.birthDateReadOnly ?? false);
-        if (!current.birthDateReadOnly) this.form.controls.birthDate.enable();
       } catch {
         if (this.destroyed) return;
         this.birthDateUnavailable.set(true);
@@ -133,7 +135,7 @@ export class PatientEditor implements OnInit {
     }
   }
   private reconcileContacts(initial: Patient, current: Patient): void {
-    const fields: ContactField[] = [];
+    const fields: ReconciledField[] = [];
     const controls = this.form.controls;
     for (const field of Object.keys(contactLabels) as ContactField[]) {
       if ((initial[field] ?? '') === (current[field] ?? '')) continue;
@@ -142,14 +144,30 @@ export class PatientEditor implements OnInit {
         field === 'phone'
           ? formatInternationalPhone(controls.countryCode.value, controls.phone.value)
           : controls[field].value.trim();
-      if (edited && (draft ?? '') !== (current[field] ?? '')) fields.push(field);
+      if (
+        edited &&
+        (draft ?? '') !== (initial[field] ?? '') &&
+        (draft ?? '') !== (current[field] ?? '')
+      )
+        fields.push(field);
       else this.applyContact(field, current);
     }
+    const birthDate = controls.birthDate;
+    const serverBirthDate = current.birthDate ?? '';
+    const originalBirthDate = initial.birthDate ?? '';
+    const birthDateEdited = birthDate.dirty && birthDate.value !== originalBirthDate;
+    this.birthDateUnavailable.set(false);
+    this.birthDateReadOnly.set(current.birthDateReadOnly ?? false);
+    if (this.birthDateReadOnly()) birthDate.disable();
+    else birthDate.enable();
+    if (this.birthDateReadOnly() || !birthDateEdited) birthDate.setValue(serverBirthDate);
+    else if (serverBirthDate !== originalBirthDate && birthDate.value !== serverBirthDate)
+      fields.push('birthDate');
     if (fields.length) this.contactConflict.set({ patient: current, fields });
     else this.latestPatient = current;
   }
 
-  private applyContact(field: ContactField, patient: Patient): void {
+  private applyContact(field: ReconciledField, patient: Patient): void {
     if (field === 'phone') {
       const { code, number } = splitPhone(patient.phone);
       this.form.patchValue({ countryCode: code, phone: number });
@@ -201,7 +219,8 @@ export class PatientEditor implements OnInit {
   }
 
   async submit(): Promise<void> {
-    if (this.busy() || this.birthDateLoading() || this.contactConflict()) return;
+    if (this.busy() || this.birthDateLoading() || this.contactConflict() || this.refreshRequired())
+      return;
     this.form.markAllAsTouched();
     if (this.form.invalid) {
       focusFirstInvalidAfterRender(this.host.nativeElement, this.injector);
@@ -209,10 +228,11 @@ export class PatientEditor implements OnInit {
     }
     this.busy.set(true);
     this.error.set('');
+    this.refreshNotice.set('');
+    const patient = this.latestPatient ?? this.patient();
     try {
       const v = this.form.getRawValue();
       const phone = formatInternationalPhone(v.countryCode, v.phone);
-      const patient = this.latestPatient ?? this.patient();
       const value = {
         name: v.name.trim(),
         email: v.email.trim() || null,
@@ -228,9 +248,39 @@ export class PatientEditor implements OnInit {
         ),
       );
     } catch (error) {
-      this.error.set(errorMessage(error));
+      if (patient && error instanceof HttpErrorResponse && error.status === 412) {
+        this.refreshRequired.set(true);
+        await this.readLatestPatient(patient);
+      } else {
+        this.error.set(errorMessage(error));
+      }
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  protected async retryPatientRefresh(): Promise<void> {
+    if (this.busy() || !this.refreshRequired() || !this.latestPatient) return;
+    this.busy.set(true);
+    try {
+      await this.readLatestPatient(this.latestPatient);
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async readLatestPatient(patient: Patient): Promise<void> {
+    try {
+      const current = await firstValueFrom(this.api.patient(patient.id));
+      if (this.destroyed) return;
+      this.reconcileContacts(patient, current);
+      this.refreshRequired.set(false);
+      this.error.set('');
+      if (!this.contactConflict())
+        this.refreshNotice.set('A ficha foi atualizada. Reveja os dados e volte a guardar.');
+    } catch (error) {
+      if (!this.destroyed)
+        this.error.set('Não foi possível atualizar a ficha. ' + errorMessage(error));
     }
   }
 }

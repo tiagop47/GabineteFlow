@@ -1,13 +1,16 @@
+@if (!patientNotFound()) {
 <a
   routerLink="/pacientes"
   class="mb-5 inline-flex items-center gap-2 text-sm font-medium text-brand-700 no-underline hover:underline"
   ><gf-icon name="arrow" />Todos os clientes</a
 >
-
-@if (archiveNotice()) {
+} @if (archiveNotice()) {
 <gf-alert tone="success" class="mt-4 mb-4">{{ archiveNotice() }}</gf-alert>
 } @if (patientError()) {
 <gf-alert tone="danger" class="mt-4">{{ patientError() }}</gf-alert>
+@if (patientNotFound()) {
+<a gfButton variant="primary" class="mt-3" routerLink="/pacientes">Voltar aos clientes</a>
+} @else {
 <button
   gfButton
   variant="secondary"
@@ -19,7 +22,7 @@
 </button>
 @if (patientLoading()) {
 <p role="status" class="sr-only">A carregar a ficha do cliente.</p>
-} } @else if (patient(); as p) {
+} } } @else if (patient(); as p) {
 <gf-page-header
   [title]="p.name"
   [description]="

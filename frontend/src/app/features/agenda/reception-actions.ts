@@ -1,8 +1,18 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment } from '../../core/models';
+import { dayRange, localDate } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -34,14 +44,33 @@ import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
         } @else if (appointment().attendance === 'InService') {
           <gf-badge tone="success">Em atendimento</gf-badge>
         } @else if (!appointment().pendingApproval && canReceive()) {
-          <button gfButton variant="primary" [disabled]="busy()" (click)="arrive()">
+          <button
+            gfButton
+            variant="primary"
+            [disabled]="busy() || !!refreshState()"
+            (click)="arrive()"
+          >
             {{ busy() ? 'A registar…' : 'Registar chegada' }}
           </button>
         }
       }
     </div>
+    @if (notice()) {
+      <gf-alert tone="info" class="mt-2">{{ notice() }}</gf-alert>
+    }
     @if (error()) {
       <gf-alert tone="danger" class="mt-2">{{ error() }}</gf-alert>
+    }
+    @if (refreshState() === 'retry') {
+      <button
+        gfButton
+        variant="secondary"
+        class="mt-2"
+        [disabled]="busy()"
+        (click)="retryRefresh()"
+      >
+        {{ busy() ? 'A atualizar…' : 'Atualizar marcação' }}
+      </button>
     }
   `,
 })
@@ -50,8 +79,11 @@ export class ReceptionActions {
   readonly changed = output<Appointment>();
   private readonly api = inject(ClinicApi);
   private readonly session = inject(Session);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly notice = signal('');
+  protected readonly refreshState = signal<'retry' | 'missing' | null>(null);
   protected canReceive(): boolean {
     return this.session.can('Agenda.ReadBoard') || this.session.can('Agenda.ReadTeam');
   }
@@ -78,6 +110,7 @@ export class ReceptionActions {
     const original = this.appointment();
     if (
       this.busy() ||
+      this.refreshState() ||
       !this.canReceive() ||
       original.pendingApproval ||
       !['Scheduled', 'Confirmed'].includes(original.status) ||
@@ -86,6 +119,7 @@ export class ReceptionActions {
       return;
     this.busy.set(true);
     this.error.set('');
+    this.notice.set('');
     try {
       const updated = await firstValueFrom(this.api.arrival(original));
       this.changed.emit({
@@ -94,9 +128,51 @@ export class ReceptionActions {
         patientPhone: updated.patientPhone ?? original.patientPhone,
       });
     } catch (error) {
-      this.error.set(errorMessage(error));
+      if (error instanceof HttpErrorResponse && error.status === 412) {
+        this.refreshState.set('retry');
+        await this.refreshAppointment(original);
+      } else {
+        this.error.set(errorMessage(error));
+      }
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  protected async retryRefresh(): Promise<void> {
+    if (this.busy() || this.refreshState() !== 'retry' || !this.canReceive()) return;
+    this.busy.set(true);
+    try {
+      await this.refreshAppointment(this.appointment());
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async refreshAppointment(original: Appointment): Promise<void> {
+    const zone = this.session.timeZone();
+    const range = dayRange(localDate(original.startsAt, zone), 1, zone);
+    try {
+      const board = await firstValueFrom(this.api.teamAgenda(range.from, range.to));
+      if (this.destroyRef.destroyed || this.appointment().id !== original.id) return;
+      const current = board.appointments.find((appointment) => appointment.id === original.id);
+      if (!current) {
+        this.refreshState.set('missing');
+        this.error.set(
+          'A marcação já não aparece neste dia. Feche os detalhes e consulte a agenda.',
+        );
+        return;
+      }
+      this.error.set('');
+      this.notice.set(
+        current.attendance === 'Arrived' || current.attendance === 'InService'
+          ? 'Chegada já registada.'
+          : 'A marcação foi atualizada. Confira os dados antes de continuar.',
+      );
+      this.refreshState.set(null);
+      this.changed.emit(current);
+    } catch (error) {
+      if (!this.destroyRef.destroyed) this.error.set(errorMessage(error));
     }
   }
 }
