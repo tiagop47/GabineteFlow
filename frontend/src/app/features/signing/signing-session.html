@@ -39,7 +39,10 @@
     </section>
     } @else if (phase() === 'error') {
     <section gfCard class="no-print flex flex-col gap-4 p-4 md:p-6">
-      <gf-alert tone="danger">{{ loadError() }}</gf-alert>
+      <gf-alert tone="danger">
+        {{ loadError() }}
+        <gf-error-reference [reference]="loadErrorRef()" />
+      </gf-alert>
       <div>
         <button
           gfButton
@@ -129,7 +132,10 @@
     </section>
     } @else if (copyError()) {
     <section gfCard class="no-print flex flex-col gap-3 p-4 md:p-6">
-      <gf-alert tone="danger">{{ copyError() }}</gf-alert>
+      <gf-alert tone="danger">
+        {{ copyError() }}
+        <gf-error-reference [reference]="copyErrorRef()" />
+      </gf-alert>
       <div>
         <button
           gfButton
@@ -264,6 +270,23 @@
             Limpar
           </button>
         </div>
+        @if (clearedStrokes()) {
+        <gf-alert tone="info">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>Assinatura limpa.</span>
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              class="min-h-11"
+              [disabled]="submitting()"
+              (click)="undoClearSignature()"
+            >
+              Anular
+            </button>
+          </div>
+        </gf-alert>
+        }
         <gf-signing-canvas
           [strokes]="strokes()"
           [disabled]="submitting()"
@@ -272,7 +295,10 @@
       </div>
 
       @if (submitError()) {
-      <gf-alert tone="danger">{{ submitError() }}</gf-alert>
+      <gf-alert tone="danger">
+        {{ submitError() }}
+        <gf-error-reference [reference]="submitErrorRef()" />
+      </gf-alert>
       } @if (missingExplanation()) {
       <p class="m-0 text-sm text-muted" role="status" data-testid="missing-requirements">
         {{ missingExplanation() }}
@@ -400,7 +426,10 @@
     </label>
 
     @if (unlockError()) {
-    <gf-alert tone="danger">{{ unlockError() }}</gf-alert>
+    <gf-alert tone="danger">
+      {{ unlockError() }}
+      <gf-error-reference [reference]="unlockErrorRef()" />
+    </gf-alert>
     }
 
     <div class="flex flex-wrap justify-end gap-2 pt-2">

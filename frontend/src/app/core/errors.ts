@@ -76,9 +76,25 @@ const messagesByStatus = new Map([
 const fallback = 'Não foi possível concluir a ação. Tente novamente.';
 const unavailable = 'O serviço está temporariamente indisponível. Tente novamente.';
 
-export function errorMessage(error: unknown): string {
+export interface ErrorMessageOptions {
+  reference?: boolean;
+}
+
+export interface ErrorDetails {
+  message: string;
+  reference: string | null;
+}
+
+export function errorReference(error: unknown): string | null {
+  if (!(error instanceof HttpErrorResponse)) return null;
+  const traceId = (error.error as { traceId?: unknown } | null | undefined)?.traceId;
+  return [error.headers.get('X-Correlation-Id'), traceId].find(isTechnicalId) ?? null;
+}
+
+export function errorMessage(error: unknown, options?: ErrorMessageOptions): string {
+  const includeReference = options?.reference ?? true;
   if (error instanceof HttpErrorResponse) {
-    const { code, reason, title, traceId } = error.error ?? {};
+    const { code, reason, title } = error.error ?? {};
     const domainRuleMessage =
       code === 'DomainRule' &&
       error.status >= 400 &&
@@ -96,11 +112,20 @@ export function errorMessage(error: unknown): string {
           messagesByCode.get(code) ??
           messagesByStatus.get(error.status) ??
           (error.status >= 500 ? unavailable : fallback));
-    const reference = [error.headers.get('X-Correlation-Id'), traceId].find(isTechnicalId);
+    if (!includeReference) return message;
+    // Keep the inline reference by default for screens without <gf-error-reference>.
+    const reference = errorReference(error);
     return reference ? message + ' Referência ' + reference + '.' : message;
   }
 
   return error instanceof RangeError
     ? 'Este horário não existe ou é ambíguo devido à mudança da hora. Escolha outro horário.'
     : fallback;
+}
+
+export function errorDetails(error: unknown): ErrorDetails {
+  return {
+    message: errorMessage(error, { reference: false }),
+    reference: errorReference(error),
+  };
 }
