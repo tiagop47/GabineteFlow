@@ -403,7 +403,7 @@
       id="contacts-heading"
       class="m-0 text-public-headline font-semibold tracking-tight text-ink"
     >
-      Localizações e Contactos
+      Localizações e contactos
     </h2>
     <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
       @for (zone of activeZones(); track zone.slug) {
@@ -431,15 +431,20 @@
           <gf-icon name="phone" class="shrink-0 text-brand-700" />
           <span class="wrap-anywhere">{{ phone }}</span>
         </p>
-        } } @if (contacts.email; as email) {
+        } } @if (contacts.email; as email) { @if (mailtoHref(email); as mailHref) {
         <a
           class="inline-flex min-h-11 items-center gap-2 self-start text-sm font-medium wrap-anywhere text-brand-700 underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
-          [href]="'mailto:' + email"
+          [href]="mailHref"
         >
           <gf-icon name="mail" class="shrink-0" />
           <span>{{ email }}</span>
         </a>
-        } @if (contacts.openingHours) {
+        } @else {
+        <p class="m-0 flex items-center gap-2 text-sm text-muted">
+          <gf-icon name="mail" class="shrink-0 text-brand-700" />
+          <span class="wrap-anywhere">{{ email }}</span>
+        </p>
+        } } @if (contacts.openingHours) {
         <p class="m-0 text-sm leading-relaxed whitespace-pre-line text-muted">
           {{ contacts.openingHours }}
         </p>

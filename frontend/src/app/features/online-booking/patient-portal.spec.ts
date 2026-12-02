@@ -318,6 +318,28 @@ describe('Área de cliente', () => {
     );
   });
 
+  it('atualiza o aria-describedby do email depois de submeter um endereço inválido', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
+    http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    const email = root.querySelector('input#portal-email') as HTMLInputElement;
+    expect(email.getAttribute('aria-describedby')).toBe('portal-access-help');
+
+    const form = email.closest('form') as HTMLFormElement;
+    email.value = 'nao-e-um-email';
+    email.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(email.getAttribute('aria-describedby')).toContain('portal-email-error');
+    expect(root.querySelector('#portal-email-error')).not.toBeNull();
+    http.expectNone(endpoint + '/link');
+  });
+
   it('repete apenas a leitura da sessão quando a verificação inicial falha', async () => {
     fixture.detectChanges();
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
@@ -1959,7 +1981,7 @@ describe('Área de cliente', () => {
           (request) => request.method === 'PUT' && request.url === preIntakeUrl('consulta-futura'),
         ),
       ).toEqual([]);
-      expect(root.textContent).toContain('Preencha o motivo principal e confirme o consentimento.');
+      expect(root.textContent).toContain('Verifique o campo «motivo principal» antes de guardar.');
 
       fillControl(textareas[0] as HTMLTextAreaElement, 'Motivo válido');
       consent.click();
@@ -1971,7 +1993,7 @@ describe('Área de cliente', () => {
           (request) => request.method === 'PUT' && request.url === preIntakeUrl('consulta-futura'),
         ),
       ).toEqual([]);
-      expect(root.textContent).toContain('Preencha o motivo principal e confirme o consentimento.');
+      expect(root.textContent).toContain('Verifique o campo «consentimento» antes de guardar.');
     });
 
     it('edita uma pré-ficha submetida com a versão atual', async () => {

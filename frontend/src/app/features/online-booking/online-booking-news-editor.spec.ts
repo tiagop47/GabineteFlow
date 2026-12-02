@@ -128,8 +128,14 @@ describe('Editor de novidades da página pública', () => {
     });
     expect(root.textContent).toContain('Novidade guardada.');
 
-    // Publish
+    // Publish (confirmation dialog first)
     findBtn('Publicar').click();
+    fixture.detectChanges();
+    const publishDialog = root.querySelector('gf-dialog')!;
+    expect(publishDialog.textContent).toContain('Publicar «Horário atualizado»');
+    Array.from(publishDialog.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Publicar')!
+      .click();
     await flush();
     fixture.detectChanges();
     expect(publishNews).toHaveBeenCalledWith('news-1', 2);
@@ -139,8 +145,14 @@ describe('Editor de novidades da página pública', () => {
       Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Editar'),
     ).toBeUndefined();
 
-    // Withdraw
+    // Withdraw (confirmation dialog first)
     findBtn('Retirar').click();
+    fixture.detectChanges();
+    const withdrawDialog = root.querySelector('gf-dialog')!;
+    expect(withdrawDialog.textContent).toContain('Retirar «Horário atualizado»');
+    Array.from(withdrawDialog.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Retirar')!
+      .click();
     await flush();
     fixture.detectChanges();
     expect(withdrawNews).toHaveBeenCalledWith('news-1', 3);
@@ -169,23 +181,26 @@ describe('Editor de novidades da página pública', () => {
     const findBtn = (label: string) =>
       Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!;
 
-    // 412 stale version
-    findBtn('Publicar').click();
-    await flush();
-    fixture.detectChanges();
+    // 412 stale version (each publish needs the confirmation dialog)
+    const confirmPublish = async () => {
+      findBtn('Publicar').click();
+      fixture.detectChanges();
+      Array.from(root.querySelector('gf-dialog')!.querySelectorAll('button'))
+        .find((b) => b.textContent?.trim() === 'Publicar')!
+        .click();
+      await flush();
+      fixture.detectChanges();
+    };
+    await confirmPublish();
     expect(root.textContent).toContain('Este registo foi alterado por outra pessoa');
     expect(findBtn('Atualizar novidades')).toBeDefined();
 
     // 409 invalid lifecycle transition
-    findBtn('Publicar').click();
-    await flush();
-    fixture.detectChanges();
+    await confirmPublish();
     expect(root.textContent).toContain('conflito');
 
     // 404 out of scope
-    findBtn('Publicar').click();
-    await flush();
-    fixture.detectChanges();
+    await confirmPublish();
     expect(root.textContent).toContain('não está disponível');
 
     // Reload refreshes list
@@ -205,7 +220,10 @@ describe('Editor de novidades da página pública', () => {
     bodyInput.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
-    expect((findBtn('Guardar rascunho') as HTMLButtonElement).disabled).toBe(true);
+    // The button stays enabled so the submit can reveal the validation errors.
+    expect((findBtn('Guardar rascunho') as HTMLButtonElement).disabled).toBe(false);
+    root.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    await flush();
     expect(createNews).not.toHaveBeenCalled();
 
     fixture.destroy();

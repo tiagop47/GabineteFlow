@@ -68,15 +68,17 @@ test('mantém os rascunhos e grava serviços com as regras e o perfil separadame
   const news = tab('Novidades');
   const intro = panel.locator('[formcontrolname="intro"]');
   const tagline = panel.locator('[formcontrolname="tagline"]');
+  // Drafts persist across tabs, so switching never asks for confirmation.
+  const switchTab = (target: ReturnType<typeof tab>) => target.click();
 
   await intro.fill('Mensagem da marcação em edição');
-  await home.click();
+  await switchTab(home);
   await tagline.fill('Frase da página em edição');
-  await news.click();
+  await switchTab(news);
   await panel.getByRole('button', { name: 'Nova novidade' }).click();
   await panel.getByRole('textbox', { name: 'Título' }).fill('Horário especial');
 
-  await team.click();
+  await switchTab(team);
   const service = panel.getByRole('checkbox').first();
   await expect(service).toBeChecked();
   await service.uncheck();
@@ -90,9 +92,9 @@ test('mantém os rascunhos e grava serviços com as regras e o perfil separadame
     },
   });
 
-  await rules.click();
+  await switchTab(rules);
   await expect(intro).toHaveValue('Mensagem da marcação em edição');
-  await home.click();
+  await switchTab(home);
   await expect(tagline).toHaveValue('Frase da página em edição');
   await panel.getByRole('button', { name: 'Guardar página pública' }).click();
   await expect(panel.getByText('Página pública guardada.')).toBeVisible();
@@ -101,7 +103,7 @@ test('mantém os rascunhos e grava serviços com as regras e o perfil separadame
     body: { tagline: 'Frase da página em edição' },
   });
   expect(writes[1]?.body).not.toHaveProperty('serviceIds');
-  await news.click();
+  await switchTab(news);
   await expect(panel.getByRole('textbox', { name: 'Título' })).toHaveValue('Horário especial');
 });
 
