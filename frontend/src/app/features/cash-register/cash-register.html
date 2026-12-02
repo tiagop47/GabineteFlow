@@ -75,7 +75,14 @@
   </label>
 </div>
 
-@if (opening(); as status) { @if (!status.opened && selectedDate() === status.date) {
+@if (openingReadFailed()) {
+<div class="opening-banner">
+  <gf-alert tone="warning">Não foi possível verificar a abertura da caixa.</gf-alert>
+  <button gfButton variant="secondary" [disabled]="openingLoading()" (click)="loadOpening()">
+    {{ openingLoading() ? 'A verificar…' : 'Verificar abertura novamente' }}
+  </button>
+</div>
+} @if (opening(); as status) { @if (!status.opened && selectedDate() === status.date) {
 <div class="opening-banner" role="status">
   <span>
     A caixa de hoje ainda não foi aberta. @if (status.lastCloseDate) { O último fecho contou {{
@@ -213,7 +220,7 @@
     </p>
     <p class="mt-1 mb-0 text-xs text-muted">
       Numerário: {{ sum.totalCashIncome | number: '1.2-2' }} € · TPA: {{ sum.totalCardIncome |
-      number: '1.2-2' }} € · MBW: {{ sum.totalMbWayIncome | number: '1.2-2' }} €
+      number: '1.2-2' }} € · MB Way: {{ sum.totalMbWayIncome | number: '1.2-2' }} €
     </p>
   </div>
 
@@ -532,21 +539,35 @@
           <input gfField type="number" step="0.01" min="0.01" formControlName="amount" required />
         </label>
 
-        <label>
-          Descrição ou motivo
-          <input
-            gfField
-            type="text"
-            formControlName="notes"
-            placeholder="Ex.: pagamento de marcação, compra de material, trocos"
-            required
-          />
-        </label>
+        @let notes = manualForm.controls.notes; @let notesInvalid = notes.touched && notes.invalid;
+        <div>
+          <label>
+            Descrição ou motivo
+            <input
+              gfField
+              type="text"
+              formControlName="notes"
+              placeholder="Ex.: pagamento de marcação, compra de material, trocos"
+              maxlength="200"
+              required
+              [attr.aria-invalid]="notesInvalid ? 'true' : null"
+              [attr.aria-describedby]="notesInvalid ? 'cash-movement-notes-error' : 'cash-movement-notes-limit'"
+            />
+          </label>
+          @if (notesInvalid) {
+          <p id="cash-movement-notes-error" class="field-error mt-1">
+            {{ notes.hasError('maxlength') ? 'A descrição deve ter até 200 caracteres.' : 'Indique a
+            descrição ou motivo.' }}
+          </p>
+          } @else {
+          <p id="cash-movement-notes-limit" class="help mt-1">Até 200 caracteres.</p>
+          }
+        </div>
       </div>
     </fieldset>
 
-    @if (manualForm.touched && manualForm.invalid) {
-    <p class="field-error">Preencha um valor válido superior a zero e a respetiva descrição.</p>
+    @if (manualForm.controls.amount.touched && manualForm.controls.amount.invalid) {
+    <p class="field-error">Preencha um valor válido superior a zero.</p>
     } @if (movementError()) {
     <gf-alert tone="danger">{{ movementError() }}</gf-alert>
     }

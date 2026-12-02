@@ -159,6 +159,18 @@ describe('Ficha do paciente', () => {
     expect(document.activeElement).toBe(link);
   });
 
+  it('CX-119 offers the customer list when the record is unavailable with 404', async () => {
+    const read = vi.fn(() => throwError(() => new HttpErrorResponse({ status: 404 })));
+    const { fixture } = setup(['Reception'], read);
+    await settle(fixture);
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('a[href="/pacientes"]')?.textContent).toContain(
+      'Voltar aos clientes',
+    );
+    expect(root.textContent).not.toContain('Tentar novamente');
+    expect(read).toHaveBeenCalledOnce();
+  });
+
   it('repete a leitura da ficha, anuncia a carga e retira o alerta após recuperar', async () => {
     const recovered = new Subject<Patient>();
     const read = vi
