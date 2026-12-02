@@ -414,6 +414,10 @@ export async function installMockApi(
       await route.fulfill({ json: [] });
       return;
     }
+    if (method === 'GET' && path === '/api/session-packs/templates') {
+      await route.fulfill({ json: [] });
+      return;
+    }
     if (method === 'GET' && path === '/api/documents/signing-requests') {
       await route.fulfill({ json: [] });
       return;

@@ -13,6 +13,11 @@
 
 ## Reservas e pedidos
 
+### 2026-12-02 — Claude Code (orquestrador) — Auditoria UI/UX «nível Google» (concluído, aceitação pendente)
+
+Pedido explícito do utilizador, com contentores e push autorizados. Auditoria só leitura de Argon (AG-01..26) e Codex 6.2 (CX-101..124); correção em worktrees `C:/projects/gf-wt/ux-{a,b,c,d,f}`: A Argon, B Codex, C Devin, D Codex/Argon/Claude, F Neon; OpenCode Go indisponível (`provider.no-route`). Revisão cruzada de cada lote por Claude Opus/Sonnet; apanhou o recarregamento no envio da marcação, a guarda do POS a bloquear bloqueio/logout, o diálogo de marcação sem saída e a referência de suporte retirada a 40 ecrãs. Por indicação do utilizador, este trabalho assumiu as reservas antigas de `online-booking/` (19/11, 21/11) e `settings/` (15/11); os pedidos de 25/11 a essas áreas foram implementados e retirados daqui.
+Provas: regressões que falhavam antes em cada lote; 1501 testes Angular, lint, lint:ui, contraste, Prettier e build de produção no ramo integrado; percursos Edge sintéticos a 390/1024/1440 (transbordo, axe, alvos de 44 px); referências visuais regeneradas. Pendências em [estado do produto](ESTADO-PRODUTO.md#auditoria-uiux-de-07112026). Reservas libertadas. Gate integral no hook `pre-push`.
+
 ### 2026-12-01 — Claude Code — UX para demonstração e venda (concluído, aceitação pendente)
 
 Pedido explícito do utilizador. Entrada e marca neutras, «Primeiros passos» em Hoje para quem gere, título genérico em Relatórios. Por indicação expressa do utilizador, passaram para este trabalho só dois pontos de `online-booking/`: entrada antes dos dados na marcação e estado/botões na Área de cliente. Sem alterar backend, permissões, rotas nem a lógica de sessão, rascunho e envio. Estes dois pontos ficam fechados; as outras reservas de `online-booking/` e `settings/` mantêm-se.
@@ -152,14 +157,6 @@ Branch `feat/assinaturas` (worktree `C:/projects/gf-wt/assinaturas`), só `backe
 ### 2026-11-25 — Claude Code (orquestrador) — UX prioritária de gabinete e clientes (concluído parcialmente)
 
 Integrado em `main` (`f776365`, ff de `ux/fixfinal`): hoje, caixa, vendas/artigos, equipa/gabinetes, pacientes (exceto editores), comunicações (só UI), horários/agenda inteligente, bloqueio/meu gabinete/módulos/equipamentos, shell/core (estado de falha interna, timeout só em GET/HEAD, gaveta e seletor móveis, guarda de fecho nos diálogos) e contratos atualizados. Revisão cruzada adversarial por lote (Codex como juiz final; Devin/Neon/OpenCode). Gate `Validar.ps1 -Completo` verde em `ux/fixfinal` (25/11 09:20). Por integrar: `ux/agenda`, `ux/reports`, `ux/forms` (feitos por Codex; red team interrompido por falta de memória, aguarda autorização) — conflitos esperados com `patient-editor`, `online-requests` e `appointment-detail` alterados pelo shell. Decisões pendentes do utilizador: «Os meus avisos» retirado da navegação (vazio permanente); POS sem saída self-service quando a venda é provadamente inexistente (hoje: suporte, por contrato). Worktrees em `C:/projects/gf-wt/`. Reserva libertada.
-
-### 2026-11-25 — Claude Code → titulares de `online-booking/` (por assumir)
-
-Achados da auditoria UI/UX de 25/11 na vossa área, por ordem de impacto no cliente: (1) Alto — envio da marcação não vinculado ao `slug`/tentativa de origem; ao mudar de gabinete, a resposta de A pode mostrar o comprovativo em B ou apagar o rascunho de B (`public-booking.ts` ~338, ~937). (2) Alto — estado `not-found` público envia para `/` → login da equipa (`public-state.ts` ~19, `app.routes.ts` ~53). (3) Alto — erros de nome/telemóvel/email/consentimento sem `aria-describedby`; foco não vai ao primeiro campo inválido (`public-booking.html` ~464–538, `.ts` ~820). (4) Médio — vagas perdem barra/geometria durante leitura (`public-availability.ts` ~33); Enter não envia o passo 3 (`.html` ~602); `aria-label` em `div` sem role (~297); cabeçalho do portal esconde o nome a 390 px; chips `sm:min-h-8`; carregamentos em texto no portal. (5) Raio-X de 25/11, `/marcar/:slug`: passo 3 com botão principal desativado sem explicar o consentimento em falta; comprovativo sem «Fazer outra marcação». Portal: consentimento da pré-ficha sem erro junto ao campo. `/marcacao-online`: trocar de separador/sair perde alterações sem aviso; «Guardar rascunho» das novidades desativado por `form.invalid` sem explicação; publicar/retirar sem confirmação. Relatório completo com o orquestrador.
-
-### 2026-11-25 — Claude Code → titulares de `settings/` (por assumir)
-
-Raio-X UI/UX de 25/11 (`/configuracao`), por impacto: (1) sucesso de todas as secções só no topo da página, fora do ecrã (usar `ToastService` ou aviso por secção); (2) formulário de tipos sem erro junto ao campo; (3) desativar máquina sem confirmação (serviço já tem); (4) erro de novo profissional no topo em vez de na secção. Polimento: arquivar tipo sem estado ocupado; data ISO no editor de disponibilidade; «Descartar e fechar» como primário; «Preencher dias úteis» substitui tudo sem aviso.
 
 ### 2026-11-22 — Codex — Descrição e ordenação de equipamentos no portal (concluído)
 
