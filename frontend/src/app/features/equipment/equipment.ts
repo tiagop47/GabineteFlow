@@ -12,7 +12,7 @@ import { DecimalPipe } from '@angular/common';
 import { Subscription, firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { errorMessage } from '../../core/errors';
+import { errorDetails } from '../../core/errors';
 import {
   Equipment,
   EquipmentUtilizationItem,
@@ -20,6 +20,7 @@ import {
   EquipmentUtilizationReport,
 } from '../../core/models';
 import { dateLabel, instantDateLabel, timeLabel } from '../../core/clinic-time';
+import { ErrorReference } from '../../shared/error-reference';
 import { Icon } from '../../shared/icon';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -49,6 +50,7 @@ const CREATE_STATE_OPTIONS = STATE_OPTIONS.filter((option) => option.value !== '
   imports: [
     ReactiveFormsModule,
     DecimalPipe,
+    ErrorReference,
     Icon,
     PageHeader,
     UI_PRIMITIVES,
@@ -80,9 +82,14 @@ export class EquipmentPage {
 
   protected readonly report = signal<EquipmentUtilizationReport | null>(null);
   protected readonly period = signal<EquipmentUtilizationPeriod>('30d');
+  protected readonly showingStalePeriod = computed(() => {
+    const current = this.report();
+    return current !== null && current.period !== this.period();
+  });
   protected readonly loading = signal(true);
   protected readonly refreshing = signal(false);
   protected readonly error = signal('');
+  protected readonly errorRef = signal<string | null>(null);
   protected readonly canManagePhotos = computed(
     () => this.session.isAdmin() && this.session.hasModule('OnlineBooking'),
   );
@@ -93,6 +100,7 @@ export class EquipmentPage {
   protected readonly editing = signal<EquipmentUtilizationItem | null>(null);
   protected readonly saving = signal(false);
   protected readonly formError = signal('');
+  protected readonly formErrorRef = signal<string | null>(null);
   protected readonly deactivationConfirm = signal(false);
   // Bumped whenever the form is opened/closed so a late save cannot close a newer draft.
   private formSession = 0;
@@ -135,6 +143,7 @@ export class EquipmentPage {
     else {
       this.loading.set(true);
       this.error.set('');
+      this.errorRef.set(null);
     }
     // A newer load supersedes this one: unsubscribe so the stale HTTP request is cancelled.
     this.loadSubscription?.unsubscribe();
@@ -146,16 +155,23 @@ export class EquipmentPage {
           if (request !== this.requestId) return;
           this.report.set(report);
           this.error.set('');
+          this.errorRef.set(null);
           this.loading.set(false);
           this.refreshing.set(false);
         },
         error: (e) => {
           if (request !== this.requestId) return;
-          this.error.set(errorMessage(e));
+          const details = errorDetails(e);
+          this.error.set(details.message);
+          this.errorRef.set(details.reference);
           this.loading.set(false);
           this.refreshing.set(false);
         },
       });
+  }
+
+  protected periodLabel(period: EquipmentUtilizationPeriod): string {
+    return PERIOD_OPTIONS.find((option) => option.value === period)?.label ?? period;
   }
 
   protected retry(): void {
@@ -284,6 +300,7 @@ export class EquipmentPage {
     };
     this.saving.set(true);
     this.formError.set('');
+    this.formErrorRef.set(null);
     try {
       await this.persist(value, original);
       // A newer form opened meanwhile owns the screen: only close the draft that saved.
@@ -293,7 +310,9 @@ export class EquipmentPage {
       });
       this.load(true);
     } catch (e) {
-      this.formError.set(errorMessage(e));
+      const details = errorDetails(e);
+      this.formError.set(details.message);
+      this.formErrorRef.set(details.reference);
     } finally {
       this.saving.set(false);
     }
