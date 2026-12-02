@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Subject, of, throwError, type Observable } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
@@ -69,6 +70,36 @@ function buttonByText(root: ParentNode, label: string): HTMLButtonElement {
     (button) => button.textContent?.trim() === label,
   )!;
 }
+
+it('CX-105 recarrega a versão após 412, conserva os campos editados e reconcilia os restantes', async () => {
+  const { component, fixture, api } = await setup({ ...record, birthDate: '2000-01-01' });
+  const host = fixture.nativeElement as HTMLElement;
+  edit(host, 'name', 'Nome do rascunho');
+  edit(host, 'birthDate', '2001-02-02');
+  api.updatePatient.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+  api.patient.mockReturnValueOnce(
+    of({
+      ...record,
+      birthDate: '2002-03-03',
+      email: 'cliente@example.test',
+      version: 2,
+    }),
+  );
+  await component.submit();
+  fixture.detectChanges();
+  expect(api.patient).toHaveBeenCalledTimes(2);
+  expect(component['form'].controls.name.value).toBe('Nome do rascunho');
+  expect(component['form'].controls.email.value).toBe('cliente@example.test');
+  expect(host.textContent).toContain('valor atual na ficha: 2002-03-03');
+  await component.submit();
+  expect(api.updatePatient).toHaveBeenCalledOnce();
+  buttonByText(host, 'Manter os meus valores').click();
+  await component.submit();
+  expect(api.updatePatient).toHaveBeenLastCalledWith(
+    expect.objectContaining({ version: 2 }),
+    expect.objectContaining({ name: 'Nome do rascunho', birthDate: '2001-02-02' }),
+  );
+});
 
 describe('Data de nascimento na ficha', () => {
   it('permite criar um cliente sem XD com data opcional', async () => {

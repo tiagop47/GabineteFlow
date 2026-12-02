@@ -6,6 +6,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Patient, Service } from '../../core/models';
 import { BookingEditor } from './booking-editor';
 import { Session } from '../../core/auth';
+import { ToastService } from '../../shared/ui/toast';
 
 describe('Criar cliente durante uma marcação', () => {
   let fixture: ComponentFixture<BookingEditor>;
@@ -101,6 +102,60 @@ describe('Criar cliente durante uma marcação', () => {
     fill('expectedPrice', '52.5');
     fill('administrativeNotes', 'Prefere contacto por email.');
   }
+
+  it('CX-104 conserva o pedido original após timeout e só o confirma por ação explícita', async () => {
+    mount(patient, 'practitioner');
+    const editor = fixture.componentInstance;
+    editor['form'].controls.serviceId.setValue('service');
+    api.book.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+    await editor.submit();
+    fixture.detectChanges();
+    const original = api.book.mock.calls[0];
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Não foi possível confirmar se a marcação ficou gravada.');
+    expect(root.querySelector<HTMLFieldSetElement>('fieldset')?.disabled).toBe(true);
+    editor['form'].controls.startsAt.setValue('2026-11-10T16:30');
+    await editor.submit();
+    expect(api.book).toHaveBeenCalledOnce();
+    api.book.mockReturnValueOnce(of({ id: 'existing' }));
+    Array.from(root.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Confirmar envio'))!
+      .click();
+    await fixture.whenStable();
+    expect(api.book.mock.calls[1]).toEqual(original);
+  });
+
+  it('CX-104 permite fechar e verificar na agenda após falhas repetidas sem reenviar', async () => {
+    mount(patient, 'practitioner');
+    const closed = vi.spyOn(fixture.componentInstance.closed, 'emit');
+    fixture.componentInstance['form'].controls.serviceId.setValue('service');
+    api.book.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    await fixture.componentInstance.submit();
+    await fixture.componentInstance['confirmPendingBooking']();
+    fixture.detectChanges();
+    expect(api.book.mock.calls[1]).toEqual(api.book.mock.calls[0]);
+    click('Fechar e verificar na agenda');
+    expect(closed).toHaveBeenCalledOnce();
+    expect(api.book).toHaveBeenCalledTimes(2);
+    expect(TestBed.inject(ToastService).toasts()[0]?.message).toContain(
+      'A marcação pode já estar gravada.',
+    );
+  });
+
+  it('CX-119 esconde a configuração à Receção mesmo com Patients.Manage', () => {
+    api.services.mockReturnValue(of([]));
+    TestBed.inject(Session).user.update((user) => ({
+      ...user!,
+      roles: ['Reception'],
+      capabilities: ['Agenda.ReadTeam', 'Appointments.Manage', 'Patients.Manage'],
+    }));
+    mount();
+    expect(fixture.nativeElement.textContent).toContain('É necessário configurar');
+    expect(fixture.nativeElement.textContent).not.toContain('Abrir configuração');
+    TestBed.inject(Session).user.update((user) => ({ ...user!, roles: ['Admin'] }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Abrir configuração');
+  });
 
   it('Enter na pesquisa não tenta submeter o formulário de marcação', () => {
     mount();

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Subject, of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
@@ -6,7 +7,7 @@ import { Appointment } from '../../core/models';
 import { ReceptionActions } from './reception-actions';
 
 describe('Receção de cliente de um colega', () => {
-  const api = { arrival: vi.fn() };
+  const api = { arrival: vi.fn(), teamAgenda: vi.fn() };
   const session = {
     can: vi.fn(),
     timeZone: vi.fn(() => 'Europe/Lisbon'),
@@ -78,6 +79,49 @@ describe('Receção de cliente de um colega', () => {
     }
     expect(api.arrival).not.toHaveBeenCalled();
   });
+  it('CX-106 consulta o quadro autorizado após 412 e confirma a chegada já registada', async () => {
+    api.arrival.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+    api.teamAgenda.mockReturnValue(
+      of({
+        appointments: [{ ...appointment, attendance: 'Arrived', version: 2 }],
+        resources: [],
+      }),
+    );
+    const fixture = create();
+    const changed = vi.fn();
+    fixture.componentInstance.changed.subscribe(changed);
+    await fixture.componentInstance['arrive']();
+    fixture.detectChanges();
+    expect(api.teamAgenda).toHaveBeenCalledOnce();
+    expect(api.arrival).toHaveBeenCalledOnce();
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({ attendance: 'Arrived', version: 2 }),
+    );
+    expect(fixture.nativeElement.textContent).toContain('Chegada já registada');
+  });
+
+  it('CX-106 não envia outra chegada quando falha a leitura da versão atual', async () => {
+    api.arrival.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 412 })));
+    api.teamAgenda
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of({ appointments: [{ ...appointment, version: 2 }], resources: [] }));
+    const fixture = create();
+    const actions = fixture.componentInstance;
+    actions.changed.subscribe((current) => fixture.componentRef.setInput('appointment', current));
+    await actions['arrive']();
+    await actions['arrive']();
+    expect(api.arrival).toHaveBeenCalledOnce();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    Array.from(root.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Atualizar marcação')!
+      .click();
+    await fixture.whenStable();
+    expect(api.teamAgenda).toHaveBeenCalledTimes(2);
+    expect(api.arrival).toHaveBeenCalledOnce();
+    expect(actions.appointment().version).toBe(2);
+  });
+
   it('apresenta falha sem repetir automaticamente o pedido', async () => {
     api.arrival.mockReturnValue(throwError(() => new Error('Falha')));
     const fixture = create();
