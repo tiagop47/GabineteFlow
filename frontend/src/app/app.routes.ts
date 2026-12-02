@@ -1,3 +1,4 @@
+import { confirmPosDeparture } from './core/pos-draft.guard';
 import { Routes } from '@angular/router';
 import {
   administrator,
@@ -175,6 +176,7 @@ export const routes: Routes = [
       },
       {
         path: 'vendas',
+        canDeactivate: [confirmPosDeparture],
         canActivate: [permitted('Finance.Read')],
         title: 'POS · GabineteFlow',
         loadComponent: () => import('./features/sales/sales').then((m) => m.Sales),

@@ -1,3 +1,4 @@
+import { ToastService } from '../shared/ui/toast';
 import { DestroyRef, computed, inject, Injectable, signal } from '@angular/core';
 import {
   HttpBackend,
@@ -587,17 +588,31 @@ export function internalReturn(url: string | null | undefined, fallback: string)
     ? url
     : fallback;
 }
+function capabilityRedirect(requiredAccess: string): UrlTree {
+  const router = inject(Router);
+  const agendaAllowed = inject(Session).canReadAgenda();
+  inject(ToastService).show(
+    requiredAccess + ' Contacte o responsável do gabinete se precisar de acesso.',
+    {
+      tone: 'warning',
+      actionLabel: agendaAllowed ? 'Abrir Hoje' : 'Abrir conta',
+      action: () => void router.navigate([agendaAllowed ? '/hoje' : '/conta']),
+    },
+  );
+  return router.createUrlTree(['/meu-gabinete']);
+}
 export const administrator: CanActivateFn = () =>
-  inject(Session).isAdmin() || inject(Router).createUrlTree(['/meu-gabinete']);
+  inject(Session).isAdmin() || capabilityRedirect('Esta página exige acesso de administrador.');
 export const teamManager: CanActivateFn = () =>
-  inject(Session).canManageTeam() || inject(Router).createUrlTree(['/meu-gabinete']);
+  inject(Session).canManageTeam() ||
+  capabilityRedirect('Esta página exige acesso à gestão da equipa.');
 export const permitted =
   (...capabilities: string[]): CanActivateFn =>
   () =>
     capabilities.some((capability) => inject(Session).can(capability)) ||
-    inject(Router).createUrlTree(['/meu-gabinete']);
+    capabilityRedirect('A sua conta não tem acesso a esta página.');
 export const agendaReader: CanActivateFn = () =>
-  inject(Session).canReadAgenda() || inject(Router).createUrlTree(['/meu-gabinete']);
+  inject(Session).canReadAgenda() || capabilityRedirect('A sua conta não tem acesso à agenda.');
 
 export const licensed =
   (module: string): CanActivateFn =>

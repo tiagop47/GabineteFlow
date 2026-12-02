@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { of, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
@@ -52,7 +53,12 @@ describe('Recebimento da marcação', () => {
     api.addCashMovement.mockReset().mockReturnValue(of(payment));
     TestBed.configureTestingModule({
       imports: [AppointmentDetail],
-      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ClinicApi, useValue: api },
+      ],
     });
     TestBed.inject(Session).user.set({
       id: 'admin',
@@ -65,16 +71,83 @@ describe('Recebimento da marcação', () => {
     });
   });
   afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    for (const request of http.match('/api/appointments/appointment/pre-intake')) {
+      request.flush(null, { status: 204, statusText: 'No Content' });
+    }
+    http.verify();
     vi.restoreAllMocks();
     if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal);
     else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
   });
-  function mount() {
+  function mount(packStatus = 200) {
     const fixture = TestBed.createComponent(AppointmentDetail);
     fixture.componentRef.setInput('id', 'appointment');
     fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    for (const request of http.match('/api/session-packs/patients/patient')) {
+      if (packStatus === 200) request.flush([]);
+      else request.flush(null, { status: packStatus, statusText: 'Unavailable' });
+    }
+    fixture.detectChanges();
     return fixture;
   }
+
+  it('CX-102 permite cobrar após aceitar explicitamente a falha na leitura de packs', async () => {
+    const fixture = mount(503);
+    const component = fixture.componentInstance;
+    const root: HTMLElement = fixture.nativeElement;
+    component.startPayment();
+    expect(component['paying']()).toBe(false);
+    const chargeWithoutPack = Array.from(root.querySelectorAll('button')).find(
+      (button) => button.textContent?.trim() === 'Cobrar sem usar pack',
+    );
+    expect(chargeWithoutPack).toBeDefined();
+    chargeWithoutPack!.click();
+    fixture.detectChanges();
+    expect(api.addCashMovement).not.toHaveBeenCalled();
+    root.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await fixture.whenStable();
+    expect(api.addCashMovement).toHaveBeenCalledOnce();
+  });
+
+  it('CX-102 deixa repetir uma cobrança incerta quando a leitura de packs falhou', async () => {
+    const fixture = mount(503);
+    const component = fixture.componentInstance;
+    const root: HTMLElement = fixture.nativeElement;
+    api.addCashMovement.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+    Array.from(root.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Cobrar sem usar pack')!
+      .click();
+    await component.submitPayment();
+    fixture.detectChanges();
+    const submit = root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(submit.textContent).toContain('Repetir com a mesma referência');
+    expect(submit.disabled).toBe(false);
+    submit.click();
+    await fixture.whenStable();
+    expect(api.addCashMovement).toHaveBeenCalledTimes(2);
+    expect(api.addCashMovement.mock.calls[1]).toEqual(api.addCashMovement.mock.calls[0]);
+  });
+
+  it('CX-103 encerra a tentativa incerta quando a releitura mostra a marcação cancelada sem pagamento', async () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    component.startPayment();
+    api.addCashMovement.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+    api.appointment.mockReturnValue(
+      of({ ...details, appointment: { ...appointment, status: 'Cancelled' } }),
+    );
+    await component.submitPayment();
+    fixture.detectChanges();
+    expect(component['paying']()).toBe(false);
+    expect(component['hasUncertainPayment']()).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain(
+      'A marcação foi cancelada. Não existe um pagamento registado.',
+    );
+    expect(fixture.nativeElement.textContent).not.toContain('Repetir com a mesma referência');
+    expect(api.addCashMovement).toHaveBeenCalledOnce();
+  });
   it('mostra a recusa da repetição e conserva a referência da tentativa original', async () => {
     const { componentInstance: component } = mount();
     api.addCashMovement

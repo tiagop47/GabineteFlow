@@ -13,12 +13,14 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, firstValueFrom, forkJoin, of, startWith, switchMap, timer } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { ToastService } from '../../shared/ui/toast';
 import { Booking, Patient, Practitioner, Service } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { dateLabel, euros } from '../../core/clinic-time';
@@ -44,6 +46,7 @@ export class BookingEditor implements OnInit {
   readonly closed = output<void>();
   readonly saved = output<void>();
   private readonly api = inject(ClinicApi);
+  private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly services = signal<Service[]>([]);
@@ -113,8 +116,7 @@ export class BookingEditor implements OnInit {
     const person = this.practitioners().find((p) => p.id === this.practitionerValue());
     return person ? `${when} · ${person.name}` : when;
   });
-  private lastBody = '';
-  private key = crypto.randomUUID();
+  protected readonly pendingBooking = signal<{ key: string; body: Booking } | null>(null);
   protected changePatient(): void {
     this.patientRequired.set(false);
     this.selected.set(null);
@@ -122,6 +124,7 @@ export class BookingEditor implements OnInit {
     afterNextRender(() => this.searchField()?.nativeElement.focus(), { injector: this.injector });
   }
   protected requestClose(): void {
+    if (this.busy() || this.pendingBooking()) return;
     if (
       this.form.dirty ||
       this.selected()?.id !== this.initialPatient()?.id ||
@@ -238,6 +241,7 @@ export class BookingEditor implements OnInit {
   async submit(): Promise<void> {
     if (
       this.busy() ||
+      this.pendingBooking() ||
       this.loading() ||
       this.catalogError() ||
       !this.services().length ||
@@ -258,31 +262,60 @@ export class BookingEditor implements OnInit {
       focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
       return;
     }
+    const values = this.form.getRawValue();
+    const startsAt = resolveAppointmentStart(this.form.controls.startsAt, this.session.timeZone());
+    if (!startsAt) {
+      focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
+      return;
+    }
+    const body: Booking = {
+      ...values,
+      patientId: this.selected()!.id,
+      startsAt,
+      administrativeNotes: values.administrativeNotes.trim() || null,
+    };
+    await this.sendBooking({ body, key: crypto.randomUUID() });
+  }
+
+  protected async confirmPendingBooking(): Promise<void> {
+    const attempt = this.pendingBooking();
+    if (attempt && !this.busy()) await this.sendBooking(attempt);
+  }
+
+  protected closeAndCheckAgenda(): void {
+    if (!this.pendingBooking() || this.busy()) return;
+    this.toast.show(
+      'A marcação pode já estar gravada. Verifique na agenda antes de a voltar a criar.',
+      {
+        tone: 'warning',
+      },
+    );
+    this.closed.emit();
+  }
+
+  private async sendBooking(attempt: { key: string; body: Booking }): Promise<void> {
+    this.busy.set(true);
+    this.error.set('');
     try {
-      const values = this.form.getRawValue();
-      const startsAt = resolveAppointmentStart(
-        this.form.controls.startsAt,
-        this.session.timeZone(),
-      );
-      if (!startsAt) {
-        focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
-        return;
-      }
-      const body: Booking = {
-        ...values,
-        patientId: this.selected()!.id,
-        startsAt,
-        administrativeNotes: values.administrativeNotes.trim() || null,
-      };
-      const serialized = JSON.stringify(body);
-      if (serialized !== this.lastBody) {
-        this.key = crypto.randomUUID();
-        this.lastBody = serialized;
-      }
-      this.busy.set(true);
-      await firstValueFrom(this.api.book(body, this.key));
+      await firstValueFrom(this.api.book(attempt.body, attempt.key));
+      this.pendingBooking.set(null);
       this.saved.emit();
     } catch (error) {
+      const refused =
+        error instanceof HttpErrorResponse &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        ![408, 429].includes(error.status);
+      // The authorized booking service checks the original reference before domain conflicts.
+      const checkedByBookingService =
+        error instanceof HttpErrorResponse &&
+        ((error.status === 409 && error.error?.code === 'BookingSlotTaken') ||
+          (error.status === 400 && error.error?.code === 'DomainRule'));
+      if (refused && (!this.pendingBooking() || checkedByBookingService)) {
+        this.pendingBooking.set(null);
+      } else {
+        this.pendingBooking.set(attempt);
+      }
       this.error.set(errorMessage(error));
     } finally {
       this.busy.set(false);

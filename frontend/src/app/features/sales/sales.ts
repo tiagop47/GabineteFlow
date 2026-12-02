@@ -13,6 +13,7 @@ import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, catchError, firstValueFrom, switchMap, timer } from 'rxjs';
 import { Session } from '../../core/auth';
+import type { PosDraft } from '../../core/pos-draft.guard';
 import { ReloadProtection } from '../../core/app-update';
 import { ClinicApi } from '../../core/clinic-api';
 import { euros } from '../../core/clinic-time';
@@ -42,6 +43,8 @@ import {
   UiSkeleton,
 } from '../../shared/ui/primitives';
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
+import { ToastService } from '../../shared/ui/toast';
+import { saleTicketDate } from './sales-history';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
 interface CartLine {
@@ -78,8 +81,9 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
   styleUrl: './sales.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class Sales implements OnInit {
+export class Sales implements OnInit, PosDraft {
   private readonly reloadProtection = inject(ReloadProtection);
+  private readonly toast = inject(ToastService);
   private readonly api = inject(ClinicApi);
   private readonly packs = inject(SessionPacksApi);
   private readonly store = inject(SaleRecoveryStore);
@@ -115,6 +119,13 @@ export class Sales implements OnInit {
   protected readonly method = signal<PaymentMethod>('Cash');
   protected readonly ticket = signal<Sale | null>(null);
   protected readonly cashClosedToday = signal(false);
+  protected readonly openingReadFailed = signal(false);
+  protected readonly openingLoading = signal(false);
+  protected readonly confirmDeparture = signal(false);
+  protected readonly establishmentChanging = signal(false);
+  private switchFromClinic: string | null | undefined;
+  private departure: Promise<boolean> | null = null;
+  private resolveDeparture?: (leave: boolean) => void;
   // Intenção congelada enquanto o resultado do registo ficar por confirmar.
   protected readonly pending = signal<SaleAttempt | null>(null);
   private recoveryContext: RecoveryContext | null = null;
@@ -338,7 +349,10 @@ export class Sales implements OnInit {
       () => this.busy() || this.cart().length > 0 || this.frozen(),
       this.destroyRef,
     );
-    this.destroyRef.onDestroy(() => (this.destroyed = true));
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.decideDeparture(true);
+    });
     this.patientSearch
       .pipe(
         switchMap((query) =>
@@ -363,6 +377,39 @@ export class Sales implements OnInit {
     void this.load();
   }
 
+  confirmLeaving(): boolean | Promise<boolean> {
+    if (this.establishmentChanging()) return this.switchFromClinic !== this.context()?.clinicId;
+    if (this.busy()) {
+      if (this.recoveryAction() === 'retrying') {
+        this.toast.show('Aguarde o fim da cobrança', { duration: 4000 });
+      }
+      return false;
+    }
+    if (!this.cart().length || this.frozen()) return true;
+    this.departure ??= new Promise((resolve) => (this.resolveDeparture = resolve));
+    this.confirmDeparture.set(true);
+    return this.departure;
+  }
+
+  async confirmEstablishmentSwitch(change: () => Promise<void>): Promise<boolean> {
+    if (!(await this.confirmLeaving()) || this.destroyed) return false;
+    this.switchFromClinic = this.context()?.clinicId;
+    this.establishmentChanging.set(true);
+    try {
+      await change();
+      return true;
+    } finally {
+      this.establishmentChanging.set(false);
+    }
+  }
+
+  protected decideDeparture(leave: boolean): void {
+    this.resolveDeparture?.(leave);
+    this.resolveDeparture = undefined;
+    this.departure = null;
+    this.confirmDeparture.set(false);
+  }
+
   protected goToPage(page: number): void {
     this.requestedPage.set(page);
   }
@@ -375,11 +422,7 @@ export class Sales implements OnInit {
   protected async load(): Promise<void> {
     this.loading.set(true);
     this.packTemplatesLoading.set(true);
-    // Only a reminder: selling never depends on it; start in parallel with catalog reads.
-    this.api.cashOpening().subscribe({
-      next: (status) => this.cashClosedToday.set(!status.opened),
-      error: () => this.cashClosedToday.set(false),
-    });
+    void this.loadOpening();
     try {
       // A failed read never blocks the POS, but it is tracked: an unknown catalog cannot
       // prove that an article is not a pack, so sales then require a patient.
@@ -409,6 +452,21 @@ export class Sales implements OnInit {
       this.error.set(errorMessage(error));
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  protected async loadOpening(): Promise<void> {
+    if (this.openingLoading()) return;
+    this.openingLoading.set(true);
+    try {
+      const status = await firstValueFrom(this.api.cashOpening());
+      this.cashClosedToday.set(!status.opened);
+      this.openingReadFailed.set(false);
+    } catch {
+      this.cashClosedToday.set(false);
+      this.openingReadFailed.set(true);
+    } finally {
+      this.openingLoading.set(false);
     }
   }
 
@@ -504,15 +562,9 @@ export class Sales implements OnInit {
     this.searchPatients(this.patientQuery());
   }
 
-  /** What was typed in the search becomes the new record, so nothing is typed twice. */
   protected startNewPatient(): void {
     const typed = this.patientQuery().trim();
-    const digits = typed.replace(/\D/g, '');
-    this.newPatient.set(
-      digits.length >= 9 && digits.length === typed.replace(/[\s+-]/g, '').length
-        ? { name: '', phone: typed, taxNumber: '' }
-        : { name: typed, phone: '', taxNumber: '' },
-    );
+    this.newPatient.set({ name: /\p{L}/u.test(typed) ? typed : '', phone: '', taxNumber: '' });
     this.searchPatients('');
     this.patientQuery.set(typed);
     this.creatingPatient.set(true);
@@ -593,7 +645,7 @@ export class Sales implements OnInit {
   }
 
   protected ticketDate(sale: Sale): string {
-    return new Date(sale.createdAt).toLocaleString('pt-PT');
+    return saleTicketDate(sale.createdAt, this.session.timeZone());
   }
 
   protected openPayment(): void {
