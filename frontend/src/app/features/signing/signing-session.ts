@@ -4,14 +4,16 @@ import {
   Component,
   computed,
   inject,
+  OnDestroy,
   OnInit,
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Auth, internalReturn, Session } from '../../core/auth';
-import { errorMessage } from '../../core/errors';
+import { errorDetails } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
+import { ErrorReference } from '../../shared/error-reference';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { SignedDocumentCopyView } from './signed-document-copy';
 import {
@@ -43,12 +45,12 @@ const DEFAULT_RGPD_OPTIONS: readonly SigningOptionDefinition[] = [
 
 @Component({
   selector: 'gf-signing-session',
-  imports: [SigningCanvas, SignedDocumentCopyView, Dialog, ...UI_PRIMITIVES],
+  imports: [SigningCanvas, SignedDocumentCopyView, Dialog, ErrorReference, ...UI_PRIMITIVES],
   templateUrl: './signing-session.html',
   styleUrls: ['./signing-session.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class SigningSession implements OnInit {
+export class SigningSession implements OnInit, OnDestroy {
   private readonly api = inject(SigningApi);
   private readonly handoff = inject(SigningHandoff);
   private readonly auth = inject(Auth);
@@ -57,6 +59,7 @@ export class SigningSession implements OnInit {
 
   protected readonly phase = signal<ViewPhase>('loading');
   protected readonly loadError = signal('');
+  protected readonly loadErrorRef = signal<string | null>(null);
 
   protected readonly csrfToken = signal<string | null>(null);
   protected readonly documentTitle = signal('Consentimento RGPD e comunicações');
@@ -70,21 +73,26 @@ export class SigningSession implements OnInit {
   protected readonly optionValues = signal<Record<string, boolean | null>>({});
   protected readonly signerName = signal('');
   protected readonly strokes = signal<StrokePolyline[]>([]);
+  /** In-memory only undo buffer for accidental "Limpar"; wiped on session end or destroy. */
+  protected readonly clearedStrokes = signal<StrokePolyline[] | null>(null);
 
   protected readonly previewPending = signal(false);
   protected readonly previewError = signal('');
   private previewSeq = 0;
   protected readonly submitting = signal(false);
   protected readonly submitError = signal('');
+  protected readonly submitErrorRef = signal<string | null>(null);
 
   protected readonly copyLoading = signal(false);
   protected readonly copyError = signal('');
+  protected readonly copyErrorRef = signal<string | null>(null);
   protected readonly signedCopy = signal<SignedDocumentCopy | null>(null);
 
   protected readonly unlockDialogOpen = signal(false);
   protected readonly pin = signal('');
   protected readonly unlockBusy = signal(false);
   protected readonly unlockError = signal('');
+  protected readonly unlockErrorRef = signal<string | null>(null);
   protected readonly hasDistinctIssuer = signal(false);
   protected readonly abandonConfirming = signal(false);
   /** 'self' is the logged staff member; 'issuer'/'witness' let the backend resolve from the request even after reload. */
@@ -139,9 +147,20 @@ export class SigningSession implements OnInit {
     void this.initializeSession();
   }
 
+  ngOnDestroy(): void {
+    this.wipeSignatureMemory();
+  }
+
+  private wipeSignatureMemory(): void {
+    this.clearedStrokes.set(null);
+    this.strokes.set([]);
+  }
+
   protected async initializeSession(): Promise<void> {
+    this.wipeSignatureMemory();
     this.phase.set('loading');
     this.loadError.set('');
+    this.loadErrorRef.set(null);
 
     const staged = this.handoff.consume();
     if (staged) {
@@ -157,8 +176,10 @@ export class SigningSession implements OnInit {
   }
 
   protected async loadCurrentSession(): Promise<void> {
+    this.wipeSignatureMemory();
     this.phase.set('loading');
     this.loadError.set('');
+    this.loadErrorRef.set(null);
     try {
       const state = await firstValueFrom(this.api.getSession());
       this.applySessionState(state);
@@ -168,6 +189,7 @@ export class SigningSession implements OnInit {
   }
 
   private applySessionState(state: SigningSessionState): void {
+    this.wipeSignatureMemory();
     this.csrfToken.set(state.csrfToken ?? null);
     this.hasDistinctIssuer.set(Boolean(state.hasDistinctIssuer));
 
@@ -203,6 +225,7 @@ export class SigningSession implements OnInit {
   }
 
   private async handleTerminalOrLoadError(error: unknown): Promise<void> {
+    this.wipeSignatureMemory();
     if (error instanceof HttpErrorResponse) {
       if (error.status === 410) {
         this.phase.set('expired');
@@ -230,7 +253,9 @@ export class SigningSession implements OnInit {
         return;
       }
     }
-    this.loadError.set(errorMessage(error));
+    const details = errorDetails(error);
+    this.loadError.set(details.message);
+    this.loadErrorRef.set(details.reference);
     this.phase.set('error');
   }
 
@@ -264,10 +289,12 @@ export class SigningSession implements OnInit {
     } catch (error) {
       if (seq !== this.previewSeq) return;
       if (error instanceof HttpErrorResponse && error.status === 410) {
+        this.wipeSignatureMemory();
         this.phase.set('expired');
         return;
       }
       if (error instanceof HttpErrorResponse && error.status === 409) {
+        this.wipeSignatureMemory();
         this.phase.set('cancelled');
         return;
       }
@@ -283,17 +310,41 @@ export class SigningSession implements OnInit {
 
   protected updateSignerName(value: string): void {
     this.signerName.set(value);
-    if (this.submitError()) this.submitError.set('');
+    if (this.submitError()) {
+      this.submitError.set('');
+      this.submitErrorRef.set(null);
+    }
   }
 
   protected updateStrokes(next: StrokePolyline[]): void {
     this.strokes.set(next);
-    if (this.submitError()) this.submitError.set('');
+    if (next.length > 0 && this.clearedStrokes()) {
+      this.clearedStrokes.set(null);
+    }
+    if (this.submitError()) {
+      this.submitError.set('');
+      this.submitErrorRef.set(null);
+    }
   }
 
   protected clearSignature(): void {
+    if (this.submitting()) return;
+    const current = this.strokes();
+    if (current.length === 0) return;
+    this.clearedStrokes.set(current.map((stroke) => stroke.map(([x, y]) => [x, y] as const)));
     this.strokes.set([]);
     this.submitError.set('');
+    this.submitErrorRef.set(null);
+  }
+
+  protected undoClearSignature(): void {
+    if (this.submitting()) return;
+    const previous = this.clearedStrokes();
+    if (!previous || previous.length === 0) return;
+    this.strokes.set(previous);
+    this.clearedStrokes.set(null);
+    this.submitError.set('');
+    this.submitErrorRef.set(null);
   }
 
   protected async confirmSignature(): Promise<void> {
@@ -319,6 +370,7 @@ export class SigningSession implements OnInit {
 
     this.submitting.set(true);
     this.submitError.set('');
+    this.submitErrorRef.set(null);
 
     try {
       await firstValueFrom(
@@ -333,11 +385,13 @@ export class SigningSession implements OnInit {
           token,
         ),
       );
+      this.wipeSignatureMemory();
       this.phase.set('signed');
       await this.loadSignedCopy();
     } catch (error) {
       if (error instanceof HttpErrorResponse) {
         if (error.status === 410) {
+          this.wipeSignatureMemory();
           this.phase.set('expired');
           return;
         }
@@ -355,14 +409,17 @@ export class SigningSession implements OnInit {
             void this.refreshPreview();
             return;
           }
+          this.wipeSignatureMemory();
           this.phase.set('cancelled');
           return;
         }
       }
       // Recoverable/network error: strokes, choices and signer name stay intact in memory.
+      const details = errorDetails(error);
       this.submitError.set(
-        `${errorMessage(error)} A sua assinatura e opções foram mantidas para poder tentar novamente.`,
+        `${details.message} A sua assinatura e opções foram mantidas para poder tentar novamente.`,
       );
+      this.submitErrorRef.set(details.reference);
     } finally {
       this.submitting.set(false);
     }
@@ -371,13 +428,16 @@ export class SigningSession implements OnInit {
   protected async loadSignedCopy(): Promise<void> {
     this.copyLoading.set(true);
     this.copyError.set('');
+    this.copyErrorRef.set(null);
     try {
       const copy = await firstValueFrom(this.api.getSessionCopy());
       this.signedCopy.set(copy);
     } catch (error) {
+      const details = errorDetails(error);
       this.copyError.set(
-        `${errorMessage(error)} Pode tentar carregar a cópia novamente sem voltar a assinar.`,
+        `${details.message} Pode tentar carregar a cópia novamente sem voltar a assinar.`,
       );
+      this.copyErrorRef.set(details.reference);
     } finally {
       this.copyLoading.set(false);
     }
@@ -408,6 +468,7 @@ export class SigningSession implements OnInit {
 
     this.unlockBusy.set(true);
     this.unlockError.set('');
+    this.unlockErrorRef.set(null);
     try {
       await firstValueFrom(
         this.api.unlock(
@@ -421,6 +482,7 @@ export class SigningSession implements OnInit {
       );
       this.unlockDialogOpen.set(false);
       this.pin.set('');
+      this.wipeSignatureMemory();
       await this.leaveSigningMode();
     } catch (error) {
       this.pin.set('');
@@ -431,7 +493,9 @@ export class SigningSession implements OnInit {
           'Ainda existe uma assinatura pendente. Conclua ou cancele o pedido antes de sair.',
         );
       } else {
-        this.unlockError.set(errorMessage(error));
+        const details = errorDetails(error);
+        this.unlockError.set(details.message);
+        this.unlockErrorRef.set(details.reference);
       }
     } finally {
       this.unlockBusy.set(false);
@@ -442,17 +506,21 @@ export class SigningSession implements OnInit {
     if (this.unlockBusy()) return;
     this.unlockBusy.set(true);
     this.unlockError.set('');
+    this.unlockErrorRef.set(null);
     try {
       await firstValueFrom(this.api.abandon(this.csrfToken()));
       this.unlockDialogOpen.set(false);
       this.pin.set('');
       this.abandonConfirming.set(false);
+      this.wipeSignatureMemory();
       this.handoff.clearAll();
       this.session.user.set(null);
       this.session.signingModeActive.set(false);
       await this.router.navigate(['/entrar'], { replaceUrl: true });
     } catch (error) {
-      this.unlockError.set(errorMessage(error));
+      const details = errorDetails(error);
+      this.unlockError.set(details.message);
+      this.unlockErrorRef.set(details.reference);
     } finally {
       this.unlockBusy.set(false);
     }
@@ -463,6 +531,7 @@ export class SigningSession implements OnInit {
   }
 
   private async leaveSigningMode(): Promise<void> {
+    this.wipeSignatureMemory();
     const returnUrl = this.handoff.returnUrl();
     this.handoff.clearAll();
     const staffValid = await this.auth.restore();
