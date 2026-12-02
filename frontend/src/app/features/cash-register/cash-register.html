@@ -311,8 +311,11 @@
           <tr>
             <td data-label="Hora" class="tabular-nums">{{ movementTime(m.createdAt) }}</td>
             <td data-label="Tipo">
-              <gf-badge [tone]="movementTone(m.type)">{{ movementTypeLabels[m.type] }}</gf-badge>
-              <div class="mt-1 text-xs text-muted">{{ paymentMethodLabels[m.method] }}</div>
+              <!-- One wrapper keeps the method under the badge in the phone card grid. -->
+              <div>
+                <gf-badge [tone]="movementTone(m.type)">{{ movementTypeLabels[m.type] }}</gf-badge>
+                <div class="mt-1 text-xs text-muted">{{ paymentMethodLabels[m.method] }}</div>
+              </div>
             </td>
             <td data-label="Descrição">
               <div>
