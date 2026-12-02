@@ -453,7 +453,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 } @else if (requestedPage() === 1) {
                   <gf-empty-state
                     title="Ainda não tem pedidos"
-                    description="Os pedidos de marcação que fizer nesta área de cliente aparecem aqui."
+                    description="Os pedidos de marcação que fizer nesta Área de cliente aparecem aqui."
                   />
                 } @else {
                   <gf-empty-state title="Não há mais pedidos nesta página" />
@@ -1097,7 +1097,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
               } @else {
                 <p id="portal-access-help" class="m-0 text-muted">
                   @if (resumingBooking()) {
-                    Indique o seu email para entrar ou criar a sua área de cliente e concluir a
+                    Indique o seu email para entrar ou criar a sua Área de cliente e concluir a
                     marcação.
                   } @else {
                     Indique o seu email para receber um link de acesso aos seus pedidos.

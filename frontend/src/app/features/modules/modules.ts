@@ -26,7 +26,7 @@ const MODULE_DESCRIPTIONS: Record<string, string> = {
   Communications:
     'Modelos de mensagem, confirmações e lembretes de marcação por SMS e email. Os envios por SMS dependem de saldo disponível.',
   OnlineBooking:
-    'Página pública de agendamento e área de cliente para pedidos e consulta de marcações.',
+    'Página pública de agendamento e Área de cliente para pedidos e consulta de marcações.',
   SmartScheduling: 'Lista de espera e sugestões para preencher vagas de marcações canceladas.',
   Reports:
     'Fecho de caixa cego com dupla conferência, conferência de fecho e produtividade por profissional.',
