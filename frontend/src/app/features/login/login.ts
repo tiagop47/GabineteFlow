@@ -1,14 +1,19 @@
 import { Branding } from '../../core/branding';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
+import { PasswordField } from '../../shared/ui/password-field';
 import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
+
+const nonBlankText = (control: AbstractControl) =>
+  String(control.value ?? '').trim().length > 0 ? null : { required: true };
+
 @Component({
   selector: 'gf-login',
-  imports: [ReactiveFormsModule, Icon, UiAlert, UiButton, UiField],
+  imports: [ReactiveFormsModule, Icon, PasswordField, UiAlert, UiButton, UiField],
   templateUrl: './login.html',
   styleUrl: './login.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -20,7 +25,7 @@ export class Login {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly form = inject(FormBuilder).nonNullable.group({
-    username: ['', [Validators.required, Validators.maxLength(256)]],
+    username: ['', [Validators.required, nonBlankText, Validators.maxLength(256)]],
     password: ['', Validators.required],
   });
   protected readonly busy = signal(false);

@@ -124,4 +124,35 @@ describe('Avisos temporários', () => {
     fixture.detectChanges();
     expect(service.toasts()).toEqual([]);
   });
+
+  it('mostra ícones distintos do botão de fechar para cada tom e garante alvo de 44px no fecho', () => {
+    const tones = ['success', 'info', 'warning', 'danger'] as const;
+    const paths = new Set<string>();
+
+    for (const tone of tones) {
+      const fixture = TestBed.createComponent(ToastItem);
+      fixture.componentRef.setInput('toast', {
+        id: 1,
+        message: `Aviso ${tone}`,
+        tone,
+        duration: 0,
+      });
+      fixture.detectChanges();
+
+      const host = fixture.nativeElement as HTMLElement;
+      const closeButton = host.querySelector<HTMLButtonElement>(
+        'button[aria-label="Fechar aviso"]',
+      )!;
+      expect(closeButton.classList.contains('h-11')).toBe(true);
+      expect(closeButton.classList.contains('w-11')).toBe(true);
+
+      const closePath = closeButton.querySelector('svg path')?.getAttribute('d');
+      const statusPath = host.querySelector('[data-toast-icon] path')?.getAttribute('d');
+      expect(statusPath).toBeTruthy();
+      expect(statusPath).not.toBe(closePath);
+      paths.add(statusPath!);
+    }
+
+    expect(paths.size).toBe(tones.length);
+  });
 });
