@@ -30,6 +30,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
   {
     id: 'hoje-carregado',
     route: '/hoje',
+    auditAllViewports: true,
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'Hoje' })).toBeVisible();
       await expect(page.getByText('Marcações hoje')).toBeVisible();
@@ -38,6 +39,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
   {
     id: 'hoje-profissional-carregado',
     route: '/hoje',
+    auditAllViewports: true,
     options: { role: 'practitioner' },
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'Hoje' })).toBeVisible();
@@ -47,28 +49,43 @@ const LOADED_CASES: LoadedScreenCase[] = [
   {
     id: 'agenda-dia-carregado',
     route: '/agenda',
+    auditAllViewports: true,
     ready: async (page) => {
       await expect(page.getByRole('region', { name: 'Agenda de marcações' })).toBeVisible();
-      await expect(page.locator('.resource-appointment').first()).toBeVisible();
+      await expect(
+        page.viewportSize()!.width < 768
+          ? page.getByRole('region', { name: 'Lista de marcações' })
+          : page.locator('.resource-appointment').first(),
+      ).toBeVisible();
     },
   },
   {
     id: 'agenda-semana-carregado',
     route: '/agenda',
+    auditAllViewports: true,
     prepare: async (page) => {
       await page.getByRole('button', { name: 'Semana', exact: true }).click();
     },
     ready: async (page) => {
-      await expect(page.locator('.calendar.week')).toBeVisible();
+      await expect(
+        page.viewportSize()!.width < 768
+          ? page.getByRole('region', { name: 'Lista de marcações' })
+          : page.locator('.calendar.week'),
+      ).toBeVisible();
     },
   },
   {
     id: 'agenda-profissional-carregado',
     route: '/agenda',
+    auditAllViewports: true,
     options: { role: 'practitioner' },
     ready: async (page) => {
       await expect(page.getByRole('heading', { level: 1, name: 'A minha agenda' })).toBeVisible();
-      await expect(page.locator('.resource-appointment').first()).toBeVisible();
+      await expect(
+        page.viewportSize()!.width < 768
+          ? page.getByRole('region', { name: 'Lista de marcações' })
+          : page.locator('.resource-appointment').first(),
+      ).toBeVisible();
     },
   },
   {
@@ -456,7 +473,7 @@ for (const screen of LOADED_CASES) {
         if (responsive.length > 0 || axe.length > 0) {
           auditReport[label] = { responsive, axe };
         }
-        expect.soft(responsive, `Defeitos responsivos/alvos <40px em ${label}`).toEqual([]);
+        expect.soft(responsive, `Defeitos responsivos/alvos <44px em ${label}`).toEqual([]);
         expect.soft(axe, `Violações axe WCAG em ${label}`).toEqual([]);
       }
     }
