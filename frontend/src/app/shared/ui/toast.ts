@@ -14,12 +14,13 @@ import { UiButton } from './primitives';
 
 export type ToastTone = 'success' | 'info' | 'warning' | 'danger';
 
-const toastIcons = {
-  success: 'check',
-  info: 'bell',
-  warning: 'bell',
-  danger: 'close',
-} as const;
+const toastIconPaths: Record<ToastTone, string> = {
+  success: 'm5 12 4 4L19 6',
+  info: 'M12 16v-4m0-4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
+  warning:
+    'M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z',
+  danger: 'M12 8v4m0 4h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',
+};
 
 export interface Toast {
   id: number;
@@ -84,14 +85,27 @@ export class ToastService {
       class="flex items-start gap-3 rounded-md border p-4 shadow-overlay"
       [class]="toneClass(toast().tone)"
     >
-      <gf-icon [name]="icon(toast().tone)" class="mt-0.5" />
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        data-toast-icon
+        [attr.data-tone]="toast().tone"
+        class="mt-0.5 size-5 shrink-0"
+      >
+        <path [attr.d]="iconPath(toast().tone)" />
+      </svg>
       <p class="m-0 flex-1 text-sm">{{ toast().message }}</p>
       @if (toast().actionLabel) {
         <button gfButton variant="quiet" (click)="acted.emit()">{{ toast().actionLabel }}</button>
       }
       <button
         type="button"
-        class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-sm text-current hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-current hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
         aria-label="Fechar aviso"
         (click)="closed.emit()"
       >
@@ -155,8 +169,8 @@ export class ToastItem implements OnInit, OnDestroy {
     }[tone];
   }
 
-  protected icon(tone: ToastTone): 'check' | 'bell' | 'close' {
-    return toastIcons[tone];
+  protected iconPath(tone: ToastTone): string {
+    return toastIconPaths[tone];
   }
 }
 

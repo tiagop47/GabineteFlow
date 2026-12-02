@@ -1,10 +1,12 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   ElementRef,
   inject,
+  Injector,
   signal,
   viewChild,
   type WritableSignal,
@@ -69,6 +71,7 @@ export class Team {
   private readonly auth = inject(Auth);
   protected readonly session = inject(Session);
   private readonly fb = inject(FormBuilder);
+  private readonly injector = inject(Injector);
   private readonly toast = inject(ToastService);
   protected readonly members = signal<TeamMember[]>([]);
   /** Identifies the newest list request; a slower older response never overwrites a newer filter. */
@@ -95,6 +98,9 @@ export class Team {
   });
   protected readonly memberDetails = viewChild<ElementRef<HTMLElement>>('memberDetails');
   protected readonly createPanel = viewChild<ElementRef<HTMLElement>>('createPanel');
+  protected readonly createAlert = viewChild('createAlert', {
+    read: ElementRef<HTMLElement>,
+  });
   /** The create form stays mounted while collapsed so an unsent draft is never lost. */
   protected readonly showCreateForm = signal(this.mode === 'employees');
   protected readonly establishmentEdit =
@@ -111,6 +117,7 @@ export class Team {
   private leaderAssociation: Promise<unknown> | undefined;
   private requestedPage = 1;
   protected readonly busy = signal(false);
+  protected readonly createError = signal('');
   protected readonly creatingEstablishment = signal(false);
   protected readonly page = signal(1);
   protected readonly totalPages = signal(1);
@@ -173,6 +180,9 @@ export class Team {
     this.assignmentForm.controls.establishmentId.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.synchronizeAssignment());
+    this.createForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
+      if (this.createError()) this.createError.set('');
+    });
     effect(() => {
       const establishment = this.establishmentChoice();
       if (this.mode !== 'establishments') void this.loadProfiles(establishment);
@@ -371,6 +381,7 @@ export class Team {
   }
   /** The "empty team" action opens the collapsed create form and lands focus on its first field. */
   protected focusCreatePanel(): void {
+    this.createError.set('');
     this.showCreateForm.set(true);
     setTimeout(() => {
       const panel = this.createPanel()?.nativeElement;
@@ -380,6 +391,11 @@ export class Team {
       if (body) body.hidden = false;
       body?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
     });
+  }
+  protected toggleCreateForm(): void {
+    const opening = !this.showCreateForm();
+    if (opening) this.createError.set('');
+    this.showCreateForm.set(opening);
   }
   /** First letter of the name for the list avatar; never empty so the circle stays balanced. */
   protected initial(name: string): string {
@@ -455,19 +471,77 @@ export class Team {
     this.members.update((items) => items.map((m) => (m.id === member.id ? member : m)));
     this.select(member);
   }
+  private readonly createFieldOrder = [
+    'name',
+    'username',
+    'email',
+    'password',
+    'establishmentId',
+    'transferBufferMinutes',
+  ] as const;
+  protected createFieldInvalid(name: (typeof this.createFieldOrder)[number]): boolean {
+    const control = this.createForm.controls[name];
+    return control.touched && control.invalid;
+  }
+  protected createFieldError(name: (typeof this.createFieldOrder)[number]): string {
+    const control = this.createForm.controls[name];
+    switch (name) {
+      case 'name':
+        return 'Indique o nome do funcionário (até 100 caracteres).';
+      case 'username':
+        return 'Indique o nome de acesso (até 100 caracteres).';
+      case 'email':
+        return 'Indique um endereço de email válido (ex.: nome@dominio.pt).';
+      case 'password':
+        if (control.hasError('required')) return 'Indique a palavra-passe inicial.';
+        if (control.hasError('minlength') || control.hasError('maxlength')) {
+          return 'A palavra-passe precisa de 15 a 512 caracteres, uma maiúscula e 3 números.';
+        }
+        return 'A palavra-passe precisa de uma maiúscula e pelo menos 3 números.';
+      case 'establishmentId':
+        return 'Escolha o gabinete inicial.';
+      case 'transferBufferMinutes':
+        return 'Indique um tempo de deslocação entre 0 e 180 minutos.';
+    }
+  }
+  private focusFirstInvalidCreateField(): void {
+    const firstInvalid = this.createFieldOrder.find(
+      (name) => this.createForm.controls[name].invalid,
+    );
+    if (!firstInvalid) return;
+    const panel = this.createPanel()?.nativeElement;
+    const body = panel?.querySelector<HTMLElement>('#create-employee-body');
+    if (body && body.hidden) {
+      this.showCreateForm.set(true);
+      body.hidden = false;
+    }
+    panel
+      ?.querySelector<HTMLElement>(`[formControlName="${firstInvalid}"]`)
+      ?.focus({ preventScroll: false });
+  }
   protected async create(): Promise<void> {
     this.createForm.markAllAsTouched();
-    if (this.busy() || this.createForm.invalid) return;
+    if (this.busy()) return;
+    if (this.createForm.invalid) {
+      this.focusFirstInvalidCreateField();
+      return;
+    }
     this.busy.set(true);
+    this.createError.set('');
     try {
       const member = await firstValueFrom(this.api.create(this.createForm.getRawValue()));
+      const defaultEstablishment =
+        this.establishments().find((e) => e.id === this.session.user()?.clinicId && e.active)?.id ??
+        this.establishments().find((e) => e.active)?.id ??
+        this.session.user()?.clinicId ??
+        '';
       this.createForm.reset({
         name: '',
         username: '',
         email: '',
         password: '',
         transferBufferMinutes: 0,
-        establishmentId: this.session.user()?.clinicId ?? '',
+        establishmentId: defaultEstablishment,
       });
       this.select(member);
       await this.load();
@@ -476,7 +550,10 @@ export class Team {
         { tone: 'success' },
       );
     } catch (e) {
-      this.toast.show(errorMessage(e), { tone: 'danger' });
+      this.createError.set(errorMessage(e));
+      afterNextRender(() => this.createAlert()?.nativeElement.focus({ preventScroll: false }), {
+        injector: this.injector,
+      });
     } finally {
       this.busy.set(false);
     }
