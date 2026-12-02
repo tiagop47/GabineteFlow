@@ -58,15 +58,26 @@ describe('Primitivas partilhadas', () => {
     expect(html.querySelector('th')!.scope).toBe('col');
     expect(html.textContent).toContain('Sem registos');
   });
-  it('usa os raios do contrato Material 3: botões pílula (rounded-full), campos e cartões rounded-xl', () => {
+  it('usa os raios do contrato: botões pílula (rounded-full), campos e alertas rounded-md, cartões rounded-xl', () => {
     const fixture = TestBed.createComponent(Example);
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
     const classes = (selector: string) => html.querySelector(selector)!.className.split(/\s+/);
-    expect(classes('input')).toContain('rounded-xl');
+    expect(classes('input')).toContain('rounded-md');
+    expect(classes('input')).not.toContain('rounded-xl');
+    expect(classes('[role=alert]')).toContain('rounded-md');
+    expect(classes('[role=alert]')).not.toContain('rounded-xl');
     expect(classes('button')).toContain('rounded-full');
     expect(classes('[gfCard]')).toContain('rounded-xl');
     expect(classes('[gfCard]')).not.toContain('rounded-md');
+  });
+  it('distingue cursor de botão desativado e botão ocupado', () => {
+    const fixture = TestBed.createComponent(Example);
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const classes = html.querySelector('button')!.className.split(/\s+/);
+    expect(classes).toContain('disabled:cursor-not-allowed');
+    expect(classes).toContain('aria-busy:cursor-wait!');
   });
   it('mostra o mesmo anel de foco em campos e botões', () => {
     const fixture = TestBed.createComponent(Example);
