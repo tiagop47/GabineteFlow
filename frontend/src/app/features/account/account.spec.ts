@@ -394,4 +394,25 @@ describe('A minha conta', () => {
       'PIN do tablet de assinatura',
     );
   });
+
+  it('permite mostrar e ocultar os três campos de palavra-passe da conta', () => {
+    TestBed.inject(Session).user.set(user);
+    const fixture = TestBed.createComponent(Account);
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+
+    for (const id of ['account-current', 'account-new', 'account-confirm']) {
+      const input = host.querySelector<HTMLInputElement>(`#${id}`)!;
+      const wrapper = input.closest('gf-password-field');
+      const toggle = wrapper?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Mostrar palavra-passe"]',
+      );
+      expect(wrapper).not.toBeNull();
+      expect(toggle).not.toBeNull();
+      expect(input.type).toBe('password');
+      toggle!.click();
+      fixture.detectChanges();
+      expect(input.type).toBe('text');
+    }
+  });
 });
