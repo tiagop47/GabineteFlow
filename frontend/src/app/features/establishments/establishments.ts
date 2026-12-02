@@ -82,7 +82,10 @@ export class Establishments {
       this.session.setDefaultEstablishment(id);
       // Keep the screen that triggered the selection instead of always landing on the dashboard.
       await this.router.navigateByUrl(
-        internalReturn(this.route.snapshot.queryParamMap.get('returnUrl'), '/hoje'),
+        internalReturn(
+          this.route.snapshot.queryParamMap.get('returnUrl'),
+          !this.session.user() || this.session.canReadAgenda() ? '/hoje' : '/meu-gabinete',
+        ),
       );
     } catch (error) {
       this.error.set(errorMessage(error));

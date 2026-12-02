@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
-import { Auth } from '../../core/auth';
+import { Auth, Session } from '../../core/auth';
 import { Establishments } from './establishments';
 
 describe('Escolha de gabinete', () => {
@@ -42,6 +42,18 @@ describe('Escolha de gabinete', () => {
     expect(auth.clearContext).toHaveBeenCalledOnce();
     expect(auth.selectEstablishment).toHaveBeenCalledWith('a');
     await vi.waitFor(() => expect(router.navigateByUrl).toHaveBeenCalledWith('/hoje'));
+  });
+
+  it('abre O meu gabinete quando a conta não tem acesso à agenda, sem aviso de recusa', async () => {
+    auth.establishments.mockResolvedValue([
+      { id: 'a', organizationId: 'org-a', organizationName: 'Organização A', name: 'Sede' },
+    ]);
+    TestBed.inject(Session).user.set({ capabilities: ['Finance.Read'] } as never);
+    const fixture = TestBed.createComponent(Establishments);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(router.navigateByUrl).toHaveBeenCalledWith('/meu-gabinete'));
+    expect(router.navigateByUrl).not.toHaveBeenCalledWith('/hoje');
   });
 
   it('regressa ao ecrã que exigiu a seleção em vez de sempre abrir o Hoje', async () => {
