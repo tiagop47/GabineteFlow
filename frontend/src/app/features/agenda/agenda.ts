@@ -9,10 +9,12 @@ import {
   afterEveryRender,
   ElementRef,
   viewChild,
+  ViewEncapsulation,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { forkJoin, interval, map } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -34,16 +36,25 @@ import { BookingEditor } from './booking-editor';
 import { AppointmentDetail } from './appointment-detail';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { PageHeader } from '../../shared/ui/page-header';
 import { ToastService } from '../../shared/ui/toast';
 import { Dialog } from '../../shared/dialog';
 import { placeAgendaEntries } from './agenda-layout';
 import { OnlineRequests } from './online-requests';
 import { ReceptionActions } from './reception-actions';
+
+type AgendaLayout = 'grid' | 'list';
+const OPENING_HOUR = 8;
+const shortDate = new Intl.DateTimeFormat('pt-PT', {
+  day: '2-digit',
+  month: '2-digit',
+  timeZone: 'UTC',
+});
+
 @Component({
   selector: 'gf-agenda',
   imports: [
     Icon,
+    NgTemplateOutlet,
     StatusBadge,
     BookingEditor,
     AppointmentDetail,
@@ -51,22 +62,43 @@ import { ReceptionActions } from './reception-actions';
     ListPages,
     OnlineRequests,
     ReceptionActions,
-    PageHeader,
     RouterLink,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './agenda.html',
   styleUrl: './agenda.css',
+  encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Agenda {
   private readonly api = inject(ClinicApi);
   private readonly toast = inject(ToastService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   protected readonly session = inject(Session);
   protected readonly date = signal(today(this.session.timeZone()));
   protected readonly mode = signal<'day' | 'week'>('day');
-  private readonly narrow = signal(false);
+  protected readonly narrow = signal(false);
   protected readonly effectiveMode = computed(() => (this.narrow() ? 'day' : this.mode()));
+  protected readonly narrowGrid = computed(() => this.narrow() && this.layout() === 'grid');
+  private readonly chosenLayout = signal<{ key: string; layout: AgendaLayout } | null>(null);
+  private readonly linkedList = signal(false);
+  protected readonly unconfirmedOnly = signal(false);
+  protected readonly openRequests = signal(false);
+  protected readonly layout = computed<AgendaLayout>(() => {
+    if (this.linkedList()) return 'list';
+    const key = this.layoutKey();
+    const choice = this.chosenLayout();
+    if (choice?.key === key) return choice.layout;
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved === '1') return 'list';
+      if (saved === '0') return 'grid';
+    } catch {
+      // Storage unavailable.
+    }
+    return this.narrow() ? 'list' : 'grid';
+  });
   protected readonly filtersOpen = signal(false);
   protected readonly practitioner = signal('');
   protected readonly search = signal('');
@@ -89,10 +121,11 @@ export class Agenda {
   protected readonly error = signal('');
   /** A refresh failed: the board keeps what was last loaded for this period, from this instant. */
   protected readonly staleSince = signal<string | null>(null);
-  protected readonly receptionOpen = signal(false);
   protected readonly weekAllHours = signal(false);
   private lastLoadedAt = '';
   protected readonly refresh = signal(0);
+  /** Ticks with the periodic refresh only, so the online requests count stays current. */
+  protected readonly pollTick = signal(0);
   protected readonly editor = signal<string | null>(null);
   protected readonly detail = signal<string | null>(null);
   /** Keyboard entry point of the day grid: one tab stop instead of one per 15 minutes and professional. */
@@ -127,6 +160,12 @@ export class Agenda {
       addDays(this.start(), i),
     ),
   );
+  protected readonly periodLabel = computed(() => {
+    const days = this.days();
+    return this.effectiveMode() === 'week'
+      ? `${shortDate.format(new Date(days[0]))} — ${shortDate.format(new Date(days[6]))}`
+      : dateLabel(days[0], true);
+  });
   protected readonly filtered = computed(() =>
     this.appointments().filter((a) =>
       !this.canReadBoard() && this.session.ownAgendaOnly()
@@ -166,13 +205,34 @@ export class Agenda {
     );
   });
   protected readonly matching = computed(() => this.filtered().filter((a) => this.matches(a)));
+  protected readonly mobilePractitioner = signal('');
+  protected readonly activeMobilePractitioner = computed(() => {
+    const available = this.resources();
+    const chosen = this.mobilePractitioner();
+    if (available.some((person) => person.id === chosen)) return chosen;
+    const match = this.search().trim() && this.matching()[0]?.practitionerId;
+    return available.find((person) => person.id === match)?.id ?? available[0]?.id;
+  });
   /** Cancelled bookings stay visible on the board but are noise in the reception list. */
   protected readonly receptionList = computed(() =>
-    this.matching().filter((a) => a.status !== 'Cancelled'),
+    this.matching().filter((a) =>
+      this.unconfirmedOnly() ? a.status === 'Scheduled' : a.status !== 'Cancelled',
+    ),
   );
   protected readonly receptionPages = paged(() => this.receptionList(), {
-    resetWhen: () => [this.date(), this.effectiveMode(), this.search()].join('|'),
+    compact: 6,
+    resetWhen: () =>
+      [
+        this.date(),
+        this.effectiveMode(),
+        this.search(),
+        this.practitioner(),
+        this.unconfirmedOnly(),
+      ].join('|'),
   });
+  protected readonly searchCount = computed(() =>
+    this.layout() === 'list' ? this.receptionPages.total() : this.matching().length,
+  );
   /** Ticks every minute (with the refresh timer) so the "now" line moves. */
   protected readonly now = signal(Date.now());
   /** Appointments that still occupy each professional on the selected day (cancelled ones free the slot). */
@@ -213,7 +273,10 @@ export class Agenda {
     const first = 0;
     const last = 1440;
     const slots = Array.from({ length: (last - first) / 15 }, (_, index) => first + index * 15);
-    const resources = this.resources();
+    const available = this.resources();
+    const resources = this.narrowGrid()
+      ? available.filter((person) => person.id === this.activeMobilePractitioner())
+      : available;
     return {
       slots,
       resources,
@@ -254,18 +317,9 @@ export class Agenda {
       : this.defaultSlotMinute();
     return { practitioner, minute };
   });
-  protected readonly counts = computed(() => {
-    const all = this.filtered();
-    return {
-      total: all.length,
-      completed: all.filter((a) => a.status === 'Completed').length,
-      cancelled: all.filter((a) => a.status === 'Cancelled').length,
-      noShow: all.filter((a) => a.status === 'NoShow').length,
-    };
-  });
   protected readonly weekHourBounds = computed(() => {
     if (this.weekAllHours()) return { first: 0, last: 23 };
-    let first = 8;
+    let first = OPENING_HOUR;
     let last = 20;
     const zone = this.session.timeZone();
     for (const appointment of this.filtered()) {
@@ -309,6 +363,7 @@ export class Agenda {
     }));
   });
   constructor() {
+    const destroyRef = inject(DestroyRef);
     effect(() => {
       this.date();
       this.effectiveMode();
@@ -316,30 +371,7 @@ export class Agenda {
       this.session.user();
       this.cancelledGroup.set([]);
     });
-    effect(() => {
-      this.receptionOpen.set(this.readReceptionOpen(this.session.user()?.id));
-    });
-    afterEveryRender(() => {
-      const element = this.scroll()?.nativeElement;
-      const key = `${this.date()}:${this.practitioner()}:${this.search()}`;
-      if (
-        !element ||
-        this.loading() ||
-        (key === this.scrollKey && element === this.lastScrollElement)
-      )
-        return;
-      this.scrollKey = key;
-      this.lastScrollElement = element;
-      const first = this.matching()[0];
-      // .day-rows fixes each quarter-hour row at 2.75rem (44px) in agenda.css.
-      element.scrollTop = ((first ? this.localMinute(first.startsAt) : 480) / 15) * 44;
-      if (this.search().trim() && first) {
-        const index = this.resources().findIndex((p) => p.id === first.practitionerId);
-        const width = element.querySelector<HTMLElement>('.resource-heading')?.offsetWidth || 240;
-        element.scrollLeft = Math.max(0, index * width);
-      }
-    });
-    const destroyRef = inject(DestroyRef);
+    afterEveryRender(() => this.positionGrid());
     const screen = window.matchMedia?.('(width < 768px)');
     if (screen) {
       this.narrow.set(screen.matches);
@@ -347,12 +379,28 @@ export class Agenda {
       screen.addEventListener('change', update);
       destroyRef.onDestroy(() => screen.removeEventListener('change', update));
     }
+    // A link's date applies once; the reception may move away from it afterwards.
+    let linkedDate: string | null = null;
+    this.route.queryParamMap.pipe(takeUntilDestroyed(destroyRef)).subscribe((params) => {
+      const unconfirmed = params.get('status') === 'unconfirmed';
+      const linkedList = unconfirmed || params.get('view') === 'list';
+      this.linkedList.set(linkedList);
+      this.unconfirmedOnly.set(unconfirmed);
+      this.openRequests.set(params.get('requests') === 'open');
+      if (linkedList) this.mode.set('day');
+      const date = params.get('date');
+      if (date !== linkedDate) {
+        linkedDate = date;
+        if (date) this.setDate(date);
+      }
+    });
     destroyRef.onDestroy(() => {
       if (this.searchTimer) clearTimeout(this.searchTimer);
     });
     const tick = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       this.now.set(Date.now());
+      this.pollTick.update((value) => value + 1);
       if (
         !this.refreshing() &&
         !this.editor() &&
@@ -431,26 +479,94 @@ export class Agenda {
       onCleanup(() => subscription.unsubscribe());
     });
   }
+  private positionGrid(): void {
+    const day = this.scroll()?.nativeElement;
+    const week = this.weekScroll()?.nativeElement;
+    const element = day ?? week;
+    const key = [this.date(), this.practitioner(), this.search(), this.weekAllHours()].join('|');
+    if (
+      !element ||
+      this.loading() ||
+      (element === this.lastScrollElement && key === this.scrollKey)
+    )
+      return;
+    this.lastScrollElement = element;
+    this.scrollKey = key;
+
+    const first = this.search().trim() ? this.matching()[0] : undefined;
+    const minute = first ? this.localMinute(first.startsAt) : this.defaultSlotMinute();
+    if (week) {
+      const { first: start, last: end } = this.weekHourBounds();
+      const hour = Math.min(end, Math.max(start, Math.floor(minute / 60)));
+      const row = week.querySelector<HTMLElement>(`[data-week-hour="${hour}"]`);
+      const header = week.querySelector<HTMLElement>('.week-heading');
+      week.scrollTop = Math.max(0, (row?.offsetTop ?? 0) - (header?.offsetHeight ?? 0));
+    } else {
+      // Keep the offset in the same units as the quarter-hour rows.
+      const rootSize =
+        parseFloat(getComputedStyle(element.ownerDocument.documentElement).fontSize) || 16;
+      const firstQuarter = first ? Math.floor(minute / 15) : Math.floor(minute / 60) * 4;
+      element.scrollTop = firstQuarter * 2.75 * rootSize;
+      if (first) {
+        const index = this.resourceGrid().resources.findIndex(
+          (person) => person.id === first.practitionerId,
+        );
+        const width = element.querySelector<HTMLElement>('.resource-heading')?.offsetWidth ?? 0;
+        element.scrollLeft = Math.max(0, index * width);
+      }
+    }
+  }
   private localMinute(instant: string): number {
     const local = localInput(instant, this.session.timeZone());
     return Number(local.slice(11, 13)) * 60 + Number(local.slice(14, 16));
   }
   /** Start the grid at 08:00, or at the current time when the day is today. */
   private defaultSlotMinute(): number {
-    if (this.date() !== today(this.session.timeZone())) return 480;
-    return Math.min(
-      1425,
-      Math.floor(this.localMinute(new Date(this.now()).toISOString()) / 15) * 15,
-    );
+    const instant = new Date(this.now()).toISOString();
+    const zone = this.session.timeZone();
+    const localNow = this.localMinute(instant);
+    const opening = OPENING_HOUR * 60;
+    return this.days().includes(localDate(instant, zone)) &&
+      localNow >= opening &&
+      localNow < 21 * 60
+      ? Math.floor(localNow / 15) * 15
+      : opening;
   }
   protected minuteLabel(minute: number): string {
     return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+  }
+  protected openDatePicker(input: HTMLInputElement): void {
+    if (typeof input.showPicker === 'function') {
+      try {
+        input.showPicker();
+        return;
+      } catch {
+        // Embedded browsers can block the picker. The focused date field stays editable.
+      }
+    }
+    input.focus();
+  }
+  protected appointmentTime(appointment: Appointment): string {
+    const zone = this.session.timeZone();
+    return `${timeLabel(appointment.startsAt, zone)}–${timeLabel(appointment.endsAt, zone)}`;
+  }
+  protected weekAppointmentTitle(appointment: Appointment): string {
+    return [
+      this.appointmentTime(appointment),
+      appointment.patientName,
+      appointment.serviceName,
+      appointment.practitionerName,
+      this.statusLabels[appointment.status],
+    ].join(' · ');
   }
   /** The grid re-evaluates every slot binding per keystroke: commit the query after a pause. */
   protected onSearchInput(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     if (this.searchTimer) clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => this.search.set(value), 250);
+    this.searchTimer = setTimeout(() => {
+      this.mobilePractitioner.set('');
+      this.search.set(value);
+    }, 250);
   }
   protected matches(appointment: Appointment): boolean {
     const query = this.search().trim();
@@ -616,30 +732,52 @@ export class Agenda {
       ?.nativeElement.querySelector<HTMLButtonElement>(`[data-week-slot="${days[column]}:${hour}"]`)
       ?.focus();
   }
-  private receptionStorageKey(userId: string | undefined): string {
-    return `gf.agenda.receptionListOpen.${userId || 'anon'}`;
+  private layoutKey(): string {
+    const user = this.session.user()?.id ?? 'anon';
+    // The old desktop key meant "reception table expanded", not "open in Lista": ignore it.
+    return this.narrow() ? `gf.agenda.mobileList.${user}` : `gf.agenda.layout.desktop.${user}`;
   }
-  private readReceptionOpen(userId: string | undefined): boolean {
+  protected setLayout(layout: AgendaLayout): void {
+    const key = this.layoutKey();
+    this.linkedList.set(false);
+    if (layout === 'grid') this.unconfirmedOnly.set(false);
+    this.chosenLayout.set({ key, layout });
     try {
-      return localStorage.getItem(this.receptionStorageKey(userId)) === '1';
-    } catch {
-      return false;
-    }
-  }
-  protected toggleReceptionOpen(): void {
-    const next = !this.receptionOpen();
-    this.receptionOpen.set(next);
-    try {
-      localStorage.setItem(this.receptionStorageKey(this.session.user()?.id), next ? '1' : '0');
+      localStorage.setItem(key, layout === 'list' ? '1' : '0');
     } catch {
       // Storage unavailable.
     }
+    this.clearLinkParams(['status', 'view', 'requests', 'date']);
+  }
+  /** «Ver todas»: keep the list open for this visit without saving it as the preferred layout. */
+  protected showAll(): void {
+    this.unconfirmedOnly.set(false);
+    this.linkedList.set(false);
+    this.chosenLayout.set({ key: this.layoutKey(), layout: 'list' });
+    this.clearLinkParams(['status', 'view', 'requests', 'date']);
+  }
+  protected requestsClosed(): void {
+    this.clearLinkParams(['requests', 'date']);
+  }
+  /** Links from Today apply once: drop them so reload/back does not reapply them and the same link works again. */
+  private clearLinkParams(names: string[]): void {
+    const current = this.route.snapshot.queryParamMap;
+    if (!names.some((name) => current.has(name))) return;
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: Object.fromEntries(names.map((name) => [name, null])),
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
   protected move(direction: number): void {
     this.date.update((d) => addDays(d, direction * (this.effectiveMode() === 'week' ? 7 : 1)));
   }
   protected setDate(value: string): void {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) this.date.set(value);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value < '2000-01-01' || value > '2100-12-31') return;
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value)
+      this.date.set(value);
   }
   protected goToday(): void {
     this.date.set(today(this.session.timeZone()));

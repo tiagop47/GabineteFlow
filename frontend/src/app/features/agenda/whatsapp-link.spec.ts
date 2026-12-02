@@ -179,7 +179,7 @@ describe('buildWhatsAppConfirmationUrl', () => {
       }),
     );
     expect(message).toContain('propusemos um novo horário');
-    expect(message).toContain('Área de Cliente');
+    expect(message).toContain('Área de cliente');
     expect(message).not.toContain('recebemos o seu pedido');
   });
 });
