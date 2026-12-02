@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Auth, internalReturn, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 import { StaffPinSection } from '../../shared/staff-pin-section';
+import { PasswordField } from '../../shared/ui/password-field';
 import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 
 const strong = (control: AbstractControl) => {
@@ -19,7 +20,15 @@ const confirmed = (group: AbstractControl) => {
 /** The user's own password. Also the only reachable screen after someone else reset it. */
 @Component({
   selector: 'gf-account',
-  imports: [ReactiveFormsModule, RouterLink, StaffPinSection, UiAlert, UiButton, UiField],
+  imports: [
+    ReactiveFormsModule,
+    RouterLink,
+    StaffPinSection,
+    PasswordField,
+    UiAlert,
+    UiButton,
+    UiField,
+  ],
   templateUrl: './account.html',
   styleUrl: '../login/login.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

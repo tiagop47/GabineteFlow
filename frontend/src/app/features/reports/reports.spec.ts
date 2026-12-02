@@ -560,6 +560,31 @@ describe('Operador na conferência de caixa', () => {
     expect(fixture.nativeElement.querySelector('.diff-banner')).not.toBeNull();
     expect(api.blindCashClose).toHaveBeenCalledTimes(1);
   });
+
+  it('mostra o rótulo "Data da caixa:" e inclui data-label em todas as células da linha Total geral', async () => {
+    api.cashClosure.mockReturnValue(of(result));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('label[for="cash-date-input"]')?.textContent?.trim()).toBe(
+      'Data da caixa:',
+    );
+
+    const totalCells = Array.from(
+      page.querySelectorAll<HTMLTableCellElement>('.report-table.table-cards tr.total-row td'),
+    );
+    expect(totalCells.length).toBe(5);
+    expect(totalCells[0].getAttribute('data-label')).toBeNull();
+    expect(totalCells.slice(1).map((cell) => cell.getAttribute('data-label'))).toEqual([
+      'Contagem física',
+      'GabineteFlow (esperado)',
+      'XD faturação (emitido)',
+      'Diferença de caixa',
+    ]);
+  });
 });
 
 describe('Período dos resultados de atividade', () => {
