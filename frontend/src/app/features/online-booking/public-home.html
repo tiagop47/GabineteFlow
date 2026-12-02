@@ -157,7 +157,7 @@
       </div>
       } @else if (showHeroMedia) {
       <div
-        class="relative aspect-video overflow-hidden rounded-2xl border border-line bg-brand-50 shadow-card-hover lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:aspect-4/3"
+        class="relative hidden aspect-video overflow-hidden rounded-2xl border border-line bg-brand-50 shadow-card-hover lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:block lg:aspect-4/3"
         aria-hidden="true"
       >
         <svg
@@ -283,7 +283,7 @@
         <div class="flex w-full flex-col gap-3">
           <gf-alert tone="info">
             Os novos pedidos de marcação online estão temporariamente em pausa. Pode continuar a
-            consultar informações, novidades e os seus pedidos na Área de cliente.
+            consultar informações, novidades e os seus pedidos na área de cliente.
           </gf-alert>
           <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             @if (h.services.length) {
@@ -360,7 +360,7 @@
     </div>
   </section>
 
-  <!-- Os meus pedidos (apenas com sessão válida na Área de cliente) -->
+  <!-- Os meus pedidos (apenas com sessão válida na área de cliente) -->
   @if (portalRequests(); as ownRequests) { @if (hasActivePortalSummary()) {
   <section
     class="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6"
@@ -368,7 +368,7 @@
   >
     @if (hasProposedRequest()) {
     <gf-alert tone="info">
-      Tem um novo horário proposto à espera da sua resposta na Área de cliente.
+      Tem um novo horário proposto à espera da sua resposta na área de cliente.
     </gf-alert>
     }
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
@@ -376,7 +376,7 @@
         <h2 id="home-own-requests-title" class="m-0 text-xl font-semibold tracking-tight text-ink">
           Os meus pedidos
         </h2>
-        <p class="m-0 mt-0.5 text-sm text-muted">Sessão ativa na Área de cliente</p>
+        <p class="m-0 mt-0.5 text-sm text-muted">Sessão ativa na área de cliente</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         @if (h.bookingAvailable) {
@@ -462,7 +462,6 @@
           <article
             class="public-home-card flex min-w-0 flex-col justify-between gap-6 rounded-xl border border-line bg-surface p-6 shadow-card"
             [class.max-sm:hidden]="!showAllMobileServices() && group.startIndex + i >= 3"
-            [class.sm:max-w-2xl]="group.items.length === 1"
           >
             <div class="flex flex-col items-start gap-3">
               <div class="flex flex-wrap items-center gap-2">
@@ -556,6 +555,7 @@
           [availability]="equipmentAvailability().get(card.item.id) ?? null"
           [phone]="h.contacts?.phone ?? null"
           [toneIndex]="idx"
+          [horizontal]="h.equipment.length === 1"
           (servicesJump)="scrollToSection($event, 'servicos')"
         />
         }

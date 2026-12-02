@@ -35,6 +35,16 @@ describe('Marcação online para o cliente', () => {
     button!.click();
     fixture.detectChanges();
   };
+  const dayArrow = (label: string) =>
+    buttons().find((b) => b.getAttribute('aria-label') === label) as HTMLButtonElement;
+  // The review step submits through the form's submit event, like a real browser does.
+  function submitBooking(): Event {
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    const event = new Event('submit', { bubbles: true, cancelable: true });
+    form.dispatchEvent(event);
+    fixture.detectChanges();
+    return event;
+  }
   const settle = async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await fixture.whenStable();
@@ -75,14 +85,16 @@ describe('Marcação online para o cliente', () => {
     await openIdentification(authenticated);
     fill('name', '  Maria Silva  ');
     fill('phone', '+351 912 345 678');
-    const consent = fixture.nativeElement.querySelector(
-      'input[type="checkbox"]',
-    ) as HTMLInputElement;
-    consent.click();
     fixture.nativeElement
       .querySelector('form')
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await settle();
+    // Consent is only asked once, on the review step.
+    const consent = fixture.nativeElement.querySelector(
+      'input[type="checkbox"]',
+    ) as HTMLInputElement;
+    consent?.click();
+    fixture.detectChanges();
   }
   beforeEach(async () => {
     vi.resetAllMocks();
@@ -124,7 +136,7 @@ describe('Marcação online para o cliente', () => {
     fixture.componentRef.setInput('conta', '1');
     fixture.detectChanges();
     await review();
-    click('Enviar pedido de marcação');
+    submitBooking();
     const http = TestBed.inject(HttpTestingController);
     const endpoint = '/api/patient-portal/session/gabinete';
     http.expectOne(endpoint).flush({ token: 'portal-csrf' });
@@ -196,7 +208,7 @@ describe('Marcação online para o cliente', () => {
     expect(text()).toContain('Maria Silva');
     expect(text()).toContain('+351912345678');
     const http = TestBed.inject(HttpTestingController);
-    click('Enviar pedido de marcação');
+    submitBooking();
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
     await settle();
     const req = http.expectOne('/api/patient-portal/session/gabinete/requests');
@@ -238,7 +250,7 @@ describe('Marcação online para o cliente', () => {
     )
       .find((row) => row.querySelector('dt')?.textContent === 'Telemóvel para confirmação')
       ?.querySelector('dd')?.textContent;
-    click('Enviar pedido de marcação');
+    submitBooking();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
     await settle();
@@ -248,6 +260,56 @@ describe('Marcação online para o cliente', () => {
     expect(req.request.body.phone).toBe(expected);
     expect(reviewedPhone).toBe(expected);
   });
+  it('impede o envio nativo do formulário de revisão', async () => {
+    await review();
+    const event = submitBooking();
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('produz um único pedido quando o clique no botão e o submit do formulário coincidem', async () => {
+    await review();
+    const http = TestBed.inject(HttpTestingController);
+    const button = buttons().find((b) =>
+      b.textContent?.includes('Enviar pedido de marcação'),
+    ) as HTMLButtonElement;
+    button.click();
+    submitBooking();
+    http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+    await settle();
+    const requests = http.match((req) => req.method === 'POST' && req.url.endsWith('/requests'));
+    expect(requests).toHaveLength(1);
+    requests[0].flush(receipt);
+    await settle();
+  });
+
+  it('volta a pedir consentimento ao fazer outra marcação', async () => {
+    await review();
+    const http = TestBed.inject(HttpTestingController);
+    submitBooking();
+    http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne('/api/patient-portal/session/gabinete/requests').flush(receipt);
+    await settle();
+
+    click('Fazer outra marcação');
+    await settle();
+    expect(fixture.componentInstance['form'].controls.consent.value).toBe(false);
+
+    // The session is still valid, so the second booking reaches the review step directly.
+    click('Avaliação');
+    await settle();
+    click('09:00');
+    await settle();
+    const checkbox = fixture.nativeElement.querySelector(
+      'input[type="checkbox"]',
+    ) as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    const submit = buttons().find((b) =>
+      b.textContent?.includes('Enviar pedido de marcação'),
+    ) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+  });
+
   it('atualiza o exemplo do telemóvel ao mudar o indicativo e ao voltar aos dados', async () => {
     await review();
     click('Corrigir os meus dados');
@@ -284,19 +346,19 @@ describe('Marcação online para o cliente', () => {
     await settle();
     expect(fixture.nativeElement.querySelector('aside').textContent).toContain('Com Rui');
   });
-  it('mostra cartões por profissional com a primeira vaga ordenada, usando uma só leitura', async () => {
+  it('mostra cada vaga uma única vez na grelha por período, usando uma só leitura', async () => {
     api.slots.mockReturnValue(
       of([{ ...slot, startsAt: '2026-11-01T12:00:00Z', endsAt: '2026-11-01T12:30:00Z' }, slot]),
     );
     click('Avaliação');
     await settle();
-    const cards = fixture.nativeElement.querySelectorAll('gf-public-availability article');
-    expect(cards).toHaveLength(2);
-    expect(cards[0].textContent).toContain('Próxima vaga neste dia');
-    expect(cards[0].textContent).toContain('09:00');
-    expect(cards[1].textContent).toContain('Sem vagas neste dia');
+    const slotButtons = buttons().filter((b) =>
+      /\d{2}:\d{2}–\d{2}:\d{2}/.test(b.textContent ?? ''),
+    );
+    expect(slotButtons).toHaveLength(2);
+    expect(fixture.nativeElement.querySelector('gf-public-availability')).toBeNull();
     expect(api.slots).toHaveBeenCalledTimes(1);
-    click('Pedir este horário');
+    slotButtons.find((b) => b.textContent?.includes('09:00'))!.click();
     await settle();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/patient-portal/session/gabinete')
@@ -305,26 +367,23 @@ describe('Marcação online para o cliente', () => {
     expect(fixture.nativeElement.querySelector('aside').textContent).toContain('Com Ana');
     expect(api.request).not.toHaveBeenCalled();
   });
-  it('não anuncia ausência de vagas nos cartões durante carga ou erro', async () => {
+  it('não anuncia falta de vagas durante a carga e mostra erro recuperável', async () => {
     const pending = new Subject<PublicSlot[]>();
     api.slots.mockReturnValue(pending);
     click('Avaliação');
-    expect(fixture.nativeElement.querySelector('gf-public-availability').textContent).toContain(
-      'A procurar vagas',
-    );
-    expect(text()).not.toContain('Sem vagas neste dia');
+    expect(text()).toContain('A procurar horários livres');
+    expect(fixture.nativeElement.querySelector('gf-skeleton')).not.toBeNull();
+    expect(text()).not.toContain('Sem horários livres neste dia');
     pending.error(new HttpErrorResponse({ status: 503 }));
     await settle();
-    expect(fixture.nativeElement.querySelector('gf-public-availability').textContent).toContain(
-      'Disponibilidade por verificar',
-    );
-    expect(text()).not.toContain('Sem vagas neste dia');
+    expect(fixture.nativeElement.querySelector('gf-alert')?.textContent).toBeTruthy();
+    expect(text()).not.toContain('Sem horários livres neste dia');
     api.slots.mockReturnValue(of([slot]));
     click('Tentar carregar horários novamente');
     await settle();
-    expect(text()).toContain('Próxima vaga neste dia');
+    expect(text()).toContain('09:00');
   });
-  it('atualiza os cartões sem repetir pedidos de marcação', async () => {
+  it('atualiza os horários sem repetir pedidos de marcação', async () => {
     click('Avaliação');
     await settle();
     buttons()
@@ -332,13 +391,12 @@ describe('Marcação online para o cliente', () => {
       .click();
     await settle();
     expect(api.slots).toHaveBeenCalledTimes(1);
-    expect(text()).toContain('Próxima vaga neste dia');
+    expect(text()).toContain('09:00');
     api.slots.mockReturnValue(of([]));
     click('Atualizar horários');
     await settle();
     expect(api.slots).toHaveBeenCalledTimes(2);
-    expect(text()).toContain('Sem vagas neste dia');
-    expect(text()).not.toContain('Próxima vaga neste dia');
+    expect(text()).toContain('Sem horários livres neste dia');
     expect(api.request).not.toHaveBeenCalled();
   });
   it('foca o título com o texto da nova etapa', async () => {
@@ -420,7 +478,7 @@ describe('Marcação online para o cliente', () => {
   it('mantém dados e chave depois de resposta incerta, sem repetir automaticamente', async () => {
     await review();
     const http = TestBed.inject(HttpTestingController);
-    click('Enviar pedido de marcação');
+    submitBooking();
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
     await settle();
     const first = http.expectOne('/api/patient-portal/session/gabinete/requests');
@@ -429,7 +487,7 @@ describe('Marcação online para o cliente', () => {
     http.verify();
     expect(text()).toContain('Verifique a ligação');
 
-    click('Enviar pedido de marcação');
+    submitBooking();
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
     await settle();
     const second = http.expectOne('/api/patient-portal/session/gabinete/requests');
@@ -448,7 +506,7 @@ describe('Marcação online para o cliente', () => {
       const csrfError = { code: 'CsrfInvalid', title: 'Pedido inválido.' };
       const badRequest = { status: 400, statusText: 'Bad Request' };
 
-      click('Enviar pedido de marcação');
+      submitBooking();
       http.expectOne(session).flush({ token: 'stale-csrf' });
       await settle();
       const first = http.expectOne(session + '/requests');
@@ -479,7 +537,7 @@ describe('Marcação online para o cliente', () => {
     await review();
     const http = TestBed.inject(HttpTestingController);
     const session = '/api/patient-portal/session/gabinete';
-    click('Enviar pedido de marcação');
+    submitBooking();
     http.expectOne(session).flush({ token: 'portal-csrf' });
     await settle();
     http
@@ -494,11 +552,11 @@ describe('Marcação online para o cliente', () => {
   it('bloqueia cliques repetidos enquanto envia', async () => {
     await review();
     const http = TestBed.inject(HttpTestingController);
-    click('Enviar pedido de marcação');
+    submitBooking();
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
     await settle();
     const req = http.expectOne('/api/patient-portal/session/gabinete/requests');
-    click('A enviar pedido');
+    submitBooking();
     http.expectNone('/api/patient-portal/session/gabinete/requests');
     req.flush(receipt);
     await settle();
@@ -506,7 +564,7 @@ describe('Marcação online para o cliente', () => {
   it('volta aos horários no conflito e conserva os dados para a nova escolha', async () => {
     await review();
     const http = TestBed.inject(HttpTestingController);
-    click('Enviar pedido de marcação');
+    submitBooking();
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
     await settle();
     http
@@ -525,14 +583,19 @@ describe('Marcação online para o cliente', () => {
     );
     expect(text()).toContain('Maria Silva');
   });
-  it('não avança com dados inválidos e pede autorização de contacto', async () => {
+  it('não avança com dados inválidos, foca o primeiro campo inválido e só pede consentimento na revisão', async () => {
     await openIdentification(true);
     fixture.nativeElement
       .querySelector('form')
       .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await settle();
     expect(text()).toContain('Verifique o número');
-    expect(text()).toContain('É necessário autorizar');
+    expect(text()).toContain('Indique o nome completo');
+    expect(text()).not.toContain('É necessário autorizar');
+    expect(text()).not.toContain('Autorize o contacto');
+    expect(document.activeElement).toBe(
+      fixture.nativeElement.querySelector('[formcontrolname="name"]'),
+    );
     expect(api.request).not.toHaveBeenCalled();
   });
 
@@ -653,7 +716,7 @@ describe('Marcação online para o cliente', () => {
     await settle();
 
     expect(text()).toContain('Página não encontrada');
-    expect(text()).toContain('Voltar ao início');
+    expect(text()).toContain('Ver estabelecimentos');
   });
 
   it('mostra erro de servidor com tentativa novamente ao carregar a página', async () => {
@@ -702,7 +765,7 @@ describe('Marcação online para o cliente', () => {
     const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     try {
-      click('Enviar pedido de marcação');
+      submitBooking();
       http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
       await settle();
       http.expectOne('/api/patient-portal/session/gabinete/requests').flush(receipt);
@@ -729,10 +792,10 @@ describe('Marcação online para o cliente', () => {
       .expectOne('/api/patient-portal/session/gabinete')
       .flush(null, { status: 401, statusText: 'Unauthorized' });
     await settle();
-    expect(text()).toContain('Entre na sua Área de Cliente para concluir o pedido');
+    expect(text()).toContain('Entre na sua área de cliente para concluir o pedido');
     const root = fixture.nativeElement as HTMLElement;
     const links = Array.from(root.querySelectorAll('a')).filter((a) =>
-      a.textContent?.includes('Continuar para a Área de cliente'),
+      a.textContent?.includes('Continuar para a área de cliente'),
     );
     expect(links).toHaveLength(1);
     expect(links[0].getAttribute('href')).toContain('/marcar/gabinete/conta');
@@ -790,7 +853,7 @@ describe('Marcação online para o cliente', () => {
         ) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
-    click('Enviar pedido de marcação');
+    submitBooking();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne(portalSession).flush({ token: 'renewed-csrf', contact });
     await settle();
@@ -835,7 +898,7 @@ describe('Marcação online para o cliente', () => {
     const root = fixture.nativeElement as HTMLElement;
     root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
     fixture.detectChanges();
-    click('Enviar pedido de marcação');
+    submitBooking();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne(portalSession).flush(null, { status: 401, statusText: 'Unauthorized' });
     await settle();
@@ -870,7 +933,7 @@ describe('Marcação online para o cliente', () => {
     const root = fixture.nativeElement as HTMLElement;
     root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click();
     fixture.detectChanges();
-    click('Enviar pedido de marcação');
+    submitBooking();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne(portalSession).flush({
       token: 'another-csrf',
@@ -940,7 +1003,7 @@ describe('Marcação online para o cliente', () => {
   it('em 401 no envio preserva o horário, reautentica e mantém idempotência em retries sem alteração', async () => {
     await review();
     const http = TestBed.inject(HttpTestingController);
-    click('Enviar pedido de marcação');
+    submitBooking();
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'stale-csrf' });
     await settle();
     const first = http.expectOne('/api/patient-portal/session/gabinete/requests');
@@ -961,7 +1024,7 @@ describe('Marcação online para o cliente', () => {
   it('distingue falha transitória de sessão de anónimo no envio', async () => {
     await review();
     const http = TestBed.inject(HttpTestingController);
-    click('Enviar pedido de marcação');
+    submitBooking();
     http
       .expectOne('/api/patient-portal/session/gabinete')
       .flush(null, { status: 503, statusText: 'Unavailable' });
@@ -1098,15 +1161,13 @@ describe('Marcação online para o cliente', () => {
     // Completing the booking clears the draft.
     fill('name', 'Maria Silva');
     fill('phone', '912 345 678');
-    const consent = fixture.nativeElement.querySelector(
-      'input[type="checkbox"]',
-    ) as HTMLInputElement;
-    consent.click();
     fixture.nativeElement
       .querySelector('form')
       ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await settle();
-    click('Enviar pedido de marcação');
+    (fixture.nativeElement.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+    fixture.detectChanges();
+    submitBooking();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
     await settle();
@@ -1221,33 +1282,62 @@ describe('Marcação online para o cliente', () => {
     expect(document.activeElement).toBe(heading);
   });
 
-  it('avança e recua uma semana a partir do dia escolhido, com limite no último dia', async () => {
+  it('pagina a janela de sete dias a partir do início visível, mesmo com um dia escolhido a meio', async () => {
     api.slots.mockReturnValue(of([]));
     click('Avaliação');
     await settle();
-    const next = buttons().find((b) =>
-      b.textContent?.includes('Semana seguinte'),
-    ) as HTMLButtonElement;
-    const previous = buttons().find((b) =>
-      b.textContent?.includes('Semana anterior'),
-    ) as HTMLButtonElement;
-    expect(next).toBeDefined();
+    const next = dayArrow('Semana seguinte');
+    const previous = dayArrow('Semana anterior');
+    const first = api.slots.mock.calls.at(-1)![2] as string;
     expect(previous.disabled).toBe(true);
-    const day = api.slots.mock.calls.at(-1)![2] as string;
+    expect(next.disabled).toBe(false);
+
+    // A mid-window day must not shift the paging base: the window moves by 7 from windowStart.
+    const chips = () => buttons().filter((b) => b.classList.contains('booking-day'));
+    chips()[3].click();
+    fixture.detectChanges();
+    await settle();
+    expect(api.slots.mock.calls.at(-1)![2]).toBe(addDays(first, 3));
+
     next.click();
     fixture.detectChanges();
     await settle();
-    expect(api.slots.mock.calls.at(-1)![2]).toBe(addDays(day, 7));
+    expect(fixture.componentInstance['windowStart']()).toBe(addDays(first, 7));
+    expect(fixture.componentInstance['days']()[0]).toBe(addDays(first, 7));
+    expect(api.slots.mock.calls.at(-1)![2]).toBe(addDays(first, 7));
 
-    fixture.componentInstance['date'].set(fixture.componentInstance['lastDay']());
+    previous.click();
     fixture.detectChanges();
-    expect(next.disabled).toBe(true);
-    next.click();
-    fixture.detectChanges();
-    expect(api.slots.mock.calls.at(-1)![2]).toBe(addDays(day, 7));
+    await settle();
+    expect(fixture.componentInstance['windowStart']()).toBe(first);
+    // The selected day sat outside the restored window, so it clamps to the nearest edge.
+    expect(api.slots.mock.calls.at(-1)![2]).toBe(addDays(first, 6));
   });
 
-  it('mantém a disponibilidade do equipamento visível quando o profissional vem pré-escolhido', async () => {
+  it('mantém sete dias na última janela e desativa «seguinte» no fim do período', async () => {
+    api.slots.mockReturnValue(of([]));
+    click('Avaliação');
+    await settle();
+    const next = dayArrow('Semana seguinte');
+    const last = fixture.componentInstance['lastDay']() as string;
+    const lastStart = fixture.componentInstance['lastWindowStart']() as string;
+    expect(lastStart).toBe(addDays(last, -6));
+
+    // Keep date inside the window, as chooseDate/syncDayWindow always do.
+    const nearEnd = addDays(last, -8);
+    fixture.componentInstance['windowStart'].set(nearEnd);
+    fixture.componentInstance['date'].set(nearEnd);
+    fixture.detectChanges();
+    next.click();
+    fixture.detectChanges();
+    await settle();
+    expect(fixture.componentInstance['windowStart']()).toBe(lastStart);
+    expect(fixture.componentInstance['days']()).toHaveLength(7);
+    expect(api.slots.mock.calls.at(-1)![2]).toBe(lastStart);
+    expect(next.disabled).toBe(true);
+  });
+
+  it('mostra a vaga uma única vez na grelha quando o profissional vem pré-escolhido', async () => {
     fixture.destroy();
     sessionStorage.clear();
     api.page.mockReturnValue(
@@ -1271,11 +1361,12 @@ describe('Marcação online para o cliente', () => {
     fixture.detectChanges();
     await settle();
 
-    const cards = fixture.nativeElement.querySelectorAll('gf-public-availability');
-    expect(cards).toHaveLength(1);
-    expect(cards[0].textContent).toContain('Disponibilidade dos equipamentos');
-    expect(cards[0].textContent).toContain('Máquina de testes');
-    expect(cards[0].textContent).toContain('Próxima vaga neste dia');
+    expect(fixture.nativeElement.querySelector('gf-public-availability')).toBeNull();
+    const slotButtons = buttons().filter((b) =>
+      /\d{2}:\d{2}–\d{2}:\d{2}/.test(b.textContent ?? ''),
+    );
+    expect(slotButtons).toHaveLength(1);
+    expect(slotButtons[0].textContent).toContain('09:00');
   });
 
   it('mostra um esqueleto editorial enquanto carrega a página de marcação', async () => {
@@ -1486,5 +1577,72 @@ describe('Marcação online para o cliente', () => {
     expect(setTitle.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(
       navigate.mock.invocationCallOrder[0],
     );
+  });
+
+  it('mantém a janela de sete dias estável ao escolher um dia visível', async () => {
+    api.slots.mockReturnValue(of([]));
+    click('Avaliação');
+    await settle();
+    const dayLabels = () =>
+      Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.booking-day')).map((b) =>
+        b.textContent?.trim(),
+      );
+    const before = dayLabels();
+    expect(before.length).toBeGreaterThan(1);
+    const third = buttons().filter((b) => b.classList.contains('booking-day'))[2];
+    third.click();
+    fixture.detectChanges();
+    await settle();
+    expect(dayLabels()).toEqual(before);
+  });
+
+  it('descarta a resposta de um pedido enviado antes de mudar de gabinete', async () => {
+    await review();
+    const http = TestBed.inject(HttpTestingController);
+    submitBooking();
+    http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+    await settle();
+    const pending = http.expectOne('/api/patient-portal/session/gabinete/requests');
+    // The clinic changes while the POST is still in flight.
+    fixture.componentRef.setInput('slug', 'outro');
+    fixture.detectChanges();
+    await settle();
+    pending.flush(receipt);
+    await settle();
+    expect(text()).not.toContain('ABC12345');
+    expect(text()).not.toContain('O seu pedido foi recebido');
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Serviço');
+  });
+
+  it('oferece limpar a pesquisa quando nenhum serviço corresponde', async () => {
+    fixture.destroy();
+    api.page.mockReturnValue(
+      of({
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+        intro: null,
+        privacyNotice: null,
+        minNoticeHours: 0,
+        maxDaysAhead: 30,
+        services: Array.from({ length: 6 }, (_, i) => ({
+          id: `s${i}`,
+          name: `Serviço ${i}`,
+          durationMinutes: 30,
+        })),
+        practitioners: [{ id: 'ana', name: 'Ana' }],
+      }),
+    );
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.detectChanges();
+    await settle();
+    const search = fixture.nativeElement.querySelector('input[type="search"]') as HTMLInputElement;
+    search.value = 'inexistente';
+    search.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(text()).toContain('Nenhum serviço encontrado');
+    click('Limpar pesquisa');
+    expect(text()).not.toContain('Nenhum serviço encontrado');
+    expect(text()).toContain('Serviço 0');
   });
 });
