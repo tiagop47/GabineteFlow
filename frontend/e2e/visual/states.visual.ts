@@ -237,7 +237,7 @@ const STATE_CASES: StateScreenCase[] = [
       await expect(alert.getByRole('button', { name: 'Tentar novamente' })).toBeVisible();
     },
     recover: async (page) => {
-      const date = await page.getByLabel('Data do caixa:').inputValue();
+      const date = await page.getByLabel('Data da caixa:').inputValue();
       await page.route(
         `**/api/reports/blind-close/${date}`,
         (route) => route.fulfill({ status: 204 }),
@@ -603,7 +603,7 @@ const STATE_CASES: StateScreenCase[] = [
     options: { role: 'anonymous', lockedAccount: false },
     ready: async (page) => {
       await expect(
-        page.getByRole('heading', { level: 2, name: 'Entre no gabinete' }),
+        page.getByRole('heading', { level: 1, name: 'Entre no gabinete' }),
       ).toBeVisible();
     },
   },
@@ -617,7 +617,7 @@ const STATE_CASES: StateScreenCase[] = [
       await page.getByRole('button', { name: /Entrar no gabinete/ }).click();
     },
     ready: async (page) => {
-      await expect(page.locator('.alert[role="alert"]')).toBeVisible();
+      await expect(page.locator('gf-alert [role="alert"]')).toBeVisible();
     },
   },
   {
