@@ -40,18 +40,20 @@
       </div>
       <div class="field">
         <label for="login-password" class="text-sm font-medium text-ink">Palavra-passe</label>
-        <input
-          id="login-password"
-          gfField
-          type="password"
-          formControlName="password"
-          autocomplete="current-password"
-          spellcheck="false"
-          enterkeyhint="go"
-          required
-          [attr.aria-invalid]="invalidPassword || null"
-          [attr.aria-describedby]="invalidPassword ? 'password-error' : null"
-        />
+        <gf-password-field [disabled]="busy()">
+          <input
+            id="login-password"
+            gfField
+            type="password"
+            formControlName="password"
+            autocomplete="current-password"
+            spellcheck="false"
+            enterkeyhint="go"
+            required
+            [attr.aria-invalid]="invalidPassword || null"
+            [attr.aria-describedby]="invalidPassword ? 'password-error' : null"
+          />
+        </gf-password-field>
         @if (invalidPassword) {
         <p id="password-error" class="field-error" role="alert">Indique a sua palavra-passe.</p>
         }
@@ -67,8 +69,9 @@
         [disabled]="busy()"
         [attr.aria-busy]="busy() ? 'true' : null"
       >
-        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }}
+        {{ busy() ? 'A entrar…' : 'Entrar no gabinete' }} @if (!busy()) {
         <gf-icon name="arrowRight" />
+        }
       </button>
       <p class="login-help">
         Para obter acesso ou repor a palavra-passe, contacte o líder do gabinete.

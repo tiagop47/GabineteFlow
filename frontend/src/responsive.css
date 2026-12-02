@@ -88,6 +88,11 @@
     white-space: normal !important;
     overflow-wrap: anywhere;
   }
+  .table-cards td > gf-badge,
+  .table-cards td > gf-status {
+    align-self: start;
+    justify-self: start;
+  }
   .table-cards td::before {
     content: attr(data-label);
     color: var(--color-muted);

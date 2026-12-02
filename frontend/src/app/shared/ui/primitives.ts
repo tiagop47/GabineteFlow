@@ -23,7 +23,7 @@ export class UiButton {
   readonly layout = input<'inline' | 'stack'>('inline');
   protected readonly classes = computed(
     () =>
-      `inline-flex min-h-11 gap-2 border text-sm font-semibold no-underline transition-all duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start rounded-xl px-4 py-3 text-left whitespace-normal' : 'items-center justify-center rounded-full px-5 py-2.5'} ${
+      `inline-flex min-h-11 gap-2 border text-sm font-semibold no-underline transition-all duration-150 disabled:cursor-not-allowed aria-busy:cursor-wait! disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start rounded-xl px-4 py-3 text-left whitespace-normal' : 'items-center justify-center rounded-full px-5 py-2.5'} ${
         {
           primary:
             'border-brand-700 bg-brand-700 text-white shadow-card hover:border-brand-800 hover:bg-brand-800 hover:shadow-card-hover print:shadow-none',
@@ -39,7 +39,7 @@ export class UiButton {
   selector: 'input[gfField], select[gfField], textarea[gfField]',
   host: {
     // line-strong: a control boundary needs 3:1 (WCAG 1.4.11); 16px text avoids the iOS zoom on focus.
-    class: `min-h-11 w-full rounded-xl border border-line-strong bg-surface px-3.5 py-2.5 text-base font-normal text-ink transition-colors duration-150 hover:border-brand-500 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
+    class: `min-h-11 w-full rounded-md border border-line-strong bg-surface px-3.5 py-2.5 text-base font-normal text-ink transition-colors duration-150 hover:border-brand-500 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger ${focus}`,
   },
 })
 export class UiField {}
@@ -56,7 +56,7 @@ export class UiCard {}
 @Component({
   selector: 'gf-badge',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'inline-flex' },
+  host: { class: 'inline-flex w-fit' },
   template: `<span [class]="classes()"><ng-content /></span>`,
 })
 export class UiBadge {
@@ -102,7 +102,7 @@ export class UiAlert {
   readonly tone = input<'info' | 'success' | 'warning' | 'danger'>('info');
   protected readonly classes = computed(
     () =>
-      `rounded-xl border px-4 py-3 text-sm ${
+      `rounded-md border px-4 py-3 text-sm ${
         {
           info: 'border-info bg-info-soft text-info',
           success: 'border-success bg-success-soft text-success',
@@ -159,6 +159,10 @@ export class UiSkeleton {
   });
 }
 
+import { PasswordField } from './password-field';
+
+export { PasswordField };
+
 export const UI_PRIMITIVES = [
   UiButton,
   UiField,
@@ -169,4 +173,5 @@ export const UI_PRIMITIVES = [
   UiTable,
   UiGrid,
   UiSkeleton,
+  PasswordField,
 ] as const;

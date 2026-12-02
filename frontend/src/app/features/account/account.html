@@ -24,17 +24,19 @@
           <label for="account-current" class="text-sm font-medium text-ink"
             >{{ forced() ? 'Palavra-passe temporária' : 'Palavra-passe atual' }}</label
           >
-          <input
-            id="account-current"
-            gfField
-            type="password"
-            formControlName="currentPassword"
-            autocomplete="current-password"
-            required
-            maxlength="512"
-            [attr.aria-invalid]="currentInvalid || null"
-            [attr.aria-describedby]="currentInvalid ? 'account-current-error' : null"
-          />
+          <gf-password-field [disabled]="busy() || loggingOut()">
+            <input
+              id="account-current"
+              gfField
+              type="password"
+              formControlName="currentPassword"
+              autocomplete="current-password"
+              required
+              maxlength="512"
+              [attr.aria-invalid]="currentInvalid || null"
+              [attr.aria-describedby]="currentInvalid ? 'account-current-error' : null"
+            />
+          </gf-password-field>
           @if (currentInvalid) {
           <p id="account-current-error" class="field-error" role="alert">
             {{ fieldError('currentPassword') }}
@@ -43,20 +45,22 @@
         </div>
         <div class="field">
           <label for="account-new" class="text-sm font-medium text-ink">Nova palavra-passe</label>
-          <input
-            id="account-new"
-            gfField
-            type="password"
-            formControlName="newPassword"
-            autocomplete="new-password"
-            required
-            minlength="15"
-            maxlength="512"
-            [attr.aria-invalid]="newInvalid || null"
-            [attr.aria-describedby]="
-            'account-password-rules' + (newInvalid ? ' account-new-error' : '')
-          "
-          />
+          <gf-password-field [disabled]="busy() || loggingOut()">
+            <input
+              id="account-new"
+              gfField
+              type="password"
+              formControlName="newPassword"
+              autocomplete="new-password"
+              required
+              minlength="15"
+              maxlength="512"
+              [attr.aria-invalid]="newInvalid || null"
+              [attr.aria-describedby]="
+              'account-password-rules' + (newInvalid ? ' account-new-error' : '')
+            "
+            />
+          </gf-password-field>
           <p id="account-password-rules" class="help">
             Mínimo 15 caracteres, com uma maiúscula e 3 números.
           </p>
@@ -70,17 +74,19 @@
           <label for="account-confirm" class="text-sm font-medium text-ink"
             >Confirmar nova palavra-passe</label
           >
-          <input
-            id="account-confirm"
-            gfField
-            type="password"
-            formControlName="confirmation"
-            autocomplete="new-password"
-            required
-            maxlength="512"
-            [attr.aria-invalid]="confirmInvalid || null"
-            [attr.aria-describedby]="confirmInvalid ? 'account-confirm-error' : null"
-          />
+          <gf-password-field [disabled]="busy() || loggingOut()">
+            <input
+              id="account-confirm"
+              gfField
+              type="password"
+              formControlName="confirmation"
+              autocomplete="new-password"
+              required
+              maxlength="512"
+              [attr.aria-invalid]="confirmInvalid || null"
+              [attr.aria-describedby]="confirmInvalid ? 'account-confirm-error' : null"
+            />
+          </gf-password-field>
           @if (confirmInvalid) {
           <p id="account-confirm-error" class="field-error" role="alert">
             {{ fieldError('confirmation') }}

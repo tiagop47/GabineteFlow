@@ -56,7 +56,8 @@ Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_
 | Primitiva | Utilização |
 | --- | --- |
 | Botão/link | `<button gfButton variant="primary">Guardar</button>`; primary, secondary, quiet, danger; pílula (`rounded-full`, `min-h-11`) por omissão e cartão (`rounded-xl`) em `layout="stack"`; type=button por omissão, type=submit explícito em formulários |
-| Campo | `<label>Nome<input gfField required /></label>`; também select/textarea (`rounded-xl`, `min-h-11`); validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável |
+| Campo | `<label>Nome<input gfField required /></label>`; também select/textarea (`rounded-md`, `min-h-11`); validação e disabled nativos; fornecer label e aria-invalid/aria-describedby quando aplicável |
+| Palavra-passe | `<gf-password-field><input gfField type="password" /></gf-password-field>` em `password-field.ts`; botão 44×44 px (`aria-label="Mostrar palavra-passe"`, `aria-pressed`) |
 | Cartão | `<section gfCard class="p-4">...</section>`; superfície `rounded-xl` composta com utilitários |
 | Badge | `<gf-badge tone="success">Ativa</gf-badge>`; neutral, success, warning, danger, info; `gf-status` compõe esta primitiva |
 | Vazio | `<gf-empty-state title="Sem registos" description="Escolha outra data." />` |
@@ -91,7 +92,7 @@ Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõe
 - Contraste WCAG AA: texto normal ≥ 4.5:1, texto grande e ícones ≥ 3:1. Os pares texto/fundo dos tokens foram medidos (muted 5,1–5,8; estados sobre o fundo suave 4,6–5,8; branco sobre brand-700 8,5). Cores novas só com medição. Verificação automática com `npm run lint:contrast` (`frontend/scripts/contrast-audit.mjs`): recalcula estes pares a partir de `tokens.css` e falha abaixo do mínimo, correndo também no gate `scripts/Validar.ps1`.
 - Letra mínima 12px; corpo 16px nos campos (evita zoom automático no iOS). O mesmo script falha qualquer `font-size` abaixo de 12px em `frontend/src`; exceção única e documentada: o talão térmico (`shared/thermal-ticket.ts`), impresso em papel de 80mm, onde 10–11px mantém o ticket dentro da rolagem.
 - Foco visível em tudo o que é interativo (`focus-visible:outline-2 outline-offset-2 outline-brand-700`, igual nas primitivas e nos controlos legados; ≥3:1 sobre surface, canvas e subtle, verificado por `npm run lint:contrast`).
-- Alvos de toque ≥ 40px no telemóvel.
+- Alvos de toque ≥ 44px (`min-h-11` / `size-11`; fasquia do produto acima do mínimo de 24×24 px da WCAG 2.2 AA 2.5.8).
 - Associar rótulo e erro ao campo. Botões só com ícone precisam de `aria-label`. Mostrar estados com texto.
 - Navegação completa por teclado; diálogos devolvem o foco ao elemento que os abriu e a mudança de rota coloca o foco no conteúdo principal (`#main`) e anuncia o título.
 

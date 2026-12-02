@@ -1552,4 +1552,190 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(host.textContent).not.toContain('PIN do tablet de assinatura');
     mockSession.user.set(previousUser);
   });
+
+  it('coloca o botão Novo funcionário no cabeçalho, abre o formulário e foca o primeiro campo', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const header = page.querySelector('gf-page-header')!;
+    const button = Array.from(header.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Novo funcionário'),
+    );
+    expect(button).toBeTruthy();
+
+    button!.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const body = page.querySelector<HTMLElement>('#create-employee-body')!;
+    expect(body.hidden).toBe(false);
+    expect(document.activeElement).toBe(body.querySelector('input[formControlName="name"]'));
+  });
+
+  it('permite mostrar e ocultar a palavra-passe inicial ao criar funcionário', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const input = page.querySelector<HTMLInputElement>('input[formControlName="password"]')!;
+    const wrapper = input.closest('gf-password-field');
+    const toggle = wrapper?.querySelector<HTMLButtonElement>(
+      'button[aria-label="Mostrar palavra-passe"]',
+    );
+
+    expect(wrapper).not.toBeNull();
+    expect(toggle).not.toBeNull();
+    expect(input.type).toBe('password');
+
+    toggle!.click();
+    fixture.detectChanges();
+    expect(input.type).toBe('text');
+  });
+
+  it('associa erros por campo e foca o primeiro campo inválido ao criar funcionário', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['showCreateForm'].set(true);
+    instance['createForm'].patchValue({
+      name: 'Ana Silva',
+      username: 'ana.silva',
+      email: 'email-invalido',
+      password: 'InitialPassword123!',
+      transferBufferMinutes: 200,
+    });
+    fixture.detectChanges();
+
+    await instance['create']();
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const email = page.querySelector<HTMLInputElement>('input[formControlName="email"]')!;
+    const buffer = page.querySelector<HTMLInputElement>(
+      'input[formControlName="transferBufferMinutes"]',
+    )!;
+
+    expect(mockTeamApi.create).not.toHaveBeenCalled();
+    expect(email.getAttribute('aria-invalid')).toBe('true');
+    expect(email.getAttribute('aria-describedby')).toContain('create-email-error');
+    expect(page.querySelector('#create-email-error')?.textContent).toContain('email');
+    expect(buffer.getAttribute('aria-invalid')).toBe('true');
+    expect(buffer.getAttribute('aria-describedby')).toBe('create-transfer-buffer-error');
+    expect(page.querySelector('#create-transfer-buffer-error')?.textContent).toContain('0 e 180');
+    expect(page.querySelector('#create-employee-body')?.textContent).not.toContain(
+      'Preencha os campos obrigatórios.',
+    );
+    expect(document.activeElement).toBe(email);
+  });
+
+  it('mantém a recusa do servidor junto ao formulário de criação, move o foco para o alerta e limpa o erro ao editar ou reabrir', async () => {
+    const pending = new Subject<TeamMember>();
+    mockTeamApi.create.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['showCreateForm'].set(true);
+    instance['createForm'].patchValue({
+      name: 'Ana Silva',
+      username: 'ana.silva',
+      password: 'InitialPassword123!',
+    });
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    const panel = page.querySelector('#create-employee-panel')!;
+    const submit = panel.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    submit.focus();
+    submit.click();
+    fixture.detectChanges();
+    expect(submit.disabled).toBe(true);
+
+    pending.error(
+      new HttpErrorResponse({
+        status: 409,
+        error: {
+          code: 'DomainRule',
+          title: 'Já existe uma conta com este nome de acesso.',
+        },
+      }),
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const alert = panel.querySelector<HTMLElement>('#create-employee-body gf-alert[tone="danger"]');
+    expect(submit.disabled).toBe(false);
+    expect(alert?.textContent).toContain('Já existe uma conta com este nome de acesso.');
+    expect(toastMessages()).not.toContain('Já existe uma conta com este nome de acesso.');
+    expect(document.activeElement).toBe(alert);
+
+    // Editing any field clears the stale server error.
+    const usernameInput = panel.querySelector<HTMLInputElement>(
+      'input[formControlName="username"]',
+    )!;
+    usernameInput.value = 'ana.silva.2';
+    usernameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(instance['createError']()).toBe('');
+    expect(panel.querySelector('#create-employee-body gf-alert[tone="danger"]')).toBeNull();
+
+    // Reopening the create panel via focusCreatePanel() or toggleCreateForm() also clears stale errors.
+    instance['createError'].set('Erro anterior');
+    fixture.detectChanges();
+    expect(panel.querySelector('#create-employee-body gf-alert[tone="danger"]')).not.toBeNull();
+    instance['focusCreatePanel']();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    expect(instance['createError']()).toBe('');
+    expect(panel.querySelector('#create-employee-body gf-alert[tone="danger"]')).toBeNull();
+
+    // Collapsing and expanding again via header toggle clears stale errors too.
+    instance['toggleCreateForm']();
+    instance['createError'].set('Erro antigo');
+    fixture.detectChanges();
+    instance['toggleCreateForm']();
+    fixture.detectChanges();
+    expect(instance['createError']()).toBe('');
+    expect(panel.querySelector('#create-employee-body gf-alert[tone="danger"]')).toBeNull();
+  });
+
+  it('bloqueia os campos durante a gravação e limpa o formulário quando conclui', async () => {
+    const pending = new Subject<TeamMember>();
+    mockTeamApi.create.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['showCreateForm'].set(true);
+    instance['createForm'].patchValue({
+      name: 'Ana Silva',
+      username: 'ana.silva',
+      email: 'ana@exemplo.pt',
+      password: 'InitialPassword123!',
+      transferBufferMinutes: 15,
+    });
+    fixture.detectChanges();
+
+    const creation = instance['create']();
+    fixture.detectChanges();
+
+    const fieldset = (fixture.nativeElement as HTMLElement).querySelector<HTMLFieldSetElement>(
+      '#create-employee-body fieldset',
+    )!;
+    expect(fieldset).not.toBeNull();
+    expect(fieldset.disabled).toBe(true);
+
+    pending.next({ ...employee, id: 'emp-new', name: 'Ana Silva', username: 'ana.silva' });
+    pending.complete();
+    await creation;
+    fixture.detectChanges();
+
+    expect(fieldset.disabled).toBe(false);
+    expect(instance['createForm'].controls.name.value).toBe('');
+    expect(instance['createForm'].controls.username.value).toBe('');
+    expect(instance['createForm'].controls.email.value).toBe('');
+    expect(instance['createForm'].controls.password.value).toBe('');
+    expect(instance['createForm'].controls.transferBufferMinutes.value).toBe(0);
+  });
 });
