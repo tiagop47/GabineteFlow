@@ -258,7 +258,7 @@ const LOADED_CASES: LoadedScreenCase[] = [
     route: '/bloqueado',
     options: { role: 'anonymous', lockedAccount: true },
     ready: async (page) => {
-      await expect(page.getByRole('heading', { level: 2, name: 'Ecrã bloqueado' })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Ecrã bloqueado' })).toBeVisible();
       await expect(page.getByText('Ana Marques')).toBeVisible();
     },
   },
