@@ -7,7 +7,14 @@
   </div>
 </gf-page-header>
 
-@if (cashClosedToday()) {
+@if (openingReadFailed()) {
+<div class="mb-4 flex flex-wrap items-center gap-3">
+  <gf-alert tone="warning">Não foi possível verificar a abertura da caixa.</gf-alert>
+  <button gfButton variant="secondary" [disabled]="openingLoading()" (click)="loadOpening()">
+    {{ openingLoading() ? 'A verificar…' : 'Verificar abertura novamente' }}
+  </button>
+</div>
+} @else if (cashClosedToday()) {
 <p class="sales-note sales-reminder" role="status">
   A caixa de hoje ainda não foi aberta. <a routerLink="/caixa">Abrir caixa</a>
 </p>
@@ -472,6 +479,9 @@
   </ul>
   @if (patientError()) {
   <p class="alert" role="alert">{{ patientError() }}</p>
+  } @else if (!searchingPatients() && patientQuery().trim().length >= 2 && !patientResults().length)
+  {
+  <p role="status" class="text-sm text-muted">Nenhum cliente encontrado.</p>
   }
   <div class="form-actions mt-6">
     <button type="button" gfButton variant="secondary" (click)="choosePatient(null)">
@@ -593,4 +603,20 @@
   [sale]="sale"
   (closed)="ticket.set(null)"
 />
+} @if (establishmentChanging()) {
+<gf-dialog title="A mudar de gabinete…" [busy]="true" [dismissible]="false">
+  <p role="status">Aguarde enquanto é carregado o gabinete selecionado.</p>
+</gf-dialog>
+} @else if (confirmDeparture()) {
+<gf-dialog title="Descartar a venda?" (closed)="decideDeparture(false)">
+  <p>Os artigos desta venda ainda estão no carrinho. Se continuar, o carrinho será limpo.</p>
+  <div class="form-actions">
+    <button gfButton variant="secondary" type="button" (click)="decideDeparture(false)">
+      Continuar no POS
+    </button>
+    <button gfButton variant="danger" type="button" (click)="decideDeparture(true)">
+      Descartar e continuar
+    </button>
+  </div>
+</gf-dialog>
 }
