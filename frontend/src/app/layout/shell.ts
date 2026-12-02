@@ -15,6 +15,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
+import type { PosDraft } from '../core/pos-draft.guard';
 import { errorMessage } from '../core/errors';
 import { Branding } from '../core/branding';
 import { InternalCrashState } from '../core/public-error-handler';
@@ -71,6 +72,7 @@ export class Shell implements OnInit {
   });
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
+  private readonly outlet = viewChild(RouterOutlet);
   private readonly toast = inject(ToastService);
   private readonly internalCrash = inject(InternalCrashState);
   protected readonly accountActionError = signal('');
@@ -558,11 +560,29 @@ export class Shell implements OnInit {
     this.switchingToId.set(id);
     this.switcherError.set('');
     try {
-      if (typeof this.auth.selectEstablishment === 'function') {
+      const change = async () => {
+        if (typeof this.auth.selectEstablishment !== 'function') return;
         await this.auth.selectEstablishment(id);
         this.closeSwitcher();
-        const targetUrl = this.router.url === '/estabelecimentos' ? '/hoje' : this.router.url;
+        const currentUrl = this.router.url;
+        const currentPage =
+          this.router.parseUrl(currentUrl).root.children['primary']?.segments[0]?.path;
+        const targetUrl =
+          !this.session.canReadAgenda() &&
+          ['estabelecimentos', 'hoje', 'agenda'].includes(currentPage ?? '')
+            ? '/meu-gabinete'
+            : currentPage === 'estabelecimentos'
+              ? '/hoje'
+              : currentUrl;
         await this.router.navigateByUrl(targetUrl, { onSameUrlNavigation: 'reload' });
+      };
+      const outlet = this.outlet();
+      const page = outlet?.isActivated ? (outlet.component as Partial<PosDraft>) : null;
+      if (!page?.confirmEstablishmentSwitch) {
+        await change();
+      } else if (!(await page.confirmEstablishmentSwitch(change))) {
+        this.closeSwitcher();
+        setTimeout(() => this.switcherButton()?.nativeElement.focus());
       }
     } catch (err) {
       this.switcherError.set(errorMessage(err));

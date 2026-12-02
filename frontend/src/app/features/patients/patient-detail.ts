@@ -123,6 +123,7 @@ export class PatientDetail {
   protected readonly error = signal('');
   protected readonly recordsError = signal('');
   protected readonly patientError = signal('');
+  protected readonly patientNotFound = signal(false);
 
   protected readonly refresh = signal(0);
   protected readonly recordsRefresh = signal(0);
@@ -178,6 +179,7 @@ export class PatientDetail {
       this.lastPatientId = patientId;
       if (idChanged) {
         this.patient.set(null);
+        this.patientNotFound.set(false);
         this.historyPage.set(1);
         this.moreOpen.set(false);
         this.archiveDialog.set(null);
@@ -190,9 +192,13 @@ export class PatientDetail {
         next: (p) => {
           this.patient.set(p);
           this.patientError.set('');
+          this.patientNotFound.set(false);
           this.patientLoading.set(false);
         },
         error: (e) => {
+          const notFound = e instanceof HttpErrorResponse && e.status === 404;
+          this.patientNotFound.set(notFound);
+          if (notFound) this.patient.set(null);
           this.patientError.set(errorMessage(e));
           this.patientLoading.set(false);
         },

@@ -1,14 +1,24 @@
+import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { HttpErrorResponse } from '@angular/common/http';
-import { provideRouter } from '@angular/router';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { By } from '@angular/platform-browser';
+import { routes } from '../../app.routes';
+import { GuardsCheckStart, NavigationEnd, provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { of, Subject, throwError } from 'rxjs';
-import { Session } from '../../core/auth';
+import { agendaReader, Auth, Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Article, ArticleFamily, Sale } from '../../core/models';
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
 import { Sales } from './sales';
 import { ReloadProtection } from '../../core/app-update';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
+import { Shell } from '../../layout/shell';
+import { ToastService } from '../../shared/ui/toast';
+
+@Component({ template: '', changeDetection: ChangeDetectionStrategy.OnPush })
+class Destination {}
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 beforeEach(() =>
@@ -86,6 +96,9 @@ const sold: Sale = {
 };
 
 describe('Sales', () => {
+  const salesRoute = routes
+    .flatMap((route) => route.children ?? [])
+    .find((r) => r.path === 'vendas')!;
   const api = {
     articles: vi.fn(),
     articleFamilies: vi.fn(),
@@ -116,7 +129,25 @@ describe('Sales', () => {
     TestBed.configureTestingModule({
       imports: [Sales],
       providers: [
-        provideRouter([]),
+        provideRouter([
+          { path: 'entrar', component: Destination },
+          { path: 'bloqueado', component: Destination },
+          { path: 'assinar', component: Destination },
+          { path: 'estabelecimentos', component: Destination },
+          {
+            path: '',
+            component: Shell,
+            children: [
+              { path: 'vendas', component: Sales, canDeactivate: salesRoute.canDeactivate },
+              { path: 'vendas/historico', component: Destination },
+              { path: 'hoje', component: Destination, canActivate: [agendaReader] },
+              { path: 'agenda', component: Destination, canActivate: [agendaReader] },
+              { path: 'meu-gabinete', component: Destination },
+            ],
+          },
+        ]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
         Session,
         { provide: ClinicApi, useValue: api },
         { provide: SessionPacksApi, useValue: packs },
@@ -146,6 +177,197 @@ describe('Sales', () => {
     fixture.detectChanges();
     return { fixture, page: fixture.componentInstance as unknown as Page };
   }
+
+  async function openRoutedSales() {
+    const harness = await RouterTestingHarness.create('/vendas');
+    const saleView = () => harness.routeDebugElement?.query(By.directive(Sales));
+    const sales = saleView()!.componentInstance as Sales;
+    sales['cart'].set([{ article: article('draft', 10), quantity: 1 }]);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/auth/establishments').flush([]);
+    const router = TestBed.inject(Router);
+    const shell = harness.routeDebugElement!.componentInstance as Shell;
+    const button = (label: string) => {
+      harness.detectChanges();
+      return Array.from(harness.routeNativeElement!.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === label,
+      )!;
+    };
+    return { harness, router, shell, sales, saleView, http, button };
+  }
+
+  it('CX-101 asks before ordinary menu navigation and retains the basket on cancellation', async () => {
+    const { router, sales, button } = await openRoutedSales();
+    const first = router.navigateByUrl('/vendas/historico');
+    await vi.waitFor(() => expect(button('Continuar no POS')).toBeDefined());
+    button('Continuar no POS').click();
+    expect(await first).toBe(false);
+    expect(sales['cart']()).toHaveLength(1);
+    const second = router.navigateByUrl('/vendas/historico');
+    await vi.waitFor(() => expect(button('Descartar e continuar')).toBeDefined());
+    button('Descartar e continuar').click();
+    expect(await second).toBe(true);
+  });
+
+  it.each([
+    ['lock', '/bloqueado'],
+    ['lock target', '/bloqueado'],
+    ['logout', '/entrar'],
+    ['other tab logout', '/entrar'],
+    ['other tab login', '/entrar'],
+    ['clear', '/meu-gabinete'],
+    ['signing', '/assinar'],
+    ['selection', '/estabelecimentos'],
+  ])('CX-101 lets forced navigation %s reach %s despite the basket', async (action, url) => {
+    const { router, shell, harness, http } = await openRoutedSales();
+    if (action === 'lock') {
+      void shell.lockScreen();
+      http.expectOne('/api/auth/logout').flush(null);
+    } else if (action === 'logout') {
+      void shell.logout();
+      http.expectOne('/api/auth/logout').flush(null);
+    } else if (action.startsWith('other tab')) {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'gabineteflow.session-event',
+          newValue: JSON.stringify({
+            id: 'auth-change',
+            senderId: 'other-tab',
+            type: action === 'other tab logout' ? 'logout' : 'login',
+            userId: 'another-user',
+          }),
+        }),
+      );
+    } else {
+      if (action === 'clear') {
+        const auth = TestBed.inject(Auth);
+        const subscription = router.events.subscribe((event) => {
+          if (event instanceof GuardsCheckStart) {
+            auth.clearContext();
+            subscription.unsubscribe();
+          }
+        });
+      }
+      void router.navigateByUrl(url + '?source=test');
+    }
+    await vi.waitFor(() => {
+      harness.detectChanges();
+      expect(router.url.split('?')[0]).toBe(url);
+    });
+    http.verify();
+  });
+
+  it('CX-101 settles a pending decision without veto when the shell destroys Sales', async () => {
+    const { harness, router, sales } = await openRoutedSales();
+    const navigate = router.navigateByUrl('/vendas/historico');
+    await vi.waitFor(() => expect(sales['confirmDeparture']()).toBe(true));
+    TestBed.inject(Auth).clearContext();
+    harness.detectChanges();
+    expect(await navigate).toBe(true);
+    expect(router.url).toBe('/vendas/historico');
+  });
+
+  it('CX-101 real Sales lets the post-switch reload pass after one confirmation', async () => {
+    const { router, shell, sales, saleView, http, button, harness } = await openRoutedSales();
+    const events: string[] = [];
+    const subscription = router.events.subscribe((event) => {
+      if (event instanceof NavigationEnd) events.push(event.urlAfterRedirects);
+    });
+    const change = shell.switchEstablishment('another-clinic');
+    await vi.waitFor(() => expect(button('Descartar e continuar')).toBeDefined());
+    http.expectNone('/api/auth/me');
+    button('Descartar e continuar').click();
+    await Promise.resolve();
+    http
+      .expectOne('/api/auth/me')
+      .flush({ ...TestBed.inject(Session).user(), clinicId: 'another-clinic' });
+    await change;
+    harness.detectChanges();
+    expect(events).toEqual(['/vendas']);
+    expect(saleView()!.componentInstance).not.toBe(sales);
+    expect(saleView()!.componentInstance['cart']()).toEqual([]);
+    subscription.unsubscribe();
+    http.verify();
+  });
+
+  it('CX-101 explains why navigation must wait while a charge is in progress', async () => {
+    const { router, sales } = await openRoutedSales();
+    const response = new Subject<Sale>();
+    api.sell.mockReturnValue(response);
+    const charge = sales['finish']();
+    expect(api.sell).toHaveBeenCalledOnce();
+    expect(await router.navigateByUrl('/vendas/historico')).toBe(false);
+    expect(TestBed.inject(ToastService).toasts()[0]?.message).toBe('Aguarde o fim da cobrança');
+    response.next(sold);
+    await charge;
+  });
+
+  it('CX-119 lands directly in the cabinet after switching from Hoje without agenda access', async () => {
+    const session = TestBed.inject(Session);
+    session.user.update((user) => ({ ...user!, capabilities: ['Agenda.ReadTeam'] }));
+    const harness = await RouterTestingHarness.create('/hoje');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/auth/establishments').flush([]);
+    const router = TestBed.inject(Router);
+    const started: string[] = [];
+    const subscription = router.events.subscribe((event) => {
+      if (event instanceof GuardsCheckStart) started.push(event.url);
+    });
+    const shell = harness.routeDebugElement!.componentInstance as Shell;
+    const change = shell.switchEstablishment('another-clinic');
+    http.expectOne('/api/auth/me').flush({
+      ...session.user(),
+      clinicId: 'another-clinic',
+      capabilities: [],
+    });
+    await change;
+    const toast = TestBed.inject(ToastService);
+    expect(router.url).toBe('/meu-gabinete');
+    expect(started).toEqual(['/meu-gabinete']);
+    expect(toast.toasts()).toEqual([]);
+    await router.navigateByUrl('/agenda');
+    expect(router.url).toBe('/meu-gabinete');
+    expect(toast.toasts()[0]?.message).toContain('A sua conta não tem acesso à agenda');
+    subscription.unsubscribe();
+    http.verify();
+  });
+
+  it('CX-112 retries the opening read without reloading the POS catalogue', async () => {
+    api.cashOpening.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+    const { fixture } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.textContent).toContain('Não foi possível verificar a abertura');
+    Array.from(root.querySelectorAll('button'))
+      .find((b) => b.textContent?.trim() === 'Verificar abertura novamente')!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.cashOpening).toHaveBeenCalledTimes(2);
+    expect(api.articles).toHaveBeenCalledOnce();
+    expect(root.textContent).not.toContain('Não foi possível verificar a abertura');
+  });
+
+  it('CX-114 shows empty search and does not copy an ambiguous number to the customer record', async () => {
+    api.patients.mockReturnValue(of([]));
+    const { fixture } = await start();
+    const sales = fixture.componentInstance;
+    sales['choosingPatient'].set(true);
+    sales['searchPatients']('123456789');
+    await new Promise((resolve) => setTimeout(resolve, 270));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Nenhum cliente encontrado');
+    sales['startNewPatient']();
+    expect(sales['newPatient']()).toEqual({ name: '', phone: '', taxNumber: '' });
+  });
+
+  it('CX-122 prints the sale in the establishment time zone across midnight', async () => {
+    TestBed.inject(Session).user.update((user) => ({ ...user!, timeZone: 'Asia/Tokyo' }));
+    const { fixture } = await start();
+    const timestamp = '2026-11-01T22:15:00Z';
+    expect(fixture.componentInstance['ticketDate']({ ...sold, createdAt: timestamp })).toBe(
+      new Date(timestamp).toLocaleString('pt-PT', { timeZone: 'Asia/Tokyo' }),
+    );
+  });
 
   it('protects the basket and unresolved sale from an app reload', async () => {
     const { fixture } = await start();
