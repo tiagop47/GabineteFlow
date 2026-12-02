@@ -123,6 +123,8 @@ export class CashRegister {
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
   protected readonly openingError = signal('');
+  protected readonly openingReadFailed = signal(false);
+  protected readonly openingLoading = signal(false);
   protected readonly openingDayNotice = signal('');
   protected readonly recoveryError = signal('');
   protected readonly movementError = signal('');
@@ -225,11 +227,17 @@ export class CashRegister {
   }
 
   // Never blocks the screen: the cash register works the same if this cannot be read.
-  private async loadOpening(): Promise<void> {
+  protected async loadOpening(): Promise<void> {
+    if (this.openingLoading()) return;
+    this.openingLoading.set(true);
     try {
       this.opening.set(await firstValueFrom(this.api.cashOpening()));
+      this.openingReadFailed.set(false);
     } catch {
       this.opening.set(null);
+      this.openingReadFailed.set(true);
+    } finally {
+      this.openingLoading.set(false);
     }
   }
 

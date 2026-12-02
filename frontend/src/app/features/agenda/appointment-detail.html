@@ -38,7 +38,32 @@
     </div>
     <gf-status [status]="details.appointment.status" />
   </div>
-  @if (session.can('Appointments.Manage')) { @if (paying()) {
+  @if (session.can('Appointments.Manage')) { @if (canSettleWithPack() && (!paying() ||
+  paymentBlockedByPack())) { @switch (packStatus()) { @case ('failed') {
+  <div class="my-3 flex flex-wrap items-center gap-2">
+    <gf-alert tone="warning">Não foi possível verificar os packs deste cliente.</gf-alert>
+    <button gfButton variant="secondary" type="button" (click)="retryPacks()">
+      Voltar a verificar packs
+    </button>
+    @if (session.can('Finance.Read')) {
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="busy()"
+      (click)="chargeWithoutPack()"
+    >
+      Cobrar sem usar pack
+    </button>
+    }
+  </div>
+  } @case ('loaded') { @if (eligiblePacks().length === 0) {
+  <p class="help" role="status">Sem packs elegíveis para esta marcação.</p>
+  } } @case ('noAccess') {
+  <p class="help" role="status">Sem acesso aos packs deste cliente.</p>
+  } @default {
+  <p class="help" role="status">A verificar packs…</p>
+  } } } @if (paying()) {
   <form #validationForm [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
     @let amount = paymentForm.controls.amount; @let method = paymentForm.controls.method; @let
     amountInvalid = amount.touched && amount.invalid; @let methodInvalid = method.touched &&
@@ -111,7 +136,12 @@
       >
         Voltar
       </button>
-      <button gfButton variant="primary" type="submit" [disabled]="busy()">
+      <button
+        gfButton
+        variant="primary"
+        type="submit"
+        [disabled]="busy() || paymentBlockedByPack()"
+      >
         {{ busy() ? 'A registar…' : hasUncertainPayment() ? 'Repetir com a mesma referência' :
         'Confirmar e emitir talão' }}
       </button>
@@ -269,7 +299,12 @@
       (click)="settleFree()"
     >
       Liquidar marcação gratuita (0,00 €)</button
-    >} @else {<button gfButton variant="secondary" [disabled]="busy()" (click)="startPayment()">
+    >} @else {<button
+      gfButton
+      variant="secondary"
+      [disabled]="busy() || paymentBlockedByPack()"
+      (click)="startPayment()"
+    >
       {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento'
       }}</button
     >}} @if (canSettleWithPack() && eligiblePacks().length > 0) { @if (selectedEligiblePack(); as
@@ -386,7 +421,13 @@
       Liquidar marcação gratuita (0,00 €)
     </button>
     } @else {
-    <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="startPayment()">
+    <button
+      gfButton
+      variant="primary"
+      type="button"
+      [disabled]="busy() || paymentBlockedByPack()"
+      (click)="startPayment()"
+    >
       {{ busy() ? 'A guardar…' : hasUncertainPayment() ? 'Retomar pagamento' : 'Registar pagamento e
       emitir talão' }}
     </button>

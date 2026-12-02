@@ -69,15 +69,15 @@ interface SettleWithPackResponse {
 }
 
 /**
- * A 4xx reply (except 408/429 and the 409/412 replay cases) means the server wrote nothing:
- * the next attempt is a new payment and gets a new key.
+ * A rejected first write can be replaced. A refusal on replay cannot, by itself,
+ * resolve an earlier attempt with an uncertain outcome.
  */
 function definitivePaymentRejection(error: unknown): boolean {
   return (
     error instanceof HttpErrorResponse &&
     error.status >= 400 &&
     error.status < 500 &&
-    ![408, 409, 412, 429].includes(error.status)
+    ![408, 412, 429].includes(error.status)
   );
 }
 
@@ -188,7 +188,11 @@ export class AppointmentDetail {
   protected readonly settlePackResult = signal<SettleWithPackResponse | null>(null);
   private settlePackAttempt: { key: string; packId: string } | null = null;
   private lastAppointmentId = '';
-  private lastPackKey = '';
+  private readonly packRefresh = signal(0);
+  private readonly acceptedPackReadFailure = signal(false);
+  protected readonly packStatus = signal<'idle' | 'loading' | 'loaded' | 'failed' | 'noAccess'>(
+    'idle',
+  );
   protected readonly whatsappConfirmationUrl = computed<string | null>(() => {
     this.now();
     const details = this.data();
@@ -234,6 +238,23 @@ export class AppointmentDetail {
       !a.pendingApproval &&
       (a.status === 'Scheduled' || a.status === 'Confirmed' || a.status === 'Completed') &&
       (a.expectedPrice ?? 0) > 0
+    );
+  });
+
+  private readonly packPatientId = computed(() => {
+    const appointment = this.data()?.appointment;
+    return !this.loading() && this.canSettleWithPack() && appointment?.id === this.id()
+      ? appointment.patientId
+      : null;
+  });
+
+  protected readonly paymentBlockedByPack = computed(() => {
+    if (this.hasUncertainPayment() || !this.canSettleWithPack()) return false;
+    const status = this.packStatus();
+    return (
+      status === 'idle' ||
+      status === 'loading' ||
+      (status === 'failed' && !this.acceptedPackReadFailure())
     );
   });
 
@@ -303,9 +324,8 @@ export class AppointmentDetail {
       this.rescheduleConflict.set(conflict ? 'reload' : null);
       this.confirming.set(null);
       this.packs.set([]);
-      this.selectedPackId.set('');
-      this.lastPackKey = '';
       if (this.lastAppointmentId !== id) {
+        this.selectedPackId.set('');
         this.paymentAttempt.set(null);
         this.paying.set(false);
         this.settlePackResult.set(null);
@@ -318,6 +338,11 @@ export class AppointmentDetail {
           if (data.payment || data.appointment.paymentRecorded) {
             this.paymentAttempt.set(null);
             this.paying.set(false);
+          } else if (
+            data.appointment.status === 'Cancelled' &&
+            untracked(this.hasUncertainPayment)
+          ) {
+            this.closeCancelledPayment();
           }
           if (conflict) this.rescheduleConflict.set('confirm');
           else
@@ -339,53 +364,51 @@ export class AppointmentDetail {
       onCleanup(() => subscription.unsubscribe());
     });
     effect((onCleanup) => {
-      const currentId = this.id();
-      const refresh = this.refresh();
-      const appointment = this.data()?.appointment;
-      const patientId = appointment?.patientId;
-      const serviceId = appointment?.serviceId;
-      const canSettle = this.canSettleWithPack();
-      const eligibleToFetch =
-        !this.loading() && canSettle && appointment?.id === currentId && !!patientId;
-      const key = eligibleToFetch ? `${refresh}|${patientId}|${serviceId ?? ''}` : `${refresh}|`;
-      if (key === this.lastPackKey) return;
-      this.lastPackKey = key;
-      if (!eligibleToFetch || !patientId || !appointment || appointment.id !== currentId) {
-        this.packs.set([]);
-        this.selectedPackId.set('');
+      this.id();
+      const patientId = this.packPatientId();
+      this.refresh();
+      this.packRefresh();
+      this.packs.set([]);
+      this.acceptedPackReadFailure.set(false);
+      if (!patientId) {
+        this.packStatus.set('idle');
         return;
       }
+      this.packStatus.set('loading');
       const sub = this.http
         .get<PatientSessionPackView[]>(`/api/session-packs/patients/${patientId}`)
         .subscribe({
           next: (packs) => {
-            if (this.id() !== currentId) return;
             this.packs.set(packs);
-            const eligible = packs.filter(
-              (pack) =>
-                pack.status === 'Active' &&
-                pack.remainingSessions > 0 &&
-                (!pack.serviceId || pack.serviceId === serviceId),
-            );
-            const current = this.selectedPackId();
-            this.selectedPackId.set(
-              eligible.some((pack) => pack.id === current) ? current : (eligible[0]?.id ?? ''),
-            );
-          },
-          error: (err) => {
-            if (this.id() !== currentId) return;
-            if (err instanceof HttpErrorResponse && [403, 404].includes(err.status)) {
-              this.packs.set([]);
+            const selected = untracked(this.selectedPackId);
+            if (selected && !untracked(this.eligiblePacks).some((pack) => pack.id === selected)) {
               this.selectedPackId.set('');
-              return;
             }
-            this.packs.set([]);
-            this.selectedPackId.set('');
+            this.packStatus.set('loaded');
+          },
+          error: (error) => {
+            const noAccess =
+              error instanceof HttpErrorResponse && [403, 404].includes(error.status);
+            this.packStatus.set(noAccess ? 'noAccess' : 'failed');
           },
         });
       onCleanup(() => sub.unsubscribe());
     });
   }
+
+  protected retryPacks(): void {
+    if (this.packStatus() === 'failed') {
+      this.packStatus.set('loading');
+      this.packRefresh.update((value) => value + 1);
+    }
+  }
+
+  protected chargeWithoutPack(): void {
+    if (this.packStatus() !== 'failed' || this.busy() || !this.session.can('Finance.Read')) return;
+    this.acceptedPackReadFailure.set(true);
+    this.startPayment();
+  }
+
   started(): boolean {
     return Date.parse(this.data()?.appointment.startsAt ?? '') < this.now();
   }
@@ -493,7 +516,7 @@ export class AppointmentDetail {
   }
 
   startPayment(): void {
-    if (!this.session.can('Finance.Read')) return;
+    if (!this.session.can('Finance.Read') || this.paymentBlockedByPack()) return;
     const appt = this.data()?.appointment;
     if (!appt || this.data()?.payment || appt.paymentRecorded || this.busy()) return;
     if (appt.expectedPrice === 0) {
@@ -535,7 +558,7 @@ export class AppointmentDetail {
 
   settleWithPack(): void {
     const appointment = this.data()?.appointment;
-    const packId = this.selectedPackId() || this.eligiblePacks()[0]?.id;
+    const packId = this.selectedEligiblePack()?.id;
     if (!appointment || !packId || this.busy() || !this.canSettleWithPack()) return;
     if (!this.settlePackAttempt || this.settlePackAttempt.packId !== packId) {
       this.settlePackAttempt = { key: crypto.randomUUID(), packId };
@@ -637,6 +660,7 @@ export class AppointmentDetail {
     this.paymentForm.markAllAsTouched();
     if (
       !this.session.can('Finance.Read') ||
+      this.paymentBlockedByPack() ||
       this.busy() ||
       this.data()?.payment ||
       this.data()?.appointment.paymentRecorded ||
@@ -678,32 +702,41 @@ export class AppointmentDetail {
       this.paying.set(false);
       this.changed.emit();
     } catch (error) {
-      if (definitivePaymentRejection(error)) {
-        // A rejected retry does not resolve an earlier attempt with an unknown outcome.
-        if (!previousAttempt) this.paymentAttempt.set(null);
-        this.error.set(errorMessage(error));
-      } else {
-        // Uncertain outcome: keep the dialog open and let the retry reuse the same key.
-        this.error.set(
-          'O resultado do pagamento ficou por confirmar. Para verificar, use a mesma referência no registo de pagamento.',
-        );
-      }
+      const refused = definitivePaymentRejection(error);
+      const rejected = refused && !previousAttempt;
+      const conflict = rejected && error instanceof HttpErrorResponse && error.status === 409;
+      if (rejected) this.paymentAttempt.set(null);
+      if (conflict) this.paying.set(false);
+      this.error.set(
+        refused
+          ? errorMessage(error)
+          : 'O resultado do pagamento ficou por confirmar. Para verificar, use a mesma referência no registo de pagamento.',
+      );
       // A lost response or a competing operator may already have committed the receipt.
       try {
-        const data = await firstValueFrom(this.api.appointment(this.id()));
+        const data = await firstValueFrom(this.api.appointment(appt.id));
+        if (this.id() !== appt.id) return;
         this.data.set(data);
         if (data.payment || data.appointment.paymentRecorded) {
           this.paymentAttempt.set(null);
           this.error.set('');
           this.paying.set(false);
+        } else if (data.appointment.status === 'Cancelled' && this.hasUncertainPayment()) {
+          this.closeCancelledPayment();
         }
       } catch {
-        /* Keep the original payment error when reconciliation is unavailable. */
+        if (conflict && this.id() === appt.id) this.data.set(null);
       }
       if (this.error()) this.focusError();
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private closeCancelledPayment(): void {
+    this.paymentAttempt.set(null);
+    this.paying.set(false);
+    this.error.set('A marcação foi cancelada. Não existe um pagamento registado.');
   }
   closePaymentTicket(): void {
     this.paymentTicket.set(null);

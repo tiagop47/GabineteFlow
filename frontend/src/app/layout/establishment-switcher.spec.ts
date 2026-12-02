@@ -1,5 +1,6 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
+import { provideRouter, RouterOutlet } from '@angular/router';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -94,6 +95,27 @@ describe('Seletor de gabinete', () => {
   afterEach(() => {
     fixture.destroy();
     (fixture.nativeElement as HTMLElement).remove();
+  });
+
+  it('CX-101 asks the active POS before it changes the session establishment', async () => {
+    const outlet = fixture.debugElement
+      .query(By.directive(RouterOutlet))
+      .injector.get(RouterOutlet);
+    const confirmEstablishmentSwitch = vi
+      .fn<(change: () => Promise<void>) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(async (change) => {
+        await change();
+        return true;
+      });
+    vi.spyOn(outlet, 'isActivated', 'get').mockReturnValue(true);
+    vi.spyOn(outlet, 'component', 'get').mockReturnValue({ confirmEstablishmentSwitch });
+    await open();
+    await fixture.componentInstance.switchEstablishment('clinic-b');
+    expect(confirmEstablishmentSwitch).toHaveBeenCalledOnce();
+    expect(auth.selectEstablishment).not.toHaveBeenCalled();
+    await fixture.componentInstance.switchEstablishment('clinic-b');
+    expect(auth.selectEstablishment).toHaveBeenCalledExactlyOnceWith('clinic-b');
   });
 
   it('usa um grupo de botões sem listbox nem controlos aninhados', async () => {

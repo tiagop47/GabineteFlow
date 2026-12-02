@@ -30,6 +30,7 @@ describe('Autorização clínica e recebimento integral', () => {
   };
   const api = {
     appointment: vi.fn(),
+    addCashMovement: vi.fn(),
     authorizeClinicalAccess: vi.fn(),
     attendance: vi.fn(),
     transition: vi.fn(),
@@ -329,6 +330,63 @@ describe('Autorização clínica e recebimento integral', () => {
         fixture.nativeElement.querySelector(`[formcontrolname="${name}"]`).classList,
       ).toContain('text-base');
     }
+  });
+
+  it('CX-102 distingue carga, falha transitória, ausência de packs e acesso recusado', async () => {
+    const fixture = await render({ flushPacks: false });
+    const root = fixture.nativeElement as HTMLElement;
+    const packRead = () => http.expectOne('/api/session-packs/patients/patient');
+    const initialRequest = packRead();
+    const retry = () =>
+      Array.from(root.querySelectorAll('button'))
+        .find((button) => button.textContent?.includes('Voltar a verificar packs'))!
+        .click();
+    expect(root.textContent).toContain('A verificar packs');
+    initialRequest.flush(null, { status: 503, statusText: 'Unavailable' });
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Não foi possível verificar os packs');
+    retry();
+    fixture.detectChanges();
+    packRead().flush([]);
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Sem packs elegíveis');
+    fixture.componentInstance.reload();
+    fixture.detectChanges();
+    packRead().flush(null, { status: 403, statusText: 'Forbidden' });
+    flushPreIntake();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Sem acesso aos packs');
+  });
+
+  it('CX-103 termina a tentativa recusada com 409 e apresenta a marcação atualizada', async () => {
+    api.addCashMovement.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = await render();
+    api.appointment.mockReturnValue(
+      of({
+        ...details,
+        appointment: { ...appointment, status: 'Cancelled' },
+      }),
+    );
+    fixture.componentInstance.startPayment();
+    await fixture.componentInstance.submitPayment();
+    fixture.detectChanges();
+    expect(api.appointment).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.textContent).toContain('Cancelada');
+    expect(fixture.nativeElement.textContent).not.toContain('Repetir com a mesma referência');
+    expect(fixture.componentInstance['hasUncertainPayment']()).toBe(false);
+  });
+
+  it('CX-103 conserva os dados e a referência quando o 409 não resolve a primeira tentativa', async () => {
+    api.addCashMovement
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = await render();
+    fixture.componentInstance.startPayment();
+    await fixture.componentInstance.submitPayment();
+    await fixture.componentInstance.submitPayment();
+    expect(api.addCashMovement.mock.calls[1]).toEqual(api.addCashMovement.mock.calls[0]);
+    expect(fixture.componentInstance['hasUncertainPayment']()).toBe(true);
+    expect(fixture.componentInstance['paying']()).toBe(true);
   });
 
   it('apresenta o valor integral como não editável no formulário de recebimento', async () => {
@@ -855,6 +913,21 @@ describe('Autorização clínica e recebimento integral', () => {
     const select = fixture.nativeElement.querySelector('select.tabular-nums') as HTMLSelectElement;
     expect(select.options).toHaveLength(2);
     expect(select.value).toBe('pack-2');
+
+    const second = { ...only, id: 'pack-2', name: 'Pack B' };
+    component.reload();
+    fixture.detectChanges();
+    flushSessionPacks([only, second]);
+    flushPreIntake();
+    fixture.detectChanges();
+    expect(component['selectedEligiblePack']()?.id).toBe('pack-2');
+
+    component.reload();
+    fixture.detectChanges();
+    flushSessionPacks([only, { ...second, status: 'Exhausted' }]);
+    flushPreIntake();
+    fixture.detectChanges();
+    expect(component['selectedEligiblePack']()?.id).toBe('pack-1');
   });
 
   it('Practitioner nunca dispara GET /api/session-packs/patients/...', async () => {
