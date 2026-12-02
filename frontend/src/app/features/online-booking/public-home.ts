@@ -58,6 +58,7 @@ import {
   formatPublicAddress,
   formatPublicSlotRelative,
   safePublicBookingImageUrl,
+  sanitizeMailto as sanitizeMailtoHref,
   sanitizeTelHref,
 } from './public-presentation';
 import { PublicState } from './public-state';
@@ -374,7 +375,8 @@ export class PublicHome {
 
   protected readonly equipmentGridClass = computed(() => {
     const count = this.home()?.equipment.length ?? 0;
-    if (count <= 1) return 'max-w-xl grid-cols-1';
+    // A lone card lays media beside the content on lg instead of leaving a gap.
+    if (count <= 1) return 'mx-auto w-full max-w-4xl grid-cols-1';
     return 'grid-cols-1 md:grid-cols-2';
   });
 
@@ -634,11 +636,7 @@ export class PublicHome {
     }
   }
 
-  protected sanitizeMailto(email: string | null | undefined): string | null {
-    const trimmed = email?.trim() ?? '';
-    if (!trimmed || /[\s?&#]/.test(trimmed) || !trimmed.includes('@')) return null;
-    return `mailto:${trimmed}`;
-  }
+  protected readonly sanitizeMailto = sanitizeMailtoHref;
 
   private applySeo(data: PublicHomePage): void {
     const tagline = data.tagline?.trim();

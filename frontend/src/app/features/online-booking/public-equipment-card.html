@@ -1,5 +1,6 @@
 <article
   class="motion-safe:duration-panel relative flex w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-card motion-safe:transition motion-safe:ease-motion"
+  [class.lg:flex-row]="horizontal()"
   [class.hover:border-brand-200]="canBookOnline()"
   [class.hover:shadow-card-hover]="canBookOnline()"
   [class.motion-safe:hover:-translate-y-0.5]="canBookOnline()"
@@ -9,6 +10,8 @@
     [imageKey]="slug() + '/' + equipment().id"
     [toneIndex]="toneIndex()"
     [statusBadge]="statusBadge()"
+    [side]="horizontal()"
+    [class.lg:w-1/2]="horizontal()"
   />
 
   <div class="flex flex-1 flex-col justify-between gap-5 p-5 sm:p-6">

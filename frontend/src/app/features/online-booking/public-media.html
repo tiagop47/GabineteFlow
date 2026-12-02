@@ -1,4 +1,10 @@
-<div class="relative aspect-video w-full overflow-hidden border-b border-line/60 bg-subtle">
+<div
+  class="relative aspect-video w-full overflow-hidden border-b border-line/60 bg-subtle"
+  [class.lg:aspect-auto]="side()"
+  [class.lg:h-full]="side()"
+  [class.lg:border-b-0]="side()"
+  [class.lg:border-r]="side()"
+>
   @if (statusBadge(); as badge) {
   <span
     class="absolute top-3 left-3 z-10 inline-flex max-w-11/12 items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold tabular-nums shadow-public-pill"
