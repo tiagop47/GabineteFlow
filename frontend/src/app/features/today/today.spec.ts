@@ -1,7 +1,7 @@
 import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
@@ -10,6 +10,7 @@ import { Appointment, TodayExpiringPacks, TodayView, User } from '../../core/mod
 import { Today } from './today';
 import { By } from '@angular/platform-browser';
 import { AppointmentDetail } from '../agenda/appointment-detail';
+import { Communications } from '../communications/communications';
 
 const reception: User = {
   id: 'reception',
@@ -37,6 +38,33 @@ const practitioner: User = {
   activeModules: ['Core'],
   capabilities: ['Agenda.ReadOwn'],
 };
+
+it('abre o separador de histórico de Comunicações e carrega os registos ao receber tab=logs', () => {
+  TestBed.configureTestingModule({
+    imports: [Communications],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      {
+        provide: ActivatedRoute,
+        useValue: { queryParamMap: of(convertToParamMap({ tab: 'logs' })) },
+      },
+      {
+        provide: Session,
+        useValue: { hasModule: () => true, isAdmin: () => true, timeZone: () => 'Europe/Lisbon' },
+      },
+    ],
+  });
+  const fixture = TestBed.createComponent(Communications);
+  fixture.detectChanges();
+
+  const html = fixture.nativeElement as HTMLElement;
+  expect(html.querySelector('button[aria-current="page"]')?.textContent).toContain(
+    'Histórico de envios',
+  );
+  const http = TestBed.inject(HttpTestingController);
+  expect(http.expectOne('/api/communications/logs').request.method).toBe('GET');
+});
 
 function appointment(
   id: string,
@@ -151,6 +179,51 @@ describe('Hoje', () => {
     expect(text).toContain('João Costa');
     // Cancelled appointments never reach "A seguir".
     expect(text).not.toContain('Rita Lopes');
+  });
+
+  it('abre as marcações por confirmar da data do resumo e o histórico de mensagens', async () => {
+    const fixture = await start({
+      ...reception,
+      roles: ['Admin'],
+      activeModules: ['Core', 'OnlineBooking', 'Communications'],
+      capabilities: [...(reception.capabilities ?? []), 'Communications.Manage'],
+    });
+    const html = fixture.nativeElement as HTMLElement;
+    const links = Array.from(html.querySelectorAll('a'));
+    const urlFor = (text: string) =>
+      new URL(links.find((link) => link.textContent?.includes(text))!.href);
+    const agenda = urlFor('Confirmar na agenda');
+    expect(agenda.searchParams.get('date')).toBe(day.date);
+    expect(agenda.searchParams.get('view')).toBe('list');
+    expect(agenda.searchParams.get('status')).toBe('unconfirmed');
+    expect(urlFor('Abrir comunicações').searchParams.get('tab')).toBe('logs');
+  });
+
+  it('mostra a data no cabeçalho sem interpretar o título do profissional', async () => {
+    const fixture = await start({ ...practitioner, name: 'Dr. Rui Tavares' });
+    const header = (fixture.nativeElement as HTMLElement).querySelector('gf-page-header')!;
+    expect(header.textContent).toContain('Sábado, 7 de novembro');
+    expect(header.textContent).not.toContain('Dr.');
+  });
+
+  it('identifica cancelamentos e faltas usando todas as marcações do resumo', async () => {
+    api.today.mockReturnValue(
+      of({
+        ...day,
+        agenda: {
+          ...day.agenda,
+          total: 4,
+          appointments: [
+            ...day.agenda.appointments,
+            { ...day.agenda.appointments[0], id: 'a4', status: 'NoShow' },
+          ],
+        },
+      }),
+    );
+    const fixture = await start(reception);
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toMatch(/Cancelamentos\s*1/);
+    expect(text).toMatch(/Faltas\s*1/);
   });
 
   it('não mostra ao funcionário avisos de caixa, contactos ou mensagens', async () => {
@@ -531,19 +604,40 @@ describe('Hoje — atualização controlada', () => {
     expect(fixture.nativeElement.textContent).toContain('Atualizado às');
   });
 
-  it('avança A decorrer e retira marcações terminadas sem recalcular contagens', async () => {
+  it('identifica a hora prevista em curso sem afirmar que o cliente está em atendimento', async () => {
     api.today.mockReturnValue(of({ ...day, now: '2026-11-07T10:59:59Z' }));
     fixture = TestBed.createComponent(Today);
     await render();
-    expect(fixture.nativeElement.textContent).not.toContain('A decorrer');
+    expect(fixture.nativeElement.textContent).not.toContain('Hora prevista em curso');
     api.today.mockReturnValue(throwError(() => new Error('offline')));
     vi.advanceTimersByTime(1_000);
     await render();
-    expect(fixture.nativeElement.textContent).toContain('A decorrer');
+    expect(fixture.nativeElement.textContent).toContain('Hora prevista em curso');
     vi.advanceTimersByTime(30 * 60_000);
     await render();
     expect(fixture.nativeElement.textContent).not.toContain('Maria Silva');
     expect(fixture.componentInstance['data']()?.agenda.remaining).toBe(2);
+  });
+
+  it('só indica hora prevista em curso para marcações ainda esperadas', async () => {
+    api.today.mockReturnValue(of({ ...day, now: '2026-11-07T10:15:00Z' }));
+    fixture = TestBed.createComponent(Today);
+    await render();
+    const inProgress = (status: Appointment['status']) =>
+      fixture.componentInstance['isScheduledNow'](
+        appointment(
+          'x',
+          'Cliente sintético',
+          status,
+          '2026-11-07T10:00:00Z',
+          '2026-11-07T10:30:00Z',
+        ),
+      );
+    expect(inProgress('Scheduled')).toBe(true);
+    expect(inProgress('Confirmed')).toBe(true);
+    expect(inProgress('Completed')).toBe(false);
+    expect(inProgress('Cancelled')).toBe(false);
+    expect(inProgress('NoShow')).toBe(false);
   });
 
   it('atravessa a mudança de hora usando o instante do servidor, não o relógio civil do navegador', async () => {
@@ -571,7 +665,7 @@ describe('Hoje — atualização controlada', () => {
     vi.setSystemTime(new Date('2040-12-31T23:59:59Z'));
     vi.advanceTimersByTime(1000);
     await render();
-    expect(fixture.nativeElement.textContent).toContain('A decorrer');
+    expect(fixture.nativeElement.textContent).toContain('Hora prevista em curso');
     expect(fixture.nativeElement.textContent).toContain('01:00');
     expect(fixture.nativeElement.textContent).not.toContain('O dia mudou');
     expect(api.today).toHaveBeenCalledTimes(1);
@@ -686,8 +780,10 @@ describe('Hoje — atualização controlada', () => {
       'Por confirmar',
       'Concluídas',
       'Ainda por vir',
+      'Cancelamentos',
+      'Faltas',
     ]);
-    expect(values).toEqual(['3', '1', '0', '2']);
+    expect(values).toEqual(['3', '1', '0', '2', '1', '0']);
     expect(section.textContent).not.toContain('Marcações hoje');
   });
 });

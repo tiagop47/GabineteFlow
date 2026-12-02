@@ -131,17 +131,31 @@ export class Today {
     return data ? `${this.dayLabel()} de ${data.date.slice(0, 4)}` : '';
   });
   protected readonly description = computed(() =>
-    this.data() && !this.previousDay()
-      ? `${this.greeting()} ${this.dayLabel()}`
-      : 'Marcações, avisos e tarefas do dia.',
+    this.data() && !this.previousDay() ? this.dayLabel() : 'Marcações, avisos e tarefas do dia.',
   );
+  protected readonly attendanceTotals = computed(() => {
+    const appointments = this.data()?.agenda.appointments ?? [];
+    return {
+      cancelled: appointments.filter((appointment) => appointment.status === 'Cancelled').length,
+      noShow: appointments.filter((appointment) => appointment.status === 'NoShow').length,
+    };
+  });
   protected readonly attention = computed(() => {
     const data = this.data();
     if (!data || this.previousDay()) return [];
     return data.attention.flatMap((item) => {
       if (!this.visible(item.kind)) return [];
       const presentation = ATTENTION[item.kind];
-      return presentation ? [{ ...item, ...presentation, detail: this.detail(item) }] : [];
+      return presentation
+        ? [
+            {
+              ...item,
+              ...presentation,
+              detail: this.detail(item),
+              queryParams: this.attentionParams(item.kind, data.date),
+            },
+          ]
+        : [];
     });
   });
   protected readonly expiringPacks = computed(() => {
@@ -342,9 +356,11 @@ export class Today {
     return timeLabel(instant, this.data()?.timeZone ?? this.session.timeZone());
   }
 
-  protected isRunning(appointment: TodayAppointment): boolean {
+  protected isScheduledNow(appointment: TodayAppointment): boolean {
     const data = this.data();
-    if (!data) return false;
+    // Only appointments still expected; a finished, cancelled or missed one is not "in progress".
+    if (!data || (appointment.status !== 'Scheduled' && appointment.status !== 'Confirmed'))
+      return false;
     const now = this.now();
     return Date.parse(appointment.startsAt) <= now && Date.parse(appointment.endsAt) > now;
   }
@@ -389,20 +405,17 @@ export class Today {
     }
   }
 
-  private greeting(): string {
-    const data = this.data();
-    const hour = data
-      ? Number(
-          new Intl.DateTimeFormat('en-GB', {
-            timeZone: data.timeZone,
-            hour: '2-digit',
-            hour12: false,
-          }).format(new Date(this.now())),
-        ) % 24
-      : new Date().getHours();
-    const part = hour < 12 ? 'Bom dia' : hour < 20 ? 'Boa tarde' : 'Boa noite';
-    const name = this.session.user()?.name?.trim().split(/\s+/)[0];
-    return name ? `${part}, ${name}.` : `${part}.`;
+  private attentionParams(kind: TodayAttentionKind, date: string) {
+    switch (kind) {
+      case 'appointments-to-confirm':
+        return { date, view: 'list', status: 'unconfirmed' };
+      case 'communication-problems':
+        return { tab: 'logs' };
+      case 'online-requests':
+        return { requests: 'open' };
+      default:
+        return null;
+    }
   }
 
   private dayLabel(): string {

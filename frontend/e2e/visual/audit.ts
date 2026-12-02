@@ -12,7 +12,7 @@ export const EDGE_VIEWPORTS = [
   { width: 1440, height: 900 },
 ] as const;
 
-const MIN_TARGET_PX = 40;
+const MIN_TARGET_PX = 44;
 
 export interface ResponsiveFinding {
   kind: 'page-overflow' | 'clipped' | 'small-target' | 'zooming-field';
@@ -22,7 +22,7 @@ export interface ResponsiveFinding {
 
 /**
  * Copied from e2e/responsive.spec.ts (as required by V1 brief: do not edit the original file).
- * Checks horizontal page overflow, clipped elements, interactive touch targets <40px, and input font-size <16px.
+ * Checks horizontal page overflow, clipped elements, interactive touch targets <44px, and input font-size <16px.
  */
 export async function auditResponsiveLayout(page: Page): Promise<ResponsiveFinding[]> {
   return page.evaluate((minimum) => {

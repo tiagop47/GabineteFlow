@@ -3,39 +3,87 @@
 
 /* Status colors are Tailwind classes bound in the template (utilities are !important here).
    Only what utilities cannot say stays in CSS. */
-.status-card[data-status='Cancelled'] .card-title {
+gf-agenda .status-card[data-status='Cancelled'] .card-title {
   text-decoration: line-through;
 }
 
-/* Never taller than the screen, so the page can always be reached and scrolled around the board. */
-.resource-scroll,
-.calendar-scroll {
-  max-height: min(40rem, calc(100dvh - 4rem));
-}
-.calendar-scroll {
-  scroll-padding-block-start: 3rem;
-  scroll-padding-inline-start: 4rem;
-}
+/* Reserve space for the shell bar and alerts before sizing the only scrolling pane. */
 @media screen {
-  .reception-list:not(.open) {
+  gf-shell .workspace:has(> #main > gf-agenda) {
+    height: 100dvh;
+  }
+  gf-shell .workspace:has(> #main > gf-agenda) > .topbar,
+  gf-shell #main:has(> gf-agenda) > gf-communication-alerts {
+    flex-shrink: 0;
+  }
+  gf-shell #main:has(> gf-agenda) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    max-width: none;
+    padding: 0 0 env(safe-area-inset-bottom, 0px);
+  }
+  gf-shell .workspace:has(> #main > gf-agenda) > .app-footer {
     display: none;
   }
+  gf-agenda {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+  gf-agenda .agenda-pane {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  gf-agenda .online-requests-panel > dialog {
+    inset: 0 0 0 auto;
+    width: min(100%, 34rem);
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  }
+  gf-agenda .online-requests-panel .dialog-surface {
+    padding-bottom: max(var(--dialog-padding), env(safe-area-inset-bottom, 0px));
+  }
+  @media (max-width: 640px) {
+    gf-agenda .online-requests-panel > dialog {
+      width: min(100%, 30rem);
+      border-radius: 0;
+    }
+  }
+}
+gf-agenda .resource-scroll {
+  scroll-padding-block-start: 3.5rem;
+  scroll-padding-inline-start: 4rem;
+}
+gf-agenda .calendar-scroll {
+  scroll-padding-block-start: 3rem;
+  scroll-padding-inline-start: 3.5rem;
+}
+/* Keep enough space for names and status badges on reception laptops. */
+gf-agenda .calendar.week {
+  min-width: calc(3.5rem + 7 * 7.5rem);
+  grid-template-columns: 3.5rem repeat(7, minmax(7.5rem, 1fr));
 }
 
 /* Day view: a header row and 96 quarter-hour rows of 44px; the corner cell sits over both sticky edges. */
-.day-rows {
+gf-agenda .day-rows {
   grid-template-rows: 3.5rem repeat(96, 2.75rem);
 }
-.day-rows > .corner-cell {
+gf-agenda .day-rows > .corner-cell {
   grid-area: 1 / 1;
 }
 /* Quarter rows are quiet; full hours get a stronger top line (Tailwind, in the template). */
-.now-line {
+gf-agenda .now-line {
   grid-column: 2 / -1;
   pointer-events: none;
   border-top: 2px solid var(--color-danger);
 }
-.now-line::before {
+gf-agenda .now-line::before {
   content: '';
   position: absolute;
   top: -5px;
@@ -45,7 +93,7 @@
   border-radius: 50%;
   background: var(--color-danger);
 }
-.resource-avatar {
+gf-agenda .resource-avatar {
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -56,12 +104,12 @@
   color: var(--color-brand-800);
   font-weight: 600;
 }
-.resource-heading[data-state='unlinked'] .resource-avatar,
-.resource-heading[data-state='inactive'] .resource-avatar {
+gf-agenda .resource-heading[data-state='unlinked'] .resource-avatar,
+gf-agenda .resource-heading[data-state='inactive'] .resource-avatar {
   background: var(--color-subtle);
   color: var(--color-muted);
 }
 /* Columns that take no new bookings are visibly different, not just missing the "+" buttons. */
-.slot-closed {
+gf-agenda .slot-closed {
   background: repeating-linear-gradient(135deg, transparent 0 6px, var(--color-subtle) 6px 7px);
 }
