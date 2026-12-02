@@ -19,6 +19,7 @@ import { OnlineBookingApi, PublicHomePage } from './online-booking-api';
 import {
   formatPublicAddress,
   safePublicBookingImageUrl,
+  sanitizeMailto,
   sanitizeTelHref,
 } from './public-presentation';
 import { PublicAvatar } from './public-chrome';
@@ -211,6 +212,7 @@ export class PublicStores {
 
   protected readonly addressOf = formatPublicAddress;
   protected readonly telHref = sanitizeTelHref;
+  protected readonly mailtoHref = sanitizeMailto;
   protected readonly formatPrice = euros;
 
   protected markCoverFailed(slug: string): void {

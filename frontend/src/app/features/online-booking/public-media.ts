@@ -17,6 +17,8 @@ export class PublicMedia {
   readonly imageKey = input<string>();
   readonly toneIndex = input(0);
   readonly statusBadge = input<PublicMediaStatus | null>(null);
+  /** Side layout keeps the media pane at full height beside the card content on lg screens. */
+  readonly side = input(false);
 
   protected readonly imageFailed = linkedSignal({
     source: () => [this.imageKey(), this.imageUrl()],

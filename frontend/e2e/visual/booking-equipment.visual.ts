@@ -76,22 +76,19 @@ for (const viewport of VISUAL_VIEWPORTS) {
     await steps.getByRole('button', { name: 'Serviço', exact: true }).click();
     await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
 
-    await expect(page.getByRole('region', { name: 'Disponibilidade da equipa' })).toHaveCount(1);
-    const equipmentAvailability = page.getByRole('region', {
-      name: 'Disponibilidade dos equipamentos',
-    });
-    await expect(equipmentAvailability).toHaveCount(1);
-    const equipmentCard = equipmentAvailability.getByRole('article').filter({ has: equipmentName });
-    await expect(equipmentCard).toHaveCount(1);
-    await expect(equipmentCard.getByText('Com vagas', { exact: true })).toBeVisible();
-    await expect(equipmentCard.getByText('14:00–14:45')).toBeVisible();
+    // Each slot appears once in the period grid; the duplicated availability
+    // cards are gone, and the machine is named in the summary aside.
+    await expect(page.getByRole('region', { name: 'Disponibilidade da equipa' })).toHaveCount(0);
+    await expect(
+      page.getByRole('region', { name: 'Disponibilidade dos equipamentos' }),
+    ).toHaveCount(0);
+    const slotButton = page.getByRole('button', { name: /14:00–14:45/ });
+    await expect(slotButton).toHaveCount(1);
+    await expect(slotButton).toContainText('Dra. Ana Marques');
     const summary = page.getByRole('complementary', { name: 'Resumo da marcação' });
     await expect(summary).toContainText('Fisioterapia Motora');
     await expect(summary).toContainText('45 minutos');
-    await expect(equipmentCard.getByText('Dra. Ana Marques', { exact: true })).toBeVisible();
-    const chooseEquipmentSlot = equipmentCard.getByRole('button', {
-      name: /Pedir este horário com Dra\. Ana Marques/,
-    });
+    await expect(summary).toContainText(equipment.name);
 
     await expectNoHorizontalOverflow(page, `marcar-publico-maquinas@${viewport.width}`);
     await stabilizePage(page);
@@ -100,7 +97,7 @@ for (const viewport of VISUAL_VIEWPORTS) {
       fullPage: true,
     });
 
-    await chooseEquipmentSlot.focus();
+    await slotButton.focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Os seus dados', exact: true })).toBeFocused();
     await expect(summary).toContainText('14:00–14:45');
@@ -143,6 +140,7 @@ test('marcar-publico: catálogo abre no telemóvel e a barra escolhe a primeira 
   await expect(extra).toBeHidden();
 
   await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
+  await page.getByRole('button', { name: 'Outra data', exact: true }).click();
   expect((await page.getByLabel('Escolher dia').boundingBox())?.width).toBeGreaterThan(200);
   const book = page.getByRole('button', { name: 'Marcar', exact: true });
   await expect(book).toBeInViewport();
