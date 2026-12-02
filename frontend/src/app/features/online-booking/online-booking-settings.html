@@ -212,6 +212,20 @@
     (closed)="photoPerson.set(null)"
     (saved)="refreshReadiness()"
   />
+  } @if (leavePromptOpen()) {
+  <gf-dialog title="Alterações por guardar" (closed)="resolveLeave(false)">
+    <p class="m-0 text-sm text-ink">
+      Esta página tem alterações por guardar. Se sair agora, essas alterações perdem-se.
+    </p>
+    <div class="mt-4 flex flex-wrap justify-end gap-2">
+      <button gfButton variant="secondary" type="button" (click)="resolveLeave(false)">
+        Continuar a editar
+      </button>
+      <button gfButton variant="danger" type="button" (click)="resolveLeave(true)">
+        Sair sem guardar
+      </button>
+    </div>
+  </gf-dialog>
   } @if (qualityConfirm()) {
   <gf-dialog title="Publicar página com pontos em falta" (closed)="qualityConfirm.set(null)">
     <p class="m-0 text-sm text-ink">A página vai ficar visível com estes pontos em falta:</p>

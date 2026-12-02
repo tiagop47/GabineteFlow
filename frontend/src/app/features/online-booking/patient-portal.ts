@@ -126,7 +126,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
             gfButton
             variant="secondary"
             type="button"
-            class="ml-auto size-11 min-h-11 shrink-0 p-0!"
+            class="size-11 min-h-11 shrink-0 p-0!"
             aria-label="Terminar sessão"
             title="Terminar sessão"
             [disabled]="busy()"
@@ -500,7 +500,12 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 <gf-alert tone="success">{{ notice }}</gf-alert>
               }
               @if (preIntakeLoading()) {
-                <p role="status" class="m-0">A carregar a pré-ficha…</p>
+                <p class="sr-only" role="status">A carregar a pré-ficha…</p>
+                <div class="flex flex-col gap-3" aria-hidden="true">
+                  <gf-skeleton width="full" />
+                  <gf-skeleton width="full" />
+                  <gf-skeleton width="three-quarters" />
+                </div>
               } @else {
                 @if (preIntakeError()) {
                   <gf-alert tone="danger">{{ preIntakeError() }}</gf-alert>
@@ -527,6 +532,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 }
                 @if (preIntakeFormVisible()) {
                   <form
+                    #preIntakeForm
                     class="flex flex-col gap-4"
                     (submit)="$event.preventDefault(); savePreIntake()"
                   >
@@ -594,11 +600,20 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                         "
                       ></textarea>
                     </label>
-                    <label class="flex min-h-10 cursor-pointer items-start gap-2 text-sm">
+                    <label class="flex min-h-11 cursor-pointer items-start gap-2 text-sm">
                       <input
+                        id="pre-intake-consent"
                         type="checkbox"
                         [formControl]="preIntakeConsent"
                         class="mt-1 size-4 accent-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                        [attr.aria-invalid]="
+                          preIntakeConsent.touched && preIntakeConsent.invalid ? 'true' : null
+                        "
+                        [attr.aria-describedby]="
+                          preIntakeConsent.touched && preIntakeConsent.invalid
+                            ? 'pre-intake-consent-error'
+                            : null
+                        "
                       />
                       <span
                         >Confirmo que sou o titular ou representante legal autorizado e consinto
@@ -607,6 +622,11 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                         momento antes da incorporação clínica.</span
                       >
                     </label>
+                    @if (preIntakeConsent.touched && preIntakeConsent.invalid) {
+                      <p id="pre-intake-consent-error" class="m-0 text-sm text-danger" role="alert">
+                        Confirme o consentimento para guardar a pré-ficha.
+                      </p>
+                    }
                     <div class="flex flex-wrap items-center gap-2">
                       <button
                         gfButton
@@ -806,7 +826,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                           <a
                             gfButton
                             variant="quiet"
-                            class="mt-2 -ml-5"
+                            class="mt-2 px-0!"
                             [routerLink]="['/marcar', slug()]"
                             [queryParams]="rebookParams"
                             >Voltar a marcar</a
@@ -865,7 +885,11 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                 Equipamentos do gabinete
               </h2>
               @if (equipmentLoading()) {
-                <p class="m-0 text-sm text-muted" role="status">A carregar equipamentos…</p>
+                <p class="sr-only" role="status">A carregar equipamentos…</p>
+                <div class="grid grid-cols-1 gap-4 md:grid-cols-2" aria-hidden="true">
+                  <gf-skeleton shape="block" />
+                  <gf-skeleton shape="block" />
+                </div>
               } @else if (equipmentError()) {
                 <gf-alert tone="warning">
                   <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1038,7 +1062,11 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
             }
             <ng-container [ngTemplateOutlet]="portalError" />
             @if (checking()) {
-              <p role="status" class="m-0">A verificar o acesso…</p>
+              <p class="sr-only" role="status">A verificar o acesso…</p>
+              <div class="flex flex-col gap-3" aria-hidden="true">
+                <gf-skeleton width="half" />
+                <gf-skeleton shape="block" />
+              </div>
             } @else if (sessionCheckFailed()) {
               <button gfButton variant="primary" type="button" (click)="retrySession()">
                 Voltar a verificar sessão
@@ -1069,7 +1097,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
               } @else {
                 <p id="portal-access-help" class="m-0 text-muted">
                   @if (resumingBooking()) {
-                    Indique o seu email para entrar ou criar a sua Área de Cliente e concluir a
+                    Indique o seu email para entrar ou criar a sua área de cliente e concluir a
                     marcação.
                   } @else {
                     Indique o seu email para receber um link de acesso aos seus pedidos.
@@ -1080,6 +1108,7 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
               <form class="flex flex-col gap-3" (submit)="$event.preventDefault(); requestLink()">
                 <label for="portal-email" class="text-sm font-medium">Email</label>
                 <input
+                  #portalEmailInput
                   gfField
                   class="min-h-12"
                   id="portal-email"
@@ -1087,12 +1116,15 @@ const nonBlankText = (control: AbstractControl): ValidationErrors | null =>
                   autocomplete="email"
                   maxlength="254"
                   required
-                  [attr.aria-describedby]="
-                    error() ? 'portal-error' : requested() ? null : 'portal-access-help'
-                  "
+                  [attr.aria-describedby]="emailDescribedBy()"
                   [attr.aria-invalid]="email.touched && email.invalid ? 'true' : null"
                   [formControl]="email"
                 />
+                @if (email.touched && email.invalid) {
+                  <p id="portal-email-error" class="m-0 text-sm text-danger" role="alert">
+                    Indique um endereço de email válido.
+                  </p>
+                }
                 <button
                   gfButton
                   variant="primary"
@@ -1289,8 +1321,18 @@ export class PatientPortal implements OnInit, OnChanges {
     return map;
   });
   protected readonly requestStatuses = requestStatuses;
+  // Plain method: FormControl touched/invalid are not signals, so a computed would go stale.
+  protected emailDescribedBy(): string | null {
+    const ids: string[] = [];
+    if (this.error()) ids.push('portal-error');
+    else if (!this.requested()) ids.push('portal-access-help');
+    if (this.email.touched && this.email.invalid) ids.push('portal-email-error');
+    return ids.length ? ids.join(' ') : null;
+  }
   private readonly requestsHeading = viewChild<ElementRef<HTMLHeadingElement>>('requestsHeading');
   private readonly preIntakeHeading = viewChild<ElementRef<HTMLHeadingElement>>('preIntakeHeading');
+  private readonly portalEmailInput = viewChild<ElementRef<HTMLInputElement>>('portalEmailInput');
+  private readonly preIntakeForm = viewChild<ElementRef<HTMLFormElement>>('preIntakeForm');
   protected linkToken: string | null = null;
   protected readonly pendingResume = signal<string | null>(null);
   protected readonly resumingBooking = computed(() => decodeBookingResume(this.pendingResume()));
@@ -1447,7 +1489,8 @@ export class PatientPortal implements OnInit, OnChanges {
     this.error.set('');
     if (this.email.invalid) {
       this.email.markAsTouched();
-      this.error.set('Introduza um endereço de email válido.');
+      // The inline error next to the field carries the message; focus moves there.
+      setTimeout(() => this.portalEmailInput()?.nativeElement.focus());
       return;
     }
     this.busy.set(true);
@@ -1796,9 +1839,35 @@ export class PatientPortal implements OnInit, OnChanges {
     const appointmentId = this.preIntakeFor();
     if (!token || !appointmentId || this.preIntakeBusy()) return;
     this.preIntakeMainReason.markAsTouched();
+    this.preIntakeAllergies.markAsTouched();
+    this.preIntakeMedication.markAsTouched();
+    this.preIntakeNotes.markAsTouched();
     this.preIntakeConsent.markAsTouched();
-    if (this.preIntakeMainReason.invalid || this.preIntakeConsent.invalid) {
-      this.preIntakeError.set('Preencha o motivo principal e confirme o consentimento.');
+    const invalidFields = [
+      this.preIntakeMainReason.invalid ? 'motivo principal' : null,
+      this.preIntakeAllergies.invalid ? 'alergias ou contraindicações' : null,
+      this.preIntakeMedication.invalid ? 'medicação atual ou condições' : null,
+      this.preIntakeNotes.invalid ? 'observações' : null,
+      this.preIntakeConsent.invalid ? 'consentimento' : null,
+    ].filter((field): field is string => field !== null);
+    if (invalidFields.length) {
+      const quoted = invalidFields.map((field) => `«${field}»`);
+      const list =
+        quoted.length === 1
+          ? quoted[0]
+          : `${quoted.slice(0, -1).join(', ')} e ${quoted[quoted.length - 1]}`;
+      this.preIntakeError.set(
+        invalidFields.length === 1
+          ? `Verifique o campo ${list} antes de guardar.`
+          : `Verifique os campos ${list} antes de guardar.`,
+      );
+      // Move focus to the first invalid control so the error is not silent.
+      setTimeout(() => {
+        const form = this.preIntakeForm()?.nativeElement;
+        if (!form) return;
+        const invalid = form.querySelector<HTMLElement>('[aria-invalid="true"]');
+        (invalid ?? form.querySelector<HTMLElement>('#pre-intake-consent'))?.focus();
+      });
       return;
     }
     const slug = this.slug();
