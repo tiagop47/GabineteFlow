@@ -75,6 +75,8 @@ O ensaio concorrente de R14 reproduziu a falha na primeira validação MVC de `O
 
 ## Auditoria UI/UX de 07/11/2026
 
+- **Auditoria «nível Google» (02/12/2026):** 50 achados (AG-01..26, CX-101..124) corrigidos em lotes com revisão cruzada. Feito: receção sem perda de trabalho, sem duplicar cobranças nem marcações (carrinho, packs, 409/412); Agenda em ecrã inteiro com Lista móvel; marcação pública sem vagas repetidas e com consentimento único; design system (palavra-passe visível, alvos de 44 px, raios, ícones); recuperação em Configuração, Horários, Packs, Equipamentos e Assinatura. Pendente: «Hora prevista em curso» em Hoje não distingue quem já está em atendimento (a API do Hoje não envia o atendimento); «Copiar referência» só nos ecrãs de gestão (os restantes mantêm a referência no texto); 87 usos de classes `legacy` por migrar; mocks visuais em falta (`GET /api/session-packs/templates`, `login-erro`, ecrã bloqueado); telemóveis reais e teste com rececionistas.
+
 - **Demonstração e venda (01/12/2026):** entrada e marca neutras, «Primeiros passos», entrada antes dos dados na marcação e estados na Área de cliente, com testes e capturas sintéticas. Falta o E2E com servidor (`online-booking.spec.ts` atualizado, por executar) e o percurso com email real.
 - **Acabamento visual (01/12/2026):** Equipa, Relatórios, Clientes, ficha, Hoje, Agenda, nova marcação, Caixa, POS e páginas públicas revistos com dados sintéticos: 48 verificações Edge a 390/1024/1440 px (transbordo, axe; alvos a 390). Faltam telemóveis reais e teste com rececionistas. Quatro imagens de referência (`booking-equipment` a três larguras e `public-home-news`) já divergiam antes deste lote e continuam por rever; as restantes referências também não foram atualizadas.
 

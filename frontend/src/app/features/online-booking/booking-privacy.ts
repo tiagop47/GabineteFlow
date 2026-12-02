@@ -45,7 +45,7 @@ import { UiButton } from '../../shared/ui/primitives';
               </dd>
             </div>
             <div>
-              <dt class="font-medium">Sessão da área de cliente</dt>
+              <dt class="font-medium">Sessão da Área de cliente</dt>
               <dd class="m-0 text-muted">
                 <code class="wrap-anywhere">__Host-GabineteFlow-Patient</code> mantém a sessão, que
                 dura até oito horas.

@@ -468,7 +468,7 @@ async function expectVisibleFocus(control: Locator): Promise<void> {
   await expect(control).toHaveCSS('outline-width', '2px');
 }
 
-test.describe('Entrada pública /g/:slug — novidades e área de cliente', () => {
+test.describe('Entrada pública /g/:slug — novidades e Área de cliente', () => {
   test('visitante anónimo (401 nos pedidos) vê novidades por ordem recente e ligações públicas', async ({
     page,
   }) => {
@@ -691,7 +691,7 @@ test.describe('Entrada pública /g/:slug — novidades e área de cliente', () =
     mock.assertClean();
   });
 
-  test('logout na área de cliente limpa imediatamente os pedidos privados noutro separador do mesmo gabinete', async ({
+  test('logout na Área de cliente limpa imediatamente os pedidos privados noutro separador do mesmo gabinete', async ({
     context,
   }) => {
     const sharedPortalStatus: Record<string, 200 | 401> = { [SLUG_PRIMARY]: 200 };
