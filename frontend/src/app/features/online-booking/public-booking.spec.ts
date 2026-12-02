@@ -792,10 +792,10 @@ describe('Marcação online para o cliente', () => {
       .expectOne('/api/patient-portal/session/gabinete')
       .flush(null, { status: 401, statusText: 'Unauthorized' });
     await settle();
-    expect(text()).toContain('Entre na sua área de cliente para concluir o pedido');
+    expect(text()).toContain('Entre na sua Área de cliente para concluir o pedido');
     const root = fixture.nativeElement as HTMLElement;
     const links = Array.from(root.querySelectorAll('a')).filter((a) =>
-      a.textContent?.includes('Continuar para a área de cliente'),
+      a.textContent?.includes('Continuar para a Área de cliente'),
     );
     expect(links).toHaveLength(1);
     expect(links[0].getAttribute('href')).toContain('/marcar/gabinete/conta');

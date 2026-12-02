@@ -283,7 +283,7 @@
         <div class="flex w-full flex-col gap-3">
           <gf-alert tone="info">
             Os novos pedidos de marcação online estão temporariamente em pausa. Pode continuar a
-            consultar informações, novidades e os seus pedidos na área de cliente.
+            consultar informações, novidades e os seus pedidos na Área de cliente.
           </gf-alert>
           <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             @if (h.services.length) {
@@ -360,7 +360,7 @@
     </div>
   </section>
 
-  <!-- Os meus pedidos (apenas com sessão válida na área de cliente) -->
+  <!-- Os meus pedidos (apenas com sessão válida na Área de cliente) -->
   @if (portalRequests(); as ownRequests) { @if (hasActivePortalSummary()) {
   <section
     class="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-card sm:p-6"
@@ -368,7 +368,7 @@
   >
     @if (hasProposedRequest()) {
     <gf-alert tone="info">
-      Tem um novo horário proposto à espera da sua resposta na área de cliente.
+      Tem um novo horário proposto à espera da sua resposta na Área de cliente.
     </gf-alert>
     }
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4">
@@ -376,7 +376,7 @@
         <h2 id="home-own-requests-title" class="m-0 text-xl font-semibold tracking-tight text-ink">
           Os meus pedidos
         </h2>
-        <p class="m-0 mt-0.5 text-sm text-muted">Sessão ativa na área de cliente</p>
+        <p class="m-0 mt-0.5 text-sm text-muted">Sessão ativa na Área de cliente</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         @if (h.bookingAvailable) {
@@ -396,7 +396,7 @@
           class="min-h-11 rounded-full! px-4"
           [routerLink]="['/marcar', h.slug, 'conta']"
         >
-          {{ hasMoreSummaryRequests() ? 'Ver todos os pedidos' : 'Abrir área de cliente' }}
+          {{ hasMoreSummaryRequests() ? 'Ver todos os pedidos' : 'Abrir Área de cliente' }}
         </a>
       </div>
     </div>

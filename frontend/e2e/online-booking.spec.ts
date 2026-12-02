@@ -161,10 +161,10 @@ test('cliente anónimo escolhe serviço e profissional e é direcionado para a �
       .first()
       .click();
     await expect(
-      page.getByRole('heading', { name: 'Entre na sua área de cliente para concluir o pedido' }),
+      page.getByRole('heading', { name: 'Entre na sua Área de cliente para concluir o pedido' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Continuar para a área de cliente' }),
+      page.getByRole('link', { name: 'Continuar para a Área de cliente' }),
     ).toBeVisible();
     await expect(page.getByLabel('Nome completo', { exact: true })).toHaveCount(0);
     expect(
