@@ -49,7 +49,10 @@ export class Login {
       await this.router.navigateByUrl(
         next?.startsWith('/') && !next.startsWith('//') && !next.startsWith('/entrar')
           ? next
-          : '/hoje',
+          : // Staff without agenda access land where they can work, not on a refusal.
+            !this.session.user() || this.session.canReadAgenda()
+            ? '/hoje'
+            : '/meu-gabinete',
       );
     } catch (error) {
       this.error.set(errorMessage(error));
