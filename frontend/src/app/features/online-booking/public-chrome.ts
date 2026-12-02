@@ -18,10 +18,13 @@ import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { safePublicBookingImageUrl } from './public-presentation';
 
+// Titles such as "Dra." must not become the monogram's first letter.
+const HONORIFICS = /^(?:dr|dra|enf|prof|ft)\.?$/i;
+
 export function initials(name: string): string {
-  return name
-    .trim()
-    .split(/\s+/)
+  const parts = name.trim().split(/\s+/);
+  const meaningful = parts.filter((part) => !HONORIFICS.test(part));
+  return (meaningful.length ? meaningful : parts)
     .slice(0, 2)
     .map((part) => Array.from(part)[0] ?? '')
     .join('')
@@ -156,17 +159,20 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
           </a>
         }
       }
-      <ng-content />
-      @if (backToHome()) {
-        <a
-          gfButton
-          variant="quiet"
-          class="ml-auto min-h-11 shrink-0 rounded-full! whitespace-nowrap"
-          [routerLink]="['/g', slug()]"
-        >
-          <gf-icon name="arrow" /> Página inicial
-        </a>
-      }
+      <div class="ml-auto flex min-w-0 shrink-0 items-center gap-2">
+        <ng-content />
+        @if (backToHome()) {
+          <a
+            gfButton
+            variant="quiet"
+            class="min-h-11 shrink-0 rounded-full! whitespace-nowrap"
+            [routerLink]="['/g', slug()]"
+            aria-label="Página inicial"
+          >
+            <gf-icon name="arrow" /><span class="max-sm:sr-only">Página inicial</span>
+          </a>
+        }
+      </div>
     </header>
   `,
 })

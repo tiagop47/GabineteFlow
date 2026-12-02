@@ -33,7 +33,6 @@ import { errorMessage } from '../../core/errors';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { PublicAvailability } from './public-availability';
 import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
 import { PublicState } from './public-state';
 import { BookingPrivacy } from './booking-privacy';
@@ -150,7 +149,6 @@ function phoneNumber(control: AbstractControl<string>): ValidationErrors | null 
     ReactiveFormsModule,
     NgTemplateOutlet,
     RouterLink,
-    PublicAvailability,
     PublicAvatar,
     PublicHeader,
     PublicState,
@@ -201,6 +199,7 @@ export class PublicBooking implements OnInit, OnChanges {
     read: ElementRef<HTMLElement>,
   });
   private readonly slotResults = viewChild<ElementRef<HTMLElement>>('slotResults');
+  private readonly contactForm = viewChild<ElementRef<HTMLFormElement>>('contactForm');
   private readonly receiptHeading = viewChild<ElementRef<HTMLHeadingElement>>('receiptHeading');
   private readonly injector = inject(Injector);
   private readonly title = inject(Title);
@@ -257,22 +256,19 @@ export class PublicBooking implements OnInit, OnChanges {
     () => this.page()?.practitioners.find((p) => p.id === this.practitionerId()) ?? null,
   );
   protected readonly date = signal('');
+  // The 7-day strip only moves when the selected day leaves the current window,
+  // so clicking a visible day does not reshuffle the other buttons.
+  protected readonly windowStart = signal('');
+  protected readonly showOtherDate = signal(false);
   protected readonly slots = signal<PublicSlot[]>([]);
   protected readonly loadingSlots = signal(false);
   protected readonly loadingResultsHeight = signal<number | null>(null);
   protected readonly slotsReadAt = signal<string | null>(null);
-  protected readonly visiblePractitioners = computed(
-    () =>
-      this.page()?.practitioners.filter(
-        (person) => !this.practitionerId() || person.id === this.practitionerId(),
-      ) ?? [],
-  );
-  protected readonly serviceEquipment = computed(() => {
-    const id = this.service()?.equipmentId;
-    if (!id) return [];
-    return (this.page()?.equipment ?? []).filter((item) => item.id === id);
-  });
   protected readonly chosen = signal<PublicSlot | null>(null);
+  protected readonly selectedEquipment = computed(() => {
+    const id = this.service()?.equipmentId;
+    return (this.page()?.equipment ?? []).find((item) => item.id === id) ?? null;
+  });
   protected readonly sending = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly slotError = signal<string | null>(null);
@@ -281,6 +277,12 @@ export class PublicBooking implements OnInit, OnChanges {
   protected readonly receipt = signal<OnlineBookingReceipt | null>(null);
   protected readonly referenceCopyState = signal<ReferenceCopyState>('idle');
   protected readonly portalBooking = computed(() => this.conta() === '1');
+  private readonly syncDayWindow = effect(() => {
+    const day = this.date();
+    const start = this.windowStart();
+    if (!day) return;
+    if (!start || day < start || day > addDays(start, 6)) this.windowStart.set(day);
+  });
   private readonly syncTitle = effect(() => this.applyTitle());
 
   private applyTitle(): void {
@@ -291,13 +293,32 @@ export class PublicBooking implements OnInit, OnChanges {
   protected readonly lastDay = computed(() =>
     this.page() ? addDays(this.firstDay(), this.page()!.maxDaysAhead) : '',
   );
-  protected readonly days = computed(() =>
-    this.date()
-      ? Array.from({ length: 7 }, (_, i) => addDays(this.date(), i)).filter(
-          (d) => d <= this.lastDay(),
+  protected readonly days = computed(() => {
+    const start = this.windowStart();
+    return start
+      ? Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter(
+          (d) => d >= this.firstDay() && d <= this.lastDay(),
         )
-      : [],
-  );
+      : [];
+  });
+  // Latest windowStart that still ends on or before lastDay, so the strip keeps seven chips.
+  protected readonly lastWindowStart = computed(() => {
+    const first = this.firstDay();
+    const last = this.lastDay();
+    if (!first || !last) return '';
+    const tail = addDays(last, -6);
+    return tail > first ? tail : first;
+  });
+  protected readonly canPageDaysBack = computed(() => {
+    const start = this.windowStart();
+    const first = this.firstDay();
+    return !!start && !!first && start > first;
+  });
+  protected readonly canPageDaysForward = computed(() => {
+    const start = this.windowStart();
+    const lastStart = this.lastWindowStart();
+    return !!start && !!lastStart && start < lastStart;
+  });
   protected readonly periods = computed(() => {
     const periods = ['Madrugada', 'Manhã', 'Tarde', 'Noite'].map((name) => ({
       name,
@@ -373,6 +394,7 @@ export class PublicBooking implements OnInit, OnChanges {
     this.serviceId.set(null);
     this.practitionerId.set(null);
     this.date.set('');
+    this.windowStart.set('');
     this.slots.set([]);
     this.loadingSlots.set(false);
     this.loadingResultsHeight.set(null);
@@ -423,6 +445,7 @@ export class PublicBooking implements OnInit, OnChanges {
       if (this.destroy.destroyed || revision !== this.pageRevision) return;
       this.page.set(page);
       this.date.set(this.firstDay());
+      this.windowStart.set(this.firstDay());
       const preselectedPractitioner = this.profissional()?.trim();
       if (
         preselectedPractitioner &&
@@ -848,10 +871,35 @@ export class PublicBooking implements OnInit, OnChanges {
     if (!value || value === this.date() || value < this.firstDay() || value > this.lastDay())
       return;
     this.date.set(value);
+    this.showOtherDate.set(false);
     void this.loadSlots();
   }
-  protected shift(days: number): string {
-    return addDays(this.date(), days);
+  /**
+   * Pages the strip by its window (windowStart ± 7), never by the selected day:
+   * shifting from a mid-window day used to skip days and disable «seguinte» early.
+   */
+  protected pageDays(direction: -1 | 1): void {
+    const start = this.windowStart();
+    const first = this.firstDay();
+    const lastStart = this.lastWindowStart();
+    if (!start || !first || !lastStart) return;
+    const next = addDays(start, direction * 7);
+    const clamped = next < first ? first : next > lastStart ? lastStart : next;
+    if (clamped === start) return;
+    this.windowStart.set(clamped);
+    const end = addDays(clamped, 6);
+    const day = this.date();
+    const target = !day || day < clamped ? clamped : day > end ? end : day;
+    if (target !== day) {
+      this.date.set(target);
+      void this.loadSlots();
+    }
+  }
+  private static readonly CHIP_WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+  /** Compact «qui 15» chip label; the calendar date is read at UTC noon. */
+  protected chipDay(day: string): string {
+    const weekday = PublicBooking.CHIP_WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
+    return `${weekday} ${Number(day.slice(8))}`;
   }
   protected time(instant: string): string {
     return timeLabel(instant, this.page()!.timeZone);
@@ -888,7 +936,23 @@ export class PublicBooking implements OnInit, OnChanges {
     this.form.controls.name.setValue(this.form.controls.name.value.trim());
     this.form.controls.email.setValue(this.form.controls.email.value.trim());
     this.form.markAllAsTouched();
-    if (this.form.valid && this.chosen()) this.move(3);
+    // The GDPR consent checkbox lives only on the review step, so it is not required here.
+    const contactValid =
+      this.form.controls.name.valid &&
+      this.form.controls.phone.valid &&
+      this.form.controls.email.valid;
+    if (contactValid && this.chosen()) {
+      this.move(3);
+      return;
+    }
+    afterNextRender(
+      () => {
+        this.contactForm()
+          ?.nativeElement.querySelector<HTMLElement>('[aria-invalid="true"]')
+          ?.focus();
+      },
+      { injector: this.injector },
+    );
   }
   /** One explicit search checks at most seven days sequentially, stopping on errors/rate limits. */
   protected async findNext(): Promise<void> {
@@ -1098,6 +1162,21 @@ export class PublicBooking implements OnInit, OnChanges {
       }
       throw error;
     }
+  }
+
+  /** Returns to step 0 after a confirmed request so the patient can book again. */
+  protected startOver(): void {
+    if (this.sending() || this.loggingOut()) return;
+    this.receipt.set(null);
+    this.chosen.set(null);
+    // A second booking must ask for consent again.
+    this.form.controls.consent.reset(false);
+    this.slots.set([]);
+    this.step.set(0);
+    this.persistDraft();
+    afterNextRender(() => this.heading()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
   }
 
   protected async copyReference(): Promise<void> {

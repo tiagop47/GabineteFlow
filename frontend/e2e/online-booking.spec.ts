@@ -136,6 +136,7 @@ test('cliente anónimo escolhe serviço e profissional e é direcionado para a �
       while (now.getDay() === 0 || now.getDay() === 6) now.setDate(now.getDate() + 1);
       return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     });
+    await page.getByRole('button', { name: 'Outra data', exact: true }).click();
     await page.getByLabel('Escolher dia', { exact: true }).fill(tomorrow);
     await page.getByLabel('Com quem prefere marcar?').selectOption(people[1].id);
     await expect(page.getByRole('button', { name: /09:00–09:30/ }).first()).toBeVisible();
@@ -160,10 +161,10 @@ test('cliente anónimo escolhe serviço e profissional e é direcionado para a �
       .first()
       .click();
     await expect(
-      page.getByRole('heading', { name: 'Entre na sua Área de Cliente para concluir o pedido' }),
+      page.getByRole('heading', { name: 'Entre na sua área de cliente para concluir o pedido' }),
     ).toBeVisible();
     await expect(
-      page.getByRole('link', { name: 'Continuar para a Área de cliente' }),
+      page.getByRole('link', { name: 'Continuar para a área de cliente' }),
     ).toBeVisible();
     await expect(page.getByLabel('Nome completo', { exact: true })).toHaveCount(0);
     expect(
