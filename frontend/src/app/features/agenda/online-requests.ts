@@ -1,15 +1,19 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
+  Injector,
   input,
   OnInit,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -19,7 +23,7 @@ import { errorMessage } from '../../core/errors';
 import { Session } from '../../core/auth';
 import { Icon } from '../../shared/icon';
 import { Dialog } from '../../shared/dialog';
-import { ListPages, compactScreen, paged } from '../../shared/paged';
+import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 import { BookingProposal } from '../online-booking/booking-proposal';
@@ -41,211 +45,202 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
   imports: [ListPages, Dialog, BookingProposal, Icon, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section gfCard class="mb-4 min-w-0" aria-labelledby="online-requests-title">
-      <div class="flex items-center justify-between gap-3 px-4 py-2">
-        <h2
-          #requestsHeading
-          id="online-requests-title"
-          class="m-0 flex items-center gap-2 text-base font-semibold"
-          tabindex="-1"
-        >
-          Pedidos de marcação online
-          <gf-badge [tone]="requests().length ? 'info' : 'neutral'">{{
-            requests().length
-          }}</gf-badge>
-        </h2>
-        <button
-          gfButton
-          variant="quiet"
-          [attr.aria-expanded]="isOpen()"
-          aria-controls="online-requests-body"
-          (click)="toggleExpanded()"
-        >
-          {{ isOpen() ? 'Recolher' : 'Abrir' }}
-        </button>
-      </div>
-      <p class="sr-only" role="status">
-        @if (loadingRequests()) {
-          A carregar os pedidos de marcação online.
-        } @else if (!loadError()) {
-          @switch (requests().length) {
-            @case (0) {
-              Sem pedidos por tratar.
-            }
-            @case (1) {
-              Um pedido por tratar.
-            }
-            @default {
-              {{ requests().length }} pedidos por tratar.
-            }
+    <button
+      #requestsTrigger
+      gfButton
+      aria-haspopup="dialog"
+      [class.text-danger]="loadError()"
+      (click)="requestsTrigger.focus(); isOpen.set(true)"
+    >
+      Pedidos · {{ loadError() ? 'Erro' : loadingRequests() ? '…' : requests().length }}
+    </button>
+    <p class="sr-only" role="status">
+      @if (loadingRequests()) {
+        A carregar os pedidos de marcação online.
+      } @else if (loadError()) {
+        Não foi possível carregar os pedidos online. Abra Pedidos para tentar novamente.
+      } @else {
+        @switch (requests().length) {
+          @case (0) {
+            Sem pedidos por tratar.
+          }
+          @case (1) {
+            Um pedido por tratar.
+          }
+          @default {
+            {{ requests().length }} pedidos por tratar.
           }
         }
-      </p>
-      @if (!isOpen() && nextRequest(); as next) {
-        <p class="m-0 px-4 pb-2 text-sm text-muted">
-          Próximo: {{ day(next.startsAt) }} · {{ time(next.startsAt) }} ·
-          {{ next.patientName }}
-        </p>
       }
-      @if (error()) {
-        <gf-alert tone="danger" class="mx-4 mb-3 wrap-anywhere">{{ error() }}</gf-alert>
-      }
-      <div
-        id="online-requests-body"
-        [hidden]="!isOpen()"
-        class="border-t border-line px-4 py-2"
-        [attr.aria-busy]="loadingRequests()"
+    </p>
+    @if (isOpen()) {
+      <gf-dialog
+        class="online-requests-panel"
+        title="Pedidos de marcação online"
+        [busy]="busyIds().size > 0"
+        (closed)="closePanel(requestsTrigger)"
       >
-        @if (loadError()) {
-          <gf-alert tone="danger" class="mb-3">
-            <p class="m-0 wrap-anywhere">{{ loadError() }}</p>
-            <button
-              #retryButton
-              gfButton
-              variant="secondary"
-              class="mt-2 aria-disabled:opacity-50"
-              [attr.aria-disabled]="loadingRequests() ? 'true' : null"
-              (click)="retryLoad()"
-            >
-              {{ loadingRequests() ? 'A carregar…' : 'Tentar novamente' }}
-            </button>
-          </gf-alert>
-        }
-        @if (requests().length) {
-          <p class="m-0 mb-1 text-xs text-muted">
-            Confirme o contacto antes de aceitar. O horário só fica reservado após aprovação;
-            pedidos por aceitar expiram em 24 horas.
-          </p>
-          <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
-            @for (r of requestPages.items(); track r.id) {
-              <li class="flex flex-col gap-2 py-2 md:flex-row md:items-center md:justify-between">
-                <div class="min-w-0 flex-1 wrap-anywhere">
-                  <p class="m-0 font-medium">
-                    {{ day(r.startsAt) }} · {{ time(r.startsAt) }} – {{ time(r.endsAt) }} ·
-                    {{ r.patientName }}
-                  </p>
-                  <p class="m-0 text-sm text-muted">
-                    {{ r.serviceName }} com {{ r.practitionerName }}
-                    @if (r.patientPhone) {
-                      ·
-                      <a class="font-medium text-brand-700" [href]="'tel:' + r.patientPhone">{{
-                        r.patientPhone
-                      }}</a>
+        <div
+          #requestsBody
+          tabindex="-1"
+          role="group"
+          aria-label="Pedidos por tratar"
+          [attr.aria-busy]="loadingRequests()"
+        >
+          @if (error()) {
+            <gf-alert tone="danger" class="mb-3 wrap-anywhere">{{ error() }}</gf-alert>
+          }
+          @if (loadError()) {
+            <gf-alert tone="danger" class="mb-3">
+              <p class="m-0 wrap-anywhere">{{ loadError() }}</p>
+              <button
+                #retryButton
+                gfButton
+                variant="secondary"
+                class="mt-2 aria-disabled:opacity-50"
+                [attr.aria-disabled]="loadingRequests() ? 'true' : null"
+                (click)="retryLoad()"
+              >
+                {{ loadingRequests() ? 'A carregar…' : 'Tentar novamente' }}
+              </button>
+            </gf-alert>
+          }
+          @if (requests().length) {
+            <p class="m-0 mb-1 text-xs text-muted">
+              Confirme o contacto antes de aceitar. O horário só fica reservado após aprovação;
+              pedidos por aceitar expiram em 24 horas.
+            </p>
+            <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
+              @for (r of requestPages.items(); track r.id) {
+                <li class="flex flex-col gap-2 py-3">
+                  <div class="min-w-0 flex-1 wrap-anywhere">
+                    <p class="m-0 font-medium">
+                      {{ day(r.startsAt) }} · {{ time(r.startsAt) }} – {{ time(r.endsAt) }} ·
+                      {{ r.patientName }}
+                    </p>
+                    <p class="m-0 text-sm text-muted">
+                      {{ r.serviceName }} com {{ r.practitionerName }}
+                      @if (r.patientPhone) {
+                        ·
+                        <a gfButton variant="quiet" [href]="'tel:' + r.patientPhone">{{
+                          r.patientPhone
+                        }}</a>
+                      }
+                      @if (r.patientEmail) {
+                        · {{ r.patientEmail }}
+                      }
+                    </p>
+                    @if (r.proposalStatus === 'Proposed' && r.proposedStartsAt) {
+                      <gf-booking-proposal
+                        mode="reception"
+                        [originalStartsAt]="r.startsAt"
+                        [originalEndsAt]="r.endsAt"
+                        [proposedStartsAt]="r.proposedStartsAt"
+                        [proposedEndsAt]="r.proposedEndsAt ?? null"
+                        [expiresAt]="r.proposalExpiresAt ?? null"
+                        [timeZone]="timeZone()"
+                      />
                     }
-                    @if (r.patientEmail) {
-                      · {{ r.patientEmail }}
-                    }
-                  </p>
-                  @if (r.proposalStatus === 'Proposed' && r.proposedStartsAt) {
-                    <gf-booking-proposal
-                      mode="reception"
-                      [originalStartsAt]="r.startsAt"
-                      [originalEndsAt]="r.endsAt"
-                      [proposedStartsAt]="r.proposedStartsAt"
-                      [proposedEndsAt]="r.proposedEndsAt ?? null"
-                      [expiresAt]="r.proposalExpiresAt ?? null"
-                      [timeZone]="timeZone()"
-                    />
-                  }
-                  @if (r.possibleDuplicates?.length) {
-                    <fieldset class="m-0 mt-2 border-0 p-0" [disabled]="isBusy(r.id)">
-                      <legend class="p-0 text-sm font-medium">
-                        Este contacto já existe. Que ficha usar?
-                      </legend>
-                      <label class="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
-                        <input
-                          type="radio"
-                          [name]="'ficha-' + r.id"
-                          [checked]="chosen()[r.id] === null"
-                          (change)="choose(r.id, null)"
-                        />
-                        Criar ficha nova
-                      </label>
-                      @for (d of r.possibleDuplicates; track d.id) {
-                        <label class="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+                    @if (r.possibleDuplicates?.length) {
+                      <fieldset class="m-0 mt-2 border-0 p-0" [disabled]="isBusy(r.id)">
+                        <legend class="p-0 text-sm font-medium">
+                          Este contacto já existe. Que ficha usar?
+                        </legend>
+                        <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
                           <input
                             type="radio"
                             [name]="'ficha-' + r.id"
-                            [checked]="chosen()[r.id] === d.id"
-                            (change)="choose(r.id, d.id)"
+                            [checked]="chosen()[r.id] === null"
+                            (change)="choose(r.id, null)"
                           />
-                          {{ d.name }}
-                          @if (d.phone) {
-                            · {{ d.phone }}
-                          }
-                          @if (d.email) {
-                            · {{ d.email }}
-                          }
+                          Criar ficha nova
                         </label>
-                      }
-                    </fieldset>
-                  }
-                </div>
-                <div class="flex flex-wrap gap-2 md:shrink-0">
-                  <button
-                    gfButton
-                    variant="secondary"
-                    [disabled]="isBusy(r.id)"
-                    (click)="decline(r)"
-                  >
-                    Recusar
-                  </button>
-                  @if (r.canProposeInPortal) {
+                        @for (d of r.possibleDuplicates; track d.id) {
+                          <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                            <input
+                              type="radio"
+                              [name]="'ficha-' + r.id"
+                              [checked]="chosen()[r.id] === d.id"
+                              (change)="choose(r.id, d.id)"
+                            />
+                            {{ d.name }}
+                            @if (d.phone) {
+                              · {{ d.phone }}
+                            }
+                            @if (d.email) {
+                              · {{ d.email }}
+                            }
+                          </label>
+                        }
+                      </fieldset>
+                    }
+                  </div>
+                  <div class="flex flex-wrap gap-2">
                     <button
                       gfButton
                       variant="secondary"
                       [disabled]="isBusy(r.id)"
-                      (click)="openPropose(r)"
+                      (click)="decline(r)"
                     >
-                      {{
-                        r.proposalStatus === 'Proposed'
-                          ? 'Alterar proposta'
-                          : 'Propor outro horário'
-                      }}
+                      Recusar
                     </button>
-                  }
-                  @if (whatsappUrl(r); as url) {
-                    <a
+                    @if (r.canProposeInPortal) {
+                      <button
+                        gfButton
+                        variant="secondary"
+                        [disabled]="isBusy(r.id)"
+                        (click)="openPropose(r)"
+                      >
+                        {{
+                          r.proposalStatus === 'Proposed'
+                            ? 'Alterar proposta'
+                            : 'Propor outro horário'
+                        }}
+                      </button>
+                    }
+                    @if (whatsappUrl(r); as url) {
+                      <a
+                        gfButton
+                        variant="quiet"
+                        [attr.href]="isBusy(r.id) ? null : url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        [class.pointer-events-none]="isBusy(r.id)"
+                        [class.opacity-50]="isBusy(r.id)"
+                        [attr.role]="isBusy(r.id) ? 'link' : null"
+                        [attr.aria-disabled]="isBusy(r.id) ? 'true' : null"
+                        [attr.tabindex]="isBusy(r.id) ? -1 : null"
+                      >
+                        <gf-icon name="message" /> WhatsApp
+                        <span class="sr-only">
+                          — confirmar pedido de {{ r.patientName }} (abre numa nova janela)
+                        </span>
+                      </a>
+                    }
+                    <button
                       gfButton
-                      variant="quiet"
-                      [attr.href]="isBusy(r.id) ? null : url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      [class.pointer-events-none]="isBusy(r.id)"
-                      [class.opacity-50]="isBusy(r.id)"
-                      [attr.role]="isBusy(r.id) ? 'link' : null"
-                      [attr.aria-disabled]="isBusy(r.id) ? 'true' : null"
-                      [attr.tabindex]="isBusy(r.id) ? -1 : null"
+                      variant="secondary"
+                      [disabled]="!canApprove(r)"
+                      (click)="approve(r)"
                     >
-                      <gf-icon name="message" /> WhatsApp
-                      <span class="sr-only">
-                        — confirmar pedido de {{ r.patientName }} (abre numa nova janela)
-                      </span>
-                    </a>
-                  }
-                  <button
-                    gfButton
-                    variant="secondary"
-                    [disabled]="!canApprove(r)"
-                    (click)="approve(r)"
-                  >
-                    Aceitar
-                  </button>
-                </div>
-              </li>
-            }
-          </ul>
-          <gf-list-pages [list]="requestPages" label="Páginas de pedidos online" />
-        } @else if (!loadError() && loadingRequests()) {
-          <div class="space-y-2">
-            <gf-skeleton width="three-quarters" />
-            <gf-skeleton width="half" />
-          </div>
-        } @else if (!loadError()) {
-          <gf-empty-state title="Sem pedidos por tratar" />
-        }
-      </div>
-    </section>
+                      Aceitar
+                    </button>
+                  </div>
+                </li>
+              }
+            </ul>
+            <gf-list-pages [list]="requestPages" label="Páginas de pedidos online" />
+          } @else if (!loadError() && loadingRequests()) {
+            <div class="space-y-2">
+              <gf-skeleton width="three-quarters" />
+              <gf-skeleton width="half" />
+            </div>
+          } @else if (!loadError()) {
+            <gf-empty-state title="Sem pedidos por tratar" />
+          }
+        </div>
+      </gf-dialog>
+    }
     @if (declining(); as request) {
       <gf-dialog title="Recusar pedido" [busy]="isBusy(request.id)" (closed)="declining.set(null)">
         <p class="m-0">
@@ -469,11 +464,17 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
 })
 export class OnlineRequests implements OnInit {
   readonly timeZone = input.required<string>();
+  readonly initiallyOpen = input(false);
+  /** Changes on the agenda's periodic refresh, so the count stays current. */
+  readonly refresh = input(0);
+  /** Emitted when the reception closes the panel. */
+  readonly closed = output<void>();
   /** Emitted after accepting, proposing or declining, so the agenda reloads. */
   readonly changed = output<void>();
   private readonly api = inject(OnlineBookingApi);
   private readonly toast = inject(ToastService);
   private readonly destroy = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly session = inject(Session);
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
   protected readonly declining = signal<PendingOnlineRequest | null>(null);
@@ -495,35 +496,36 @@ export class OnlineRequests implements OnInit {
   protected readonly error = signal<string | null>(null);
   protected readonly loadError = signal<string | null>(null);
   protected readonly loadingRequests = signal(false);
-  protected readonly expanded = signal<boolean | null>(null);
-  private readonly compact = compactScreen();
-  protected readonly isOpen = computed(() => {
-    // A failed read must stay reachable even on a compact screen that defaults to collapsed.
-    if (this.loadError()) return true;
-    const manual = this.expanded();
-    if (manual !== null) return manual;
-    return this.requests().length > 0 && !this.compact();
-  });
-  /** One-line summary of the soonest request, shown while the panel is collapsed. */
-  protected readonly nextRequest = computed(() => {
-    const items = this.requests();
-    if (!items.length) return null;
-    return items.reduce((a, b) => (Date.parse(a.startsAt) <= Date.parse(b.startsAt) ? a : b));
-  });
+  protected readonly isOpen = signal(false);
   protected readonly chosen = signal<Partial<Record<string, string | null>>>({});
   private readonly proposalDayHeadingEl =
     viewChild<ElementRef<HTMLElement>>('proposalDayHeadingEl');
-  private readonly requestsHeading = viewChild<ElementRef<HTMLElement>>('requestsHeading');
+  private readonly requestsBody = viewChild<ElementRef<HTMLElement>>('requestsBody');
   private readonly retryButton = viewChild<ElementRef<HTMLButtonElement>>('retryButton');
   private loadGeneration = 0;
   private proposalSlotsGeneration = 0;
+
+  constructor() {
+    effect(() => this.isOpen.set(this.initiallyOpen()));
+    let lastRefresh: number | undefined;
+    effect(() => {
+      const tick = this.refresh();
+      const first = lastRefresh === undefined;
+      lastRefresh = tick;
+      // ngOnInit does the first load; later ticks skip while an action or read is running.
+      if (!first && untracked(() => !this.loadingRequests() && !this.busyIds().size))
+        void this.load();
+    });
+  }
 
   async ngOnInit(): Promise<void> {
     await this.load();
   }
 
-  protected toggleExpanded(): void {
-    this.expanded.set(!this.isOpen());
+  protected closePanel(trigger: HTMLButtonElement): void {
+    this.isOpen.set(false);
+    this.closed.emit();
+    afterNextRender(() => trigger.focus({ preventScroll: true }), { injector: this.injector });
   }
 
   protected isBusy(id: string): boolean {
@@ -771,6 +773,10 @@ export class OnlineRequests implements OnInit {
     if (this.isBusy(request.id)) return;
     this.setBusy(request.id, true);
     this.error.set(null);
+    const origin =
+      typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     try {
       await firstValueFrom(call());
       this.changed.emit();
@@ -782,7 +788,18 @@ export class OnlineRequests implements OnInit {
     } finally {
       this.setBusy(request.id, false);
       await this.load();
+      afterNextRender(() => this.restoreFocus(request.id, origin), { injector: this.injector });
     }
+  }
+
+  /** Back to the action's button while its row remains; to the named list once the row is gone. */
+  private restoreFocus(id: string, origin: HTMLElement | null): void {
+    const active = document.activeElement;
+    // The user already moved on: do not steal focus.
+    if (active && active !== document.body && active !== origin) return;
+    if (origin?.isConnected && this.requests().some((item) => item.id === id))
+      origin.focus({ preventScroll: true });
+    else this.requestsBody()?.nativeElement.focus({ preventScroll: true });
   }
 
   private setBusy(id: string, busy: boolean): void {
@@ -806,14 +823,13 @@ export class OnlineRequests implements OnInit {
       if (generation === this.loadGeneration) {
         const retry = this.retryButton()?.nativeElement;
         if (retry && retry.ownerDocument.activeElement === retry)
-          this.requestsHeading()?.nativeElement.focus();
+          this.requestsBody()?.nativeElement.focus({ preventScroll: true });
         this.requests.set(items);
         this.loadError.set(null);
       }
     } catch (error) {
       if (generation === this.loadGeneration) {
         this.loadError.set(errorMessage(error));
-        if (this.expanded() === false) this.expanded.set(true);
       }
     } finally {
       if (generation === this.loadGeneration) this.loadingRequests.set(false);
