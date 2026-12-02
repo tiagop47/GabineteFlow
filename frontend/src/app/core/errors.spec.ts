@@ -1,5 +1,5 @@
-import { HttpErrorResponse } from '@angular/common/http';
-import { errorMessage } from './errors';
+import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
+import { errorDetails, errorMessage, errorReference } from './errors';
 
 describe('Motivos de restrição da subscrição', () => {
   it.each([
@@ -135,5 +135,50 @@ describe('Erros HTTP', () => {
     expect(errorMessage(new HttpErrorResponse({ status: 408, error: {} }))).toBe(
       'O pedido demorou demasiado tempo a responder. Verifique a ligação e tente novamente.',
     );
+  });
+
+  it('permite omitir a referência inline por opt-in e extraí-la via errorReference e errorDetails', () => {
+    const correlationId = '0HM0000000001:00000009';
+    const traceId = '0HM0000000001:00000001';
+    const fromHeader = new HttpErrorResponse({
+      status: 500,
+      headers: new HttpHeaders({ 'X-Correlation-Id': correlationId }),
+      error: { traceId },
+    });
+    expect(errorMessage(fromHeader)).toBe(
+      'O serviço está temporariamente indisponível. Tente novamente. Referência ' +
+        correlationId +
+        '.',
+    );
+    expect(errorMessage(fromHeader, { reference: false })).toBe(
+      'O serviço está temporariamente indisponível. Tente novamente.',
+    );
+    expect(errorReference(fromHeader)).toBe(correlationId);
+    expect(errorDetails(fromHeader)).toEqual({
+      message: 'O serviço está temporariamente indisponível. Tente novamente.',
+      reference: correlationId,
+    });
+
+    const fromTrace = new HttpErrorResponse({
+      status: 400,
+      error: { traceId },
+    });
+    expect(errorMessage(fromTrace)).toBe(
+      'Verifique os dados do pedido e tente novamente. Referência ' + traceId + '.',
+    );
+    expect(errorMessage(fromTrace, { reference: false })).toBe(
+      'Verifique os dados do pedido e tente novamente.',
+    );
+    expect(errorReference(fromTrace)).toBe(traceId);
+
+    const invalidRef = new HttpErrorResponse({
+      status: 500,
+      error: { traceId: 'patient@example.invalid' },
+    });
+    expect(errorMessage(invalidRef)).toBe(
+      'O serviço está temporariamente indisponível. Tente novamente.',
+    );
+    expect(errorReference(invalidRef)).toBeNull();
+    expect(errorReference(new Error('local'))).toBeNull();
   });
 });

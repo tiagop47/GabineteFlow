@@ -39,9 +39,11 @@
   </gf-dialog>
   } @if (error()) {
   <gf-alert tone="danger">
-    {{ error() }} @if (stale()) {
+    {{ error() }}
+    <gf-error-reference [reference]="errorRef()" />
+    @if (conflict() === 'reload') {
     <p class="m-0 mt-1 text-xs">
-      Atualizar carrega a versão mais recente e substitui as alterações por guardar.
+      Atualizar carrega a versão mais recente mantendo as alterações propostas para revisão.
     </p>
     <button
       type="button"
@@ -68,6 +70,25 @@
   </div>
   } @if (schedule(); as value) {
   <p>Horas no fuso {{ value.timeZone }}. Este é o horário habitual do profissional.</p>
+  @if (conflict() === 'confirm') {
+  <gf-alert tone="warning" class="mb-3">
+    <p class="m-0">
+      Este horário foi alterado entretanto no gabinete. Versão atual:
+      <strong>{{ serverSummary(value) }}</strong>. Confira os intervalos e ausências propostos antes
+      de confirmar.
+    </p>
+    <button
+      type="button"
+      gfButton
+      variant="secondary"
+      class="mt-2"
+      [disabled]="saving() || loading()"
+      (click)="useServerVersion()"
+    >
+      Carregar versão atual
+    </button>
+  </gf-alert>
+  }
   <form novalidate (ngSubmit)="save()">
     <fieldset [disabled]="saving() || loading()">
       <legend>Disponibilidade semanal</legend>
@@ -221,11 +242,11 @@
       <ul>
         @for (date of closedDates; track date) {
         <li>
-          {{ date }}
+          {{ formatDate(date) }}
           <button
             type="button"
             class="secondary"
-            [attr.aria-label]="'Remover ausência de ' + date"
+            [attr.aria-label]="'Remover ausência de ' + formatDate(date)"
             (click)="removeClosedDate(date)"
           >
             Remover
@@ -238,9 +259,19 @@
       Alterar o horário habitual não cancela nem altera marcações existentes. As marcações manuais
       continuam a verificar conflitos de cliente e profissional.
     </p>
-    <button type="submit" class="primary" [disabled]="saving() || loading()">
+    @if (conflict() === 'confirm') {
+    <button type="button" class="primary" [disabled]="saving() || loading()" (click)="save(true)">
+      {{ saving() ? 'A guardar…' : 'Confirmar e guardar horário' }}
+    </button>
+    } @else {
+    <button
+      type="submit"
+      class="primary"
+      [disabled]="saving() || loading() || conflict() === 'reload'"
+    >
       {{ saving() ? 'A guardar…' : 'Guardar horário' }}
     </button>
+    }
   </form>
   }
 </section>
