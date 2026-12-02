@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -11,6 +11,18 @@ import { Agenda } from './agenda';
 import { BookingEditor } from './booking-editor';
 
 describe('Agenda partilhada por funcionário', () => {
+  const query = new Subject<ReturnType<typeof convertToParamMap>>();
+  let currentQuery = convertToParamMap({});
+  const linkTo = (params: Record<string, string>) => {
+    currentQuery = convertToParamMap(params);
+    query.next(currentQuery);
+  };
+  const route = {
+    queryParamMap: query,
+    get snapshot() {
+      return { queryParamMap: currentQuery };
+    },
+  };
   const first: Appointment = {
     id: 'a',
     patientId: 'pa',
@@ -49,6 +61,7 @@ describe('Agenda partilhada por funcionário', () => {
   };
   beforeEach(() => {
     vi.clearAllMocks();
+    currentQuery = convertToParamMap({});
     api.teamAgenda.mockReturnValue(of({ resources, appointments: [first, second] }));
     api.services.mockReturnValue(of([]));
     api.practitioners.mockReturnValue(of(resources));
@@ -56,7 +69,11 @@ describe('Agenda partilhada por funcionário', () => {
     api.patients.mockReturnValue(of([]));
     TestBed.configureTestingModule({
       imports: [Agenda],
-      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+      providers: [
+        provideRouter([]),
+        { provide: ClinicApi, useValue: api },
+        { provide: ActivatedRoute, useValue: route },
+      ],
     });
     TestBed.inject(Session).user.set({
       id: 'employee',
@@ -69,7 +86,127 @@ describe('Agenda partilhada por funcionário', () => {
       capabilities: ['Agenda.ReadOwn', 'Agenda.ReadBoard', 'Appointments.Manage'],
     });
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+  it('abre um dia futuro às 08:00 em vez da primeira marcação', async () => {
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector<HTMLElement>('.resource-scroll')?.scrollTop).toBe(32 * 44);
+  });
+
+  it('abre o seletor nativo ao ativar a data da barra e aplica o dia escolhido', async () => {
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const input = html.querySelector<HTMLInputElement>('input[type=date]')!;
+    const showPicker = vi.fn();
+    Object.defineProperty(input, 'showPicker', { value: showPicker });
+    const trigger = html.querySelector<HTMLButtonElement>('button[aria-label^="Escolher data"]');
+    expect(trigger).not.toBeNull();
+    trigger!.click();
+    expect(showPicker).toHaveBeenCalledOnce();
+    input.value = '2030-01-09';
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(trigger?.textContent).toContain('09/01');
+    expect(api.teamAgenda).toHaveBeenLastCalledWith('2030-01-09T00:00:00Z', '2030-01-10T00:00:00Z');
+  });
+
+  it('inclui cliente, horário, serviço, profissional e estado no título do cartão semanal', async () => {
+    const fixture = await mount();
+    fixture.componentInstance['mode'].set('week');
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const card = html.querySelector<HTMLElement>('.calendar.week .appointment')!;
+    expect(card.title).toContain(first.patientName);
+    expect(card.title).toContain('10:00–10:45');
+    expect(card.title).toContain(first.serviceName);
+    expect(card.title).toContain(first.practitionerName);
+    expect(card.title).toContain('Agendada');
+  });
+
+  it('abre a semana de 24 horas na hora atual quando inclui hoje', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.dataset['weekHour'] ? 48 + Number(this.dataset['weekHour']) * 56 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('week-heading') ? 48 : 0;
+    });
+    const fixture = await mount();
+    fixture.componentInstance['now'].set(Date.parse('2030-01-07T11:30:00Z'));
+    fixture.componentInstance['weekAllHours'].set(true);
+    fixture.componentInstance['mode'].set('week');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector<HTMLElement>('.calendar-scroll')?.scrollTop).toBe(11 * 56);
+  });
+
+  it('abre a lista por confirmar no dia indicado e exclui marcações confirmadas', async () => {
+    api.teamAgenda.mockReturnValue(
+      of({ resources, appointments: [first, { ...second, status: 'Confirmed' }] }),
+    );
+    const fixture = await mount();
+    linkTo({ date: '2030-01-08', view: 'list', status: 'unconfirmed' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector<HTMLInputElement>('input[type=date]')?.value).toBe('2030-01-08');
+    expect(html.querySelector('.resource-scroll')).toBeNull();
+    const body = html.querySelector('tbody')!;
+    expect(body.textContent).toContain(first.patientName);
+    expect(body.textContent).not.toContain(second.patientName);
+  });
+
+  it('começa na lista no telemóvel e permite mudar a única coluna da grelha', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      () => Object.assign(new EventTarget(), { matches: true }) as MediaQueryList,
+    );
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const toggle = html.querySelector('[aria-label="Formato da agenda"]')!;
+    expect(toggle.querySelector('[aria-pressed=true]')?.textContent?.trim()).toBe('Lista');
+    expect(html.querySelectorAll('.resource-heading')).toHaveLength(0);
+    toggle.querySelector<HTMLButtonElement>('button')!.click();
+    fixture.detectChanges();
+    expect(html.querySelectorAll('.resource-heading')).toHaveLength(1);
+    expect(html.querySelector('.resource-heading')?.textContent).toContain('Ana');
+    const chips = html.querySelector('[aria-label="Profissional na grelha"]')!;
+    chips.querySelectorAll('button')[1].click();
+    fixture.detectChanges();
+    expect(html.querySelectorAll('.resource-heading')).toHaveLength(1);
+    expect(html.querySelector('.resource-heading')?.textContent).toContain('Bruno');
+  });
+
+  it('abre o resumo autorizado ao ativar uma linha da lista móvel', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      () => Object.assign(new EventTarget(), { matches: true }) as MediaQueryList,
+    );
+    api.teamAgenda.mockReturnValue(
+      of({ resources, appointments: [{ ...second, attendance: 'Arrived' }] }),
+    );
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const row = html.querySelector<HTMLButtonElement>(
+      '[aria-label="Lista de marcações"] li button',
+    );
+    expect(row?.textContent).toContain('Na receção · Chegou');
+    expect(row?.textContent).toContain(second.serviceName);
+    row!.click();
+    fixture.detectChanges();
+    expect(html.querySelector('gf-dialog')?.textContent).toContain(second.patientName);
+    expect(api.appointment).not.toHaveBeenCalled();
+  });
   async function mount() {
     const fixture = TestBed.createComponent(Agenda);
     fixture.detectChanges();
@@ -79,6 +216,11 @@ describe('Agenda partilhada por funcionário', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     return fixture;
+  }
+  function chooseLayout(html: HTMLElement, label: 'Grelha' | 'Lista') {
+    Array.from(html.querySelectorAll<HTMLButtonElement>('[aria-label="Formato da agenda"] button'))
+      .find((button) => button.textContent?.trim() === label)!
+      .click();
   }
   it('abre todas as canceladas agrupadas e permite consultar uma marcação sem alterar permissões', async () => {
     const cancelled = ['c1', 'c2', 'c3', 'c4'].map((id) => ({
@@ -113,9 +255,9 @@ describe('Agenda partilhada por funcionário', () => {
   it('mostra o título visível e uma só ação principal no cabeçalho', async () => {
     const fixture = await mount();
     const html = fixture.nativeElement as HTMLElement;
-    const header = html.querySelector('gf-page-header')!;
+    const header = html.querySelector('.agenda-toolbar')!;
     expect(header.querySelector('h1')?.classList).not.toContain('sr-only');
-    expect(header.querySelector('button')?.textContent).toContain('Nova marcação');
+    expect(header.querySelector('button.bg-brand-700')?.textContent).toContain('Nova marcação');
     const primaries = Array.from(html.querySelectorAll('button[gfButton]')).filter((button) =>
       button.classList.contains('bg-brand-700'),
     );
@@ -130,7 +272,7 @@ describe('Agenda partilhada por funcionário', () => {
       capabilities: ['Agenda.ReadOwn', 'Agenda.ReadBoard'],
     }));
     const fixture = await mount();
-    expect(fixture.nativeElement.querySelector('gf-page-header button')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.agenda-toolbar button.bg-brand-700')).toBeNull();
   });
 
   it('mostra esqueletos e um estado acessível enquanto a agenda carrega', () => {
@@ -154,7 +296,7 @@ describe('Agenda partilhada por funcionário', () => {
     const html = fixture.nativeElement as HTMLElement;
     expect(html.querySelectorAll('.resource-appointment')).toHaveLength(2);
     expect(html.textContent).toContain('Não foi possível atualizar a agenda');
-    expect(html.querySelector('.stats strong')?.textContent?.trim()).toBe('2');
+    expect(html.querySelector('.resource-heading')?.textContent).toContain('1 marcação');
 
     api.teamAgenda.mockReturnValue(of({ resources, appointments: [first] }));
     fixture.componentInstance['reload']();
@@ -271,8 +413,8 @@ describe('Agenda partilhada por funcionário', () => {
         '2030-01-07T00:00:00Z',
         '2030-01-08T00:00:00Z',
       );
-      expect(html.querySelector('.resource-grid')).not.toBeNull();
-      expect(html.querySelector('.calendar-panel strong')?.textContent).not.toContain('—');
+      expect(html.querySelector('[aria-label="Lista de marcações"]')).not.toBeNull();
+      expect(html.querySelector('.agenda-toolbar strong')?.textContent).not.toContain('—');
       html.querySelector<HTMLButtonElement>('button[aria-label="Período seguinte"]')!.click();
       fixture.detectChanges();
       expect(api.teamAgenda).toHaveBeenLastCalledWith(
@@ -283,7 +425,7 @@ describe('Agenda partilhada por funcionário', () => {
       screen.dispatchEvent(Object.assign(new Event('change'), { matches: false }));
       fixture.detectChanges();
       expect(page['effectiveMode']()).toBe('week');
-      expect(html.querySelector('.calendar-panel strong')?.textContent).toContain('—');
+      expect(html.querySelector('.agenda-toolbar strong')?.textContent).toContain('—');
       expect(api.teamAgenda).toHaveBeenLastCalledWith(
         '2030-01-07T00:00:00Z',
         '2030-01-14T00:00:00Z',
@@ -293,7 +435,7 @@ describe('Agenda partilhada por funcionário', () => {
     }
   });
 
-  it('não apresenta zeros como estatísticas reais quando o carregamento inicial falha', async () => {
+  it('distingue falha inicial de pesquisa vazia depois de recuperar', async () => {
     api.teamAgenda.mockReturnValue(throwError(() => new Error('rede')));
     const fixture = await mount();
     const html = fixture.nativeElement as HTMLElement;
@@ -305,9 +447,7 @@ describe('Agenda partilhada por funcionário', () => {
     fixture.detectChanges();
     expect(html.querySelector('gf-alert[tone="danger"]')).not.toBeNull();
     expect(html.textContent).not.toContain('marcações encontradas');
-    expect(
-      Array.from(html.querySelectorAll('.stats strong'), (value) => value.textContent?.trim()),
-    ).toEqual(['—', '—', '—', '—']);
+    expect(html.querySelector('.resource-scroll')).toBeNull();
 
     api.teamAgenda.mockReturnValue(of({ resources, appointments: [] }));
     const retry = Array.from(html.querySelectorAll('button')).find(
@@ -318,9 +458,7 @@ describe('Agenda partilhada por funcionário', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     expect(html.textContent).toContain('0 marcações encontradas');
-    expect(
-      Array.from(html.querySelectorAll('.stats strong'), (value) => value.textContent?.trim()),
-    ).toEqual(['0', '0', '0', '0']);
+    expect(html.querySelector('.resource-scroll')).not.toBeNull();
   });
 
   it('não mostra marcações de outro dia quando esse dia não carrega', async () => {
@@ -333,7 +471,7 @@ describe('Agenda partilhada por funcionário', () => {
     const html = fixture.nativeElement as HTMLElement;
     expect(html.querySelectorAll('.resource-appointment')).toHaveLength(0);
     expect(html.querySelector('gf-alert[tone="danger"]')).not.toBeNull();
-    expect(html.querySelector('.stats strong')?.textContent?.trim()).toBe('—');
+    expect(html.querySelector('.resource-scroll')).toBeNull();
   });
 
   it('mostra marcações simultâneas na mesma linha e em colunas distintas, também ao funcionário', async () => {
@@ -346,6 +484,8 @@ describe('Agenda partilhada por funcionário', () => {
     expect(blocks[0].style.gridColumn).not.toBe(blocks[1].style.gridColumn);
     expect(fixture.nativeElement.querySelector('h1').textContent?.trim()).toBe('Agenda');
     expect(fixture.nativeElement.querySelectorAll('.resource-heading')).toHaveLength(2);
+    chooseLayout(fixture.nativeElement, 'Lista');
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('thead')?.textContent ?? '').toContain(
       'Funcionário',
     );
@@ -403,6 +543,8 @@ describe('Agenda partilhada por funcionário', () => {
     const fixture = await mount();
     const input = fixture.nativeElement.querySelector('input[type=search]') as HTMLInputElement;
     for (const query of ['joao', '912345678']) {
+      chooseLayout(fixture.nativeElement, 'Grelha');
+      fixture.detectChanges();
       input.value = query;
       input.dispatchEvent(new Event('input'));
       // A pesquisa é confirmada após um pequeno atraso para não repintar a grelha a cada tecla.
@@ -414,6 +556,9 @@ describe('Agenda partilhada por funcionário', () => {
       expect(
         fixture.nativeElement.querySelector('.resource-appointment.search-match').textContent,
       ).toContain('João Santos');
+      chooseLayout(fixture.nativeElement, 'Lista');
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('tbody').textContent).toContain('João Santos');
       expect(fixture.nativeElement.querySelector('tbody').textContent).not.toContain('Maria');
     }
   });
@@ -556,9 +701,7 @@ describe('Agenda partilhada por funcionário', () => {
       expect(active().getAttribute('aria-label')).toContain('domingo');
 
       // Expanding to 24 h reveals off-hours (00:00–23:00 = 168 slots).
-      const toggle24h = Array.from(html.querySelectorAll<HTMLButtonElement>('button')).find((b) =>
-        b.textContent?.includes('Ver 24 h'),
-      )!;
+      const toggle24h = week.querySelector<HTMLButtonElement>('button[aria-label^="Ver 24 h"]')!;
       toggle24h.click();
       fixture.detectChanges();
       const allSlots = Array.from(week.querySelectorAll<HTMLButtonElement>('.slot-button'));
@@ -623,27 +766,142 @@ describe('Agenda partilhada por funcionário', () => {
     expect(api.appointment).not.toHaveBeenCalled();
   });
 
-  it('recolhe a lista de receção por omissão e guarda a preferência por utilizador em localStorage', async () => {
-    localStorage.clear();
+  it('alterna grelha e lista, mostra a chegada e guarda a preferência por utilizador', async () => {
+    api.teamAgenda.mockReturnValue(
+      of({ resources, appointments: [{ ...first, attendance: 'Arrived' }, second] }),
+    );
     const fixture = await mount();
     const html = fixture.nativeElement as HTMLElement;
-    const toggle = html.querySelector<HTMLButtonElement>('[aria-controls="reception-list"]')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(toggle.textContent).toContain('Lista do dia');
-    expect(html.querySelector('#reception-list')?.classList).not.toContain('open');
+    const format = '[aria-label="Formato da agenda"]';
+    const list = html.querySelectorAll<HTMLButtonElement>(format + ' button')[1];
+    expect(list.getAttribute('aria-pressed')).toBe('false');
+    expect(html.querySelector('table')).toBeNull();
 
-    toggle.click();
+    list.click();
     fixture.detectChanges();
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(html.querySelector('#reception-list')?.classList).toContain('open');
-    expect(localStorage.getItem('gf.agenda.receptionListOpen.employee')).toBe('1');
+    expect(list.getAttribute('aria-pressed')).toBe('true');
+    expect(html.querySelector('.resource-scroll')).toBeNull();
+    expect(html.querySelector('table')?.textContent).toContain('Na receção · Chegou');
+    expect(localStorage.getItem('gf.agenda.layout.desktop.employee')).toBe('1');
 
-    // A second mount for the same user restores the stored choice.
     const secondFixture = await mount();
-    const secondToggle = (
-      secondFixture.nativeElement as HTMLElement
-    ).querySelector<HTMLButtonElement>('[aria-controls="reception-list"]')!;
-    expect(secondToggle.getAttribute('aria-expanded')).toBe('true');
-    localStorage.clear();
+    const pressed = (secondFixture.nativeElement as HTMLElement).querySelector(
+      format + ' [aria-pressed="true"]',
+    );
+    expect(pressed?.textContent?.trim()).toBe('Lista');
+  });
+  it('ignora a preferência antiga da tabela da receção e abre a grelha no computador', async () => {
+    localStorage.setItem('gf.agenda.receptionListOpen.employee', '1');
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const pressed = html.querySelector('[aria-label="Formato da agenda"] [aria-pressed="true"]');
+    expect(pressed?.textContent?.trim()).toBe('Grelha');
+    expect(html.querySelector('.resource-scroll')).not.toBeNull();
+  });
+
+  it('«Ver todas» mantém a lista, retira a ligação do URL e não volta à data da ligação', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    api.teamAgenda.mockReturnValue(
+      of({ resources, appointments: [first, { ...second, status: 'Confirmed' }] }),
+    );
+    const fixture = await mount();
+    linkTo({ date: '2030-01-08', view: 'list', status: 'unconfirmed' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelectorAll('tbody tr')).toHaveLength(1);
+    // The reception moves to another day before seeing every appointment.
+    html.querySelector<HTMLButtonElement>('[aria-label="Período seguinte"]')!.click();
+    fixture.detectChanges();
+    Array.from(html.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.trim() === 'Ver todas')!
+      .click();
+    expect(navigate).toHaveBeenCalledWith([], {
+      relativeTo: route,
+      queryParams: { status: null, view: null, requests: null, date: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    linkTo({});
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.querySelector<HTMLInputElement>('input[type=date]')?.value).toBe('2030-01-09');
+    expect(html.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(localStorage.getItem('gf.agenda.layout.desktop.employee')).toBeNull();
+
+    // The same link from Today applies again.
+    linkTo({ date: '2030-01-08', view: 'list', status: 'unconfirmed' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.querySelector<HTMLInputElement>('input[type=date]')?.value).toBe('2030-01-08');
+    expect(html.querySelectorAll('tbody tr')).toHaveLength(1);
+  });
+
+  it('retira a ligação do URL ao mudar de formato e ao fechar os pedidos', async () => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = await mount();
+    linkTo({ date: '2030-01-08', view: 'list', requests: 'open' });
+    fixture.detectChanges();
+    chooseLayout(fixture.nativeElement, 'Grelha');
+    expect(navigate).toHaveBeenLastCalledWith([], {
+      relativeTo: route,
+      queryParams: { status: null, view: null, requests: null, date: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    navigate.mockClear();
+    fixture.componentInstance['requestsClosed']();
+    expect(navigate).toHaveBeenCalledWith([], {
+      relativeTo: route,
+      queryParams: { requests: null, date: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    navigate.mockClear();
+    linkTo({});
+    chooseLayout(fixture.nativeElement, 'Lista');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('abre a semana habitual nas 08:00 e não na meia-noite', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.dataset['weekHour'] ? 48 + Number(this.dataset['weekHour']) * 56 : 0;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('week-heading') ? 48 : 0;
+    });
+    const fixture = await mount();
+    fixture.componentInstance['mode'].set('week');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const hours = Array.from(html.querySelectorAll<HTMLElement>('[data-week-hour]'));
+    expect(hours[0].dataset['weekHour']).toBe('8');
+    expect(hours.at(-1)?.dataset['weekHour']).toBe('20');
+    expect(html.querySelector<HTMLElement>('.calendar-scroll')?.scrollTop).toBe(8 * 56);
+  });
+
+  it('mantém a posição de leitura da grelha quando a agenda se atualiza', async () => {
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const grid = html.querySelector<HTMLElement>('.resource-scroll')!;
+    grid.scrollTop = 1000;
+    const loads = api.teamAgenda.mock.calls.length;
+    fixture.componentInstance['reload']();
+    fixture.componentInstance['pollTick'].update((value: number) => value + 1);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.teamAgenda).toHaveBeenCalledTimes(loads + 1);
+    expect(html.querySelector('.resource-scroll')).toBe(grid);
+    expect(grid.scrollTop).toBe(1000);
   });
 });

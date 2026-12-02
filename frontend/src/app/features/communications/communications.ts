@@ -14,6 +14,7 @@ import {
 import { DecimalPipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { ActivatedRoute } from '@angular/router';
 import {
   AbstractControl,
   FormBuilder,
@@ -22,7 +23,7 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
+import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 import { ListPages, paged } from '../../shared/paged';
@@ -192,6 +193,11 @@ export class Communications implements OnInit {
     { id: 'logs', label: 'Histórico de envios' },
   ];
   protected readonly activeTab = signal<Tab>('templates');
+  private readonly requestedTab = inject(ActivatedRoute, { optional: true })?.queryParamMap.pipe(
+    map((params): Tab => (params.get('tab') === 'logs' ? 'logs' : 'templates')),
+    distinctUntilChanged(),
+    takeUntilDestroyed(),
+  );
 
   protected readonly summaryRead = signal<ReadState>({ status: 'idle' });
   protected readonly templatesRead = signal<ReadState>({ status: 'idle' });
@@ -348,6 +354,7 @@ export class Communications implements OnInit {
 
   ngOnInit(): void {
     if (!this.session.hasModule('Communications')) return;
+    this.requestedTab?.subscribe((tab) => this.selectTab(tab));
     void this.loadSummary();
     void this.reloadTemplates();
     void this.reloadSettings();

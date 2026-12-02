@@ -59,6 +59,7 @@ describe('Online requests', () => {
     api.pending.mockReturnValue(of([value]));
     const fixture = TestBed.createComponent(OnlineRequests);
     fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.componentRef.setInput('initiallyOpen', true);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -70,6 +71,22 @@ describe('Online requests', () => {
       .find((x) => x.textContent?.includes('Aceitar'))!
       .click();
 
+  it('mantém a fila fechada até abrir o diálogo pelo botão com a contagem', async () => {
+    api.pending.mockReturnValue(of([request]));
+    const fixture = TestBed.createComponent(OnlineRequests);
+    fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const html = fixture.nativeElement as HTMLElement;
+    const trigger = html.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+    expect(trigger?.textContent?.trim()).toBe('Pedidos · 1');
+    expect(html.textContent).not.toContain(request.patientName);
+    trigger.click();
+    fixture.detectChanges();
+    expect(html.querySelector('dialog')?.textContent).toContain(request.patientName);
+  });
+
   it.each([
     { state: 'vazio', items: [] },
     { state: 'lista', items: [request] },
@@ -78,24 +95,25 @@ describe('Online requests', () => {
     api.pending.mockReturnValue(pending);
     const fixture = TestBed.createComponent(OnlineRequests);
     fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.componentRef.setInput('initiallyOpen', true);
     fixture.detectChanges();
 
     const html = fixture.nativeElement as HTMLElement;
-    const section = html.querySelector('section[aria-labelledby="online-requests-title"]')!;
+    const section = html.querySelector('dialog')!;
     expect(section.querySelector('h2')?.textContent).toContain('Pedidos de marcação online');
     const body = section.querySelector('[aria-busy="true"]')!;
     expect(body.querySelector('gf-skeleton')).not.toBeNull();
-    expect(section.querySelector('[role="status"]')?.textContent).toContain('A carregar');
+    expect(html.querySelector('[role="status"]')?.textContent).toContain('A carregar');
     expect(section.textContent).not.toContain('Sem pedidos');
 
     pending.next(items);
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(html.querySelector('section')).toBe(section);
+    expect(html.querySelector('dialog')).toBe(section);
     expect(section.querySelector('[aria-busy="false"]')).toBe(body);
     expect(body.querySelector('gf-skeleton')).toBeNull();
     expect(body.textContent).toContain(items.length ? request.patientName : 'Sem pedidos');
-    expect(section.querySelector('[role="status"]')?.textContent).toContain(
+    expect(html.querySelector('[role="status"]')?.textContent).toContain(
       items.length ? 'Um pedido por tratar.' : 'Sem pedidos por tratar.',
     );
   });
@@ -107,12 +125,13 @@ describe('Online requests', () => {
       .mockReturnValueOnce(pending);
     const fixture = TestBed.createComponent(OnlineRequests);
     fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.componentRef.setInput('initiallyOpen', true);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
 
     const html = fixture.nativeElement as HTMLElement;
-    const section = html.querySelector('section[aria-labelledby="online-requests-title"]')!;
+    const section = html.querySelector('dialog')!;
     const body = section.querySelector('[aria-busy="false"]')!;
     const retry = buttons(html, 'Tentar novamente')[0];
     retry.focus();
@@ -123,14 +142,14 @@ describe('Online requests', () => {
     expect(document.activeElement).toBe(retry);
     expect(api.pending).toHaveBeenCalledTimes(2);
     expect(section.querySelector('[aria-busy="true"]')).toBe(body);
-    expect(section.querySelector('[role="status"]')?.textContent).toContain('A carregar');
+    expect(html.querySelector('[role="status"]')?.textContent).toContain('A carregar');
 
     pending.next([request]);
     await fixture.whenStable();
     fixture.detectChanges();
     expect(html.textContent).toContain(request.patientName);
     expect(section.querySelector('[aria-busy="false"]')).toBe(body);
-    expect(document.activeElement).toBe(section.querySelector('h2'));
+    expect(document.activeElement).toBe(body);
     expect(buttons(html, 'Tentar novamente')).toHaveLength(0);
   });
 
@@ -230,6 +249,7 @@ describe('Online requests', () => {
 
     const fixture = TestBed.createComponent(OnlineRequests);
     fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.componentRef.setInput('initiallyOpen', true);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -440,7 +460,7 @@ describe('Online requests', () => {
     expect(link).toBeDefined();
     const message = decodeURIComponent(link!.getAttribute('href')!.split('text=')[1]);
     expect(message).toContain('propusemos um novo horário');
-    expect(message).toContain('Área de Cliente');
+    expect(message).toContain('Área de cliente');
     expect(message).toContain('12 de maio');
     expect(message).not.toContain('9 de novembro');
   });
@@ -451,6 +471,7 @@ describe('Online requests', () => {
     api.approve.mockReturnValue(pending);
     const fixture = TestBed.createComponent(OnlineRequests);
     fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
+    fixture.componentRef.setInput('initiallyOpen', true);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -473,7 +494,7 @@ describe('Online requests', () => {
     expect(whatsappLink(fixture.nativeElement)!.getAttribute('href')).toContain('https://wa.me/');
   });
 
-  it('recolhe o painel quando não há pedidos novos e abre ao clicar', async () => {
+  it('apresenta o diálogo vazio e devolve o foco ao botão ao fechar', async () => {
     api.pending.mockReturnValue(of([]));
     const fixture = TestBed.createComponent(OnlineRequests);
     fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
@@ -482,123 +503,106 @@ describe('Online requests', () => {
     fixture.detectChanges();
 
     const html = fixture.nativeElement as HTMLElement;
-    const body = html.querySelector<HTMLElement>('#online-requests-body')!;
-    const toggle = html.querySelector<HTMLButtonElement>('[aria-controls="online-requests-body"]')!;
-    expect(body.hidden).toBe(true);
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(html.querySelector('gf-badge')?.textContent?.trim()).toBe('0');
-
-    toggle.click();
+    const trigger = html.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+    expect(trigger.textContent?.trim()).toBe('Pedidos · 0');
+    expect(html.querySelector('dialog')).toBeNull();
+    trigger.click();
     fixture.detectChanges();
-    expect(body.hidden).toBe(false);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    const dialog = html.querySelector('dialog')!;
+    expect(dialog.textContent).toContain('Sem pedidos por tratar');
+    dialog.querySelector<HTMLButtonElement>('[aria-label="Fechar"]')!.click();
+    fixture.detectChanges();
+    expect(html.querySelector('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
   });
 
-  it('reabre o painel recolhido para mostrar um erro ao atualizar os pedidos', async () => {
+  it('mantém o diálogo aberto e a recuperação acessível se falhar a atualização após aceitar', async () => {
     const approval = new Subject<unknown>();
     api.approve.mockReturnValue(approval);
     const fixture = await start(request);
     api.pending.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
-
     const html = fixture.nativeElement as HTMLElement;
-    const body = html.querySelector<HTMLElement>('#online-requests-body')!;
-    const toggle = html.querySelector<HTMLButtonElement>('[aria-controls="online-requests-body"]')!;
     accept(html);
-    toggle.click();
     fixture.detectChanges();
-    expect(body.hidden).toBe(true);
-
+    const dialog = html.querySelector('dialog')!;
+    expect(dialog.querySelector<HTMLButtonElement>('[aria-label="Fechar"]')?.disabled).toBe(true);
     approval.next({});
     await vi.waitFor(() => {
       fixture.detectChanges();
-      expect(body.hidden).toBe(false);
+      expect(dialog.querySelector('[role="alert"]')?.textContent).toContain('Tentar novamente');
     });
-
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(body.querySelector('[role="alert"]')?.textContent).toContain('Tentar novamente');
-  });
-
-  function stubCompactViewport(): () => void {
-    const original = window.matchMedia;
-    window.matchMedia = vi.fn(
-      (query) =>
-        Object.assign(new EventTarget(), {
-          matches: query === '(max-width: 1023px)',
-          media: query,
-        }) as MediaQueryList,
+    expect(html.querySelector('dialog')).toBe(dialog);
+    expect(html.querySelector('[aria-haspopup="dialog"]')?.textContent?.trim()).toBe(
+      'Pedidos · Erro',
     );
-    return () => {
-      window.matchMedia = original;
-    };
-  }
-
-  it('recolhe por omissão num ecrã compacto e mostra um resumo do próximo pedido', async () => {
-    const restore = stubCompactViewport();
-    try {
-      const fixture = await start(request);
-      const html = fixture.nativeElement as HTMLElement;
-      const body = html.querySelector<HTMLElement>('#online-requests-body')!;
-      const toggle = html.querySelector<HTMLButtonElement>(
-        '[aria-controls="online-requests-body"]',
-      )!;
-      expect(body.hidden).toBe(true);
-      expect(toggle.getAttribute('aria-expanded')).toBe('false');
-      expect(toggle.textContent).toContain('Abrir');
-      expect(html.querySelector('gf-badge')?.textContent?.trim()).toBe('1');
-      expect(html.textContent).toContain('Próximo:');
-      expect(html.textContent).toContain(request.patientName);
-
-      toggle.click();
-      fixture.detectChanges();
-      expect(body.hidden).toBe(false);
-      expect(buttons(html, 'Aceitar')[0]).toBeDefined();
-    } finally {
-      restore();
-    }
   });
 
-  it('mantém a recuperação visível quando a leitura falha num ecrã compacto', async () => {
-    const restore = stubCompactViewport();
-    try {
-      api.pending.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
-      const fixture = TestBed.createComponent(OnlineRequests);
-      fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
-      fixture.detectChanges();
-      await fixture.whenStable();
-      fixture.detectChanges();
-
-      const html = fixture.nativeElement as HTMLElement;
-      const body = html.querySelector<HTMLElement>('#online-requests-body')!;
-      expect(body.hidden).toBe(false);
-      expect(body.textContent).toContain('Tentar novamente');
-    } finally {
-      restore();
-    }
-  });
-
-  it('mantém o erro de uma ação visível com o painel recolhido', async () => {
-    api.pending.mockReturnValue(of([request]));
+  it('mantém o erro de uma ação acessível após fechar e reabrir a fila', async () => {
     api.approve.mockReturnValue(throwError(() => new Error('offline')));
+    const fixture = await start(request);
+    const html = fixture.nativeElement as HTMLElement;
+    accept(html);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.querySelector('dialog [role="alert"]')).not.toBeNull();
+    html.querySelector<HTMLButtonElement>('dialog [aria-label="Fechar"]')!.click();
+    fixture.detectChanges();
+    expect(html.querySelector('dialog')).toBeNull();
+    html.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!.click();
+    fixture.detectChanges();
+    expect(html.querySelector('dialog [role="alert"]')).not.toBeNull();
+  });
+  it('devolve o foco a Aceitar se a ação falhar e passa para a lista nomeada se o pedido sair', async () => {
+    api.approve.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const fixture = await start(request);
+    const html = fixture.nativeElement as HTMLElement;
+    const acceptButton = buttons(html, 'Aceitar')[0];
+    acceptButton.focus();
+    acceptButton.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(html.querySelector('dialog [role="alert"]')).not.toBeNull();
+    expect(document.activeElement).toBe(buttons(html, 'Aceitar')[0]);
+
+    api.approve.mockReturnValue(of({}));
+    api.pending.mockReturnValue(of([]));
+    buttons(html, 'Aceitar')[0].focus();
+    buttons(html, 'Aceitar')[0].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const body = html.querySelector<HTMLElement>('dialog [role="group"]')!;
+    expect(body.getAttribute('aria-label')).toBe('Pedidos por tratar');
+    expect(document.activeElement).toBe(body);
+  });
+
+  it('atualiza a contagem no ciclo de atualização da agenda', async () => {
+    api.pending.mockReturnValue(of([]));
     const fixture = TestBed.createComponent(OnlineRequests);
     fixture.componentRef.setInput('timeZone', 'Europe/Lisbon');
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
-
     const html = fixture.nativeElement as HTMLElement;
-    const body = html.querySelector<HTMLElement>('#online-requests-body')!;
-    const toggle = html.querySelector<HTMLButtonElement>('[aria-controls="online-requests-body"]')!;
-    toggle.click();
-    fixture.detectChanges();
-    expect(body.hidden).toBe(true);
+    const trigger = html.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+    expect(trigger.textContent?.trim()).toBe('Pedidos · 0');
+    expect(api.pending).toHaveBeenCalledTimes(1);
 
-    accept(html);
+    api.pending.mockReturnValue(of([request]));
+    fixture.componentRef.setInput('refresh', 1);
+    fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(api.pending).toHaveBeenCalledTimes(2);
+    expect(trigger.textContent?.trim()).toBe('Pedidos · 1');
+  });
 
-    expect(body.hidden).toBe(true);
-    const alert = html.querySelector('section [role="alert"]');
-    expect(alert).not.toBeNull();
-    expect(body.contains(alert)).toBe(false);
+  it('avisa a agenda quando a receção fecha os pedidos', async () => {
+    const fixture = await start(request);
+    const closed = vi.fn();
+    fixture.componentInstance.closed.subscribe(closed);
+    const html = fixture.nativeElement as HTMLElement;
+    html.querySelector<HTMLButtonElement>('dialog [aria-label="Fechar"]')!.click();
+    fixture.detectChanges();
+    expect(closed).toHaveBeenCalledOnce();
   });
 });
