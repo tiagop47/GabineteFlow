@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, HttpHeaders, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
@@ -31,6 +31,11 @@ describe('Agenda Inteligente com aprovação humana', () => {
     add: vi.fn(),
     cancel: vi.fn(),
   };
+  const clinicApi = {
+    services: vi.fn(),
+    practitioners: vi.fn(),
+    bookingPatients: vi.fn(),
+  };
   const vacancy: Vacancy = {
     id: 'vacancy',
     serviceName: 'Marcação',
@@ -54,19 +59,15 @@ describe('Agenda Inteligente com aprovação humana', () => {
     api.list.mockReturnValue(of({ items: [], page: 1, totalPages: 1 }));
     api.vacancies.mockReturnValue(of([vacancy]));
     api.suggestions.mockReturnValue(of([suggestion]));
+    clinicApi.services.mockReturnValue(of([]));
+    clinicApi.practitioners.mockReturnValue(of([]));
+    clinicApi.bookingPatients.mockReturnValue(of([]));
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
         { provide: SmartSchedulingApi, useValue: api },
         { provide: Session, useValue: { timeZone: () => 'Europe/Lisbon' } },
-        {
-          provide: ClinicApi,
-          useValue: {
-            services: () => of([]),
-            practitioners: () => of([]),
-            bookingPatients: () => of([]),
-          },
-        },
+        { provide: ClinicApi, useValue: clinicApi },
       ],
     });
   });
@@ -562,6 +563,80 @@ describe('Agenda Inteligente com aprovação humana', () => {
       expect(element.textContent).toContain('Página 2 de 3');
     });
     expect(api.list).toHaveBeenNthCalledWith(3, 2);
+  });
+
+  it('CX-113: mostra junto ao seletor se os serviços estão a carregar, indisponíveis ou por configurar, com repetição', async () => {
+    const firstLoad = new Subject<
+      {
+        id: string;
+        name: string;
+        durationMinutes: number;
+        price: number;
+        active: boolean;
+        version: number;
+      }[]
+    >();
+    const activeService = {
+      id: 'svc-1',
+      name: 'Fisioterapia',
+      durationMinutes: 45,
+      price: 50,
+      active: true,
+      version: 1,
+    };
+    clinicApi.services.mockReturnValueOnce(firstLoad).mockReturnValueOnce(of([activeService]));
+
+    const fixture = TestBed.createComponent(SmartScheduling);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    // Open the waitlist form while services are still loading.
+    Array.from(element.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Adicionar à lista de espera'))!
+      .click();
+    fixture.detectChanges();
+
+    const formSection = element.querySelector<HTMLElement>(
+      'section[aria-labelledby="waitlist-form-title"]',
+    )!;
+    expect(formSection.textContent).toContain('A carregar serviços…');
+
+    // Initial read fails -> shown right next to selector with retry + copy reference (not only at top of page).
+    firstLoad.error(
+      new HttpErrorResponse({
+        status: 503,
+        headers: new HttpHeaders({ 'X-Correlation-Id': '0HM0000000001:00000013' }),
+      }),
+    );
+    fixture.detectChanges();
+    expect(formSection.textContent).toContain('Não foi possível carregar os serviços');
+    expect(formSection.querySelector('gf-error-reference button')?.textContent?.trim()).toBe(
+      'Copiar referência',
+    );
+    expect(formSection.textContent).not.toContain('Ainda não existem serviços ativos');
+
+    // Retry loads active services and populates the selector.
+    Array.from(formSection.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Tentar novamente'))!
+      .click();
+    fixture.detectChanges();
+    expect(clinicApi.services).toHaveBeenCalledTimes(2);
+    expect(formSection.querySelector('#waitlist-service')?.textContent).toContain('Fisioterapia');
+    expect(formSection.textContent).not.toContain('Não foi possível carregar os serviços');
+
+    // Separate instance with empty active catalog explicitly reports services are not configured.
+    clinicApi.services.mockReturnValueOnce(of([]));
+    const emptyFixture = TestBed.createComponent(SmartScheduling);
+    emptyFixture.detectChanges();
+    const emptyEl = emptyFixture.nativeElement as HTMLElement;
+    Array.from(emptyEl.querySelectorAll('button'))
+      .find((b) => b.textContent?.includes('Adicionar à lista de espera'))!
+      .click();
+    emptyFixture.detectChanges();
+    const emptyForm = emptyEl.querySelector<HTMLElement>(
+      'section[aria-labelledby="waitlist-form-title"]',
+    )!;
+    expect(emptyForm.textContent).toContain('Ainda não existem serviços ativos');
   });
 });
 
