@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { FormGroup } from '@angular/forms';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
@@ -527,7 +527,7 @@ describe('Articles', () => {
     page.packForm.setValue({
       articleId: 'a',
       sessionCount: 8,
-      serviceId: '',
+      serviceId: '__ANY__',
       validityDays: null,
       active: true,
     });
@@ -600,7 +600,7 @@ describe('Articles', () => {
     page.packForm.setValue({
       articleId: 'a',
       sessionCount: 1.5,
-      serviceId: '',
+      serviceId: '__ANY__',
       validityDays: 2.5,
       active: true,
     });
@@ -635,7 +635,7 @@ describe('Articles', () => {
     page.packForm.setValue({
       articleId: 'a',
       sessionCount: 12,
-      serviceId: '',
+      serviceId: '__ANY__',
       validityDays: null,
       active: true,
     });
@@ -880,5 +880,78 @@ describe('Articles', () => {
     await fixture.whenStable();
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
+  });
+
+  it('CX-115: mostra falha a ler serviços com repetição e exige escolha explícita antes de gravar pack para qualquer serviço', async () => {
+    const svc = {
+      id: 'svc-1',
+      name: 'Fisioterapia',
+      durationMinutes: 45,
+      price: 50,
+      active: true,
+      version: 1,
+    };
+    api.services
+      .mockReturnValueOnce(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 503,
+              headers: new HttpHeaders({ 'X-Correlation-Id': '0HM0000000001:00000015' }),
+            }),
+        ),
+      )
+      .mockReturnValueOnce(of([svc]));
+    packs.createTemplate.mockReturnValue(of(packTemplate));
+
+    const fixture = await start();
+    const page = fixture.nativeElement as HTMLElement;
+    button(page, 'Novo pack').click();
+    fixture.detectChanges();
+    const dialog = page.querySelector('dialog')!;
+
+    // Read failure is shown inside the pack dialog with retry + copy reference, never hidden as empty list.
+    expect(dialog.textContent).toContain('Não foi possível carregar os serviços');
+    expect(dialog.querySelector('gf-error-reference button')?.textContent?.trim()).toBe(
+      'Copiar referência',
+    );
+
+    // Selecting article without explicitly picking a service or «Qualquer serviço» must not save!
+    const articleSelect = dialog.querySelector<HTMLSelectElement>(
+      'select[formControlName="articleId"]',
+    )!;
+    articleSelect.value = 'a';
+    articleSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    button(dialog, 'Guardar').click();
+    fixture.detectChanges();
+    expect(packs.createTemplate).not.toHaveBeenCalled();
+    const serviceSelect = dialog.querySelector<HTMLSelectElement>(
+      'select[formControlName="serviceId"]',
+    )!;
+    expect(serviceSelect.getAttribute('aria-invalid')).toBe('true');
+
+    // Retrying services keeps the open form/article selection and populates the options.
+    button(dialog, 'Tentar novamente').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.services).toHaveBeenCalledTimes(2);
+    expect(articleSelect.value).toBe('a');
+    expect(dialog.textContent).toContain('Fisioterapia');
+    expect(dialog.textContent).not.toContain('Não foi possível carregar os serviços');
+
+    // Explicit choice of «Qualquer serviço» saves serviceId: null.
+    serviceSelect.value = '__ANY__';
+    serviceSelect.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    button(dialog, 'Guardar').click();
+    await fixture.whenStable();
+    expect(packs.createTemplate).toHaveBeenCalledWith({
+      articleId: 'a',
+      serviceId: null,
+      sessionCount: 10,
+      validityDays: null,
+    });
   });
 });

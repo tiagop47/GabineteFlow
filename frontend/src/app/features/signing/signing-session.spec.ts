@@ -467,4 +467,74 @@ describe('SigningSession', () => {
     expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
     fixture.destroy();
   });
+
+  it('CX-121: oferece «Anular» após «Limpar» apenas em memória e elimina os traços quando a sessão termina', async () => {
+    const setItemLocal = vi.spyOn(Storage.prototype, 'setItem');
+    const fixture = await bootstrapPendingSession();
+    const el = fixture.nativeElement as HTMLElement;
+    const component = fixture.componentInstance as unknown as {
+      updateStrokes: (s: readonly (readonly [number, number])[]) => void;
+      strokes: () => readonly (readonly [number, number])[];
+    };
+    const drawn = [
+      [
+        [100, 200],
+        [450, 350],
+      ],
+    ] as const;
+
+    component.updateStrokes(drawn as unknown as readonly (readonly [number, number])[]);
+    fixture.detectChanges();
+
+    const button = (label: string) =>
+      Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.trim() === label);
+
+    expect(button('Anular')).toBeUndefined();
+
+    // Clearing stores previous strokes in memory only and shows Anular.
+    button('Limpar')!.click();
+    fixture.detectChanges();
+    expect(component.strokes()).toEqual([]);
+    expect(setItemLocal).not.toHaveBeenCalled();
+    expect(button('Anular')).toBeDefined();
+
+    // Clicking Anular restores the previous strokes and clears the undo banner.
+    button('Anular')!.click();
+    fixture.detectChanges();
+    expect(component.strokes()).toEqual(drawn);
+    expect(button('Anular')).toBeUndefined();
+
+    // Starting a new stroke after Limpar invalidates the previous undo buffer.
+    button('Limpar')!.click();
+    fixture.detectChanges();
+    expect(button('Anular')).toBeDefined();
+    component.updateStrokes([
+      [
+        [10, 10],
+        [20, 20],
+      ],
+    ] as unknown as readonly (readonly [number, number])[]);
+    fixture.detectChanges();
+    expect(button('Anular')).toBeUndefined();
+
+    // Ending the session (e.g. 410 expired) wipes the undo buffer and strokes from memory.
+    button('Limpar')!.click();
+    fixture.detectChanges();
+    expect(button('Anular')).toBeDefined();
+
+    const radios = el.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    radios[0].click();
+    fixture.detectChanges();
+    http
+      .expectOne('/api/signing/session/preview')
+      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('expirou');
+    expect(button('Anular')).toBeUndefined();
+    expect(component.strokes()).toEqual([]);
+    setItemLocal.mockRestore();
+    fixture.destroy();
+  });
 });
