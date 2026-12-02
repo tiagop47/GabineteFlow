@@ -199,7 +199,7 @@
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
-        <label for="cash-date-input" class="text-sm font-medium">Data do caixa:</label>
+        <label for="cash-date-input" class="text-sm font-medium">Data da caixa:</label>
         <input
           id="cash-date-input"
           gfField
@@ -456,10 +456,16 @@
         </tr>
         <tr class="total-row">
           <td>Total geral</td>
-          <td class="num">{{ res.totalCounted | number: '1.2-2' }} €</td>
-          <td class="num">{{ res.expectedTotal | number: '1.2-2' }} €</td>
-          <td class="num">{{ res.reconciliation.xdTotal | number: '1.2-2' }} €</td>
-          <td class="num">
+          <td class="num" data-label="Contagem física">
+            {{ res.totalCounted | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="GabineteFlow (esperado)">
+            {{ res.expectedTotal | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="XD faturação (emitido)">
+            {{ res.reconciliation.xdTotal | number: '1.2-2' }} €
+          </td>
+          <td class="num" data-label="Diferença de caixa">
             {{ res.totalDifference >= 0 ? '+' : '' }}{{ res.totalDifference | number: '1.2-2' }} €
           </td>
         </tr>
