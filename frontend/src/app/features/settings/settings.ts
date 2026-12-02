@@ -15,12 +15,15 @@ import { Session } from '../../core/auth';
 import { Workspace, Service, Practitioner, CatalogType, Equipment } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
-import { errorMessage } from '../../core/errors';
+import { errorDetails } from '../../core/errors';
 import { euros } from '../../core/clinic-time';
 import { Icon } from '../../shared/icon';
+import { Dialog } from '../../shared/dialog';
+import { ErrorReference } from '../../shared/error-reference';
 import { AvailabilityEditor } from '../availability/availability-editor';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { ToastService } from '../../shared/ui/toast';
 
 type SettingsTab = 'servicos' | 'maquinas' | 'tipos' | 'equipa' | 'gabinete';
 
@@ -44,6 +47,8 @@ function parseSettingsTab(value: string | null | undefined): SettingsTab {
   imports: [
     ReactiveFormsModule,
     Icon,
+    Dialog,
+    ErrorReference,
     RouterLink,
     Pagination,
     AvailabilityEditor,
@@ -58,7 +63,33 @@ export class Settings {
   protected readonly skeletonRows = [1, 2, 3];
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
+  protected readonly sectionNotices = signal<Partial<Record<SettingsTab, string>>>({});
+  protected sectionNotice(tab: SettingsTab): string {
+    return this.sectionNotices()[tab] ?? '';
+  }
+  private clearSectionNotice(tab: SettingsTab): void {
+    this.sectionNotices.update((current) => {
+      if (!current[tab]) return current;
+      const next = { ...current };
+      delete next[tab];
+      return next;
+    });
+  }
+  private showSuccess(tab: SettingsTab, message: string): void {
+    this.sectionNotices.update((current) => ({ ...current, [tab]: message }));
+    this.toast.show(message, { tone: 'success' });
+  }
+  private setSectionError(
+    messageSignal: ReturnType<typeof signal<string>>,
+    refSignal: ReturnType<typeof signal<string | null>>,
+    error: unknown,
+  ): void {
+    const details = errorDetails(error);
+    messageSignal.set(details.message);
+    refSignal.set(details.reference);
+  }
   protected readonly activeTab = signal<SettingsTab>(
     parseSettingsTab(this.route.snapshot.queryParamMap.get('tab')),
   );
@@ -110,7 +141,8 @@ export class Settings {
     if (!original || this.workspaceForm.invalid || this.savingWorkspace()) return;
     this.savingWorkspace.set(true);
     this.error.set('');
-    this.notice.set('');
+    this.errorRef.set(null);
+    this.clearSectionNotice('gabinete');
     try {
       const workspace = await firstValueFrom(
         this.api.updateWorkspace(this.workspaceForm.getRawValue(), original),
@@ -120,9 +152,9 @@ export class Settings {
       this.session.user.update((user) =>
         user ? { ...user, clinicName: workspace.name, timeZone: workspace.timeZone } : null,
       );
-      this.notice.set('Espaço de trabalho guardado.');
+      this.showSuccess('gabinete', 'Espaço de trabalho guardado.');
     } catch (error) {
-      this.error.set(errorMessage(error));
+      this.setSectionError(this.error, this.errorRef, error);
     } finally {
       this.savingWorkspace.set(false);
     }
@@ -137,19 +169,25 @@ export class Settings {
     { value: 'inactive', label: 'Inativos' },
   ] as const;
   protected readonly confirmDeactivateService = signal<Service | null>(null);
+  protected readonly pendingServiceAction = signal<
+    { kind: 'edit'; service: Service } | { kind: 'new' } | { kind: 'close' } | null
+  >(null);
   protected readonly togglingServiceId = signal<string | null>(null);
   protected readonly servicesError = signal('');
+  protected readonly servicesErrorRef = signal<string | null>(null);
   protected readonly services = new PagedList((query, page, size) =>
     this.api.servicesPage(query, page, size, this.serviceStatus()),
   );
   protected reloadServices(): void {
     this.servicesError.set('');
+    this.servicesErrorRef.set(null);
     this.services.reload();
   }
   protected setServiceStatus(status: 'all' | 'active' | 'inactive'): void {
     if (this.serviceStatus() === status) return;
     this.confirmDeactivateService.set(null);
     this.servicesError.set('');
+    this.servicesErrorRef.set(null);
     this.serviceStatus.set(status);
     this.services.reload(true);
   }
@@ -170,7 +208,8 @@ export class Settings {
     if (this.togglingServiceId()) return;
     this.togglingServiceId.set(service.id);
     this.servicesError.set('');
-    this.notice.set('');
+    this.servicesErrorRef.set(null);
+    this.clearSectionNotice('servicos');
     try {
       const updated = await firstValueFrom(this.api.setServiceActive(service, active));
       if (this.editingService()?.id === service.id) {
@@ -182,14 +221,15 @@ export class Settings {
       }
       this.confirmDeactivateService.set(null);
       this.services.reload();
-      this.notice.set(
+      this.showSuccess(
+        'servicos',
         active
           ? `Serviço «${service.name}» reativado.`
           : `Serviço «${service.name}» desativado. As marcações existentes mantêm-se.`,
       );
     } catch (e) {
       this.confirmDeactivateService.set(null);
-      this.servicesError.set(errorMessage(e));
+      this.setSectionError(this.servicesError, this.servicesErrorRef, e);
     } finally {
       this.togglingServiceId.set(null);
     }
@@ -203,8 +243,10 @@ export class Settings {
   protected readonly editingPractitioner = signal<Practitioner | null>(null);
   protected readonly types = signal<CatalogType[]>([]);
   protected readonly typesError = signal('');
+  protected readonly typesErrorRef = signal<string | null>(null);
   protected readonly editingType = signal<CatalogType | null>(null);
   protected readonly savingType = signal(false);
+  protected readonly togglingTypeId = signal<string | null>(null);
   protected readonly typeFormOpen = signal(false);
   protected readonly selectedKind = signal<CatalogType['kind']>('Service');
   protected readonly typeForm = this.fb.nonNullable.group({
@@ -254,10 +296,12 @@ export class Settings {
     return found.active === false ? `${found.name} (arquivado)` : found.name;
   }
   protected async toggleTypeActive(type: CatalogType): Promise<void> {
-    if (this.savingType()) return;
+    if (this.savingType() || this.togglingTypeId()) return;
     this.savingType.set(true);
+    this.togglingTypeId.set(type.id);
     this.typesError.set('');
-    this.notice.set('');
+    this.typesErrorRef.set(null);
+    this.clearSectionNotice('tipos');
     const nextActive = type.active === false;
     try {
       const updated = await firstValueFrom(this.api.setCatalogTypeActive(type, nextActive));
@@ -266,17 +310,20 @@ export class Settings {
         else this.cancelType();
       }
       this.loadTypes();
-      this.notice.set(
+      this.showSuccess(
+        'tipos',
         nextActive ? `Tipo «${type.name}» restaurado.` : `Tipo «${type.name}» arquivado.`,
       );
     } catch (e) {
-      this.typesError.set(errorMessage(e));
+      this.setSectionError(this.typesError, this.typesErrorRef, e);
     } finally {
+      this.togglingTypeId.set(null);
       this.savingType.set(false);
     }
   }
   protected loadTypes(): void {
     this.typesError.set('');
+    this.typesErrorRef.set(null);
     this.api
       .catalogTypes()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -290,7 +337,7 @@ export class Settings {
             else if (refreshed.version > current.version) this.editType(refreshed);
           }
         },
-        error: (e) => this.typesError.set(errorMessage(e)),
+        error: (e) => this.setSectionError(this.typesError, this.typesErrorRef, e),
       });
   }
   protected editType(type: CatalogType): void {
@@ -313,6 +360,8 @@ export class Settings {
     if (this.typeForm.invalid || this.savingType()) return;
     this.savingType.set(true);
     this.typesError.set('');
+    this.typesErrorRef.set(null);
+    this.clearSectionNotice('tipos');
     const editing = this.editingType();
     const kind = editing?.kind ?? this.selectedKind();
     try {
@@ -321,16 +370,19 @@ export class Settings {
       );
       this.cancelType();
       this.loadTypes();
-      this.notice.set('Tipo guardado.');
+      this.showSuccess('tipos', 'Tipo guardado.');
     } catch (e) {
-      this.typesError.set(errorMessage(e));
+      this.setSectionError(this.typesError, this.typesErrorRef, e);
     } finally {
       this.savingType.set(false);
     }
   }
   protected readonly equipment = signal<Equipment[]>([]);
   protected readonly equipmentError = signal('');
+  protected readonly equipmentErrorRef = signal<string | null>(null);
   protected readonly editingEquipment = signal<Equipment | null>(null);
+  protected readonly confirmDeactivateEquipment = signal<Equipment | null>(null);
+  protected readonly togglingEquipmentId = signal<string | null>(null);
   protected readonly equipmentFormOpen = signal(false);
   protected readonly savingEquipment = signal(false);
   protected readonly equipmentForm = this.fb.nonNullable.group({
@@ -344,6 +396,7 @@ export class Settings {
   });
   protected loadEquipment(): void {
     this.equipmentError.set('');
+    this.equipmentErrorRef.set(null);
     this.api
       .equipment()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -357,7 +410,7 @@ export class Settings {
             else if (refreshed.version > current.version) this.editEquipment(refreshed);
           }
         },
-        error: (e) => this.equipmentError.set(errorMessage(e)),
+        error: (e) => this.setSectionError(this.equipmentError, this.equipmentErrorRef, e),
       });
   }
   protected equipmentName(id?: string | null): string {
@@ -423,23 +476,42 @@ export class Settings {
     // On failure the typed name stays in the form.
     if (saved) this.cancelEquipment();
   }
-  // Reversible: a deactivated machine keeps its bookings and can be reactivated.
-  protected async toggleEquipment(item: Equipment): Promise<void> {
-    if (this.savingEquipment()) return;
-    await this.persistEquipment(
-      {
-        name: item.name,
-        active: !item.active,
-        // Deactivating always exits maintenance; the API rejects inactive + inMaintenance.
-        inMaintenance: !item.active && (item.inMaintenance ?? false),
-        published: item.published ?? false,
-        publicDescription: item.publicDescription ?? null,
-      },
-      item,
-      item.active
-        ? `«${item.name}» desativada. As marcações existentes mantêm-se; deixa de haver novas vagas com esta máquina.`
-        : `«${item.name}» reativada.`,
-    );
+  // Deactivating blocks new slots for the machine, so require confirmation first.
+  protected requestToggleEquipment(item: Equipment): void {
+    if (this.savingEquipment() || this.togglingEquipmentId()) return;
+    if (item.active) {
+      this.confirmDeactivateEquipment.set(item);
+      return;
+    }
+    void this.applyEquipmentActive(item, true);
+  }
+  protected async confirmEquipmentDeactivation(): Promise<void> {
+    const target = this.confirmDeactivateEquipment();
+    if (!target) return;
+    await this.applyEquipmentActive(target, false);
+  }
+  private async applyEquipmentActive(item: Equipment, nextActive: boolean): Promise<void> {
+    if (this.savingEquipment() || this.togglingEquipmentId()) return;
+    this.togglingEquipmentId.set(item.id);
+    try {
+      await this.persistEquipment(
+        {
+          name: item.name,
+          active: nextActive,
+          // Deactivating always exits maintenance; the API rejects inactive + inMaintenance.
+          inMaintenance: nextActive && (item.inMaintenance ?? false),
+          published: item.published ?? false,
+          publicDescription: item.publicDescription ?? null,
+        },
+        item,
+        nextActive
+          ? `«${item.name}» reativada.`
+          : `«${item.name}» desativada. As marcações existentes mantêm-se; deixa de haver novas vagas com esta máquina.`,
+      );
+    } finally {
+      this.confirmDeactivateEquipment.set(null);
+      this.togglingEquipmentId.set(null);
+    }
   }
   private async persistEquipment(
     value: {
@@ -455,7 +527,8 @@ export class Settings {
   ): Promise<boolean> {
     this.savingEquipment.set(true);
     this.equipmentError.set('');
-    this.notice.set('');
+    this.equipmentErrorRef.set(null);
+    this.clearSectionNotice('maquinas');
     try {
       const saved = await firstValueFrom(this.api.saveEquipment(value, original));
       if (original && this.editingEquipment()?.id === original.id) {
@@ -463,10 +536,10 @@ export class Settings {
         else this.cancelEquipment();
       }
       this.loadEquipment();
-      this.notice.set(message);
+      this.showSuccess('maquinas', message);
       return true;
     } catch (e) {
-      this.equipmentError.set(errorMessage(e));
+      this.setSectionError(this.equipmentError, this.equipmentErrorRef, e);
       return false;
     } finally {
       this.savingEquipment.set(false);
@@ -496,9 +569,16 @@ export class Settings {
         this.newPractitionerTypeName.set('');
         this.showQuickPractitionerType.set(false);
       }
-      this.notice.set(`Tipo «${created.name}» criado e selecionado com sucesso.`);
+      this.showSuccess(
+        kind === 'Service' ? 'servicos' : 'equipa',
+        `Tipo «${created.name}» criado e selecionado com sucesso.`,
+      );
     } catch (e) {
-      this.typesError.set(errorMessage(e));
+      if (kind === 'Service') {
+        this.setSectionError(this.servicesError, this.servicesErrorRef, e);
+      } else {
+        this.setSectionError(this.practitionersError, this.practitionersErrorRef, e);
+      }
     } finally {
       this.savingQuickType.set(false);
     }
@@ -521,17 +601,59 @@ export class Settings {
   protected async createPresetType(kind: CatalogType['kind'], name: string): Promise<void> {
     if (this.savingType()) return;
     this.savingType.set(true);
+    this.typesError.set('');
+    this.typesErrorRef.set(null);
     try {
       const created = await firstValueFrom(this.api.saveCatalogType({ kind, name }, null));
       this.types.update((current) => [...current, created]);
-      this.notice.set(`Tipo «${created.name}» adicionado ao catálogo.`);
+      this.showSuccess('tipos', `Tipo «${created.name}» adicionado ao catálogo.`);
     } catch (e) {
-      this.typesError.set(errorMessage(e));
+      this.setSectionError(this.typesError, this.typesErrorRef, e);
     } finally {
       this.savingType.set(false);
     }
   }
+  protected hasUnsavedServiceChanges(): boolean {
+    if (!this.showServiceForm()) return false;
+    const raw = this.serviceForm.getRawValue();
+    const original = this.editingService();
+    return (
+      raw.name !== (original?.name ?? '') ||
+      Number(raw.durationMinutes) !== (original?.durationMinutes ?? 45) ||
+      Number(raw.price) !== (original?.price ?? 0) ||
+      raw.typeId !== (original?.typeId ?? '') ||
+      raw.equipmentId !== (original?.equipmentId ?? '') ||
+      raw.machineOnly !== (original?.occupiesPractitioner === false) ||
+      raw.description !== (original?.description ?? '')
+    );
+  }
   protected editService(service: Service | null): void {
+    if (this.showServiceForm() && this.hasUnsavedServiceChanges()) {
+      this.pendingServiceAction.set(service ? { kind: 'edit', service } : { kind: 'new' });
+      return;
+    }
+    this.applyEditService(service);
+  }
+  protected requestCloseServiceForm(): void {
+    if (this.showServiceForm() && this.hasUnsavedServiceChanges()) {
+      this.pendingServiceAction.set({ kind: 'close' });
+      return;
+    }
+    this.closeServiceForm();
+  }
+  protected confirmDiscardServiceChanges(): void {
+    const pending = this.pendingServiceAction();
+    this.pendingServiceAction.set(null);
+    if (!pending) return;
+    if (pending.kind === 'close') {
+      this.closeServiceForm();
+    } else if (pending.kind === 'new') {
+      this.applyEditService(null);
+    } else {
+      this.applyEditService(pending.service);
+    }
+  }
+  private applyEditService(service: Service | null): void {
     this.editingService.set(service);
     this.serviceForm.reset({
       name: service?.name ?? '',
@@ -543,6 +665,19 @@ export class Settings {
       description: service?.description ?? '',
     });
     this.showServiceForm.set(true);
+  }
+  private closeServiceForm(): void {
+    this.editingService.set(null);
+    this.showServiceForm.set(false);
+    this.serviceForm.reset({
+      name: '',
+      description: '',
+      durationMinutes: 45,
+      price: 0,
+      typeId: '',
+      equipmentId: '',
+      machineOnly: false,
+    });
   }
   protected editPractitioner(practitioner: Practitioner | null): void {
     this.editingPractitioner.set(practitioner);
@@ -556,7 +691,9 @@ export class Settings {
   protected readonly showPractitionerForm = signal(false);
   protected readonly loading = signal(true);
   protected readonly error = signal('');
-  protected readonly notice = signal('');
+  protected readonly errorRef = signal<string | null>(null);
+  protected readonly practitionersError = signal('');
+  protected readonly practitionersErrorRef = signal<string | null>(null);
   protected readonly savingService = signal(false);
   protected readonly savingPractitioner = signal(false);
   protected readonly euros = euros;
@@ -626,6 +763,7 @@ export class Settings {
   protected load(): void {
     this.loading.set(true);
     this.error.set('');
+    this.errorRef.set(null);
     this.api
       .workspace()
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -636,7 +774,7 @@ export class Settings {
           this.loading.set(false);
         },
         error: (e) => {
-          this.error.set(errorMessage(e));
+          this.setSectionError(this.error, this.errorRef, e);
           this.loading.set(false);
         },
       });
@@ -646,7 +784,8 @@ export class Settings {
     if (this.serviceForm.invalid || this.savingService()) return;
     this.savingService.set(true);
     this.servicesError.set('');
-    this.notice.set('');
+    this.servicesErrorRef.set(null);
+    this.clearSectionNotice('servicos');
     try {
       const original = this.editingService();
       const { machineOnly, ...value } = this.serviceForm.getRawValue();
@@ -661,35 +800,29 @@ export class Settings {
         original ? this.api.updateService(original, data) : this.api.createService(data),
       );
       this.services.reload(true);
-      this.editingService.set(null);
-      this.showServiceForm.set(false);
-      this.serviceForm.reset({
-        name: '',
-        description: '',
-        durationMinutes: 45,
-        price: 0,
-        equipmentId: '',
-        machineOnly: false,
-      });
-      this.notice.set(
+      this.closeServiceForm();
+      this.showSuccess(
+        'servicos',
         original ? 'Serviço atualizado.' : 'Serviço criado. Já pode ser usado nas marcações.',
       );
     } catch (e) {
-      this.servicesError.set(errorMessage(e));
+      this.setSectionError(this.servicesError, this.servicesErrorRef, e);
     } finally {
       this.savingService.set(false);
     }
   }
   protected async addPractitioner(): Promise<void> {
     if (this.session.user()?.organizationId && !this.editingPractitioner()) {
-      this.error.set('Crie a conta em Funcionários e atribua acesso ao gabinete.');
+      this.practitionersError.set('Crie a conta em Funcionários e atribua acesso ao gabinete.');
+      this.practitionersErrorRef.set(null);
       return;
     }
     this.practitionerForm.markAllAsTouched();
     if (this.practitionerForm.invalid || this.savingPractitioner()) return;
     this.savingPractitioner.set(true);
-    this.error.set('');
-    this.notice.set('');
+    this.practitionersError.set('');
+    this.practitionersErrorRef.set(null);
+    this.clearSectionNotice('equipa');
     try {
       const original = this.editingPractitioner();
       const value = this.practitionerForm.getRawValue();
@@ -700,13 +833,15 @@ export class Settings {
           : this.api.createPractitioner(data.name, data.typeId),
       );
       this.practitioners.reload(true);
+      this.editingPractitioner.set(null);
       this.showPractitionerForm.set(false);
       this.practitionerForm.reset();
-      this.notice.set(
+      this.showSuccess(
+        'equipa',
         original ? 'Profissional atualizado.' : 'Profissional criado. Já aparece na agenda.',
       );
     } catch (e) {
-      this.error.set(errorMessage(e));
+      this.setSectionError(this.practitionersError, this.practitionersErrorRef, e);
     } finally {
       this.savingPractitioner.set(false);
     }

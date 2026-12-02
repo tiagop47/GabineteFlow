@@ -17,7 +17,10 @@
   </gf-page-header>
 
   @if (error()) {
-  <gf-alert tone="danger">{{ error() }}</gf-alert>
+  <gf-alert tone="danger">
+    {{ error() }}
+    <gf-error-reference [reference]="errorRef()" />
+  </gf-alert>
   } @if (success()) {
   <div class="flex flex-wrap items-center gap-3">
     <gf-alert tone="success">{{ success() }}</gf-alert>
@@ -76,31 +79,65 @@
           <span class="text-sm text-muted" role="status">Nenhum cliente encontrado.</span>
           }
         </label>
-        <label class="block">
-          Serviço
-          <select
-            gfField
-            id="waitlist-service"
-            name="serviceId"
-            [attr.aria-invalid]="formErrors().serviceId ? 'true' : null"
-            [attr.aria-describedby]="formErrors().serviceId ? 'waitlist-service-error' : null"
-            [(ngModel)]="serviceId"
-            (ngModelChange)="clearFormFieldError('serviceId')"
-            required
-          >
-            <option value="">Selecione o serviço</option>
-            @for (service of services(); track service.id) {
-            <option [value]="service.id">
-              {{ service.name }} · {{ service.durationMinutes }} min
-            </option>
-            }
-          </select>
-          @if (formErrors().serviceId; as err) {
-          <span id="waitlist-service-error" class="text-xs text-danger" role="alert"
+        <div class="block">
+          <label for="waitlist-service" class="block">
+            Serviço
+            <select
+              gfField
+              id="waitlist-service"
+              name="serviceId"
+              [attr.aria-invalid]="formErrors().serviceId ? 'true' : null"
+              [attr.aria-describedby]="
+                formErrors().serviceId
+                  ? 'waitlist-service-error'
+                  : servicesStatus() !== 'loaded' || !services().length
+                    ? 'waitlist-service-status'
+                    : null
+              "
+              [(ngModel)]="serviceId"
+              (ngModelChange)="clearFormFieldError('serviceId')"
+              required
+            >
+              <option value="">
+                {{ servicesStatus() === 'loading' ? 'A carregar serviços…' : servicesStatus() ===
+                'error' ? 'Serviços indisponíveis' : !services().length ? 'Sem serviços
+                configurados' : 'Selecione o serviço' }}
+              </option>
+              @for (service of services(); track service.id) {
+              <option [value]="service.id">
+                {{ service.name }} · {{ service.durationMinutes }} min
+              </option>
+              }
+            </select>
+          </label>
+          @if (servicesStatus() === 'loading') {
+          <span id="waitlist-service-status" class="mt-1 block text-sm text-muted" role="status">
+            A carregar serviços…
+          </span>
+          } @else if (servicesStatus() === 'error') {
+          <gf-alert id="waitlist-service-status" tone="danger" class="mt-2">
+            Não foi possível carregar os serviços. {{ servicesError() }}
+            <gf-error-reference [reference]="servicesErrorRef()" />
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              class="mt-2 block"
+              (click)="loadServices()"
+            >
+              Tentar novamente
+            </button>
+          </gf-alert>
+          } @else if (!services().length) {
+          <span id="waitlist-service-status" class="mt-1 block text-sm text-muted" role="status">
+            Ainda não existem serviços ativos configurados neste gabinete.
+          </span>
+          } @if (formErrors().serviceId; as err) {
+          <span id="waitlist-service-error" class="mt-1 block text-xs text-danger" role="alert"
             >{{ err }}</span
           >
           }
-        </label>
+        </div>
         <label class="block">
           Profissional preferido
           <select gfField name="practitionerId" [(ngModel)]="practitionerId">
@@ -147,7 +184,10 @@
           }
         </label>
         @if (formError()) {
-        <gf-alert tone="danger" class="md:col-span-2">{{ formError() }}</gf-alert>
+        <gf-alert tone="danger" class="md:col-span-2">
+          {{ formError() }}
+          <gf-error-reference [reference]="formErrorRef()" />
+        </gf-alert>
         }
         <div class="md:col-span-2">
           <button
@@ -183,12 +223,18 @@
       </button>
     </div>
     @if (approvalError() && !selectedSuggestion()) {
-    <gf-alert tone="danger">{{ approvalError() }}</gf-alert>
+    <gf-alert tone="danger">
+      {{ approvalError() }}
+      <gf-error-reference [reference]="approvalErrorRef()" />
+    </gf-alert>
     } @if (loadingVacancies()) {
     <p class="sr-only" role="status">A carregar as vagas…</p>
     <gf-skeleton shape="block" />
     } @else if (vacanciesError()) {
-    <gf-alert tone="danger">Não foi possível carregar as vagas. {{ vacanciesError() }}</gf-alert>
+    <gf-alert tone="danger">
+      Não foi possível carregar as vagas. {{ vacanciesError() }}
+      <gf-error-reference [reference]="vacanciesErrorRef()" />
+    </gf-alert>
     } @else if (!vacancies().length) {
     <gf-empty-state
       title="Sem vagas por preencher"
@@ -228,9 +274,10 @@
         <p class="sr-only" role="status">A procurar sugestões…</p>
         <gf-skeleton shape="block" />
         } @else if (suggestionError()) {
-        <gf-alert tone="danger"
-          >Não foi possível carregar as sugestões. {{ suggestionError() }}</gf-alert
-        >
+        <gf-alert tone="danger">
+          Não foi possível carregar as sugestões. {{ suggestionError() }}
+          <gf-error-reference [reference]="suggestionErrorRef()" />
+        </gf-alert>
         <button
           gfButton
           [disabled]="busy()"
@@ -254,7 +301,10 @@
         @if (suggestion.patientPhone) {
         <gf-whatsapp-contact [phone]="suggestion.patientPhone" />
         } @if (approvalError()) {
-        <gf-alert tone="danger">{{ approvalError() }}</gf-alert>
+        <gf-alert tone="danger">
+          {{ approvalError() }}
+          <gf-error-reference [reference]="approvalErrorRef()" />
+        </gf-alert>
         }
         <div class="flex flex-wrap gap-2">
           <button
@@ -315,16 +365,20 @@
       Lista de espera e histórico
     </h2>
     @if (cancelError() && !pendingCancel()) {
-    <gf-alert tone="danger">{{ cancelError() }}</gf-alert>
+    <gf-alert tone="danger">
+      {{ cancelError() }}
+      <gf-error-reference [reference]="cancelErrorRef()" />
+    </gf-alert>
     } @if (cancelNotice()) {
     <gf-alert tone="success">{{ cancelNotice() }}</gf-alert>
     } @if (loadingWaitlist()) {
     <p class="sr-only" role="status">A carregar a lista de espera…</p>
     <gf-skeleton shape="block" />
     } @else if (waitlistError()) {
-    <gf-alert tone="danger"
-      >Não foi possível carregar a lista de espera. {{ waitlistError() }}</gf-alert
-    >
+    <gf-alert tone="danger">
+      Não foi possível carregar a lista de espera. {{ waitlistError() }}
+      <gf-error-reference [reference]="waitlistErrorRef()" />
+    </gf-alert>
     <button
       gfButton
       [disabled]="busy() || loadingWaitlist()"
@@ -410,7 +464,10 @@
       sugerido para vagas canceladas.
     </p>
     @if (cancelError()) {
-    <gf-alert tone="danger" class="mt-4">{{ cancelError() }}</gf-alert>
+    <gf-alert tone="danger" class="mt-4">
+      {{ cancelError() }}
+      <gf-error-reference [reference]="cancelErrorRef()" />
+    </gf-alert>
     }
     <div class="mt-6 flex flex-wrap justify-end gap-2">
       @if (cancelStale()) {

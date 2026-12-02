@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { of, Subject, throwError } from 'rxjs';
 import { Availability, AvailabilityApi } from './availability-api';
 import { AvailabilityEditor } from './availability-editor';
@@ -139,7 +139,7 @@ describe('Horário do profissional', () => {
     ).toBe('09:00');
     expect(api.update.mock.calls[0][1].version).toBe(3);
 
-    // Reloading after 412 loads the fresher server version and allows saving.
+    // Reloading after 412 keeps proposed changes for review and allows confirming on version 4.
     api.get.mockReturnValue(
       of({
         ...initial,
@@ -152,16 +152,17 @@ describe('Horário do profissional', () => {
       b.textContent?.includes('Atualizar dados'),
     )!;
     expect(reloadBtn).toBeDefined();
-    expect(element.textContent).toContain('substitui as alterações por guardar');
+    expect(element.textContent).toContain('mantendo as alterações propostas para revisão');
     reloadBtn.click();
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
 
     api.update.mockReturnValue(of({ ...initial, enforced: true, version: 5 }));
-    element
-      .querySelector('form')!
-      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const confirmBtn = Array.from(element.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Confirmar e guardar horário'),
+    )!;
+    confirmBtn.click();
     await fixture.whenStable();
     expect(api.update.mock.calls[1][1].version).toBe(4);
   });
@@ -283,16 +284,16 @@ describe('Horário do profissional', () => {
 
     // Removing a closed date can be undone inline; starting a save clears undo while pending and after completion.
     element
-      .querySelector<HTMLButtonElement>('button[aria-label="Remover ausência de 2030-05-01"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label="Remover ausência de 01/05/2030"]')!
       .click();
     fixture.detectChanges();
-    expect(element.querySelector('ul')?.textContent).not.toContain('2030-05-01');
+    expect(element.querySelector('ul')?.textContent).not.toContain('01/05/2030');
     button('Anular')!.click();
     fixture.detectChanges();
-    expect(element.querySelector('ul')?.textContent).toContain('2030-05-01');
+    expect(element.querySelector('ul')?.textContent).toContain('01/05/2030');
 
     element
-      .querySelector<HTMLButtonElement>('button[aria-label="Remover ausência de 2030-05-01"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label="Remover ausência de 01/05/2030"]')!
       .click();
     fixture.detectChanges();
     expect(button('Anular')).toBeDefined();
@@ -508,5 +509,219 @@ describe('Horário do profissional', () => {
 
     expect(api.get).toHaveBeenCalledTimes(2);
     expect(element.querySelector('form')).not.toBeNull();
+  });
+
+  it('CX-117: após 412, mantém horas e ausências propostas durante a releitura e pede revisão antes de aplicar à nova versão', async () => {
+    api.get.mockReturnValueOnce(
+      of({
+        ...initial,
+        enforced: true,
+        windows: [{ dayOfWeek: 1, startMinute: 540, endMinute: 780 }],
+        closedDates: [],
+        version: 3,
+      }),
+    );
+    api.update.mockReturnValueOnce(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 412,
+            headers: new HttpHeaders({ 'X-Correlation-Id': '0HM0000000001:00000017' }),
+          }),
+      ),
+    );
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
+
+    // User proposes 08:30 start and adds closed date 2030-07-10.
+    const startInput = element.querySelector<HTMLInputElement>('#start-0')!;
+    startInput.value = '08:30';
+    startInput.dispatchEvent(new Event('input'));
+    const dateInput = element.querySelector<HTMLInputElement>('#closed-date')!;
+    dateInput.value = '2030-07-10';
+    dateInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    button('Adicionar ausência')!.click();
+    fixture.detectChanges();
+
+    // Save hits 412.
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(button('Atualizar dados')).toBeDefined();
+    });
+    expect(element.textContent).not.toContain('substitui as alterações por guardar');
+    expect(element.querySelector('gf-error-reference button')?.textContent?.trim()).toBe(
+      'Copiar referência',
+    );
+
+    // Reload returns version 4 with different server data; draft must be preserved for review.
+    api.get.mockReturnValueOnce(
+      of({
+        ...initial,
+        enforced: true,
+        windows: [{ dayOfWeek: 2, startMinute: 600, endMinute: 840 }],
+        closedDates: ['2030-08-01'],
+        version: 4,
+      }),
+    );
+    button('Atualizar dados')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // Proposed draft is kept intact!
+    expect((element.querySelector('#start-0') as HTMLInputElement).value).toBe('08:30');
+    expect(element.querySelector('ul')?.textContent).toContain('10/07/2030');
+    // Current server version summary is displayed in warning alert for review.
+    const reviewAlert = element.querySelector('gf-alert[tone="warning"]');
+    expect(reviewAlert?.textContent).toContain('01/08/2030');
+    expect(reviewAlert?.textContent).toContain('10:00');
+
+    // Plain form submit must not overwrite until explicit confirm button is clicked.
+    api.update.mockClear();
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    expect(api.update).not.toHaveBeenCalled();
+
+    // Clicking Confirmar e guardar horário sends version 4 with preserved proposed edits.
+    api.update.mockReturnValueOnce(
+      of({
+        ...initial,
+        enforced: true,
+        windows: [{ dayOfWeek: 1, startMinute: 510, endMinute: 780 }],
+        closedDates: ['2030-07-10'],
+        version: 5,
+      }),
+    );
+    button('Confirmar e guardar horário')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.update).toHaveBeenCalledWith(
+      'professional-a',
+      expect.objectContaining({
+        version: 4,
+        windows: [{ dayOfWeek: 1, startMinute: 510, endMinute: 780 }],
+        closedDates: ['2030-07-10'],
+      }),
+    );
+    expect(element.querySelector('gf-alert[tone="warning"]')).toBeNull();
+  });
+
+  it('CX-117: preserva o rascunho se o componente pai re-emitir o mesmo profissional durante a revisão de conflito ou edição', async () => {
+    api.get.mockReturnValueOnce(
+      of({
+        ...initial,
+        enforced: true,
+        windows: [{ dayOfWeek: 1, startMinute: 540, endMinute: 780 }],
+        closedDates: [],
+        version: 3,
+      }),
+    );
+    api.update.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(element.querySelectorAll('button')).find((b) => b.textContent?.includes(label));
+
+    // Edit draft and hit 412.
+    const startInput = element.querySelector<HTMLInputElement>('#start-0')!;
+    startInput.value = '08:30';
+    startInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Re-emitting the same practitioner id during normal editing must not reset the form or refetch.
+    fixture.componentRef.setInput('practitioner', {
+      id: initial.practitionerId,
+      name: 'Ana Silva',
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(api.get).toHaveBeenCalledTimes(1);
+    expect((element.querySelector('#start-0') as HTMLInputElement).value).toBe('08:30');
+
+    // Trigger 412 -> reload -> enter 'confirm' state.
+    element
+      .querySelector('form')!
+      .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(button('Atualizar dados')).toBeDefined();
+    });
+    api.get.mockReturnValueOnce(
+      of({
+        ...initial,
+        enforced: true,
+        windows: [{ dayOfWeek: 2, startMinute: 600, endMinute: 840 }],
+        closedDates: ['2030-08-01'],
+        version: 4,
+      }),
+    );
+    button('Atualizar dados')!.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(element.querySelector('gf-alert[tone="warning"]')).not.toBeNull();
+    expect(api.get).toHaveBeenCalledTimes(2);
+
+    // Parent re-emits the same practitioner object while conflict() === 'confirm'.
+    api.get.mockReturnValueOnce(
+      of({
+        ...initial,
+        enforced: true,
+        windows: [{ dayOfWeek: 3, startMinute: 660, endMinute: 900 }],
+        closedDates: ['2030-09-01'],
+        version: 5,
+      }),
+    );
+    fixture.componentRef.setInput('practitioner', {
+      id: initial.practitionerId,
+      name: 'Ana Atualizada',
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.get).toHaveBeenCalledTimes(2);
+    expect((element.querySelector('#start-0') as HTMLInputElement).value).toBe('08:30');
+    expect(element.querySelector('gf-alert[tone="warning"]')).not.toBeNull();
+
+    // Even if an explicit reload occurs while conflict() === 'confirm', draft is still preserved.
+    (fixture.componentInstance as unknown as { reload: () => void }).reload();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(api.get).toHaveBeenCalledTimes(3);
+    expect((element.querySelector('#start-0') as HTMLInputElement).value).toBe('08:30');
+    expect(element.querySelector('gf-alert[tone="warning"]')).not.toBeNull();
+  });
+
+  it('handover: apresenta datas de ausência em formato dd/mm/aaaa e não ISO', async () => {
+    api.get.mockReturnValueOnce(
+      of({
+        ...initial,
+        closedDates: ['2030-05-01'],
+      }),
+    );
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('ul')?.textContent).toContain('01/05/2030');
+    expect(element.querySelector('ul')?.textContent).not.toContain('2030-05-01');
+    const removeBtn = element.querySelector<HTMLButtonElement>(
+      'button[aria-label="Remover ausência de 01/05/2030"]',
+    );
+    expect(removeBtn).not.toBeNull();
+    removeBtn!.click();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Última remoção: ausência de 01/05/2030.');
   });
 });

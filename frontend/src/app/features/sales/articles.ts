@@ -19,12 +19,13 @@ import {
 } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
-import { catchError, firstValueFrom, of } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { euros } from '../../core/clinic-time';
-import { errorMessage } from '../../core/errors';
+import { errorDetails } from '../../core/errors';
 import { Article, ArticleFamily, ArticleKind, Service } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
+import { ErrorReference } from '../../shared/error-reference';
 import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
 import { PageHeader } from '../../shared/ui/page-header';
@@ -54,6 +55,7 @@ const integer = (control: AbstractControl): ValidationErrors | null => {
     FormsModule,
     RouterLink,
     Dialog,
+    ErrorReference,
     Icon,
     ListPages,
     PageHeader,
@@ -76,7 +78,9 @@ export class Articles implements OnInit {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly errorRef = signal<string | null>(null);
   protected readonly formError = signal('');
+  protected readonly formErrorRef = signal<string | null>(null);
   protected readonly notice = signal('');
   protected readonly articles = signal<Article[]>([]);
   protected readonly families = signal<ArticleFamily[]>([]);
@@ -107,6 +111,7 @@ export class Articles implements OnInit {
     | null
   >(null);
   protected readonly deactivationError = signal('');
+  protected readonly deactivationErrorRef = signal<string | null>(null);
   protected readonly deactivationNeedsRefresh = signal(false);
   protected readonly deactivationStatus = signal('');
   private readonly cancelDeactivationButton = viewChild<ElementRef<HTMLButtonElement>>(
@@ -119,13 +124,18 @@ export class Articles implements OnInit {
     });
   }
 
+  protected readonly anyServiceValue = '__ANY__';
   protected readonly packTemplates = signal<SessionPackTemplate[]>([]);
   protected readonly packTemplatesFailed = signal(false);
   protected readonly services = signal<Service[]>([]);
+  protected readonly servicesStatus = signal<'loading' | 'loaded' | 'error'>('loading');
+  protected readonly servicesError = signal('');
+  protected readonly servicesErrorRef = signal<string | null>(null);
   protected readonly packFormOpen = signal(false);
   protected readonly confirmPackDiscard = signal(false);
   protected readonly packEditing = signal<SessionPackTemplate | null>(null);
   protected readonly packFormError = signal('');
+  protected readonly packFormErrorRef = signal<string | null>(null);
 
   // Packs only apply to local articles; an article already templated cannot get a second one.
   protected readonly packArticleOptions = computed(() => {
@@ -139,10 +149,18 @@ export class Articles implements OnInit {
       .sort((a, b) => a.name.localeCompare(b.name, 'pt')),
   );
 
+  // Keep the current service option visible when editing a pack whose service is inactive or unreadable.
+  protected readonly missingEditedServiceOption = computed(() => {
+    const editing = this.packEditing();
+    if (!editing?.serviceId) return null;
+    if (this.packServiceOptions().some((service) => service.id === editing.serviceId)) return null;
+    return { id: editing.serviceId, name: editing.serviceName ?? 'Serviço atual' };
+  });
+
   protected readonly packForm = inject(FormBuilder).group({
     articleId: ['', Validators.required],
     sessionCount: [10, [Validators.required, Validators.min(1), Validators.max(200), integer]],
-    serviceId: [''],
+    serviceId: ['', Validators.required],
     validityDays: [null as number | null, [Validators.min(1), Validators.max(3650), integer]],
     active: [true],
   });
@@ -203,29 +221,63 @@ export class Articles implements OnInit {
     if (this.busy()) return;
     this.loading.set(true);
     this.busy.set(true);
+    this.servicesStatus.set('loading');
+    this.servicesError.set('');
+    this.servicesErrorRef.set(null);
     try {
-      // The catalog stays usable even if the packs endpoints are not reachable yet, but a
-      // failed read is shown as an error: an empty list would hide real templates.
-      const [families, articles, packTemplates, services] = await Promise.all([
+      // The catalog stays usable even if the packs or services endpoints are not reachable yet,
+      // but failed reads are shown as errors rather than disguised as empty lists.
+      const [families, articles, packTemplates, servicesResult] = await Promise.all([
         firstValueFrom(this.api.articleFamilies()),
         firstValueFrom(this.api.articles()),
         firstValueFrom(this.packs.templates()).then(
           (templates) => ({ failed: false, templates }),
           () => ({ failed: true, templates: [] as SessionPackTemplate[] }),
         ),
-        firstValueFrom(this.api.services().pipe(catchError(() => of([])))),
+        firstValueFrom(this.api.services()).then(
+          (list) => ({ failed: false as const, list }),
+          (error) => ({ failed: true as const, error }),
+        ),
       ]);
       this.families.set(families);
       this.articles.set(articles);
       this.packTemplatesFailed.set(packTemplates.failed);
       this.packTemplates.set(packTemplates.templates);
-      this.services.set(services);
+      if (servicesResult.failed) {
+        const details = errorDetails(servicesResult.error);
+        this.servicesStatus.set('error');
+        this.servicesError.set(details.message);
+        this.servicesErrorRef.set(details.reference);
+      } else {
+        this.services.set(servicesResult.list);
+        this.servicesStatus.set('loaded');
+      }
       this.error.set('');
+      this.errorRef.set(null);
     } catch (error) {
-      this.error.set(errorMessage(error));
+      const details = errorDetails(error);
+      this.error.set(details.message);
+      this.errorRef.set(details.reference);
     } finally {
       this.busy.set(false);
       this.loading.set(false);
+    }
+  }
+
+  protected async reloadServices(): Promise<void> {
+    if (this.servicesStatus() === 'loading') return;
+    this.servicesStatus.set('loading');
+    this.servicesError.set('');
+    this.servicesErrorRef.set(null);
+    try {
+      const list = await firstValueFrom(this.api.services());
+      this.services.set(list);
+      this.servicesStatus.set('loaded');
+    } catch (error) {
+      const details = errorDetails(error);
+      this.servicesStatus.set('error');
+      this.servicesError.set(details.message);
+      this.servicesErrorRef.set(details.reference);
     }
   }
 
@@ -235,6 +287,7 @@ export class Articles implements OnInit {
 
   protected openForm(article: Article | null): void {
     this.formError.set('');
+    this.formErrorRef.set(null);
     this.articleConflict.set(null);
     this.confirmArticleDiscard.set(false);
     this.editing.set(article);
@@ -338,8 +391,11 @@ export class Articles implements OnInit {
           try {
             this.articles.set(await firstValueFrom(this.api.articles()));
             targetError.set('Este artigo foi alterado entretanto. Confira o estado atualizado.');
+            this.errorRefFor(targetError).set(null);
           } catch (reloadError) {
-            targetError.set(errorMessage(reloadError));
+            const details = errorDetails(reloadError);
+            targetError.set(details.message);
+            this.errorRefFor(targetError).set(details.reference);
           }
         },
       );
@@ -367,13 +423,17 @@ export class Articles implements OnInit {
       const latest = articles.find((article) => article.id === id);
       if (!latest || latest.fromXd) {
         this.formError.set('O artigo já não está disponível para edição.');
+        this.formErrorRef.set(null);
         return;
       }
       this.editing.set(latest);
       this.articleConflict.set('confirm');
       this.formError.set('');
+      this.formErrorRef.set(null);
     } catch (error) {
-      this.formError.set(errorMessage(error));
+      const details = errorDetails(error);
+      this.formError.set(details.message);
+      this.formErrorRef.set(details.reference);
     }
   }
 
@@ -474,6 +534,7 @@ export class Articles implements OnInit {
           this.deactivationError.set(
             'O artigo foi alterado. Confira os dados atuais antes de confirmar.',
           );
+          this.deactivationErrorRef.set(null);
         } else {
           this.deactivationStatus.set(
             article ? 'O artigo já está desativado.' : 'O artigo deixou de estar disponível.',
@@ -489,6 +550,7 @@ export class Articles implements OnInit {
           this.deactivationError.set(
             'O pack foi alterado. Confira os dados atuais antes de confirmar.',
           );
+          this.deactivationErrorRef.set(null);
         } else {
           this.deactivationStatus.set(
             template ? 'O pack já está desativado.' : 'O pack deixou de estar disponível.',
@@ -496,9 +558,14 @@ export class Articles implements OnInit {
         }
       }
       this.deactivationNeedsRefresh.set(false);
-      if (this.deactivationStatus()) this.deactivationError.set('');
+      if (this.deactivationStatus()) {
+        this.deactivationError.set('');
+        this.deactivationErrorRef.set(null);
+      }
     } catch (error) {
-      this.deactivationError.set(`Não foi possível atualizar os dados. ${errorMessage(error)}`);
+      const details = errorDetails(error);
+      this.deactivationError.set(`Não foi possível atualizar os dados. ${details.message}`);
+      this.deactivationErrorRef.set(details.reference);
     }
   }
 
@@ -525,12 +592,13 @@ export class Articles implements OnInit {
 
   protected openPackForm(template: SessionPackTemplate | null): void {
     this.packFormError.set('');
+    this.packFormErrorRef.set(null);
     this.confirmPackDiscard.set(false);
     this.packEditing.set(template);
     this.packForm.reset({
       articleId: template?.articleId ?? '',
       sessionCount: template?.sessionCount ?? 10,
-      serviceId: template?.serviceId ?? '',
+      serviceId: template ? (template.serviceId ?? this.anyServiceValue) : '',
       validityDays: template?.validityDays ?? null,
       active: template?.active ?? true,
     });
@@ -546,7 +614,7 @@ export class Articles implements OnInit {
     const value = this.packForm.getRawValue();
     const sessionCount = Number(value.sessionCount);
     const validityDays = value.validityDays ? Number(value.validityDays) : null;
-    const serviceId = value.serviceId || null;
+    const serviceId = value.serviceId === this.anyServiceValue ? null : value.serviceId || null;
     const editing = this.packEditing();
     const saved = await this.run(
       () =>
@@ -642,6 +710,13 @@ export class Articles implements OnInit {
     }
   }
 
+  private errorRefFor(targetError: typeof this.error): typeof this.errorRef {
+    if (targetError === this.formError) return this.formErrorRef;
+    if (targetError === this.packFormError) return this.packFormErrorRef;
+    if (targetError === this.deactivationError) return this.deactivationErrorRef;
+    return this.errorRef;
+  }
+
   private async run<T>(
     action: () => Promise<T>,
     targetError = this.error,
@@ -649,11 +724,15 @@ export class Articles implements OnInit {
   ): Promise<T | null> {
     if (this.busy()) return null;
     this.busy.set(true);
+    const targetRef = this.errorRefFor(targetError);
     targetError.set('');
+    targetRef.set(null);
     try {
       return await action();
     } catch (error) {
-      targetError.set(errorMessage(error));
+      const details = errorDetails(error);
+      targetError.set(details.message);
+      targetRef.set(details.reference);
       await onError?.(error);
       return null;
     } finally {

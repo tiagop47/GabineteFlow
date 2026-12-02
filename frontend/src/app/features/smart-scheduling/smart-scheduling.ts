@@ -26,10 +26,11 @@ import {
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient, Practitioner, Service } from '../../core/models';
-import { errorMessage } from '../../core/errors';
+import { errorDetails } from '../../core/errors';
 import { toInstant } from '../../core/clinic-time';
 import { ListPages, paged } from '../../shared/paged';
 import { Dialog } from '../../shared/dialog';
+import { ErrorReference } from '../../shared/error-reference';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PageHeader } from '../../shared/ui/page-header';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
@@ -46,6 +47,7 @@ interface WaitlistFormErrors {
   selector: 'gf-smart-scheduling',
   imports: [
     Dialog,
+    ErrorReference,
     FormsModule,
     RouterLink,
     WhatsappContact,
@@ -92,15 +94,25 @@ export class SmartScheduling {
   protected readonly selectedSuggestion = signal<Suggestion | null>(null);
   protected readonly patients = signal<Patient[]>([]);
   protected readonly services = signal<Service[]>([]);
+  protected readonly servicesStatus = signal<'loading' | 'loaded' | 'error'>('loading');
+  protected readonly servicesError = signal('');
+  protected readonly servicesErrorRef = signal<string | null>(null);
   protected readonly practitioners = signal<Practitioner[]>([]);
   protected readonly error = signal('');
+  protected readonly errorRef = signal<string | null>(null);
   protected readonly formError = signal('');
+  protected readonly formErrorRef = signal<string | null>(null);
   protected readonly formErrors = signal<WaitlistFormErrors>({});
   protected readonly vacanciesError = signal('');
+  protected readonly vacanciesErrorRef = signal<string | null>(null);
   protected readonly waitlistError = signal('');
+  protected readonly waitlistErrorRef = signal<string | null>(null);
   protected readonly suggestionError = signal('');
+  protected readonly suggestionErrorRef = signal<string | null>(null);
   protected readonly approvalError = signal('');
+  protected readonly approvalErrorRef = signal<string | null>(null);
   protected readonly cancelError = signal('');
+  protected readonly cancelErrorRef = signal<string | null>(null);
   protected readonly cancelStale = signal(false);
   protected readonly cancelNotice = signal('');
   protected readonly pendingCancel = signal<WaitlistEntry | null>(null);
@@ -127,6 +139,16 @@ export class SmartScheduling {
   private generation = 0;
   private vacanciesGeneration = 0;
   private waitlistGeneration = 0;
+  private servicesGeneration = 0;
+  private setErrorState(
+    messageSignal: ReturnType<typeof signal<string>>,
+    refSignal: ReturnType<typeof signal<string | null>>,
+    error: unknown,
+  ): void {
+    const details = errorDetails(error);
+    messageSignal.set(details.message);
+    refSignal.set(details.reference);
+  }
   protected intervalLabel(start: string, end: string): string {
     const from = new Date(start);
     const to = new Date(end);
@@ -161,7 +183,7 @@ export class SmartScheduling {
             // Cancel the previous request as soon as the search text changes.
             switchMap(() => this.clinic.bookingPatients(query)),
             catchError((e) => {
-              this.formError.set(errorMessage(e));
+              this.setErrorState(this.formError, this.formErrorRef, e);
               return of(null);
             }),
           );
@@ -174,23 +196,38 @@ export class SmartScheduling {
           this.searched.set(patients !== null);
           this.patients.set(patients ?? []);
         },
-        error: (e) => this.formError.set(errorMessage(e)),
+        error: (e) => this.setErrorState(this.formError, this.formErrorRef, e),
       });
-    this.clinic
-      .services()
-      .pipe(takeUntilDestroyed())
-      .subscribe({
-        next: (rows) => this.services.set(rows.filter((s) => s.active)),
-        error: (e) => this.error.set(errorMessage(e)),
-      });
+    this.loadServices();
     this.clinic
       .practitioners()
       .pipe(takeUntilDestroyed())
       .subscribe({
         next: (rows) => this.practitioners.set(rows.filter((p) => p.active)),
-        error: (e) => this.error.set(errorMessage(e)),
+        error: (e) => this.setErrorState(this.error, this.errorRef, e),
       });
     void this.reload();
+  }
+  protected loadServices(): void {
+    const generation = ++this.servicesGeneration;
+    this.servicesStatus.set('loading');
+    this.servicesError.set('');
+    this.servicesErrorRef.set(null);
+    this.clinic
+      .services()
+      .pipe(takeUntilDestroyed(this.destroy))
+      .subscribe({
+        next: (rows) => {
+          if (generation !== this.servicesGeneration) return;
+          this.services.set(rows.filter((s) => s.active));
+          this.servicesStatus.set('loaded');
+        },
+        error: (e) => {
+          if (generation !== this.servicesGeneration) return;
+          this.servicesStatus.set('error');
+          this.setErrorState(this.servicesError, this.servicesErrorRef, e);
+        },
+      });
   }
   protected search(value: string): void {
     this.formError.set('');
@@ -236,13 +273,15 @@ export class SmartScheduling {
     const generation = ++this.vacanciesGeneration;
     this.loadingVacancies.set(true);
     this.vacanciesError.set('');
+    this.vacanciesErrorRef.set(null);
     try {
       const vacancies = await firstValueFrom(this.api.vacancies());
       if (generation !== this.vacanciesGeneration) return false;
       this.vacancies.set(vacancies);
       return true;
     } catch (e) {
-      if (generation === this.vacanciesGeneration) this.vacanciesError.set(errorMessage(e));
+      if (generation === this.vacanciesGeneration)
+        this.setErrorState(this.vacanciesError, this.vacanciesErrorRef, e);
       return false;
     } finally {
       if (generation === this.vacanciesGeneration) this.loadingVacancies.set(false);
@@ -253,6 +292,7 @@ export class SmartScheduling {
     this.requestedPage.set(page);
     this.loadingWaitlist.set(true);
     this.waitlistError.set('');
+    this.waitlistErrorRef.set(null);
     try {
       const entries = await firstValueFrom(this.api.list(page));
       if (generation !== this.waitlistGeneration) return false;
@@ -261,7 +301,8 @@ export class SmartScheduling {
       this.totalPages.set(entries.totalPages);
       return true;
     } catch (e) {
-      if (generation === this.waitlistGeneration) this.waitlistError.set(errorMessage(e));
+      if (generation === this.waitlistGeneration)
+        this.setErrorState(this.waitlistError, this.waitlistErrorRef, e);
       return false;
     } finally {
       if (generation === this.waitlistGeneration) this.loadingWaitlist.set(false);
@@ -290,7 +331,14 @@ export class SmartScheduling {
       firstInvalidId ??= 'waitlist-patient';
     }
     if (!this.serviceId) {
-      errors.serviceId = 'Selecione um serviço.';
+      errors.serviceId =
+        this.servicesStatus() === 'loading'
+          ? 'Aguarde o carregamento dos serviços.'
+          : this.servicesStatus() === 'error'
+            ? 'Não foi possível carregar os serviços. Tente novamente antes de guardar.'
+            : !this.services().length
+              ? 'Não existem serviços ativos configurados neste gabinete.'
+              : 'Selecione um serviço.';
       firstInvalidId ??= 'waitlist-service';
     }
     if (!this.earliest) {
@@ -336,7 +384,7 @@ export class SmartScheduling {
       this.showForm.set(false);
       await this.reloadSelection(1);
     } catch (e) {
-      this.formError.set(errorMessage(e));
+      this.setErrorState(this.formError, this.formErrorRef, e);
     } finally {
       this.busy.set(false);
     }
@@ -348,12 +396,14 @@ export class SmartScheduling {
     this.suggestions.set([]);
     this.loadingSuggestions.set(true);
     this.suggestionError.set('');
+    this.suggestionErrorRef.set(null);
     heading?.focus();
     try {
       const rows = await firstValueFrom(this.api.suggestions(vacancy.id));
       if (generation === this.generation) this.suggestions.set(rows);
     } catch (e) {
-      if (generation === this.generation) this.suggestionError.set(errorMessage(e));
+      if (generation === this.generation)
+        this.setErrorState(this.suggestionError, this.suggestionErrorRef, e);
     } finally {
       if (generation === this.generation) this.loadingSuggestions.set(false);
     }
@@ -413,7 +463,7 @@ export class SmartScheduling {
         heading?.focus();
         await this.reloadSelection(this.page(), vacancy);
       } else {
-        this.approvalError.set(errorMessage(e));
+        this.setErrorState(this.approvalError, this.approvalErrorRef, e);
         afterNextRender(() => this.approveButton()?.nativeElement.focus(), {
           injector: this.injector,
         });
@@ -458,7 +508,7 @@ export class SmartScheduling {
           'Este pedido foi alterado ou já foi tratado por outra pessoa. Atualize a lista antes de continuar.',
         );
       } else {
-        this.cancelError.set(errorMessage(e));
+        this.setErrorState(this.cancelError, this.cancelErrorRef, e);
       }
     } finally {
       this.busy.set(false);
