@@ -43,6 +43,10 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
             .HasFilter("\"PendingApproval\"")
             .HasDatabaseName("IX_Appointments_PendingOnline");
         builder
+            .HasIndex(x => new { x.ClinicId, x.EquipmentBusyUntilUtc })
+            .HasFilter("\"EquipmentId\" IS NOT NULL")
+            .HasDatabaseName("IX_Appointments_EquipmentBoardOccupancy");
+        builder
             .HasOne<Equipment>()
             .WithMany()
             .HasForeignKey(x => new { x.ClinicId, x.EquipmentId })
