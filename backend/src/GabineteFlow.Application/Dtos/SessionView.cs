@@ -15,5 +15,15 @@ public sealed record SessionView(
     IReadOnlyList<string>? Capabilities = null,
     bool StaffProfileRequired = false,
     bool MustChangePassword = false,
-    bool HasSigningPin = false
+    bool HasSigningPin = false,
+    SupportContactView? SupportContact = null
+);
+
+/// <summary>Sent only to the company leader and gabinete managers; phones are E.164.</summary>
+public sealed record SupportContactView(
+    string DisplayName,
+    string? Phone,
+    string? WhatsApp,
+    string? Email,
+    string? Schedule
 );
