@@ -1059,6 +1059,58 @@ describe('Área de cliente', () => {
     expect(pastItems[0].querySelector('button')).toBeNull();
   });
 
+  it('retira as ações e mostra Expirado quando o prazo da proposta passa sem recarregar', async () => {
+    // Date and timeouts follow the real clock until the test jumps past the deadline.
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      fixture.detectChanges();
+      http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+      http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+      await settle();
+      flushEquipment([equipmentItem]);
+      flushPacks();
+      http.expectOne(endpoint + '/requests?page=1').flush({
+        timeZone: 'Europe/Lisbon',
+        hasMore: false,
+        items: [
+          {
+            id: 'proposta-a-expirar',
+            startsAt: '2099-05-10T09:00:00Z',
+            serviceName: 'Avaliação',
+            practitionerName: 'Ana',
+            status: 'Proposed',
+            proposalStatus: 'Proposed',
+            proposalVersion: 1,
+            proposedStartsAt: '2099-05-12T10:00:00Z',
+            proposedEndsAt: '2099-05-12T10:30:00Z',
+            proposalExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+          },
+        ],
+      });
+      await settle();
+
+      const root = fixture.nativeElement as HTMLElement;
+      const upcoming = () =>
+        root.querySelector('section[aria-labelledby="portal-upcoming-title"]')!.textContent;
+      expect(upcoming()).toContain('Aceitar horário');
+      expect(upcoming()).not.toContain('Expirado');
+
+      await vi.advanceTimersByTimeAsync(61_000);
+      // Interact only with a sibling card: the requests card must refresh on its own.
+      root
+        .querySelector<HTMLButtonElement>(`${equipmentSection} button[aria-pressed="false"]`)!
+        .click();
+      await settle();
+
+      expect(upcoming()).not.toContain('Aceitar horário');
+      expect(upcoming()).not.toContain('Recusar');
+      expect(upcoming()).toContain('Expirado');
+      http.expectNone(endpoint + '/requests/proposta-a-expirar/proposal/accept');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('aceita proposta com proposalVersion e CSRF do portal, bloqueia duplo clique e não confirma antes de 200', async () => {
     fixture.detectChanges();
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
