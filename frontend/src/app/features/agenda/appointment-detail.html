@@ -75,7 +75,7 @@
     amountInvalid = amount.touched && amount.invalid; @let methodInvalid = method.touched &&
     method.invalid;
     <h3>Registar pagamento</h3>
-    <div class="grid grid-cols-1 gap-4.5 md:grid-cols-2">
+    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
       <div class="min-w-0">
         <label>
           Valor integral (€)
@@ -177,7 +177,7 @@
       Pode reagendar para fora do horário habitual. Os conflitos de cliente e profissional continuam
       a ser verificados.
     </p>
-    <div class="grid grid-cols-1 gap-4.5 md:grid-cols-2">
+    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
       <div class="min-w-0">
         <label>
           Data e hora
@@ -558,22 +558,16 @@
     }<span class="text-xs/copy font-normal text-muted">A faturação é efetuada no XD.</span>
   </div>
   } } @if (session.can('Finance.Read') && details.payment; as payment) {
-  <div
-    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
-    role="status"
-  >
+  <gf-alert tone="success" class="my-3">
     <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
     <p class="my-2">{{ payment.notice || 'O recebimento desta marcação já está guardado.' }}</p>
     <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
       Reimprimir talão
     </button>
-  </div>
+  </gf-alert>
   } @else if ( session.can('Finance.Read') && details.appointment.paymentRecorded &&
   !settlePackResult() ) {
-  <div
-    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
-    role="status"
-  >
+  <gf-alert tone="success" class="my-3">
     @if (details.appointment.expectedPrice === 0) {
     <strong>Marcação liquidada · 0,00 € (isenta)</strong>
     <p class="my-2">Esta marcação foi liquidada como gratuita/isenta de cobrança.</p>
@@ -584,7 +578,7 @@
       Atualizar dados
     </button>
     }
-  </div>
+  </gf-alert>
   } @if (settlePackResult(); as settled) {
   <gf-alert tone="success">
     Sessão descontada do pack — restam
