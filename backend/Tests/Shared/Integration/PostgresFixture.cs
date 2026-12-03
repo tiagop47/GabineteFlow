@@ -173,26 +173,19 @@ public sealed class PostgresFixture : IAsyncLifetime
         if (string.IsNullOrWhiteSpace(admin))
             return;
         database = "gabineteflow_test_" + Guid.NewGuid().ToString("N");
+        // Migrations run once per test process; every fixture still gets its own copy of the migrated schema.
+        var template = await MigratedTemplate.GetAsync(admin);
         await using (var connection = new NpgsqlConnection(admin))
         {
             await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", connection);
+            await using var command = new NpgsqlCommand(
+                $"CREATE DATABASE \"{database}\" TEMPLATE \"{template}\"",
+                connection
+            );
             await command.ExecuteNonQueryAsync();
         }
         Connection = new NpgsqlConnectionStringBuilder(admin) { Database = database }.ConnectionString;
         Factory = new TestFactory(Connection, ClinicId, Xd);
-        await using var scope = Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        await db.Database.MigrateAsync();
-        // Same database layout as a real deployment: the admin schema (wallet, reservations) exists too.
-        await using (
-            var adminDb = new GabineteFlow.Admin.Core.Persistence.AdminDbContext(
-                new DbContextOptionsBuilder<GabineteFlow.Admin.Core.Persistence.AdminDbContext>()
-                    .UseNpgsql(Connection)
-                    .Options
-            )
-        )
-            await adminDb.Database.MigrateAsync();
         var settings = new ConfigurationBuilder()
             .AddInMemoryCollection(
                 new Dictionary<string, string?>
@@ -231,5 +224,82 @@ public sealed class PostgresFixture : IAsyncLifetime
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", connection);
         await command.ExecuteNonQueryAsync();
+    }
+}
+
+/// <summary>
+/// Database migrated once per test process (application and admin schemas, as in a real deployment) and
+/// cloned with CREATE DATABASE ... TEMPLATE by each fixture. Holds no business data: bootstrap stays per fixture.
+/// </summary>
+internal static class MigratedTemplate
+{
+    private static readonly object Gate = new();
+    private static Task<string>? template;
+    private static string? server;
+
+    public static Task<string> GetAsync(string admin)
+    {
+        lock (Gate)
+        {
+            if (template is null)
+            {
+                server = admin;
+                template = CreateAsync(admin);
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => Drop();
+            }
+            return template;
+        }
+    }
+
+    private static async Task<string> CreateAsync(string admin)
+    {
+        // Unique per process: concurrent test processes never clone a template another process is still migrating.
+        var name = "gabineteflow_test_template_" + Guid.NewGuid().ToString("N");
+        await using (var connection = new NpgsqlConnection(admin))
+        {
+            await connection.OpenAsync();
+            await using var command = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
+            await command.ExecuteNonQueryAsync();
+        }
+        var connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
+        // The application's own DbContext configuration applies the migrations, exactly as before.
+        await using (var factory = new TestFactory(connectionString, Guid.NewGuid(), new TestXd()))
+        {
+            await using var scope = factory.Services.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.MigrateAsync();
+        }
+        await using (
+            var adminDb = new GabineteFlow.Admin.Core.Persistence.AdminDbContext(
+                new DbContextOptionsBuilder<GabineteFlow.Admin.Core.Persistence.AdminDbContext>()
+                    .UseNpgsql(connectionString)
+                    .Options
+            )
+        )
+            await adminDb.Database.MigrateAsync();
+        // PostgreSQL refuses to copy a template that still has open sessions, including idle pooled ones
+        // the application opened under derived connection strings. Fixtures wait for this task, so no other
+        // fixture pool exists yet.
+        NpgsqlConnection.ClearAllPools();
+        return name;
+    }
+
+    private static void Drop()
+    {
+        if (server is null || template is not { IsCompletedSuccessfully: true })
+            return;
+        try
+        {
+            using var connection = new NpgsqlConnection(server);
+            connection.Open();
+            using var command = new NpgsqlCommand(
+                $"DROP DATABASE IF EXISTS \"{template.Result}\" WITH (FORCE)",
+                connection
+            );
+            command.ExecuteNonQuery();
+        }
+        catch (NpgsqlException)
+        {
+            // Best effort at process exit; the name keeps the gabineteflow_test_ prefix of disposable databases.
+        }
     }
 }
