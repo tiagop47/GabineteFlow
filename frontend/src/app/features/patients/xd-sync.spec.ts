@@ -104,7 +104,7 @@ describe('XdSync', () => {
     const emitted = vi.fn();
     fixture.componentInstance.synced.subscribe(emitted);
     await settle(fixture);
-    (fixture.nativeElement.querySelector('button.primary') as HTMLButtonElement).click();
+    (fixture.nativeElement.querySelector('button[variant=primary]') as HTMLButtonElement).click();
     await settle(fixture);
     expect(sync).toHaveBeenCalledOnce();
     expect(sync).toHaveBeenCalledWith(preview.planToken);
@@ -150,7 +150,9 @@ describe('XdSync', () => {
       syncXdCustomers: vi.fn(),
     });
     await settle(fixture);
-    const confirm = fixture.nativeElement.querySelector('button.primary') as HTMLButtonElement;
+    const confirm = fixture.nativeElement.querySelector(
+      'button[variant=primary]',
+    ) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     expect(fixture.nativeElement.querySelector('[role=alert]')).not.toBeNull();
   });
@@ -169,9 +171,9 @@ describe('XdSync', () => {
     await settle(fixture);
     expect(calls).toBe(2);
     expect(fixture.nativeElement.textContent).toContain('novas fichas');
-    expect(fixture.nativeElement.querySelector('button.primary')!.hasAttribute('disabled')).toBe(
-      false,
-    );
+    expect(
+      fixture.nativeElement.querySelector('button[variant=primary]')!.hasAttribute('disabled'),
+    ).toBe(false);
   });
 
   it('shows loading state for app-only list, ignores stale page responses, and retries failed page', async () => {

@@ -1,3 +1,4 @@
+import { UiButton } from '../../shared/ui/primitives';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -22,7 +23,7 @@ import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
 @Component({
   selector: 'gf-xd-import',
-  imports: [Dialog, ReactiveFormsModule],
+  imports: [UiButton, Dialog, ReactiveFormsModule],
   templateUrl: './xd-import.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

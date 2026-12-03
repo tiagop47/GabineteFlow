@@ -3,7 +3,11 @@
 } @else if (failed()) {
 <gf-public-state kind="server-error" (retry)="retry()" />
 } @else {
-<a class="skip-link" href="/lojas#main" (click)="focusMain($event, main)">
+<a
+  class="fixed -top-25 left-5 z-100 bg-surface p-2.5 focus:top-2.5 print:hidden!"
+  href="/lojas#main"
+  (click)="focusMain($event, main)"
+>
   Saltar para o conteúdo principal
 </a>
 

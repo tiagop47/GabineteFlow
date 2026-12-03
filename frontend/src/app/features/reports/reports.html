@@ -1,5 +1,8 @@
 @if (!session.hasModule('Reports')) {
-<div class="panel module-upgrade-card">
+<div
+  gfCard
+  class="module-upgrade-card panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+>
   <div class="upgrade-header">
     <span class="upgrade-badge">Módulo adicional</span>
     <h2>Relatórios e auditoria</h2>
@@ -68,11 +71,11 @@
 </div>
 } @else {
 <gf-page-header
-  class="no-print"
+  class="print:hidden!"
   title="Relatórios"
   description="Fecho de caixa cego, conferência com o XD e produtividade por profissional."
 >
-  <div actions class="cash-actions">
+  <div actions class="cash-actions print:hidden!">
     @if (activeTab() === 'cash-close') {
     <button
       type="button"
@@ -126,7 +129,7 @@
 </gf-page-header>
 
 <!-- Tabs Navigation -->
-<div class="tab-nav no-print" role="group" aria-label="Secções de relatórios">
+<div class="tab-nav print:hidden!" role="group" aria-label="Secções de relatórios">
   <button
     type="button"
     class="tab-btn"
@@ -160,7 +163,7 @@
 
 <!-- Printable Official Header for A4 Export -->
 @if (canPrintActiveTab()) {
-<div class="print-only mb-8">
+<div class="mb-8 hidden print:block!">
   <div class="flex items-start justify-between border-b-2 border-ink pb-4">
     <div>
       <h1 class="m-0 text-2xl text-ink">{{ session.user()?.clinicName || 'GabineteFlow' }}</h1>
@@ -187,13 +190,17 @@
 
 <!-- TAB 1: FECHO DE CAIXA CEGO & RECONCILIAÇÃO XD -->
 @if (activeTab() === 'cash-close') {
-<section class="panel" [class.no-print]="!cashConfirmed()">
+<section
+  gfCard
+  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  [class.no-print]="!cashConfirmed()"
+>
   <!-- Formulário de Contagem Cega (Visível apenas em ecrã) -->
-  <div class="blind-box no-print">
+  <div class="blind-box print:hidden!">
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h3 class="m-0 mb-1">Conferência de fim de dia (contagem cega)</h3>
-        <p class="subtle m-0">
+        <p class="m-0 text-sm/copy text-muted">
           Insira o dinheiro real apurado na gaveta e os totais dos terminais sem consultar
           previamente o esperado. Introduza 0 quando o total contado for zero.
         </p>
@@ -212,7 +219,7 @@
       </div>
     </div>
 
-    <p class="subtle mt-4 mb-0 empty:mt-0" role="status">
+    <p class="mt-4 mb-0 text-sm/copy text-muted empty:mt-0" role="status">
       @if (cashRead() === 'loading') { A consultar o fecho guardado deste dia. } @else if (busy() &&
       cashRead() === 'closed') { A reabrir o fecho deste dia. }
     </p>
@@ -234,7 +241,7 @@
         <gf-skeleton width="three-quarters" />
       </div>
       } @if (blindResult()) {
-      <p class="subtle mt-4 mb-0" role="status">
+      <p class="mt-4 mb-0 text-sm/copy text-muted" role="status">
         O fecho deste dia está registado e não pode ser refeito sem ser reaberto.
       </p>
       @if (session.isAdmin()) {
@@ -508,8 +515,12 @@
 
 <!-- TAB 3: RESUMO DO DIA (APENAS LÍDER / ADMIN) -->
 @if (activeTab() === 'daily-summary' && session.isAdmin()) {
-<section class="panel" [class.no-print]="!canPrintDailySummary()">
-  <div class="blind-box no-print">
+<section
+  gfCard
+  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  [class.no-print]="!canPrintDailySummary()"
+>
+  <div class="blind-box print:hidden!">
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div class="min-w-0">
         <h2 class="m-0 mb-1 text-lg font-semibold text-ink">Resumo do dia</h2>
@@ -546,7 +557,7 @@
     }
   </div>
 
-  <p class="no-print sr-only" role="status">
+  <p class="sr-only print:hidden!" role="status">
     @if (loadingDailySummary()) { A carregar o resumo do dia. } @else if (dailySummary(); as loaded)
     { Resumo do dia atualizado às {{ loaded.updatedAt }}. }
   </p>
@@ -698,13 +709,16 @@
 
 <!-- TAB 2: PRODUTIVIDADE CLÍNICA & VENDAS -->
 @if (activeTab() === 'activity') {
-<section class="panel">
+<section
+  gfCard
+  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+>
   <!-- Filtros de Período -->
-  <div class="blind-box no-print">
+  <div class="blind-box print:hidden!">
     <div class="flex flex-wrap items-center justify-between gap-4">
       <div>
         <h3 class="m-0 mb-1">Filtrar período de atividade</h3>
-        <p class="subtle m-0">
+        <p class="m-0 text-sm/copy text-muted">
           Consulte o volume de marcações e faturação por profissional e especialidade.
         </p>
       </div>
@@ -753,7 +767,7 @@
     }
   </div>
 
-  <p class="subtle no-print m-0" role="status">
+  <p class="m-0 text-sm/copy text-muted print:hidden!" role="status">
     @if (activity(); as previous) { Última atualização: {{ previous.updatedAt }}. @if
     (!canPrintActivity()) { Dados da última consulta. } } @else if (loadingActivity()) { A calcular
     o relatório de atividade. }

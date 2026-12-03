@@ -15,11 +15,16 @@
   }
 </gf-page-header>
 @if (mode !== 'employees') {
-<section class="panel establishments-panel">
+<section
+  gfCard
+  class="establishments-panel panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+>
   <div class="panel-header flex flex-wrap items-start justify-between gap-3">
     <div>
       <h2>Gabinetes da empresa</h2>
-      <p class="subtle">Espaços de trabalho e consultórios pertencentes à sua organização.</p>
+      <p class="subtle text-sm/copy text-muted">
+        Espaços de trabalho e consultórios pertencentes à sua organização.
+      </p>
     </div>
     <button
       gfButton
@@ -148,7 +153,7 @@
       Cancelar
     </button>
   </form>
-  <p class="subtle">
+  <p class="subtle text-sm/copy text-muted">
     Para suspender o gabinete em uso, selecione primeiro outro gabinete ativo. A suspensão bloqueia
     o acesso e conserva os dados e as marcações.
   </p>
@@ -156,9 +161,12 @@
 </section>
 } @if (mode !== 'establishments') {
 <div class="team-grid">
-  <section class="panel">
+  <section
+    gfCard
+    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  >
     <h2>Equipa da organização</h2>
-    <p class="subtle">
+    <p class="subtle text-sm/copy text-muted">
       Todas as organizações têm equipa. O líder também faz parte dela; as especialidades são
       opcionais.
     </p>
@@ -246,7 +254,12 @@
     />
     }
   </section>
-  <section class="panel create-panel" #createPanel id="create-employee-panel">
+  <section
+    gfCard
+    class="create-panel panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    #createPanel
+    id="create-employee-panel"
+  >
     <div class="panel-header flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2>Novo funcionário</h2>
@@ -277,12 +290,12 @@
     </div>
     }
     <div id="create-employee-body" [hidden]="!showCreateForm()">
-      <p class="subtle">
+      <p class="subtle text-sm/copy text-muted">
         Cria uma conta real com perfil de Funcionário, acesso à própria agenda e ao gabinete
         escolhido.
       </p>
       <form [formGroup]="createForm" (ngSubmit)="create()">
-        <fieldset class="plain-fieldset grid gap-4" [disabled]="busy()">
+        <fieldset class="m-0 grid min-w-0 gap-4 border-0 p-0" [disabled]="busy()">
           <div class="grid gap-1.5">
             <label for="create-name">Nome</label>
             <input
@@ -296,7 +309,7 @@
               [attr.aria-describedby]="createFieldInvalid('name') ? 'create-name-error' : null"
             />
             @if (createFieldInvalid('name')) {
-            <p class="field-error m-0" id="create-name-error" role="alert">
+            <p class="m-0 text-xs/copy text-danger" id="create-name-error" role="alert">
               {{ createFieldError('name') }}
             </p>
             }
@@ -316,7 +329,7 @@
               "
             />
             @if (createFieldInvalid('username')) {
-            <p class="field-error m-0" id="create-username-error" role="alert">
+            <p class="m-0 text-xs/copy text-danger" id="create-username-error" role="alert">
               {{ createFieldError('username') }}
             </p>
             }
@@ -340,7 +353,7 @@
               disponível.</small
             >
             @if (createFieldInvalid('email')) {
-            <p class="field-error m-0" id="create-email-error" role="alert">
+            <p class="m-0 text-xs/copy text-danger" id="create-email-error" role="alert">
               {{ createFieldError('email') }}
             </p>
             }
@@ -365,7 +378,7 @@
             </gf-password-field>
             <small>Mínimo 15 e máximo 512 caracteres, com uma maiúscula e 3 números.</small>
             @if (createFieldInvalid('password')) {
-            <p class="field-error m-0" id="create-password-error" role="alert">
+            <p class="m-0 text-xs/copy text-danger" id="create-password-error" role="alert">
               {{ createFieldError('password') }}
             </p>
             }
@@ -386,7 +399,7 @@
               } }
             </select>
             @if (createFieldInvalid('establishmentId')) {
-            <p class="field-error m-0" id="create-establishment-error" role="alert">
+            <p class="m-0 text-xs/copy text-danger" id="create-establishment-error" role="alert">
               {{ createFieldError('establishmentId') }}
             </p>
             }
@@ -411,7 +424,7 @@
               "
             />
             @if (createFieldInvalid('transferBufferMinutes')) {
-            <p class="field-error m-0" id="create-transfer-buffer-error" role="alert">
+            <p class="m-0 text-xs/copy text-danger" id="create-transfer-buffer-error" role="alert">
               {{ createFieldError('transferBufferMinutes') }}
             </p>
             }
@@ -428,10 +441,14 @@
   </section>
 </div>
 @if (selected(); as member) {
-<section class="panel details" #memberDetails>
+<section
+  gfCard
+  class="details panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  #memberDetails
+>
   <h2 tabindex="-1">{{ member.name }}</h2>
   <gf-team-agenda-setup [member]="member" (changed)="select($event); load(page())" />
-  <p class="subtle">
+  <p class="subtle text-sm/copy text-muted">
     Email: {{ member.email || 'Não definido' }} @if (member.email) { · {{ member.emailConfirmed ?
     'Confirmado' : 'Por confirmar' }} }
   </p>
@@ -468,13 +485,13 @@
     </button>
   </div>
   } @if (member.active && !hasAgenda(member)) {
-  <p class="subtle">
+  <p class="subtle text-sm/copy text-muted">
     Esta pessoa pertence à equipa, mas ainda não tem agenda no gabinete em uso. Para realizar
     marcações aqui, escolha este gabinete e o papel Funcionário no formulário abaixo. A atribuição
     cria o perfil de agenda ligado à conta, sem criar outra pessoa.
   </p>
   } @if (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') {
-  <p class="subtle">
+  <p class="subtle text-sm/copy text-muted">
     Tem acesso aos gabinetes pela liderança da organização. Se também atende clientes, pode associar
     um perfil de Funcionário ao gabinete para ter agenda, mantendo a liderança.
   </p>
@@ -538,20 +555,20 @@
   </form>
   @if (roleChoice() === 'Practitioner') { @if (currentProfile(); as profile) { @if (profile.name !==
   member.name) {
-  <p class="subtle" id="team-profile-name-warning">
+  <p class="subtle text-sm/copy text-muted" id="team-profile-name-warning">
     O perfil tem um nome antigo. Ao guardar o funcionário, fica com o nome da pessoa.
   </p>
   } } @if (availableProfiles().length) {
-  <p class="subtle">
+  <p class="subtle text-sm/copy text-muted">
     Há perfis de agenda neste gabinete sem funcionário. Ao escolher um, as marcações desse perfil
     passam para esta pessoa e o perfil fica com o nome dela.
   </p>
   } @if (currentProfile()) {
-  <p class="subtle">
+  <p class="subtle text-sm/copy text-muted">
     Só é possível trocar o perfil atual enquanto não tiver marcações, registos clínicos ou horários.
   </p>
   } }
-  <p class="subtle">
+  <p class="subtle text-sm/copy text-muted">
     O perfil de Funcionário dá acesso apenas à própria agenda e aos dados permitidos do gabinete.
     Outros papéis devem ser atribuídos explicitamente.
   </p>
@@ -567,7 +584,7 @@
     <div class="advanced-body">
       @if (!isLeaderSelf(member)) {
       <h3>O que pode ver</h3>
-      <p class="subtle">
+      <p class="subtle text-sm/copy text-muted">
         Por omissão, cada funcionário vê e gere apenas a própria agenda; as opções abaixo alargam-no
         em todos os gabinetes da empresa.
       </p>
@@ -588,7 +605,7 @@
         >
         <details class="permission-help">
           <summary>Saber mais</summary>
-          <p class="subtle">{{ option.hint }}</p>
+          <p class="subtle text-sm/copy text-muted">{{ option.hint }}</p>
         </details>
         }
       </div>
@@ -596,7 +613,7 @@
       <div class="danger-zone">
         <div>
           <strong>Repor palavra-passe</strong>
-          <p class="subtle">
+          <p class="subtle text-sm/copy text-muted">
             Gera uma palavra-passe temporária, mostrada uma só vez. A pessoa tem de a substituir ao
             entrar e as sessões abertas terminam. Não se aplica a líderes.
           </p>
@@ -615,7 +632,7 @@
       <div class="danger-zone">
         <div>
           <strong>Remover colaborador da organização</strong>
-          <p class="subtle">
+          <p class="subtle text-sm/copy text-muted">
             Revoga todos os acessos imediatamente e impede o início de sessão. O histórico de
             marcações e dados clínicos é conservado para conformidade legal.
           </p>

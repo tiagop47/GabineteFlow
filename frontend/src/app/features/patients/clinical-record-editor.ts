@@ -1,3 +1,4 @@
+import { UiButton } from '../../shared/ui/primitives';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -59,7 +60,7 @@ function isUnknownOutcome(error: unknown): boolean {
 
 @Component({
   selector: 'gf-clinical-record-editor',
-  imports: [Dialog, ReactiveFormsModule],
+  imports: [UiButton, Dialog, ReactiveFormsModule],
   templateUrl: './clinical-record-editor.html',
   styleUrls: ['./clinical-record-editor.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
