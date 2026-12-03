@@ -1,33 +1,3 @@
-.brand-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.mobile-logout {
-  display: none !important;
-}
-@media (max-width: 950px) {
-  .contact-card {
-    display: block;
-  }
-  .contact-list {
-    display: grid;
-    grid-template-columns: 80px minmax(0, 1fr);
-    gap: 10px;
-  }
-  .contact-list dd {
-    margin-bottom: 14px;
-  }
-  .contact-card .large.avatar {
-    display: none;
-  }
-}
-@media (max-width: 720px) {
-  .mobile-logout {
-    display: inline-grid !important;
-  }
-}
-
 /* Phones and tablets: below 16px iOS zooms the page when a field gets focus, and every target stays at 44px.
    Sits in a cascade layer, so !important is what wins over component styles. */
 @media screen and (max-width: 1024px), screen and (pointer: coarse) {
@@ -35,18 +5,6 @@
   select,
   textarea {
     font-size: 16px !important;
-  }
-  .icon-button {
-    width: 44px !important;
-    height: 44px !important;
-  }
-  .chip-preset {
-    min-height: 44px !important;
-  }
-  .text-button {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px !important;
   }
   label:has(> input[type='checkbox']),
   label:has(> input[type='radio']) {

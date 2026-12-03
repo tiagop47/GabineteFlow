@@ -34,7 +34,10 @@ const REFRESH_MS = 5 * 60 * 1000;
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (warnings().length) {
-      <div class="alert" role="alert">
+      <div
+        class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+        role="alert"
+      >
         <strong>Comunicações a precisar de atenção</strong>
         <ul class="m-0 mt-1 pl-4">
           @for (warning of warnings(); track warning) {

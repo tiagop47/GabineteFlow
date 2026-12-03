@@ -90,6 +90,24 @@ for (const viewport of VISUAL_VIEWPORTS) {
     await expect(summary).toContainText('45 minutos');
     await expect(summary).toContainText(equipment.name);
 
+    for (const name of ['Outra data', 'Atualizar horários']) {
+      const button = page.getByRole('button', { name, exact: true });
+      await expect(button).toBeVisible();
+      const { width, height, inset } = await button.evaluate((element) => {
+        const label = document.createRange();
+        label.selectNodeContents(element);
+        const target = element.getBoundingClientRect();
+        return {
+          width: target.width,
+          height: target.height,
+          inset: label.getBoundingClientRect().left - target.left,
+        };
+      });
+      expect(width, name).toBeGreaterThanOrEqual(44);
+      expect(height, name).toBeGreaterThanOrEqual(44);
+      expect(inset, name).toBeCloseTo(0);
+    }
+
     await expectNoHorizontalOverflow(page, `marcar-publico-maquinas@${viewport.width}`);
     await stabilizePage(page);
     expect(await runAxeAudit(page)).toEqual([]);

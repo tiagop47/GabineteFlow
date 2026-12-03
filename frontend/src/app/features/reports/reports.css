@@ -292,17 +292,7 @@
   border-top: 2px solid var(--color-brand-700);
 }
 
-/* Subtítulo de secção */
-.subtle {
-  color: var(--color-muted);
-  font-size: 0.9rem;
-}
-
 /* Print Layout */
-.print-only {
-  display: none;
-}
-
 .signature-row {
   display: none;
 }
@@ -324,10 +314,6 @@
     border: none !important;
     padding: 0 !important;
     background: transparent !important;
-  }
-
-  .print-only {
-    display: block !important;
   }
 
   .report-table {

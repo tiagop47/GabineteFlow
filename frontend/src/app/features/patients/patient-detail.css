@@ -215,8 +215,18 @@
 }
 
 /* Contact card: even rhythm and an aligned definition list (shared rules mix units). */
-.patient-contact-panel .large.avatar {
-  margin-bottom: 0;
+.patient-layout {
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+
+@media (max-width: 950px) {
+  .patient-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .patient-contact-avatar {
+    display: none;
+  }
 }
 
 .patient-contact-panel .contact-list {

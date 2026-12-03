@@ -32,6 +32,7 @@ import { DonutSlice, UiDonut } from '../../shared/ui/donut';
 import {
   UiAlert,
   UiButton,
+  UiCard,
   UiEmptyState,
   UiField,
   UiSkeleton,
@@ -94,6 +95,7 @@ export function buildDailySummaryCsv(report: DailySummaryReport, clinicName: str
 @Component({
   selector: 'gf-reports',
   imports: [
+    UiCard,
     CommonModule,
     ReactiveFormsModule,
     CurrencyPipe,

@@ -651,17 +651,21 @@ main {
   .sidebar-rail,
   .sidebar,
   .topbar,
-  .app-footer,
-  .skip-link {
+  .app-footer {
     display: none !important;
   }
   .app-layout {
     display: block !important;
     min-height: auto !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
   }
   .workspace {
     display: block !important;
-    padding-bottom: 0 !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
     width: 100% !important;
   }
   main {

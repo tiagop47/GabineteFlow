@@ -1,4 +1,7 @@
-<a class="skip-link" [attr.inert]="modalNavOpen() ? '' : null" href="#main"
+<a
+  class="skip-link fixed -top-25 left-5 z-100 bg-surface p-2.5 focus:top-2.5 print:hidden!"
+  [attr.inert]="modalNavOpen() ? '' : null"
+  href="#main"
   >Saltar para o conteúdo</a
 >
 <div class="app-layout">
@@ -39,7 +42,7 @@
         <button
           #navCloseButton
           type="button"
-          class="icon-button menu-button"
+          class="menu-button icon-button inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
           aria-label="Fechar menu"
           (click)="closeNav()"
         >
@@ -102,7 +105,10 @@
         <gf-install-app />
         <div class="user-block">
           <a class="user-identity" routerLink="/conta" aria-label="A minha conta">
-            <span class="avatar">{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span>
+            <span
+              class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
+              >{{ session.user()?.name?.slice(0, 1)?.toUpperCase() }}</span
+            >
             <span class="user-identity-text"
               ><strong [title]="session.user()?.name ?? ''">{{ session.user()?.name }}</strong
               ><small>{{ roleLabel() }}</small></span
@@ -110,7 +116,7 @@
           </a>
           <button
             type="button"
-            class="icon-button"
+            class="icon-button inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
             [class.is-busy]="busyAction() === 'lock'"
             [attr.aria-label]="busyAction() === 'lock' ? 'A bloquear…' : 'Bloquear ecrã'"
             [title]="busyAction() === 'lock' ? 'A bloquear…' : 'Bloquear ecrã'"
@@ -126,7 +132,7 @@
           </button>
           <button
             type="button"
-            class="icon-button"
+            class="icon-button inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
             [class.is-busy]="busyAction() === 'logout'"
             [attr.aria-label]="busyAction() === 'logout' ? 'A terminar…' : 'Terminar sessão'"
             [title]="busyAction() === 'logout' ? 'A terminar…' : 'Terminar sessão'"
@@ -153,7 +159,7 @@
         <button
           #menuButton
           type="button"
-          class="icon-button menu-button"
+          class="menu-button icon-button inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
           aria-label="Abrir menu"
           aria-controls="main-navigation"
           [attr.aria-expanded]="navOpen()"
@@ -288,7 +294,7 @@
           <span>{{ switcherError() }}</span>
           <button
             type="button"
-            class="icon-button"
+            class="icon-button inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
             aria-label="Fechar aviso"
             (click)="closeSwitcher(true)"
           >

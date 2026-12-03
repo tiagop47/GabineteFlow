@@ -16,7 +16,7 @@
   <section class="login-side" aria-labelledby="login-title">
     <form [formGroup]="form" (ngSubmit)="submit()">
       <h1 id="login-title">Entrada da equipa</h1>
-      <p class="subtle">Aceda ao seu gabinete com a sua conta.</p>
+      <p class="mt-3 mb-8 text-sm/copy text-muted">Aceda ao seu gabinete com a sua conta.</p>
       @let invalidUser = form.controls.username.touched && form.controls.username.invalid; @let
       invalidPassword = form.controls.password.touched && form.controls.password.invalid;
       <div class="field">
@@ -35,7 +35,9 @@
           [attr.aria-describedby]="invalidUser ? 'user-error' : null"
         />
         @if (invalidUser) {
-        <p id="user-error" class="field-error" role="alert">Indique o seu utilizador.</p>
+        <p id="user-error" class="field-error text-xs/copy text-danger" role="alert">
+          Indique o seu utilizador.
+        </p>
         }
       </div>
       <div class="field">
@@ -55,7 +57,9 @@
           />
         </gf-password-field>
         @if (invalidPassword) {
-        <p id="password-error" class="field-error" role="alert">Indique a sua palavra-passe.</p>
+        <p id="password-error" class="field-error text-xs/copy text-danger" role="alert">
+          Indique a sua palavra-passe.
+        </p>
         }
       </div>
       @if (error()) {

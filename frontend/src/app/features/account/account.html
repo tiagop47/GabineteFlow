@@ -11,7 +11,7 @@
       <form [formGroup]="form" (ngSubmit)="submit()">
         <h2>{{ forced() ? 'Escolha a sua palavra-passe' : 'Alterar palavra-passe' }}</h2>
         @if (forced()) {
-        <p class="subtle">
+        <p class="text-sm/copy text-muted">
           A sua palavra-passe foi reposta por outra pessoa. Introduza a temporária que recebeu e
           escolha a sua.
         </p>
@@ -38,7 +38,7 @@
             />
           </gf-password-field>
           @if (currentInvalid) {
-          <p id="account-current-error" class="field-error" role="alert">
+          <p id="account-current-error" class="text-xs/copy text-danger" role="alert">
             {{ fieldError('currentPassword') }}
           </p>
           }
@@ -61,11 +61,11 @@
             "
             />
           </gf-password-field>
-          <p id="account-password-rules" class="help">
+          <p id="account-password-rules" class="text-xs/copy font-normal text-muted">
             Mínimo 15 caracteres, com uma maiúscula e 3 números.
           </p>
           @if (newInvalid) {
-          <p id="account-new-error" class="field-error" role="alert">
+          <p id="account-new-error" class="text-xs/copy text-danger" role="alert">
             {{ fieldError('newPassword') }}
           </p>
           }
@@ -88,7 +88,7 @@
             />
           </gf-password-field>
           @if (confirmInvalid) {
-          <p id="account-confirm-error" class="field-error" role="alert">
+          <p id="account-confirm-error" class="text-xs/copy text-danger" role="alert">
             {{ fieldError('confirmation') }}
           </p>
           }

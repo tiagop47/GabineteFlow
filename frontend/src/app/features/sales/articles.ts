@@ -32,6 +32,7 @@ import { PageHeader } from '../../shared/ui/page-header';
 import {
   UiAlert,
   UiButton,
+  UiCard,
   UiEmptyState,
   UiField,
   UiSkeleton,
@@ -51,6 +52,7 @@ const integer = (control: AbstractControl): ValidationErrors | null => {
 @Component({
   selector: 'gf-articles',
   imports: [
+    UiCard,
     ReactiveFormsModule,
     FormsModule,
     RouterLink,

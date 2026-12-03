@@ -1,7 +1,7 @@
 <section class="availability" aria-labelledby="availability-heading">
   <div class="heading">
     <h3 id="availability-heading">Horário de {{ practitioner().name }}</h3>
-    <button type="button" class="secondary" [disabled]="saving()" (click)="close()">
+    <button type="button" gfButton variant="secondary" [disabled]="saving()" (click)="close()">
       Fechar horário
     </button>
   </div>
@@ -47,7 +47,9 @@
     </p>
     <button
       type="button"
-      class="secondary mt-2"
+      gfButton
+      variant="secondary"
+      class="mt-2"
       [disabled]="saving() || loading()"
       (click)="reload()"
     >
@@ -63,7 +65,7 @@
   <gf-alert tone="success">{{ notice() }}</gf-alert>
   } @if (loading() && !schedule()) {
   <p class="sr-only" role="status">A carregar horário.</p>
-  <div class="loading" data-testid="availability-loading">
+  <div class="loading p-8.75 text-center text-sm text-muted" data-testid="availability-loading">
     <gf-skeleton width="three-quarters" />
     <gf-skeleton width="half" />
     <gf-skeleton shape="block" />
@@ -101,17 +103,18 @@
         />
         Usar este horário nas sugestões de vagas</label
       >
-      <p class="help">
+      <p class="text-xs/copy font-normal text-muted">
         As sugestões respeitam os intervalos e ausências definidos. Pode criar ou reagendar
         marcações manualmente fora do horário habitual, por exemplo para horas extra.
       </p>
       <div class="actions">
-        <button type="button" class="secondary" (click)="requestUseWeekdays()">
+        <button type="button" gfButton variant="secondary" (click)="requestUseWeekdays()">
           Preencher dias úteis, 09–13 e 14–18
         </button>
         <button
           type="button"
-          class="secondary"
+          gfButton
+          variant="secondary"
           [disabled]="rows.length >= 56"
           (click)="addWindow()"
         >
@@ -183,7 +186,8 @@
         </label>
         <button
           type="button"
-          class="secondary"
+          gfButton
+          variant="secondary"
           [attr.aria-label]="'Remover intervalo ' + (i + 1)"
           (click)="removeWindow(i)"
         >
@@ -191,7 +195,7 @@
         </button>
       </div>
       } @empty {
-      <p class="help">Sem intervalos semanais definidos.</p>
+      <p class="text-xs/copy font-normal text-muted">Sem intervalos semanais definidos.</p>
       }
     </fieldset>
     <fieldset [disabled]="saving() || loading()">
@@ -216,7 +220,8 @@
         </label>
         <button
           type="button"
-          class="secondary"
+          gfButton
+          variant="secondary"
           [disabled]="!newClosedDate.trim() || closedDates.length >= 400"
           (click)="addClosedDate()"
         >
@@ -245,7 +250,8 @@
           {{ formatDate(date) }}
           <button
             type="button"
-            class="secondary"
+            gfButton
+            variant="secondary"
             [attr.aria-label]="'Remover ausência de ' + formatDate(date)"
             (click)="removeClosedDate(date)"
           >
@@ -255,18 +261,25 @@
         }
       </ul>
     </fieldset>
-    <p class="help">
+    <p class="text-xs/copy font-normal text-muted">
       Alterar o horário habitual não cancela nem altera marcações existentes. As marcações manuais
       continuam a verificar conflitos de cliente e profissional.
     </p>
     @if (conflict() === 'confirm') {
-    <button type="button" class="primary" [disabled]="saving() || loading()" (click)="save(true)">
+    <button
+      type="button"
+      gfButton
+      variant="primary"
+      [disabled]="saving() || loading()"
+      (click)="save(true)"
+    >
       {{ saving() ? 'A guardar…' : 'Confirmar e guardar horário' }}
     </button>
     } @else {
     <button
       type="submit"
-      class="primary"
+      gfButton
+      variant="primary"
       [disabled]="saving() || loading() || conflict() === 'reload'"
     >
       {{ saving() ? 'A guardar…' : 'Guardar horário' }}
