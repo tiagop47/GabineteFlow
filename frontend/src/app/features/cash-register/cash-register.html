@@ -189,7 +189,7 @@
   </div>
   <div
     gfCard
-    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
   >
     <gf-skeleton width="quarter" />
     <gf-skeleton class="mt-4" />
@@ -284,7 +284,7 @@
   @if (activeTab() === 'movements') {
   <div
     gfCard
-    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
   >
     @if (sum.movements.length === 0) {
     <gf-empty-state title="Nenhum movimento de caixa neste dia">
@@ -382,7 +382,7 @@
   <p class="sr-only" role="status">A consultar a faturação do XD.</p>
   <div
     gfCard
-    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
     aria-hidden="true"
   >
     <gf-skeleton width="quarter" />
@@ -528,7 +528,7 @@
 <gf-dialog title="Registar movimento de caixa" [busy]="busy()" (closed)="requestCloseManualModal()">
   <form [formGroup]="manualForm" (ngSubmit)="submitManualMovement()">
     <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="busy() || !!pendingMovement()">
-      <div class="grid grid-cols-1 gap-4.5 md:grid-cols-2">
+      <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
         <label>
           Tipo de movimento
           <select gfField formControlName="type" required>
@@ -548,7 +548,7 @@
         </label>
       </div>
 
-      <div class="grid grid-cols-1 gap-4.5 md:grid-cols-2">
+      <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
         <label>
           Valor (€)
           <input gfField type="number" step="0.01" min="0.01" formControlName="amount" required />

@@ -47,7 +47,7 @@ import { AvailabilityEditor } from './availability-editor';
     }
     <section
       gfCard
-      class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+      class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
     >
       <h2>Escolher funcionário</h2>
       @if (loading()) {
@@ -90,7 +90,7 @@ import { AvailabilityEditor } from './availability-editor';
     @if (selected(); as person) {
       <section
         gfCard
-        class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+        class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
       >
         <gf-availability-editor [practitioner]="person" (closed)="selected.set(null)" />
       </section>

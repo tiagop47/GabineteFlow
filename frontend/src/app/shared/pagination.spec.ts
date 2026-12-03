@@ -31,4 +31,13 @@ describe('Pagination', () => {
     const { buttons } = render(2, 3);
     expect(buttons.map((button) => button.disabled)).toEqual([false, true]);
   });
+
+  it('mantém a classe .pagination para a margem, a quebra e o esquema de telefone', () => {
+    const fixture = TestBed.createComponent(Pagination);
+    fixture.componentRef.setInput('page', 1);
+    fixture.componentRef.setInput('totalCount', 11);
+    fixture.detectChanges();
+    const nav = (fixture.nativeElement as HTMLElement).querySelector('nav')!;
+    expect(nav.classList.contains('pagination')).toBe(true);
+  });
 });

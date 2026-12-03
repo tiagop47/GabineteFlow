@@ -379,9 +379,6 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
           padding: 2mm !important;
           font-size: 12px !important;
         }
-        .no-print {
-          display: none !important;
-        }
       }
     `,
   ],

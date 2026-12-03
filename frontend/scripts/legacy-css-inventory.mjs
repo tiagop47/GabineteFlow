@@ -22,8 +22,16 @@ const read = (file) =>
     : readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8');
 
 const sourceFiles = revision
-  ? git('ls-tree', '-r', '--name-only', revision, '--', 'frontend/src/app')
-  : git('ls-files', '--cached', '--others', '--exclude-standard', '--', 'frontend/src/app');
+  ? git('ls-tree', '-r', '--name-only', revision, '--', 'frontend/src/app', 'frontend/e2e')
+  : git(
+      'ls-files',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+      '--',
+      'frontend/src/app',
+      'frontend/e2e',
+    );
 const historicalStyles = revision
   ? git('ls-tree', '-r', '--name-only', revision, '--', 'frontend/src').split('\n')
   : [];
@@ -41,13 +49,22 @@ for (const name of ['styles.css', 'styles-components.css', 'responsive.css']) {
 
 const uses = [];
 for (const file of new Set(sourceFiles.trim().split('\n'))) {
-  if (!/\.(html|ts)$/.test(file) || file.endsWith('.spec.ts')) continue;
+  if (!/\.(html|ts)$/.test(file)) continue;
+  // App specs assert on classes without rendering them; e2e specs are real usage.
+  if (file.startsWith('frontend/src/app/') && file.endsWith('.spec.ts')) continue;
   const source = read(file);
+  const lineOf = (offset) => source.slice(0, offset).split('\n').length;
   const record = (value, offset) => {
     for (const name of value.split(/\s+/)) {
       if (legacy.has(name)) {
-        uses.push({ file, line: source.slice(0, offset).split('\n').length, name });
+        uses.push({ file, line: lineOf(offset), name });
       }
+    }
+  };
+  // E2E files hold selectors, not templates: `.foo` tokens inside strings are class uses.
+  const recordSelector = (value, offset) => {
+    for (const [, name] of value.matchAll(/\.([a-zA-Z][\w-]*)/g)) {
+      if (legacy.has(name)) uses.push({ file, line: lineOf(offset), name });
     }
   };
   class ClassExpressionVisitor extends RecursiveAstVisitor {
@@ -94,6 +111,25 @@ for (const file of new Set(sourceFiles.trim().split('\n'))) {
   };
   if (file.endsWith('.html')) {
     inspectTemplate(source, 0);
+    continue;
+  }
+
+  if (file.startsWith('frontend/e2e/')) {
+    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    const visitStrings = (node) => {
+      if (ts.isStringLiteralLike(node)) {
+        recordSelector(node.text, node.getStart(ast) + 1);
+        record(node.text, node.getStart(ast) + 1);
+      }
+      if (ts.isTemplateExpression(node)) {
+        recordSelector(node.head.text, node.head.getStart(ast) + 1);
+        node.templateSpans.forEach((span) =>
+          recordSelector(span.literal.text, span.literal.getStart(ast) + 1),
+        );
+      }
+      ts.forEachChild(node, visitStrings);
+    };
+    visitStrings(ast);
     continue;
   }
 

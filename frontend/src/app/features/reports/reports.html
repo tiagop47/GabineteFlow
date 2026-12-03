@@ -1,7 +1,7 @@
 @if (!session.hasModule('Reports')) {
 <div
   gfCard
-  class="module-upgrade-card panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  class="module-upgrade-card panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
 >
   <div class="upgrade-header">
     <span class="upgrade-badge">Módulo adicional</span>
@@ -192,7 +192,7 @@
 @if (activeTab() === 'cash-close') {
 <section
   gfCard
-  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
   [class.no-print]="!cashConfirmed()"
 >
   <!-- Formulário de Contagem Cega (Visível apenas em ecrã) -->
@@ -517,7 +517,7 @@
 @if (activeTab() === 'daily-summary' && session.isAdmin()) {
 <section
   gfCard
-  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
   [class.no-print]="!canPrintDailySummary()"
 >
   <div class="blind-box print:hidden!">
@@ -711,7 +711,7 @@
 @if (activeTab() === 'activity') {
 <section
   gfCard
-  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
 >
   <!-- Filtros de Período -->
   <div class="blind-box print:hidden!">

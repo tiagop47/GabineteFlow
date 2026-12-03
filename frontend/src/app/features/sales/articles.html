@@ -100,7 +100,7 @@
   <div id="family-create-form">
     @if (showFamilyForm()) {
     <form
-      class="grid grid-cols-1 gap-4.5 md:grid-cols-2"
+      class="grid grid-cols-2 gap-4.5 compact:grid-cols-1"
       (submit)="$event.preventDefault(); addFamily()"
     >
       <label>
@@ -359,7 +359,7 @@
     (ngSubmit)="save()"
     [attr.aria-describedby]="formError() ? 'article-form-error' : null"
   >
-    <div class="grid grid-cols-1 gap-4.5 md:grid-cols-2">
+    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
       <label>
         Nome
         <input
@@ -563,7 +563,7 @@
     (ngSubmit)="savePack()"
     [attr.aria-describedby]="packFormError() ? 'pack-form-error' : null"
   >
-    <div class="grid grid-cols-1 gap-4.5 md:grid-cols-2">
+    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
       @if (packEditing(); as editing) {
       <p class="sales-note col-span-full">Artigo: {{ editing.articleName }}</p>
       } @else {
