@@ -7,7 +7,7 @@ import { UiButton } from './ui/primitives';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <nav
-      class="mt-5.5 flex items-center justify-end gap-3.75 text-xs text-muted compact:justify-between"
+      class="pagination flex items-center justify-end text-xs text-muted compact:justify-between"
       [attr.aria-label]="label()"
     >
       <span role="status"

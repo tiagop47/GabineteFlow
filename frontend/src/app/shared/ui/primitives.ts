@@ -22,7 +22,10 @@ export class UiButton {
   readonly variant = input<'primary' | 'secondary' | 'danger' | 'quiet'>('secondary');
   readonly layout = input<'inline' | 'stack'>('inline');
   protected readonly classes = computed(() => {
-    const inline = this.variant() === 'quiet' ? 'min-w-11 border-x-0 px-0' : 'px-5';
+    // Quiet bleeds 8px on hover only, so the rest layout is unchanged while the hover
+    // background gets breathing room; -mx-2 keeps the text at the same offset.
+    const inline =
+      this.variant() === 'quiet' ? 'min-w-11 border-x-0 px-0 hover:-mx-2 hover:px-2' : 'px-5';
     const layout =
       this.layout() === 'stack'
         ? 'min-w-0 flex-col items-start justify-start rounded-xl px-4 py-3 text-left whitespace-normal'
