@@ -16,7 +16,8 @@ public sealed class AuthenticationService(
     ApplicationDbContext db,
     IEstablishmentDirectory directory,
     IHttpContextAccessor httpContextAccessor,
-    ActiveStaffProfileResolver profiles
+    ActiveStaffProfileResolver profiles,
+    IInstallationSupportContact support
 ) : IAuthenticationService
 {
     public async Task<bool> LoginAsync(Guid clinicId, LoginRequest request)
@@ -132,6 +133,12 @@ public sealed class AuthenticationService(
             && await db
                 .StaffPinCredentials.AsNoTracking()
                 .AnyAsync(x => x.OrganizationId == pinOrgId && x.StaffMemberId == staffMemberId.Value, ct);
+        // Platform support is for whoever manages: the company leader and gabinete managers (Admin).
+        // Reception and employees do not receive the field at all.
+        var supportContact =
+            (tenant?.OrganizationRole == "Leader" || admin) && tenant?.OrganizationId is { } supportOrgId
+                ? await support.GetAsync(supportOrgId, ct)
+                : null;
         return new(
             user.Id,
             user.UserName,
@@ -147,7 +154,8 @@ public sealed class AuthenticationService(
             capabilities,
             profileRequired,
             (await users.GetClaimsAsync(user)).Any(x => x.Type == PasswordPolicy.MustChangeClaim),
-            hasSigningPin
+            hasSigningPin,
+            supportContact
         );
     }
 }

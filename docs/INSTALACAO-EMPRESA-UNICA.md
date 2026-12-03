@@ -8,6 +8,8 @@ O [instalador](../deploy/vps/README.md) prepara API, PostgreSQL, Caddy, Admin e 
 
 A regra de produto é operar sem prazo nem limite de utilizadores ativos (desvio pendente no Admin em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md#outras-pendências)). Datas comerciais antigas são preservadas. Suspensão, cancelamento, início futuro e estados inválidos impedem a operação.
 
+**Contacto de suporte.** Em Admin → Empresa → Suporte (`/admin/organizations/support`), o proprietário da plataforma define na ficha da empresa (`admin.organizations`) nome apresentado (até 80 caracteres), telefone e WhatsApp opcionais (E.164; sem indicativo, só números portugueses de 9 dígitos começados por 2 ou 9), email opcional (até 254) e horário opcional (até 120). Só texto simples, sem `<`, `>` nem caracteres de controlo. Com nome é obrigatório pelo menos um canal; todos os campos vazios retiram o contacto. Gravação com versão da empresa (409 se obsoleta) e auditoria `Organization.SupportContactUpdated` só com indicadores, sem o contacto. A aplicação não o edita. `GET /api/auth/me` envia `supportContact` só ao líder da empresa e aos responsáveis de gabinete (papel `Admin`), lido pela empresa da sessão numa instalação de empresa única; receção e funcionários não recebem o campo.
+
 Admin em loopback por túnel SSH. API e Admin partilham chaves de integrações e certificado Data Protection. TLS do Admin usa certificado próprio. Conservar ambos os certificados e as chaves nos backups.
 
 ## Âmbito dos dados

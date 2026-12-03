@@ -3187,4 +3187,103 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             .ToListAsync();
         return body + "\n" + string.Join("\n", errors);
     }
+
+    [PostgresFact]
+    public async Task Support_contact_reaches_only_managers_of_this_installation_and_only_once_configured()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader);
+        var manager = await Member(world, leader, "Admin");
+        var reception = await Member(world, leader, "Reception");
+        using var employeeClient = await Login(world, employee.Username);
+        using var managerClient = await Login(world, manager);
+        using var receptionClient = await Login(world, reception);
+
+        // Not configured: nobody receives a contact, so the app hides the entry.
+        foreach (var client in new[] { leader, managerClient, employeeClient, receptionClient })
+            Assert.Null((await client.GetFromJsonAsync<SessionView>("/api/auth/me"))!.SupportContact);
+
+        await using (var admin = AdminContext())
+        {
+            var organization = await admin.Organizations.SingleAsync(x => x.Id == world.Organization);
+            organization.UpdateSupportContact(
+                "Suporte GabineteFlow",
+                "210000000",
+                "910000000",
+                "suporte@example.test",
+                "Dias úteis, 9h–19h"
+            );
+            await admin.SaveChangesAsync();
+        }
+
+        var expected = new SupportContactView(
+            "Suporte GabineteFlow",
+            "+351210000000",
+            "+351910000000",
+            "suporte@example.test",
+            "Dias úteis, 9h–19h"
+        );
+        Assert.Equal(expected, (await leader.GetFromJsonAsync<SessionView>("/api/auth/me"))!.SupportContact);
+        Assert.Equal(
+            expected,
+            (await managerClient.GetFromJsonAsync<SessionView>("/api/auth/me"))!.SupportContact
+        );
+        foreach (var client in new[] { employeeClient, receptionClient })
+        {
+            var body = await client.GetStringAsync("/api/auth/me");
+            Assert.DoesNotContain("supportContact\":{", body);
+            Assert.DoesNotContain("+351910000000", body);
+            Assert.DoesNotContain("suporte@example.test", body);
+        }
+
+        // A second company's contact is never served: the read is tied to the session's company and to a
+        // single-company installation, so a foreign row makes the session fail closed instead of leaking.
+        await using (var admin = AdminContext())
+        {
+            var foreign = new Organization(
+                Guid.NewGuid(),
+                "Other installation",
+                null,
+                null,
+                DateTimeOffset.UtcNow
+            );
+            foreign.UpdateSupportContact("Outro suporte", "+351930000000", null, "outro@example.test", null);
+            admin.Organizations.Add(foreign);
+            await admin.SaveChangesAsync();
+        }
+        using var mixed = await leader.GetAsync("/api/auth/me");
+        var mixedBody = await mixed.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("+351930000000", mixedBody);
+        Assert.DoesNotContain("outro@example.test", mixedBody);
+        Assert.DoesNotContain("+351910000000", mixedBody);
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        var source = scope.ServiceProvider.GetRequiredService<IInstallationSupportContact>();
+        Assert.Null(await source.GetAsync(world.Organization, CancellationToken.None));
+        Assert.Null(await source.GetAsync(Guid.NewGuid(), CancellationToken.None));
+    }
+
+    private AdminDbContext AdminContext() =>
+        new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
+
+    private async Task<string> Member(World world, HttpClient leader, string role)
+    {
+        var username = role.ToLowerInvariant() + "-" + Guid.NewGuid().ToString("N");
+        using var created = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/team/members",
+            new CreateTeamMember(role, username, fixture.Password)
+        );
+        Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
+        var member = (await created.Content.ReadFromJsonAsync<TeamMemberView>())!;
+        using var assigned = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{member.Id}/assignments/{world.Clinic}",
+            new AssignTeamMember(role)
+        );
+        Assert.True(assigned.StatusCode == HttpStatusCode.OK, await assigned.Content.ReadAsStringAsync());
+        return username;
+    }
 }

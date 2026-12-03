@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-12-03 — Codex → Claude Code — Contacto de suporte na instalação (concluído, aceitação pendente)
+
+Executor na worktree `ajuda` (branch `feat/ajuda-suporte`), retomado do rascunho do Codex: configuração Admin e migration `InstallationSupportContact`, `supportContact` em `/api/auth/me` para líder e responsáveis de gabinete, entrada e diálogo no shell, regressões e contratos. Prova com PostgreSQL descartável e Edge com API simulada. Sem alterações a SMS nem a outras worktrees. Falta o gate integral.
+
 ### 2026-12-02 — Claude Code (orquestrador) — Auditoria UI/UX «nível Google» (concluído, aceitação pendente)
 
 Pedido explícito do utilizador, com contentores e push autorizados. Auditoria só leitura de Argon (AG-01..26) e Codex 6.2 (CX-101..124); correção em worktrees `C:/projects/gf-wt/ux-{a,b,c,d,f}`: A Argon, B Codex, C Devin, D Codex/Argon/Claude, F Neon; OpenCode Go indisponível (`provider.no-route`). Revisão cruzada de cada lote por Claude Opus/Sonnet; apanhou o recarregamento no envio da marcação, a guarda do POS a bloquear bloqueio/logout, o diálogo de marcação sem saída e a referência de suporte retirada a 40 ecrãs. Por indicação do utilizador, este trabalho assumiu as reservas antigas de `online-booking/` (19/11, 21/11) e `settings/` (15/11); os pedidos de 25/11 a essas áreas foram implementados e retirados daqui.

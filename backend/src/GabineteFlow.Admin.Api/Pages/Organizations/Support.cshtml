@@ -1,0 +1,73 @@
+@page "/admin/organizations/support"
+@model GabineteFlow.Admin.Api.Pages.Organizations.SupportModel
+@using GabineteFlow.Admin.Domain.Rules
+@{
+    ViewData["Title"] = "Contacto de suporte";
+}
+
+<div class="space-y-6 max-w-2xl">
+    <div>
+        <a href="/admin/organizations" class="text-xs font-mono text-zinc-500 hover:text-black underline">← EMPRESA</a>
+        <h1 class="text-2xl font-bold tracking-tight text-zinc-900 mt-2">Contacto de suporte</h1>
+        <p class="text-sm text-zinc-500">
+            Aparece na aplicação em «Precisa de ajuda?», só para o líder da empresa e os responsáveis de gabinete.
+            Deixe todos os campos vazios para retirar a entrada.
+        </p>
+    </div>
+
+    @if (Model.Error is not null)
+    {
+        <div role="alert" tabindex="-1" autofocus="autofocus" class="p-4 rounded-lg bg-zinc-100 border border-zinc-400 text-zinc-900 text-sm">
+            <p class="font-semibold">Não foi possível guardar o contacto.</p>
+            <p>@Model.Error</p>
+        </div>
+    }
+    @if (Model.Saved is not null)
+    {
+        <div role="status" class="p-4 rounded-lg bg-white border border-zinc-950 text-zinc-900 text-sm">@Model.Saved</div>
+    }
+
+    @if (!Model.HasCompany)
+    {
+        <p class="p-4 bg-white border border-zinc-200 rounded-xl text-sm text-zinc-500">
+            Configure primeiro a empresa desta instalação.
+        </p>
+    }
+    else
+    {
+        <form method="post" class="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="Version" value="@Model.Version" />
+            <div>
+                <label for="DisplayName" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Nome apresentado</label>
+                <input id="DisplayName" name="DisplayName" type="text" maxlength="@SupportContactRules.DisplayNameMax" value="@Model.DisplayName"
+                       placeholder="Suporte GabineteFlow" class="w-full border border-zinc-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="Phone" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Telefone (opcional)</label>
+                    <input id="Phone" name="Phone" type="tel" maxlength="30" value="@Model.Phone" autocomplete="off"
+                           placeholder="912 345 678" class="w-full border border-zinc-300 rounded-lg px-3 py-2 text-sm" />
+                </div>
+                <div>
+                    <label for="WhatsApp" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">WhatsApp (opcional)</label>
+                    <input id="WhatsApp" name="WhatsApp" type="tel" maxlength="30" value="@Model.WhatsApp" autocomplete="off"
+                           placeholder="912 345 678" class="w-full border border-zinc-300 rounded-lg px-3 py-2 text-sm" />
+                </div>
+            </div>
+            <p class="text-xs text-zinc-500">Sem indicativo assume Portugal (+351). Guardado no formato internacional.</p>
+            <div>
+                <label for="Email" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Email (opcional)</label>
+                <input id="Email" name="Email" type="email" maxlength="@SupportContactRules.EmailMax" value="@Model.Email" autocomplete="off"
+                       class="w-full border border-zinc-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <div>
+                <label for="Schedule" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Horário (opcional)</label>
+                <input id="Schedule" name="Schedule" type="text" maxlength="@SupportContactRules.ScheduleMax" value="@Model.Schedule"
+                       placeholder="Dias úteis, 9h–19h" class="w-full border border-zinc-300 rounded-lg px-3 py-2 text-sm" />
+            </div>
+            <p class="text-xs text-zinc-500">Indique pelo menos um telefone, WhatsApp ou email. Só texto simples.</p>
+            <button type="submit" class="px-4 py-2 bg-black hover:bg-zinc-800 text-white font-mono font-semibold text-xs">GUARDAR CONTACTO</button>
+        </form>
+    }
+</div>
