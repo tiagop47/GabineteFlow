@@ -253,6 +253,8 @@ export class Shell implements OnInit {
 
   protected readonly compact = compactScreen();
   protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
+  /** One modal at a time: while the support dialog is open, the drawer stays visible but stops being one. */
+  protected readonly drawerModal = computed(() => this.modalNavOpen() && !this.supportOpen());
 
   protected readonly currentUrl = signal(this.router.url);
 

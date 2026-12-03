@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace GabineteFlow.Application.Dtos;
 
 public sealed record SessionView(
@@ -23,7 +25,8 @@ public sealed record SessionView(
 public sealed record SupportContactView(
     string DisplayName,
     string? Phone,
-    string? WhatsApp,
+    // The client contract is "whatsapp"; camelCase alone would emit "whatsApp".
+    [property: JsonPropertyName("whatsapp")] string? WhatsApp,
     string? Email,
     string? Schedule
 );
