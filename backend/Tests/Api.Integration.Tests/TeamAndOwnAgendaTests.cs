@@ -25,11 +25,6 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
-    private sealed class EarlierClock(TimeSpan offset) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() - offset;
-    }
-
     public Task InitializeAsync() => fixture.InitializeAsync();
 
     public Task DisposeAsync() => fixture.DisposeAsync();
@@ -3194,4 +3189,11 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             .ToListAsync();
         return body + "\n" + string.Join("\n", errors);
     }
+}
+
+/// <summary>Clock shifted into the past so a subscription created "now" stays started when the
+/// authorization check reads the system clock, which Windows time sync can step back.</summary>
+internal sealed class EarlierClock(TimeSpan offset) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => System.GetUtcNow() - offset;
 }

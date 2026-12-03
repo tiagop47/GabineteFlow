@@ -178,11 +178,24 @@ public sealed class PostgresFixture : IAsyncLifetime
         await using (var connection = new NpgsqlConnection(admin))
         {
             await connection.OpenAsync();
-            await using var command = new NpgsqlCommand(
-                $"CREATE DATABASE \"{database}\" TEMPLATE \"{template}\"",
-                connection
-            );
-            await command.ExecuteNonQueryAsync();
+            // ClearAllPools closes idle template connections asynchronously; PostgreSQL answers 55006
+            // while one is still disconnecting. Retry briefly instead of failing the first fixture.
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    await using var command = new NpgsqlCommand(
+                        $"CREATE DATABASE \"{database}\" TEMPLATE \"{template}\"",
+                        connection
+                    );
+                    await command.ExecuteNonQueryAsync();
+                    break;
+                }
+                catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.ObjectInUse && attempt < 5)
+                {
+                    await Task.Delay(TimeSpan.FromMilliseconds(150 * attempt));
+                }
+            }
         }
         Connection = new NpgsqlConnectionStringBuilder(admin) { Database = database }.ConnectionString;
         Factory = new TestFactory(Connection, ClinicId, Xd);
@@ -236,6 +249,7 @@ internal static class MigratedTemplate
     private static readonly object Gate = new();
     private static Task<string>? template;
     private static string? server;
+    private static bool dropHooked;
 
     public static Task<string> GetAsync(string admin)
     {
@@ -244,17 +258,52 @@ internal static class MigratedTemplate
             if (template is null)
             {
                 server = admin;
-                template = CreateAsync(admin);
-                AppDomain.CurrentDomain.ProcessExit += (_, _) => Drop();
+                template = CreateTrackedAsync(admin);
+                if (!dropHooked)
+                {
+                    dropHooked = true;
+                    AppDomain.CurrentDomain.ProcessExit += (_, _) => Drop();
+                }
             }
             return template;
         }
     }
 
-    private static async Task<string> CreateAsync(string admin)
+    // A cached faulted task would fail every later fixture in the process, so a failed attempt resets
+    // the slot and the next caller retries with a fresh template name; the partial template is dropped
+    // best-effort. Retrying beats failing fast because template creation is idempotent per attempt.
+    private static async Task<string> CreateTrackedAsync(string admin)
     {
-        // Unique per process: concurrent test processes never clone a template another process is still migrating.
+        // Unique per attempt: concurrent test processes never clone a template another process is still migrating.
         var name = "gabineteflow_test_template_" + Guid.NewGuid().ToString("N");
+        try
+        {
+            return await CreateAsync(admin, name);
+        }
+        catch
+        {
+            lock (Gate)
+                template = null;
+            try
+            {
+                await using var connection = new NpgsqlConnection(admin);
+                await connection.OpenAsync();
+                await using var command = new NpgsqlCommand(
+                    $"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)",
+                    connection
+                );
+                await command.ExecuteNonQueryAsync();
+            }
+            catch (NpgsqlException)
+            {
+                // Best effort; a leaked partial template keeps the disposable gabineteflow_test_ prefix.
+            }
+            throw;
+        }
+    }
+
+    private static async Task<string> CreateAsync(string admin, string name)
+    {
         await using (var connection = new NpgsqlConnection(admin))
         {
             await connection.OpenAsync();
