@@ -81,10 +81,6 @@ h1 {
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
-.subtle {
-  margin: 0.75rem 0 2rem;
-  color: var(--color-muted);
-}
 .field {
   display: grid;
   gap: 0.375rem;

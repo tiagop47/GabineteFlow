@@ -49,8 +49,11 @@
     {{ editing() ? 'Editar equipamento' : 'Novo equipamento' }}
   </h2>
   <form [formGroup]="form" (ngSubmit)="save()">
-    <fieldset class="plain-fieldset form-grid" [disabled]="saving()">
-      <label class="full"
+    <fieldset
+      class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
+      [disabled]="saving()"
+    >
+      <label class="col-span-full"
         >Nome do equipamento<input
           gfField
           formControlName="name"
@@ -66,14 +69,14 @@
               : null
           "
       /></label>
-      <label class="full"
+      <label class="col-span-full"
         >Estado<select gfField formControlName="state">
           @for (option of stateOptions(); track option.value) {
           <option [value]="option.value">{{ option.label }}</option>
           }
         </select></label
       >
-      <label class="full">
+      <label class="col-span-full">
         Limpeza entre sessões (min)
         <input
           gfField
@@ -91,12 +94,12 @@
         />
       </label>
       @if (form.controls.cleanupMinutes.touched && form.controls.cleanupMinutes.invalid) {
-      <p class="full field-error" id="equipment-cleanup-error" role="alert">
+      <p class="col-span-full text-xs/copy text-danger" id="equipment-cleanup-error" role="alert">
         Indique um número inteiro entre 0 e 60 minutos.
       </p>
       }
       <label
-        class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+        class="col-span-full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
         [class.opacity-60]="form.controls.state.value === 'inactive'"
       >
         <input
@@ -107,12 +110,12 @@
         <span class="text-sm font-medium text-ink">Mostrar na página pública</span>
       </label>
       @if (form.controls.state.value === 'inactive') {
-      <p class="full text-xs text-muted">
+      <p class="col-span-full text-xs text-muted">
         Ao guardar como inativo, o equipamento deixa de aparecer na página pública. Quando o voltar
         a ativar, terá de ativar novamente esta opção se quiser publicá-lo.
       </p>
       }
-      <label class="full"
+      <label class="col-span-full"
         >Descrição pública (opcional)<textarea
           gfField
           rows="2"
@@ -138,11 +141,11 @@
       <gf-error-reference [reference]="formErrorRef()" />
     </gf-alert>
     } @if (form.controls.name.touched && form.controls.name.invalid) {
-    <p class="field-error" id="equipment-name-error" role="alert">
+    <p class="text-xs/copy text-danger" id="equipment-name-error" role="alert">
       Indique o nome do equipamento (até 100 caracteres).
     </p>
     } @if (form.controls.publicDescription.touched && form.controls.publicDescription.invalid) {
-    <p class="field-error" id="equipment-description-error" role="alert">
+    <p class="text-xs/copy text-danger" id="equipment-description-error" role="alert">
       A descrição pública não pode exceder 300 caracteres.
     </p>
     } @if (deactivationConfirm()) {
@@ -173,7 +176,9 @@
       </div>
     </gf-alert>
     }
-    <div class="form-actions">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button gfButton variant="primary" type="submit" [disabled]="saving()">
         {{ submitLabel() }}
       </button>

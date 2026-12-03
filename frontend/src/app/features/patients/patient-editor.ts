@@ -1,3 +1,4 @@
+import { UiButton } from '../../shared/ui/primitives';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -38,7 +39,7 @@ type ReconciledField = ContactField | 'birthDate';
 
 @Component({
   selector: 'gf-patient-editor',
-  imports: [Dialog, ReactiveFormsModule],
+  imports: [UiButton, Dialog, ReactiveFormsModule],
   templateUrl: './patient-editor.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

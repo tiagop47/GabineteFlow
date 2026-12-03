@@ -27,12 +27,12 @@ import { Icon } from './icon';
       (pointerup)="onPointerUp($event)"
       (pointercancel)="resetBackdropGesture()"
     >
-      <header class="dialog-header">
+      <header class="dialog-header" data-dialog-header>
         <h2 [id]="titleId">{{ title() }}</h2>
         @if (dismissible()) {
           <button
             type="button"
-            class="icon-button"
+            class="inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
             aria-label="Fechar"
             [disabled]="busy()"
             (click)="closed.emit()"

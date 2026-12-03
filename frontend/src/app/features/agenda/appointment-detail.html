@@ -27,7 +27,9 @@
     </div>
   </div>
   } @else if (data(); as details) {
-  <div class="detail-title">
+  <div
+    class="detail-title flex items-start justify-between gap-3.75 [&_a]:text-sm [&_h3]:mb-2.5 [&_h3]:text-xl [&_h3]:font-medium"
+  >
     <div>
       <h3>{{ details.appointment.serviceName }}</h3>
       @if (session.can('Patients.Manage') && !hasUncertainPayment()) {<a
@@ -58,18 +60,22 @@
     }
   </div>
   } @case ('loaded') { @if (eligiblePacks().length === 0) {
-  <p class="help" role="status">Sem packs elegíveis para esta marcação.</p>
+  <p class="text-xs/copy font-normal text-muted" role="status">
+    Sem packs elegíveis para esta marcação.
+  </p>
   } } @case ('noAccess') {
-  <p class="help" role="status">Sem acesso aos packs deste cliente.</p>
+  <p class="text-xs/copy font-normal text-muted" role="status">
+    Sem acesso aos packs deste cliente.
+  </p>
   } @default {
-  <p class="help" role="status">A verificar packs…</p>
+  <p class="text-xs/copy font-normal text-muted" role="status">A verificar packs…</p>
   } } } @if (paying()) {
   <form #validationForm [formGroup]="paymentForm" (ngSubmit)="submitPayment()">
     @let amount = paymentForm.controls.amount; @let method = paymentForm.controls.method; @let
     amountInvalid = amount.touched && amount.invalid; @let methodInvalid = method.touched &&
     method.invalid;
     <h3>Registar pagamento</h3>
-    <div class="form-grid">
+    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
       <div class="min-w-0">
         <label>
           Valor integral (€)
@@ -86,7 +92,7 @@
           />
         </label>
         @if (amountInvalid) {
-        <p id="appointment-payment-amount-error" class="field-error m-0 mt-1">
+        <p id="appointment-payment-amount-error" class="m-0 mt-1 text-xs/copy text-danger">
           O valor previsto tem de ser superior a zero para registar o pagamento.
         </p>
         }
@@ -108,13 +114,13 @@
           </select>
         </label>
         @if (methodInvalid) {
-        <p id="appointment-payment-method-error" class="field-error m-0 mt-1">
+        <p id="appointment-payment-method-error" class="m-0 mt-1 text-xs/copy text-danger">
           Selecione o método de pagamento.
         </p>
         }
       </div>
     </div>
-    <p class="help">
+    <p class="text-xs/copy font-normal text-muted">
       O recebimento deve corresponder ao valor previsto da marcação. Pagamentos parciais não são
       suportados.
     </p>
@@ -126,7 +132,9 @@
         [readOnly]="hasUncertainPayment()"
         placeholder="Ex: Marcação dentária, talão…"
     /></label>
-    <div class="form-actions">
+    <div
+      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         gfButton
         variant="secondary"
@@ -165,11 +173,11 @@
       >. Confira o novo horário antes de confirmar.
     </gf-alert>
     }
-    <p class="help">
+    <p class="text-xs/copy font-normal text-muted">
       Pode reagendar para fora do horário habitual. Os conflitos de cliente e profissional continuam
       a ser verificados.
     </p>
-    <div class="form-grid">
+    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
       <div class="min-w-0">
         <label>
           Data e hora
@@ -183,7 +191,7 @@
           />
         </label>
         @if (startInvalid) {
-        <p id="appointment-reschedule-start-error" class="field-error m-0 mt-1">
+        <p id="appointment-reschedule-start-error" class="m-0 mt-1 text-xs/copy text-danger">
           {{ start.getError('localTime') || 'Indique a data e a hora.' }}
         </p>
         }
@@ -203,13 +211,15 @@
           />
         </label>
         @if (durationInvalid) {
-        <p id="appointment-reschedule-duration-error" class="field-error m-0 mt-1">
+        <p id="appointment-reschedule-duration-error" class="m-0 mt-1 text-xs/copy text-danger">
           Indique uma duração entre 5 e 480 minutos.
         </p>
         }
       </div>
     </div>
-    <div class="form-actions">
+    <div
+      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         gfButton
         variant="secondary"
@@ -242,7 +252,7 @@
     </div>
   </form>
   } @else if (confirming(); as actionName) {
-  <div class="confirmation">
+  <div class="confirmation rounded-lg bg-subtle p-4 [&_p]:m-0 [&_p]:text-sm">
     <p>{{ actionNames[actionName] }} para {{ details.appointment.patientName }}?</p>
     @if (actionName === 'cancel') {
     <p>
@@ -256,7 +266,9 @@
       pagamento mantêm-se.
     </p>
     }
-    <div class="form-actions">
+    <div
+      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         #confirmationBack
         gfButton
@@ -277,7 +289,7 @@
     </div>
   </div>
   } @else {
-  <div class="action-grid">
+  <div class="action-grid mt-5 grid grid-cols-2 gap-2.5">
     @if (!details.appointment.attendance || details.appointment.attendance === 'Expected') {
     <button gfButton variant="primary" [disabled]="busy()" (click)="recordAttendance('Arrived')">
       Registar chegada
@@ -411,11 +423,13 @@
     }
   </div>
   @if (!started()) {
-  <p class="help">Pode concluir a marcação e libertar o tempo restante depois da hora de início.</p>
+  <p class="text-xs/copy font-normal text-muted">
+    Pode concluir a marcação e libertar o tempo restante depois da hora de início.
+  </p>
   } } } @else if (details.appointment.status === 'Completed' && !details.payment &&
   !details.appointment.paymentRecorded && (session.can('Finance.Read') || (canSettleWithPack() &&
   eligiblePacks().length > 0))) {
-  <div class="action-grid">
+  <div class="action-grid mt-5 grid grid-cols-2 gap-2.5">
     @if (session.can('Finance.Read')) { @if (details.appointment.expectedPrice === 0) {
     <button gfButton variant="primary" type="button" [disabled]="busy()" (click)="settleFree()">
       Liquidar marcação gratuita (0,00 €)
@@ -462,12 +476,14 @@
     } }
   </div>
   } }
-  <dl class="details-grid">
+  <dl
+    class="details-grid m-0 grid grid-cols-2 gap-5 py-5.5 compact:gap-3.75 [&_dd]:m-0 [&_dd]:text-sm [&_dt]:mb-1.75 [&_dt]:text-xs [&_dt]:text-muted"
+  >
     <div>
       <dt>Contacto do cliente</dt>
       <dd>
         @if (details.contact?.phone; as phone) {
-        <div class="phone-actions">
+        <div class="inline-flex flex-wrap items-center gap-2">
           <a [href]="'tel:' + phone">{{ phone }}</a>
         </div>
         } @else {
@@ -515,7 +531,7 @@
   </dl>
   @if (!details.appointment.clinicalAccessAuthorized && !details.appointment.pendingApproval &&
   details.appointment.status !== 'Cancelled') {
-  <div class="integration-note">
+  <div class="mb-5 border-y border-line py-4.5 text-xs [&_p]:my-2">
     <p>
       O acesso clínico deste profissional ao cliente aguarda autorização da receção ou
       administração.
@@ -527,35 +543,31 @@
     }
   </div>
   } @if (!session.ownAgendaOnly() && details.appointment.administrativeNotes) {
-  <p class="notes">{{ details.appointment.administrativeNotes }}</p>
+  <p class="rounded-lg bg-subtle p-3.5 text-sm whitespace-pre-wrap">
+    {{ details.appointment.administrativeNotes }}
+  </p>
   } @if (!session.ownAgendaOnly()) { @if (details.xd.status === 'Available' || details.xd.status ===
   'NotLinked') {
   <p class="m-0 mt-3 text-xs text-muted">{{ xdLabels[details.xd.status] }}</p>
   } @else {
-  <div class="integration-note">
+  <div class="mb-5 border-y border-line py-4.5 text-xs [&_p]:my-2">
     <strong>Ligação ao XD</strong>
     <p>{{ xdLabels[details.xd.status] || 'Ligação por verificar.' }}</p>
     @if (details.xd.customer; as customer) {
     <p>{{ customer.name }} · {{ customer.key }}</p>
-    }<span class="help">A faturação é efetuada no XD.</span>
+    }<span class="text-xs/copy font-normal text-muted">A faturação é efetuada no XD.</span>
   </div>
   } } @if (session.can('Finance.Read') && details.payment; as payment) {
-  <div
-    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
-    role="status"
-  >
+  <gf-alert tone="success" class="my-3">
     <strong>Pagamento registado · {{ euros(payment.amount) }}</strong>
     <p class="my-2">{{ payment.notice || 'O recebimento desta marcação já está guardado.' }}</p>
     <button gfButton variant="secondary" [disabled]="busy()" (click)="reprintPayment()">
       Reimprimir talão
     </button>
-  </div>
+  </gf-alert>
   } @else if ( session.can('Finance.Read') && details.appointment.paymentRecorded &&
   !settlePackResult() ) {
-  <div
-    class="my-4 rounded-sm border border-success bg-success-soft p-3 text-sm text-success"
-    role="status"
-  >
+  <gf-alert tone="success" class="my-3">
     @if (details.appointment.expectedPrice === 0) {
     <strong>Marcação liquidada · 0,00 € (isenta)</strong>
     <p class="my-2">Esta marcação foi liquidada como gratuita/isenta de cobrança.</p>
@@ -566,7 +578,7 @@
       Atualizar dados
     </button>
     }
-  </div>
+  </gf-alert>
   } @if (settlePackResult(); as settled) {
   <gf-alert tone="success">
     Sessão descontada do pack — restam
@@ -598,7 +610,9 @@
   } @else {
   <p class="m-0">As alterações que introduziu ainda não foram guardadas e serão perdidas.</p>
   }
-  <div class="form-actions mt-6">
+  <div
+    class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
     <button
       gfButton
       variant="secondary"

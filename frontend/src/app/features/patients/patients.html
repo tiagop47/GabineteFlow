@@ -12,9 +12,15 @@
 <gf-xd-contact-issues [refresh]="issuesRefresh()" (resolved)="list.reload()" />
 }
 
-<section class="panel">
-  <div class="toolbar flex-col items-stretch gap-3 md:flex-row md:items-center">
-    <label class="search-box flex-1"
+<section
+  gfCard
+  class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+>
+  <div
+    class="mb-5 flex flex-col flex-wrap items-stretch gap-3 md:flex-row md:items-center print:hidden! [&_input]:max-w-75 compact:[&_input]:max-w-full"
+  >
+    <label
+      class="relative block flex-1 compact:w-full [&_gf-icon]:pointer-events-none [&_gf-icon]:absolute [&_gf-icon]:top-1/2 [&_gf-icon]:left-4 [&_gf-icon]:-translate-y-1/2 [&_gf-icon]:text-muted [&_input]:min-h-12 [&_input]:rounded-full [&_input]:pr-4 [&_input]:pl-11 [&_input]:shadow-card"
       ><span class="sr-only">Pesquisar clientes por nome, telemóvel ou NIF</span
       ><gf-icon name="search" /><input
         type="search"
@@ -39,7 +45,6 @@
         gfButton
         variant="quiet"
         type="button"
-        class="max-sm:px-2!"
         (click)="syncing.set(true)"
         title="Mostra o que vai mudar antes de importar ou atualizar os clientes do XD"
       >
@@ -49,7 +54,6 @@
         gfButton
         variant="quiet"
         type="button"
-        class="max-sm:px-2!"
         (click)="importing.set(true)"
         title="Pesquisar especificamente na base XD"
       >
@@ -114,7 +118,9 @@
             <a
               class="flex min-h-10 items-center gap-3 font-semibold text-ink no-underline"
               [routerLink]="updatingResults() ? null : ['/pacientes', patient.id]"
-              ><span class="avatar" aria-hidden="true"
+              ><span
+                class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
+                aria-hidden="true"
                 >{{ patient.name.slice(0, 1).toUpperCase() }}</span
               ><span class="min-w-0 flex-1">
                 <span class="block wrap-anywhere">{{ patient.name }}</span>

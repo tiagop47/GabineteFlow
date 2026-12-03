@@ -15,12 +15,13 @@ import { Practitioner } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiButton, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
+import { UiAlert, UiButton, UiCard, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
 import { AvailabilityEditor } from './availability-editor';
 
 @Component({
   selector: 'gf-schedules',
   imports: [
+    UiCard,
     AvailabilityEditor,
     Dialog,
     PageHeader,
@@ -44,11 +45,14 @@ import { AvailabilityEditor } from './availability-editor';
       <gf-alert tone="danger">{{ error() }}</gf-alert>
       <button gfButton type="button" (click)="load()">Tentar novamente</button>
     }
-    <section class="panel">
+    <section
+      gfCard
+      class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+    >
       <h2>Escolher funcionário</h2>
       @if (loading()) {
         <p class="sr-only" role="status">A carregar funcionários.</p>
-        <div class="loading" data-testid="schedules-loading">
+        <div class="p-8.75 text-center text-sm text-muted" data-testid="schedules-loading">
           <gf-skeleton width="quarter" />
           <gf-skeleton width="quarter" />
           <gf-skeleton width="quarter" />
@@ -57,7 +61,8 @@ import { AvailabilityEditor } from './availability-editor';
       @for (person of practitioners(); track person.id) {
         <button
           type="button"
-          class="secondary"
+          gfButton
+          variant="secondary"
           [attr.aria-pressed]="selected()?.id === person.id"
           (click)="choose(person)"
         >
@@ -83,7 +88,10 @@ import { AvailabilityEditor } from './availability-editor';
       }
     </section>
     @if (selected(); as person) {
-      <section class="panel">
+      <section
+        gfCard
+        class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+      >
         <gf-availability-editor [practitioner]="person" (closed)="selected.set(null)" />
       </section>
     }
@@ -112,14 +120,14 @@ import { AvailabilityEditor } from './availability-editor';
       display: grid;
       gap: 0.75rem;
     }
-    .panel {
+    [gfCard] {
       padding: 1.5rem;
       margin-top: 1rem;
     }
     button {
       margin: 0.4rem;
     }
-    .panel h2 {
+    [gfCard] h2 {
       margin-top: 0;
     }
   `,

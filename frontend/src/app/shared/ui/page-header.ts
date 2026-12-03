@@ -4,7 +4,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
  * Page title, optional one-line description and the view's single primary action (docs/UI-GUIDELINES.md §4).
  *
  *   <gf-page-header title="Pacientes" description="Contactos e marcações.">
- *     <button actions class="primary" type="button">Novo paciente</button>
+ *     <button actions gfButton variant="primary" type="button">Novo paciente</button>
  *   </gf-page-header>
  */
 @Component({

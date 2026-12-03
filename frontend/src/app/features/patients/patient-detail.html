@@ -173,11 +173,17 @@
 />
 }
 
-<div class="patient-layout">
-  <section gfCard class="contact-card patient-contact-panel p-4 md:p-6">
-    <span class="avatar large" aria-hidden="true">{{ p.name.slice(0, 1).toUpperCase() }}</span>
+<div class="patient-layout grid items-start gap-6 compact:gap-4">
+  <section gfCard class="patient-contact-panel p-4 md:p-6">
+    <span
+      class="patient-contact-avatar grid size-13 shrink-0 place-items-center rounded-full bg-brand-100 text-xl font-semibold text-brand-700"
+      aria-hidden="true"
+      >{{ p.name.slice(0, 1).toUpperCase() }}</span
+    >
     <h2 class="m-0 mt-4 text-lg font-semibold text-ink">Dados administrativos</h2>
-    <dl class="contact-list">
+    <dl
+      class="contact-list [&_a]:no-underline [&_dd]:text-sm [&_dd]:wrap-anywhere [&_dt]:text-xs [&_dt]:text-muted"
+    >
       <dt>Telefone</dt>
       <dd>
         @if (p.phone) {
@@ -195,7 +201,9 @@
       <dt>NIF</dt>
       <dd>{{ p.taxNumber || 'Não indicado' }}</dd>
     </dl>
-    <p class="help">Ficha partilhada pelos gabinetes autorizados da mesma organização.</p>
+    <p class="text-xs/copy font-normal text-muted">
+      Ficha partilhada pelos gabinetes autorizados da mesma organização.
+    </p>
   </section>
 
   <section gfCard class="p-4 md:p-6">
@@ -257,7 +265,7 @@
 
     @if (activeTab() === 'purchases') {
     <div id="panel-purchases" role="tabpanel" aria-labelledby="tab-purchases">
-      <div class="section-title">
+      <div class="mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <div>
           <h2>Compras no POS</h2>
         </div>
@@ -291,7 +299,11 @@
             }
           </ul>
           @if (sale.voidedAt) {
-          <p class="alert">Anulada: {{ sale.voidReason }}</p>
+          <p
+            class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+          >
+            Anulada: {{ sale.voidReason }}
+          </p>
           }
         </article>
         } @empty {
@@ -306,7 +318,7 @@
     </div>
     } @if (activeTab() === 'clinical') {
     <div id="panel-clinical" role="tabpanel" aria-labelledby="tab-clinical">
-      <div class="section-title">
+      <div class="mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <div>
           <h2>Evolução e anamnese</h2>
         </div>
@@ -353,7 +365,7 @@
                 @if (rec.isConfidential) {
                 <span class="confidential-pill"> <gf-icon name="lock" />Confidencial </span>
                 }
-                <small class="help">
+                <small class="text-xs/copy font-normal text-muted">
                   {{ dateLabel(localDate(rec.recordedAt, session.timeZone()), true) }} · {{
                   timeLabel(rec.recordedAt, session.timeZone()) }}
                 </small>
@@ -426,7 +438,7 @@
     </div>
     } @if (activeTab() === 'appointments') {
     <div id="panel-appointments" role="tabpanel" aria-labelledby="tab-appointments">
-      <div class="section-title">
+      <div class="mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <div>
           <h2>Marcações do cliente</h2>
         </div>
@@ -434,7 +446,7 @@
 
       @if (loading()) {
       <p class="sr-only" role="status">A carregar marcações.</p>
-      <div class="timeline" aria-hidden="true" data-testid="appointments-skeleton">
+      <div class="mt-2.5 mb-6" aria-hidden="true" data-testid="appointments-skeleton">
         @for (row of skeletonCards; track row) {
         <div class="py-3">
           <gf-skeleton width="quarter" />
@@ -457,10 +469,14 @@
         label="Histórico de marcações"
         (pageChange)="moveHistory($event)"
       />
-      <div class="timeline">
+      <div class="mt-2.5 mb-6">
         @for (item of appointmentHistory(); track item.appointment.id) {
-        <button class="timeline-item" type="button" (click)="detail.set(item.appointment.id)">
-          <span class="timeline-dot"></span>
+        <button
+          class="timeline-item relative ml-1.25 flex w-full items-center gap-3.75 border-l border-line bg-transparent py-4.25 pl-4.5 text-left text-ink hover:bg-subtle compact:flex-wrap [&_div>span]:text-xs [&_div>span]:text-muted [&_gf-status]:ml-auto compact:[&_gf-status]:ml-0 [&_small]:text-xs [&_small]:text-muted [&_strong]:my-2 [&_strong]:block [&_strong]:text-sm"
+          type="button"
+          (click)="detail.set(item.appointment.id)"
+        >
+          <span class="absolute top-6.25 -left-1 size-1.75 rounded-full bg-brand-500"></span>
           <div>
             <small>
               {{ dateLabel(localDate(item.appointment.startsAt, session.timeZone()), true) }} · {{
@@ -484,7 +500,7 @@
         }
       </div>
       }
-      <p class="help">
+      <p class="text-xs/copy font-normal text-muted">
         Histórico consolidado nos gabinetes autorizados da organização. Os documentos fiscais
         continuam disponíveis no XD.
       </p>

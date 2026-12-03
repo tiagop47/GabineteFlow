@@ -1,5 +1,7 @@
 <gf-dialog title="Encontrar cliente no XD" [busy]="busy()" (closed)="requestClose()"
-  ><p class="subtle">Reutilize um cliente existente para criar a ficha do cliente.</p>
+  ><p class="text-sm/copy text-muted">
+    Reutilize um cliente existente para criar a ficha do cliente.
+  </p>
   <label
     >Nome ou NIF<input
       type="search"
@@ -7,47 +9,63 @@
       maxlength="100"
       placeholder="Escreva pelo menos 2 caracteres" /></label
   >@if (loading()) {
-  <p class="loading" role="status">A pesquisar no XD…</p>
+  <p class="p-8.75 text-center text-sm text-muted" role="status">A pesquisar no XD…</p>
   }
-  <div class="patient-options">
+  <div class="mt-2.5 mb-4.5 max-h-45 overflow-auto rounded-lg border border-line empty:hidden">
     @for (customer of customers(); track customer.id) {
     <button
       type="button"
-      [class.chosen]="selected()?.id === customer.id"
+      class="flex min-h-11 w-full justify-between gap-2.5 border-b border-line bg-surface p-3 text-left text-sm text-ink hover:bg-subtle aria-pressed:bg-subtle compact:block"
       [attr.aria-pressed]="selected()?.id === customer.id"
       (click)="selected.set(customer)"
     >
       <strong>{{ customer.name }}</strong
-      ><span>{{ customer.taxNumber || 'Sem NIF' }} · {{ customer.key }}</span>
+      ><span class="text-xs text-muted compact:mt-1.5 compact:block"
+        >{{ customer.taxNumber || 'Sem NIF' }} · {{ customer.key }}</span
+      >
     </button>
     }@empty { @if (searched() && !loading() && !error()) {
-    <p class="help">Nenhum cliente encontrado.</p>
+    <p class="m-0 p-3 text-xs/copy font-normal text-muted">Nenhum cliente encontrado.</p>
     } }
   </div>
   @if (customers().length === 30) {
-  <p class="help">São apresentados os primeiros 30 clientes. Refine a pesquisa.</p>
+  <p class="text-xs/copy font-normal text-muted">
+    São apresentados os primeiros 30 clientes. Refine a pesquisa.
+  </p>
   }@if (selected(); as customer) {
-  <p class="help">
+  <p class="text-xs/copy font-normal text-muted">
     Vai criar a ficha de <strong>{{ customer.name }}</strong>, ligada ao cliente {{ customer.key }}.
     Confirme que se trata da mesma pessoa.
   </p>
   }@if (error()) {
-  <p class="alert" role="alert">{{ error() }}</p>
+  <p
+    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+    role="alert"
+  >
+    {{ error() }}
+  </p>
   }
-  <div class="form-actions">
-    <button class="secondary" [disabled]="busy()" (click)="requestClose()">Cancelar</button
-    ><button class="primary" [disabled]="!selected() || busy()" (click)="import()">
+  <div
+    class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
+    <button gfButton variant="secondary" [disabled]="busy()" (click)="requestClose()">
+      Cancelar</button
+    ><button gfButton variant="primary" [disabled]="!selected() || busy()" (click)="import()">
       {{ busy() ? 'A importar…' : 'Criar ficha a partir do XD' }}
     </button>
   </div>
   @if (confirmDiscard()) {
   <gf-dialog title="Descartar pesquisa?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
     <p class="m-0">A pesquisa e a seleção no XD ainda não foram guardadas e serão perdidas.</p>
-    <div class="form-actions">
-      <button type="button" class="secondary" (click)="confirmDiscard.set(false)">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
+      <button type="button" gfButton variant="secondary" (click)="confirmDiscard.set(false)">
         Continuar a editar
       </button>
-      <button type="button" class="primary" (click)="discardAndClose()">Descartar e fechar</button>
+      <button type="button" gfButton variant="primary" (click)="discardAndClose()">
+        Descartar e fechar
+      </button>
     </div>
   </gf-dialog>
   }</gf-dialog

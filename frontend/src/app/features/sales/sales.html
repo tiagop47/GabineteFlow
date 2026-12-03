@@ -66,7 +66,10 @@
 } @if (loading()) {
 <p class="sr-only" role="status">A carregar artigos.</p>
 <div class="sales-layout" aria-hidden="true">
-  <div class="panel sales-catalog">
+  <div
+    gfCard
+    class="sales-catalog p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  >
     <gf-skeleton width="half" />
     <gf-skeleton width="three-quarters" />
     <div class="sales-tiles">
@@ -75,7 +78,10 @@
       }
     </div>
   </div>
-  <div class="panel sales-basket">
+  <div
+    gfCard
+    class="sales-basket p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  >
     <gf-skeleton width="quarter" />
     <gf-skeleton />
     <gf-skeleton width="half" />
@@ -83,7 +89,11 @@
 </div>
 } @else {
 <div class="sales-layout">
-  <section class="panel sales-catalog" aria-label="Artigos">
+  <section
+    gfCard
+    class="sales-catalog p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    aria-label="Artigos"
+  >
     <div class="sales-customer">
       <span class="sales-customer-name">
         <small>Cliente</small>
@@ -288,7 +298,13 @@
     } }
   </section>
 
-  <aside id="pos-basket" tabindex="-1" class="panel sales-basket" aria-label="Artigos da venda">
+  <aside
+    id="pos-basket"
+    tabindex="-1"
+    gfCard
+    class="sales-basket p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+    aria-label="Artigos da venda"
+  >
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <h2>Cesto</h2>
@@ -323,7 +339,8 @@
         <span class="sales-line-qty">
           <button
             type="button"
-            class="secondary"
+            gfButton
+            variant="secondary"
             [disabled]="frozen()"
             [attr.aria-label]="'Retirar uma unidade de ' + line.article.name"
             (click)="setQuantity(line, line.quantity - 1)"
@@ -333,7 +350,8 @@
           <span aria-live="polite">{{ line.quantity }}</span>
           <button
             type="button"
-            class="secondary"
+            gfButton
+            variant="secondary"
             [disabled]="frozen()"
             [attr.aria-label]="'Acrescentar uma unidade de ' + line.article.name"
             (click)="setQuantity(line, line.quantity + 1)"
@@ -431,9 +449,16 @@
     </label>
     <p class="sales-note">Com o NIF, a ficha liga-se sozinha quando o cliente existir no XD.</p>
     @if (patientError()) {
-    <p class="alert" role="alert">{{ patientError() }}</p>
+    <p
+      class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+      role="alert"
+    >
+      {{ patientError() }}
+    </p>
     }
-    <div class="form-actions mt-6">
+    <div
+      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         type="button"
         gfButton
@@ -478,12 +503,19 @@
     }
   </ul>
   @if (patientError()) {
-  <p class="alert" role="alert">{{ patientError() }}</p>
+  <p
+    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+    role="alert"
+  >
+    {{ patientError() }}
+  </p>
   } @else if (!searchingPatients() && patientQuery().trim().length >= 2 && !patientResults().length)
   {
   <p role="status" class="text-sm text-muted">Nenhum cliente encontrado.</p>
   }
-  <div class="form-actions mt-6">
+  <div
+    class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
     <button type="button" gfButton variant="secondary" (click)="choosePatient(null)">
       Sem cliente
     </button>
@@ -498,7 +530,9 @@
     (closed)="confirmPatientDiscard.set(false)"
   >
     <p class="m-0">Os dados do novo cliente ainda não foram guardados e serão perdidos.</p>
-    <div class="form-actions mt-6">
+    <div
+      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button gfButton variant="secondary" type="button" (click)="confirmPatientDiscard.set(false)">
         Continuar a editar
       </button>
@@ -568,7 +602,9 @@
       Não foi possível confirmar o registo da venda. {{ paymentError() }}
     </gf-alert>
     }
-    <div class="form-actions">
+    <div
+      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         type="button"
         gfButton
@@ -610,7 +646,9 @@
 } @else if (confirmDeparture()) {
 <gf-dialog title="Descartar a venda?" (closed)="decideDeparture(false)">
   <p>Os artigos desta venda ainda estão no carrinho. Se continuar, o carrinho será limpo.</p>
-  <div class="form-actions">
+  <div
+    class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
     <button gfButton variant="secondary" type="button" (click)="decideDeparture(false)">
       Continuar no POS
     </button>
