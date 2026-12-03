@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace GabineteFlow.Application.Dtos;
 
 public sealed record SessionView(
@@ -15,5 +17,16 @@ public sealed record SessionView(
     IReadOnlyList<string>? Capabilities = null,
     bool StaffProfileRequired = false,
     bool MustChangePassword = false,
-    bool HasSigningPin = false
+    bool HasSigningPin = false,
+    SupportContactView? SupportContact = null
+);
+
+/// <summary>Sent only to the company leader and gabinete managers; phones are E.164.</summary>
+public sealed record SupportContactView(
+    string DisplayName,
+    string? Phone,
+    // The client contract is "whatsapp"; camelCase alone would emit "whatsApp".
+    [property: JsonPropertyName("whatsapp")] string? WhatsApp,
+    string? Email,
+    string? Schedule
 );

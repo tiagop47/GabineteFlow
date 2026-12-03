@@ -104,4 +104,42 @@ public sealed class AdminFormErrorTests
             page.TempData["Error"]
         );
     }
+
+    [Fact]
+    public async Task Support_contact_save_turns_a_lost_concurrency_race_into_the_friendly_409()
+    {
+        var organization = new Organization(Guid.NewGuid(), "Empresa", null, null, DateTimeOffset.UtcNow);
+        var view = new OrganizationView(
+            organization.Id,
+            organization.LegalName,
+            null,
+            null,
+            organization.Status,
+            organization.CreatedAt
+        );
+        var repository = new Mock<IAdminRepository>();
+        repository.Setup(x => x.ListOrganizationsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([view]);
+        repository
+            .Setup(x => x.GetOrganizationAsync(organization.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(organization);
+        repository
+            .Setup(x =>
+                x.ExecuteInTransactionAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>())
+            )
+            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException("row changed"));
+        var context = new DefaultHttpContext();
+        var page = new SupportModel(repository.Object, TimeProvider.System)
+        {
+            PageContext = new PageContext { HttpContext = context },
+            Version = 1,
+            DisplayName = "Suporte",
+            Phone = "912345678",
+        };
+
+        await page.OnPostAsync(default);
+
+        Assert.Equal(StatusCodes.Status409Conflict, context.Response.StatusCode);
+        Assert.Equal("A empresa foi alterada entretanto. Recarregue a página e repita.", page.Error);
+        Assert.Null(page.Phone);
+    }
 }

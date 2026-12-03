@@ -7,6 +7,7 @@ import {
   ElementRef,
   HostListener,
   inject,
+  linkedSignal,
   OnInit,
   signal,
   viewChild,
@@ -18,14 +19,16 @@ import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import type { PosDraft } from '../core/pos-draft.guard';
 import { errorMessage } from '../core/errors';
 import { Branding } from '../core/branding';
+import { supportContactLinks } from '../core/contact-links';
 import { InternalCrashState } from '../core/public-error-handler';
 import { acquireBodyScrollLock } from '../core/scroll-lock';
+import { Dialog } from '../shared/dialog';
 import { Icon, type IconName } from '../shared/icon';
 import { CommunicationAlerts } from './communication-alerts';
 import { InstallApp } from './install-app';
 import { ScreenLock } from '../core/screen-lock';
 import { compactScreen } from '../shared/paged';
-import { UiAlert } from '../shared/ui/primitives';
+import { UiAlert, UiButton } from '../shared/ui/primitives';
 import { ToastOutlet, ToastService } from '../shared/ui/toast';
 
 interface NavItem {
@@ -53,6 +56,8 @@ interface NavGroup {
     InstallApp,
     ToastOutlet,
     UiAlert,
+    UiButton,
+    Dialog,
   ],
   templateUrl: './shell.html',
   styleUrl: './shell.css',
@@ -69,6 +74,20 @@ export class Shell implements OnInit {
     if (user?.roles.includes('Reception')) return 'Receção';
     if (user?.roles.includes('Practitioner')) return 'Funcionário';
     return 'Utilizador';
+  });
+  /** Platform support for whoever manages: the backend sends it only to them, the UI checks again. */
+  protected readonly supportContact = computed(() => {
+    const user = this.session.user();
+    const contact = user?.supportContact;
+    if (!contact || !(user.organizationRole === 'Leader' || user.roles.includes('Admin')))
+      return null;
+    const links = supportContactLinks(contact);
+    return links.whatsapp || links.phone || links.email ? { ...contact, links } : null;
+  });
+  /** Closes by itself when the contact disappears (logout, other gabinete, removed in the Admin). */
+  protected readonly supportOpen = linkedSignal<boolean, boolean>({
+    source: () => this.supportContact() !== null,
+    computation: (available, previous) => available && (previous?.value ?? false),
   });
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
@@ -234,6 +253,8 @@ export class Shell implements OnInit {
 
   protected readonly compact = compactScreen();
   protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
+  /** One modal at a time: while the support dialog is open, the drawer stays visible but stops being one. */
+  protected readonly drawerModal = computed(() => this.modalNavOpen() && !this.supportOpen());
 
   protected readonly currentUrl = signal(this.router.url);
 
@@ -379,6 +400,7 @@ export class Shell implements OnInit {
     if (
       !this.modalNavOpen() ||
       event.key !== 'Tab' ||
+      document.querySelector('dialog[open]') ||
       this.session.reauthenticationRequired() ||
       this.internalCrash.crashed()
     )
@@ -529,6 +551,8 @@ export class Shell implements OnInit {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     if (this.session.reauthenticationRequired() || this.internalCrash.crashed()) return;
+    // An open dialog handles its own Escape; closing the drawer too would lose the focus return.
+    if (document.querySelector('dialog[open]')) return;
     if (this.isSwitcherOpen() || this.switcherError()) {
       this.closeSwitcher(true);
     } else {

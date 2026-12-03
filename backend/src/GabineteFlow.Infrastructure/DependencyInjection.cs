@@ -44,6 +44,7 @@ public static class DependencyInjection
         services.AddScoped<ISalesRepository, SalesRepository>();
         services.AddScoped<ISessionPacksRepository, SessionPacksRepository>();
         services.AddScoped<IInstallationBranding, Integrations.InstallationBranding>();
+        services.AddScoped<IInstallationSupportContact, Integrations.InstallationSupportContact>();
         services.AddScoped<ICashOpeningRepository, CashOpeningRepository>();
         services.AddScoped<IXdArticleImportRepository, XdArticleImportRepository>();
         services.AddScoped<Scheduling.Abstractions.ITeamAgendaReader, TeamAgendaReader>();

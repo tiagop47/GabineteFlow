@@ -59,6 +59,147 @@ describe('Gaveta da navegação', () => {
     TestBed.resetTestingModule();
   });
 
+  it('no ecrã compacto, a gaveta deixa de ser modal enquanto o diálogo de suporte está aberto', () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn(
+      () =>
+        ({
+          matches: true,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      TestBed.configureTestingModule({
+        imports: [Shell],
+        providers: [
+          provideRouter([]),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: Auth, useValue: {} },
+          { provide: Branding, useValue: { custom: () => false, name: () => 'GabineteFlow' } },
+          { provide: ClinicApi, useValue: { communicationsHealth: () => of({ warnings: [] }) } },
+        ],
+      });
+      TestBed.inject(Session).user.set({
+        id: 'user',
+        name: 'Ana',
+        roles: ['Admin'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+        organizationRole: 'Leader',
+        supportContact: { displayName: 'Suporte', phone: '+351210000000' },
+      });
+      const fixture = TestBed.createComponent(Shell);
+      const root = fixture.nativeElement as HTMLElement;
+      fixture.detectChanges();
+      root.querySelector<HTMLButtonElement>('button[aria-label="Abrir menu"]')!.click();
+      fixture.detectChanges();
+      const drawer = root.querySelector('#main-navigation')!;
+      expect(drawer.getAttribute('aria-modal')).toBe('true');
+      expect(drawer.getAttribute('role')).toBe('dialog');
+
+      root.querySelector<HTMLButtonElement>('.support-entry')!.click();
+      fixture.detectChanges();
+      expect(root.querySelector('gf-dialog')).not.toBeNull();
+      expect(root.querySelectorAll('[aria-modal="true"]')).toHaveLength(0);
+      expect(drawer.hasAttribute('role')).toBe(false);
+      expect(drawer.classList.contains('open')).toBe(true);
+
+      root.querySelector<HTMLButtonElement>('gf-dialog button[aria-label="Fechar"]')!.click();
+      fixture.detectChanges();
+      expect(root.querySelector('gf-dialog')).toBeNull();
+      expect(drawer.getAttribute('aria-modal')).toBe('true');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('mostra o contacto de suporte só a quem gere e abre apenas os canais configurados', () => {
+    TestBed.configureTestingModule({
+      imports: [Shell],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: Auth, useValue: {} },
+        { provide: Branding, useValue: { custom: () => false, name: () => 'GabineteFlow' } },
+        { provide: ClinicApi, useValue: { communicationsHealth: () => of({ warnings: [] }) } },
+      ],
+    });
+    const session = TestBed.inject(Session);
+    const fixture = TestBed.createComponent(Shell);
+    const root = fixture.nativeElement as HTMLElement;
+    const entry = () =>
+      Array.from(root.querySelectorAll('button')).find(
+        (button) => button.textContent?.trim() === 'Precisa de ajuda?',
+      );
+    const user = {
+      id: 'user',
+      name: 'Ana',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      organizationRole: 'Leader' as const,
+    };
+    const supportContact = {
+      displayName: 'Suporte GabineteFlow',
+      phone: '+351210000000',
+      whatsapp: '+351910000000',
+      email: 'suporte+app@example.test',
+      schedule: 'Dias úteis, 9h–19h',
+    };
+
+    fixture.detectChanges();
+    expect(entry()).toBeUndefined();
+    session.user.set(user);
+    fixture.detectChanges();
+    expect(entry()).toBeUndefined();
+    for (const roles of [['Reception'], ['Practitioner']]) {
+      session.user.set({ ...user, roles, organizationRole: 'Member', supportContact });
+      fixture.detectChanges();
+      expect(entry()).toBeUndefined();
+    }
+    session.user.set({ ...user, supportContact: { displayName: 'Suporte', email: 'sem-arroba' } });
+    fixture.detectChanges();
+    expect(entry()).toBeUndefined();
+    session.user.set({ ...user, organizationRole: 'Member', supportContact });
+    fixture.detectChanges();
+    expect(entry()).toBeDefined();
+
+    session.user.set({ ...user, supportContact });
+    fixture.detectChanges();
+    expect(entry()).toBeDefined();
+    entry()!.click();
+    fixture.detectChanges();
+
+    const dialog = root.querySelector('gf-dialog')!;
+    expect(dialog.textContent).toContain(supportContact.displayName);
+    expect(dialog.textContent).toContain(supportContact.schedule);
+    const links = Array.from(dialog.querySelectorAll('a'));
+    expect(links.map((link) => link.getAttribute('href'))).toEqual([
+      'https://wa.me/351910000000?text=' +
+        encodeURIComponent('Olá, preciso de ajuda com o GabineteFlow.'),
+      'tel:+351210000000',
+      'mailto:suporte%2Bapp@example.test',
+    ]);
+
+    session.user.set({
+      ...user,
+      supportContact: { displayName: 'Suporte', phone: '+351210000000' },
+    });
+    fixture.detectChanges();
+    expect(Array.from(dialog.querySelectorAll('a'), (link) => link.textContent?.trim())).toEqual([
+      'Ligar',
+    ]);
+    session.user.set(null);
+    fixture.detectChanges();
+    expect(entry()).toBeUndefined();
+    expect(root.querySelector('gf-dialog')).toBeNull();
+  });
+
   it('mostra os destinos da gaveta segundo as capacidades atuais da sessão', () => {
     TestBed.configureTestingModule({
       imports: [Shell],
