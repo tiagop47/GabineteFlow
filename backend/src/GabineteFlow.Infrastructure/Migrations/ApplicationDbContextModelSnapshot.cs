@@ -682,6 +682,10 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ClinicId", "EquipmentBusyUntilUtc")
+                        .HasDatabaseName("IX_Appointments_EquipmentBoardOccupancy")
+                        .HasFilter("\"EquipmentId\" IS NOT NULL");
+
                     b.HasIndex("ClinicId", "EquipmentId");
 
                     b.HasIndex("ClinicId", "ServiceId");
