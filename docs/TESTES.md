@@ -35,6 +35,16 @@ dotnet test backend/Tests/Infrastructure.Integration.Tests --artifacts-path .loc
 
 A configuração comum também reconhece o PostgreSQL local a partir do `.env` da raiz; não usa connection strings de produção. Cada fixture cria e elimina apenas a sua base temporária. Sem configuração disponível, os casos `[PostgresFact]`/`[PostgresTheory]` ficam ignorados. O ensaio de volume tem ativação adicional própria.
 
+As bases temporárias usam o prefixo `gabineteflow_test_` (uma por fixture) e `gabineteflow_test_template_` (o template migrado, um por processo de testes). Se o processo terminar abruptamente — falha, `dotnet test` abortado ou crash — podem ficar bases órfãs na base de testes. Para as listar e remover, executando apenas sobre bases com esse prefixo:
+
+```sql
+SELECT 'DROP DATABASE "' || datname || '" WITH (FORCE);'
+FROM pg_database
+WHERE datname LIKE 'gabineteflow\_test\_%';
+```
+
+O `WITH (FORCE)` termina ligações restantes. Confirmar sempre a lista antes de executar os `DROP` gerados; nunca remover bases fora do prefixo.
+
 A validação integral fornece PostgreSQL e MariaDB descartáveis próprios (arrancados em segundo plano **após** a auditoria de dependências), omite `npm ci` apenas quando `frontend/package.json`, `frontend/package-lock.json` e `frontend/node_modules/.package-lock.json` coincidem com o marcador em `frontend/node_modules/.validar-lock.sha256` (rejeitando junções/symlinks em `node_modules`), corre `scripts/tests/Validar.Tests.ps1` apenas quando há alterações em `scripts/`, executa fases independentes em paralelo com logs agrupados, corre `npm run test` isolado antes da fase paralela do build/test .NET (sob carga, o Vitest atinge o limite de 5 s e as asserções de navegação oscilam), inclui sempre os 5 testes VPS (`instalar`, `atualizar`, `publicar`, `backup-agent`, `gf-clientes`) e imprime tempos por passo no final. **Cria/arranca contentores:** só executar quando essa operação estiver autorizada. Se não estiver, executar os checks disponíveis e registar explicitamente o que ficou por validar; não apresentar isso como suite integral aprovada:
 
 ```powershell
