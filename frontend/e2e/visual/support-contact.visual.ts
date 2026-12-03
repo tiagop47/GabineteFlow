@@ -31,6 +31,9 @@ for (const viewport of EDGE_VIEWPORTS) {
     const dialog = page.getByRole('dialog', { name: 'Precisa de ajuda?' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Fechar' })).toBeFocused();
+    // One modal at a time: the drawer stops announcing itself as a modal dialog under the support dialog.
+    await expect(page.locator('[aria-modal="true"], dialog[open]')).toHaveCount(1);
+    await expect(page.getByRole('dialog')).toHaveCount(1);
     for (const control of await dialog.getByRole('link').or(dialog.getByRole('button')).all()) {
       const { width, height } = (await control.boundingBox())!;
       expect(width).toBeGreaterThanOrEqual(44);

@@ -59,6 +59,63 @@ describe('Gaveta da navegação', () => {
     TestBed.resetTestingModule();
   });
 
+  it('no ecrã compacto, a gaveta deixa de ser modal enquanto o diálogo de suporte está aberto', () => {
+    const original = window.matchMedia;
+    window.matchMedia = vi.fn(
+      () =>
+        ({
+          matches: true,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        }) as unknown as MediaQueryList,
+    );
+    try {
+      TestBed.configureTestingModule({
+        imports: [Shell],
+        providers: [
+          provideRouter([]),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: Auth, useValue: {} },
+          { provide: Branding, useValue: { custom: () => false, name: () => 'GabineteFlow' } },
+          { provide: ClinicApi, useValue: { communicationsHealth: () => of({ warnings: [] }) } },
+        ],
+      });
+      TestBed.inject(Session).user.set({
+        id: 'user',
+        name: 'Ana',
+        roles: ['Admin'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+        organizationRole: 'Leader',
+        supportContact: { displayName: 'Suporte', phone: '+351210000000' },
+      });
+      const fixture = TestBed.createComponent(Shell);
+      const root = fixture.nativeElement as HTMLElement;
+      fixture.detectChanges();
+      root.querySelector<HTMLButtonElement>('button[aria-label="Abrir menu"]')!.click();
+      fixture.detectChanges();
+      const drawer = root.querySelector('#main-navigation')!;
+      expect(drawer.getAttribute('aria-modal')).toBe('true');
+      expect(drawer.getAttribute('role')).toBe('dialog');
+
+      root.querySelector<HTMLButtonElement>('.support-entry')!.click();
+      fixture.detectChanges();
+      expect(root.querySelector('gf-dialog')).not.toBeNull();
+      expect(root.querySelectorAll('[aria-modal="true"]')).toHaveLength(0);
+      expect(drawer.hasAttribute('role')).toBe(false);
+      expect(drawer.classList.contains('open')).toBe(true);
+
+      root.querySelector<HTMLButtonElement>('gf-dialog button[aria-label="Fechar"]')!.click();
+      fixture.detectChanges();
+      expect(root.querySelector('gf-dialog')).toBeNull();
+      expect(drawer.getAttribute('aria-modal')).toBe('true');
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
   it('mostra o contacto de suporte só a quem gere e abre apenas os canais configurados', () => {
     TestBed.configureTestingModule({
       imports: [Shell],
