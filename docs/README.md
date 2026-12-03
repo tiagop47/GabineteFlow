@@ -39,6 +39,7 @@
 | Automações SMS | [Regras de produto](SMS-REGRAS-PRODUTO.md) |
 | SMS/email e salvaguardas técnicas | [Comunicações](COMUNICACOES.md) |
 | Conta e protocolo uSendit | [Contrato recebido](USENDIT-SUBUTILIZADORES.md) |
+| Métricas de produto e semáforo de adoção | [Métricas de produto](METRICAS-PRODUTO.md) |
 
 ## Desenvolvimento
 
