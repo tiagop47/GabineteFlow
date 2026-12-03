@@ -8,7 +8,7 @@ Qualquer ecrã novo ou alterado segue este guia. Decidir aqui os casos novos ant
 
 Tailwind v4 usa os tokens de `src/tokens.css` e o plugin de `frontend/.postcssrc.json`. As páginas compõem as primitivas de `src/app/shared/ui/`; os diálogos usam `<dialog>` nativo e a gaveta usa um `<aside>` com fundo sobreposto. Não acrescentar outra biblioteca visual nem variantes locais para controlos repetidos.
 
-`frontend/src/styles.css` e `tailwind.css` fixam a ordem `theme`, `base`, `legacy`, `components`, `utilities`. O preflight está integrado; o CSS global existente fica na camada `legacy`, abaixo dos utilitários. Não alterar a ordem nem apagar essa camada sem rever os percursos visuais.
+`frontend/src/styles.css` e `tailwind.css` fixam a ordem `theme`, `base`, `legacy`, `components`, `utilities`. O preflight está integrado. A camada `legacy` conserva os estilos de elementos nativos, impressão, acessibilidade e a conversão de tabelas em cartões no telemóvel. Os templates usam primitivas e utilitários para os restantes estilos. Rever os percursos visuais antes de alterar a ordem das camadas.
 
 A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fonts.
 
@@ -74,7 +74,7 @@ Avisos temporários vivem em `frontend/src/app/shared/ui/toast.ts`: `ToastServic
 
 Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõem estas primitivas; alterações de linguagem visual fazem-se aqui e nos tokens. Campos não substituem ReactiveForms/validação de domínio. Tabelas não acrescentam roles ARIA que substituam a semântica nativa. As badges incluem texto para não depender apenas da cor.
 
-`gfButton` dispõe ícone/texto em linha por omissão. Para cartões de ação com vários campos, usar `layout="stack"`: disposição vertical, alinhamento à esquerda e quebra normal, sem competir com as classes de layout do host. O conteúdo continua a precisar de largura limitada/quebra de palavras quando pode conter identificadores ou nomes sem espaços.
+`gfButton` dispõe ícone/texto em linha por omissão. A variante `quiet` em linha usa espaçamento horizontal zero por omissão para alinhar o seu texto com o conteúdo adjacente quando o botão tem a largura do conteúdo. Mantém um alvo de pelo menos 44 × 44 px e o contorno de foco. Para cartões de ação com vários campos, usar `layout="stack"` com disposição vertical, alinhamento à esquerda e quebra normal. O conteúdo continua a precisar de largura limitada e quebra de palavras quando pode conter identificadores ou nomes sem espaços.
 
 ## 6. Conteúdo e linguagem
 

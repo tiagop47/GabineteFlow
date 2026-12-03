@@ -38,6 +38,7 @@ import {
   UiAlert,
   UiBadge,
   UiButton,
+  UiCard,
   UiEmptyState,
   UiField,
   UiSkeleton,
@@ -63,6 +64,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
 @Component({
   selector: 'gf-sales',
   imports: [
+    UiCard,
     FormsModule,
     RouterLink,
     Dialog,
