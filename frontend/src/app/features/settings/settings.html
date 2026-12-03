@@ -154,7 +154,7 @@
         <form [formGroup]="serviceForm" (ngSubmit)="addService()">
           <h3>{{ editingService() ? 'Editar serviço' : 'Novo serviço' }}</h3>
           <fieldset
-            class="m-0 grid min-w-0 grid-cols-1 gap-4.5 border-0 p-0 md:grid-cols-2"
+            class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
             [disabled]="savingService()"
           >
             <div class="field-with-action col-span-full">
@@ -572,7 +572,7 @@
         @if (equipmentFormOpen()) {
         <form [formGroup]="equipmentForm" (ngSubmit)="saveEquipment()">
           <fieldset
-            class="m-0 grid min-w-0 grid-cols-1 gap-4.5 border-0 p-0 md:grid-cols-2"
+            class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
             [disabled]="savingEquipment()"
           >
             <label class="col-span-full"
@@ -816,7 +816,7 @@
           @if (typeFormOpen()) {
           <form [formGroup]="typeForm" (ngSubmit)="saveType()">
             <fieldset
-              class="m-0 grid min-w-0 grid-cols-1 gap-4.5 border-0 p-0 md:grid-cols-2"
+              class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
               [disabled]="savingType()"
             >
               @if (editingType(); as type) {
@@ -1321,7 +1321,7 @@
           </button>
         </div>
         <fieldset
-          class="m-0 grid min-w-0 grid-cols-1 gap-4.5 border-0 p-0 md:grid-cols-2"
+          class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
           [disabled]="savingWorkspace() || !workspace()"
         >
           <label
