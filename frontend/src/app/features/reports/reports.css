@@ -3,33 +3,6 @@
    Suporte a pacotes comerciais, fecho cego, auditoria fiscal XD e KPIs clínicos.
    ========================================================================== */
 
-.reports-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 2rem;
-  flex-wrap: wrap;
-  gap: 1.5rem;
-}
-
-.eyebrow {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--color-muted);
-  display: block;
-  margin-bottom: 0.35rem;
-}
-
-.reports-header h1 {
-  margin: 0 0 0.5rem 0;
-  font-size: 1.85rem;
-  font-weight: 800;
-  color: var(--color-ink);
-  letter-spacing: -0.02em;
-}
-
 .module-badges {
   display: flex;
   gap: 0.5rem;
@@ -292,17 +265,7 @@
   border-top: 2px solid var(--color-brand-700);
 }
 
-/* Subtítulo de secção */
-.subtle {
-  color: var(--color-muted);
-  font-size: 0.9rem;
-}
-
 /* Print Layout */
-.print-only {
-  display: none;
-}
-
 .signature-row {
   display: none;
 }
@@ -324,10 +287,6 @@
     border: none !important;
     padding: 0 !important;
     background: transparent !important;
-  }
-
-  .print-only {
-    display: block !important;
   }
 
   .report-table {

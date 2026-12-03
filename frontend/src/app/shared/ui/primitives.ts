@@ -21,18 +21,25 @@ export class UiButton {
   readonly type = input<'button' | 'submit' | 'reset'>('button');
   readonly variant = input<'primary' | 'secondary' | 'danger' | 'quiet'>('secondary');
   readonly layout = input<'inline' | 'stack'>('inline');
-  protected readonly classes = computed(
-    () =>
-      `inline-flex min-h-11 gap-2 border text-sm font-semibold no-underline transition-all duration-150 disabled:cursor-not-allowed aria-busy:cursor-wait! disabled:opacity-50 ${focus} ${this.layout() === 'stack' ? 'min-w-0 flex-col items-start justify-start rounded-xl px-4 py-3 text-left whitespace-normal' : 'items-center justify-center rounded-full px-5 py-2.5'} ${
-        {
-          primary:
-            'border-brand-700 bg-brand-700 text-white shadow-card hover:border-brand-800 hover:bg-brand-800 hover:shadow-card-hover print:shadow-none',
-          secondary: 'border-line bg-surface text-ink hover:border-line-strong hover:bg-subtle',
-          danger: 'border-danger bg-danger-soft text-danger hover:bg-surface',
-          quiet: 'border-transparent bg-transparent text-brand-700 hover:bg-subtle',
-        }[this.variant()]
-      }`,
-  );
+  protected readonly classes = computed(() => {
+    // Quiet bleeds 8px on hover only, so the rest layout is unchanged while the hover
+    // background gets breathing room; -mx-2 keeps the text at the same offset.
+    const inline =
+      this.variant() === 'quiet' ? 'min-w-11 border-x-0 px-0 hover:-mx-2 hover:px-2' : 'px-5';
+    const layout =
+      this.layout() === 'stack'
+        ? 'min-w-0 flex-col items-start justify-start rounded-xl px-4 py-3 text-left whitespace-normal'
+        : `items-center justify-center rounded-full py-2.5 ${inline}`;
+    return `inline-flex min-h-11 gap-2 border text-sm font-semibold no-underline transition-all duration-150 disabled:cursor-not-allowed aria-busy:cursor-wait! disabled:opacity-50 ${focus} ${layout} ${
+      {
+        primary:
+          'border-brand-700 bg-brand-700 text-white shadow-card hover:border-brand-800 hover:bg-brand-800 hover:shadow-card-hover print:shadow-none',
+        secondary: 'border-line bg-surface text-ink hover:border-line-strong hover:bg-subtle',
+        danger: 'border-danger bg-danger-soft text-danger hover:bg-surface',
+        quiet: 'border-transparent bg-transparent text-brand-700 hover:bg-subtle',
+      }[this.variant()]
+    }`;
+  });
 }
 
 @Directive({

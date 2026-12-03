@@ -15,7 +15,7 @@ const OPTION_LABELS: Record<string, string> = {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <article class="signed-copy flex flex-col gap-5" aria-label="Cópia do documento assinado">
-      <div class="no-print flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3 print:hidden!">
         <div>
           <h2 class="m-0 text-lg font-semibold text-ink">Cópia do documento assinado</h2>
           <p class="mt-1 mb-0 text-sm text-muted">
@@ -28,7 +28,7 @@ const OPTION_LABELS: Record<string, string> = {
       </div>
 
       <section gfCard class="signed-copy-sheet flex flex-col gap-5 p-4 md:p-6">
-        <p class="print-only m-0 text-xs text-muted">
+        <p class="m-0 hidden text-xs text-muted print:block!">
           Cópia oficial para arquivo — documento assinado eletronicamente no GabineteFlow.
         </p>
         <header class="border-b border-line pb-4">
@@ -124,9 +124,6 @@ const OPTION_LABELS: Record<string, string> = {
     </article>
   `,
   styles: `
-    .print-only {
-      display: none;
-    }
     .signed-copy-signature {
       height: 7.5rem;
     }
