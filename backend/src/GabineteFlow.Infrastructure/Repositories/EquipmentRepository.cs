@@ -149,7 +149,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         CancellationToken ct
     )
     {
-        // Same occupancy filter as the machine exclusion constraint.
+        // The occupancy check constraint requires a busy-until value for every machine session.
         var sessions = db
             .Appointments.AsNoTracking()
             .Where(x =>
@@ -162,7 +162,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                     || x.Status == AppointmentStatus.Completed
                 )
                 && x.StartsAt < toUtc
-                && (x.EquipmentBusyUntilUtc ?? x.EndsAt) > fromUtc
+                && x.EquipmentBusyUntilUtc > fromUtc
             );
         if (equipmentId is Guid only)
             sessions = sessions.Where(x => x.EquipmentId == only);
