@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import type { PortalContext } from './patient-portal-context';
-import { appointmentRange, displayStartsAt, statusBadge } from './patient-portal-helpers';
+import { appointmentRange, displayStartsAt } from './patient-portal-helpers';
 import type { PortalPreIntakeState } from './patient-portal-pre-intake';
 import type { PortalRequestsState } from './patient-portal-requests';
 
@@ -18,14 +18,15 @@ import type { PortalRequestsState } from './patient-portal-requests';
     <h2 id="portal-past-title" class="m-0 text-lg font-semibold">Anteriores</h2>
     <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
       @for (item of state.groupedRequests().past; track item.id) {
+        @let view = state.requestViews().get(item.id);
         <li class="min-w-0 py-4">
           <div class="w-full min-w-0">
             <div data-request-heading class="flex items-start justify-between gap-3">
               <p class="m-0 min-w-0 font-semibold wrap-anywhere">
                 {{ item.serviceName }}
               </p>
-              <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
-                {{ statusBadge(item).label }}
+              <gf-badge class="shrink-0" [tone]="view?.badge?.tone ?? 'neutral'">
+                {{ view?.badge?.label }}
               </gf-badge>
             </div>
             <time class="mt-1 block text-sm tabular-nums" [attr.datetime]="displayStartsAt(item)">
@@ -70,7 +71,6 @@ export class PatientPortalHistory {
   readonly requests = input.required<PortalRequestsState>();
   readonly preIntake = input.required<PortalPreIntakeState>();
   readonly timeZone = input.required<string>();
-  protected readonly statusBadge = statusBadge;
   protected readonly displayStartsAt = displayStartsAt;
   protected readonly appointmentRange = appointmentRange;
 }

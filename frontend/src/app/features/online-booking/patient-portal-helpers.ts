@@ -46,17 +46,17 @@ export function isProposalActiveAt(item: PortalRequestItem, now: number): boolea
   return Date.parse(item.proposedStartsAt) >= now;
 }
 
-export function isActionableProposal(item: PortalRequestItem): boolean {
+export function isActionableProposal(item: PortalRequestItem, now: number): boolean {
   return (
     item.status === 'Proposed' &&
     Boolean(item.proposedStartsAt) &&
     item.proposalVersion != null &&
-    isProposalActiveAt(item, Date.now())
+    isProposalActiveAt(item, now)
   );
 }
 
-export function statusBadge(item: PortalRequestItem) {
-  if (item.status === 'Proposed' && !isProposalActiveAt(item, Date.now())) {
+export function statusBadge(item: PortalRequestItem, now: number) {
+  if (item.status === 'Proposed' && !isProposalActiveAt(item, now)) {
     return requestStatuses.Expired;
   }
   return requestStatuses[item.status];

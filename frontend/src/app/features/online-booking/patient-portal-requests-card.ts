@@ -4,12 +4,7 @@ import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { BookingProposal } from './booking-proposal';
 import type { PortalContext } from './patient-portal-context';
-import {
-  appointmentRange,
-  displayStartsAt,
-  isActionableProposal,
-  statusBadge,
-} from './patient-portal-helpers';
+import { appointmentRange, displayStartsAt } from './patient-portal-helpers';
 import type { PortalPreIntakeState } from './patient-portal-pre-intake';
 import type { PortalRequestsState } from './patient-portal-requests';
 
@@ -112,7 +107,8 @@ import type { PortalRequestsState } from './patient-portal-requests';
               </h3>
               <ul class="m-0 flex list-none flex-col divide-y divide-line p-0">
                 @for (item of state.groupedRequests().upcoming; track item.id) {
-                  @if (isActionableProposal(item) && item.proposedStartsAt) {
+                  @let view = state.requestViews().get(item.id);
+                  @if (view?.actionable && item.proposedStartsAt) {
                     <li class="py-3">
                       <gf-booking-proposal
                         mode="portal"
@@ -137,8 +133,8 @@ import type { PortalRequestsState } from './patient-portal-requests';
                           <p class="m-0 min-w-0 font-semibold wrap-anywhere">
                             {{ item.serviceName }}
                           </p>
-                          <gf-badge class="shrink-0" [tone]="statusBadge(item).tone">
-                            {{ statusBadge(item).label }}
+                          <gf-badge class="shrink-0" [tone]="view?.badge?.tone ?? 'neutral'">
+                            {{ view?.badge?.label }}
                           </gf-badge>
                         </div>
                         <time
@@ -252,8 +248,6 @@ export class PatientPortalRequests {
   readonly ctx = input.required<PortalContext>();
   readonly requests = input.required<PortalRequestsState>();
   readonly preIntake = input.required<PortalPreIntakeState>();
-  protected readonly isActionableProposal = isActionableProposal;
-  protected readonly statusBadge = statusBadge;
   protected readonly displayStartsAt = displayStartsAt;
   protected readonly appointmentRange = appointmentRange;
   private readonly heading = viewChild<ElementRef<HTMLHeadingElement>>('requestsHeading');
