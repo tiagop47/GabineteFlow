@@ -23,11 +23,19 @@ import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shared/ui/primitives';
+import {
+  UiAlert,
+  UiButton,
+  UiCard,
+  UiEmptyState,
+  UiField,
+  UiSkeleton,
+} from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-sales-history',
   imports: [
+    UiCard,
     FormsModule,
     RouterLink,
     Dialog,
@@ -44,13 +52,21 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
   template: `
     <gf-page-header title="Histórico de vendas" description="Consulte, reimprima e anule vendas.">
       <div actions class="sales-actions">
-        <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/vendas"
+        <a
+          gfButton
+          variant="secondary"
+          class="inline-flex items-center gap-1.5 no-underline"
+          routerLink="/vendas"
           ><gf-icon name="bag" /> POS</a
         >
       </div>
     </gf-page-header>
 
-    <section class="panel" aria-label="Vendas do dia">
+    <section
+      gfCard
+      class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+      aria-label="Vendas do dia"
+    >
       <label class="sales-search">
         Dia
         <input
@@ -101,11 +117,11 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
               </div>
               <strong [class.sales-voided]="sale.voidedAt">{{ euros(sale.total) }}</strong>
               <div class="sales-history-actions">
-                <button type="button" class="text-button" (click)="ticket.set(sale)">
+                <button type="button" gfButton variant="quiet" (click)="ticket.set(sale)">
                   Reimprimir
                 </button>
                 @if (canVoid() && !sale.voidedAt) {
-                  <button type="button" class="text-button" (click)="startVoid(sale)">
+                  <button type="button" gfButton variant="quiet" (click)="startVoid(sale)">
                     Anular
                   </button>
                 }
@@ -147,7 +163,9 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
           @if (voidError()) {
             <gf-alert id="void-sale-error" tone="danger" class="mt-4">{{ voidError() }}</gf-alert>
           }
-          <div class="form-actions mt-6">
+          <div
+            class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+          >
             <button
               #cancelVoidButton
               gfButton
@@ -177,7 +195,9 @@ import { UiAlert, UiButton, UiEmptyState, UiField, UiSkeleton } from '../../shar
           (closed)="confirmVoidDiscard.set(false)"
         >
           <p class="m-0">O motivo da anulação ainda não foi guardado e será perdido.</p>
-          <div class="form-actions mt-6">
+          <div
+            class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+          >
             <button
               gfButton
               variant="secondary"

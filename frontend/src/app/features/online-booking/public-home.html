@@ -10,7 +10,12 @@
 } @else if (serverError()) {
 <gf-public-state kind="server-error" [slug]="slug()" (retry)="retry()" />
 } @else { @if (home(); as h) {
-<a class="skip-link" [routerLink]="['/g', slug()]" fragment="main" (click)="focusMain($event)">
+<a
+  class="skip-link fixed -top-25 left-5 z-100 bg-surface p-2.5 focus:top-2.5 print:hidden!"
+  [routerLink]="['/g', slug()]"
+  fragment="main"
+  (click)="focusMain($event)"
+>
   Saltar para o conteúdo principal
 </a>
 

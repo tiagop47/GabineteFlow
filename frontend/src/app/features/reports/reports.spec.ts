@@ -637,7 +637,9 @@ describe('Período dos resultados de atividade', () => {
 
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('.kpi-value')?.textContent).toBe('1');
-    expect(page.querySelector('.print-only')?.textContent).toContain('2026-11-17 a 2026-11-17');
+    expect(page.querySelector('[class~="print:block!"]')?.textContent).toContain(
+      '2026-11-17 a 2026-11-17',
+    );
     const from = page.querySelector<HTMLInputElement>('input[type="date"]')!;
     from.value = '2026-11-16';
     from.dispatchEvent(new Event('change'));
@@ -1003,7 +1005,7 @@ describe('Estados de leitura dos relatórios', () => {
       expect(status.closest('[aria-busy]')).toBeNull();
       expect(button(page, 'A calcular').disabled).toBe(true);
       expect(printButton.disabled).toBe(true);
-      expect(page.querySelector('.print-only')).toBeNull();
+      expect(page.querySelector('[class~="print:block!"]')).toBeNull();
       component.printA4();
 
       second.error(new HttpErrorResponse({ status: 0 }));

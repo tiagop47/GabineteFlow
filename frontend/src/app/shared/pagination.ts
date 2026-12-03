@@ -6,7 +6,10 @@ import { UiButton } from './ui/primitives';
   imports: [UiButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <nav class="pagination" [attr.aria-label]="label()">
+    <nav
+      class="mt-5.5 flex items-center justify-end gap-3.75 text-xs text-muted compact:justify-between"
+      [attr.aria-label]="label()"
+    >
       <span role="status"
         >{{ totalCount() }} {{ totalCount() === 1 ? 'registo' : 'registos' }}
         @if (paged()) {

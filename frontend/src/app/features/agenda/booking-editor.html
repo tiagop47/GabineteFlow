@@ -54,8 +54,8 @@
       <gf-icon name="calendar" class="text-muted" /><span class="tabular-nums">{{ summary }}</span>
     </p>
     }
-    <fieldset [disabled]="busy() || !!pendingBooking()" class="plain-fieldset">
-      <div class="patient-select mb-4">
+    <fieldset [disabled]="busy() || !!pendingBooking()" class="m-0 min-w-0 border-0 p-0">
+      <div class="mb-4">
         @if (!selected()) {
         <label class="flex flex-col gap-1"
           >Cliente<input
@@ -72,7 +72,7 @@
             (keydown.enter)="$event.preventDefault()"
         /></label>
         @if (patientRequired()) {
-        <p id="booking-patient-error" class="field-error m-0 mt-1">
+        <p id="booking-patient-error" class="m-0 mt-1 text-xs/copy text-danger">
           Selecione um cliente nos resultados ou crie uma ficha.
         </p>
         } }
@@ -82,29 +82,43 @@
           </button>
         </div>
         @if (selected(); as patient) {
-        <div class="selected-patient">
-          <span class="avatar">{{ patient.name.slice(0, 1) }}</span
+        <div
+          class="selected-patient mt-2.5 flex items-center gap-2.5 rounded-lg bg-subtle p-3 [&_button]:ml-auto [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:text-sm"
+        >
+          <span
+            class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
+            >{{ patient.name.slice(0, 1) }}</span
           ><span
             ><strong>{{ patient.name }}</strong
             ><small>{{ patient.phone || patient.email || 'Cliente selecionado' }}</small></span
           ><button gfButton variant="quiet" type="button" (click)="changePatient()">Alterar</button>
         </div>
         } @else if (searching() && search.value.trim()) {
-        <p class="help" role="status">A procurar clientes…</p>
+        <p class="text-xs/copy font-normal text-muted" role="status">A procurar clientes…</p>
         } @else if (searchError()) {
-        <p class="field-error" role="alert">{{ searchError() }}</p>
+        <p class="text-xs/copy text-danger" role="alert">{{ searchError() }}</p>
         <button gfButton type="button" variant="secondary" (click)="retrySearch()">
           Tentar novamente
         </button>
         } @else if (search.value.trim()) {
-        <div class="patient-options" role="group" aria-label="Resultados da pesquisa">
+        <div
+          class="patient-options mt-2.5 mb-4.5 max-h-45 overflow-auto rounded-lg border border-line empty:hidden"
+          role="group"
+          aria-label="Resultados da pesquisa"
+        >
           @for (patient of patients(); track patient.id) {
-          <button type="button" class="min-h-10" (click)="selected.set(patient)">
+          <button
+            type="button"
+            class="flex min-h-11 w-full justify-between gap-2.5 border-b border-line bg-surface p-3 text-left text-sm text-ink hover:bg-subtle compact:block"
+            (click)="selected.set(patient)"
+          >
             <strong>{{ patient.name }}</strong
-            ><span>{{ patient.taxNumber || patient.phone || 'Sem contacto' }}</span>
+            ><span class="text-xs text-muted compact:mt-1.5 compact:block"
+              >{{ patient.taxNumber || patient.phone || 'Sem contacto' }}</span
+            >
           </button>
           } @empty {
-          <p class="help">
+          <p class="m-0 p-3 text-xs/copy font-normal text-muted">
             {{ session.ownAgendaOnly() && (!search.value || search.value.trim().length < 2) ?
             'Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.' :
             'Nenhum cliente encontrado. Use «Novo cliente» para criar a ficha.' }}
@@ -112,7 +126,7 @@
           }
         </div>
         } @else if (session.ownAgendaOnly()) {
-        <p class="help">
+        <p class="text-xs/copy font-normal text-muted">
           Pesquise pelo menos dois caracteres ou use «Novo cliente» para criar a ficha.
         </p>
         }
@@ -135,7 +149,9 @@
             </select>
           </label>
           @if (serviceInvalid) {
-          <p id="booking-service-error" class="field-error m-0 mt-1">Selecione um serviço.</p>
+          <p id="booking-service-error" class="m-0 mt-1 text-xs/copy text-danger">
+            Selecione um serviço.
+          </p>
           }
         </div>
         <div class="min-w-0">
@@ -153,7 +169,7 @@
             />
           </label>
           @if (startInvalid) {
-          <p id="booking-start-error" class="field-error m-0 mt-1">
+          <p id="booking-start-error" class="m-0 mt-1 text-xs/copy text-danger">
             {{ fields.startsAt.getError('localTime') || 'Indique a data e a hora.' }}
           </p>
           }
@@ -177,7 +193,7 @@
           @if (selectedService()?.occupiesPractitioner === false) {
           <p class="m-0 mt-1 text-xs text-muted">Serviço de máquina — não ocupa o profissional.</p>
           } @if (practitionerInvalid) {
-          <p id="booking-practitioner-error" class="field-error m-0 mt-1">
+          <p id="booking-practitioner-error" class="m-0 mt-1 text-xs/copy text-danger">
             Selecione um profissional.
           </p>
           }
@@ -217,7 +233,7 @@
               />
             </label>
             @if (durationInvalid) {
-            <p id="booking-duration-error" class="field-error m-0 mt-1">
+            <p id="booking-duration-error" class="m-0 mt-1 text-xs/copy text-danger">
               Indique uma duração entre 5 e 480 minutos.
             </p>
             }
@@ -238,7 +254,7 @@
               />
             </label>
             @if (priceInvalid) {
-            <p id="booking-price-error" class="field-error m-0 mt-1">
+            <p id="booking-price-error" class="m-0 mt-1 text-xs/copy text-danger">
               Indique um valor entre 0 e 999 999,99 €.
             </p>
             }
@@ -260,7 +276,9 @@
               ></textarea>
             </label>
             @if (notesInvalid) {
-            <p id="booking-notes-error" class="field-error m-0 mt-1">Use até 1000 caracteres.</p>
+            <p id="booking-notes-error" class="m-0 mt-1 text-xs/copy text-danger">
+              Use até 1000 caracteres.
+            </p>
             }
           </div>
         </div>
@@ -279,7 +297,9 @@
     } @if (error()) {
     <gf-alert tone="danger" class="mt-3">{{ error() }}</gf-alert>
     }
-    <div class="form-actions">
+    <div
+      class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       @if (pendingBooking()) {
       <button
         gfButton
@@ -325,7 +345,9 @@
   </div>
   } @if (confirmDiscard()) {
   <p>Os dados que introduziu nesta marcação serão perdidos.</p>
-  <div class="form-actions">
+  <div
+    class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
     <button gfButton variant="danger" type="button" (click)="closed.emit()">
       Descartar marcação
     </button>
