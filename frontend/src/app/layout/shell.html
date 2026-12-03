@@ -21,8 +21,8 @@
       class="sidebar"
       [class.open]="navOpen()"
       [attr.inert]="compact() && !navOpen() ? '' : null"
-      [attr.role]="modalNavOpen() ? 'dialog' : null"
-      [attr.aria-modal]="modalNavOpen() ? 'true' : null"
+      [attr.role]="drawerModal() ? 'dialog' : null"
+      [attr.aria-modal]="drawerModal() ? 'true' : null"
       [attr.aria-label]="modalNavOpen() ? 'Navegação principal' : null"
       (pointerdown)="startNavSwipe($event, false)"
       (pointerup)="finishNavSwipe($event)"
@@ -103,6 +103,11 @@
       </nav>
       <div class="sidebar-bottom">
         <gf-install-app />
+        @if (supportContact()) {
+        <button type="button" class="support-entry" (click)="supportOpen.set(true)">
+          <gf-icon name="message" /><span>Precisa de ajuda?</span>
+        </button>
+        }
         <div class="user-block">
           <a class="user-identity" routerLink="/conta" aria-label="A minha conta">
             <span
@@ -314,4 +319,28 @@
     <gf-toast-outlet />
     <footer class="app-footer">{{ branding.name() }}</footer>
   </div>
+  @if (supportOpen() && supportContact(); as contact) {
+  <gf-dialog title="Precisa de ajuda?" (closed)="supportOpen.set(false)">
+    <div class="support-contact">
+      <p class="support-name">{{ contact.displayName }}</p>
+      @if (contact.schedule) {
+      <p class="support-schedule"><gf-icon name="clock" />{{ contact.schedule }}</p>
+      }
+      <div class="support-actions">
+        @if (contact.links.whatsapp; as whatsapp) {
+        <a gfButton variant="primary" [href]="whatsapp" target="_blank" rel="noopener noreferrer"
+          ><gf-icon name="message" />WhatsApp</a
+        >
+        } @if (contact.links.phone; as phone) {
+        <a gfButton [href]="phone"><gf-icon name="phone" />Ligar</a>
+        } @if (contact.links.email; as email) {
+        <a gfButton [href]="email"><gf-icon name="mail" />Email</a>
+        }
+      </div>
+      <p class="support-note">
+        Não envie dados de clientes por estes canais. Descreva o problema e o ecrã onde aconteceu.
+      </p>
+    </div>
+  </gf-dialog>
+  }
 </div>
