@@ -21,8 +21,11 @@ public sealed class InstallationCompanyTests : IAsyncLifetime
     private AdminDbContext Database() =>
         new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
 
+    // The subscription starts at the creation instant; authorization below reads the system clock,
+    // which Windows time sync can step back by about a second. Creating it a minute earlier keeps
+    // the access checks stable.
     private static AdminApplicationService Service(AdminDbContext db) =>
-        new(new AdminRepository(db), TimeProvider.System);
+        new(new AdminRepository(db), new EarlierClock(TimeSpan.FromMinutes(1)));
 
     private static CreateOrganizationRequest Request(string name) =>
         new(name, null, null, "Sede", "Europe/Lisbon", null);

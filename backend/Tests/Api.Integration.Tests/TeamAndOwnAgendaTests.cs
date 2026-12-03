@@ -932,9 +932,11 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
         await using var admin = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
         );
+        // The subscription starts at the creation instant; the API authorizes with the system clock, which
+        // Windows time sync can step back by about a second. Creating it a minute earlier keeps login stable.
         var organizations = new GabineteFlow.Admin.Core.Services.AdminApplicationService(
             new AdminRepository(admin),
-            TimeProvider.System
+            new EarlierClock(TimeSpan.FromMinutes(1))
         );
         var accounts = new GabineteFlow.Admin.Core.Services.ClinicAccountService(admin, TimeProvider.System);
         var userName = "lider." + Guid.NewGuid().ToString("N")[..8];
@@ -3187,4 +3189,11 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             .ToListAsync();
         return body + "\n" + string.Join("\n", errors);
     }
+}
+
+/// <summary>Clock shifted into the past so a subscription created "now" stays started when the
+/// authorization check reads the system clock, which Windows time sync can step back.</summary>
+internal sealed class EarlierClock(TimeSpan offset) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => System.GetUtcNow() - offset;
 }

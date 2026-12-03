@@ -533,6 +533,10 @@ public sealed class ControllerTests
                 services.AddSingleton<IHttpContextAccessor>(_requestContext);
                 // No database here: senders, recovery and retention would only retry and log in a loop.
                 services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>();
+                // The real error store would wait about 4 s per failed request for the absent database before
+                // swallowing the failure; a store that records nothing gives the same response at once.
+                services.RemoveAll<GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService>();
+                services.AddSingleton(Mock.Of<GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService>());
                 services.Configure<HttpsRedirectionOptions>(options => options.HttpsPort = 443);
                 services.RemoveAll<IClinicRepository>();
                 services.AddSingleton(Repository.Object);
