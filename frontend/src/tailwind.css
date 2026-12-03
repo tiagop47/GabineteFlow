@@ -8,6 +8,8 @@
 @import '@fontsource-variable/inter';
 @import './tokens.css';
 
+@custom-variant compact (@media (max-width: 720px));
+
 /* Unlayered and loaded after styles.css: every screen, migrated or not, uses the self-hosted Inter. */
 :root {
   font-family: 'Inter Variable', 'Segoe UI', system-ui, sans-serif;

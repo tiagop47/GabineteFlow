@@ -50,7 +50,9 @@ describe('Talão com formato do gabinete', () => {
     const closed = vi.fn();
     fixture.componentInstance.closed.subscribe(closed);
     (
-      fixture.nativeElement.querySelector('.ticket-actions .secondary') as HTMLButtonElement
+      fixture.nativeElement.querySelector(
+        '.ticket-actions [variant=secondary]',
+      ) as HTMLButtonElement
     ).click();
     expect(closed).toHaveBeenCalledOnce();
     expect(window.print).not.toHaveBeenCalled();
@@ -231,15 +233,21 @@ describe('Talão com formato do gabinete', () => {
     api.workspace.mockReturnValue(throwError(() => new Error('offline')));
     const fixture = await open();
     expect(
-      (fixture.nativeElement.querySelector('.ticket-actions .primary') as HTMLButtonElement)
-        .disabled,
+      (
+        fixture.nativeElement.querySelector(
+          '.ticket-actions [variant=primary]',
+        ) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
     expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
     await fixture.componentInstance.print();
     expect(window.print).not.toHaveBeenCalled();
     expect(
-      (fixture.nativeElement.querySelector('.ticket-actions .secondary') as HTMLButtonElement)
-        .disabled,
+      (
+        fixture.nativeElement.querySelector(
+          '.ticket-actions [variant=secondary]',
+        ) as HTMLButtonElement
+      ).disabled,
     ).toBe(false);
   });
 });

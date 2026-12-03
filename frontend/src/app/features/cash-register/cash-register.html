@@ -3,7 +3,7 @@
   title="Caixa"
   description="Movimentos de caixa do dia. As faturas são emitidas no XD."
 >
-  <div actions class="cash-actions">
+  <div actions class="cash-actions print:hidden!">
     <a gfButton variant="secondary" routerLink="/relatorios">Fechar caixa</a>
 
     <div class="relative" (focusout)="onMoreActionsFocusOut($event)">
@@ -187,7 +187,10 @@
       <gf-skeleton class="mt-3" width="three-quarters" />
     </div>
   </div>
-  <div class="panel">
+  <div
+    gfCard
+    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+  >
     <gf-skeleton width="quarter" />
     <gf-skeleton class="mt-4" />
     <gf-skeleton class="mt-2" />
@@ -279,7 +282,10 @@
   tabindex="0"
 >
   @if (activeTab() === 'movements') {
-  <div class="panel">
+  <div
+    gfCard
+    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+  >
     @if (sum.movements.length === 0) {
     <gf-empty-state title="Nenhum movimento de caixa neste dia">
       <button
@@ -322,7 +328,7 @@
                 @if (m.patientName) {
                 <strong>{{ m.patientName }}</strong>
                 @if (m.description) {
-                <br /><small class="subtle">{{ m.description }}</small>
+                <br /><small class="text-sm text-muted">{{ m.description }}</small>
                 } } @else { {{ m.description || '—' }} }
               </div>
             </td>
@@ -374,7 +380,11 @@
   <p class="mb-2 text-sm text-muted" role="status">A atualizar a comparação com o XD…</p>
   } @if (reconLoading() && !reconciliation()) {
   <p class="sr-only" role="status">A consultar a faturação do XD.</p>
-  <div class="panel" aria-hidden="true">
+  <div
+    gfCard
+    class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+    aria-hidden="true"
+  >
     <gf-skeleton width="quarter" />
     <gf-skeleton class="mt-4" width="three-quarters" />
     <gf-skeleton class="mt-2" width="three-quarters" />
@@ -450,7 +460,9 @@
         @if (!rec.xdConnected) {
         <gf-alert tone="warning">O XD não está disponível para consulta.</gf-alert>
         } @else { @if (rec.xdTotalsByMethod.length === 0) {
-        <p class="subtle">Nenhum documento faturado encontrado no XD para esta data.</p>
+        <p class="text-sm/copy text-muted">
+          Nenhum documento faturado encontrado no XD para esta data.
+        </p>
         } @else { @for (method of rec.xdTotalsByMethod; track method.methodName) {
         <div class="rec-row">
           <span>{{ method.methodName }}:</span>
@@ -500,7 +512,7 @@
       >
       }
 
-      <p class="subtle mt-4 text-sm leading-snug">
+      <p class="mt-4 text-sm leading-snug text-muted">
         Este comparativo apresenta os recebimentos registados no GabineteFlow e os totais obtidos do
         XD para o mesmo dia. A confirmação de cada diferença exige conferir os documentos e os
         pagamentos correspondentes. O GabineteFlow não emite faturas; a faturação é feita no XD.
@@ -515,8 +527,8 @@
 @if (showManualModal()) {
 <gf-dialog title="Registar movimento de caixa" [busy]="busy()" (closed)="requestCloseManualModal()">
   <form [formGroup]="manualForm" (ngSubmit)="submitManualMovement()">
-    <fieldset class="plain-fieldset" [disabled]="busy() || !!pendingMovement()">
-      <div class="form-grid">
+    <fieldset class="m-0 min-w-0 border-0 p-0" [disabled]="busy() || !!pendingMovement()">
+      <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
         <label>
           Tipo de movimento
           <select gfField formControlName="type" required>
@@ -536,7 +548,7 @@
         </label>
       </div>
 
-      <div class="form-grid">
+      <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
         <label>
           Valor (€)
           <input gfField type="number" step="0.01" min="0.01" formControlName="amount" required />
@@ -558,24 +570,28 @@
             />
           </label>
           @if (notesInvalid) {
-          <p id="cash-movement-notes-error" class="field-error mt-1">
+          <p id="cash-movement-notes-error" class="mt-1 text-xs/copy text-danger">
             {{ notes.hasError('maxlength') ? 'A descrição deve ter até 200 caracteres.' : 'Indique a
             descrição ou motivo.' }}
           </p>
           } @else {
-          <p id="cash-movement-notes-limit" class="help mt-1">Até 200 caracteres.</p>
+          <p id="cash-movement-notes-limit" class="mt-1 text-xs/copy font-normal text-muted">
+            Até 200 caracteres.
+          </p>
           }
         </div>
       </div>
     </fieldset>
 
     @if (manualForm.controls.amount.touched && manualForm.controls.amount.invalid) {
-    <p class="field-error">Preencha um valor válido superior a zero.</p>
+    <p class="text-xs/copy text-danger">Preencha um valor válido superior a zero.</p>
     } @if (movementError()) {
     <gf-alert tone="danger">{{ movementError() }}</gf-alert>
     }
 
-    <div class="form-actions mt-6">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       @if (pendingMovement()) {
       <button
         type="button"
@@ -614,7 +630,9 @@
     (closed)="confirmManualDiscard.set(false)"
   >
     <p class="m-0">Os dados do movimento ainda não foram guardados e serão perdidos.</p>
-    <div class="form-actions mt-6">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         gfButton
         variant="secondary"
@@ -645,7 +663,9 @@
     status.openedAmount | number: '1.2-2' }} €. } @else { A abertura foi registada como fundo de
     caixa. }
   </gf-alert>
-  <div class="form-actions mt-6">
+  <div
+    class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
     <button
       type="button"
       gfButton
@@ -688,7 +708,7 @@
       />
     </label>
     @if (openingFieldError(); as failure) {
-    <p id="cash-opening-field-error" class="field-error" role="alert">{{ failure }}</p>
+    <p id="cash-opening-field-error" class="text-xs/copy text-danger" role="alert">{{ failure }}</p>
     } @if (openingDifference(status)) {
     <p class="mt-3 text-sm text-muted" role="status">
       Diferença para o último fecho: {{ openingDifference(status) | number: '1.2-2' }} €. Fica
@@ -697,7 +717,9 @@
     } @if (openingError()) {
     <gf-alert tone="danger" class="mt-4">{{ openingError() }}</gf-alert>
     }
-    <div class="form-actions mt-6">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         type="button"
         gfButton
@@ -725,7 +747,9 @@
     (closed)="confirmOpeningDiscard.set(false)"
   >
     <p class="m-0">O valor introduzido ainda não foi guardado e será perdido.</p>
-    <div class="form-actions mt-6">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         gfButton
         variant="secondary"
@@ -770,7 +794,9 @@
     Antes de descartar, confira a caixa da data em que tentou registar o movimento. Se a caixa já
     estava fechada, confira também o dia seguinte.
   </p>
-  <div class="form-actions mt-6">
+  <div
+    class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
     <button
       type="button"
       gfButton

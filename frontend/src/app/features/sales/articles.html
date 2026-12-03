@@ -1,6 +1,10 @@
 <gf-page-header title="Artigos" description="O que se vende na caixa. Os preços incluem IVA.">
   <div actions class="sales-actions">
-    <a class="secondary inline-flex items-center gap-1.5 no-underline" routerLink="/vendas"
+    <a
+      gfButton
+      variant="secondary"
+      class="inline-flex items-center gap-1.5 no-underline"
+      routerLink="/vendas"
       ><gf-icon name="bag" /> POS</a
     >
     <button
@@ -16,7 +20,7 @@
     >
       {{ importingXd() ? 'A importar…' : 'Importar do XD' }}
     </button>
-    <button type="button" class="primary" (click)="openForm(null)">
+    <button type="button" gfButton variant="primary" (click)="openForm(null)">
       <gf-icon name="plus" /> Novo artigo
     </button>
   </div>
@@ -53,12 +57,18 @@
 } @if (initialLoading()) {
 <p class="sr-only" role="status">A carregar artigos.</p>
 <div aria-hidden="true">
-  <div class="panel">
+  <div
+    gfCard
+    class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  >
     <gf-skeleton width="quarter" />
     <gf-skeleton class="mt-4" width="three-quarters" />
     <gf-skeleton class="mt-2" width="half" />
   </div>
-  <div class="panel mt-6">
+  <div
+    gfCard
+    class="mt-6 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  >
     <gf-skeleton width="quarter" />
     <gf-skeleton class="mt-4" />
     <gf-skeleton class="mt-2" />
@@ -68,7 +78,12 @@
 } @else { @if (refreshing()) {
 <p class="sr-only" role="status">A atualizar artigos.</p>
 }
-<section class="panel" aria-labelledby="families-heading" [attr.aria-busy]="refreshing()">
+<section
+  gfCard
+  class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  aria-labelledby="families-heading"
+  [attr.aria-busy]="refreshing()"
+>
   <div class="flex flex-wrap items-center justify-between gap-3">
     <h2 id="families-heading">Famílias</h2>
     <button
@@ -84,7 +99,10 @@
   </div>
   <div id="family-create-form">
     @if (showFamilyForm()) {
-    <form class="form-grid" (submit)="$event.preventDefault(); addFamily()">
+    <form
+      class="grid grid-cols-2 gap-4.5 compact:grid-cols-1"
+      (submit)="$event.preventDefault(); addFamily()"
+    >
       <label>
         Nome da família
         <input
@@ -112,7 +130,8 @@
       </label>
       <button
         type="submit"
-        class="secondary"
+        gfButton
+        variant="secondary"
         [disabled]="busy() || !familyName().trim()"
         [attr.aria-busy]="addingFamily()"
       >
@@ -133,7 +152,8 @@
       } @else {
       <button
         type="button"
-        class="text-button"
+        gfButton
+        variant="quiet"
         [disabled]="busy()"
         [attr.aria-label]="'Desativar a família ' + family.label"
         (click)="requestDeactivateFamily(family)"
@@ -147,7 +167,12 @@
   <gf-list-pages [list]="familyPages" label="Páginas de famílias" />
 </section>
 
-<details class="panel group mt-6" aria-labelledby="packs-heading" [attr.aria-busy]="refreshing()">
+<details
+  gfCard
+  class="group mt-6 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  aria-labelledby="packs-heading"
+  [attr.aria-busy]="refreshing()"
+>
   <summary
     class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden"
   >
@@ -167,7 +192,7 @@
       <gf-alert tone="danger" class="min-w-0 flex-1"
         >Não foi possível carregar os packs de sessões.</gf-alert
       >
-      <button type="button" class="secondary" [disabled]="loading()" (click)="load()">
+      <button type="button" gfButton variant="secondary" [disabled]="loading()" (click)="load()">
         {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
       </button>
     </div>
@@ -203,12 +228,13 @@
             </td>
             <td data-label="Estado">{{ template.active ? 'Ativo' : 'Inativo' }}</td>
             <td class="article-actions">
-              <button type="button" class="text-button" (click)="openPackForm(template)">
+              <button type="button" gfButton variant="quiet" (click)="openPackForm(template)">
                 Editar
               </button>
               <button
                 type="button"
-                class="text-button"
+                gfButton
+                variant="quiet"
                 [disabled]="busy()"
                 [attr.aria-busy]="!template.active && activatingPackId() === template.id"
                 (click)="
@@ -225,8 +251,10 @@
       </table>
     </div>
     }
-    <div class="form-actions mt-6">
-      <button type="button" class="secondary" (click)="openPackForm(null)">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
+      <button type="button" gfButton variant="secondary" (click)="openPackForm(null)">
         <gf-icon name="plus" /> Novo pack
       </button>
     </div>
@@ -234,7 +262,12 @@
   </div>
 </details>
 
-<section class="panel mt-6" aria-labelledby="articles-heading" [attr.aria-busy]="refreshing()">
+<section
+  gfCard
+  class="mt-6 p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  aria-labelledby="articles-heading"
+  [attr.aria-busy]="refreshing()"
+>
   <h2 id="articles-heading">Artigos</h2>
   @if (!articles().length) { @if (!error()) {
   <gf-empty-state
@@ -289,11 +322,14 @@
           </td>
           <td class="article-actions">
             @if (!article.fromXd) {
-            <button type="button" class="text-button" (click)="openForm(article)">Editar</button>
+            <button type="button" gfButton variant="quiet" (click)="openForm(article)">
+              Editar
+            </button>
             }
             <button
               type="button"
-              class="text-button"
+              gfButton
+              variant="quiet"
               [disabled]="busy()"
               [attr.aria-busy]="!article.active && activatingArticleId() === article.id"
               (click)="article.active ? requestDeactivateArticle(article) : setActive(article, true)"
@@ -323,7 +359,7 @@
     (ngSubmit)="save()"
     [attr.aria-describedby]="formError() ? 'article-form-error' : null"
   >
-    <div class="form-grid">
+    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
       <label>
         Nome
         <input
@@ -338,7 +374,7 @@
           "
         />
         @if (form.controls.name.touched && form.controls.name.invalid) {
-        <p id="article-name-error" class="field-error m-0" role="alert">
+        <p id="article-name-error" class="m-0 text-xs/copy text-danger" role="alert">
           Indique o nome do artigo.
         </p>
         }
@@ -356,7 +392,7 @@
           "
         />
         @if (form.controls.code.touched && form.controls.code.invalid) {
-        <p id="article-code-error" class="field-error m-0" role="alert">
+        <p id="article-code-error" class="m-0 text-xs/copy text-danger" role="alert">
           O código não pode exceder 25 caracteres.
         </p>
         }
@@ -380,7 +416,7 @@
           "
         />
         @if (form.controls.price.touched && form.controls.price.invalid) {
-        <p id="article-price-error" class="field-error m-0" role="alert">
+        <p id="article-price-error" class="m-0 text-xs/copy text-danger" role="alert">
           Indique um preço válido (0 € ou superior).
         </p>
         }
@@ -405,7 +441,7 @@
           "
         />
         @if (form.controls.taxRate.touched && form.controls.taxRate.invalid) {
-        <p id="article-tax-error" class="field-error m-0" role="alert">
+        <p id="article-tax-error" class="m-0 text-xs/copy text-danger" role="alert">
           Indique uma taxa de IVA entre 0 e 100 %.
         </p>
         }
@@ -454,25 +490,34 @@
       </dl>
     </gf-alert>
     }
-    <div class="form-actions mt-6">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         type="button"
-        class="secondary"
+        gfButton
+        variant="secondary"
         [disabled]="busy()"
         (click)="requestCloseArticleForm()"
       >
         Cancelar
       </button>
       @switch (articleConflict()) { @case ('reload') {
-      <button type="button" class="secondary" [disabled]="busy()" (click)="retryArticleConflict()">
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        [disabled]="busy()"
+        (click)="retryArticleConflict()"
+      >
         Atualizar artigo
       </button>
       } @case ('confirm') {
-      <button type="button" class="primary" [disabled]="busy()" (click)="save(true)">
+      <button type="button" gfButton variant="primary" [disabled]="busy()" (click)="save(true)">
         {{ busy() ? 'A guardar…' : 'Confirmar e guardar rascunho' }}
       </button>
       } @default {
-      <button type="submit" class="primary" [disabled]="busy()">
+      <button type="submit" gfButton variant="primary" [disabled]="busy()">
         {{ busy() ? 'A guardar…' : 'Guardar' }}
       </button>
       } }
@@ -481,7 +526,9 @@
   @if (confirmArticleDiscard()) {
   <gf-dialog title="Descartar artigo?" [busy]="busy()" (closed)="confirmArticleDiscard.set(false)">
     <p class="m-0">As alterações do artigo ainda não foram guardadas e serão perdidas.</p>
-    <div class="form-actions mt-6">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         gfButton
         variant="secondary"
@@ -516,11 +563,11 @@
     (ngSubmit)="savePack()"
     [attr.aria-describedby]="packFormError() ? 'pack-form-error' : null"
   >
-    <div class="form-grid">
+    <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
       @if (packEditing(); as editing) {
-      <p class="sales-note full">Artigo: {{ editing.articleName }}</p>
+      <p class="sales-note col-span-full">Artigo: {{ editing.articleName }}</p>
       } @else {
-      <label class="full">
+      <label class="col-span-full">
         Artigo local
         <select
           gfField
@@ -543,7 +590,9 @@
           }
         </select>
         @if (packForm.controls.articleId.touched && packForm.controls.articleId.invalid) {
-        <p id="pack-article-error" class="field-error m-0" role="alert">Escolha um artigo local.</p>
+        <p id="pack-article-error" class="m-0 text-xs/copy text-danger" role="alert">
+          Escolha um artigo local.
+        </p>
         }
       </label>
       }
@@ -569,7 +618,7 @@
           "
         />
         @if (packForm.controls.sessionCount.touched && packForm.controls.sessionCount.invalid) {
-        <p id="pack-sessions-error" class="field-error m-0" role="alert">
+        <p id="pack-sessions-error" class="m-0 text-xs/copy text-danger" role="alert">
           Indique um número inteiro de sessões entre 1 e 200.
         </p>
         }
@@ -604,7 +653,7 @@
           <option [value]="anyServiceValue">Qualquer serviço</option>
         </select>
         @if (packForm.controls.serviceId.touched && packForm.controls.serviceId.invalid) {
-        <p id="pack-service-error" class="field-error m-0" role="alert">
+        <p id="pack-service-error" class="m-0 text-xs/copy text-danger" role="alert">
           Escolha um serviço ou selecione «Qualquer serviço».
         </p>
         } @if (servicesStatus() === 'error') {
@@ -644,7 +693,7 @@
           "
         />
         @if (packForm.controls.validityDays.touched && packForm.controls.validityDays.invalid) {
-        <p id="pack-validity-error" class="field-error m-0" role="alert">
+        <p id="pack-validity-error" class="m-0 text-xs/copy text-danger" role="alert">
           Indique um número inteiro de dias entre 1 e 3650.
         </p>
         }
@@ -665,11 +714,19 @@
       <gf-error-reference [reference]="packFormErrorRef()" />
     </gf-alert>
     }
-    <div class="form-actions mt-6">
-      <button type="button" class="secondary" [disabled]="busy()" (click)="requestClosePackForm()">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        [disabled]="busy()"
+        (click)="requestClosePackForm()"
+      >
         Cancelar
       </button>
-      <button type="submit" class="primary" [disabled]="busy()">
+      <button type="submit" gfButton variant="primary" [disabled]="busy()">
         {{ busy() ? 'A guardar…' : 'Guardar' }}
       </button>
     </div>
@@ -681,7 +738,9 @@
     (closed)="confirmPackDiscard.set(false)"
   >
     <p class="m-0">As alterações do pack ainda não foram guardadas e serão perdidas.</p>
-    <div class="form-actions mt-6">
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
       <button
         gfButton
         variant="secondary"
@@ -743,7 +802,9 @@
     <gf-error-reference [reference]="deactivationErrorRef()" />
   </gf-alert>
   }
-  <div class="form-actions mt-6">
+  <div
+    class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
     <button
       #cancelDeactivationButton
       gfButton

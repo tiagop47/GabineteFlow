@@ -1,3 +1,4 @@
+import { UiButton } from './ui/primitives';
 import { Branding } from '../core/branding';
 import {
   ChangeDetectionStrategy,
@@ -57,25 +58,31 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
 
 @Component({
   selector: 'gf-thermal-ticket',
-  imports: [CommonModule, Dialog, Icon],
+  imports: [UiButton, CommonModule, Dialog, Icon],
   template: `
     <gf-dialog [title]="ticketTitle()" (closed)="closed.emit()">
-      <div class="ticket-actions no-print">
+      <div class="ticket-actions print:hidden!">
         <button
           type="button"
-          class="primary"
+          gfButton
+          variant="primary"
           [disabled]="paperWidthMm() === null || preparing()"
           (click)="print()"
         >
           <gf-icon name="printer" /> Imprimir Talão
         </button>
-        <button type="button" class="secondary" (click)="closed.emit()">Fechar</button>
+        <button type="button" gfButton variant="secondary" (click)="closed.emit()">Fechar</button>
       </div>
       @if (paperWidthMm() === null && !printError()) {
-        <p class="no-print" role="status">A carregar formato do gabinete…</p>
+        <p class="print:hidden!" role="status">A carregar formato do gabinete…</p>
       }
       @if (printError()) {
-        <p class="alert no-print" role="alert">{{ printError() }}</p>
+        <p
+          class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger print:hidden!"
+          role="alert"
+        >
+          {{ printError() }}
+        </p>
       }
 
       <!-- Thermal Receipt Preview (80mm / 58mm style) -->
@@ -371,9 +378,6 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
           box-shadow: none !important;
           padding: 2mm !important;
           font-size: 12px !important;
-        }
-        .no-print {
-          display: none !important;
         }
       }
     `,
