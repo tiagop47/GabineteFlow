@@ -4,6 +4,7 @@ using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Admin.Api.Pages.Organizations;
 
@@ -85,11 +86,17 @@ public sealed class SupportModel(IAdminRepository repository, TimeProvider clock
             if (!found)
                 return NotFound();
         }
-        catch (AdminConflictException ex)
+        catch (Exception ex) when (ex is AdminConflictException or DbUpdateConcurrencyException)
         {
             // Show what is saved now instead of the typed values, so nothing is overwritten unseen.
             Response.StatusCode = StatusCodes.Status409Conflict;
-            Error = ex.Message;
+            Error = ex is AdminConflictException conflict
+                ? conflict.Message
+                : "A empresa foi alterada entretanto. Recarregue a página e repita.";
+            // The rejected values are still tracked: reload them so the form shows what is saved.
+            if (ex is DbUpdateConcurrencyException concurrency)
+                foreach (var entry in concurrency.Entries)
+                    await entry.ReloadAsync(ct);
             await LoadAsync(ct);
             return Page();
         }

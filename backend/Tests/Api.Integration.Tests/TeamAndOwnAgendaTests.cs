@@ -3225,6 +3225,11 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             "Dias úteis, 9h–19h"
         );
         Assert.Equal(expected, (await leader.GetFromJsonAsync<SessionView>("/api/auth/me"))!.SupportContact);
+        // The Angular client reads these exact names; a case-insensitive deserialiser would hide a mismatch.
+        var raw = await leader.GetStringAsync("/api/auth/me");
+        foreach (var name in new[] { "displayName", "phone", "whatsapp", "email", "schedule" })
+            Assert.Contains($"\"{name}\":", raw);
+        Assert.DoesNotContain("\"whatsApp\"", raw);
         Assert.Equal(
             expected,
             (await managerClient.GetFromJsonAsync<SessionView>("/api/auth/me"))!.SupportContact
