@@ -5,7 +5,7 @@
   <a actions gfButton variant="secondary" routerLink="/agenda">Abrir agenda</a>
 </gf-page-header>
 
-<div class="no-print overflow-x-auto px-1 pt-1">
+<div class="overflow-x-auto px-1 pt-1 print:hidden!">
   <div
     role="tablist"
     aria-label="Secções da configuração"
@@ -119,7 +119,7 @@
 >
   <div class="mt-4 grid gap-6">
     <section gfCard class="p-6" id="workspace-services" aria-labelledby="services-heading">
-      <div class="section-title">
+      <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <h2 id="services-heading">Serviços</h2>
         <button
           gfButton
@@ -153,8 +153,11 @@
         @if (showServiceForm()) {
         <form [formGroup]="serviceForm" (ngSubmit)="addService()">
           <h3>{{ editingService() ? 'Editar serviço' : 'Novo serviço' }}</h3>
-          <fieldset class="plain-fieldset form-grid" [disabled]="savingService()">
-            <div class="field-with-action full">
+          <fieldset
+            class="m-0 grid min-w-0 grid-cols-1 gap-4.5 border-0 p-0 md:grid-cols-2"
+            [disabled]="savingService()"
+          >
+            <div class="field-with-action col-span-full">
               <div class="field-header">
                 <label for="service-type-select">Tipo de serviço</label>
                 <button
@@ -212,7 +215,7 @@
               </div>
               }
             </div>
-            <label class="full"
+            <label class="col-span-full"
               >Máquina necessária<select gfField formControlName="equipmentId">
                 <option value="">Nenhuma</option>
                 @for (m of equipmentOptions(); track m.id) {
@@ -222,7 +225,7 @@
             >
             @if (serviceForm.controls.equipmentId.value) {
             <label
-              class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+              class="col-span-full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
             >
               <input
                 type="checkbox"
@@ -234,7 +237,7 @@
               >
             </label>
             }
-            <label class="full"
+            <label class="col-span-full"
               >Nome do serviço<input
                 gfField
                 formControlName="name"
@@ -252,11 +255,11 @@
                     : null
                 "
               />@if (serviceForm.controls.name.touched && serviceForm.controls.name.invalid) {
-              <span class="field-error" id="service-name-error" role="alert">
+              <span class="text-xs text-danger" id="service-name-error" role="alert">
                 Indique o nome do serviço (até 100 caracteres).
               </span>
               }</label
-            ><label class="full"
+            ><label class="col-span-full"
               >Descrição (opcional)<textarea
                 gfField
                 rows="3"
@@ -278,7 +281,7 @@
               ></textarea
               >@if (serviceForm.controls.description.touched &&
               serviceForm.controls.description.invalid) {
-              <span class="field-error" id="service-description-error" role="alert">
+              <span class="text-xs text-danger" id="service-description-error" role="alert">
                 A descrição não pode exceder 500 caracteres.
               </span>
               }</label
@@ -304,7 +307,7 @@
                 "
               />@if (serviceForm.controls.durationMinutes.touched &&
               serviceForm.controls.durationMinutes.invalid) {
-              <span class="field-error" id="service-duration-error" role="alert">
+              <span class="text-xs text-danger" id="service-duration-error" role="alert">
                 Indique uma duração entre 5 e 480 minutos.
               </span>
               }</label
@@ -328,13 +331,15 @@
                     : null
                 "
               />@if (serviceForm.controls.price.touched && serviceForm.controls.price.invalid) {
-              <span class="field-error" id="service-price-error" role="alert">
+              <span class="text-xs text-danger" id="service-price-error" role="alert">
                 Indique um valor igual ou superior a 0 €.
               </span>
               }</label
             >
           </fieldset>
-          <div class="form-actions">
+          <div
+            class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+          >
             <button
               type="button"
               gfButton
@@ -398,9 +403,11 @@
       </gf-alert>
       } @else if (services.loading()) {
       <p class="sr-only" role="status">A carregar serviços.</p>
-      <div class="settings-list" aria-hidden="true">
+      <div aria-hidden="true">
         @for (row of skeletonRows; track row) {
-        <div class="list-row">
+        <div
+          class="flex items-center gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+        >
           <div class="grid flex-1 gap-2">
             <gf-skeleton width="half" />
             <gf-skeleton width="quarter" />
@@ -409,9 +416,11 @@
         }
       </div>
       } @else {
-      <div class="settings-list">
+      <div>
         @for (s of services.items(); track s.id) {
-        <div class="list-row flex-wrap items-start justify-between">
+        <div
+          class="flex flex-wrap items-start justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+        >
           <div class="min-w-0 flex-1 basis-64 wrap-anywhere">
             <div class="flex flex-wrap items-center gap-2">
               <strong>{{ s.name }}</strong>
@@ -511,7 +520,7 @@
 >
   <div class="mt-4 grid gap-6">
     <section gfCard class="p-6" aria-labelledby="equipment-heading">
-      <div class="section-title">
+      <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <h2 id="equipment-heading">Máquinas</h2>
         <button
           gfButton
@@ -525,7 +534,7 @@
           <gf-icon name="plus" />{{ equipmentFormOpen() ? 'Fechar formulário' : 'Nova máquina' }}
         </button>
       </div>
-      <p class="help">
+      <p class="text-xs/copy font-normal text-muted">
         Máquinas de uso exclusivo: cada uma só pode ser usada por um cliente de cada vez.
       </p>
       <details class="group">
@@ -538,7 +547,7 @@
           />
           <span>Saber mais</span>
         </summary>
-        <p class="help mt-1">
+        <p class="mt-1 text-xs/copy font-normal text-muted">
           Num serviço que precisa de uma máquina, a marcação só é possível quando o profissional e a
           máquina estão livres.
         </p>
@@ -562,8 +571,11 @@
       <div id="equipment-create-form">
         @if (equipmentFormOpen()) {
         <form [formGroup]="equipmentForm" (ngSubmit)="saveEquipment()">
-          <fieldset class="plain-fieldset form-grid" [disabled]="savingEquipment()">
-            <label class="full"
+          <fieldset
+            class="m-0 grid min-w-0 grid-cols-1 gap-4.5 border-0 p-0 md:grid-cols-2"
+            [disabled]="savingEquipment()"
+          >
+            <label class="col-span-full"
               >Nome da máquina<input
                 gfField
                 formControlName="name"
@@ -576,7 +588,7 @@
                     : null
                 "
             /></label>
-            <label class="full">
+            <label class="col-span-full">
               Limpeza entre sessões (min)
               <input
                 gfField
@@ -596,12 +608,16 @@
             </label>
             @if (equipmentForm.controls.cleanupMinutes.touched &&
             equipmentForm.controls.cleanupMinutes.invalid) {
-            <p class="full field-error" id="equipment-cleanup-error" role="alert">
+            <p
+              class="col-span-full text-xs/copy text-danger"
+              id="equipment-cleanup-error"
+              role="alert"
+            >
               Indique um número inteiro entre 0 e 60 minutos.
             </p>
             }
             <label
-              class="full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+              class="col-span-full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
             >
               <input
                 type="checkbox"
@@ -610,7 +626,7 @@
               />
               <span class="text-sm font-medium text-ink">Mostrar na página pública</span>
             </label>
-            <label class="full"
+            <label class="col-span-full"
               >Descrição pública (opcional)<textarea
                 gfField
                 rows="2"
@@ -627,16 +643,18 @@
             </label>
           </fieldset>
           @if (equipmentForm.controls.name.touched && equipmentForm.controls.name.invalid) {
-          <p class="field-error" id="equipment-name-error" role="alert">
+          <p class="text-xs/copy text-danger" id="equipment-name-error" role="alert">
             Indique o nome da máquina (até 100 caracteres).
           </p>
           } @if ( equipmentForm.controls.publicDescription.touched &&
           equipmentForm.controls.publicDescription.invalid ) {
-          <p class="field-error" id="equipment-description-error" role="alert">
+          <p class="text-xs/copy text-danger" id="equipment-description-error" role="alert">
             A descrição pública não pode exceder 300 caracteres.
           </p>
           }
-          <div class="form-actions">
+          <div
+            class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+          >
             <button
               type="button"
               gfButton
@@ -653,9 +671,11 @@
         </form>
         }
       </div>
-      <div class="settings-list">
+      <div>
         @for (m of equipment(); track m.id) {
-        <div class="list-row flex-wrap justify-between">
+        <div
+          class="flex flex-wrap items-center justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+        >
           <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
             <div class="flex flex-wrap items-center gap-2">
               <strong>{{ m.name }}</strong>
@@ -709,7 +729,7 @@
 >
   <div class="mt-4 grid gap-6">
     <section gfCard class="p-6" aria-labelledby="catalog-types-heading">
-      <div class="section-title">
+      <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <h2 id="catalog-types-heading">Tipos de serviços e especialidades</h2>
         <button
           gfButton
@@ -723,7 +743,9 @@
           <gf-icon name="plus" />{{ typeFormOpen() ? 'Fechar formulário' : 'Novo tipo' }}
         </button>
       </div>
-      <p class="help">Tipos agrupam serviços; especialidades como Fisioterapia são opcionais.</p>
+      <p class="text-xs/copy font-normal text-muted">
+        Tipos agrupam serviços; especialidades como Fisioterapia são opcionais.
+      </p>
       <details class="group">
         <summary
           class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
@@ -734,7 +756,7 @@
           />
           <span>Saber mais</span>
         </summary>
-        <p class="help mt-1">
+        <p class="mt-1 text-xs/copy font-normal text-muted">
           Funcionários e líder fazem parte da organização independentemente destas classificações.
         </p>
       </details>
@@ -793,13 +815,16 @@
         <div id="catalog-types-form">
           @if (typeFormOpen()) {
           <form [formGroup]="typeForm" (ngSubmit)="saveType()">
-            <fieldset class="plain-fieldset form-grid" [disabled]="savingType()">
+            <fieldset
+              class="m-0 grid min-w-0 grid-cols-1 gap-4.5 border-0 p-0 md:grid-cols-2"
+              [disabled]="savingType()"
+            >
               @if (editingType(); as type) {
-              <p class="help">
+              <p class="text-xs/copy font-normal text-muted">
                 {{ type.kind === 'Service' ? 'Tipo de serviço' : 'Especialidade' }}
               </p>
               }
-              <label class="full"
+              <label class="col-span-full"
                 >Nome do tipo<input
                   gfField
                   formControlName="name"
@@ -815,13 +840,15 @@
                       : null
                   "
                 />@if (typeForm.controls.name.touched && typeForm.controls.name.invalid) {
-                <span class="field-error" id="type-name-error" role="alert">
+                <span class="text-xs text-danger" id="type-name-error" role="alert">
                   Indique o nome do tipo (até 100 caracteres).
                 </span>
                 }</label
               >
             </fieldset>
-            <div class="form-actions">
+            <div
+              class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+            >
               <button type="button" gfButton [disabled]="savingType()" (click)="cancelType()">
                 Cancelar
               </button>
@@ -835,7 +862,9 @@
         </div>
 
         @for (t of filteredTypes(); track t.id) {
-        <div class="list-row flex-wrap justify-between">
+        <div
+          class="flex flex-wrap items-center justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+        >
           <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
             <div class="flex flex-wrap items-center gap-2">
               <strong>{{ t.name }}</strong>
@@ -861,9 +890,11 @@
         } @empty {
         <div class="empty-types-box">
           @if (selectedKind() === 'Service') {
-          <p class="help mt-0">Ainda não tem tipos de serviço criados.</p>
+          <p class="mt-0 text-xs/copy font-normal text-muted">
+            Ainda não tem tipos de serviço criados.
+          </p>
           } @else {
-          <p class="help mt-0">
+          <p class="mt-0 text-xs/copy font-normal text-muted">
             Ainda não tem especialidades criadas. As especialidades são opcionais.
           </p>
           }
@@ -872,7 +903,7 @@
             <span class="preset-label">Para serviços:</span>
             <button
               type="button"
-              class="chip-preset"
+              class="chip-preset min-h-11"
               [disabled]="savingType()"
               (click)="createPresetType('Service', 'Sessão')"
             >
@@ -880,7 +911,7 @@
             </button>
             <button
               type="button"
-              class="chip-preset"
+              class="chip-preset min-h-11"
               [disabled]="savingType()"
               (click)="createPresetType('Service', 'Tratamento')"
             >
@@ -888,7 +919,7 @@
             </button>
             <button
               type="button"
-              class="chip-preset"
+              class="chip-preset min-h-11"
               [disabled]="savingType()"
               (click)="createPresetType('Service', 'Fisioterapia')"
             >
@@ -896,7 +927,7 @@
             </button>
             <button
               type="button"
-              class="chip-preset"
+              class="chip-preset min-h-11"
               [disabled]="savingType()"
               (click)="createPresetType('Service', 'Avaliação inicial')"
             >
@@ -906,7 +937,7 @@
             <span class="preset-label">Especialidades opcionais:</span>
             <button
               type="button"
-              class="chip-preset"
+              class="chip-preset min-h-11"
               [disabled]="savingType()"
               (click)="createPresetType('Practitioner', 'Fisioterapeuta')"
             >
@@ -914,7 +945,7 @@
             </button>
             <button
               type="button"
-              class="chip-preset"
+              class="chip-preset min-h-11"
               [disabled]="savingType()"
               (click)="createPresetType('Practitioner', 'Médico dentista')"
             >
@@ -922,7 +953,7 @@
             </button>
             <button
               type="button"
-              class="chip-preset"
+              class="chip-preset min-h-11"
               [disabled]="savingType()"
               (click)="createPresetType('Practitioner', 'Osteopata')"
             >
@@ -930,7 +961,7 @@
             </button>
             <button
               type="button"
-              class="chip-preset"
+              class="chip-preset min-h-11"
               [disabled]="savingType()"
               (click)="createPresetType('Practitioner', 'Terapeuta')"
             >
@@ -955,7 +986,7 @@
     @if (session.user()?.organizationId) {
     <section gfCard class="p-6" aria-labelledby="employee-accounts-heading">
       <h2 id="employee-accounts-heading">Contas de funcionários</h2>
-      <p class="help">
+      <p class="text-xs/copy font-normal text-muted">
         Crie uma conta de acesso por pessoa e associe-a aos gabinetes onde trabalha.
       </p>
       <div class="mt-4 flex flex-wrap gap-2">
@@ -964,7 +995,7 @@
           <gf-icon name="people" />Criar e gerir funcionários
         </a>
         } @else {
-        <p class="help m-0">
+        <p class="m-0 text-xs/copy font-normal text-muted">
           A criação de contas e a gestão de acessos pertencem ao líder da organização.
         </p>
         } @if (session.can('Availability.Manage')) {
@@ -985,7 +1016,7 @@
         (closed)="availabilityPractitioner.set(null)"
       />
       }
-      <div class="section-title">
+      <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <h2 id="practitioners-heading">Perfis de agenda</h2>
         <div class="flex flex-wrap items-center gap-2">
           @if (session.canManageTeam()) {
@@ -1024,7 +1055,7 @@
         @if (showPractitionerForm()) {
         <form [formGroup]="practitionerForm" (ngSubmit)="addPractitioner()">
           <h3>{{ editingPractitioner() ? 'Editar profissional' : 'Novo profissional' }}</h3>
-          <div class="field-with-action full">
+          <div class="field-with-action col-span-full">
             <div class="field-header">
               <label for="practitioner-type-select">Especialidade (opcional)</label>
               <button
@@ -1082,7 +1113,7 @@
             </div>
             }
           </div>
-          <label class="full"
+          <label class="col-span-full"
             >Nome<input
               gfField
               formControlName="name"
@@ -1101,12 +1132,14 @@
               "
             />@if (practitionerForm.controls.name.touched && practitionerForm.controls.name.invalid)
             {
-            <span class="field-error" id="practitioner-name-error" role="alert">
+            <span class="text-xs text-danger" id="practitioner-name-error" role="alert">
               Indique o nome do profissional.
             </span>
             }</label
           >
-          <div class="form-actions">
+          <div
+            class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+          >
             <button
               type="button"
               gfButton
@@ -1149,9 +1182,11 @@
       </gf-alert>
       } @else if (practitioners.loading()) {
       <p class="sr-only" role="status">A carregar profissionais.</p>
-      <div class="settings-list" aria-hidden="true">
+      <div aria-hidden="true">
         @for (row of skeletonRows; track row) {
-        <div class="list-row">
+        <div
+          class="flex items-center gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+        >
           <div class="grid flex-1 gap-2">
             <gf-skeleton width="half" />
             <gf-skeleton width="quarter" />
@@ -1160,10 +1195,15 @@
         }
       </div>
       } @else {
-      <div class="settings-list">
+      <div>
         @for (p of practitioners.items(); track p.id) {
-        <div class="list-row">
-          <span class="avatar">{{ p.name.slice(0, 1) }}</span>
+        <div
+          class="flex items-center gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+        >
+          <span
+            class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
+            >{{ p.name.slice(0, 1) }}</span
+          >
           <div>
             <strong>{{ p.name }}</strong
             ><small>{{ p.typeId ? typeName(p.typeId) : 'Sem especialidade' }}</small>
@@ -1180,7 +1220,7 @@
             type="button"
             gfButton
             variant="secondary"
-            class="end"
+            class="ml-auto text-xs"
             [disabled]="savingPractitioner()"
             (click)="editPractitioner(p)"
           >
@@ -1210,7 +1250,7 @@
         } }
       </div>
       }
-      <p class="help">
+      <p class="text-xs/copy font-normal text-muted">
         A conta é criada em Funcionários; aqui associa-se a pessoa à agenda do gabinete.
       </p>
       <details class="group">
@@ -1223,7 +1263,7 @@
           />
           <span>Saber mais</span>
         </summary>
-        <p class="help mt-1">
+        <p class="mt-1 text-xs/copy font-normal text-muted">
           A especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda
           se também atender clientes.
         </p>
@@ -1252,7 +1292,7 @@
     </section>
     } @else {
     <section gfCard class="p-6" aria-labelledby="workspace-heading">
-      <div class="section-title">
+      <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <h2 id="workspace-heading">Identifique o gabinete</h2>
       </div>
       @if (sectionNotice('gabinete')) {
@@ -1263,12 +1303,14 @@
         {{ sectionNotice('gabinete') }}
       </p>
       }
-      <p class="help">
+      <p class="text-xs/copy font-normal text-muted">
         Nome, fuso e impressão deste espaço de trabalho; os clientes são partilhados entre os
         gabinetes da organização.
       </p>
       <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
-        <div class="form-actions">
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
           <button
             type="submit"
             gfButton
@@ -1278,7 +1320,10 @@
             {{ savingWorkspace() ? 'A guardar…' : 'Guardar espaço de trabalho' }}
           </button>
         </div>
-        <fieldset class="plain-fieldset form-grid" [disabled]="savingWorkspace() || !workspace()">
+        <fieldset
+          class="m-0 grid min-w-0 grid-cols-1 gap-4.5 border-0 p-0 md:grid-cols-2"
+          [disabled]="savingWorkspace() || !workspace()"
+        >
           <label
             >Nome do gabinete<input
               gfField
@@ -1298,7 +1343,7 @@
                   : null
               "
             />@if (workspaceForm.controls.name.touched && workspaceForm.controls.name.invalid) {
-            <span class="field-error" id="workspace-name-error" role="alert">
+            <span class="text-xs text-danger" id="workspace-name-error" role="alert">
               Indique um nome com até 100 caracteres.
             </span>
             }</label
@@ -1347,14 +1392,14 @@
               "
             />@if (workspaceForm.controls.ticketWidthMm.touched &&
             workspaceForm.controls.ticketWidthMm.invalid) {
-            <span class="field-error" id="workspace-ticket-width-error" role="alert">
+            <span class="text-xs text-danger" id="workspace-ticket-width-error" role="alert">
               Indique uma largura inteira entre 40 e 210 mm.
             </span>
             }</label
           >
           }
         </fieldset>
-        <p class="help">
+        <p class="text-xs/copy font-normal text-muted">
           O fuso define as horas da agenda; a largura do talão é própria deste gabinete.
         </p>
         <details class="group">
@@ -1367,7 +1412,7 @@
             />
             <span>Saber mais</span>
           </summary>
-          <p class="help mt-1">
+          <p class="mt-1 text-xs/copy font-normal text-muted">
             A alteração do fuso mantém o instante das marcações existentes, mas pode mudar a hora
             apresentada. A altura do talão adapta-se ao conteúdo.
           </p>
@@ -1376,10 +1421,10 @@
     </section>
 
     <section gfCard class="p-6" aria-labelledby="modules-heading">
-      <div class="section-title">
+      <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <h2 id="modules-heading">Módulos da organização</h2>
       </div>
-      <p class="help">
+      <p class="text-xs/copy font-normal text-muted">
         As licenças aplicam-se a todos os gabinetes; a ativação é gerida pela administração da
         plataforma.
       </p>

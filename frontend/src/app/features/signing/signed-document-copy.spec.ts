@@ -60,8 +60,8 @@ describe('SignedDocumentCopyView', () => {
     expect(paths[0].getAttribute('d')).toBe('M 100 200 L 1200 1800');
     expect(paths[1].getAttribute('d')).toBe('M 1500 900 L 2500 1200');
 
-    expect(el.querySelector('.no-print')).not.toBeNull();
-    expect(el.querySelector('.print-only')).not.toBeNull();
+    expect(el.querySelector('[class~="print:hidden!"]')).not.toBeNull();
+    expect(el.querySelector('[class~="print:block!"]')).not.toBeNull();
   });
 
   it('triggers window.print() when clicking «Imprimir / Guardar PDF»', () => {

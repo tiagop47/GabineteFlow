@@ -1,3 +1,4 @@
+import { UiButton } from '../../shared/ui/primitives';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -17,7 +18,7 @@ import { Pagination } from '../../shared/pagination';
 /** Shows what importing would do; nothing is written until the person confirms. */
 @Component({
   selector: 'gf-xd-sync',
-  imports: [Dialog, Pagination],
+  imports: [UiButton, Dialog, Pagination],
   templateUrl: './xd-sync.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

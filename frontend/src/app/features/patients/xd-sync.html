@@ -1,12 +1,15 @@
 <gf-dialog title="Sincronizar com o XD" [busy]="busy()" (closed)="closed.emit()">
   @if (loading()) {
-  <p class="loading" role="status">A ler o XD, sem alterar nada…</p>
+  <p class="p-8.75 text-center text-sm text-muted" role="status">A ler o XD, sem alterar nada…</p>
   } @if (planChanged() && !loading()) {
-  <p class="alert" role="status">
+  <p
+    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+    role="status"
+  >
     O plano mudou. Reveja a nova pré-visualização antes de confirmar.
   </p>
   } @if (preview(); as result) {
-  <p class="subtle">Pré-visualização da sincronização. Nada foi alterado ainda.</p>
+  <p class="text-sm/copy text-muted">Pré-visualização da sincronização. Nada foi alterado ainda.</p>
   <ul>
     <li><strong>{{ result.toImport }}</strong> novas fichas importadas do XD</li>
     <li><strong>{{ result.toLink }}</strong> fichas ligadas por terem o mesmo NIF</li>
@@ -18,24 +21,27 @@
     <li>Das fichas para o XD: <strong>{{ result.contactsToWrite }}</strong></li>
   </ul>
   @if (result.contactWriteEnabled) {
-  <p class="help">
+  <p class="text-xs/copy font-normal text-muted">
     A escrita externa ativa nesta ligação permite atualizar telemóveis e emails. Os conflitos ficam
     para revisão manual.
   </p>
   } @else {
-  <p class="help">A escrita externa no XD está desativada nesta ligação.</p>
+  <p class="text-xs/copy font-normal text-muted">
+    A escrita externa no XD está desativada nesta ligação.
+  </p>
   } @if (result.withoutMobile) {
-  <p class="help">
+  <p class="text-xs/copy font-normal text-muted">
     <strong>{{ result.withoutMobile }}</strong> dos {{ result.totalXd }} clientes do XD não têm
     telemóvel nos campos «Móveis» nem em «Telefones» 2 e 3, por isso não recebem SMS. Um número
     escrito só no 1.º «Telefones» não conta, porque pode ser de outra pessoa.
   </p>
   } @if (result.appOnly) {
-  <p class="help">
+  <p class="text-xs/copy font-normal text-muted">
     <strong>{{ result.appOnly }}</strong> fichas existem só na aplicação. Crie-as no XD com o mesmo
     NIF, e ficam ligadas na próxima sincronização.
     <button
-      class="secondary"
+      gfButton
+      variant="secondary"
       type="button"
       [disabled]="appOnlyLoading() || busy()"
       (click)="loadAppOnly(1)"
@@ -44,11 +50,19 @@
     </button>
   </p>
   } @if (showAppOnly()) { @if (appOnlyLoading()) {
-  <p class="loading" role="status">A carregar fichas só na aplicação…</p>
+  <p class="p-8.75 text-center text-sm text-muted" role="status">
+    A carregar fichas só na aplicação…
+  </p>
   } @else if (appOnlyError()) {
-  <p class="alert" role="alert">{{ appOnlyError() }}</p>
+  <p
+    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+    role="alert"
+  >
+    {{ appOnlyError() }}
+  </p>
   <button
-    class="secondary"
+    gfButton
+    variant="secondary"
     type="button"
     [disabled]="busy()"
     (click)="loadAppOnly(appOnlyRequestedPage())"
@@ -56,9 +70,11 @@
     Tentar novamente
   </button>
   } @else {
-  <div class="patient-options">
+  <div class="mt-2.5 mb-4.5 max-h-45 overflow-auto rounded-lg border border-line empty:hidden">
     @for (patient of appOnly(); track patient.id) {
-    <p class="help"><strong>{{ patient.name }}</strong> · {{ patient.taxNumber || 'Sem NIF' }}</p>
+    <p class="m-0 p-3 text-xs/copy font-normal text-muted">
+      <strong>{{ patient.name }}</strong> · {{ patient.taxNumber || 'Sem NIF' }}
+    </p>
     }
   </div>
   <gf-pagination
@@ -69,18 +85,26 @@
     (pageChange)="loadAppOnly($event)"
   />
   } } } @if (error()) {
-  <p class="alert" role="alert">{{ error() }}</p>
+  <p
+    class="my-3 rounded-md border border-danger bg-danger-soft px-4 py-3.25 text-sm leading-normal text-danger"
+    role="alert"
+  >
+    {{ error() }}
+  </p>
   @if (!preview()) {
-  <button class="secondary" type="button" [disabled]="loading()" (click)="retry()">
+  <button gfButton variant="secondary" type="button" [disabled]="loading()" (click)="retry()">
     {{ loading() ? 'A carregar…' : 'Tentar novamente' }}
   </button>
   } }
-  <div class="form-actions">
-    <button class="secondary" type="button" [disabled]="busy()" (click)="closed.emit()">
+  <div
+    class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+  >
+    <button gfButton variant="secondary" type="button" [disabled]="busy()" (click)="closed.emit()">
       Cancelar
     </button>
     <button
-      class="primary"
+      gfButton
+      variant="primary"
       type="button"
       [disabled]="!preview() || loading() || busy()"
       (click)="confirm()"
