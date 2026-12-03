@@ -4,7 +4,7 @@ Ver o [modelo de funcionários](MODELO-FUNCIONARIOS.md) e o [âmbito da instala�
 
 ## Sessão e âmbito
 
-`GET /api/auth/me` inclui identidade, empresa/gabinete, `mustChangePassword`, `activeModules`, `organizationRole` (Leader/Member), `staffMemberId`, `practitionerId`, `capabilities` e `staffProfileRequired`. As capacidades controlam a UI e o backend revalida a autorização por pedido.
+`GET /api/auth/me` inclui identidade, empresa/gabinete, `mustChangePassword`, `activeModules`, `organizationRole` (Leader/Member), `staffMemberId`, `practitionerId`, `capabilities`, `staffProfileRequired` e, só para o líder e responsáveis de gabinete com contacto configurado no Admin, `supportContact` (`displayName`, `phone`, `whatsapp`, `email`, `schedule`; ver [instalação](INSTALACAO-EMPRESA-UNICA.md#provisionamento-e-acesso)). As capacidades controlam a UI e o backend revalida a autorização por pedido.
 
 Funcionários com perfil ativo veem e gerem as próprias consultas. Podem criar, reagendar, confirmar, concluir, cancelar e marcar falta nas próprias; não escolher o profissional de um colega. A UI usa o catálogo de serviços e o perfil autorizado para preparar a marcação. A seleção usa `GET /api/appointments/patient-options?query=...`, mínimo dois caracteres e até 20 pacientes ativos, com projeção mínima, sem ficha clínica/financeira completa.
 

@@ -23,6 +23,16 @@ export interface User {
   /** Set after someone else reset the password: only the password change is reachable until done. */
   mustChangePassword?: boolean;
   hasSigningPin?: boolean;
+  /** Platform support configured in the Admin; sent only to the company leader and gabinete managers. */
+  supportContact?: SupportContact | null;
+}
+/** Phones are E.164; every field except the name is optional. */
+export interface SupportContact {
+  displayName: string;
+  phone?: string | null;
+  whatsapp?: string | null;
+  email?: string | null;
+  schedule?: string | null;
 }
 export interface CatalogType {
   id: string;
