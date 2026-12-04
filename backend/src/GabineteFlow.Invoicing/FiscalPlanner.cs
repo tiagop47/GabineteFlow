@@ -42,10 +42,7 @@ public sealed class FiscalPlanner(
             sale.Total,
             pack,
             settings is not null,
-            !pack
-                && sale.Total > 0
-                && settings is null
-                && await modules.HasModuleAsync(organization, ModuleCatalog.XdSync, ct)
+            !pack && sale.Total > 0 && settings is null && await XdLicensedAsync(organization, ct)
         );
         movement.AssignFiscalChannel(channel);
         if (settings is null)
@@ -102,7 +99,7 @@ public sealed class FiscalPlanner(
                 movement.Amount,
                 false,
                 settings is not null,
-                settings is null && await modules.HasModuleAsync(organization, ModuleCatalog.XdSync, ct)
+                settings is null && await XdLicensedAsync(organization, ct)
             )
         );
         if (settings is null)
@@ -123,6 +120,19 @@ public sealed class FiscalPlanner(
             movement.CreatedAt,
             movement.CreatedBy
         );
+    }
+
+    // The channel is informational without app invoicing; a licence lookup failure must not fail the sale.
+    private async Task<bool> XdLicensedAsync(Guid organization, CancellationToken ct)
+    {
+        try
+        {
+            return await modules.HasModuleAsync(organization, ModuleCatalog.XdSync, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     private async Task<InvoicingSettings?> GetReadyAsync(Guid organization, CancellationToken ct)

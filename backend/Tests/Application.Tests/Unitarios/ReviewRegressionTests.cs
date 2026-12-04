@@ -118,6 +118,50 @@ public sealed class ReviewRegressionTests
         xd.Verify(x => x.GetDailyTotalsAsync(day, default), verified ? Times.Once() : Times.Never());
     }
 
+    [Fact]
+    public async Task Cash_reconciliation_without_app_invoices_compares_all_income_as_before()
+    {
+        var now = DateTimeOffset.Parse("2026-10-22T12:00:00Z");
+        var day = new DateOnly(2026, 10, 22);
+        SetupWorkspace();
+        CashMovementView Income(decimal amount, FiscalChannel channel) =>
+            new(
+                Guid.NewGuid(),
+                null,
+                null,
+                null,
+                CashMovementType.Income,
+                PaymentMethod.Card,
+                amount,
+                "Pagamento sintético",
+                now,
+                "test",
+                FiscalChannel: channel
+            );
+        store
+            .Setup(x =>
+                x.ListCashMovementsAsync(
+                    clinic,
+                    day,
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    default
+                )
+            )
+            .ReturnsAsync([Income(30m, FiscalChannel.Xd), Income(50m, FiscalChannel.Externo)]);
+        // The XD adapter cannot verify its scope, which must not matter without app-issued invoices.
+        xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(false);
+        xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
+        xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync([new("Cartão", 80m)]);
+        xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default)).ReturnsAsync([]);
+
+        var result = await Service(now).GetCashReconciliationAsync(clinic, "2026-10-22", default);
+
+        Assert.True(result.XdConnected);
+        Assert.Equal(0m, result.Difference);
+        xd.Verify(x => x.GetDailyTotalsAsync(day, default), Times.Once());
+    }
+
     [Theory]
     [InlineData("2026-10-22T23:30:00Z", "Europe/Lisbon", "2026-10-23", "2026-10-22T23:00:00Z")]
     [InlineData("2026-12-22T23:30:00Z", "Europe/Lisbon", "2026-12-22", "2026-12-22T00:00:00Z")]
