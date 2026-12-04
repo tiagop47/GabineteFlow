@@ -7,6 +7,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment } from '../../core/models';
 import { ToastService } from '../../shared/ui/toast';
+import { OnlineBookingApi } from '../online-booking/online-booking-api';
 import { Agenda } from './agenda';
 import { BookingEditor } from './booking-editor';
 
@@ -59,6 +60,7 @@ describe('Agenda partilhada por funcionário', () => {
     bookingPatients: vi.fn(),
     patients: vi.fn(),
   };
+  const pending = vi.fn();
   beforeEach(() => {
     vi.clearAllMocks();
     currentQuery = convertToParamMap({});
@@ -72,6 +74,7 @@ describe('Agenda partilhada por funcionário', () => {
       providers: [
         provideRouter([]),
         { provide: ClinicApi, useValue: api },
+        { provide: OnlineBookingApi, useValue: { pending } },
         { provide: ActivatedRoute, useValue: route },
       ],
     });
@@ -173,18 +176,92 @@ describe('Agenda partilhada por funcionário', () => {
     );
     const fixture = await mount();
     const html = fixture.nativeElement as HTMLElement;
+    const more = html.querySelector<HTMLButtonElement>('[aria-controls="agenda-more"]')!;
+    const panel = html.querySelector<HTMLElement>('#agenda-more')!;
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.hidden).toBe(true);
+    more.click();
+    fixture.detectChanges();
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.hidden).toBe(false);
+    expect(panel.querySelector('select')?.value).toBe('');
     const toggle = html.querySelector('[aria-label="Formato da agenda"]')!;
     expect(toggle.querySelector('[aria-pressed=true]')?.textContent?.trim()).toBe('Lista');
     expect(html.querySelectorAll('.resource-heading')).toHaveLength(0);
     toggle.querySelector<HTMLButtonElement>('button')!.click();
     fixture.detectChanges();
+    expect(panel.hidden).toBe(true);
+    expect(document.activeElement).toBe(more);
     expect(html.querySelectorAll('.resource-heading')).toHaveLength(1);
     expect(html.querySelector('.resource-heading')?.textContent).toContain('Ana');
-    const chips = html.querySelector('[aria-label="Profissional na grelha"]')!;
+    more.click();
+    fixture.detectChanges();
+    const chips = panel.querySelector('[aria-label="Profissional na grelha"]')!;
     chips.querySelectorAll('button')[1].click();
     fixture.detectChanges();
     expect(html.querySelectorAll('.resource-heading')).toHaveLength(1);
     expect(html.querySelector('.resource-heading')?.textContent).toContain('Bruno');
+  });
+
+  it('mostra em Mais os pedidos online da leitura existente, com nome acessível', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      () => Object.assign(new EventTarget(), { matches: true }) as MediaQueryList,
+    );
+    pending.mockReturnValueOnce(of([])).mockReturnValueOnce(of([{ id: 'r1' }, { id: 'r2' }]));
+    TestBed.inject(Session).user.update((user) => ({
+      ...user!,
+      roles: ['Reception'],
+      activeModules: ['OnlineBooking'],
+    }));
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const more = html.querySelector<HTMLButtonElement>('[aria-controls="agenda-more"]')!;
+    expect(more.querySelector('gf-badge')).toBeNull();
+    expect(more.textContent?.trim()).toBe('Mais');
+    expect(pending).toHaveBeenCalledOnce();
+
+    fixture.componentInstance['pollTick'].update((tick) => tick + 1);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(more.querySelector('gf-badge')?.textContent?.trim()).toBe('2');
+    expect(more.getAttribute('aria-label')).toBe('Mais opções, 2 pedidos online por responder');
+    expect(pending).toHaveBeenCalledTimes(2);
+  });
+
+  it('abre a pesquisa móvel com foco no campo e devolve o foco ao fechar', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      () => Object.assign(new EventTarget(), { matches: true }) as MediaQueryList,
+    );
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const trigger = html.querySelector<HTMLButtonElement>('[aria-controls="agenda-search"]')!;
+    const panel = html.querySelector<HTMLElement>('#agenda-search')!;
+    const field = panel.querySelector<HTMLInputElement>('input')!;
+    expect(panel.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    trigger.click();
+    fixture.detectChanges();
+    expect(panel.hidden).toBe(false);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(field);
+
+    field.value = 'Maria';
+    field.dispatchEvent(new Event('input'));
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(panel.hidden).toBe(true);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+
+    trigger.click();
+    fixture.detectChanges();
+    expect(field.value).toBe('Maria');
+    expect(document.activeElement).toBe(field);
   });
 
   it('abre o resumo autorizado ao ativar uma linha da lista móvel', async () => {

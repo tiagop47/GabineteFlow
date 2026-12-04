@@ -477,6 +477,7 @@ export class OnlineRequests implements OnInit {
   private readonly injector = inject(Injector);
   private readonly session = inject(Session);
   protected readonly requests = signal<PendingOnlineRequest[]>([]);
+  readonly pendingCount = computed(() => this.requests().length);
   protected readonly declining = signal<PendingOnlineRequest | null>(null);
   protected readonly proposing = signal<PendingOnlineRequest | null>(null);
   protected readonly proposalDate = signal('');

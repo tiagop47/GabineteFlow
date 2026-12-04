@@ -50,9 +50,23 @@ gf-agenda .status-card[data-status='Cancelled'] .card-title {
     padding-bottom: max(var(--dialog-padding), env(safe-area-inset-bottom, 0px));
   }
   @media (max-width: 640px) {
+    gf-agenda .agenda-search[hidden],
+    gf-agenda .agenda-more[hidden] {
+      display: none;
+    }
+    gf-agenda .agenda-more {
+      max-height: 45dvh;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
     gf-agenda .online-requests-panel > dialog {
       width: min(100%, 30rem);
       border-radius: 0;
+    }
+  }
+  @media (width < 390px) {
+    gf-agenda .agenda-new-booking-label {
+      display: none;
     }
   }
 }

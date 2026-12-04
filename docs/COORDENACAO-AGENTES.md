@@ -13,6 +13,18 @@
 
 ## Reservas e pedidos
 
+### 2026-12-04 — Claude Code / Codex — PDF da cópia assinada e Agenda móvel (integração)
+
+Worktree `C:/projects/gf-wt/looks10`. Impressão da cópia assinada isolada da ficha (`signed-document-copy.ts`, `patient-signatures.ts`, `styles.css`, regressão `signed-copy-print.visual.ts`) e Agenda móvel do Codex, com revisão cruzada nos dois sentidos. Frontend: 1511 Vitest, lint, lint:ui, Prettier, build e 143 Playwright visuais passaram. Gate integral pendente de autorização de contentores.
+
+### 2026-12-04 — Codex — Revisão da Agenda móvel (concluído, aceitação pendente)
+
+Worktree `C:/projects/gf-wt/agenda-mobile`. «Mais» mostra a contagem de `gf-online-requests`; «Nova marcação» usa ícone abaixo de 390 px. Reservas de `agenda.*`, `online-requests.ts`, specs e referências libertadas. Vitest Agenda 193, ESLint, lint:ui e Prettier passaram. Edge com API simulada: 57 Playwright pedidos e 3 estados da Agenda passaram, alvos ≥ 44 px a 320/360/390, PNG idêntico a 1024 px. Duas referências a 390 atualizadas e uma a 320 criada. Capturas e logs em `.local/agenda-mobile/after2-*`. Gate integral a cargo da coordenação.
+
+### 2026-12-04 — Codex → Claude Code — Agenda móvel (concluído, revisão cruzada pendente)
+
+Worktree `C:/projects/gf-wt/agenda-mobile`. Barra da Agenda até 640 px com pesquisa recolhida e opções em «Mais». Reserva do cabeçalho, testes e referências visuais libertada. Edge com API simulada: primeira marcação aos 174 px (antes 272) a 390 × 844, PNG idêntico a 1280 × 800. 192 Vitest com `**/*.spec.ts`, lint, lint:ui, Prettier e 43 Playwright passaram. Seis referências móveis da Agenda atualizadas. Capturas e logs em `.local/agenda-mobile/`. Gate integral e revisão cruzada a cargo da coordenação.
+
 ### 2026-12-04 — Claude Code (orquestrador) / Codex — Faturação Moloni, fase F1 (concluído)
 
 Pedido explícito do utilizador («começa a implementar»). Worktree `C:/projects/gf-wt/moloni-f1` (branch `feat/faturacao-moloni`). Âmbito F1 de [Faturação](FATURACAO-MOLONI.md#fases): novo assembly `GabineteFlow.Invoicing`, esquema `invoicing` e a sua migration, `ModuleCatalog` (`Invoicing`), `FiscalChannel` em `CashMovement`, planeamento em `SalesRepository`/`ClinicRepository.Cash`, `ExternalHttpSafety`, `deploy/vps/app-runtime-role.sql`, testes. Fornecedor simulado; sem Moloni real nem UI. Revisto por Claude Opus e Devin; integrado em `main` a pedido do utilizador. Pendências antes da F3 em [Estado](ESTADO-PRODUTO.md).
