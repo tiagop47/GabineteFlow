@@ -13,6 +13,14 @@
 
 ## Reservas e pedidos
 
+### 2026-12-04 — Claude Code (orquestrador) / Codex — Faturação Moloni, fase F1 (em curso)
+
+Pedido explícito do utilizador («começa a implementar»). Worktree `C:/projects/gf-wt/moloni-f1` (branch `feat/faturacao-moloni`). Âmbito F1 de [Faturação](FATURACAO-MOLONI.md#fases): novo assembly `GabineteFlow.Invoicing`, esquema `invoicing` e a sua migration, `ModuleCatalog` (`Invoicing`), `FiscalChannel` em `CashMovement`, planeamento em `SalesRepository`/`ClinicRepository.Cash`, `ExternalHttpSafety`, `deploy/vps/app-runtime-role.sql`, testes. Fornecedor simulado; sem Moloni real nem UI. Sem merge em `main` sem decisão do utilizador.
+
+### 2026-12-04 — Claude Code (orquestrador) — Contrato de faturação certificada via Moloni (concluído)
+
+Contrato [Faturação](FATURACAO-MOLONI.md) escrito e revisto em quatro rondas (Codex, Gemini, Devin, DeepSeek); achados confirmados corrigidos. Decisões D1–D5 e respostas da Moloni e do contabilista pendentes.
+
 ### 2026-12-03 — Claude Code (orquestrador) / Codex — Revisão «nível Google»: P0 do Admin e pendências de configuração (concluído, aceitação pendente)
 
 Pedido explícito do utilizador. Worktree `C:/projects/gf-wt/revisao` (branch `fix/revisao-google`). Codex: `Admin.Api/Pages/Analytics/*`, `Admin.Api/Security/PlatformOwnerCredentials.cs`, `Admin.Api/Pages/Integrations/*` (texto de empresa e utilizador XD por omissão), `deploy/vps/compose*.yaml` (`Retention__*`), `deploy/vps/README.md`, `scripts/Windows.ps1`, `scripts/Publicar-Windows.ps1` e o texto do diagnóstico `--check-sms`, com testes. Claude Code: `docs/` (estado, roadmap, guia de UI, coordenação). Excluídos: SMS em runtime, migrations, 428/412 e 2FA.
