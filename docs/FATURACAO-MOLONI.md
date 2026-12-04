@@ -214,6 +214,9 @@ Dados fictícios e fornecedor simulado, exceto F6.
 - **Conteúdo.** Rascunho editado na Moloni; arredondamentos com várias taxas, isenção `M07`, quantidades e cêntimos; documento atrasado para o dia seguinte com data da emissão.
 - **Configuração.** Taxa 0 sem motivo, série ou pagamento em falta, empresa com NIF diferente, tokens caducados, licença retirada com pendentes.
 - **Anulação.** Em cada estado da tabela, incluindo concorrente com o fecho.
+- **Incerteza e revisões.** `Review` com fecho incerto que conclui tarde (nunca apagado nem substituído); «Corrigir e reemitir» com anulação recusada (sucessora só após nota de crédito); uma única sucessora por revisão.
+- **Restauro.** Documento na Moloni posterior à cópia, sem intenção local, e repetição da mesma venda depois do restauro: fica em quarentena e `Review`, nunca emite.
+- **Permissões.** Venda, recebimento, anulação e processador com o papel de execução da VPS.
 - **Autorização.** Sem licença, sem capacidade, Admin a desligar a ligação, profissional, outro gabinete.
 - **Privacidade.** Logs sem NIF, tokens, links ou corpos; payload sem notas; anonimização mantém o registo fiscal; PDF com `no-store`.
 - **OAuth.** `state` repetido, caducado, de outro utilizador; renovação perdida; renovações concorrentes; ordem de bloqueios.
