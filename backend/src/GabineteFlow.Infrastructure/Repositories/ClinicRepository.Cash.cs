@@ -27,7 +27,7 @@ public sealed partial class ClinicRepository
         CancellationToken ct
     )
     {
-        await GetOrganizationIdAsync(context.ClinicId, ct);
+        var organization = await GetOrganizationIdAsync(context.ClinicId, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var timeZoneId =
             await db
@@ -100,12 +100,15 @@ public sealed partial class ClinicRepository
                 );
         }
 
+        DateOnly? appointmentDay = null;
         if (movement.AppointmentId is Guid appointmentId)
         {
             var appointment =
                 await db
                     .Appointments.AsNoTracking()
-                    .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == appointmentId, ct)
+                    .Where(x => x.ClinicId == context.ClinicId && x.Id == appointmentId)
+                    .Select(x => new { x.PatientId, x.ExpectedPrice })
+                    .SingleOrDefaultAsync(ct)
                 ?? throw new NotFoundException();
             if (movement.PatientId.HasValue && movement.PatientId != appointment.PatientId)
                 throw new DomainException("O cliente do movimento não corresponde à marcação.");
@@ -165,8 +168,19 @@ public sealed partial class ClinicRepository
                         "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
                     );
                 }
+
+                if (fiscalPlanner is not null)
+                {
+                    var startsAt = await db
+                        .Appointments.Where(x => x.ClinicId == context.ClinicId && x.Id == appointmentId)
+                        .Select(x => x.StartsAt)
+                        .SingleAsync(ct);
+                    appointmentDay = CashRegisterCalculator.LocalDate(startsAt, tz);
+                }
             }
         }
+        if (fiscalPlanner is not null)
+            await fiscalPlanner.PlanCashAsync(organization, movement, today, appointmentDay, timeZoneId, ct);
         db.CashMovements.Add(movement);
         Audit(context.ClinicId, context.ActorId, "CashMovement.Created", movement.Id);
         try
@@ -187,6 +201,8 @@ public sealed partial class ClinicRepository
             return new(winner, true);
         }
 
+        if (movement.FiscalChannel == FiscalChannel.Moloni)
+            fiscalPlanner?.SignalCommitted();
         return new(await ToCashMovementViewAsync(context.ClinicId, movement, tz, ct), false);
     }
 
@@ -255,7 +271,8 @@ public sealed partial class ClinicRepository
             movement.CreatedBy,
             movement.SaleId,
             cashDate,
-            notice
+            notice,
+            movement.FiscalChannel
         );
     }
 
@@ -314,7 +331,8 @@ public sealed partial class ClinicRepository
             movement.CreatedBy,
             movement.SaleId,
             cashDate,
-            notice
+            notice,
+            movement.FiscalChannel
         );
     }
 
@@ -364,6 +382,7 @@ public sealed partial class ClinicRepository
                 m.CreatedBy,
                 m.SaleId,
                 m.CashDate,
+                m.FiscalChannel,
             }
         ).ToListAsync(ct);
         return rows.Select(m =>
@@ -388,7 +407,8 @@ public sealed partial class ClinicRepository
                     m.CreatedBy,
                     m.SaleId,
                     cashDate,
-                    notice
+                    notice,
+                    m.FiscalChannel
                 );
             })
             .ToList();

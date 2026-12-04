@@ -68,6 +68,7 @@ public sealed class CashAndConcurrencyUnitTests
                     return (closure, summary);
                 }
             );
+        xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(true);
         xd.Setup(x => x.GetDailyTotalsAsync(new DateOnly(2031, 4, 15), default))
             .Callback(() => order.Add("XdDailyTotals"))
             .ReturnsAsync([]);

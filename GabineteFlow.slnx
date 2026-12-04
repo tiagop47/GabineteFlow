@@ -11,6 +11,7 @@
     <Project Path="backend/src/GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
     <Project Path="backend/src/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj" />
     <Project Path="backend/src/GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
+    <Project Path="backend/src/GabineteFlow.Invoicing/GabineteFlow.Invoicing.csproj" />
     <Project Path="backend/src/GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
   </Folder>
   <Folder Name="/Backend/Tests/">

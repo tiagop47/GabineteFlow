@@ -62,6 +62,63 @@ public sealed class ReviewRegressionTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cash_reconciliation_compares_only_XD_income_when_the_scope_is_verified(bool verified)
+    {
+        var now = DateTimeOffset.Parse("2026-10-22T12:00:00Z");
+        var day = new DateOnly(2026, 10, 22);
+        SetupWorkspace();
+        CashMovementView Income(decimal amount, FiscalChannel channel) =>
+            new(
+                Guid.NewGuid(),
+                null,
+                null,
+                null,
+                CashMovementType.Income,
+                PaymentMethod.Card,
+                amount,
+                "Pagamento sintético",
+                now,
+                "test",
+                FiscalChannel: channel
+            );
+        store
+            .Setup(x =>
+                x.ListCashMovementsAsync(
+                    clinic,
+                    day,
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    default
+                )
+            )
+            .ReturnsAsync([
+                Income(30m, FiscalChannel.Xd),
+                Income(40m, FiscalChannel.Moloni),
+                Income(50m, FiscalChannel.Externo),
+                Income(60m, FiscalChannel.SemDocumento),
+            ]);
+        xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(verified);
+        if (verified)
+        {
+            xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
+            xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync([new("Cartão", 30m)]);
+            xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default)).ReturnsAsync([]);
+        }
+
+        var result = await Service(now).GetCashReconciliationAsync(clinic, "2026-10-22", default);
+
+        Assert.Equal(180m, result.GabineteSummary.TotalIncome);
+        Assert.Equal(verified, result.XdConnected);
+        if (verified)
+            Assert.Equal(0m, result.Difference);
+        else
+            Assert.StartsWith("Reconciliação indisponível", Assert.Single(result.Discrepancies));
+        xd.Verify(x => x.GetDailyTotalsAsync(day, default), verified ? Times.Once() : Times.Never());
+    }
+
+    [Theory]
     [InlineData("2026-10-22T23:30:00Z", "Europe/Lisbon", "2026-10-23", "2026-10-22T23:00:00Z")]
     [InlineData("2026-12-22T23:30:00Z", "Europe/Lisbon", "2026-12-22", "2026-12-22T00:00:00Z")]
     [InlineData("2026-10-22T01:30:00Z", "America/New_York", "2026-10-21", "2026-10-21T04:00:00Z")]
@@ -86,6 +143,7 @@ public sealed class ReviewRegressionTests
             )
             .ReturnsAsync(Array.Empty<CashMovementView>());
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
+        xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(true);
         xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync(Array.Empty<XdMethodTotal>());
         xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default))
             .ReturnsAsync(Array.Empty<XdEmployeeDailyTotal>());

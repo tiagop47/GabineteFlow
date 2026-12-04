@@ -6,6 +6,7 @@ public sealed record CommercialModule(string Code, string Name, IReadOnlyList<st
 public static class ModuleCatalog
 {
     public const string Core = "Core";
+    public const string Invoicing = "Invoicing";
     public const string Communications = "Communications";
     public const string Reports = "Reports";
     public const string XdSync = "XdSync";
@@ -17,6 +18,7 @@ public static class ModuleCatalog
             new[]
             {
                 new CommercialModule(Core, "Base", Array.Empty<string>()),
+                new CommercialModule(Invoicing, "Faturação", Array.AsReadOnly(new[] { Core })),
                 new CommercialModule(Communications, "Comunicações", Array.AsReadOnly(new[] { Core })),
                 new CommercialModule(Reports, "Relatórios", Array.AsReadOnly(new[] { Core })),
                 new CommercialModule(XdSync, "Integração XD", Array.AsReadOnly(new[] { Core })),

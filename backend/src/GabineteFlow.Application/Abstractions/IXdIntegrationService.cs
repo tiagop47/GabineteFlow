@@ -22,6 +22,9 @@ public interface IXdIntegrationService
     /// </summary>
     XdCapabilities Capabilities { get; }
 
+    /// <summary>Whether the document totals are demonstrably restricted to the current clinic.</summary>
+    bool HasVerifiedReconciliationScope => false;
+
     /// <summary>The only write to the XD: the mobile or email of a customer already linked, and only if the XD still
     /// holds <paramref name="expected"/>. Off unless enabled on the connection.</summary>
     Task<XdContactWriteResult> WriteCustomerContactAsync(

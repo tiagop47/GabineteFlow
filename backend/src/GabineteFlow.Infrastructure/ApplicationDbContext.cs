@@ -2,6 +2,7 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure.Configuration;
+using GabineteFlow.Invoicing;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -125,6 +126,13 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
                 throw new GabineteFlow.Domain.Exceptions.DomainException(
                     "A prova assinada é imutável: não pode ser alterada nem eliminada."
                 );
+            if (
+                entry.Entity is IFiscalHistory && entry.State == EntityState.Deleted
+                || entry.Entity is FiscalDocumentEvent && entry.State == EntityState.Modified
+            )
+                throw new GabineteFlow.Domain.Exceptions.DomainException(
+                    "O histórico fiscal não pode ser eliminado e os seus eventos são imutáveis."
+                );
             if (entry.Entity is DocumentTemplateVersion && entry.State == EntityState.Deleted)
                 throw new GabineteFlow.Domain.Exceptions.DomainException(
                     "As versões publicadas de documentos não podem ser eliminadas."
@@ -228,5 +236,6 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new StaffPinCredentialConfiguration());
 
         model.ApplyCommunications();
+        model.ApplyInvoicing();
     }
 }
