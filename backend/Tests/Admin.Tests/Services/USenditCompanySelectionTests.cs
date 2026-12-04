@@ -4,6 +4,12 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Tests.Fakes;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Mvc.ViewFeatures;
+using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace GabineteFlow.Admin.Tests.Services;
 
@@ -32,10 +38,7 @@ public sealed class USenditCompanySelectionTests
             new SubscriptionAdminService(repository, TimeProvider.System),
             new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection)
         );
-        var page = new IndexModel(repository, application, protection)
-        {
-            USenditOrganizationId = connection.OrganizationId,
-        };
+        var page = new IndexModel(repository, application, protection);
 
         await page.OnGetAsync("usendit", default);
 
@@ -49,13 +52,13 @@ public sealed class USenditCompanySelectionTests
     public async Task Opening_the_form_automatically_loads_the_installed_company_without_its_password()
     {
         var repository = new InMemoryAdminRepository();
-        var second = AddCompany(repository, "B", "user-b", "SenderB", "Live");
+        var connection = AddCompany(repository, "B", "user-b", "SenderB", "Live");
         var page = new IndexModel(repository, new AdminApplicationService(repository, TimeProvider.System));
 
         await page.OnGetAsync("usendit", default);
 
-        Assert.Equal(second.Id, page.USenditIntegrationId);
-        Assert.Equal(second.OrganizationId, page.USenditOrganizationId);
+        Assert.Equal(connection.Id, page.USenditIntegrationId);
+        Assert.Equal("B", page.InstallationCompanyName);
         Assert.Equal("user-b", page.USenditUsername);
         Assert.Equal("SenderB", page.USenditSenderName);
         Assert.Equal("Live", page.USenditMode);
@@ -72,9 +75,165 @@ public sealed class USenditCompanySelectionTests
         await page.OnGetAsync("usendit", default);
 
         Assert.Null(page.USenditIntegrationId);
-        Assert.Null(page.USenditOrganizationId);
+        Assert.Null(page.InstallationCompanyName);
+        Assert.Equal("Configure primeiro a empresa desta instalação.", page.InstallationCompanyError);
         Assert.Equal("", page.USenditUsername);
         Assert.Equal("Sandbox", page.USenditMode);
+    }
+
+    [Fact]
+    public async Task An_ambiguous_installation_shows_the_refusal_without_listing_or_writing()
+    {
+        var repository = new InMemoryAdminRepository();
+        var first = AddCompany(repository, "A", "user-a", "SenderA", "Sandbox");
+        var second = AddCompany(repository, "B", "user-b", "SenderB", "Sandbox");
+        var page = CreatePage(repository);
+
+        await page.OnGetAsync("usendit", default);
+
+        Assert.StartsWith("Esta instalação contém mais de uma empresa.", page.InstallationCompanyError);
+        Assert.Empty(page.Integrations);
+        Assert.Empty(page.Organizations);
+        Assert.Null(page.USenditIntegrationId);
+        Assert.Empty(page.USenditUsername);
+
+        Assert.IsType<RedirectToPageResult>(await page.OnPostDeleteAsync(first.Id, default));
+        Assert.Equal(page.InstallationCompanyError, page.TempData["Error"]);
+        Assert.NotEqual("Archived", first.Status);
+    }
+
+    [Theory]
+    [InlineData(0, "Configure primeiro a empresa desta instalação.")]
+    [InlineData(1, null)]
+    [InlineData(2, "Esta instalação contém mais de uma empresa.")]
+    public async Task Saves_require_a_single_installation_company(int companyCount, string? error)
+    {
+        var repository = new InMemoryAdminRepository();
+        for (var index = 0; index < companyCount; index++)
+            repository.Organizations.Add(
+                new Organization(Guid.NewGuid(), $"Empresa {index}", null, null, DateTimeOffset.UtcNow)
+            );
+
+        var page = CreatePage(repository);
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        page.HttpContext.RequestServices = services;
+        page.USenditUsername = "utilizador-de-teste";
+        page.USenditPassword = "palavra-passe-ficticia";
+        page.USenditSenderName = "Teste";
+        page.ResendApiKey = "re_ficticia";
+        page.ResendFromEmail = "teste@example.invalid";
+        page.DbUser = "xd_integracao";
+
+        var smsResult = await page.OnPostSaveUSenditAsync(default);
+        var smsError = page.TempData["Error"] as string;
+        var emailResult = await page.OnPostSaveResendAsync(default);
+        var emailError = page.TempData["Error"] as string;
+        var xdResult = await page.OnPostSaveAsync(default);
+        var xdError = page.TempData["Error"] as string;
+
+        if (error is null)
+        {
+            Assert.IsType<RedirectToPageResult>(smsResult);
+            Assert.IsType<RedirectToPageResult>(emailResult);
+            Assert.IsType<RedirectToPageResult>(xdResult);
+            var installedCompany = Assert.Single(repository.Organizations);
+            Assert.Equal(3, repository.IntegrationConnections.Count);
+            Assert.All(
+                repository.IntegrationConnections,
+                connection => Assert.Equal(installedCompany.Id, connection.OrganizationId)
+            );
+        }
+        else
+        {
+            Assert.IsType<PageResult>(smsResult);
+            Assert.IsType<PageResult>(emailResult);
+            Assert.IsType<PageResult>(xdResult);
+            Assert.StartsWith(error, smsError);
+            Assert.StartsWith(error, emailError);
+            Assert.StartsWith(error, xdError);
+            Assert.Empty(repository.IntegrationConnections);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Xd_refuses_blank_users_and_the_server_updates_a_saved_connection_by_id(string blankUser)
+    {
+        var repository = new InMemoryAdminRepository();
+        repository.Organizations.Add(
+            new Organization(Guid.NewGuid(), "Empresa", null, null, DateTimeOffset.UtcNow)
+        );
+        var page = CreatePage(repository);
+        page.DbUser = blankUser;
+
+        Assert.IsType<PageResult>(await page.OnPostSaveAsync(default));
+        Assert.Equal("Indique o utilizador da base de dados XD.", page.TempData["Error"]);
+        Assert.Empty(repository.IntegrationConnections);
+
+        page.DbUser = "xd_integracao";
+        page.Password = "palavra-passe-ficticia";
+        Assert.IsType<RedirectToPageResult>(await page.OnPostSaveAsync(default));
+        var saved = Assert.Single(repository.IntegrationConnections);
+
+        page.IntegrationId = saved.Id;
+        page.Name = "XD atualizado";
+        page.Password = null;
+        Assert.IsType<RedirectToPageResult>(await page.OnPostSaveAsync(default));
+
+        var updated = Assert.Single(repository.IntegrationConnections);
+        Assert.Equal(saved.Id, updated.Id);
+        Assert.Equal("XD atualizado", updated.Name);
+        await page.OnGetAsync("xd", default);
+        Assert.Equal("xd_integracao", Assert.Single(page.Integrations).User);
+    }
+
+    [Theory]
+    [InlineData(0, "Configure primeiro a empresa desta instalação.")]
+    [InlineData(2, "Esta instalação contém mais de uma empresa.")]
+    public async Task Connection_tests_are_refused_before_contacting_a_provider(
+        int companyCount,
+        string error
+    )
+    {
+        var repository = new InMemoryAdminRepository();
+        for (var index = 0; index < companyCount; index++)
+            repository.Organizations.Add(
+                new Organization(Guid.NewGuid(), $"Empresa {index}", null, null, DateTimeOffset.UtcNow)
+            );
+        var page = CreatePage(repository);
+        // Unreachable on purpose: a provider attempt would replace the refusal with its own message.
+        page.Host = "127.0.0.1";
+        page.Port = 1;
+        page.Database = "xd_teste";
+        page.DbUser = "xd_integracao";
+        page.USenditUsername = "utilizador-de-teste";
+        page.USenditPassword = "palavra-passe-ficticia";
+
+        Assert.IsType<PageResult>(await page.OnPostTestAsync(default));
+        Assert.StartsWith(error, page.TempData["Error"] as string);
+        page.TempData.Clear();
+        Assert.IsType<PageResult>(await page.OnPostTestUSenditAsync(default));
+        Assert.StartsWith(error, page.TempData["Error"] as string);
+        Assert.Null(page.TempData["Success"]);
+        Assert.Empty(page.Integrations);
+    }
+
+    private static IndexModel CreatePage(InMemoryAdminRepository repository)
+    {
+        var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var application = new AdminApplicationService(
+            repository,
+            TimeProvider.System,
+            new SubscriptionAdminService(repository, TimeProvider.System),
+            new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection)
+        );
+        var context = new DefaultHttpContext();
+        return new IndexModel(repository, application, protection)
+        {
+            PageContext = new PageContext { HttpContext = context },
+            TempData = new TempDataDictionary(context, Mock.Of<ITempDataProvider>()),
+        };
     }
 
     private static IntegrationConnection AddCompany(

@@ -3,11 +3,18 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using GabineteFlow.Admin.Api.Controllers;
+using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
+using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Admin.Tests.Fakes;
 using GabineteFlow.Admin.Tests.Services;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
+using AnalyticsPage = GabineteFlow.Admin.Api.Pages.Analytics.IndexModel;
+using Match = System.Text.RegularExpressions.Match;
 
 namespace GabineteFlow.Admin.Tests.Http;
 
@@ -25,6 +32,8 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
             null,
             DateTimeOffset.UtcNow
         );
+        // The fixture is shared by the class; one company per installation.
+        factory.Repository.Organizations.Clear();
         factory.Repository.Organizations.Add(org);
         factory.Repository.Activity[org.Id] = new OrganizationActivityView(
             37,
@@ -54,14 +63,58 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
             Assert.DoesNotContain(invented, infrastructure);
     }
 
-    [Fact]
-    public async Task Analytics_page_renders_successfully()
+    [AdminPostgresFact]
+    public async Task Analytics_omits_availability_and_synthetic_profiling_without_telemetry()
     {
         using var client = await LoginAsync();
-        var html = await Html(client, "/admin/analytics");
-        Assert.Contains("Análise de Desempenho", html);
-        Assert.Contains("Disponibilidade Geral da Plataforma", html);
-        Assert.Contains("Flamegraph de Execução da VPS", html);
+        factory.Repository.DailyTelemetry = [];
+        try
+        {
+            var html = await Html(client, "/admin/analytics");
+            Assert.Contains("Análise de desempenho", html);
+            Assert.DoesNotContain("Observabilidade VPS", html);
+            Assert.DoesNotContain("Disponibilidade geral da plataforma", html);
+            Assert.DoesNotContain("platform-availability", html);
+            Assert.Matches(@"Variação semanal de ações</dt>\s*<dd[^>]*>Sem dados</dd>", html);
+            Assert.DoesNotMatch(@"100(?:[.,]0+)?\s*%", html);
+            Assert.DoesNotContain("operacionais", html, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("flamegraph", html, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("Row-Level Security", html, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("chartForecast", html);
+        }
+        finally
+        {
+            factory.Repository.DailyTelemetry = null;
+        }
+    }
+
+    [AdminPostgresFact]
+    public async Task Analytics_keeps_the_recorded_audit_and_outbox_counts()
+    {
+        using var client = await LoginAsync();
+        var html = await Html(client, "/admin/analytics?periodDays=7");
+        Assert.Contains("Ações de auditoria (7 dias)", html);
+        Assert.Contains(">28</dd>", html);
+        Assert.Contains("\"outbox\":[10,10,10,10,10,10,10]", html);
+        Assert.Contains("Escolha um período de 14 dias ou mais para comparar", html);
+        Assert.Contains("projeção estimada", html);
+        Assert.DoesNotContain("stacked: true", html);
+    }
+
+    [AdminPostgresFact]
+    public async Task Analytics_distinguishes_a_zero_previous_week_from_missing_telemetry()
+    {
+        using var client = await LoginAsync();
+        factory.Repository.DailyTelemetry = AnalyticsPageModelTests.DailyPoints(previousWeek: 0);
+        try
+        {
+            var html = await Html(client, "/admin/analytics?periodDays=14");
+            Assert.Contains("Sem ações na semana anterior", html);
+        }
+        finally
+        {
+            factory.Repository.DailyTelemetry = null;
+        }
     }
 
     [Fact]
@@ -107,6 +160,8 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
 
         var now = DateTimeOffset.UtcNow;
         var org = new Organization(Guid.NewGuid(), "Clínica de teste", null, null, now);
+        // The fixture is shared by the class; one company per installation.
+        factory.Repository.Organizations.Clear();
         factory.Repository.Organizations.Add(org);
         factory.Repository.Subscriptions.Add(
             new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, now, now.AddDays(30), 1)
@@ -148,4 +203,96 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         return client;
     }
+}
+
+public sealed class AnalyticsPageModelTests
+{
+    [Theory]
+    [InlineData(0, null)]
+    [InlineData(2, 100.0)]
+    public async Task Analytics_keeps_daily_counts_and_calculates_change_only_with_a_baseline(
+        int previousWeek,
+        double? expectedChange
+    )
+    {
+        var repository = new InMemoryAdminRepository { DailyTelemetry = DailyPoints(previousWeek) };
+        var errors = new Mock<IPlatformErrorService>();
+        errors
+            .Setup(service => service.GetSummaryAsync(default))
+            .ReturnsAsync(new PlatformErrorSummaryDto(3, 3, 2, null));
+        var page = new AnalyticsPage(
+            new AdminApplicationService(repository, TimeProvider.System),
+            repository,
+            errors.Object,
+            NullLogger<AnalyticsPage>.Instance
+        )
+        {
+            PeriodDays = 14,
+        };
+
+        await page.OnGetAsync(default);
+
+        Assert.Equal(14, page.Series.Count);
+        Assert.Equal(7 * (previousWeek + 4), page.Summary?.TotalActions);
+        Assert.Equal(expectedChange, page.Summary?.WeekOverWeekChange);
+        Assert.Equal(2, page.ErrorsLast24Hours);
+    }
+
+    [Fact]
+    public async Task Analytics_logs_unavailable_error_summary_without_the_exception_or_its_text()
+    {
+        var repository = new InMemoryAdminRepository { DailyTelemetry = [] };
+        var errors = new Mock<IPlatformErrorService>();
+        errors
+            .Setup(service => service.GetSummaryAsync(default))
+            .ThrowsAsync(
+                new InvalidOperationException(
+                    "Dados fictícios: teste@example.invalid",
+                    new TimeoutException("Contacto fictício: +351912345678")
+                )
+            );
+        var logger = new Mock<ILogger<AnalyticsPage>>();
+        var page = new AnalyticsPage(
+            new AdminApplicationService(repository, TimeProvider.System),
+            repository,
+            errors.Object,
+            logger.Object
+        );
+
+        await page.OnGetAsync(default);
+
+        Assert.Null(page.ErrorsLast24Hours);
+        Assert.Null(page.Summary);
+        logger.Verify(
+            log =>
+                log.Log(
+                    LogLevel.Warning,
+                    It.IsAny<EventId>(),
+                    It.Is<It.IsAnyType>((state, _) => HasSafeErrorType(state)),
+                    null,
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()
+                ),
+            Times.Once
+        );
+    }
+
+    private static bool HasSafeErrorType(object state) =>
+        state is IReadOnlyList<KeyValuePair<string, object?>> fields
+        && fields.Any(field =>
+            field.Key == "ExceptionType" && Equals(field.Value, "InvalidOperationException")
+        )
+        && state.ToString() == "Platform error summary unavailable. ExceptionType=InvalidOperationException";
+
+    internal static IReadOnlyList<DailyMetricPointView> DailyPoints(int previousWeek) =>
+        Enumerable
+            .Range(0, 14)
+            .Select(day => new DailyMetricPointView(
+                new DateOnly(2026, 11, 1).AddDays(day),
+                5,
+                2,
+                1,
+                10,
+                day < 7 ? previousWeek : 4
+            ))
+            .ToList();
 }

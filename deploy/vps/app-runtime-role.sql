@@ -1,6 +1,6 @@
 -- Apply explicitly after operational migrations, as a PostgreSQL administrator, in the operational database.
 -- Creates the permission group for the API runtime. The API connects with a dedicated LOGIN role in this
--- group, without schema rights, while migrations keep using the owner. Provision the LOGIN user/password
+-- group (USAGE on the app schemas, no right to change them), while migrations keep using the owner. Provision the LOGIN user/password
 -- through your secret manager.
 DO $$
 BEGIN

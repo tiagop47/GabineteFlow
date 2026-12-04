@@ -21,11 +21,13 @@ Antes de instalar o Docker ou criar o `.env`, o instalador verifica o DNS, as po
 
 `sudo bash deploy/vps/instalar.sh --teste` instala com o nome `gabineteflow.home.arpa` (ou outro `.home.arpa`, `.internal` ou `.test` indicado a seguir) e um certificado interno do Caddy. Acrescente ao ficheiro `hosts` do seu computador a linha indicada no fim da instalacao e aceite o aviso do navegador. Este modo nao prova a emissao de certificados publicos e nao deve receber dados reais.
 
-Na primeira instalacao o instalador pede a password inicial do **painel Admin** (15+ caracteres, com uma maiuscula e 3 numeros, sem espacos nem plicas); carregar Enter gera uma aleatoria. Sem terminal interativo (por exemplo, num script), indique-a no comando, sabendo que fica no historico da shell:
+Na primeira instalacao o instalador pede a password inicial do **painel Admin** (15+ caracteres, com uma maiuscula e 3 numeros, sem espacos nem plicas); carregar Enter gera uma aleatoria. Sem terminal interativo, o instalador gera-a:
 
 ```bash
-sudo ADMIN_USERNAME=dono ADMIN_PASSWORD='Admin123' bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
+sudo ADMIN_USERNAME=dono bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
 ```
+
+Numa instalacao automatizada, passe `ADMIN_PASSWORD` a partir de um gestor de segredos (variavel de ambiente do processo), nunca escrita no comando nem copiada de um exemplo.
 
 O instalador instala Docker pelo repositorio oficial quando necessario, compila a aplicacao e o painel, gera configuracao, credenciais e o certificado TLS do painel, aplica migrations e permissoes, cria a conta do painel se ainda nao existir, inicia os servicos e verifica HTTPS. A configuracao fica em `deploy/vps/.env`, legivel apenas por root, e guarda so o hash da password do painel. A password aparece no final da primeira instalacao e fica em `deploy/vps/secrets/painel-admin-inicial.txt`, para nao se perder se a instalacao for interrompida:
 
@@ -67,6 +69,8 @@ sudo bash deploy/vps/atualizar.sh
 ```
 
 O atualizador conserva PostgreSQL, proxy, volumes, configuração, certificados (incluindo o TLS do painel), contas e dados. Compila primeiro com o serviço atual ligado, verifica as migrations da aplicação e do painel e cria um backup validado. Sem migrations, substitui apenas a aplicação e o painel, com uma interrupção breve durante o arranque. Com migrations, pausa a aplicação, o painel e o agente de backup, faz uma segunda cópia com as últimas gravações, aplica as alterações e valida a nova aplicação. O comando não reinstala o sistema nem executa o provisionamento de contas. Use `instalar.sh` na primeira instalação.
+
+**Retenção.** As limpezas periódicas leem `Retention__*` do `.env`. A API usa `IdempotencyDays` (30), `PreIntakeDays` (30), `OutboxDays` (180) e `AuditDays` (0, sem limite); o painel usa `PlatformErrorDays` (90). Ambos usam `Enabled` e `IntervalHours` (6); `Retention__Enabled=false` suspende as limpezas dos dois. Os valores entre parênteses são os do código quando a variável não está definida.
 
 A migração de Infrastructure tem de correr primeiro. O Admin escreve em `public."Clinics"."Version"`, criada por `20261120010948_ConcurrencyGuards`. O instalador e o atualizador executam `migrate` antes de `admin-migrate`, que recusa avançar se a coluna estiver em falta. Para desfazer a normalização de dados, restaure a cópia validada. Reverter o esquema do Admin não repõe associações duplicadas nem reativa contas uSendit arquivadas pela migração.
 

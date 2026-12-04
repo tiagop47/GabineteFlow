@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Grants the API logins their access: gabineteflow_app (DML through gabineteflow_runtime, subject to row-level
-# security, unlike the owner used by migrations) and gabineteflow_entitlements (read-only access decisions).
+# Grants the API logins their access: gabineteflow_app (DML through gabineteflow_runtime: USAGE on the app schemas,
+# no right to change them, unlike the owner used by migrations; no RLS, queries filter by clinic/company) and gabineteflow_entitlements (read-only access decisions).
 # Idempotent: run after the operational and Admin migrations and after a restore. Passwords come from .env.
 set -Eeuo pipefail
 umask 077

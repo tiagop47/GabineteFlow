@@ -93,6 +93,10 @@ public static class CommunicationsModule
         var channels = new[] { delivery.Sms, delivery.Email }
             .Where(x => channel is null || x.Channel == channel)
             .ToArray();
+        if (channels.Any(x => x.Channel == "sms"))
+            output.WriteLine(
+                "SMS: este diagnóstico verifica apenas a configuração local do processo. Para verificar a conta uSendit da empresa, use Admin → Integrações."
+            );
         foreach (var item in channels)
         {
             output.WriteLine($"{item.Channel}: {(item.Ready ? "configurado" : "bloqueado")}");

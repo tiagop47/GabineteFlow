@@ -24,6 +24,12 @@ x-app: &app
   environment: &app-environment
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
+    Retention__Enabled: ${Retention__Enabled:-true}
+    Retention__IntervalHours: ${Retention__IntervalHours:-6}
+    Retention__IdempotencyDays: ${Retention__IdempotencyDays:-30}
+    Retention__AuditDays: ${Retention__AuditDays:-0}
+    Retention__PreIntakeDays: ${Retention__PreIntakeDays:-30}
+    Retention__OutboxDays: ${Retention__OutboxDays:-180}
     AllowedHosts: ${DOMAIN:?Defina DOMAIN}
     PatientPortal__PublicOrigin: https://${DOMAIN:?Defina DOMAIN}
     PatientPortal__EmailTrackingDisabled: ${PatientPortal__EmailTrackingDisabled:-}

@@ -57,6 +57,18 @@ public sealed class DeliveryConfigurationTests
     }
 
     [Theory]
+    [InlineData("sms", true)]
+    [InlineData(null, true)]
+    [InlineData("email", false)]
+    public void Preflight_explains_the_scope_when_checking_sms(string? channel, bool includesSms)
+    {
+        using var output = new StringWriter();
+        CommunicationsModule.CheckDeliveryConfiguration(Config("Off"), output, channel);
+        Assert.Equal(includesSms, output.ToString().Contains("apenas a configuração local do processo"));
+        Assert.Equal(includesSms, output.ToString().Contains("Admin → Integrações"));
+    }
+
+    [Theory]
     [InlineData("Resend:WebhookSigningSecret", "")]
     [InlineData("Resend:ApiKey", "")]
     [InlineData("Resend:FromEmail", "not-an-email")]

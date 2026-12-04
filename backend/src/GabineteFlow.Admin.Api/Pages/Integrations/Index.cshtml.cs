@@ -4,6 +4,7 @@ using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Admin.Domain.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -20,6 +21,11 @@ public sealed class IndexModel(
         IReadOnlyList<EstablishmentView> Establishments
     );
 
+    private const string MissingCompany = "Configure primeiro a empresa desta instalação.";
+
+    public string? InstallationCompanyName { get; private set; }
+    public string? InstallationCompanyError { get; private set; }
+
     public IReadOnlyList<IntegrationConnectionView> Integrations { get; private set; } = [];
     public IReadOnlyList<OrgWithEstablishments> Organizations { get; private set; } = [];
 
@@ -29,9 +35,6 @@ public sealed class IndexModel(
     // --- XD Properties ---
     [BindProperty]
     public Guid? IntegrationId { get; set; }
-
-    [BindProperty]
-    public Guid OrganizationId { get; set; }
 
     [BindProperty]
     [StringLength(100)]
@@ -51,7 +54,7 @@ public sealed class IndexModel(
 
     [BindProperty]
     [StringLength(50)]
-    public string DbUser { get; set; } = "root";
+    public string DbUser { get; set; } = "";
 
     [BindProperty]
     public string? Password { get; set; }
@@ -68,9 +71,6 @@ public sealed class IndexModel(
     // --- uSendit Properties ---
     [BindProperty]
     public Guid? USenditIntegrationId { get; set; }
-
-    [BindProperty(SupportsGet = true)]
-    public Guid? USenditOrganizationId { get; set; }
 
     [BindProperty]
     [StringLength(100)]
@@ -108,9 +108,6 @@ public sealed class IndexModel(
     // --- Resend Properties ---
     [BindProperty]
     public Guid? ResendIntegrationId { get; set; }
-
-    [BindProperty(SupportsGet = true)]
-    public Guid? ResendOrganizationId { get; set; }
 
     [BindProperty]
     [StringLength(100)]
@@ -150,15 +147,23 @@ public sealed class IndexModel(
         ActiveTab = "xd";
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
-        if (OrganizationId == Guid.Empty)
-        {
-            ModelState.AddModelError(nameof(OrganizationId), "A organização é obrigatória.");
-            await LoadDataAsync(ct);
-            return Page();
-        }
-
         try
         {
+            var company = await ResolveInstallationCompanyAsync(ct);
+            if (company is null)
+            {
+                TempData["Error"] = InstallationCompanyError;
+                await LoadDataAsync(ct);
+                return Page();
+            }
+
+            if (string.IsNullOrWhiteSpace(DbUser))
+            {
+                TempData["Error"] = "Indique o utilizador da base de dados XD.";
+                await LoadDataAsync(ct);
+                return Page();
+            }
+
             var req = new ConfigureXdIntegrationRequest(
                 Name,
                 Host,
@@ -172,7 +177,7 @@ public sealed class IndexModel(
 
             await applicationService.ConfigureXdIntegrationAsync(
                 actorId,
-                OrganizationId,
+                company.Id,
                 IntegrationId,
                 req,
                 SelectedEstablishmentIds,
@@ -194,6 +199,13 @@ public sealed class IndexModel(
     public async Task<IActionResult> OnPostTestAsync(CancellationToken ct)
     {
         ActiveTab = "xd";
+        // A refused installation never contacts a provider.
+        if (await ResolveInstallationCompanyAsync(ct) is null)
+        {
+            TempData["Error"] = InstallationCompanyError;
+            await LoadDataAsync(ct);
+            return Page();
+        }
         var req = new ConfigureXdIntegrationRequest(
             Name,
             Host,
@@ -228,10 +240,10 @@ public sealed class IndexModel(
 
         try
         {
-            var orgId = USenditOrganizationId ?? Guid.Empty;
-            if (orgId == Guid.Empty)
+            var company = await ResolveInstallationCompanyAsync(ct);
+            if (company is null)
             {
-                TempData["Error"] = "Selecione a empresa que vai usar este subutilizador uSendit.";
+                TempData["Error"] = InstallationCompanyError;
                 await LoadDataAsync(ct);
                 return Page();
             }
@@ -251,7 +263,7 @@ public sealed class IndexModel(
 
             await applicationService.ConfigureUSenditIntegrationAsync(
                 actorId,
-                orgId,
+                company.Id,
                 USenditIntegrationId,
                 req,
                 ct
@@ -276,6 +288,13 @@ public sealed class IndexModel(
     public async Task<IActionResult> OnPostTestUSenditAsync(CancellationToken ct)
     {
         ActiveTab = "usendit";
+        // A refused installation never contacts a provider.
+        if (await ResolveInstallationCompanyAsync(ct) is null)
+        {
+            TempData["Error"] = InstallationCompanyError;
+            await LoadDataAsync(ct);
+            return Page();
+        }
         if (string.IsNullOrWhiteSpace(USenditUsername) || string.IsNullOrWhiteSpace(USenditPassword))
         {
             TempData["Error"] = "Indique o utilizador e a palavra-passe para testar as credenciais.";
@@ -313,10 +332,10 @@ public sealed class IndexModel(
 
         try
         {
-            var orgId = ResendOrganizationId ?? Guid.Empty;
-            if (orgId == Guid.Empty)
+            var company = await ResolveInstallationCompanyAsync(ct);
+            if (company is null)
             {
-                TempData["Error"] = "Selecione a empresa que vai usar esta conta Resend.";
+                TempData["Error"] = InstallationCompanyError;
                 await LoadDataAsync(ct);
                 return Page();
             }
@@ -333,7 +352,7 @@ public sealed class IndexModel(
 
             await applicationService.ConfigureResendIntegrationAsync(
                 actorId,
-                orgId,
+                company.Id,
                 ResendIntegrationId,
                 req,
                 ct
@@ -359,6 +378,12 @@ public sealed class IndexModel(
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
         try
         {
+            if (await ResolveInstallationCompanyAsync(ct) is null)
+            {
+                TempData["Error"] = InstallationCompanyError;
+                return RedirectToPage(new { tab = ActiveTab });
+            }
+
             await applicationService.DeleteIntegrationAsync(actorId, id, ct);
             TempData["Success"] = "Ligação arquivada. Os registos e as associações foram conservados.";
         }
@@ -370,6 +395,23 @@ public sealed class IndexModel(
         return RedirectToPage(new { tab = ActiveTab });
     }
 
+    private async Task<OrganizationView?> ResolveInstallationCompanyAsync(CancellationToken ct)
+    {
+        try
+        {
+            var company = InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct));
+            InstallationCompanyName = company?.LegalName;
+            InstallationCompanyError = company is null ? MissingCompany : null;
+            return company;
+        }
+        catch (AdminConflictException ex)
+        {
+            InstallationCompanyName = null;
+            InstallationCompanyError = ex.Message;
+            return null;
+        }
+    }
+
     private async Task LoadDataAsync(CancellationToken ct, bool loadSaved = false)
     {
         USenditPassword = null;
@@ -379,31 +421,40 @@ public sealed class IndexModel(
         ResendWebhookSigningSecret = null;
         ModelState.Remove(nameof(ResendApiKey));
         ModelState.Remove(nameof(ResendWebhookSigningSecret));
-        Integrations = await applicationService.ListIntegrationsAsync(ct);
 
-        var orgs = await repository.ListOrganizationsAsync(ct);
-        var company = InstallationCompany.Resolve(orgs);
-        USenditOrganizationId ??= company?.Id;
-        ResendOrganizationId ??= company?.Id;
-        if (OrganizationId == Guid.Empty)
-            OrganizationId = company?.Id ?? Guid.Empty;
-        var orgList = new List<OrgWithEstablishments>();
-        foreach (var org in orgs)
+        // The repository refuses to list anything when the installation company is missing or ambiguous,
+        // so resolve it first and show the refusal instead of failing the whole page.
+        var company = await ResolveInstallationCompanyAsync(ct);
+        if (company is null)
         {
-            var establishments = await repository.ListEstablishmentsAsync(org.Id, ct);
-            orgList.Add(new OrgWithEstablishments(org, establishments));
+            Integrations = [];
+            return;
         }
-        Organizations = orgList;
+
+        try
+        {
+            Integrations = await applicationService.ListIntegrationsAsync(ct);
+        }
+        catch (AdminConflictException ex)
+        {
+            // A second company created between the two reads: same refusal as above.
+            InstallationCompanyName = null;
+            InstallationCompanyError = ex.Message;
+            Integrations = [];
+            Organizations = [];
+            return;
+        }
+
+        Organizations = [new(company, await repository.ListEstablishmentsAsync(company.Id, ct))];
 
         var existingUSendit = Integrations.FirstOrDefault(x =>
             x.Provider == IntegrationProvider.USendit
             && x.Status != "Archived"
-            && x.OrganizationId == USenditOrganizationId
+            && x.OrganizationId == company.Id
         );
         if (loadSaved && existingUSendit is not null)
         {
             USenditIntegrationId = existingUSendit.Id;
-            USenditOrganizationId = existingUSendit.OrganizationId;
             USenditName = existingUSendit.Name;
             var raw = await repository.GetIntegrationAsync(existingUSendit.Id, ct);
             if (raw is not null)
@@ -430,12 +481,11 @@ public sealed class IndexModel(
         var existingResend = Integrations.FirstOrDefault(x =>
             x.Provider == IntegrationProvider.Resend
             && x.Status != "Archived"
-            && x.OrganizationId == ResendOrganizationId
+            && x.OrganizationId == company.Id
         );
         if (loadSaved && existingResend is not null)
         {
             ResendIntegrationId = existingResend.Id;
-            ResendOrganizationId = existingResend.OrganizationId;
             ResendName = existingResend.Name;
             var raw = await repository.GetIntegrationAsync(existingResend.Id, ct);
             if (raw is not null)
