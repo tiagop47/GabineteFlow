@@ -36,6 +36,7 @@
 | Recebimentos de consultas | [Pagamentos](PAGAMENTOS-CONSULTAS.md) |
 | POS, catálogo e fecho de caixa | [Artigos e vendas](ARTIGOS-E-VENDAS.md) |
 | Impressão | [Talões](IMPRESSAO-TALOES.md) |
+| Faturação certificada (Moloni) | [Faturação](FATURACAO-MOLONI.md) |
 | Licenças e Agenda Inteligente | [Módulos](MODULOS.md) |
 | Automações SMS | [Regras de produto](SMS-REGRAS-PRODUTO.md) |
 | SMS/email e salvaguardas técnicas | [Comunicações](COMUNICACOES.md) |

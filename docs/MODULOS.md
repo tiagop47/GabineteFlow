@@ -12,6 +12,7 @@ O catálogo de produto é `GabineteFlow.Domain/Commercial/ModuleCatalog.cs`. O A
 | XdSync | Core |
 | OnlineBooking | Core |
 | SmartScheduling | Core |
+| Invoicing (planeado) | Core |
 
 Ativações desconhecidas ou com dependências em falta são recusadas. A revogação de um módulo com dependentes ativos é recusada até os dependentes serem desativados. A avaliação de direitos recusa configurações incompletas, incluindo dados antigos; não atribui automaticamente licenças em falta. Ver [regras da subscrição e limite indevido no Admin](INSTALACAO-EMPRESA-UNICA.md#provisionamento-e-acesso).
 
