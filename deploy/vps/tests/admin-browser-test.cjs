@@ -87,11 +87,11 @@ const { chromium } = require("../../../frontend/node_modules/playwright");
       await page.goto(`${origin}/admin/integrations`);
       await page.locator("#tab-btn-usendit").click();
       assert.equal(
-        await page.locator("#USenditOrganizationId").inputValue(),
-        company.OrganizationId,
+        await page.locator("#USenditIntegrationId").inputValue(),
+        company.IntegrationId,
       );
       assert.equal(
-        await page.locator("select#USenditOrganizationId").count(),
+        await page.locator('[name="USenditOrganizationId"]').count(),
         0,
       );
       await page.locator("#usendit-password-input").fill(company.Secret);
