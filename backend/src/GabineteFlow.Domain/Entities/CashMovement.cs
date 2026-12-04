@@ -16,6 +16,7 @@ public sealed class CashMovement : ClinicEntity
     public Guid? PatientId { get; private set; }
     public Guid? SaleId { get; private set; }
     public CashMovementType Type { get; private set; }
+    public FiscalChannel FiscalChannel { get; private set; }
     public PaymentMethod Method { get; private set; }
     public decimal Amount { get; private set; }
     public string Description { get; private set; } = "";
@@ -69,4 +70,6 @@ public sealed class CashMovement : ClinicEntity
     }
 
     public void AssignCashDate(DateOnly date) => CashDate = date;
+
+    public void AssignFiscalChannel(FiscalChannel channel) => FiscalChannel = channel;
 }

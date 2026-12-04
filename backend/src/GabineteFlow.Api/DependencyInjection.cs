@@ -19,6 +19,7 @@ using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Integrations;
+using GabineteFlow.Invoicing;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -45,6 +46,7 @@ public static class DependencyInjection
             CommunicationsHost.Api,
             builder.Configuration.GetConnectionString("Clinic")!
         );
+        builder.Services.AddInvoicing();
         builder.Services.AddScoped<ICommunicationsLicensing, CommunicationsLicensing>();
         builder.Services.AddScoped<IBirthdaySource, XdBirthdaySource>();
         builder.Services.AddIntegrationSecretProtection(builder.Configuration, builder.Environment);

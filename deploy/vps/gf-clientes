@@ -609,6 +609,15 @@ restore_client() {
     fi
     touch "$client_dir/delivery-off"
     migrate
+    sql "$db" <<'SQL'
+DO $$
+BEGIN
+    IF to_regclass('invoicing.settings') IS NOT NULL THEN
+        UPDATE invoicing.settings SET "Paused" = true WHERE NOT "Paused";
+    END IF;
+END;
+$$;
+SQL
     complete_change
     clear_work
     unlock_admin

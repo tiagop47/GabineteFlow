@@ -1082,6 +1082,13 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(250)
                         .HasColumnType("character varying(250)");
 
+                    b.Property<string>("FiscalChannel")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("SemDocumento");
+
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -1126,6 +1133,8 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.ToTable("CashMovements", t =>
                         {
+                            t.HasCheckConstraint("cash_movement_fiscal_channel", "\"FiscalChannel\" IN ('Moloni','Xd','Externo','SemDocumento')");
+
                             t.HasCheckConstraint("cash_movement_method", "\"Method\" IN ('Cash','Card','MbWay','BankTransfer','Other')");
 
                             t.HasCheckConstraint("cash_movement_type", "\"Type\" IN ('Income','Expense','Float','Withdrawal')");
@@ -2950,6 +2959,305 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.ToTable("PatientPortalLinks");
                 });
 
+            modelBuilder.Entity("GabineteFlow.Invoicing.FiscalDocument", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("ActiveAttemptNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Atcud")
+                        .HasColumnType("text");
+
+                    b.Property<long?>("AuthorizedDraftId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("BackoffStep")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CloseStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("CloseUncertain")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("DocumentSetId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("DocumentType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<bool>("DuplicateDetected")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateOnly?>("EmissionDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("FactDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTimeOffset?>("IssuedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("LeaseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("NextOrphanCheckAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("NextRunAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Number")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<DateOnly>("PaymentDate")
+                        .HasColumnType("date");
+
+                    b.Property<long>("ProviderCompanyId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("ProviderDocumentId")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid?>("RelatedDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("SourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("SourceType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("TimeZone")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("VoidRequested")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RelatedDocumentId");
+
+                    b.HasIndex("OrganizationId", "NextOrphanCheckAt");
+
+                    b.HasIndex("OrganizationId", "NextRunAt");
+
+                    b.HasIndex("OrganizationId", "SourceType", "SourceId", "Action", "Revision")
+                        .IsUnique();
+
+                    b.ToTable("documents", "invoicing");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Invoicing.FiscalDocumentAttempt", b =>
+                {
+                    b.Property<Guid>("FiscalDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AttemptNumber")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("AbandonedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ClaimedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("CloseSendStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("EmptySearchAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int?>("ErrorCode")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.PrimitiveCollection<long[]>("OrphanDraftIds")
+                        .IsRequired()
+                        .HasColumnType("bigint[]");
+
+                    b.Property<long?>("ProviderDraftId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Reference")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<string>("Result")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<DateTimeOffset?>("SendStartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("FiscalDocumentId", "AttemptNumber");
+
+                    b.HasIndex("Reference")
+                        .IsUnique();
+
+                    b.ToTable("document_attempts", "invoicing");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Invoicing.FiscalDocumentEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("FiscalDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("PreviousState")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text");
+
+                    b.Property<string>("State")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FiscalDocumentId");
+
+                    b.ToTable("document_events", "invoicing");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Invoicing.FiscalDocumentLine", b =>
+                {
+                    b.Property<Guid>("FiscalDocumentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Designation")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ExemptionReason")
+                        .HasColumnType("text");
+
+                    b.Property<decimal>("NetPrice")
+                        .HasPrecision(14, 6)
+                        .HasColumnType("numeric(14,6)");
+
+                    b.Property<long?>("ProviderDocumentProductId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(12, 4)
+                        .HasColumnType("numeric(12,4)");
+
+                    b.Property<decimal?>("TaxRate")
+                        .HasPrecision(6, 3)
+                        .HasColumnType("numeric(6,3)");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(12, 2)
+                        .HasColumnType("numeric(12,2)");
+
+                    b.HasKey("FiscalDocumentId", "Position");
+
+                    b.ToTable("document_lines", "invoicing");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Invoicing.InvoicingSettings", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AutomaticRedraft")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("DocumentSetId")
+                        .HasColumnType("bigint");
+
+                    b.Property<bool>("Paused")
+                        .HasColumnType("boolean");
+
+                    b.Property<long>("ProviderCompanyId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("OrganizationId");
+
+                    b.ToTable("settings", "invoicing");
+                });
+
             modelBuilder.Entity("GabineteFlow.Scheduling.Availability.PractitionerAvailability", b =>
                 {
                     b.Property<Guid>("ClinicId")
@@ -3910,6 +4218,41 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ClinicId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Invoicing.FiscalDocument", b =>
+                {
+                    b.HasOne("GabineteFlow.Invoicing.FiscalDocument", null)
+                        .WithMany()
+                        .HasForeignKey("RelatedDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("GabineteFlow.Invoicing.FiscalDocumentAttempt", b =>
+                {
+                    b.HasOne("GabineteFlow.Invoicing.FiscalDocument", null)
+                        .WithMany()
+                        .HasForeignKey("FiscalDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Invoicing.FiscalDocumentEvent", b =>
+                {
+                    b.HasOne("GabineteFlow.Invoicing.FiscalDocument", null)
+                        .WithMany()
+                        .HasForeignKey("FiscalDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Invoicing.FiscalDocumentLine", b =>
+                {
+                    b.HasOne("GabineteFlow.Invoicing.FiscalDocument", null)
+                        .WithMany()
+                        .HasForeignKey("FiscalDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

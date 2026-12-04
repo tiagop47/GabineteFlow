@@ -4,12 +4,17 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Invoicing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock) : ISalesRepository
+public sealed class SalesRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    FiscalPlanner? fiscalPlanner = null
+) : ISalesRepository
 {
     private const int MaxCatalogRows = 5000;
     private const int MaxListedSales = 1000;
@@ -243,12 +248,25 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
         // The sale, its money, its packs and its audit entry commit together or not at all.
         db.Sales.Add(sale);
         db.CashMovements.Add(movement);
-        await AddSessionPacksAsync(context, sale, ct);
+        var pack = await AddSessionPacksAsync(context, sale, ct);
+        if (pack)
+            movement.AssignFiscalChannel(FiscalChannel.Externo);
+        if (fiscalPlanner is not null)
+        {
+            var organization = await OrganizationAsync(context.ClinicId, ct);
+            var timeZone = await db
+                .Clinics.Where(x => x.Id == context.ClinicId)
+                .Select(x => x.TimeZone)
+                .SingleAsync(ct);
+            await fiscalPlanner.PlanSaleAsync(organization, sale, movement, pack, movementDay, timeZone, ct);
+        }
         Audit(context, "Sale.Created", sale.Id);
         try
         {
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            if (movement.FiscalChannel == FiscalChannel.Moloni)
+                fiscalPlanner?.SignalCommitted();
             return true;
         }
         catch (DbUpdateException ex)
@@ -336,11 +354,24 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
                 cashDate: movementDay
             )
         );
+        if (fiscalPlanner is not null)
+        {
+            var organization = await OrganizationAsync(context.ClinicId, ct);
+            await fiscalPlanner.RequestSaleVoidAsync(
+                organization,
+                context.ClinicId,
+                id,
+                at,
+                context.ActorId,
+                ct
+            );
+        }
         Audit(context, "Sale.Voided", id);
         try
         {
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            fiscalPlanner?.SignalCommitted();
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -351,7 +382,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
 
     // A line whose article has an active pack template grants sessions to the sale's patient,
     // in the same transaction as the sale itself.
-    private async Task AddSessionPacksAsync(ClinicContext context, Sale sale, CancellationToken ct)
+    private async Task<bool> AddSessionPacksAsync(ClinicContext context, Sale sale, CancellationToken ct)
     {
         var articleIds = sale.Lines.Select(x => x.ArticleId).Distinct().ToList();
         var templates = await db
@@ -359,7 +390,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
             .Where(x => x.ClinicId == context.ClinicId && x.Active && articleIds.Contains(x.ArticleId))
             .ToDictionaryAsync(x => x.ArticleId, ct);
         if (templates.Count == 0)
-            return;
+            return false;
         if (sale.PatientId is not { } patientId)
             throw new DomainException(
                 "A venda inclui um pack de sessões e tem de estar associada a um cliente."
@@ -400,6 +431,7 @@ public sealed class SalesRepository(ApplicationDbContext db, TimeProvider clock)
                 )
             );
         }
+        return true;
     }
 
     private async Task<IReadOnlyList<SaleView>> QuerySalesAsync(

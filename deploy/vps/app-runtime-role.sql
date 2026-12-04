@@ -23,6 +23,12 @@ GRANT USAGE ON SCHEMA communications TO gabineteflow_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA communications TO gabineteflow_runtime;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA communications TO gabineteflow_runtime;
 
+-- Fiscal events are append-only. The runtime reads configuration and updates processing state.
+GRANT USAGE ON SCHEMA invoicing TO gabineteflow_runtime;
+GRANT SELECT, INSERT, UPDATE ON invoicing.documents, invoicing.document_lines, invoicing.document_attempts TO gabineteflow_runtime;
+GRANT SELECT, INSERT ON invoicing.document_events TO gabineteflow_runtime;
+GRANT SELECT ON invoicing.settings TO gabineteflow_runtime;
+
 -- Assign the group to a dedicated, non-owner LOGIN role:
 -- CREATE ROLE <login> LOGIN PASSWORD '<secret>' NOSUPERUSER NOBYPASSRLS IN ROLE gabineteflow_runtime;
 -- GRANT CONNECT ON DATABASE <database> TO <login>;

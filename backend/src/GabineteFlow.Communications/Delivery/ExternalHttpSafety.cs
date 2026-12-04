@@ -5,73 +5,86 @@ using Microsoft.Extensions.Http;
 
 namespace GabineteFlow.Communications;
 
-/// <summary>Second barrier against paid requests: every IHttpClientFactory client of the host (named, typed, default,
-/// any method) refuses before reaching the transport, except HTTPS requests to the provider of a channel that
-/// <see cref="DeliveryConfiguration"/> reports ready (uSendit for SMS, Resend for email). With the mode Off or a channel
-/// incomplete, nothing leaves. Does not cover new HttpClient(), SMTP, sockets or SQL; do not add such paths.</summary>
-internal static class ExternalHttpSafety
+/// <summary>A module's per-request permission for a ready provider, limited to HTTPS by the shared guard.</summary>
+public interface IExternalHttpAllowance
+{
+    bool Allows(string? clientName, HttpRequestMessage request, Uri uri);
+}
+
+/// <summary>Guards the named, typed and default clients created by IHttpClientFactory.</summary>
+public static class ExternalHttpSafety
 {
     internal sealed class BlockedRequestException()
         : InvalidOperationException(
             "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado."
         );
 
-    public static IServiceCollection AddExternalHttpSafety(this IServiceCollection services)
+    public static IServiceCollection AddExternalHttpAllowance<T>(this IServiceCollection services)
+        where T : class, IExternalHttpAllowance
     {
         services.AddHttpClient();
-        // Fails closed: without configuration the mode is Off and every request stays blocked.
-        services.TryAddSingleton(sp => new DeliveryConfiguration(
-            sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()
-        ));
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHttpMessageHandlerBuilderFilter, ProviderOnlyFilter>()
         );
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IExternalHttpAllowance, T>());
         return services;
     }
 
-    private sealed class ProviderOnlyFilter(DeliveryConfiguration delivery) : IHttpMessageHandlerBuilderFilter
+    internal static IServiceCollection AddExternalHttpSafety(this IServiceCollection services)
+    {
+        services.TryAddSingleton(sp => new DeliveryConfiguration(
+            sp.GetService<IConfiguration>() ?? new ConfigurationBuilder().Build()
+        ));
+        return services.AddExternalHttpAllowance<CommunicationsAllowance>();
+    }
+
+    private sealed class ProviderOnlyFilter(IEnumerable<IExternalHttpAllowance> allowances)
+        : IHttpMessageHandlerBuilderFilter
     {
         public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) =>
             builder =>
             {
                 next(builder);
-                builder.AdditionalHandlers.Insert(0, new ProviderOnlyHandler(delivery, builder.Name));
+                builder.AdditionalHandlers.Insert(0, new ProviderOnlyHandler(allowances, builder.Name));
             };
     }
 
-    private sealed class ProviderOnlyHandler(DeliveryConfiguration delivery, string? clientName)
-        : DelegatingHandler
+    private sealed class ProviderOnlyHandler(
+        IEnumerable<IExternalHttpAllowance> allowances,
+        string? clientName
+    ) : DelegatingHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken ct
-        )
+        ) =>
+            request.RequestUri is { Scheme: "https" } uri
+            && allowances.Any(x => x.Allows(clientName, request, uri))
+                ? base.SendAsync(request, ct)
+                : throw new BlockedRequestException();
+    }
+
+    private sealed class CommunicationsAllowance(DeliveryConfiguration delivery) : IExternalHttpAllowance
+    {
+        public bool Allows(string? clientName, HttpRequestMessage request, Uri uri)
         {
-            // Decided per request, so a configuration change never leaves an old client allowed.
-            // Email is pinned to the platform allowlist: a stored Resend:BaseUrl (Admin → Integrações)
-            // proves readiness but can never authorize its own host.
-            var uri = request.RequestUri;
-            var allowed =
-                uri is { Scheme: "https" }
-                && new[] { delivery.Sms, delivery.Email }.Any(channel =>
-                    channel.Ready
-                    && (
-                        channel.Channel == "email"
-                            ? delivery.EmailAllowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
-                            : string.Equals(
-                                channel.ProviderHost,
-                                uri.Host,
-                                StringComparison.OrdinalIgnoreCase
-                            )
-                    )
+            // Decisions are current for each request; an Admin-entered Resend URL cannot authorize its own host.
+            var ready = new[] { delivery.Sms, delivery.Email }.Any(channel =>
+                channel.Ready
+                && (
+                    channel.Channel == "email"
+                        ? delivery.EmailAllowedHosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
+                        : string.Equals(channel.ProviderHost, uri.Host, StringComparison.OrdinalIgnoreCase)
+                )
+            );
+            return ready
+                || (
+                    clientName == "USenditCredentials"
+                    && request.Method == HttpMethod.Post
+                    && uri is { Port: 443, Query: "", UserInfo: "" }
+                    && (uri.Host == "api.usendit.pt" || uri.Host == "apitest.usendit.pt")
+                    && uri.AbsolutePath == "/v2/remoteusendit.asmx/AuthenticateUser"
                 );
-            allowed |=
-                clientName == "USenditCredentials"
-                && request.Method == HttpMethod.Post
-                && uri is { Scheme: "https", Port: 443, Query: "", UserInfo: "" }
-                && (uri.Host == "api.usendit.pt" || uri.Host == "apitest.usendit.pt")
-                && uri.AbsolutePath == "/v2/remoteusendit.asmx/AuthenticateUser";
-            return allowed ? base.SendAsync(request, ct) : throw new BlockedRequestException();
         }
     }
 }

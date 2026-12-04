@@ -11,6 +11,11 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
         ClinicEntityConfiguration.Configure(builder);
         OrganizationPatientConfiguration.Configure(builder);
         builder.Property(x => x.Type).HasConversion<string>().HasMaxLength(20);
+        builder
+            .Property(x => x.FiscalChannel)
+            .HasConversion<string>()
+            .HasMaxLength(20)
+            .HasDefaultValue(Domain.Enums.FiscalChannel.SemDocumento);
         builder.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.Amount).HasPrecision(8, 2);
         builder.Property(x => x.Description).HasMaxLength(250);
@@ -34,6 +39,10 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
             t.HasCheckConstraint(
                 "cash_movement_type",
                 "\"Type\" IN ('Income','Expense','Float','Withdrawal')"
+            );
+            t.HasCheckConstraint(
+                "cash_movement_fiscal_channel",
+                "\"FiscalChannel\" IN ('Moloni','Xd','Externo','SemDocumento')"
             );
             t.HasCheckConstraint(
                 "cash_movement_method",

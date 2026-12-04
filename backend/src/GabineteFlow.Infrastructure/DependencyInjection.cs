@@ -2,6 +2,7 @@ using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Communications;
 using GabineteFlow.Infrastructure.Repositories;
+using GabineteFlow.Invoicing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,7 @@ public static class DependencyInjection
         );
         // Ports of the communications module: same database and tenant scope as the rest of the clinic.
         services.AddScoped<ICommunicationsDatabase, CommunicationsDatabase>();
+        services.AddScoped<IInvoicingDatabase, InvoicingDatabase>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
         services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
@@ -69,6 +71,11 @@ public static class DependencyInjection
 
 /// <summary>The communications module works on the clinic's own DbContext, so its writes share the transaction.</summary>
 internal sealed class CommunicationsDatabase(ApplicationDbContext context) : ICommunicationsDatabase
+{
+    public DbContext Context => context;
+}
+
+internal sealed class InvoicingDatabase(ApplicationDbContext context) : IInvoicingDatabase
 {
     public DbContext Context => context;
 }
