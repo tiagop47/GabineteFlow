@@ -15,6 +15,12 @@ x-application: &application
     DataProtection__CertificatePath: /run/secrets/data-protection.pfx
     DataProtection__CertificatePassword: ${DATA_PROTECTION_PASSWORD:?Defina DATA_PROTECTION_PASSWORD}
     Proxy__KnownProxies__0: 172.30.75.2
+    Retention__Enabled: ${Retention__Enabled:-true}
+    Retention__IntervalHours: ${Retention__IntervalHours:-6}
+    Retention__IdempotencyDays: ${Retention__IdempotencyDays:-30}
+    Retention__AuditDays: ${Retention__AuditDays:-0}
+    Retention__PreIntakeDays: ${Retention__PreIntakeDays:-30}
+    Retention__OutboxDays: ${Retention__OutboxDays:-180}
   volumes:
     - app-keys:/data/keys
     - ../../.local/local-prod/data-protection.pfx:/run/secrets/data-protection.pfx:ro
@@ -40,6 +46,9 @@ x-admin: &admin
     ASPNETCORE_URLS: https://+:8443
     AllowedHosts: localhost;127.0.0.1
     Setup__InitializeOnStart: 'false'
+    Retention__PlatformErrorDays: ${Retention__PlatformErrorDays:-90}
+    Retention__IntervalHours: ${Retention__IntervalHours:-6}
+    Retention__Enabled: ${Retention__Enabled:-true}
     ConnectionStrings__Admin: Host=postgres;Database=gabineteflow;Username=gabineteflow;Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD};Include Error Detail=false;Maximum Pool Size=${ADMIN_POOL_SIZE:-8}
     DataProtection__Path: /data/keys
     IntegrationSecrets__Path: /data/keys/integrations

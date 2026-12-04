@@ -1,6 +1,7 @@
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Persistence;
+using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 
@@ -154,6 +155,8 @@ public sealed class InMemoryAdminRepository : IAdminRepository
                 o.CreatedAt
             ))
             .ToList();
+        // Mirrors AdminRepository: a missing or ambiguous installation company is refused, not listed.
+        InstallationCompany.Resolve(list);
         return Task.FromResult<IReadOnlyList<OrganizationView>>(list);
     }
 
@@ -481,12 +484,17 @@ public sealed class InMemoryAdminRepository : IAdminRepository
         CancellationToken ct
     ) => Task.FromResult<(long DatabaseSizeBytes, int ActiveConnections)>((1024 * 1024 * 10, 3));
 
+    public IReadOnlyList<DailyMetricPointView>? DailyTelemetry { get; set; }
+
     public Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(
         Guid? organizationId,
         int days,
         CancellationToken ct
     )
     {
+        if (DailyTelemetry is { } telemetry)
+            return Task.FromResult<IReadOnlyList<DailyMetricPointView>>(telemetry.TakeLast(days).ToList());
+
         var list = new List<DailyMetricPointView>();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         for (var i = days - 1; i >= 0; i--)

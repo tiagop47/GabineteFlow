@@ -14,6 +14,12 @@ x-application: &application
   environment: &environment
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
+    Retention__Enabled: ${Retention__Enabled:-true}
+    Retention__IntervalHours: ${Retention__IntervalHours:-6}
+    Retention__IdempotencyDays: ${Retention__IdempotencyDays:-30}
+    Retention__AuditDays: ${Retention__AuditDays:-0}
+    Retention__PreIntakeDays: ${Retention__PreIntakeDays:-30}
+    Retention__OutboxDays: ${Retention__OutboxDays:-180}
     AllowedHosts: ${DOMAIN:?Defina DOMAIN}
     PatientPortal__PublicOrigin: https://${DOMAIN:?Defina DOMAIN}
     PatientPortal__EmailTrackingDisabled: ${PatientPortal__EmailTrackingDisabled:-}
@@ -131,7 +137,7 @@ services:
     mem_limit: ${APP_MEM_LIMIT:-1g}
     environment:
       <<: *environment
-      # Runtime login without schema rights, subject to row-level security (permissoes-runtime.sh).
+      # Runtime login that cannot change the schema; queries filter by clinic/company explicitly, no RLS (permissoes-runtime.sh).
       # EF, the communications ledger and the Admin reads each keep their own pool on this string.
       ConnectionStrings__Clinic: Host=postgres;Database=gabineteflow;Username=gabineteflow_app;Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD};Include Error Detail=false;Maximum Pool Size=${APP_POOL_SIZE:-12}
       # Read-only login for access decisions; without it every protected route answers 503.
