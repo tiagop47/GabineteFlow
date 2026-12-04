@@ -2,6 +2,7 @@ using System.Globalization;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Services;
 
@@ -94,9 +95,10 @@ public sealed class CashRegisterApplicationService(
         IReadOnlyList<XdMethodTotal> xdTotals = [];
         IReadOnlyList<XdEmployeeDailyTotal> xdEmployeeTotals = [];
         var xdConnected = false;
+        var scopeVerified = xd.HasVerifiedReconciliationScope;
         try
         {
-            if (xd.Capabilities.Documents)
+            if (scopeVerified && xd.Capabilities.Documents)
             {
                 xdTotals = await xd.GetDailyTotalsAsync(date, ct);
                 xdEmployeeTotals = await xd.GetDailyTotalsByEmployeeAsync(date, ct);
@@ -109,7 +111,10 @@ public sealed class CashRegisterApplicationService(
         }
 
         var xdTotal = xdTotals.Sum(x => x.Total);
-        var diff = summary.TotalIncome - xdTotal;
+        var xdIncome = summary
+            .Movements.Where(x => x.Type == CashMovementType.Income && x.FiscalChannel == FiscalChannel.Xd)
+            .Sum(x => x.Amount);
+        var diff = xdIncome - xdTotal;
 
         var discrepancies = new List<string>();
         if (xdConnected)
@@ -125,7 +130,11 @@ public sealed class CashRegisterApplicationService(
         }
         else
         {
-            discrepancies.Add("A ligação ao XD não está ativa ou não foi possível obter os totais emitidos.");
+            discrepancies.Add(
+                scopeVerified
+                    ? "A ligação ao XD não está ativa ou não foi possível obter os totais emitidos."
+                    : "Reconciliação indisponível: não foi possível confirmar o âmbito do XD para este gabinete."
+            );
         }
 
         return new CashReconciliationReport(

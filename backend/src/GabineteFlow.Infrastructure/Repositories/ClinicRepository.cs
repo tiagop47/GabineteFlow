@@ -7,6 +7,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Invoicing;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -19,7 +20,8 @@ public sealed partial class ClinicRepository(
     GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null,
     Microsoft.AspNetCore.Http.IHttpContextAccessor? http = null,
     IEstablishmentDirectory? directory = null,
-    IEstablishmentAccessService? entitlements = null
+    IEstablishmentAccessService? entitlements = null,
+    FiscalPlanner? fiscalPlanner = null
 ) : IClinicRepository
 {
     public async Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
