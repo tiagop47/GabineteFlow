@@ -18,7 +18,7 @@ Atualizado em 03/12/2026. [Contratos e procedimentos](README.md). O estado do re
 | Open Graph, título e descrição no HTML inicial e HTTP 404 real em `/g/:slug` | integrado | `9040e13` | Confirmar na VPS a resposta HTTP e o HTML inicial para endereços válidos e indisponíveis |
 | PWA fora das páginas públicas | integrado | `9040e13` | Confirmar no HTTPS da VPS o manifesto e o âmbito do service worker em browser e telemóvel |
 | Arquitetura de integrações ERP (só documento) | por fazer | — | Revisão do contrato |
-| [Faturação certificada via Moloni](FATURACAO-MOLONI.md) (módulo `Invoicing`) | contrato escrito (04/12) | `docs/faturacao-moloni` | Revisões cruzadas, decisões D1–D5, respostas da Moloni e do contabilista; implementação F1–F6 por fazer |
+| [Faturação certificada via Moloni](FATURACAO-MOLONI.md) (módulo `Invoicing`) | contrato revisto (04/12); F1 em curso | `docs/faturacao-moloni` · `feat/faturacao-moloni` | Decisões D1–D5, respostas da Moloni e do contabilista; implementação F1–F6 |
 
 **Aceitação multi-instância.** Os ensaios locais de persistência e recuperação usaram contentores descartáveis. A prova de isolamento entre clientes continua pendente numa VPS de teste. O DNS de cada cliente aponta para a VPS e o Caddy emite os certificados. [Contrato multi-instância](PLATAFORMA-MULTI-INSTANCIA.md).
 
