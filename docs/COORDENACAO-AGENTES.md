@@ -13,9 +13,9 @@
 
 ## Reservas e pedidos
 
-### 2026-12-04 — Claude Code (orquestrador) / Codex — Faturação Moloni, fase F1 (em curso)
+### 2026-12-04 — Claude Code (orquestrador) / Codex — Faturação Moloni, fase F1 (concluído)
 
-Pedido explícito do utilizador («começa a implementar»). Worktree `C:/projects/gf-wt/moloni-f1` (branch `feat/faturacao-moloni`). Âmbito F1 de [Faturação](FATURACAO-MOLONI.md#fases): novo assembly `GabineteFlow.Invoicing`, esquema `invoicing` e a sua migration, `ModuleCatalog` (`Invoicing`), `FiscalChannel` em `CashMovement`, planeamento em `SalesRepository`/`ClinicRepository.Cash`, `ExternalHttpSafety`, `deploy/vps/app-runtime-role.sql`, testes. Fornecedor simulado; sem Moloni real nem UI. Sem merge em `main` sem decisão do utilizador.
+Pedido explícito do utilizador («começa a implementar»). Worktree `C:/projects/gf-wt/moloni-f1` (branch `feat/faturacao-moloni`). Âmbito F1 de [Faturação](FATURACAO-MOLONI.md#fases): novo assembly `GabineteFlow.Invoicing`, esquema `invoicing` e a sua migration, `ModuleCatalog` (`Invoicing`), `FiscalChannel` em `CashMovement`, planeamento em `SalesRepository`/`ClinicRepository.Cash`, `ExternalHttpSafety`, `deploy/vps/app-runtime-role.sql`, testes. Fornecedor simulado; sem Moloni real nem UI. Revisto por Claude Opus e Devin; integrado em `main` a pedido do utilizador. Pendências antes da F3 em [Estado](ESTADO-PRODUTO.md).
 
 ### 2026-12-04 — Claude Code (orquestrador) — Contrato de faturação certificada via Moloni (concluído)
 
