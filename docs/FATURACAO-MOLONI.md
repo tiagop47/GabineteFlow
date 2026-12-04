@@ -1,251 +1,259 @@
 # Faturação certificada (módulo `Invoicing`, Moloni)
 
-Contrato aprovado como plano em 04/12/2026. A GabineteFlow **não** é software de faturação certificado e não passa a ser. Com o módulo `Invoicing`, a app prepara documentos e pede a sua emissão ao software certificado da empresa cliente através da API do fornecedor. O primeiro fornecedor é a Moloni. A empresa cliente é o emitente e responde pelo conteúdo, pelas taxas, pelas isenções e pelo NIF (DL 28/2019, art. 5.º, n.º 1).
+Contrato do plano aprovado pelo utilizador em 04/12/2026, revisto por Codex, Gemini, Devin e DeepSeek. A GabineteFlow **não** é software de faturação certificado e não passa a ser. Com o módulo `Invoicing`, a app prepara documentos e pede a sua emissão ao software certificado da empresa cliente, através da API do fornecedor. O primeiro fornecedor é a Moloni. A empresa cliente é o emitente e responde pelo conteúdo, pelas taxas, pelas isenções e pelo NIF (DL 28/2019, art. 5.º, n.º 1).
 
-Sem o módulo, nada muda: o POS regista vendas e a fatura é emitida à parte (XD ou Portal das Finanças), como descrito em [Artigos e vendas](ARTIGOS-E-VENDAS.md).
+Sem o módulo, o POS continua a registar vendas e a fatura é emitida à parte (XD ou Portal das Finanças), como em [Artigos e vendas](ARTIGOS-E-VENDAS.md). O risco do talão atual mantém-se nesse caso (ver [Talões e documentos ao cliente](#talões-e-documentos-ao-cliente)).
 
 ## Princípios invioláveis
 
-1. **Nunca duplicar um documento fiscal.** Um resultado desconhecido nunca autoriza uma segunda emissão automática. Uma pesquisa vazia na Moloni também não.
-2. **Um evento de negócio, uma intenção fiscal.** Cada venda, recebimento ou anulação dá origem, no máximo, a uma intenção por ação fiscal, garantida por índice único.
-3. **Nenhuma chamada externa dentro de uma transação ou bloqueio de negócio.** A intenção grava-se na mesma transação da venda; a chamada à Moloni acontece depois, num processo próprio.
-4. **O documento entregue ao cliente é o da Moloni.** Com o módulo ativo, a app não entrega ao cliente um talão discriminado próprio (ver [Talões e documentos ao cliente](#talões-e-documentos-ao-cliente)).
-5. **Dados mínimos.** Para a Moloni vão só a designação aprovada do serviço ou produto, quantidades, preços, impostos, pagamentos e NIF quando pedido. Nunca observações, notas, diagnósticos ou outro texto clínico.
-6. **Falha fechada.** Configuração incompleta, ligação inválida ou empresa Moloni diferente bloqueiam a emissão e ficam visíveis. Não se recorre a outra conta, série ou empresa.
-7. **Fornecedor substituível.** O domínio fala com `IFiscalDocumentProvider`. A Moloni é um adaptador; InvoiceXpress ou Vendus podem vir depois sem mudar o motor.
+1. **A app nunca fecha um documento que não identificou.** Só se fecha, por `document_id`, um rascunho criado e verificado por esta intenção. Rascunhos não são documentos fiscais; o fecho é o único passo que cria um.
+2. **Um evento de negócio, um documento lógico.** Cada venda, recebimento ou anulação dá origem, no máximo, a um documento lógico por ação fiscal, com índice único. As várias tentativas técnicas ficam por baixo desse documento.
+3. **Nenhuma chamada externa dentro de uma transação ou bloqueio de negócio.** A intenção grava-se na mesma transação da venda; as chamadas à Moloni acontecem depois, num processador próprio.
+4. **O documento entregue ao cliente é o da Moloni.** Com o módulo ativo, nenhum percurso da app (POS, Agenda, Caixa) entrega ao cliente um talão com linhas e preços.
+5. **Dados mínimos.** Para a Moloni vão só a designação fiscal aprovada, quantidades, preços, impostos, pagamentos e a identificação do comprador quando exigida ou pedida. Nunca observações, notas, diagnósticos ou outro texto clínico.
+6. **Falha fechada e visível.** Configuração incompleta, ligação inválida, empresa Moloni diferente ou licença retirada bloqueiam a emissão e aparecem no ecrã. Não se recorre a outra conta, série ou empresa.
+7. **Fornecedor substituível.** O domínio fala com `IFiscalDocumentProvider`. A Moloni é um adaptador.
 
 ## Módulo comercial
 
-- Código `Invoicing` em `ModuleCatalog`, dependência `Core`. Licença da organização, como os restantes módulos ([Módulos](MODULOS.md)).
-- Assembly próprio `GabineteFlow.Invoicing`, composto como `GabineteFlow.Communications` (`AddInvoicing`/`UseInvoicing`). Esquema PostgreSQL próprio `invoicing`.
-- Planeamento e processamento verificam a licença. Sem licença, as intenções já existentes ficam como estão e o processador não as envia.
-- **Um emitente por instalação.** Com `Invoicing` ativo, a app passa a ser o canal de emissão das vendas e recebimentos que regista. A empresa deixa de emitir manualmente na Moloni ou no XD esses mesmos documentos. A reconciliação com o XD (`ReconcileWithXdAsync`) deixa de comparar com faturas XD para estes documentos. A ativação exige confirmação explícita no Admin.
+- Código `Invoicing` em `ModuleCatalog`, dependência `Core`. Licença da organização ([Módulos](MODULOS.md)).
+- Assembly `GabineteFlow.Invoicing`, composto como `GabineteFlow.Communications` (`AddInvoicing`/`UseInvoicing`). Esquema PostgreSQL `invoicing` na base da API.
+- **Saídas HTTP.** `ExternalHttpSafety` passa a ser uma lista de permissões partilhada por módulos: cada módulo regista os seus anfitriões quando o canal está pronto. A Moloni regista `api.moloni.pt`. Hoje o filtro bloqueia tudo o que não é uSendit ou Resend.
+- **Um emitente por evento.** Com `Invoicing` ativo, a app é o canal de emissão das vendas e recebimentos que regista. A empresa não emite manualmente esses mesmos documentos na Moloni ou no XD. A série usada pela integração é **exclusiva da integração** (sem uso manual). A ativação exige confirmação explícita do líder.
+- **Licença retirada.** Sem licença não se planeiam novas intenções (o POS volta ao comportamento atual) e o processador para. As intenções pendentes ficam visíveis num aviso ao líder e só se resolvem manualmente. O histórico de documentos continua acessível em leitura.
+- **Reconciliação XD.** Cada movimento passa a ter canal fiscal (`Moloni` ou `Externo`). `ReconcileWithXdAsync` compara só os movimentos de canal externo.
 
 ## Enquadramento fiscal resumido
 
-Fonte: investigação de 04/12/2026 com leitura das versões consolidadas da AT. Confirmar com o contabilista de cada cliente antes da ativação.
+Fonte: investigação de 04/12/2026 com versões consolidadas da AT. Confirmar com o contabilista de cada cliente antes da ativação.
 
 | Tema | Regra a aplicar |
 | --- | --- |
-| Tipo de documento | **Fatura-recibo (FR)** quando o cliente paga no ato (POS ou consulta). Fatura simplificada só até 100 € em serviços (CIVA art. 40.º); não é usada na primeira versão. Fatura + recibo fica para pagamentos a crédito (seguradoras, empresas). |
-| Prazo | Até ao 5.º dia útil após o serviço. **Pagamentos antecipados (packs, sinais) faturam-se no próprio dia** (CIVA art. 36.º, n.º 1, c)). |
-| NIF | Consumidor: só se o pedir. Empresa: nome, morada e NIF obrigatórios. Validar o dígito de controlo antes de enviar. Um NIF errado obriga a anular e reemitir, não a nota de crédito. |
-| IVA | Taxa e **motivo de isenção** por linha. Atos de saúde de profissionais habilitados com finalidade terapêutica: isento (art. 9.º, `M07`). Estética sem finalidade terapêutica e ginásios: taxa normal (23 % no continente; 22 % Madeira, 16 % Açores). Serviços paramédicos em ginásios faturam-se à parte. |
-| Correções | **Nota de crédito** quando muda o valor ou o IVA (reembolso, desconto). **Anulação** quando a venda nunca existiu (duplicado) ou há erro formal (NIF, designação). |
-| Comunicação à AT | Feita pela Moloni (séries comunicadas, ATCUD, QR, SAF-T até dia 5). |
+| Tipo de documento | **Fatura-recibo (FR)** quando o cliente paga no ato. Fatura simplificada não é usada na primeira versão (limite de 100 € em serviços, CIVA art. 40.º). Fatura + recibo fica para pagamentos a crédito. |
+| Prazo | Até ao 5.º dia útil após o serviço. **Pagamentos recebidos antes ou no momento do serviço faturam-se na data do recebimento** (CIVA art. 36.º, n.º 1, c)). Na prática, a FR deve sair no próprio dia. |
+| Data do documento | A data do documento é a da emissão. A Moloni exige datas crescentes por série; um documento atrasado sai com a data do dia em que é fechado, e a data do facto fica registada na app. |
+| Comprador | Consumidor: NIF só se o pedir. Empresa: nome, morada e NIF obrigatórios. Valores a partir de 1 000 €: a app exige NIF e nome (a Moloni pode recusar consumidor final; testar o limite exato). NIF com dígito de controlo validado antes de enviar. NIF errado obriga a anular e reemitir. |
+| IVA | Taxa **e** motivo de isenção por linha. Atos de saúde de profissionais habilitados com finalidade terapêutica: isento (art. 9.º, `M07`). Estética sem finalidade terapêutica e ginásios: taxa normal. Serviços paramédicos em ginásios faturam-se à parte. |
+| Packs | Tratamento por confirmar com o contabilista (adiantamento com fatura final ou venda do serviço completo). A venda de packs só fatura pela app depois dessa confirmação. |
+| Correções | **Nota de crédito** quando muda o valor ou o IVA. **Anulação** quando a venda nunca existiu ou há erro formal. A regularização a favor da empresa exige prova externa de reembolso ou conhecimento do cliente (CIVA art. 78.º, n.º 5); um movimento interno de caixa não basta. |
+| Comunicação à AT | Feita pela Moloni (séries comunicadas, ATCUD, QR, SAF-T). A empresa confirma rejeições na Moloni. |
 | Indisponibilidade | A lei prevê impressos tipográficos autorizados, depois registados no software certificado. O talão da app não os substitui. |
 | Conservação | 10 anos (DL 28/2019, art. 19.º). |
-| Coima | 1 500 € a 18 750 € por usar software não certificado (RGIT art. 128.º). |
+| Coima | 1 500 € a 18 750 € por não usar software certificado (RGIT art. 128.º). |
 
 ## Ligação à Moloni
 
-**Sem password guardada.** A ligação usa OAuth 2.0 (`authorization_code`). A pessoa autentica-se no site da Moloni; a app recebe e guarda apenas tokens.
+**Sem password guardada.** OAuth 2.0 com `authorization_code`. A pessoa autentica-se no site da Moloni; a app guarda só tokens.
 
-- **Credenciais de programador.** Cada instalação usa um *Developer ID* e *Client Secret* próprios (gratuitos), porque a Moloni documenta um único callback por Developer ID. O operador grava-os no Admin, cifrados com `IntegrationSecretProtection` (prefixo `gf:moloni:v1:`, organização como dados autenticados adicionais). `IntegrationProvider` ganha o valor `Moloni`.
-- **Quem liga.** O líder, na app (Configuração → Faturação), com a licença e a capacidade `Invoicing.Manage`. Clica «Ligar à Moloni», autentica-se na Moloni e escolhe a empresa.
-- **Callback público.** `https://<hostname do cliente>/integrations/moloni/callback`, fora de `/api` (como os webhooks da Resend), com limite de pedidos. O `state` é aleatório, assinado, de uso único, expira em 10 minutos e fica ligado ao utilizador, à organização e à sessão. O Admin, só em loopback, nunca recebe o callback.
-- **Empresa Moloni.** Depois da autorização, `companies/getAll` lista as empresas acessíveis. Só se aceita a empresa cujo NIF é igual a `Organization.VatNumber`. O `company_id` fica fixo na ligação e em cada intenção. Mudar de empresa exige desligar e voltar a ligar, com auditoria.
-- **Tokens.** O access token dura 1 h e o refresh token 14 dias; cada renovação devolve um par novo. A API renova no processador, um pedido de cada vez por ligação (bloqueio `invoicing-token:{connectionId}`), e grava o par novo numa única escrita. Renova-se pelo menos uma vez por dia, mesmo sem vendas, para o refresh token nunca caducar. Se a renovação falhar ou a resposta se perder, a ligação passa a «Requer nova autorização», a emissão fica em pausa e o líder vê o aviso.
-- **Desligar.** Apaga os tokens, mantém o histórico de documentos e para a emissão. As intenções por emitir ficam em pausa, visíveis.
-- **Segredos fora de logs.** Os tokens viajam na query string: os registos HTTP removem a query e o corpo. Links de PDF não se registam.
+- **Credenciais de programador.** Cada instalação usa um *Developer ID* e *Client Secret* próprios (gratuitos), porque a Moloni documenta um único callback por Developer ID. O operador grava-os no Admin, cifrados com `IntegrationSecretProtection` (prefixo `gf:moloni:v1:`, organização como dados autenticados adicionais). `IntegrationProvider` ganha `Moloni`; o prefixo, o serializador e a página do Admin passam a conhecê-lo.
+- **Quem liga.** Só o líder, na app (Configuração → Faturação), com licença e `Invoicing.Manage`. Escolhe «Ligar à Moloni», autentica-se na Moloni e confirma a empresa.
+- **Callback.** A Moloni redireciona para uma rota Angular (`/configuracao/faturacao/moloni`). O cookie de sessão é `SameSite=Strict` e não acompanha essa navegação; a página limpa `code` e `state` do endereço e envia-os por `POST /api/invoicing/connection/complete`, já com sessão e CSRF. A API revalida líder, licença e versão da ligação.
+- **`state`.** Aleatório, guardado no servidor com o utilizador, a organização e a versão da ligação; uso único, caduca em 10 minutos, comparação em tempo constante. PKCE se a Moloni o suportar.
+- **Empresa Moloni.** `companies/getAll` lista as empresas acessíveis. Só se aceita a que tem NIF igual a `Organization.VatNumber` normalizado. O `company_id` fica fixo na ligação e em cada documento. Mudar de empresa exige desligar e ligar de novo.
+- **Tokens.** Guardados cifrados (mesma proteção) numa tabela `invoicing.provider_tokens` da base da API, que o papel de execução pode escrever; as tabelas do Admin continuam só de leitura para a API. O access token dura 1 h e o refresh token 14 dias; cada renovação devolve um par novo, gravado numa única escrita. Uma renovação de cada vez por ligação (bloqueio `invoicing-token:{connectionId}`), **nunca dentro do bloqueio de emissão**. Renovação diária mesmo sem vendas. Falha ou resposta perdida: ligação «Requer nova autorização», emissão em pausa, aviso ao líder.
+- **Desligar.** Só o líder. Apaga os tokens, mantém o histórico, para a emissão; pendentes ficam visíveis.
+- **Segredos fora de logs.** Os tokens viajam na query string: os registos HTTP removem query e corpo. Links de PDF nunca se registam.
 
 ## Configuração fiscal
 
-Tudo por organização, com versões (`If-Match`) e auditoria. A emissão fica bloqueada (`Blocked`) enquanto faltar algum item obrigatório; o ecrã diz qual.
+Por organização, com versões (`If-Match`) e auditoria. Uma intenção sem configuração completa fica `Blocked` e o ecrã diz o que falta.
 
-| Item | Origem e regra |
+| Item | Regra |
 | --- | --- |
-| Série por gabinete | `documentSets/getAll`. Cada gabinete escolhe uma série. A primeira emissão confirma que a série está comunicada à AT; se a Moloni recusar, a intenção fica `Blocked` com o código. |
-| Métodos de pagamento | Mapeamento explícito de `PaymentMethod` (numerário, cartão, MB WAY, transferência, outro) para `payment_method_id`. Sem mapeamento, não se emite. |
-| Consumidor final | `customer_id` do cliente `999999990` resolvido e verificado na empresa ligada. |
-| Classe fiscal do artigo | Cada artigo vendável tem taxa **e** motivo de isenção quando a taxa é 0. A taxa 0 sem motivo bloqueia a venda com faturação ativa. A app não decide se um ato é terapêutico: o líder classifica, com o apoio do contabilista. |
-| Artigo na Moloni | Criado ou associado por referência estável `GF-{código do artigo}` (`products/getByReference` exato, depois `products/insert`). Guarda-se o `product_id`. Artigos do XD continuam só de leitura no catálogo, mas podem ter mapeamento fiscal próprio. |
-| Região de IVA | Taxas lidas de `taxes/getAll` da empresa. Não se fixam 23/22/16 no código. |
+| Série por gabinete | De `documentSets/getAll`, exclusiva da integração. A primeira emissão confirma que está comunicada à AT para FR e NC; se não estiver, `Blocked`. |
+| Métodos de pagamento | Mapeamento explícito de cada `PaymentMethod` para `payment_method_id`. |
+| Consumidor final | `customer_id` do cliente `999999990`, resolvido e verificado na empresa ligada. |
+| Classe fiscal de artigos **e serviços** | Artigos do POS e serviços da Agenda (`Service`) ganham taxa, motivo de isenção quando a taxa é 0 e designação fiscal. Taxa 0 sem motivo bloqueia a emissão. A app não decide se um ato é terapêutico: o líder classifica com o contabilista. Alterações versionadas; cada documento guarda a classe usada. |
+| Artigo na Moloni | Associado ou criado por referência imutável `GF-A-{id}` (artigo) ou `GF-S-{id}` (serviço), com `products/getByReference` exato antes de `products/insert`. Guarda-se o `product_id`. |
+| Profissionais independentes | Marca por profissional «Fatura em nome próprio». Consultas desses profissionais não geram documento da empresa. |
+| Taxas de IVA | Lidas de `taxes/getAll` da empresa; nada fixo no código. |
 
 ## Eventos que geram documentos
 
-| Evento na app | Documento | Notas |
+| Evento | Documento | Notas |
 | --- | --- | --- |
-| Venda no POS | FR | Inclui venda de packs (pagamento antecipado, prazo no próprio dia). |
-| Recebimento de consulta (`CashMovement` Income com `AppointmentId`) | FR | Designação do serviço da consulta. |
-| `settle-free` (preço 0) | Nenhum | Nada a faturar. |
-| `settle-pack` (consumo de sessão) | Nenhum | Já faturado na compra do pack. |
-| Anulação de venda já emitida | Nota de crédito ligada à FR | Total. Reembolsos parciais ficam para uma fase seguinte. |
-| Anulação de venda cuja FR ainda não foi emitida | Nenhum | A intenção passa a `Cancelled` se ainda não foi enviada; se estiver em curso ou desconhecida, aguarda reconciliação. |
-| Duplicado comprovado | Anulação (`documentCancel`) | Só por ação manual de `Invoicing.Manage`, com motivo. |
-| Movimento manual de caixa | Nenhum | Não é venda. |
+| Venda no POS | FR | Packs só depois da confirmação do contabilista. |
+| Recebimento de consulta (`CashMovement` Income com `AppointmentId`) | FR | Designação fiscal do serviço. Pagamento antes da consulta também é faturado no recebimento. |
+| `settle-free` (preço 0), `settle-pack` (consumo) | Nenhum | |
+| Anulação de venda com FR `Issued` | Nota de crédito total | Reembolsos parciais ficam para depois. |
+| Anulação de venda sem FR fechada | Nenhum | Ver [Anulação durante a emissão](#anulação-durante-a-emissão). |
+| Cancelamento de consulta já paga | Nenhum automático | A FR mantém-se. Um reembolso faz-se com nota de crédito manual na Moloni, registada na app como «Emitido fora da app». |
+| Movimento manual de caixa | Nenhum | |
 
-Uma venda com valor total 0 não gera documento. Taxas de falta, sinais e vales: fora da primeira versão até o contabilista confirmar o tratamento.
+Uma venda de total 0 não gera documento. Taxas de falta, sinais e vales: fora da primeira versão.
 
 ## Modelo de dados (`invoicing`)
 
-`FiscalDocument` (um por ação fiscal; nunca apagado):
+- **`FiscalDocument`** (documento lógico). `OrganizationId`, `ClinicId`, `SourceType` (`Sale`, `CashMovement`), `SourceId`, `Action` (`Issue`, `Credit`, `Cancel`), `RelatedDocumentId`. Índice único `(OrganizationId, SourceType, SourceId, Action)`. Fixa `ConnectionId`, `ProviderCompanyId`, `DocumentSetId`, `DocumentType`, datas do facto e do pagamento (fuso do gabinete, separadas da `CashDate`), classe fiscal usada, comprador e payload mínimo com hash. Estado, `Version`, `VoidRequested`. Resultado: `ProviderDocumentId`, `Number`, `Atcud`, totais, `IssuedAt`.
+- **`FiscalDocumentLine`**. Linha, designação, quantidade, preço líquido, taxa, motivo de isenção, total; `ProviderDocumentProductId` lido depois do fecho, necessário para a nota de crédito.
+- **`FiscalDocumentAttempt`** (tentativas técnicas). Número da tentativa, `Reference` opaca própria (ex.: `GF-7K2M9Q4T-2`, sem dados pessoais), `ProviderDraftId`, `ClaimedAt`, `LeaseUntil`, `SendStartedAt`, resultado, código de erro. Único `(FiscalDocumentId, AttemptNumber)`.
+- **`FiscalDocumentEvent`**. Histórico imutável de transições (estado anterior e novo, código, ator ou processo, data).
+- **Comprador.** NIF só quando pedido ou exigido; nome e morada só para empresas ou valores a partir de 1 000 €. Nunca nome de consumidor sem NIF.
 
-- **Âmbito:** `Id`, `OrganizationId`, `ClinicId`, `SourceType` (`Sale`, `CashMovement`), `SourceId`, `Action` (`Issue`, `Credit`, `Cancel`), `RelatedDocumentId` (para nota de crédito ou anulação).
-- **Unicidade:** índice único `(OrganizationId, SourceType, SourceId, Action)`.
-- **Fixado na criação:** `ConnectionId`, `ProviderCompanyId`, `DocumentSetId`, `DocumentType`, `Reference` (opaca, ex.: `GF-7K2M9Q4T`, sem dados pessoais), payload mínimo (`jsonb`) e o seu hash, datas do facto e do pagamento (separadas da `CashDate`).
-- **Comprador:** NIF (só se pedido), nome e morada só para empresas. Nunca o nome de um consumidor.
-- **Estado:** `Status`, `Version`, `ClaimedAt`, `NextAttemptAt`, `AttemptCount`, `SendStartedAt`, `LastErrorCode` (código, nunca texto do fornecedor).
-- **Resultado:** `ProviderDocumentId`, `Number`, `Atcud`, totais devolvidos (bruto, IVA, líquido), `IssuedAt`.
+Todas as entidades entram em `ProtectHistory`. Nenhuma entra em `DataRetentionService` ou outras purgas. Um gatilho PostgreSQL `BEFORE DELETE` recusa apagar linhas do esquema (`ExecuteDeleteAsync` contorna `ProtectHistory`). Conservação de 10 anos.
 
-`FiscalDocumentEvent`: histórico imutável de transições (estado anterior, estado novo, código, ator ou processo, data). Entra na lista de entidades protegidas de `ProtectHistory`.
-
-Nenhuma destas tabelas entra em `DataRetentionService` ou noutras purgas. A conservação é de 10 anos.
-
-## Estados e motor de emissão
+## Motor de emissão
 
 ```text
-Pending ──claim──▶ Drafting ──ok──▶ Drafted ──verify ok──▶ Closing ──ok──▶ Issued
-   │                   │                  │                      │
-   │                   └─timeout/perda─▶ DraftUnknown            └─timeout/perda─▶ CloseUnknown
-   │                   └─recusa comprovada─▶ Failed              └─recusa─▶ Review
-   │                                      └─verify diferente─▶ Review
-   └─config em falta─▶ Blocked ──config corrigida─▶ Pending
-Pending (não enviado) ──anulação da venda──▶ Cancelled
+Pending ──▶ Drafting ──▶ Drafted ──verifica──▶ Closing ──▶ Issued
+  │            │             │                    │
+  │            ├─ recusa de validação ─▶ Failed    ├─ incerto ─▶ CloseUnknown
+  │            └─ incerto ─▶ DraftUnknown          └─ recusa ─▶ Review
+  │                          └─ conteúdo diferente ─▶ Review
+  ├─ configuração em falta ─▶ Blocked ─▶ Pending
+  └─ venda anulada antes do fecho ─▶ Cancelled   (também a partir de Blocked, Failed, Drafted)
 ```
 
-**Emissão em rascunho e fecho**, como recomendado pela investigação da API:
+1. **Planear.** O `FiscalDocument` (`Pending`) grava-se na transação da venda ou do recebimento, com a auditoria. Repetir o pedido com a mesma `Idempotency-Key` devolve a venda original sem nova intenção. A chave de idempotência da venda passa a incluir os dados fiscais do comprador.
+2. **Acordar.** Depois do commit, a API sinaliza o processador (canal em memória) para a emissão começar em segundos; a sondagem periódica cobre falhas desse sinal.
+3. **Reclamar.** `FOR UPDATE SKIP LOCKED` sobre uma linha, com concessão (`LeaseUntil`, 15 minutos) e bloqueio `invoicing-company:{companyId}` para uma escrita de cada vez por empresa. Ordem de bloqueios fixa: token, depois empresa. Antes do pedido externo grava `SendStartedAt` numa transação própria e verifica que a concessão continua sua.
+4. **Rascunho.** `invoiceReceipts/insert` com `status=0`, `your_reference` da tentativa, `date` e `expiration_date` iguais à data de emissão. Com `document_id`: `Drafted`. Recusa com código de validação de campo documentado: `Failed`, com o código. Qualquer outro erro, timeout, resposta perdida ou concessão expirada durante o envio: `DraftUnknown`.
+5. **Verificar.** `getOne` pelo `document_id`: cliente, linhas, impostos, pagamentos e totais têm de coincidir com o payload. Diferença (rascunho editado, arredondamento): `Review`.
+6. **Fechar.** `invoiceReceipts/update` com o **payload completo verificado** e `status=1`. Antes, uma transição atómica `Drafted → Closing` falha se `VoidRequested` estiver marcado. Sucesso: `getOne` lê número, ATCUD e `document_product_id`; grava `Issued`. Incerto: `CloseUnknown`.
+7. **Gravar com cerca.** Cada resultado grava-se só se o estado e a concessão lidos ainda forem os mesmos (`ExecuteUpdate ... WHERE`), como em `OutboxProcessor`.
+8. **Concessões expiradas.** Uma tentativa em `Drafting` ou `Closing` com concessão expirada passa a `DraftUnknown` ou `CloseUnknown`. Não há varrimento ao arranque; vários processos podem coexistir durante uma atualização.
 
-1. **Planear.** A intenção (`Pending`) grava-se na mesma transação da venda ou do recebimento, junto com a auditoria. Uma repetição com a mesma `Idempotency-Key` devolve a venda original e não cria nova intenção (índice único).
-2. **Reclamar.** Um processador por instalação reclama uma linha com `FOR UPDATE SKIP LOCKED` e um bloqueio por empresa Moloni (`invoicing-company:{companyId}`), para que só haja uma escrita de cada vez por empresa. Antes do pedido externo, grava `Drafting` e `SendStartedAt` numa transação própria.
-3. **Rascunho.** `invoiceReceipts/insert` com `status=0` e `your_reference = Reference`. Com `document_id` devolvido: `Drafted`. Erro de validação documentado (HTTP 400 com códigos de campo): `Failed`, com o código; nada foi criado. Timeout, resposta perdida, erro 5xx ou falha do processo depois de `Drafting`: `DraftUnknown`.
-4. **Verificar.** Ler o rascunho por `document_id` e comparar cliente, linhas, impostos, pagamentos e totais com o payload fixado. Diferença (por exemplo, alguém editou o rascunho na Moloni ou o arredondamento não bate): `Review`, sem fechar.
-5. **Fechar.** `invoiceReceipts/update` com `status=1` para esse `document_id`. Sucesso: ler número e ATCUD e gravar `Issued`. Timeout ou resposta perdida: `CloseUnknown`.
-6. **Gravar com cerca.** Toda a gravação do resultado é condicional ao estado e à reclamação lidos (`ExecuteUpdate ... WHERE Status = @esperado AND ClaimedAt = @reclamado`). Um processador que perdeu a linha não sobrepõe o resultado de outro.
+### Reconciliação
 
-**Reconciliação** (nunca reenvia):
+- **`CloseUnknown`.** `getOne` pelo `document_id`. `status=1` com conteúdo igual: `Issued`. `status=0`: espera e volta a verificar; ao fim de 15 minutos fecha de novo **o mesmo** `document_id` (o rascunho é único, não pode gerar outro documento). Outro estado ou conteúdo diferente: `Review`.
+- **`DraftUnknown`.** `getAll` com `your_reference` da tentativa, na empresa e série fixadas, todas as páginas; a referência compara-se exatamente na app e o conteúdo verifica-se com `getOne`. Um candidato igual: adota-o (`Drafted`). Vários ou diferentes: `Review`.
+- **Nova tentativa.** Sem candidato ao fim de 15 minutos, cria-se uma nova tentativa com nova referência. É seguro porque um rascunho não é documento fiscal e só se fecham rascunhos identificados. Condição: a Moloni confirmar que rascunhos não recebem número nem vão à AT (pergunta 4). Até lá, a nova tentativa exige ação manual do líder.
+- **Rascunhos órfãos.** Um rascunho com referência de uma tentativa abandonada que apareça mais tarde é apagado (`invoiceReceipts/delete`, só aceita rascunhos). Se aparecer fechado, alguém o fechou fora da app: `Review` com alerta de duplicado.
+- **Resolução manual** (`Invoicing.Resolve`, com motivo e auditoria): «Associar documento existente» (a app lê e verifica o número indicado), «Emitido fora da app» (regista número e motivo), «Nova tentativa» (nas condições acima), «Anular venda» (segue a anulação).
+- **Restauro.** O script de restauro grava `invoicing.settings.paused = true` na base restaurada. A emissão só retoma quando o líder confirma a reconciliação, porque a Moloni pode ter documentos posteriores à cópia.
 
-- `CloseUnknown`: `getOne` pelo `document_id`. `status=1` com conteúdo igual: `Issued`. `status=0`: mantém e volta a verificar mais tarde (o pedido ainda pode concluir); após 30 minutos sem mudança, pode voltar a fechar o mesmo `document_id`, porque fechar um rascunho conhecido não cria outro documento (a confirmar com a Moloni). Outro estado ou conteúdo diferente: `Review`.
-- `DraftUnknown`: pesquisar `getAll` por `your_reference` na empresa e série fixadas, comparar a referência exatamente na app e verificar o conteúdo. Um único candidato igual: adota o `document_id` e segue para verificar e fechar. Vários candidatos ou conteúdo diferente: `Review`. **Nenhum candidato: continua `DraftUnknown`.** Repete com intervalos crescentes (5, 15, 60 minutos, depois de hora a hora).
-- **Resolução manual** (`Invoicing.Manage`, com motivo e auditoria), só para `DraftUnknown`, `Review` e `Failed`:
-  - «Associar documento existente»: indica o número da Moloni; a app lê-o e verifica-o antes de aceitar.
-  - «Confirmo que não existe na Moloni, emitir de novo»: só ao fim de pelo menos 30 minutos desde o último envio, depois de nova pesquisa vazia, e cria uma nova tentativa com nova referência ligada à anterior.
-  - «Emitido fora da app»: regista número e motivo, sem chamada.
-- **Arranque e restauro.** Ao arrancar, linhas em `Drafting` ou `Closing` passam a `DraftUnknown` ou `CloseUnknown`. Depois de restaurar uma cópia de segurança, a emissão arranca **em pausa** até o líder confirmar a reconciliação, porque a Moloni pode ter documentos posteriores à cópia.
+### Transporte HTTP
 
-**Transporte HTTP:** cliente nomeado, só `api.moloni.pt` em HTTPS (lista de permissões como em `ExternalHttpSafety`), sem redirecionamentos, timeout de 30 s, **sem políticas de repetição**. HTTP 429 ou 401 antes do envio: tentativa não feita, nova tentativa com espera crescente (1, 4, 16, 64 minutos) e limite. Os erros registam só tipo, código HTTP e código Moloni.
+Cliente nomeado, só `api.moloni.pt` em HTTPS, sem redirecionamentos, timeout de 30 s, **sem políticas de repetição**. HTTP 429 ou falha de autenticação antes do envio: tentativa não feita, espera crescente (1, 4, 16, 64 minutos) com limite. Erros registam só tipo, código HTTP e código Moloni.
 
-## Notas de crédito e anulações
+## Anulação durante a emissão
 
-- A anulação de uma venda com FR `Issued` cria, na mesma transação, a intenção `Credit` ligada à FR. A nota de crédito usa `associated_documents` com o `document_id` original e `products[].related_id` com o `document_product_id` de cada linha original (lido e guardado na emissão).
-- Mesmo motor de rascunho, verificação, fecho e reconciliação.
-- Se a FR ainda não estiver `Issued`, a intenção `Credit` espera (`Blocked` com motivo «Documento original por emitir»).
-- A prova de reembolso (movimento de caixa da anulação) fica ligada à nota de crédito para a regularização do IVA (CIVA art. 78.º, n.º 5).
-- `documentCancel` só por ação manual para duplicados comprovados ou erro formal, com motivo.
+A anulação de uma venda grava `VoidRequested` na mesma transação, com o reembolso.
+
+| Estado do documento | Resultado |
+| --- | --- |
+| `Pending`, `Blocked`, `Failed` | `Cancelled`, sem chamada. |
+| `Drafted` | Apaga o rascunho na Moloni e passa a `Cancelled`. |
+| `Drafting`, `DraftUnknown` | Aguarda a reconciliação. Rascunho encontrado: apaga-o, `Cancelled`. Nunca fecha. |
+| `Closing`, `CloseUnknown` | Aguarda. Se acabar `Issued`, cria a nota de crédito. |
+| `Issued` | Cria logo a intenção `Credit`. |
+
+A nota de crédito usa `associated_documents` com o `document_id` da FR e `products[].related_id` com o `document_product_id` de cada linha. Mesmo motor, verificação, fecho e reconciliação. `documentCancel` só por ação manual para duplicados comprovados ou erro formal.
 
 ## Talões e documentos ao cliente
 
-**Risco identificado em 04/12/2026, independente da Moloni:** o talão de venda atual (`shared/thermal-ticket.ts`) mostra cliente, linhas, preços, total e pagamento. Um documento assim, apresentado ao cliente para conferir o fornecimento, é «fiscalmente relevante» (DL 28/2019, art. 2.º, b)) e deveria sair de software certificado; a frase «não serve de fatura» não basta. Decisão pendente do utilizador e do contabilista (ver D2).
+**Risco identificado em 04/12/2026, independente da Moloni.** Os talões de venda e de recebimento atuais (`shared/thermal-ticket.ts`, usados no POS, Agenda e Caixa) mostram cliente, linhas, preços, total e pagamento. Um documento assim, apresentado ao cliente para conferir o fornecimento, é «fiscalmente relevante» (DL 28/2019, art. 2.º, b)) e deveria sair de software certificado; a frase «não serve de fatura» não basta. Decisão D2.
 
 Com o módulo ativo:
 
-- O cliente recebe o documento da Moloni: PDF por `documents/getPDFLink` (sem alterar o ficheiro) ou impressão desse PDF. O link não se guarda em logs nem se envia a terceiros.
-- O talão térmico da app deixa de listar linhas e preços para o cliente. Mantém-se um **comprovativo interno** sem linhas, com o número do documento Moloni quando já existe, ou «Documento fiscal em emissão».
-- Envio por email do PDF: pela própria Moloni, se a API o permitir (por confirmar), ou pelo módulo `Communications`, com consentimento e sem guardar o PDF.
+- O cliente recebe o PDF da Moloni (`documents/getPDFLink` com assinatura), sem alterações. A API descarrega o ficheiro e devolve-o com `Cache-Control: no-store`; o link da Moloni nunca chega ao browser nem aos logs.
+- O talão térmico da app deixa de ter linhas e preços em todos os percursos. Fica um comprovativo interno com o número do documento Moloni, ou «Documento fiscal em emissão».
+- Envio por email: pela Moloni, se a API o permitir, ou pelo módulo `Communications`, com consentimento e sem guardar o PDF.
 
 ## Caixa, fecho e avisos
 
-- O POS, o histórico de vendas e o detalhe da consulta mostram o estado fiscal: «Emitido (FR 2026/123)», «Em emissão», «Por resolver», «Bloqueado».
-- A Caixa mostra quantos documentos do dia estão por emitir ou por resolver. **O fecho de caixa avisa mas não bloqueia**: o fecho é sobre dinheiro e a emissão continua depois.
-- Pagamentos antecipados sem FR no fim do dia, e qualquer intenção por resolver há mais de 24 h, geram um aviso visível ao líder. Após 3 dias úteis, o aviso fica em destaque (prazo legal de 5 dias úteis).
-- O fecho mantém as datas de caixa (`CashDate`) separadas da data fiscal do documento.
+- O POS, o histórico de vendas e o detalhe da consulta mostram o estado: «Emitido (FR 2026/123)», «Em emissão», «Por resolver», «Bloqueado».
+- A Caixa mostra quantos documentos do dia estão por emitir ou por resolver, pela data do facto. **O fecho avisa mas não bloqueia.**
+- Qualquer documento por emitir no fim do dia do recebimento gera aviso ao líder; ao 3.º dia útil fica em destaque (prazo legal de 5 dias úteis só para serviços pagos depois). O aviso indica a contingência legal (impressos autorizados).
 
 ## RGPD e privacidade
 
-- **Base legal:** obrigação legal (RGPD art. 6.º, n.º 1, c)) para os dados fiscais mínimos.
-- **Anonimização do paciente:** remove nome e contactos projetados, mas **mantém** o registo fiscal (número, ATCUD, data, totais e NIF, se foi pedido) durante os 10 anos. O payload enviado nunca tem o nome de um consumidor.
-- **Exportação RGPD:** inclui os documentos fiscais ligados ao paciente (número, data, total).
-- **Logs, métricas e erros:** nunca NIF, payloads, tokens ou links de PDF. Testes com texto livre e exceções encadeadas usam dados fictícios.
-- **Acordo de tratamento:** atualizar o contrato com o cliente (subcontratante art. 28.º, alojamento na UE, Moloni como fornecedor do próprio cliente, notificação de violação).
+- **Bases legais.** Obrigação legal (art. 6.º, n.º 1, c)) para os dados fiscais. Uma designação de ato de saúde ligada a um NIF é dado de saúde: tratamento necessário à prestação de cuidados e ao cumprimento da obrigação fiscal (art. 9.º, n.º 2, h)), limitado ao necessário. O líder pode escolher designações genéricas («Consulta», «Sessão»).
+- **Na Moloni.** Um cliente com NIF fica registado na conta Moloni da empresa (software do próprio cliente, que é responsável pelo tratamento). A app não envia nome de consumidor sem NIF.
+- **Anonimização do paciente.** Remove nome e contactos projetados; **mantém** o registo fiscal (número, ATCUD, data, totais e NIF se foi pedido) durante 10 anos. Os payloads de tentativas sem emissão são reduzidos ao hash 30 dias depois do fecho do documento lógico.
+- **Exportação RGPD.** Inclui os documentos fiscais ligados ao paciente.
+- **Logs, métricas e erros.** Nunca NIF, payloads, tokens ou links de PDF.
+- **Acordo de tratamento.** Atualizar o contrato com o cliente (art. 28.º, alojamento na UE, Moloni como fornecedor do cliente, notificação de violação).
 
 ## Autorização
 
-- Licença `Invoicing` na API e no frontend. Sem licença: 403 `ModuleNotLicensed`.
-- `Invoicing.Manage` (líder e Admin do gabinete): ligar e desligar, configuração fiscal, resolução manual, anulação de documentos.
-- `Invoicing.Read` (Admin e Receção): ver estado e imprimir o documento Moloni.
-- Profissionais bloqueados por omissão (`EmployeeAccessFilter`).
-- Todas as consultas filtram explicitamente por organização e gabinete. Um documento de outro gabinete devolve 404.
+- Licença `Invoicing` na API e no frontend; sem licença, 403 `ModuleNotLicensed`.
+- **`Invoicing.Manage` (só o líder):** ligar e desligar, configuração fiscal da organização, séries.
+- **`Invoicing.Resolve` (líder e Admin do gabinete, só no seu gabinete):** resolução manual, anulação de documentos.
+- **`Invoicing.Read` (Admin e Receção do gabinete):** estado e PDF dos documentos do gabinete; acessos ao PDF auditados.
+- Profissionais bloqueados por omissão (`EmployeeAccessFilter`); cada ação tem política própria no backend.
+- Consultas filtram explicitamente por organização e gabinete; documento de outro gabinete devolve 404.
 
 ## API prevista
 
 | Rota | Uso |
 | --- | --- |
 | `GET /api/invoicing/connection` | Estado da ligação (sem tokens). |
-| `POST /api/invoicing/connection/authorize` | Inicia OAuth e devolve o URL da Moloni. |
-| `GET /integrations/moloni/callback` | Callback público (fora de `/api`). |
+| `POST /api/invoicing/connection/authorize` | Cria o `state` e devolve o URL da Moloni. |
+| `POST /api/invoicing/connection/complete` | Recebe `code` e `state` da rota Angular. |
 | `DELETE /api/invoicing/connection` | Desliga (`If-Match`). |
-| `GET/PUT /api/invoicing/settings` | Séries, métodos de pagamento, consumidor final (`If-Match`). |
-| `GET/PUT /api/invoicing/articles/{id}` | Classe fiscal e mapeamento do artigo. |
-| `GET /api/invoicing/documents?date=&status=` | Lista do dia e pendentes. |
-| `GET /api/invoicing/documents/{id}/pdf` | Pede o link de PDF à Moloni e redireciona sem o guardar. |
+| `GET/PUT /api/invoicing/settings` | Séries, pagamentos, consumidor final (`If-Match`). |
+| `GET/PUT /api/invoicing/fiscal-classes/{articles\|services}/{id}` | Classe fiscal e mapeamento. |
+| `GET /api/invoicing/documents?date=&status=` | Lista do gabinete. |
+| `GET /api/invoicing/documents/{id}/pdf` | PDF descarregado pela API (`no-store`). |
 | `POST /api/invoicing/documents/{id}/resolve` | Resolução manual (`If-Match`, motivo, `Idempotency-Key`). |
 
-Códigos HTTP segundo o [contrato da API](API-TIPOS-E-CONSULTAS.md): 409 para conflito de estado, 412 para versão obsoleta.
+Códigos HTTP segundo o [contrato da API](API-TIPOS-E-CONSULTAS.md).
 
 ## Fases
 
 | Fase | Conteúdo | Sem |
 | --- | --- | --- |
-| F1 | Módulo, esquema e migration; `FiscalDocument` e eventos; planeamento nas transações de venda, recebimento e anulação; motor de estados com fornecedor simulado; regressões de concorrência. | HTTP real, UI. |
-| F2 | Configuração fiscal (classe fiscal dos artigos, séries, pagamentos) na API; validação de NIF; bloqueios. | Moloni real. |
-| F3 | Adaptador Moloni (OAuth, tokens, insert/update/getOne/getAll, PDF) testado com respostas gravadas e servidor HTTP simulado. | Contas reais. |
-| F4 | UI: Configuração → Faturação, estado no POS, histórico, consulta e Caixa, painel de resolução; talão interno sem linhas. | |
-| F5 | Notas de crédito e anulação manual. | Reembolsos parciais. |
-| F6 | Aceitação na conta demo da Moloni (após respostas do suporte), depois piloto numa empresa de teste do primeiro cliente. | Documentos reais antes da aprovação do contabilista. |
+| F1 | Módulo e licença; esquema, migration e gatilho; documento, linhas, tentativas e eventos; planeamento nas transações de venda, recebimento e anulação; motor e reconciliação com fornecedor simulado; regressões de concorrência. | HTTP real, UI. |
+| F2 | Classe fiscal de artigos e serviços, séries, pagamentos, comprador, validação de NIF, profissionais independentes, bloqueios. | Moloni real. |
+| F3 | Adaptador Moloni (OAuth, tokens, rascunho, verificação, fecho, pesquisa, PDF) com servidor HTTP simulado e respostas gravadas; lista de saídas partilhada. | Contas reais. |
+| F4 | UI: Configuração → Faturação, estados no POS, histórico, Agenda e Caixa, painel de resolução, talões sem linhas. | |
+| F5 | Notas de crédito e anulações. | Reembolsos parciais. |
+| F6 | Aceitação na conta demo da Moloni, depois piloto numa empresa de teste do primeiro cliente. | Documentos reais antes da aprovação do contabilista. |
 
 ## Testes obrigatórios
 
-Todos com dados fictícios e fornecedor simulado, exceto F6.
+Dados fictícios e fornecedor simulado, exceto F6.
 
-- **Duplicados:** dois processadores sobre a mesma intenção; repetição do pedido de venda com a mesma chave; reinício do processo entre `Drafting` e a resposta; timeout no rascunho seguido de pesquisa vazia (fica `DraftUnknown`, zero novos inserts); timeout no fecho (reconcilia por ID, sem novo rascunho).
-- **Cerca:** um processador lento não sobrepõe o resultado gravado por outro.
-- **Conteúdo:** rascunho alterado na Moloni vai para `Review`; arredondamentos com várias taxas, isenção `M07`, quantidades e cêntimos fracionários.
-- **Configuração:** artigo com taxa 0 sem motivo, série ou método de pagamento em falta, empresa Moloni com NIF diferente, tokens caducados.
-- **Anulação:** antes do envio (`Cancelled`), durante (espera), depois (nota de crédito), concorrente com a emissão.
-- **Autorização:** sem licença, sem capacidade, profissional, outro gabinete, empresa de outra organização.
-- **Privacidade:** logs sem NIF, tokens, links ou corpos; payload sem notas nem observações; anonimização mantém o registo fiscal.
-- **OAuth:** `state` repetido, caducado, de outro utilizador; resposta de renovação perdida; renovações concorrentes.
+- **Duplicados.** Dois processadores na mesma intenção; repetição do pedido de venda; reinício entre o envio e a resposta; rascunho perdido seguido de pesquisa vazia (nova tentativa só nas condições previstas, nunca dois fechos); fecho perdido (reconcilia pelo ID); rascunho órfão que aparece tarde (apagado, nunca fechado); rascunho órfão fechado fora da app (`Review`).
+- **Cerca e concessões.** Processador lento não sobrepõe resultado; concessão expirada durante o envio.
+- **Conteúdo.** Rascunho editado na Moloni; arredondamentos com várias taxas, isenção `M07`, quantidades e cêntimos; documento atrasado para o dia seguinte com data da emissão.
+- **Configuração.** Taxa 0 sem motivo, série ou pagamento em falta, empresa com NIF diferente, tokens caducados, licença retirada com pendentes.
+- **Anulação.** Em cada estado da tabela, incluindo concorrente com o fecho.
+- **Autorização.** Sem licença, sem capacidade, Admin a desligar a ligação, profissional, outro gabinete.
+- **Privacidade.** Logs sem NIF, tokens, links ou corpos; payload sem notas; anonimização mantém o registo fiscal; PDF com `no-store`.
+- **OAuth.** `state` repetido, caducado, de outro utilizador; renovação perdida; renovações concorrentes; ordem de bloqueios.
 
 ## Condições para ativar num cliente
 
-1. Respostas da Moloni às perguntas críticas (1 a 4 abaixo) ou testes na conta demo que as resolvam.
-2. Contabilista do cliente valida a classe fiscal dos artigos, o tipo de documento e a série.
+1. Respostas da Moloni às perguntas 1 a 4, ou testes na conta demo que as resolvam.
+2. Contabilista do cliente valida classes fiscais, tipo de documento, série e tratamento de packs.
 3. Fases F1 a F5 com gate integral aprovado.
-4. Aceitação F6 na conta demo com FR, nota de crédito, reconciliação após timeout simulado e PDF.
-5. Acordo de tratamento atualizado.
-6. Procedimento de indisponibilidade (impressos autorizados) explicado ao cliente.
+4. Aceitação F6 na conta demo: FR, nota de crédito, reconciliação após timeout simulado, PDF, limite de 1 000 €.
+5. Acordo de tratamento atualizado e contingência explicada ao cliente.
 
 ## Perguntas para a Moloni
 
-1. Existe chave de idempotência ou consulta do resultado de um pedido para `insert`, fecho, anulação e notas de crédito?
+1. Há chave de idempotência ou consulta do resultado de um pedido para `insert`, fecho, anulação e notas de crédito?
 2. `your_reference` é pesquisável por valor exato, incluindo rascunhos? Limites de tamanho e caracteres? É único?
 3. Depois de uma resposta perdida, quanto tempo pode o pedido ainda concluir e quando fica visível? Que erros garantem que nada foi gravado?
-4. Fechar duas vezes (`update` com `status=1`) o mesmo rascunho é seguro? Fechar é atómico quanto a numeração, stock e comunicação à AT?
-5. `products[].price` é sem IVA? Precisão, modo de arredondamento e se é legível pela API.
-6. Um Developer ID pode ter vários callbacks? Há suporte para `state`, PKCE e revogação? Quando deixa de valer o par de tokens anterior?
-7. Como confirmar que uma série está comunicada à AT? Quando são atribuídos o número e o ATCUD?
-8. Que leitura devolve `number`, `atcud` e `document_product_id` de uma FR?
-9. Há sandbox programável sem comunicação à AT? Limites de pedidos? Webhooks?
-10. A API permite enviar o documento por email ao cliente? E PDF em formato de talão térmico?
+4. **Um rascunho (`status=0`) recebe número, assinatura ou comunicação à AT?** Pode apagar-se sempre por API?
+5. Fechar duas vezes o mesmo rascunho é seguro? O fecho é atómico quanto a numeração, stock e AT? `update` exige o documento completo?
+6. `products[].price` é sem IVA? Precisão, arredondamento e se o modo é legível pela API.
+7. Um Developer ID pode ter vários callbacks? `state`, PKCE e revogação? Quando deixa de valer o par de tokens anterior?
+8. Como confirmar que uma série está comunicada à AT? Quando são atribuídos número e ATCUD?
+9. Que leitura devolve `number`, `atcud` e `document_product_id` de uma FR?
+10. Há sandbox programável sem comunicação à AT? Limites de pedidos? Webhooks? Envio de documentos por email e PDF de talão térmico?
+11. Regra exata para consumidor final a partir de 1 000 €.
 
 ## Perguntas para o contabilista
 
 1. Que serviços de cada cliente são isentos (art. 9.º) e quais pagam IVA?
-2. Ginásios: como separar serviços paramédicos e packs mistos?
+2. Ginásios: separação de serviços paramédicos e packs mistos.
 3. Packs, sinais, taxas de falta e vales: tratamento de IVA e tipo de documento.
 4. FR ou fatura + recibo para seguradoras, ADSE e empresas.
 5. O talão atual da app é aceitável? Vale a pena pedir uma informação vinculativa à AT?
 6. Uma série por gabinete ou por canal?
 7. Procedimento e prova de reembolsos a consumidores.
 8. Algum cliente no regime do art. 53.º (`M10`) ou nas regiões autónomas?
-9. Profissionais independentes que alugam sala faturam com o seu NIF?
+9. Que profissionais faturam em nome próprio?
 
 ## Decisões do utilizador
 
 | ID | Decisão | Recomendação |
 | --- | --- | --- |
-| D1 | Quem liga a conta Moloni. | O líder na app, com login na Moloni; o operador só grava o Developer ID no Admin. |
-| D2 | Talão atual com linhas e preços, com e sem o módulo. | Com o módulo, talão interno sem linhas. Sem o módulo, perguntar ao contabilista se deve passar a comprovativo sem linhas. |
+| D1 | Quem liga a conta Moloni. | Só o líder, na app, com login na Moloni; o operador grava o Developer ID no Admin. |
+| D2 | Talões com linhas e preços, com e sem o módulo. | Com o módulo, sem linhas em todos os percursos. Sem o módulo, perguntar ao contabilista se passam a comprovativo sem linhas. |
 | D3 | Fecho de caixa com documentos por emitir. | Avisar, não bloquear. |
-| D4 | Preço do módulo. | Por decidir; o cliente paga a sua própria assinatura Moloni (Flex, cerca de 11 €/mês sem IVA). |
-| D5 | Estratégia para documentos com resultado desconhecido. | Manual depois de 30 minutos, como descrito, até a Moloni confirmar idempotência. |
+| D4 | Preço do módulo. | Por decidir; o cliente paga a sua assinatura Moloni (Flex, cerca de 11 €/mês sem IVA). |
+| D5 | Nova tentativa automática após rascunho perdido. | Automática só depois de a Moloni confirmar a pergunta 4; até lá, manual pelo líder. |
