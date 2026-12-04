@@ -95,7 +95,9 @@ public sealed class CashRegisterApplicationService(
         IReadOnlyList<XdMethodTotal> xdTotals = [];
         IReadOnlyList<XdEmployeeDailyTotal> xdEmployeeTotals = [];
         var xdConnected = false;
-        var scopeVerified = xd.HasVerifiedReconciliationScope;
+        // Without app-issued invoices the day compares as before; per-channel totals need a verified XD scope.
+        var invoicingInUse = summary.Movements.Any(x => x.FiscalChannel == FiscalChannel.Moloni);
+        var scopeVerified = !invoicingInUse || xd.HasVerifiedReconciliationScope;
         try
         {
             if (scopeVerified && xd.Capabilities.Documents)
@@ -111,9 +113,13 @@ public sealed class CashRegisterApplicationService(
         }
 
         var xdTotal = xdTotals.Sum(x => x.Total);
-        var xdIncome = summary
-            .Movements.Where(x => x.Type == CashMovementType.Income && x.FiscalChannel == FiscalChannel.Xd)
-            .Sum(x => x.Amount);
+        var xdIncome = invoicingInUse
+            ? summary
+                .Movements.Where(x =>
+                    x.Type == CashMovementType.Income && x.FiscalChannel == FiscalChannel.Xd
+                )
+                .Sum(x => x.Amount)
+            : summary.TotalIncome;
         var diff = xdIncome - xdTotal;
 
         var discrepancies = new List<string>();
