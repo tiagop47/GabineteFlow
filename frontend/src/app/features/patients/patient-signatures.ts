@@ -7,6 +7,7 @@ import {
   input,
   signal,
 } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
@@ -16,7 +17,7 @@ import { Patient } from '../../core/models';
 import { TeamApi } from '../../core/team-api';
 import { Dialog } from '../../shared/dialog';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { SignedDocumentCopyView } from '../signing/signed-document-copy';
+import { PRINT_ISOLATION_CLASS, SignedDocumentCopyView } from '../signing/signed-document-copy';
 import {
   SignedDocumentCopy,
   SigningApi,
@@ -130,6 +131,13 @@ export class PatientSignatures {
   });
 
   constructor() {
+    // Also while the copy loads or failed: browser printing must never carry the record.
+    const root = inject(DOCUMENT).documentElement;
+    effect((onCleanup) => {
+      if (!this.copyDialogOpen()) return;
+      root.classList.add(PRINT_ISOLATION_CLASS);
+      onCleanup(() => root.classList.remove(PRINT_ISOLATION_CLASS));
+    });
     effect((onCleanup) => {
       const patientId = this.patient().id;
       this.refresh();

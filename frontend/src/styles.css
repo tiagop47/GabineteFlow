@@ -15,6 +15,19 @@
     text-underline-offset: 2px;
   }
 
+  /* Isolated print (signed copies): only the detached copy reaches the paper. */
+  .gf-print-root {
+    display: none;
+  }
+  @media print {
+    html.gf-print-isolated body > :not(.gf-print-root) {
+      display: none !important;
+    }
+    html.gf-print-isolated .gf-print-root {
+      display: block;
+    }
+  }
+
   /* GabineteFlow Global Print Stylesheet: Clean A4 Output & Receipts */
   @media print {
     @page {
