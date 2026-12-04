@@ -7,6 +7,7 @@
         <ProjectReference Include="../GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
         <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
         <ProjectReference Include="../GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
+        <ProjectReference Include="../GabineteFlow.Invoicing/GabineteFlow.Invoicing.csproj" />
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
         <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.9" />
