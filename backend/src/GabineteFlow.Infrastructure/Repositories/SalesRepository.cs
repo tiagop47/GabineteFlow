@@ -378,6 +378,12 @@ public sealed class SalesRepository(
             // VoidedAt is the concurrency token: two voids cannot both give the money back.
             throw new ConflictException("Esta venda já foi anulada.");
         }
+        catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // A concurrent void already planned the credit note for this sale.
+            throw new ConflictException("Esta venda já foi anulada.");
+        }
     }
 
     // A line whose article has an active pack template grants sessions to the sale's patient,
