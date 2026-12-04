@@ -32,7 +32,7 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
             string.IsNullOrWhiteSpace(username)
             || username.Length > 256
             || password is null
-            || password.Length is < 1 or > 512
+            || password.Length is < 1 or > PasswordPolicy.MaximumLength
         )
             return null;
         var normalized = username.Trim().ToUpperInvariant();
@@ -271,7 +271,9 @@ public sealed class PlatformOwnerCredentials(AdminDbContext db, TimeProvider clo
         }
         if (!PasswordPolicy.IsStrong(password))
         {
-            Console.Error.WriteLine("Use uma password com 5 a 512 caracteres, uma maiúscula e 3 números.");
+            Console.Error.WriteLine(
+                $"Use uma palavra-passe com {PasswordPolicy.MinimumLength} a {PasswordPolicy.MaximumLength} caracteres, pelo menos uma maiúscula e {PasswordPolicy.MinimumDigits} algarismos."
+            );
             return 1;
         }
         Console.WriteLine(new PasswordHasher<string>().HashPassword(OwnerId, password));

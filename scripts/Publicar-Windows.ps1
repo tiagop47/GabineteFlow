@@ -58,7 +58,9 @@ Nao e necessario instalar .NET, SDK, Node.js ou Python neste computador.
 Requer Docker Desktop com Linux containers para PostgreSQL; o instalador instala-o se faltar.
 A primeira execucao pode exigir Internet, configurar WSL 2, reiniciar e aceitar o certificado HTTPS local.
 A interface abre no navegador em https://localhost:7240. Mantenha a consola aberta durante a utilizacao.
-Credenciais iniciais: app/.local/initial-admin.json. Logs e certificado: .local/windows/.
+Este pacote nao inclui o painel Admin nem cria contas: sem uma empresa e um lider configurados no Admin nao e possivel entrar.
+Para uma instalacao completa, use a stack local (deploy/local) ou a VPS.
+Registos e certificado: .local/windows/.
 Os dados ficam no volume Docker e a password da base de dados no .env criado localmente.
 Este ZIP nao inclui dados, passwords, certificados ou chaves da instalacao de origem.
 Para atualizar uma instalacao, conserve .env, app/.local e app/keys e substitua apenas os ficheiros da aplicacao.

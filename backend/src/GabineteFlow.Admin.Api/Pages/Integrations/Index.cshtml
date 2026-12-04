@@ -7,6 +7,11 @@
 }
 
 <div class="space-y-6 max-w-7xl mx-auto">
+    @if (Model.InstallationCompanyError is { } companyError && !Equals(TempData.Peek("Error"), companyError))
+    {
+        <p class="p-4 bg-zinc-100 border border-zinc-300 text-sm text-zinc-900" role="alert">@companyError</p>
+    }
+
     <!-- Aviso de Informação do Gateway e Integrações -->
     <div class="p-4 bg-zinc-100 border border-zinc-300 font-mono text-xs text-zinc-900" role="status">
         Configure aqui as ligações de faturação XD (MariaDB) e o Gateway Central de SMS (uSendit). As credenciais do gateway alimentam as automações e envios de lembretes e aniversários da plataforma.
@@ -23,7 +28,7 @@
     <div class="bg-white border border-zinc-200 overflow-hidden">
         <div class="px-6 py-4 border-b border-zinc-200 flex items-center justify-between">
             <h2 class="font-mono text-xs font-bold text-black uppercase tracking-wider">Ligações & Gateways Ativos</h2>
-            <span class="font-mono text-xs text-zinc-500">@Model.Integrations.Count ligações registadas</span>
+            <span class="font-mono text-xs text-zinc-500">@(Model.InstallationCompanyError is null ? $"{Model.Integrations.Count} ligações registadas" : "Lista indisponível")</span>
         </div>
         <div class="overflow-x-auto">
             <table class="w-full text-left border-collapse font-mono text-xs">
@@ -43,7 +48,7 @@
                     {
                         <tr>
                             <td colspan="7" class="py-12 text-center text-zinc-400 font-sans text-sm">
-                                Nenhuma ligação configurada ainda. Utilize os formulários abaixo para configurar o XD ou o gateway uSendit.
+                                @(Model.InstallationCompanyError is null ? "Nenhuma ligação configurada." : "Lista indisponível até a empresa da instalação estar resolvida.")
                             </td>
                         </tr>
                     }
@@ -137,7 +142,7 @@
                                 }
                             </td>
                             <td class="py-3 px-4 text-right">
-                                @if (item.Status != "Archived") {
+                                @if (Model.InstallationCompanyError is null && item.Status != "Archived") {
                                 <form method="post" asp-page-handler="Delete" asp-route-id="@item.Id" data-confirm="Arquivar esta ligação? Os registos e o histórico serão conservados." class="inline">
                                     @Html.AntiForgeryToken()
                                     <button type="submit" class="text-xs text-zinc-500 hover:text-black underline font-mono">ARQUIVAR</button>
@@ -151,6 +156,8 @@
         </div>
     </div>
 
+@if (Model.InstallationCompanyError is null)
+{
     <!-- Configuration Forms Section with Tab Navigation -->
     <div class="bg-white border border-zinc-200 overflow-hidden" id="config-tabs-container">
         <div class="border-b border-zinc-200 bg-zinc-50 px-6 py-4">
@@ -187,8 +194,8 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                             <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Organização *</label>
-                            <input type="hidden" asp-for="OrganizationId" id="xd-org-select" />
-                            <p class="py-2">@(Model.Organizations.SingleOrDefault()?.Organization.LegalName ?? "Configure primeiro a empresa desta instalação.")</p>
+                            <input type="hidden" id="xd-org-select" value="@(Model.Organizations.FirstOrDefault()?.Organization.Id)" />
+                            <p class="py-2">@Model.InstallationCompanyName</p>
                         </div>
 
                         <div>
@@ -279,7 +286,7 @@
                             </div>
                             <div>
                                 <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Utilizador *</label>
-                                <input asp-for="DbUser" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="root" required />
+                                <input asp-for="DbUser" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Ex.: xd_integracao" required />
                             </div>
                         </div>
 
@@ -324,7 +331,7 @@
                     <div>
                         <h3 class="font-mono text-sm font-bold text-black uppercase">uSendit — Conta de SMS da empresa</h3>
                         <p class="text-xs text-zinc-500 mt-1 font-sans">
-                            Selecione a empresa e indique as credenciais do respetivo Utilizador Básico uSendit. Só essa conta paga os envios; o remetente não determina o saldo utilizado.
+                            Indique as credenciais do Utilizador Básico uSendit da empresa. Só essa conta paga os envios; o remetente não determina o saldo utilizado.
                         </p>
                     </div>
                     <span class="font-mono text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300 px-2 py-0.5">HTTP REST / SOAP</span>
@@ -336,10 +343,8 @@
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Empresa *</label>
-                            <input type="hidden" asp-for="USenditOrganizationId" />
-                            <p class="py-2">@(Model.Organizations.SingleOrDefault()?.Organization.LegalName ?? "Configure primeiro a empresa desta instalação.")</p>
-                            <p class="text-[10px] text-zinc-500 mt-1 font-sans">Escolha primeiro a empresa para carregar a sua configuração guardada.</p>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Empresa</label>
+                            <p class="py-2">@Model.InstallationCompanyName</p>
                         </div>
 
                         <div>
@@ -427,7 +432,7 @@
                     <div>
                         <h3 class="font-mono text-sm font-bold text-black uppercase">Resend — Conta de email da empresa</h3>
                         <p class="text-xs text-zinc-500 mt-1 font-sans">
-                            Selecione a empresa e indique a chave da API Resend e o domínio verificado. Sem conta própria, os envios usam a conta Resend da plataforma.
+                            Indique a chave da API Resend da empresa e o domínio verificado. Sem conta própria, os envios usam a conta Resend da plataforma.
                         </p>
                     </div>
                     <span class="font-mono text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300 px-2 py-0.5">HTTPS API</span>
@@ -439,10 +444,8 @@
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
-                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Empresa *</label>
-                            <input type="hidden" asp-for="ResendOrganizationId" />
-                            <p class="py-2">@(Model.Organizations.SingleOrDefault()?.Organization.LegalName ?? "Configure primeiro a empresa desta instalação.")</p>
-                            <p class="text-[10px] text-zinc-500 mt-1 font-sans">Escolha primeiro a empresa para carregar a sua configuração guardada.</p>
+                            <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Empresa</label>
+                            <p class="py-2">@Model.InstallationCompanyName</p>
                         </div>
 
                         <div>
@@ -505,6 +508,7 @@
             </div>
         </div>
     </div>
+}
 </div>
 
 <script nonce="@ViewContext.HttpContext.Items["CspNonce"]">

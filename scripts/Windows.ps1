@@ -206,7 +206,8 @@ try {
         }
     }
     Write-Host "GabineteFlow disponivel em $url" -ForegroundColor Green
-    Write-Host "Primeiro acesso: consulte $(Join-Path $projectDirectory '.local\initial-admin.json')"
+    Write-Host 'Primeiro acesso: este pacote nao inclui o painel Admin nem cria contas. Sem uma empresa e um lider configurados no Admin nao e possivel entrar.'
+    Write-Host 'Para uma instalacao completa, use a stack local (deploy/local) ou a VPS.'
     Write-Host "Registos: $local"
     Write-Host 'Mantenha esta janela aberta. Ctrl+C termina a aplicacao; o PostgreSQL permanece ativo.'
     if (-not $NoBrowser) { Start-Process $url }
