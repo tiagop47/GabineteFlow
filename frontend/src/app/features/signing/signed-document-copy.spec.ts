@@ -64,20 +64,59 @@ describe('SignedDocumentCopyView', () => {
     expect(el.querySelector('[class~="print:block!"]')).not.toBeNull();
   });
 
-  it('triggers window.print() when clicking «Imprimir / Guardar PDF»', () => {
-    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
+  function createCopy() {
     TestBed.configureTestingModule({ imports: [SignedDocumentCopyView] });
     const fixture = TestBed.createComponent(SignedDocumentCopyView);
     fixture.componentRef.setInput('copy', sampleCopy);
     fixture.detectChanges();
+    return fixture;
+  }
+
+  it('prints only a detached copy of the sheet from the button', () => {
+    let printedRoot: HTMLElement | null = null;
+    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {
+      printedRoot = document.querySelector<HTMLElement>('body > .gf-print-root');
+    });
+    const fixture = createCopy();
+    const titleBefore = document.title;
 
     const btn = Array.from(
       fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
     ).find((b) => b.textContent?.includes('Imprimir / Guardar PDF'));
-    expect(btn).toBeTruthy();
     btn!.click();
 
     expect(printSpy).toHaveBeenCalledTimes(1);
-    printSpy.mockRestore();
+    const root = printedRoot as HTMLElement | null;
+    expect(root?.querySelector('.signed-copy-body')?.textContent).toBe(sampleCopy.documentText);
+    expect(root?.textContent).not.toContain('Imprimir / Guardar PDF');
+    expect(document.title).toBe(titleBefore);
+
+    window.dispatchEvent(new Event('afterprint'));
+    expect(document.querySelector('.gf-print-root')).toBeNull();
+  });
+
+  it('isolates browser printing (Ctrl+P) while the copy is open and cleans up on close', () => {
+    const fixture = createCopy();
+    expect(document.documentElement.classList.contains('gf-print-isolated')).toBe(true);
+
+    window.dispatchEvent(new Event('beforeprint'));
+    window.dispatchEvent(new Event('beforeprint'));
+    expect(document.querySelectorAll('.gf-print-root')).toHaveLength(1);
+
+    // A browser that never sends `afterprint` must not leave the copy behind.
+    fixture.destroy();
+    expect(document.querySelector('.gf-print-root')).toBeNull();
+    expect(document.documentElement.classList.contains('gf-print-isolated')).toBe(false);
+    window.dispatchEvent(new Event('beforeprint'));
+    expect(document.querySelector('.gf-print-root')).toBeNull();
+  });
+
+  it('keeps the signed text exact, without template indentation', () => {
+    TestBed.configureTestingModule({ imports: [SignedDocumentCopyView] });
+    const fixture = TestBed.createComponent(SignedDocumentCopyView);
+    fixture.componentRef.setInput('copy', { ...sampleCopy, documentText: 'Linha 1\n\nLinha 2' });
+    fixture.detectChanges();
+    const body = fixture.nativeElement.querySelector('.signed-copy-body') as HTMLElement;
+    expect(body.textContent).toBe('Linha 1\n\nLinha 2');
   });
 });
