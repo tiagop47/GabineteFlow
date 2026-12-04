@@ -21,7 +21,7 @@ Sem o módulo, o POS continua a registar vendas e a fatura é emitida à parte (
 - **Saídas HTTP.** `ExternalHttpSafety` passa a ser uma lista de permissões partilhada por módulos: cada módulo regista os seus anfitriões quando o canal está pronto. A Moloni regista `api.moloni.pt`. Hoje o filtro bloqueia tudo o que não é uSendit ou Resend.
 - **Um emitente por evento.** Com `Invoicing` ativo, a app é o canal de emissão das vendas e recebimentos que regista. A empresa não emite manualmente esses mesmos documentos na Moloni ou no XD. A série usada pela integração é **exclusiva da integração** (sem uso manual). A ativação exige confirmação explícita do líder.
 - **Licença retirada.** Sem licença não se planeiam novas intenções (o POS volta ao comportamento atual) e o processador para. As intenções pendentes ficam visíveis num aviso ao líder e só se resolvem manualmente. O histórico de documentos continua acessível em leitura.
-- **Reconciliação XD.** Cada movimento passa a ter canal fiscal (`Moloni` ou `Externo`). `ReconcileWithXdAsync` compara só os movimentos de canal externo.
+- **Reconciliação XD.** Cada movimento passa a ter canal fiscal (`Moloni` ou `Externo`). `ReconcileWithXdAsync` deixa de comparar o total agregado: compara com o XD só a soma dos movimentos de canal externo do dia.
 
 ## Enquadramento fiscal resumido
 
@@ -64,7 +64,7 @@ Por organização, com versões (`If-Match`) e auditoria. Uma intenção sem con
 | Métodos de pagamento | Mapeamento explícito de cada `PaymentMethod` para `payment_method_id`. |
 | Consumidor final | `customer_id` do cliente `999999990`, resolvido e verificado na empresa ligada. |
 | Classe fiscal de artigos **e serviços** | Artigos do POS e serviços da Agenda (`Service`) ganham taxa, motivo de isenção quando a taxa é 0 e designação fiscal. Taxa 0 sem motivo bloqueia a emissão. A app não decide se um ato é terapêutico: o líder classifica com o contabilista. Alterações versionadas; cada documento guarda a classe usada. |
-| Artigo na Moloni | Associado ou criado por referência imutável `GF-A-{id}` (artigo) ou `GF-S-{id}` (serviço), com `products/getByReference` exato antes de `products/insert`. Guarda-se o `product_id`. |
+| Artigo na Moloni | Associado ou criado por referência imutável `GF-A-{id}` (artigo) ou `GF-S-{id}` (serviço), com `products/getByReference` (`exact=1`, confirmando a referência na app) antes de `products/insert`, dentro do bloqueio da empresa para não criar artigos repetidos. Guarda-se o `product_id`. O preço dos serviços passa a ser, como o dos artigos, **com IVA**. |
 | Profissionais independentes | Marca por profissional «Fatura em nome próprio». Consultas desses profissionais não geram documento da empresa. |
 | Taxas de IVA | Lidas de `taxes/getAll` da empresa; nada fixo no código. |
 
@@ -78,7 +78,7 @@ Por organização, com versões (`If-Match`) e auditoria. Uma intenção sem con
 | Anulação de venda com FR `Issued` | Nota de crédito total | Reembolsos parciais ficam para depois. |
 | Anulação de venda sem FR fechada | Nenhum | Ver [Anulação durante a emissão](#anulação-durante-a-emissão). |
 | Cancelamento de consulta já paga | Nenhum automático | A FR mantém-se. Um reembolso faz-se com nota de crédito manual na Moloni, registada na app como «Emitido fora da app». |
-| Movimento manual de caixa | Nenhum | |
+| Movimento manual de caixa | Nenhum | Com o módulo ativo, uma entrada manual não pode ter paciente associado nem servir de receita de serviço; vendas e consultas passam sempre pelo POS ou pelo recebimento da consulta. |
 
 Uma venda de total 0 não gera documento. Taxas de falta, sinais e vales: fora da primeira versão.
 
@@ -232,7 +232,7 @@ Dados fictícios e fornecedor simulado, exceto F6.
 6. `products[].price` é sem IVA? Precisão, arredondamento e se o modo é legível pela API.
 7. Um Developer ID pode ter vários callbacks? `state`, PKCE e revogação? Quando deixa de valer o par de tokens anterior?
 8. Como confirmar que uma série está comunicada à AT? Quando são atribuídos número e ATCUD?
-9. Que leitura devolve `number`, `atcud` e `document_product_id` de uma FR?
+9. Que leitura devolve `number`, `atcud` e `document_product_id` de uma FR? `creditNotes/insert` e `update` aceitam e preservam `associated_documents` e `products[].related_id` ao fechar um rascunho?
 10. Há sandbox programável sem comunicação à AT? Limites de pedidos? Webhooks? Envio de documentos por email e PDF de talão térmico?
 11. Regra exata para consumidor final a partir de 1 000 €.
 
