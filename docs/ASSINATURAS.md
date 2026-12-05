@@ -56,7 +56,7 @@ Tablet (`[Authorize(AuthenticationSchemes = SigningSession)]`, CSRF do token dev
 | `POST /api/signing/session/unlock` | `{staffMemberId?, pin, actor?}` (`actor: "issuer"` usa o emissor do pedido; omissão: testemunha) → 204 e cookie removido. 403 PIN errado, bloqueado, sem PIN ou sem acesso; 400 formato. |
 | `POST /api/signing/session/abandon` | Saída de emergência sem PIN: termina a sessão de assinatura, cancela pedido pendente (`Abandoned`) e termina também a sessão da equipa (ambos os cookies removidos → `/entrar`). |
 
-Cópia (formato v1, JSON): `title`, `clinicName`, `documentText` exato, `documentSha256`, `options`, `signerName`, `signedAtUtc`, `strokes`, revisão, IDs técnicos e testemunha. **A versão imprimível/PDF é gerada pelo frontend a partir deste JSON**; o backend não gera PDF.
+Cópia (formato v1, JSON): `title`, `clinicName`, `documentText` exato, `documentSha256`, `options`, `signerName`, `signedAtUtc`, `strokes`, revisão, IDs técnicos e testemunha. **A versão imprimível/PDF é gerada pelo frontend a partir deste JSON**; o backend não gera PDF. Enquanto a janela da cópia está aberta (a carregar, com erro ou carregada), qualquer impressão, incluindo Ctrl+P, mostra só uma cópia isolada da folha; a ficha do cliente nunca vai para o papel. A assinatura é mostrada em 3:1, uma aproximação: os traços guardados não têm a proporção da área de captura.
 
 Erros: 400 corpo, traço, nome ou opção inválidos; 401 sessão ou segredo; 403 papel, PIN ou módulo; 404 fora de âmbito; 409 estado ou hash; 410 pedido expirado; 413 corpo acima do limite; 429 limites `signing-open` (10/min/IP), `signing-session` (60/min/pedido), `signing-unlock` (10/min/pedido).
 

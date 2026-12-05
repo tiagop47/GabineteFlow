@@ -3,10 +3,47 @@
     <h1
       class="m-0 grow text-xl font-semibold text-ink max-md:order-first"
       [class.md:sr-only]="!session.user()?.staffProfileRequired"
+      [class.basis-0]="compactToolbar()"
+      [class.leading-tight]="compactToolbar()"
     >
       {{ canReadBoard() ? 'Agenda' : 'A minha agenda' }}
     </h1>
-    @if (!session.user()?.staffProfileRequired) {
+    @if (!session.user()?.staffProfileRequired) { @if (compactToolbar()) {
+    <div class="flex shrink-0 items-center gap-2" [class.gap-1!]="pendingOnlineCount() > 0">
+      <ng-container [ngTemplateOutlet]="newBookingAction" />
+      <button
+        #searchTrigger
+        gfButton
+        class="w-11 shrink-0 p-0!"
+        aria-label="Pesquisar na agenda"
+        aria-controls="agenda-search"
+        [attr.aria-expanded]="toolbarPanel() === 'search'"
+        [class.bg-brand-100]="search().trim()"
+        (click)="toggleToolbarPanel('search')"
+        (keydown.escape)="closeToolbarPanel($event)"
+      >
+        <gf-icon name="search" />
+      </button>
+      <button
+        #moreTrigger
+        gfButton
+        class="min-w-11 shrink-0 gap-1! px-2.5!"
+        aria-controls="agenda-more"
+        [attr.aria-label]="moreOptionsLabel()"
+        [attr.aria-expanded]="toolbarPanel() === 'more'"
+        [attr.aria-description]="practitioner() ? 'Filtro de profissional ativo' : null"
+        [class.bg-brand-100]="practitioner()"
+        (click)="toggleToolbarPanel('more')"
+        (keydown.escape)="closeToolbarPanel($event)"
+      >
+        Mais @if (pendingOnlineCount(); as count) {
+        <gf-badge tone="info" class="tabular-nums *:px-1.5!" aria-hidden="true"
+          >{{ count }}</gf-badge
+        >
+        }
+      </button>
+    </div>
+    }
     <div
       class="flex shrink-0 items-center max-md:basis-full"
       role="group"
@@ -79,55 +116,102 @@
         Semana
       </button>
     </div>
-    <div class="flex shrink-0 rounded-full bg-subtle" role="group" aria-label="Formato da agenda">
-      <button
-        gfButton
-        class="px-2.5! aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
-        [attr.aria-pressed]="layout() === 'grid'"
-        (click)="setLayout('grid')"
-      >
-        Grelha
-      </button>
-      <button
-        gfButton
-        class="px-2.5! aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
-        [attr.aria-pressed]="layout() === 'list'"
-        (click)="setLayout('list')"
-      >
-        Lista
-      </button>
-    </div>
-    @if (canReadBoard()) {
-    <label
-      class="min-w-0 max-md:order-last max-md:basis-full md:w-48"
-      [class.max-md:hidden]="!filtersOpen()"
-    >
-      <span class="sr-only">Profissional</span>
-      <select
-        gfField
-        #professional
-        class="px-2!"
-        [value]="practitioner()"
-        (change)="practitioner.set(professional.value)"
-      >
-        <option value="">Toda a equipa</option>
-        @for (person of practitioners(); track person.id) {
-        <option [value]="person.id" [selected]="person.id === practitioner()">
-          {{ person.name }}@switch (resourceState(person)) { @case ('unlinked') { · sem funcionário
-          } @case ('inactive') { · inativo } }
-        </option>
-        }
-      </select>
-    </label>
+    @if (compactToolbar()) {
+    <ng-container [ngTemplateOutlet]="searchControls" />
     }
     <div
-      class="flex min-w-0 items-center gap-2 max-md:order-last max-md:basis-full md:w-36 xl:grow"
+      #morePanel
+      id="agenda-more"
+      class="agenda-more"
+      [class]="compactToolbar() ? 'flex w-full flex-wrap items-center gap-2 border-t border-line px-1 pt-2 pb-1' : 'contents'"
+      [attr.tabindex]="compactToolbar() ? -1 : null"
+      [attr.role]="compactToolbar() ? 'group' : null"
+      [attr.aria-label]="compactToolbar() ? 'Mais opções da agenda' : null"
+      [hidden]="compactToolbar() && toolbarPanel() !== 'more'"
+      (keydown.escape)="closeToolbarPanel($event)"
+    >
+      <div class="flex shrink-0 rounded-full bg-subtle" role="group" aria-label="Formato da agenda">
+        <button
+          gfButton
+          class="px-2.5! aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
+          [attr.aria-pressed]="layout() === 'grid'"
+          (click)="chooseToolbarLayout('grid')"
+        >
+          Grelha
+        </button>
+        <button
+          gfButton
+          class="px-2.5! aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
+          [attr.aria-pressed]="layout() === 'list'"
+          (click)="chooseToolbarLayout('list')"
+        >
+          Lista
+        </button>
+      </div>
+      @if (canReadBoard()) {
+      <label
+        class="min-w-0 max-md:basis-full md:w-48"
+        [class.max-md:order-last]="!compactToolbar()"
+        [class.max-md:hidden]="!compactToolbar() && !filtersOpen()"
+      >
+        <span class="sr-only">Profissional</span>
+        <select
+          gfField
+          #professional
+          class="px-2!"
+          [value]="practitioner()"
+          (change)="practitioner.set(professional.value)"
+        >
+          <option value="">Toda a equipa</option>
+          @for (person of practitioners(); track person.id) {
+          <option [value]="person.id" [selected]="person.id === practitioner()">
+            {{ person.name }}@switch (resourceState(person)) { @case ('unlinked') { · sem
+            funcionário } @case ('inactive') { · inativo } }
+          </option>
+          }
+        </select>
+      </label>
+      } @if (!compactToolbar()) {
+      <ng-container [ngTemplateOutlet]="searchControls" />
+      } @if (canReadRequests()) {
+      <gf-online-requests
+        [timeZone]="session.timeZone()"
+        [initiallyOpen]="openRequests()"
+        [refresh]="pollTick()"
+        (changed)="reload()"
+        (closed)="requestsClosed()"
+      />
+      } @if (compactToolbar()) { @if (layout() === 'list' && unconfirmedOnly()) {
+      <ng-container [ngTemplateOutlet]="showAllAction" />
+      }
+      <ng-container [ngTemplateOutlet]="gridPractitioners" />
+      }
+    </div>
+    @if (!compactToolbar()) {
+    <ng-container [ngTemplateOutlet]="newBookingAction" />
+    } }
+  </div>
+
+  <ng-template #searchControls>
+    <div
+      id="agenda-search"
+      class="agenda-search flex min-w-0 items-center gap-2 max-md:basis-full md:w-36 xl:grow"
+      [class.max-md:order-last]="!compactToolbar()"
+      [hidden]="compactToolbar() && toolbarPanel() !== 'search'"
     >
       <label class="min-w-0 flex-1">
         <span class="sr-only">Procurar cliente na agenda</span>
-        <input gfField type="search" placeholder="Pesquisar" (input)="onSearchInput($event)" />
+        <input
+          gfField
+          #searchField
+          type="search"
+          placeholder="Pesquisar"
+          [value]="searchText"
+          (input)="onSearchInput($event)"
+          (keydown.escape)="closeToolbarPanel($event)"
+        />
       </label>
-      @if (canReadBoard()) {
+      @if (!compactToolbar() && canReadBoard()) {
       <button
         gfButton
         class="shrink-0 md:hidden"
@@ -138,49 +222,62 @@
       </button>
       }
     </div>
-    @if (session.hasModule('OnlineBooking') && (session.isAdmin() ||
-    session.user()?.roles?.includes('Reception'))) {
-    <gf-online-requests
-      [timeZone]="session.timeZone()"
-      [initiallyOpen]="openRequests()"
-      [refresh]="pollTick()"
-      (changed)="reload()"
-      (closed)="requestsClosed()"
-    />
-    } @if (session.can('Appointments.Manage')) {
+  </ng-template>
+
+  <ng-template #newBookingAction>
+    @if (session.can('Appointments.Manage')) {
     <button
       gfButton
       variant="primary"
-      class="shrink-0 px-3! max-md:order-first"
+      class="min-w-11 shrink-0 px-3! max-md:order-first"
+      aria-label="Nova marcação"
       (click)="openNewBooking()"
     >
-      <gf-icon name="plus" />Nova marcação
+      <gf-icon name="plus" />
+      <span class="agenda-new-booking-label">Nova marcação</span>
     </button>
-    } }
-  </div>
+    }
+  </ng-template>
+
+  <ng-template #showAllAction>
+    <button gfButton variant="quiet" (click)="showAll(); closeToolbarPanel()">Ver todas</button>
+  </ng-template>
+
+  <ng-template #gridPractitioners>
+    @if (narrowGrid() && resources().length > 1) {
+    <div
+      class="flex gap-1"
+      [class.mt-1]="!compactToolbar()"
+      [class.overflow-x-auto]="!compactToolbar()"
+      [class.py-1]="!compactToolbar()"
+      [class.flex-wrap]="compactToolbar()"
+      [class.basis-full]="compactToolbar()"
+      role="group"
+      aria-label="Profissional na grelha"
+    >
+      @for (person of resources(); track person.id) {
+      <button
+        gfButton
+        class="max-w-full shrink-0 aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
+        [attr.aria-pressed]="activeMobilePractitioner() === person.id"
+        (click)="mobilePractitioner.set(person.id); closeToolbarPanel()"
+      >
+        <span class="truncate">{{ person.name }}</span>
+      </button>
+      }
+    </div>
+    }
+  </ng-template>
 
   @if (!session.user()?.staffProfileRequired) { @if (layout() === 'list' && unconfirmedOnly()) {
   <div class="mt-1 flex flex-wrap items-center gap-2">
     <gf-badge tone="info">Por confirmar</gf-badge>
-    <button gfButton variant="quiet" (click)="showAll()">Ver todas</button>
-  </div>
-  } @if (narrowGrid() && resources().length > 1) {
-  <div
-    class="mt-1 flex gap-1 overflow-x-auto py-1"
-    role="group"
-    aria-label="Profissional na grelha"
-  >
-    @for (person of resources(); track person.id) {
-    <button
-      gfButton
-      class="shrink-0 aria-pressed:border-brand-700 aria-pressed:bg-brand-100 aria-pressed:text-brand-800"
-      [attr.aria-pressed]="activeMobilePractitioner() === person.id"
-      (click)="mobilePractitioner.set(person.id)"
-    >
-      {{ person.name }}
-    </button>
+    @if (!compactToolbar()) {
+    <ng-container [ngTemplateOutlet]="showAllAction" />
     }
   </div>
+  } @if (!compactToolbar()) {
+  <ng-container [ngTemplateOutlet]="gridPractitioners" />
   } @if (search().trim() && !loading() && !error()) {
   <p class="m-0 pt-1 text-sm" role="status">
     {{ searchCount() }} {{ searchCount() === 1 ? 'marcação encontrada' : 'marcações encontradas' }}
