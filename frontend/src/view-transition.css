@@ -1,36 +1,17 @@
-/* Route changes cross-fade inside the workspace; the shell chrome is named so it does not move.
-   Motion tokens live in src/tokens.css and the whole effect disappears with reduced motion.
-   The head script sets data-gf-pwa-head only on staff pages, so public pages keep instant
-   navigation and never gain a transition they did not have before. */
-html[data-gf-pwa-head]::view-transition-old(root),
-html[data-gf-pwa-head]::view-transition-new(root) {
-  animation-duration: var(--duration-micro);
-  animation-timing-function: var(--ease-motion);
-}
-html[data-gf-pwa-head]::view-transition-old(root) {
-  animation-name: gf-route-out;
-}
-html[data-gf-pwa-head]::view-transition-new(root) {
-  animation-name: gf-route-in;
-}
-html:not([data-gf-pwa-head])::view-transition-group(root),
-html:not([data-gf-pwa-head])::view-transition-old(root),
-html:not([data-gf-pwa-head])::view-transition-new(root) {
-  animation: none;
-}
-html[data-gf-pwa-head]::view-transition-group(gf-topbar),
-html[data-gf-pwa-head]::view-transition-group(gf-sidebar),
-html[data-gf-pwa-head]::view-transition-group(gf-footer) {
-  animation: none;
-}
-@keyframes gf-route-out {
-  to {
-    opacity: 0;
+/* Fade only the workspace. Chrome never gains a transition containing block. */
+@media (display-mode: standalone) and (prefers-reduced-motion: no-preference) {
+  gf-shell #main {
+    view-transition-name: gf-content;
   }
-}
-@keyframes gf-route-in {
-  from {
-    opacity: 0;
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+  ::view-transition-old(gf-content),
+  ::view-transition-new(gf-content) {
+    animation-duration: var(--duration-micro);
+    animation-timing-function: var(--ease-motion);
   }
 }
 @media (prefers-reduced-motion: reduce) {

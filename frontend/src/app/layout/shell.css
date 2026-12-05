@@ -20,7 +20,6 @@
   flex-direction: column;
   background: var(--color-surface);
   overflow: hidden;
-  view-transition-name: gf-sidebar;
 }
 .brand {
   display: flex;
@@ -31,6 +30,7 @@
   font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: -0.02em;
+  min-width: 0;
 }
 .brand-light {
   font-weight: 400;
@@ -44,6 +44,18 @@
   color: var(--color-surface);
   border-radius: var(--radius-md);
   font-size: 1.125rem;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+}
+.brand > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .brand-row {
   display: flex;
@@ -249,6 +261,9 @@
   font-size: 0.875rem;
   line-height: 1.25;
 }
+.user-block .icon-button {
+  flex-shrink: 0;
+}
 .user-block small {
   display: block;
   margin-top: 2px;
@@ -313,7 +328,6 @@
   background: var(--color-surface);
   color: var(--color-muted);
   font-size: 0.875rem;
-  view-transition-name: gf-topbar;
 }
 .topbar-start {
   display: flex;
@@ -593,10 +607,14 @@ main {
   border-top: 1px solid var(--color-line);
   color: var(--color-muted);
   font-size: 0.75rem;
-  view-transition-name: gf-footer;
 }
 
 @media (max-width: 1023px) {
+  .user-identity small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .app-layout {
     display: block;
   }
@@ -621,16 +639,17 @@ main {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 200;
-    width: min(288px, 85vw);
+    width: min(calc(288px + env(safe-area-inset-left, 0px)), 85vw);
+    /* The drawer only meets the left screen edge; preserve its usable content width. */
+    padding-right: 12px;
     height: 100dvh;
     border-right: 1px solid var(--color-line);
     border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
     box-shadow: var(--shadow-overlay);
-    overflow-y: auto;
+    overflow-y: hidden;
     overflow-x: hidden;
     overscroll-behavior: contain;
     touch-action: pan-y pinch-zoom;
-    view-transition-name: none;
     transform: translateX(-100%);
     visibility: hidden;
     transition:
@@ -641,6 +660,9 @@ main {
     transform: translateX(0);
     visibility: visible;
     transition: transform var(--duration-panel) var(--ease-motion);
+  }
+  .main-nav > * {
+    flex-shrink: 0;
   }
   .main-nav {
     touch-action: pan-y pinch-zoom;
