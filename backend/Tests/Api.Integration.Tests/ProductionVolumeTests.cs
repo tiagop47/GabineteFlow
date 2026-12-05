@@ -24,6 +24,7 @@ public sealed class VolumeFactAttribute : FactAttribute
 // cash and audit history) plus 200 other organizations (~1M appointments). Every everyday endpoint of the large
 // clinic must stay fast and must not scan any of the big tables in full — the symptom of a system that slows
 // down a little more every month until it falls over.
+[Collection(SerialMeasurementCollection.Name)]
 public sealed class ProductionVolumeTests(PostgresFixture fixture, ITestOutputHelper output)
     : IClassFixture<PostgresFixture>
 {

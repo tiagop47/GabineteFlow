@@ -942,11 +942,12 @@ try {
             Write-Host "  Base de comparacao: $($changes.BaseLabel)"
             if ($RequireClean) { Write-Host '  [CORRER] Assert-Clean (inicio, apos build frontend e fim) + verificacao HEAD' }
             Write-Host '  [CORRER] git diff --check'
-            Write-Host '  [CORRER] scripts/tests/Auditar-Dependencias.Tests.ps1'
             if ($scriptsChanged) {
+                Write-Host '  [CORRER] scripts/tests/Auditar-Dependencias.Tests.ps1 (alteracoes em scripts/)'
                 Write-Host '  [CORRER] scripts/tests/Validar.Tests.ps1 (alteracoes em scripts/)'
             }
             else {
+                Write-Host '  [IGNORAR] scripts/tests/Auditar-Dependencias.Tests.ps1 (sem alteracoes em scripts/)'
                 Write-Host '  [IGNORAR] scripts/tests/Validar.Tests.ps1 (sem alteracoes em scripts/)'
             }
             Write-Host '  [CORRER] scripts/Auditar-Dependencias.ps1 (antes de qualquer contentor)'
@@ -963,7 +964,15 @@ try {
             Invoke-TimedCheck -Name 'git diff --check' -Command $GitCommand -Arguments @('diff', '--check') -QuietOnSuccess | Out-Null
 
             # Dependency audit runs before ANY container is started and before parallel backend work (dotnet restore --force writes to obj/).
-            Invoke-TimedCheck -Name 'Testes Auditar-Dependencias' -Command (Join-Path (Join-Path $scriptsDir 'tests') 'Auditar-Dependencias.Tests.ps1') | Out-Null
+            # Both script test suites only run when scripts/ changed, like Validar.Tests.ps1.
+            $auditTestsPath = Join-Path (Join-Path $scriptsDir 'tests') 'Auditar-Dependencias.Tests.ps1'
+            # A missing suite must fail the gate, never be skipped silently.
+            if ($scriptsChanged) {
+                Invoke-TimedCheck -Name 'Testes Auditar-Dependencias' -Command $auditTestsPath | Out-Null
+            }
+            elseif (-not $scriptsChanged) {
+                Add-StepTiming -Name 'Testes Auditar-Dependencias' -Status 'IGNORADO' -Seconds 0 -Note 'sem alteracoes em scripts/'
+            }
             $validarTestsPath = Join-Path (Join-Path $scriptsDir 'tests') 'Validar.Tests.ps1'
             if ($scriptsChanged -and $env:GF_VALIDAR_TEST_RUNNING -ne '1' -and (Test-Path -LiteralPath $validarTestsPath -PathType Leaf)) {
                 Invoke-TimedCheck -Name 'Testes Validar.ps1' -Command $validarTestsPath | Out-Null
@@ -978,7 +987,9 @@ try {
             $containerRequested = $true
             Invoke-TimedCheck -Name 'Arrancar PostgreSQL descartavel' -Command $DockerCommand -Arguments @(
                 'run', '-d', '--name', $ownedContainer, '-p', '127.0.0.1::5432',
-                '-e', "POSTGRES_PASSWORD=$testPassword", 'postgres:18'
+                '-e', "POSTGRES_PASSWORD=$testPassword", 'postgres:18',
+                # Integration tests run collections in parallel, each fixture cloning its own database.
+                '-c', 'max_connections=400'
             ) -QuietOnSuccess | Out-Null
             Invoke-TimedCheck -Name 'Arrancar MariaDB descartavel' -Command $DockerCommand -Arguments @(
                 'run', '-d', '--name', $ownedMariaDb, '-p', '127.0.0.1::3306',
