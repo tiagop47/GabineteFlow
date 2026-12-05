@@ -14,9 +14,18 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 
-[assembly: CollectionBehavior(DisableTestParallelization = true)]
+// Each test class gets its own PostgresFixture (own cloned database), so collections can run in
+// parallel; the bound keeps memory and PostgreSQL connections under control on shared machines.
+[assembly: CollectionBehavior(MaxParallelThreads = 4)]
 
 namespace GabineteFlow.Tests.Integration;
+
+/// <summary>Timing and pool-clearing suites run alone so parallel classes cannot skew them.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SerialMeasurementCollection
+{
+    public const string Name = "Serial measurements";
+}
 
 public sealed class PostgresFactAttribute : FactAttribute
 {
