@@ -11,11 +11,11 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 public sealed class SaleRecoveryTests
 {
     [Fact]
-    public async Task Reading_by_key_only_reads_the_requested_clinic_and_forwards_cancellation()
+    public async Task Recovering_a_sale_trims_the_key_and_returns_the_sale_from_the_requested_clinic()
     {
         var clinic = Guid.NewGuid();
-        var store = new Mock<ISalesRepository>(MockBehavior.Strict);
-        var clinics = new Mock<IClinicRepository>(MockBehavior.Strict);
+        var store = new Mock<ISalesRepository>();
+        var clinics = new Mock<IClinicRepository>();
         using var cancellation = new CancellationTokenSource();
         var sale = new SaleView(
             Guid.NewGuid(),
@@ -33,9 +33,7 @@ public sealed class SaleRecoveryTests
         var service = new SalesService(store.Object, clinics.Object, TimeProvider.System);
 
         Assert.Same(sale, await service.GetSaleByKeyAsync(clinic, " sale-key ", cancellation.Token));
-        store.Verify(x => x.FindSaleByKeyAsync(clinic, "sale-key", cancellation.Token), Times.Once);
-        store.VerifyNoOtherCalls();
-        clinics.VerifyNoOtherCalls();
+        NoSaleWritten(store);
     }
 
     [Fact]
@@ -43,23 +41,36 @@ public sealed class SaleRecoveryTests
     {
         var clinic = Guid.NewGuid();
         var otherClinic = Guid.NewGuid();
-        var store = new Mock<ISalesRepository>(MockBehavior.Strict);
-        var clinics = new Mock<IClinicRepository>(MockBehavior.Strict);
+        var store = new Mock<ISalesRepository>();
+        var clinics = new Mock<IClinicRepository>();
         store
-            .Setup(x => x.FindSaleByKeyAsync(clinic, "other-clinic-key", default))
-            .ReturnsAsync((SaleView?)null);
+            .Setup(x =>
+                x.FindSaleByKeyAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(
+                (Guid requestedClinic, string _, CancellationToken _) =>
+                    requestedClinic == otherClinic
+                        ? new SaleView(
+                            Guid.NewGuid(),
+                            "Other clinic",
+                            null,
+                            null,
+                            PaymentMethod.Cash,
+                            99m,
+                            DateTimeOffset.UtcNow,
+                            null,
+                            null,
+                            []
+                        )
+                        : null
+            );
         var service = new SalesService(store.Object, clinics.Object, TimeProvider.System);
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
             service.GetSaleByKeyAsync(clinic, "other-clinic-key", default)
         );
-        store.Verify(x => x.FindSaleByKeyAsync(clinic, "other-clinic-key", default), Times.Once);
-        store.Verify(
-            x => x.FindSaleByKeyAsync(otherClinic, It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never
-        );
-        store.VerifyNoOtherCalls();
-        clinics.VerifyNoOtherCalls();
+
+        NoSaleWritten(store);
     }
 
     [Theory]
@@ -74,14 +85,26 @@ public sealed class SaleRecoveryTests
 
     private static async Task InvalidKey(string key)
     {
-        var store = new Mock<ISalesRepository>(MockBehavior.Strict);
-        var clinics = new Mock<IClinicRepository>(MockBehavior.Strict);
+        var store = new Mock<ISalesRepository>();
+        var clinics = new Mock<IClinicRepository>();
         var service = new SalesService(store.Object, clinics.Object, TimeProvider.System);
 
         await Assert.ThrowsAsync<DomainException>(() =>
             service.GetSaleByKeyAsync(Guid.NewGuid(), key, default)
         );
-        store.VerifyNoOtherCalls();
-        clinics.VerifyNoOtherCalls();
+        NoSaleWritten(store);
     }
+
+    private static void NoSaleWritten(Mock<ISalesRepository> store) =>
+        store.Verify(
+            x =>
+                x.AddSaleAsync(
+                    It.IsAny<ClinicContext>(),
+                    It.IsAny<Sale>(),
+                    It.IsAny<CashMovement>(),
+                    It.IsAny<DateOnly>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
 }

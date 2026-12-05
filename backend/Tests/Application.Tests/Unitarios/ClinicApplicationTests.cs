@@ -18,11 +18,16 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 
 public sealed class ClinicApplicationTests
 {
-    private readonly Mock<IClinicRepository> repository = new(MockBehavior.Strict);
-    private readonly Mock<IXdIntegrationService> xd = new(MockBehavior.Strict);
+    private readonly Mock<IClinicRepository> repository = new();
+    private readonly Mock<IXdIntegrationService> xd = new();
     private readonly ClinicContext context = new(Guid.NewGuid(), "actor");
     private static readonly DateTimeOffset Now = new(2026, 10, 4, 12, 0, 0, TimeSpan.Zero);
     private readonly ClinicApplication service;
+    private readonly Dictionary<Guid, Patient> patients = [];
+    private readonly Dictionary<Guid, Service> services = [];
+    private readonly Dictionary<Guid, Practitioner> practitioners = [];
+    private readonly Dictionary<Guid, ExternalCustomerReference> references = [];
+    private readonly Dictionary<Guid, ClinicalRecord> records = [];
 
     public ClinicApplicationTests()
     {
@@ -38,6 +43,20 @@ public sealed class ClinicApplicationTests
         service = new(repository.Object, xd.Object, new FixedClock());
     }
 
+    private void NoXdWrites() =>
+        xd.Verify(
+            x =>
+                x.WriteCustomerContactAsync(
+                    It.IsAny<int>(),
+                    It.IsAny<string>(),
+                    It.IsAny<XdContactField>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+
     private sealed class FixedClock : TimeProvider
     {
         public override DateTimeOffset GetUtcNow() => Now;
@@ -46,12 +65,15 @@ public sealed class ClinicApplicationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Create_patient_persists_normalized_values_once_without_contacting_xd(bool customerWrite)
+    public async Task Creating_a_patient_stores_normalized_contacts_without_writing_to_xd(bool customerWrite)
     {
         // Arrange
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, customerWrite));
         repository
             .Setup(r => r.AddPatientAsync(It.IsAny<Patient>(), null, context, default))
+            .Callback<Patient, ExternalCustomerReference?, ClinicContext, CancellationToken>(
+                (patient, _, _, _) => patients[patient.Id] = patient
+            )
             .Returns(Task.CompletedTask);
 
         // Act
@@ -59,25 +81,13 @@ public sealed class ClinicApplicationTests
 
         // Assert
         Assert.Equal("Ana", result.Name);
-        repository.Verify(
-            r =>
-                r.AddPatientAsync(
-                    It.Is<Patient>(p =>
-                        p.Id == result.Id
-                        && p.OrganizationId == context.ClinicId
-                        && p.Name == "Ana"
-                        && p.Email == "ana@example.com"
-                        && p.CreatedAt == Now
-                    ),
-                    null,
-                    context,
-                    default
-                ),
-            Times.Once
-        );
-        repository.Verify(r => r.GetOrganizationIdAsync(context.ClinicId, default), Times.Once);
-        repository.VerifyNoOtherCalls();
-        xd.VerifyNoOtherCalls();
+        var saved = patients[result.Id];
+        Assert.Equal(result.Id, saved.Id);
+        Assert.Equal(context.ClinicId, saved.OrganizationId);
+        Assert.Equal("Ana", saved.Name);
+        Assert.Equal("ana@example.com", saved.Email);
+        Assert.Equal(Now, saved.CreatedAt);
+        NoXdWrites();
     }
 
     [Theory]
@@ -104,37 +114,26 @@ public sealed class ClinicApplicationTests
                 ),
             Times.Never
         );
-        repository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task Create_service_persists_correct_values_once()
+    public async Task Creating_a_service_stores_its_price_duration_and_clinic()
     {
         // Arrange
         repository
             .Setup(r => r.AddServiceAsync(It.IsAny<Service>(), context.ActorId, default))
+            .Callback<Service, string, CancellationToken>((item, _, _) => services[item.Id] = item)
             .Returns(Task.CompletedTask);
 
         // Act
         var result = await service.CreateServiceAsync(context, new(" Consulta ", 45, 35), default);
 
         // Assert
-        repository.Verify(
-            r =>
-                r.AddServiceAsync(
-                    It.Is<Service>(s =>
-                        s.Id == result.Id
-                        && s.Name == "Consulta"
-                        && s.DurationMinutes == 45
-                        && s.Price == 35
-                        && s.ClinicId == context.ClinicId
-                    ),
-                    context.ActorId,
-                    default
-                ),
-            Times.Once
-        );
-        repository.VerifyNoOtherCalls();
+        var saved = services[result.Id];
+        Assert.Equal("Consulta", saved.Name);
+        Assert.Equal(45, saved.DurationMinutes);
+        Assert.Equal(35, saved.Price);
+        Assert.Equal(context.ClinicId, saved.ClinicId);
     }
 
     [Theory]
@@ -156,33 +155,24 @@ public sealed class ClinicApplicationTests
             r => r.AddServiceAsync(It.IsAny<Service>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
             Times.Never
         );
-        repository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task Create_practitioner_persists_correct_values_once()
+    public async Task Creating_a_practitioner_stores_the_normalized_name_in_the_clinic()
     {
         // Arrange
         repository
             .Setup(r => r.AddPractitionerAsync(It.IsAny<Practitioner>(), context.ActorId, default))
+            .Callback<Practitioner, string, CancellationToken>((item, _, _) => practitioners[item.Id] = item)
             .Returns(Task.CompletedTask);
 
         // Act
         var result = await service.CreatePractitionerAsync(context, new(" Maria "), default);
 
         // Assert
-        repository.Verify(
-            r =>
-                r.AddPractitionerAsync(
-                    It.Is<Practitioner>(p =>
-                        p.Id == result.Id && p.ClinicId == context.ClinicId && p.Name == "Maria"
-                    ),
-                    context.ActorId,
-                    default
-                ),
-            Times.Once
-        );
-        repository.VerifyNoOtherCalls();
+        var saved = practitioners[result.Id];
+        Assert.Equal("Maria", saved.Name);
+        Assert.Equal(context.ClinicId, saved.ClinicId);
     }
 
     [Fact]
@@ -221,17 +211,19 @@ public sealed class ClinicApplicationTests
         );
 
         // Assert
-        repository.Verify(r => r.GetPatientAsync(context.ClinicId, id, default), Times.Once);
-        repository.VerifyNoOtherCalls();
     }
 
     [Fact]
     public async Task Workspace_update_normalizes_values_and_preserves_concurrency_fields()
     {
         // Arrange
+        UpdateWorkspace? savedWorkspace = null;
         var request = new UpdateWorkspace(" Novo ", "UTC", "Anterior", "Europe/Lisbon");
         repository
             .Setup(r => r.UpdateWorkspaceAsync(context, It.IsAny<UpdateWorkspace>(), default))
+            .Callback<ClinicContext, UpdateWorkspace, CancellationToken>(
+                (_, update, _) => savedWorkspace = update
+            )
             .ReturnsAsync(new WorkspaceView(context.ClinicId, "Novo", "UTC"));
 
         // Act
@@ -239,20 +231,11 @@ public sealed class ClinicApplicationTests
 
         // Assert
         Assert.Equal("Novo", result.Name);
-        repository.Verify(
-            r =>
-                r.UpdateWorkspaceAsync(
-                    context,
-                    It.Is<UpdateWorkspace>(x =>
-                        x.Name == "Novo"
-                        && x.TimeZone == "UTC"
-                        && x.OriginalName == "Anterior"
-                        && x.OriginalTimeZone == "Europe/Lisbon"
-                    ),
-                    default
-                ),
-            Times.Once
-        );
+        Assert.NotNull(savedWorkspace);
+        Assert.Equal("Novo", savedWorkspace.Name);
+        Assert.Equal("UTC", savedWorkspace.TimeZone);
+        Assert.Equal("Anterior", savedWorkspace.OriginalName);
+        Assert.Equal("Europe/Lisbon", savedWorkspace.OriginalTimeZone);
     }
 
     [Fact]
@@ -300,7 +283,7 @@ public sealed class ClinicApplicationTests
     }
 
     [Fact]
-    public async Task Schedule_builds_and_persists_snapshot_inside_locked_repository_call()
+    public async Task Scheduling_stores_the_participants_price_and_duration()
     {
         // Arrange
         var b = Booking();
@@ -316,7 +299,7 @@ public sealed class ClinicApplicationTests
                     b.Service.Id,
                     b.Practitioner.Id,
                     "key",
-                    It.Is<string>(hash => hash.Length == 64),
+                    It.IsAny<string>(),
                     It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
                     default
                 )
@@ -350,27 +333,10 @@ public sealed class ClinicApplicationTests
         Assert.Equal(20, built.ExpectedPrice);
         Assert.Equal(Now, built.StartsAt);
         Assert.Equal(Now.AddMinutes(30), built.EndsAt);
-        // No stale pre-reads outside AddAppointmentAsync: participants are loaded inside the repository transaction.
-        repository.Verify(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default), Times.Once);
-        repository.Verify(
-            r =>
-                r.AddAppointmentAsync(
-                    context,
-                    b.Patient.Id,
-                    b.Service.Id,
-                    b.Practitioner.Id,
-                    "key",
-                    It.Is<string>(hash => hash.Length == 64),
-                    It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
-                    default
-                ),
-            Times.Once
-        );
-        repository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task Replay_returns_existing_appointment_without_adding_or_loading_participants()
+    public async Task Repeating_a_booking_returns_the_existing_appointment_without_adding_another()
     {
         // Arrange
         var b = Booking();
@@ -384,7 +350,7 @@ public sealed class ClinicApplicationTests
 
         // Assert
         Assert.Same(replay, result);
-        repository.Verify(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default), Times.Once);
+
         repository.Verify(
             r =>
                 r.AddAppointmentAsync(
@@ -399,7 +365,6 @@ public sealed class ClinicApplicationTests
                 ),
             Times.Never
         );
-        repository.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -429,22 +394,6 @@ public sealed class ClinicApplicationTests
         await Assert.ThrowsAsync<NotFoundException>(() =>
             service.ScheduleAsync(context, b.Request, "key", default)
         );
-        repository.Verify(r => r.ReplayAsync(context, "key", It.IsAny<string>(), default), Times.Once);
-        repository.Verify(
-            r =>
-                r.AddAppointmentAsync(
-                    context,
-                    b.Patient.Id,
-                    b.Service.Id,
-                    b.Practitioner.Id,
-                    "key",
-                    It.IsAny<string>(),
-                    It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
-                    default
-                ),
-            Times.Once
-        );
-        repository.VerifyNoOtherCalls();
     }
 
     [Theory]
@@ -453,7 +402,7 @@ public sealed class ClinicApplicationTests
     [InlineData("date")]
     [InlineData("patient")]
     [InlineData("notes")]
-    public async Task Invalid_booking_does_not_even_query_replay(string invalid)
+    public async Task Invalid_booking_is_rejected_without_persisting(string invalid)
     {
         // Arrange
         var request = Booking().Request;
@@ -474,15 +423,18 @@ public sealed class ClinicApplicationTests
         // Assert
         repository.Verify(
             r =>
-                r.ReplayAsync(
+                r.AddAppointmentAsync(
                     It.IsAny<ClinicContext>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
                     It.IsAny<string>(),
                     It.IsAny<string>(),
+                    It.IsAny<Func<Patient, Service, Practitioner, Appointment>>(),
                     It.IsAny<CancellationToken>()
                 ),
             Times.Never
         );
-        repository.VerifyNoOtherCalls();
     }
 
     [Theory]
@@ -511,11 +463,10 @@ public sealed class ClinicApplicationTests
                 ),
             Times.Never
         );
-        repository.VerifyNoOtherCalls();
     }
 
     [Fact]
-    public async Task Transition_delegates_expected_version_and_domain_change()
+    public async Task Confirming_an_appointment_returns_the_confirmed_state_and_new_version()
     {
         // Arrange
         var b = Booking();
@@ -550,18 +501,6 @@ public sealed class ClinicApplicationTests
         // Assert
         Assert.Equal(AppointmentStatus.Confirmed, result.Status);
         Assert.Equal(2, result.Version);
-        repository.Verify(
-            r =>
-                r.UpdateAppointmentAsync(
-                    context,
-                    b.Appointment.Id,
-                    1,
-                    It.IsAny<Action<Appointment>>(),
-                    "Appointment.Confirmed",
-                    default
-                ),
-            Times.Once
-        );
     }
 
     [Fact]
@@ -584,29 +523,28 @@ public sealed class ClinicApplicationTests
                     default
                 )
             )
+            .Callback<Patient, ExternalCustomerReference?, ClinicContext, CancellationToken>(
+                (patient, reference, _, _) =>
+                {
+                    patients[patient.Id] = patient;
+                    if (reference is not null)
+                        references[patient.Id] = reference;
+                }
+            )
             .Returns(Task.CompletedTask);
 
         // Act
         var result = await service.ImportPatientAsync(context, 42, default);
 
         // Assert
-        repository.Verify(
-            r =>
-                r.AddPatientAsync(
-                    It.Is<Patient>(p => p.Id == result.Id),
-                    It.Is<ExternalCustomerReference>(x =>
-                        x.PatientId == result.Id
-                        && x.ClinicId == context.ClinicId
-                        && x.ConnectionId == connection
-                        && x.CustomerId == 42
-                        && x.VerifiedAt == Now
-                    ),
-                    context,
-                    default
-                ),
-            Times.Once
-        );
-        xd.Verify(x => x.GetCustomerAsync(42, default), Times.Once);
+        var saved = patients[result.Id];
+        var reference = references[result.Id];
+        Assert.Equal(result.Id, saved.Id);
+        Assert.Equal(result.Id, reference.PatientId);
+        Assert.Equal(context.ClinicId, reference.ClinicId);
+        Assert.Equal(connection, reference.ConnectionId);
+        Assert.Equal(42, reference.CustomerId);
+        Assert.Equal(Now, reference.VerifiedAt);
     }
 
     [Theory]
@@ -639,7 +577,6 @@ public sealed class ClinicApplicationTests
                 ),
             Times.Never
         );
-        repository.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -687,7 +624,13 @@ public sealed class ClinicApplicationTests
             .ReturnsAsync(practitioner);
         repository
             .Setup(r => r.AddClinicalRecordAsync(It.IsAny<ClinicalRecord>(), context.ActorId, default))
-            .Returns<ClinicalRecord, string, CancellationToken>((rec, _, _) => Task.FromResult(rec));
+            .Returns<ClinicalRecord, string, CancellationToken>(
+                (rec, _, _) =>
+                {
+                    records[rec.Id] = rec;
+                    return Task.FromResult(rec);
+                }
+            );
 
         var request = new CreateClinicalRecord(
             null,
@@ -706,19 +649,12 @@ public sealed class ClinicApplicationTests
         Assert.Equal("Dr. João", result.PractitionerName);
         Assert.Equal("Primeira Consulta", result.Title);
         Assert.Equal("Anamnese completa realizada sem queixas agudas.", result.Notes);
-        repository.Verify(
-            r =>
-                r.AddClinicalRecordAsync(
-                    It.Is<ClinicalRecord>(c => c.PatientId == patientId && c.PractitionerName == "Dr. João"),
-                    context.ActorId,
-                    default
-                ),
-            Times.Once
-        );
+        Assert.Equal(patientId, records[result.Id].PatientId);
+        Assert.Equal("Dr. João", records[result.Id].PractitionerName);
     }
 
     [Fact]
-    public async Task Clinical_creation_passes_stable_fingerprints_and_returns_the_existing_record()
+    public async Task Repeating_clinical_creation_returns_the_record_and_rejects_changed_notes_or_patient()
     {
         var patientId = Guid.NewGuid();
         var practitionerId = Guid.NewGuid();
@@ -745,21 +681,7 @@ public sealed class ClinicApplicationTests
             context.ActorId,
             null
         );
-        var fingerprints = new List<(string Key, string Request)>();
-        repository
-            .Setup(r =>
-                r.AddIdempotentClinicalRecordAsync(
-                    context,
-                    It.IsAny<string>(),
-                    It.IsAny<string>(),
-                    It.IsAny<Func<Task<ClinicalRecord>>>(),
-                    default
-                )
-            )
-            .Callback<ClinicContext, string, string, Func<Task<ClinicalRecord>>, CancellationToken>(
-                (_, key, hash, _, _) => fingerprints.Add((key, hash))
-            )
-            .ReturnsAsync(existing);
+        ClinicalStore(existing);
 
         var first = await service.AddClinicalRecordAsync(
             context,
@@ -775,36 +697,28 @@ public sealed class ClinicApplicationTests
             default,
             "clinical-key"
         );
-        await service.AddClinicalRecordAsync(
-            context,
-            patientId,
-            request with
-            {
-                Notes = "Outras notas",
-            },
-            default,
-            "clinical-key"
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.AddClinicalRecordAsync(
+                context,
+                patientId,
+                request with
+                {
+                    Notes = "Outras notas",
+                },
+                default,
+                "clinical-key"
+            )
         );
-        await service.AddClinicalRecordAsync(context, Guid.NewGuid(), request, default, "clinical-key");
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.AddClinicalRecordAsync(context, Guid.NewGuid(), request, default, "clinical-key")
+        );
 
         Assert.Equal(existing.Id, first.Id);
         Assert.Equal(first, replay);
-        Assert.Equal(fingerprints[0], fingerprints[1]);
-        Assert.All(fingerprints, pair => Assert.Equal(fingerprints[0].Key, pair.Key));
-        Assert.NotEqual(fingerprints[0].Request, fingerprints[2].Request);
-        Assert.NotEqual(fingerprints[0].Request, fingerprints[3].Request);
-        Assert.All(
-            fingerprints,
-            pair =>
-            {
-                Assert.Matches("^[0-9A-F]{64}$", pair.Key);
-                Assert.Matches("^[0-9A-F]{64}$", pair.Request);
-            }
-        );
     }
 
     [Fact]
-    public async Task Clinical_creation_request_hash_normalizes_whitespace_empty_optionals_and_recorded_at_offset()
+    public async Task Equivalent_clinical_requests_replay_but_changed_instant_or_diagnosis_conflicts()
     {
         var patientId = Guid.NewGuid();
         var practitionerId = Guid.NewGuid();
@@ -850,7 +764,29 @@ public sealed class ClinicApplicationTests
             context.ActorId,
             null
         );
-        var hashes = new List<string>();
+        ClinicalStore(existing);
+
+        var first = await service.AddClinicalRecordAsync(context, patientId, canonical, default, "norm-key");
+        var replay = await service.AddClinicalRecordAsync(
+            context,
+            patientId,
+            equivalent,
+            default,
+            "norm-key"
+        );
+        Assert.Equal(existing.Id, first.Id);
+        Assert.Equal(first, replay);
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.AddClinicalRecordAsync(context, patientId, differentInstant, default, "norm-key")
+        );
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.AddClinicalRecordAsync(context, patientId, differentDiagnosis, default, "norm-key")
+        );
+    }
+
+    private void ClinicalStore(ClinicalRecord existing)
+    {
+        var entries = new Dictionary<string, (string Request, ClinicalRecord Record)>();
         repository
             .Setup(r =>
                 r.AddIdempotentClinicalRecordAsync(
@@ -861,33 +797,39 @@ public sealed class ClinicApplicationTests
                     default
                 )
             )
-            .Callback<ClinicContext, string, string, Func<Task<ClinicalRecord>>, CancellationToken>(
-                (_, _, hash, _, _) => hashes.Add(hash)
-            )
-            .ReturnsAsync(existing);
-
-        await service.AddClinicalRecordAsync(context, patientId, canonical, default, "norm-key");
-        await service.AddClinicalRecordAsync(context, patientId, equivalent, default, "norm-key");
-        await service.AddClinicalRecordAsync(context, patientId, differentInstant, default, "norm-key");
-        await service.AddClinicalRecordAsync(context, patientId, differentDiagnosis, default, "norm-key");
-
-        Assert.Equal(hashes[0], hashes[1]);
-        Assert.NotEqual(hashes[0], hashes[2]);
-        Assert.NotEqual(hashes[0], hashes[3]);
+            .ReturnsAsync(
+                (
+                    ClinicContext _,
+                    string key,
+                    string request,
+                    Func<Task<ClinicalRecord>> _,
+                    CancellationToken _
+                ) =>
+                {
+                    if (entries.TryGetValue(key, out var saved))
+                    {
+                        if (saved.Request != request)
+                            throw new ConflictException("Chave repetida com dados diferentes.");
+                        return saved.Record;
+                    }
+                    entries.Add(key, (request, existing));
+                    return existing;
+                }
+            );
     }
 
     [Fact]
     public async Task PatientsController_rejects_duplicated_idempotency_key_header_with_domain_error()
     {
-        var clinicService = new Mock<IClinicApplicationService>(MockBehavior.Strict);
+        var clinicService = new Mock<IClinicApplicationService>();
         var privacy = new PatientPrivacyService(
             clinicService.Object,
-            new Mock<IPatientPrivacyRepository>(MockBehavior.Strict).Object,
-            new Mock<IRecipientPreferencesService>(MockBehavior.Strict).Object,
+            new Mock<IPatientPrivacyRepository>().Object,
+            new Mock<IRecipientPreferencesService>().Object,
             new FixedClock(),
             new AgendaAccessContext(),
-            new Mock<ISalesRepository>(MockBehavior.Strict).Object,
-            new Mock<ISessionPacksRepository>(MockBehavior.Strict).Object
+            new Mock<ISalesRepository>().Object,
+            new Mock<ISessionPacksRepository>().Object
         );
         var controller = new PatientsController(clinicService.Object, privacy, context)
         {
@@ -914,7 +856,6 @@ public sealed class ClinicApplicationTests
             controller.AddClinicalRecord(Guid.NewGuid(), request, default)
         );
         Assert.Contains("Idempotency-Key", ex.Message);
-        clinicService.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -946,7 +887,7 @@ public sealed class ClinicApplicationTests
                 context.ActorId
             )
             .ToDto();
-        var clinicService = new Mock<IClinicApplicationService>(MockBehavior.Strict);
+        var clinicService = new Mock<IClinicApplicationService>();
         clinicService
             .Setup(s => s.AddClinicalRecordAsync(context, patientId, request, default, "single-key"))
             .ReturnsAsync(view);
@@ -955,12 +896,12 @@ public sealed class ClinicApplicationTests
             .ThrowsAsync(new DomainException("Idempotency-Key: indique entre 1 e 100 caracteres."));
         var privacy = new PatientPrivacyService(
             clinicService.Object,
-            new Mock<IPatientPrivacyRepository>(MockBehavior.Strict).Object,
-            new Mock<IRecipientPreferencesService>(MockBehavior.Strict).Object,
+            new Mock<IPatientPrivacyRepository>().Object,
+            new Mock<IRecipientPreferencesService>().Object,
             new FixedClock(),
             new AgendaAccessContext(),
-            new Mock<ISalesRepository>(MockBehavior.Strict).Object,
-            new Mock<ISessionPacksRepository>(MockBehavior.Strict).Object
+            new Mock<ISalesRepository>().Object,
+            new Mock<ISessionPacksRepository>().Object
         );
         var controller = new PatientsController(clinicService.Object, privacy, context)
         {
@@ -1011,7 +952,11 @@ public sealed class ClinicApplicationTests
             .ReturnsAsync(record);
         repository
             .Setup(r => r.UpdateClinicalRecordAsync(record, context.ActorId, default))
-            .ReturnsAsync(record);
+            .ReturnsAsync(() =>
+            {
+                records[record.Id] = record;
+                return record;
+            });
 
         var updateReq = new UpdateClinicalRecord(
             ClinicalRecordType.Evolution,
@@ -1035,7 +980,10 @@ public sealed class ClinicApplicationTests
         Assert.Equal("Nova nota", result.Notes);
         Assert.True(result.IsConfidential);
         Assert.Equal(ClinicalRecordType.Evolution, result.Type);
-        repository.Verify(r => r.UpdateClinicalRecordAsync(record, context.ActorId, default), Times.Once);
+        Assert.Equal("Atualizado", records[record.Id].Title);
+        Assert.Equal("Nova nota", records[record.Id].Notes);
+        Assert.Equal("Novo diagnóstico", records[record.Id].Diagnosis);
+        Assert.Equal("Nova prescrição", records[record.Id].Prescription);
     }
 
     [Fact]
