@@ -543,6 +543,15 @@ public static class DependencyInjection
             publicPageMethods,
             (HttpContext ctx, PublicPageMetadata pages) => pages.RenderRootShell(ctx)
         );
+        // Public child routes and isolated tablet signing share the frontend public-route boundary.
+        foreach (
+            var pattern in new[] { "/assinar/{**path}", "/g/{slug}/{**path}", "/marcar/{slug}/{**path}" }
+        )
+            app.MapMethods(
+                pattern,
+                publicPageMethods,
+                (HttpContext ctx, PublicPageMetadata pages) => pages.RenderPublicShell(ctx)
+            );
         app.MapFallbackToFile("index.html");
 
         return app;

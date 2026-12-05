@@ -222,7 +222,9 @@ export class Dialog implements AfterViewInit, OnDestroy {
       const top = viewport.offsetTop;
       dialog.style.setProperty('--gf-vv-height', `${height}px`);
       // Counter the half of the layout viewport hidden by the keyboard; zero when it resizes the page.
-      dialog.style.setProperty('--gf-vv-shift', `${top - (view.innerHeight - height) / 2}px`);
+      const hiddenHeight = Math.max(0, view.innerHeight - height);
+      const shift = hiddenHeight > 1 ? top - hiddenHeight / 2 : 0;
+      dialog.style.setProperty('--gf-vv-shift', `${shift}px`);
     };
     update();
     viewport.addEventListener('resize', update);

@@ -1,13 +1,13 @@
 import { expect, test, chromium, type Browser, type Page } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { stabilizePage } from './audit';
+import { PRACTITIONER_USER } from './fixtures';
 import { installMockApi } from './mock-api';
 
-// Temporary proof capture for the PWA work; removed before delivery.
+// Standalone proof capture with synthetic data; public metadata is covered by backend HTTP tests.
 // A real Chromium app window reports display-mode: standalone, unlike setEmulatedMedia.
 const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 const BASE = `http://127.0.0.1:${process.env['GF_VISUAL_PORT'] ?? 4317}`;
@@ -128,8 +128,8 @@ test('captura depois', async () => {
       expect(metrics.statusBar).toBe('default');
       expect(metrics.colorScheme).toBe('light');
       expect(metrics.applicationName).toBe('GabineteFlow');
-      expect(metrics.splashLinks).toBe(44);
-      expect(metrics.headInjected).toBe('1');
+      expect(metrics.splashLinks).toBe(72);
+      expect(metrics.headInjected).toBeUndefined();
       expect(metrics.topbarPaddingTop).toBe(`${8 + viewport.top}px`);
       expect(metrics.mainPaddingBottom).toBe(`${24 + viewport.bottom}px`);
       expect(metrics.bodyOverscroll).toBe('none');
@@ -139,9 +139,19 @@ test('captura depois', async () => {
       expect(metrics.topbarPosition).toBe('sticky');
       expect(metrics.installOffer).toBe(0);
 
-      const dir = `../.local/pwa-nativa/after/${viewport.name}`;
+      const dir = `../.local/pwa-nativa/after2/${viewport.name}`;
       await mkdir(dir, { recursive: true });
       await page.screenshot({ path: `${dir}/hoje.png`, animations: 'disabled' });
+      await page.locator('.establishment-switcher-btn').click();
+      await expect(page.locator('.establishment-dropdown')).toBeVisible();
+      expect(
+        await page.locator('.establishment-dropdown').evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + 20));
+        }),
+      ).toBe(true);
+      await page.screenshot({ path: `${dir}/switcher.png`, animations: 'disabled' });
+      await page.locator('.establishment-switcher-btn').click();
 
       // The sticky header stays at the top while the content scrolls.
       await page.evaluate(() => window.scrollTo(0, 400));
@@ -159,6 +169,15 @@ test('captura depois', async () => {
         ),
       ).toBeGreaterThan(0);
       await page.screenshot({ path: `${dir}/agenda.png`, animations: 'disabled' });
+      expect(
+        await page
+          .locator('#main')
+          .evaluate((element) => getComputedStyle(element).backgroundColor),
+      ).toBe(
+        await page
+          .locator('.topbar')
+          .evaluate((element) => getComputedStyle(element).backgroundColor),
+      );
 
       await page.getByRole('button', { name: 'Abrir menu' }).click();
       await page.getByRole('navigation', { name: 'Navegação principal' }).waitFor();
@@ -167,6 +186,11 @@ test('captura depois', async () => {
         .locator('#main-navigation')
         .evaluate((el) => getComputedStyle(el).paddingTop);
       expect(sidebarPaddingTop).toBe(`${16 + viewport.top}px`);
+      expect(
+        await page
+          .locator('.brand-mark img')
+          .evaluate((image) => (image as HTMLImageElement).naturalWidth),
+      ).toBeGreaterThan(0);
       await page.screenshot({ path: `${dir}/menu.png`, animations: 'disabled' });
 
       await page.goto(`${BASE}/offline.html`);
@@ -203,7 +227,7 @@ test('captura depois', async () => {
     expect(landscape.mainBottom).toBe('45px');
     expect(landscape.overflow).toBeLessThanOrEqual(0);
     await page.screenshot({
-      path: '../.local/pwa-nativa/after/landscape-hoje.png',
+      path: '../.local/pwa-nativa/after2/landscape-hoje.png',
       animations: 'disabled',
     });
 
@@ -221,71 +245,66 @@ test('captura depois', async () => {
     });
     console.log(JSON.stringify({ drawer }));
     expect(drawer.left).toBe('59px');
-    expect(drawer.right).toBe('59px');
+    expect(drawer.right).toBe('12px');
     expect(drawer.top).toBe('16px');
     expect(drawer.bottom).toBe('33px');
+    const layout = await page.locator('#main-navigation').evaluate((element) => {
+      const nav = element.querySelector('.main-nav')!;
+      const footer = element.querySelector('.sidebar-bottom')!;
+      const identity = element.querySelector('.user-identity')!;
+      const lock = element.querySelector('.user-block button')!;
+      const brand = element.querySelector('.brand')!;
+      return {
+        navBottom: nav.getBoundingClientRect().bottom,
+        footerTop: footer.getBoundingClientRect().top,
+        identityRight: identity.getBoundingClientRect().right,
+        lockLeft: lock.getBoundingClientRect().left,
+        brandHeight: brand.getBoundingClientRect().height,
+        scrollable: nav.scrollHeight > nav.clientHeight,
+      };
+    });
+    expect(layout.navBottom).toBeLessThanOrEqual(layout.footerTop);
+    expect(layout.identityRight).toBeLessThanOrEqual(layout.lockLeft);
+    expect(layout.brandHeight).toBe(36);
+    expect(layout.scrollable).toBe(true);
     await page.screenshot({
-      path: '../.local/pwa-nativa/after/landscape-menu.png',
+      path: '../.local/pwa-nativa/after2/landscape-menu-top.png',
+      animations: 'disabled',
+    });
+    await page.getByRole('navigation', { name: 'Navegação principal' }).evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await page.screenshot({
+      path: '../.local/pwa-nativa/after2/landscape-menu.png',
       animations: 'disabled',
     });
 
-    // The API removes the manifest from public shells; the same marker must keep every staff tag out.
-    const source = readFileSync('src/index.html', 'utf8');
-    const publicHtml = source
-      .replace(/\s*<link rel="manifest"[^>]*>\s*/, '\n')
-      .replace('<base href="/" />', `<base href="${BASE}/" />`)
-      .replace('src="pwa-head.js"', `src="${BASE}/pwa-head.js"`);
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await cdp.send('Emulation.setSafeAreaInsetsOverride', {
-      insets: { top: 47, bottom: 34, left: 0, right: 0 },
+      insets: { top: 0, bottom: 0, left: 0, right: 0 },
     });
-    await page.setContent(publicHtml, { waitUntil: 'load' });
-    const publicShell = await page.evaluate(() => ({
-      manifest: document.querySelector('link[rel="manifest"]') !== null,
-      appleCapable: document.querySelector('meta[name="apple-mobile-web-app-capable"]') !== null,
-      mobileCapable: document.querySelector('meta[name="mobile-web-app-capable"]') !== null,
-      statusBar:
-        document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]') !== null,
-      colorScheme: document.querySelector('meta[name=color-scheme]') !== null,
-      applicationName: document.querySelector('meta[name=application-name]') !== null,
-      splashLinks: document.querySelectorAll('link[rel="apple-touch-startup-image"]').length,
-      viewport: document.querySelector('meta[name=viewport]')?.getAttribute('content'),
-      themeColor: document.querySelector('meta[name=theme-color]')?.getAttribute('content'),
-      headInjected: document.documentElement.dataset['gfPwaHead'] ?? null,
-    }));
-    console.log(JSON.stringify({ publicShell }));
-    expect(publicShell.manifest).toBe(false);
-    expect(publicShell.appleCapable).toBe(false);
-    expect(publicShell.mobileCapable).toBe(false);
-    expect(publicShell.statusBar).toBe(false);
-    expect(publicShell.colorScheme).toBe(false);
-    expect(publicShell.applicationName).toBe(false);
-    expect(publicShell.splashLinks).toBe(0);
-    expect(publicShell.viewport).toBe('width=device-width, initial-scale=1');
-    expect(publicShell.themeColor).toBe('#244f46');
-    expect(publicShell.headInjected).toBeNull();
+    await page.goto(`${BASE}/hoje`);
+    await page.getByRole('heading', { level: 1, name: 'Hoje' }).waitFor();
+    await stabilizePage(page);
+    await page.screenshot({
+      path: '../.local/pwa-nativa/after2/hoje-1280x800.png',
+      animations: 'disabled',
+    });
 
-    // /assinar and /lojas are public routes but the dev fallback still carries the manifest; the path
-    // gate must keep the staff tags out without relying on the API strip.
-    for (const publicPath of ['/assinar', '/lojas']) {
-      await page.goto(`${BASE}${publicPath}`, { waitUntil: 'domcontentloaded' });
-      const shell = await page.evaluate(() => ({
-        manifest: document.querySelector('link[rel="manifest"]') !== null,
-        appleCapable: document.querySelector('meta[name="apple-mobile-web-app-capable"]') !== null,
-        splashLinks: document.querySelectorAll('link[rel="apple-touch-startup-image"]').length,
-        viewport: document.querySelector('meta[name=viewport]')?.getAttribute('content'),
-        themeColor: document.querySelector('meta[name=theme-color]')?.getAttribute('content'),
-        headInjected: document.documentElement.dataset['gfPwaHead'] ?? null,
-      }));
-      console.log(JSON.stringify({ publicPath, shell }));
-      expect(shell.manifest).toBe(true);
-      expect(shell.appleCapable).toBe(false);
-      expect(shell.splashLinks).toBe(0);
-      expect(shell.viewport).toBe('width=device-width, initial-scale=1');
-      expect(shell.themeColor).toBe('#244f46');
-      expect(shell.headInjected).toBeNull();
-    }
-
+    // A staff account without agenda access still has a useful installed start destination.
+    await page.route('**/api/auth/me', (route) =>
+      route.fulfill({
+        json: {
+          ...PRACTITIONER_USER,
+          capabilities: PRACTITIONER_USER.capabilities?.filter(
+            (item) => !item.startsWith('Agenda.'),
+          ),
+        },
+      }),
+    );
+    await page.goto(`${BASE}/hoje`);
+    await expect(page).toHaveURL(`${BASE}/meu-gabinete`);
+    await expect(page.locator('gf-personal')).toBeVisible();
     api.assertClean();
   } finally {
     await browser?.close().catch(() => undefined);

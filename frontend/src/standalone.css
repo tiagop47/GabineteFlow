@@ -3,6 +3,7 @@
 @media (display-mode: standalone) {
   /* :has() keeps the root rules off /g/*, /marcar/* and /lojas inside the installed window. */
   :root:has(gf-shell) {
+    -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
     /* No pull-to-refresh or whole-page rubber band; inner scrollers keep their own contain. */
