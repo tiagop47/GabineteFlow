@@ -256,15 +256,11 @@ public sealed partial class ClinicRepository
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (appointment, originalPatientId) = await LoadAppointmentUnderScheduleLocksAsync(
-            context.ClinicId,
-            id,
-            ct
-        );
+        var appointment = await LoadAppointmentUnderScheduleLocksAsync(context.ClinicId, id, ct);
         if (appointment.Version != version)
             throw new StaleVersionException();
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
-        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, originalPatientId, ct);
+        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, appointment.PatientId, ct);
         var rescheduling = action == "Appointment.Rescheduled";
         if (rescheduling)
             await ValidatePatientForReschedulingAsync(appointment, ct);
@@ -280,10 +276,11 @@ public sealed partial class ClinicRepository
         return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
     }
 
-    private async Task<(
-        Appointment Appointment,
-        Guid OriginalPatientId
-    )> LoadAppointmentUnderScheduleLocksAsync(Guid clinic, Guid id, CancellationToken ct)
+    private async Task<Appointment> LoadAppointmentUnderScheduleLocksAsync(
+        Guid clinic,
+        Guid id,
+        CancellationToken ct
+    )
     {
         var resources =
             await db
@@ -293,25 +290,18 @@ public sealed partial class ClinicRepository
                     && x.Id == id
                     && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
                 )
-                .Select(x => new
-                {
-                    x.PractitionerId,
-                    x.PatientId,
-                    x.EquipmentId,
-                })
+                .Select(x => new { x.PractitionerId, x.EquipmentId })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         await AvailabilityRepository.LockAsync(db, clinic, resources.PractitionerId, ct);
         await AvailabilityRepository.LockEquipmentAsync(db, clinic, resources.EquipmentId, ct);
-        var appointment =
-            await db.Appointments.SingleOrDefaultAsync(
+        return await db.Appointments.SingleOrDefaultAsync(
                 x =>
                     x.ClinicId == clinic
                     && x.Id == id
                     && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId),
                 ct
             ) ?? throw new NotFoundException();
-        return (appointment, resources.PatientId);
     }
 
     private async Task ValidatePatientForReschedulingAsync(Appointment appointment, CancellationToken ct)
@@ -484,7 +474,7 @@ public sealed partial class ClinicRepository
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (appointment, _) = await LoadAppointmentUnderScheduleLocksAsync(context.ClinicId, id, ct);
+        var appointment = await LoadAppointmentUnderScheduleLocksAsync(context.ClinicId, id, ct);
         ValidateOnlineApproval(appointment, version);
 
         var originalPatientId = appointment.PatientId;
