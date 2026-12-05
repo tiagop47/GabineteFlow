@@ -36,6 +36,54 @@ public sealed class ResendIntegrationAdminTests
     private static ConfigureResendIntegrationRequest Request(string? baseUrl) =>
         new("Resend", "re_teste123", "no-reply@exemplo.pt", BaseUrl: baseUrl);
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("re_replacement")]
+    public async Task Unreadable_configuration_cannot_preserve_blank_webhook_secret(string apiKey)
+    {
+        var repository = RepositoryWithOrganization(out var organizationId);
+        var otherProtection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var encrypted = otherProtection.Protect(
+            organizationId,
+            IntegrationConfigSerializer.SerializeResend(
+                new ResendConnectionConfig(
+                    "re_original",
+                    "test@example.test",
+                    WebhookSigningSecret: "whsec_AQIDBA=="
+                )
+            ),
+            IntegrationProvider.Resend
+        );
+        var stored = new IntegrationConnection(
+            Guid.NewGuid(),
+            organizationId,
+            "Original",
+            IntegrationProvider.Resend,
+            encrypted,
+            DateTimeOffset.UtcNow
+        );
+        repository.IntegrationConnections.Add(stored);
+        var error = await Assert.ThrowsAsync<AdminConflictException>(() =>
+            Service(repository)
+                .ConfigureResendIntegrationAsync(
+                    "actor",
+                    organizationId,
+                    stored.Id,
+                    new ConfigureResendIntegrationRequest(
+                        "Changed",
+                        apiKey,
+                        "new@example.test",
+                        WebhookSigningSecret: ""
+                    ),
+                    default
+                )
+        );
+        Assert.Contains("não foi possível", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(encrypted, stored.EncryptedConfiguration);
+        Assert.Equal("Original", stored.Name);
+        Assert.Empty(repository.CommercialAuditEntries);
+    }
+
     [Fact]
     public async Task Arbitrary_https_host_is_rejected_by_admin_validation()
     {
