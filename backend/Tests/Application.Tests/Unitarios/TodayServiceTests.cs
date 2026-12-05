@@ -45,7 +45,7 @@ public sealed class TodayServiceTests
         clinic.Setup(x => x.XdContactIssuesAsync(Clinic, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         booking
             .Setup(x => x.ListPendingAsync(Clinic, It.IsAny<DateTimeOffset>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync([Pending(), Pending()]);
         cashStore
             .Setup(x =>
                 x.GetStatusAsync(
@@ -58,7 +58,7 @@ public sealed class TodayServiceTests
             .ReturnsAsync(Opened(true));
         communications
             .Setup(x => x.GetHealthAsync(Clinic, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Health());
+            .ReturnsAsync(Health(failed: 5));
     }
 
     [Fact]
@@ -70,6 +70,8 @@ public sealed class TodayServiceTests
             Appointment("Confirmed", new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.FromHours(1)), 45),
             Appointment("Completed", new DateTimeOffset(2026, 7, 15, 8, 0, 0, TimeSpan.FromHours(1)), 45),
             Appointment("Cancelled", new DateTimeOffset(2026, 7, 15, 16, 0, 0, TimeSpan.FromHours(1)), 45),
+            Appointment("Scheduled", new DateTimeOffset(2026, 7, 14, 23, 30, 0, TimeSpan.Zero), 15),
+            Appointment("Scheduled", new DateTimeOffset(2026, 7, 15, 23, 30, 0, TimeSpan.Zero), 15),
         };
         clinic
             .Setup(x =>
@@ -81,33 +83,25 @@ public sealed class TodayServiceTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(appointments);
+            .ReturnsAsync(
+                (Guid _, string from, string to, Guid? _, CancellationToken _) =>
+                    appointments
+                        .Where(a =>
+                            a.StartsAt >= DateTimeOffset.Parse(from) && a.StartsAt < DateTimeOffset.Parse(to)
+                        )
+                        .ToArray()
+            );
 
         var result = await Service().GetAsync(Clinic, "Reception", Modules("Core"), default);
 
         Assert.Equal(Day, result.Date);
         Assert.Equal("Europe/Lisbon", result.TimeZone);
-        Assert.Equal(4, result.Agenda.Total);
-        Assert.Equal(1, result.Agenda.PendingConfirmation);
+        Assert.Equal(5, result.Agenda.Total);
+        Assert.Equal(2, result.Agenda.PendingConfirmation);
         Assert.Equal(1, result.Agenda.Confirmed);
         Assert.Equal(1, result.Agenda.Completed);
         // 10:00 is already running at 10:00 local, 12:00 is still ahead, 08:00 is over, 16:00 is cancelled.
         Assert.Equal(2, result.Agenda.Remaining);
-        clinic.Verify(
-            x =>
-                x.ListAppointmentsAsync(
-                    Clinic,
-                    It.Is<string>(from =>
-                        DateTimeOffset.Parse(from) == new DateTimeOffset(2026, 7, 14, 23, 0, 0, TimeSpan.Zero)
-                    ),
-                    It.Is<string>(to =>
-                        DateTimeOffset.Parse(to) == new DateTimeOffset(2026, 7, 15, 23, 0, 0, TimeSpan.Zero)
-                    ),
-                    null,
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
-        );
     }
 
     [Fact]
@@ -144,15 +138,12 @@ public sealed class TodayServiceTests
         var result = await Service()
             .GetAsync(Clinic, "Reception", Modules("Core", "OnlineBooking", "Communications"), default);
 
+        Assert.DoesNotContain(result.Attention, x => x.Kind == "communication-problems");
         var kinds = result.Attention.Select(x => x.Kind).ToArray();
         Assert.Equal(["online-requests", "appointments-to-confirm", "xd-contacts", "cash-not-open"], kinds);
         Assert.Equal(2, result.Attention[0].Count);
         Assert.Equal(1, result.Attention[1].Count);
         Assert.Equal(1, result.Attention[2].Count);
-        communications.Verify(
-            x => x.GetHealthAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never
-        );
     }
 
     [Fact]
@@ -167,15 +158,6 @@ public sealed class TodayServiceTests
         var problem = Assert.Single(result.Attention, x => x.Kind == "communication-problems");
         Assert.Equal(6, problem.Count);
         Assert.DoesNotContain(result.Attention, x => x.Kind == "online-requests");
-        booking.Verify(
-            x =>
-                x.ListPendingAsync(
-                    It.IsAny<Guid>(),
-                    It.IsAny<DateTimeOffset>(),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Never
-        );
     }
 
     [Fact]
@@ -210,29 +192,6 @@ public sealed class TodayServiceTests
             .GetAsync(Clinic, "Practitioner", Modules("Core", "OnlineBooking", "Communications"), default);
 
         Assert.Equal(["appointments-to-confirm"], result.Attention.Select(x => x.Kind));
-        communications.Verify(
-            x => x.GetHealthAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never
-        );
-        booking.Verify(
-            x =>
-                x.ListPendingAsync(
-                    It.IsAny<Guid>(),
-                    It.IsAny<DateTimeOffset>(),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Never
-        );
-        cashStore.Verify(
-            x =>
-                x.GetStatusAsync(
-                    It.IsAny<Guid>(),
-                    It.IsAny<DateOnly>(),
-                    It.IsAny<TimeZoneInfo>(),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Never
-        );
     }
 
     [Fact]
@@ -296,7 +255,6 @@ public sealed class TodayServiceTests
         var result = await controller.Get(default);
 
         Assert.IsType<ForbidResult>(result.Result);
-        clinic.Verify(x => x.GetWorkspaceAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -315,19 +273,6 @@ public sealed class TodayServiceTests
 
         Assert.Contains(result.Attention, x => x.Kind == "online-requests" && x.Count == 201);
         Assert.Contains(result.Attention, x => x.Kind == "xd-contacts" && x.Count == 101);
-        booking.Verify(
-            x =>
-                x.ListPendingAsync(
-                    It.IsAny<Guid>(),
-                    It.IsAny<DateTimeOffset>(),
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Never
-        );
-        clinic.Verify(
-            x => x.XdContactIssuesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()),
-            Times.Never
-        );
     }
 
     private TodayService Service(ITodayQueries? queries = null) =>

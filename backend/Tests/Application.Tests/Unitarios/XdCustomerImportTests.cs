@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Mappers;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
@@ -18,6 +19,9 @@ public sealed class XdCustomerImportTests
     private readonly HashSet<int> erased = [];
     private readonly List<XdContactLink> links = [];
     private readonly ClinicApplication service;
+    private readonly Dictionary<Guid, Patient> patients = [];
+    private readonly Dictionary<(int Customer, XdContactField Field), string> externalContacts = [];
+    private readonly HashSet<(Guid Patient, XdContactField Field)> auditedWrites = [];
 
     public XdCustomerImportTests()
     {
@@ -80,7 +84,34 @@ public sealed class XdCustomerImportTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(true);
+            .ReturnsAsync(
+                (
+                    ClinicContext _,
+                    Guid patientId,
+                    XdContactField field,
+                    string? _,
+                    string value,
+                    XdContactState _,
+                    CancellationToken _
+                ) =>
+                {
+                    patients[patientId].ApplyXdContact(field, value);
+                    return true;
+                }
+            );
+        store
+            .Setup(x =>
+                x.AuditXdContactWriteAsync(
+                    context,
+                    It.IsAny<Guid>(),
+                    It.IsAny<XdContactField>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<ClinicContext, Guid, XdContactField, CancellationToken>(
+                (_, patientId, field, _) => auditedWrites.Add((patientId, field))
+            )
+            .Returns(Task.CompletedTask);
         store
             .Setup(x =>
                 x.AddPatientsBatchAsync(
@@ -121,27 +152,28 @@ public sealed class XdCustomerImportTests
     }
 
     [Fact]
-    public async Task Patient_search_answers_without_contacting_the_xd()
+    public async Task Patient_search_returns_local_patients_when_xd_is_unavailable_without_importing()
     {
         xd.Setup(x =>
                 x.SearchCustomersAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>())
             )
             .ThrowsAsync(new TimeoutException());
         var query = "Maria";
+        var local = new Patient(context.ClinicId, "Maria", DateTimeOffset.UtcNow).ToDto();
         store
             .Setup(x => x.PatientsPageAsync(context.ClinicId, query, 1, 10, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PagedResult<PatientView>([], 1, 10, 0));
+            .ReturnsAsync(new PagedResult<PatientView>([local], 1, 10, 1));
         store
             .Setup(x => x.SearchPatientsAsync(context.ClinicId, query, 1, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .ReturnsAsync([local]);
 
-        await service.PatientsPageAsync(context.ClinicId, query, 1, 10, CancellationToken.None);
-        await service.SearchPatientsAsync(context.ClinicId, query, 1, CancellationToken.None);
+        var page = await service.PatientsPageAsync(context.ClinicId, query, 1, 10, CancellationToken.None);
+        var matches = await service.SearchPatientsAsync(context.ClinicId, query, 1, CancellationToken.None);
 
-        xd.Verify(
-            x => x.SearchCustomersAsync(It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
-            Times.Never
-        );
+        Assert.Equal(local, Assert.Single(page.Items));
+        Assert.Equal(1, page.TotalCount);
+        Assert.Equal(local, Assert.Single(matches));
+        NoWrites();
         store.Verify(
             x =>
                 x.AddPatientsBatchAsync(
@@ -159,15 +191,11 @@ public sealed class XdCustomerImportTests
         var state = new XdContactState(context.ClinicId, reference, XdContactField.Phone);
         if (syncedPhone is not null)
             state.Reconcile(syncedPhone, syncedPhone, "s0", false);
-        var link = new XdContactLink(
-            reference,
-            Guid.NewGuid(),
-            customer,
-            $"K{customer}",
-            phone,
-            null,
-            [state]
-        );
+        var patient = new Patient(context.ClinicId, "Cliente sintético", DateTimeOffset.UtcNow, phone: phone);
+        patients[patient.Id] = patient;
+        if (syncedPhone is not null)
+            externalContacts[(customer, XdContactField.Phone)] = syncedPhone;
+        var link = new XdContactLink(reference, patient.Id, customer, $"K{customer}", phone, null, [state]);
         links.Add(link);
         return link;
     }
@@ -186,7 +214,29 @@ public sealed class XdCustomerImportTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ReturnsAsync(new XdContactWriteResult(outcome, "s9"));
+            .ReturnsAsync(
+                (
+                    int customer,
+                    string key,
+                    XdContactField field,
+                    string? expected,
+                    string value,
+                    CancellationToken _
+                ) =>
+                {
+                    if (
+                        outcome == XdContactWriteOutcome.Written
+                        && (
+                            key != $"K{customer}"
+                            || externalContacts.GetValueOrDefault((customer, field)) != expected
+                        )
+                    )
+                        return new XdContactWriteResult(XdContactWriteOutcome.Changed);
+                    if (outcome == XdContactWriteOutcome.Written)
+                        externalContacts[(customer, field)] = value;
+                    return new XdContactWriteResult(outcome, "s9");
+                }
+            );
 
     private void NoWrites() =>
         xd.Verify(
@@ -209,19 +259,7 @@ public sealed class XdCustomerImportTests
 
         var result = await Import([], Customer(1, phone: "912000002"));
 
-        store.Verify(
-            x =>
-                x.ApplyXdContactAsync(
-                    context,
-                    link.PatientId,
-                    XdContactField.Phone,
-                    "912000001",
-                    "912000002",
-                    link.States[0],
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
-        );
+        Assert.Equal("912000002", patients[link.PatientId].Phone);
         Assert.Equal(1, result.ContactsUpdated);
         NoWrites();
     }
@@ -245,29 +283,9 @@ public sealed class XdCustomerImportTests
 
         var result = await Import([], Customer(1, phone: "912000001"));
 
-        xd.Verify(
-            x =>
-                x.WriteCustomerContactAsync(
-                    1,
-                    "K1",
-                    XdContactField.Phone,
-                    "912000001",
-                    "912000002",
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
-        );
+        Assert.Equal("912000002", externalContacts[(1, XdContactField.Phone)]);
         Assert.Equal(1, result.ContactsWritten);
-        store.Verify(
-            x =>
-                x.AuditXdContactWriteAsync(
-                    context,
-                    link.PatientId,
-                    XdContactField.Phone,
-                    It.IsAny<CancellationToken>()
-                ),
-            Times.Once
-        );
+        Assert.Contains((link.PatientId, XdContactField.Phone), auditedWrites);
         Assert.Equal("s9", link.States[0].WrittenStamp);
     }
 
@@ -311,6 +329,7 @@ public sealed class XdCustomerImportTests
     public async Task An_unavailable_xd_keeps_the_pending_write_and_stops_trying_until_the_next_pass()
     {
         WritingOn();
+        var unknownWrites = new Dictionary<int, string>();
         xd.Setup(x =>
                 x.WriteCustomerContactAsync(
                     It.IsAny<int>(),
@@ -321,7 +340,14 @@ public sealed class XdCustomerImportTests
                     It.IsAny<CancellationToken>()
                 )
             )
-            .ThrowsAsync(new XdUnavailableException());
+            .Returns(
+                (int customer, string _, XdContactField _, string? _, string value, CancellationToken _) =>
+                {
+                    if (!unknownWrites.TryAdd(customer, value))
+                        throw new InvalidOperationException("Repeated write with an unknown outcome.");
+                    throw new XdUnavailableException();
+                }
+            );
         var first = Linked("912000002", "912000001", 1);
         Linked("912000004", "912000003", 2);
 
@@ -329,17 +355,18 @@ public sealed class XdCustomerImportTests
 
         Assert.Equal("912000002", first.States[0].WrittenValue);
         Assert.Equal(0, result.ContactsWritten);
+        Assert.Equal("912000002", unknownWrites[1]);
         xd.Verify(
             x =>
                 x.WriteCustomerContactAsync(
-                    It.IsAny<int>(),
+                    2,
                     It.IsAny<string>(),
                     It.IsAny<XdContactField>(),
                     It.IsAny<string?>(),
                     It.IsAny<string>(),
                     It.IsAny<CancellationToken>()
                 ),
-            Times.Once
+            Times.Never
         );
     }
 
@@ -477,11 +504,7 @@ public sealed class XdCustomerImportTests
         Assert.NotEqual(original.PlanToken, current.PlanToken);
         var result = await service.SyncAllXdCustomersAsync(context, default, current.PlanToken);
         Assert.Equal(1, result.ContactsWritten);
-        xd.Verify(
-            x =>
-                x.WriteCustomerContactAsync(1, "K1", XdContactField.Phone, "912000001", "912000003", default),
-            Times.Once
-        );
+        Assert.Equal("912000003", externalContacts[(1, XdContactField.Phone)]);
     }
 
     [Fact]
@@ -586,6 +609,8 @@ public sealed class XdCustomerImportTests
         var result = await service.SyncAllXdCustomersAsync(context, CancellationToken.None);
 
         Assert.Equal(0, result.Imported);
-        xd.Verify(x => x.GetAllCustomersAsync(It.IsAny<CancellationToken>()), Times.Never);
+        Assert.Empty(created);
+        Assert.Empty(linked);
+        NoWrites();
     }
 }

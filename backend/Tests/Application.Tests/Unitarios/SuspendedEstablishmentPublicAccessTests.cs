@@ -1,6 +1,7 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,6 +16,8 @@ public sealed class SuspendedEstablishmentPublicAccessTests
 {
     private static readonly Guid Clinic = Guid.NewGuid();
     private static readonly Guid Organization = Guid.NewGuid();
+    private static readonly Guid Subject = Guid.NewGuid();
+    private static readonly Guid ServiceId = Guid.NewGuid();
     private const string Slug = "gabinete";
 
     private static PublicBookingApplicationService Service(
@@ -23,13 +26,15 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         Mock<IOrganizationModules> modules
     )
     {
-        var photos = new OnlineBookingPhotoService(
-            new Mock<IOnlineBookingPhotoRepository>(MockBehavior.Strict).Object
-        );
+        var photoStore = new Mock<IOnlineBookingPhotoRepository>();
+        var photo = new OnlineBookingPhoto(Clinic, Subject);
+        photo.Update([1], true);
+        photoStore.Setup(x => x.GetAsync(Clinic, Subject, It.IsAny<CancellationToken>())).ReturnsAsync(photo);
+        var photos = new OnlineBookingPhotoService(photoStore.Object);
         var online = new OnlineBookingService(
             booking.Object,
-            new Mock<IClinicRepository>(MockBehavior.Strict).Object,
-            new Mock<ISlotRepository>(MockBehavior.Strict).Object,
+            new Mock<IClinicRepository>().Object,
+            new Mock<ISlotRepository>().Object,
             TimeProvider.System
         );
         return new(
@@ -49,9 +54,9 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         PublicBookingApplicationService Service
     ) Harness(bool active = false)
     {
-        var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
-        var stores = new Mock<IPublicStoreDirectory>(MockBehavior.Strict);
-        var modules = new Mock<IOrganizationModules>(MockBehavior.Strict);
+        var booking = new Mock<IOnlineBookingRepository>();
+        var stores = new Mock<IPublicStoreDirectory>();
+        var modules = new Mock<IOrganizationModules>();
         modules
             .Setup(x =>
                 x.HasModuleAsync(Organization, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
@@ -71,6 +76,32 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         booking
             .Setup(x => x.FindPortalAccessBySlugAsync(Slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(target);
+        var settings = new OnlineBookingSettings(Clinic, Slug);
+        settings.Update(true, Slug, 0, 30, [ServiceId], "Apresentação", "Privacidade");
+        booking.Setup(x => x.GetSettingsAsync(Clinic, It.IsAny<CancellationToken>())).ReturnsAsync(settings);
+        booking
+            .Setup(x => x.GetClinicAsync(Clinic, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Gabinete", "UTC"));
+        booking
+            .Setup(x =>
+                x.ListServicesAsync(Clinic, It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync([new(ServiceId, "Consulta", 30)]);
+        booking
+            .Setup(x => x.ListBookablePractitionersAsync(Clinic, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new(Subject, "Profissional", "/photo")]);
+        booking
+            .Setup(x => x.ListPublishedEquipmentForBookingAsync(Clinic, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        booking
+            .Setup(x => x.ListPublishedEquipmentStateAsync(Clinic, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        booking
+            .Setup(x => x.GetEnabledHomeAsync(Clinic, Slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PublicHomeContent("Gabinete", "UTC", "Apresentação", null, [], [], []));
+        booking
+            .Setup(x => x.GetCoverImageAsync(Clinic, Slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([1]);
         return (booking, stores, modules, Service(booking, stores, modules));
     }
 
@@ -80,33 +111,33 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         Func<PublicBookingApplicationService, Task> read
     )
     {
+        var (_, _, _, activeService) = Harness(active: true);
+        await read(activeService);
         var (_, _, _, service) = Harness();
         await Assert.ThrowsAsync<NotFoundException>(() => read(service));
     }
 
     public static TheoryData<Func<PublicBookingApplicationService, Task>> PublicReads()
     {
-        var subject = Guid.NewGuid();
-        var serviceId = Guid.NewGuid();
         return new()
         {
             s => s.GetPageAsync(Slug, CancellationToken.None),
             s => s.GetHomeAsync(Slug, CancellationToken.None),
             s => s.GetCoverAsync(Slug, CancellationToken.None),
             s => s.GetPrivacyAsync(Slug, CancellationToken.None),
-            s => s.GetPhotoAsync(Slug, subject, CancellationToken.None),
-            s => s.GetSlotsAsync(Slug, serviceId, null, "2030-01-05", CancellationToken.None),
+            s => s.GetPhotoAsync(Slug, Subject, CancellationToken.None),
+            s => s.GetSlotsAsync(Slug, ServiceId, null, "2030-01-05", CancellationToken.None),
             s => s.GetEquipmentAvailabilityAsync(Slug, CancellationToken.None),
             s => s.ResolveAsync(Slug, CancellationToken.None),
         };
     }
 
     [Fact]
-    public async Task Portal_own_data_resolvers_do_not_consult_the_active_flag()
+    public async Task Portal_own_data_remains_available_when_establishment_status_is_unavailable()
     {
-        var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
-        var stores = new Mock<IPublicStoreDirectory>(MockBehavior.Strict);
-        var modules = new Mock<IOrganizationModules>(MockBehavior.Strict);
+        var booking = new Mock<IOnlineBookingRepository>();
+        var stores = new Mock<IPublicStoreDirectory>();
+        var modules = new Mock<IOrganizationModules>();
         modules
             .Setup(x =>
                 x.HasModuleAsync(Organization, OnlineBookingModule.Code, It.IsAny<CancellationToken>())
@@ -119,11 +150,13 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         booking
             .Setup(x => x.FindPortalAccessBySlugAsync(Slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(target);
+        stores
+            .Setup(x => x.IsActiveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("Suspension lookup unavailable"));
         var service = Service(booking, stores, modules);
 
         Assert.Equal(target, await service.ResolvePublicAccessAsync(Slug, CancellationToken.None));
         Assert.Equal(target, await service.ResolvePortalAccessAsync(Slug, CancellationToken.None));
-        stores.Verify(x => x.IsActiveAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
