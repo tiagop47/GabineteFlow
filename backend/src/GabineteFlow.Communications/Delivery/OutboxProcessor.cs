@@ -1270,7 +1270,8 @@ internal sealed class OutboxProcessor(
                         .DateTime
                 ),
                 // Quiet hours are labelled "for campaigns"; birthdays keep the mandatory 12:00 send.
-                message.Purpose == "promotional" && message.MessageType != BirthdaySchedule.MessageType
+                message.Purpose == "promotional"
+                && message.MessageType != BirthdaySchedule.MessageType
                     ? settings.QuietHours
                     : null
             )
