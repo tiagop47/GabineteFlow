@@ -1,7 +1,7 @@
 import { registerLocaleData } from '@angular/common';
 import localePt from '@angular/common/locales/pt';
 import { LOCALE_ID } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { Session } from '../../core/auth';
@@ -50,6 +50,60 @@ function setup(admin = true) {
   const fixture = TestBed.createComponent(Communications);
   fixture.detectChanges();
   return { fixture, http: TestBed.inject(HttpTestingController), timeZone };
+}
+
+function screen(fixture: ComponentFixture<Communications>) {
+  const page = fixture.nativeElement as HTMLElement;
+  const button = (label: string) => {
+    fixture.detectChanges();
+    const result = Array.from(page.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes(label),
+    );
+    if (!result) throw new Error(`Botão ausente: ${label}`);
+    return result;
+  };
+  const automatic = () => {
+    button('Envios automáticos').click();
+    fixture.detectChanges();
+  };
+  const field = (name: string) => {
+    fixture.detectChanges();
+    const result =
+      page.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(
+        `[formControlName="${name}"]`,
+      ) ??
+      (name === 'reminderTemplateId'
+        ? Array.from(page.querySelectorAll('label'))
+            .find((label) => label.textContent?.includes('Lembrete antes da marcação'))
+            ?.querySelector('select')
+        : null);
+    if (!result) throw new Error(`Campo ausente: ${name}`);
+    return result;
+  };
+  const fill = (values: Record<string, string | number | boolean>, settings = false) => {
+    if (settings) automatic();
+    for (const [name, value] of Object.entries(values)) {
+      const input = field(name);
+      if (input instanceof HTMLInputElement && input.type === 'checkbox') {
+        input.checked = Boolean(value);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      } else {
+        input.value = String(value);
+        input.dispatchEvent(
+          new Event(input instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+        );
+      }
+      fixture.detectChanges();
+    }
+  };
+  const save = (settings = false) => {
+    if (settings) automatic();
+    fixture.detectChanges();
+    const form = field(settings ? 'smsSender' : 'body').closest('form')!;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    return new Promise<void>((resolve) => setTimeout(resolve));
+  };
+  return { page, button, automatic, field, fill, save };
 }
 
 const settings = {
@@ -112,7 +166,7 @@ describe('Comunicações: só dados da base de dados', () => {
   it('mostra o aniversário ativo por defeito sem ativar os envios', async () => {
     const { fixture, http } = setup();
     await load(http, [], null);
-    fixture.componentInstance['activeTab'].set('automatic');
+    screen(fixture).automatic();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     expect(page.textContent).toContain('SMS de aniversário');
@@ -121,7 +175,7 @@ describe('Comunicações: só dados da base de dados', () => {
     expect(
       (page.querySelector('[formControlName="birthdaySmsEnabled"]') as HTMLInputElement).checked,
     ).toBe(true);
-    expect(fixture.componentInstance['settingsForm'].controls.smsEnabled.value).toBe(false);
+    expect((screen(fixture).field('smsEnabled') as HTMLInputElement).checked).toBe(false);
     http.verify();
   });
   it('sem registos não mostra exemplos inventados e indica que o envio está desligado', async () => {
@@ -187,15 +241,20 @@ describe('Comunicações: só dados da base de dados', () => {
   it('guardar envia o modelo para a API com a versão carregada', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
-    component['form'].controls.body.setValue('Texto novo');
-    const saving = component['save']();
+    const ui = screen(fixture);
+    ui.fill({ body: 'Texto novo' });
+    const saving = ui.save();
     const request = http.expectOne('/api/communications/templates/t1');
     expect(request.request.method).toBe('PUT');
     expect(request.request.body).toMatchObject({ body: 'Texto novo', version: 2, subject: null });
     request.flush({ ...template, body: 'Texto novo', version: 3 });
     await saving;
-    expect(component['templates']()[0].version).toBe(3);
+    ui.fill({ body: 'Texto seguinte' });
+    const nextSave = ui.save();
+    const next = http.expectOne('/api/communications/templates/t1');
+    expect(next.request.body.version).toBe(3);
+    next.flush({ ...template, body: 'Texto seguinte', version: 4 });
+    await nextSave;
     http.verify();
   });
 
@@ -211,15 +270,22 @@ describe('Comunicações: só dados da base de dados', () => {
   it('as definições de envio automático vão para a API com a versão carregada e sem campos vazios', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
-    component['settingsForm'].patchValue({
-      smsEnabled: true,
-      smsSender: 'ClinicaSol',
-      reminderTemplateId: 't1',
-      reminderHoursBefore: 12,
-    });
-    expect(component['eventTemplates']().map((t: MessageTemplate) => t.id)).toEqual(['t1']);
-    const saving = component['saveSettings']();
+    const ui = screen(fixture);
+    ui.fill(
+      {
+        smsEnabled: true,
+        smsSender: 'ClinicaSol',
+        reminderTemplateId: 't1',
+        reminderHoursBefore: 12,
+      },
+      true,
+    );
+    expect(
+      Array.from((ui.field('reminderTemplateId') as HTMLSelectElement).options).map(
+        (option) => option.value,
+      ),
+    ).toEqual(['', 't1']);
+    const saving = ui.save(true);
     const request = http.expectOne('/api/communications/settings');
     expect(request.request.method).toBe('PUT');
     expect(request.request.body).toMatchObject({
@@ -241,7 +307,11 @@ describe('Comunicações: só dados da base de dados', () => {
       version: 2,
     });
     await saving;
-    expect(component['settings']()?.version).toBe(2);
+    const nextSave = ui.save(true);
+    const next = http.expectOne('/api/communications/settings');
+    expect(next.request.body.version).toBe(2);
+    next.flush({ ...settings, version: 3 });
+    await nextSave;
     http.verify();
   });
 });
@@ -346,7 +416,7 @@ describe('Comunicações: trabalho por guardar', () => {
 
     expect(page.textContent).not.toContain('alterações por guardar');
     expect(body().value).toContain('{{nome_paciente}}');
-    expect(fixture.componentInstance['editing']()?.id).toBe('t2');
+    expect(screen(fixture).field('name').value).toBe('Confirmação');
     http.verify();
   });
 
@@ -362,27 +432,27 @@ describe('Comunicações: trabalho por guardar', () => {
     fixture.detectChanges();
 
     expect(page.textContent).not.toContain('alterações por guardar');
-    expect(fixture.componentInstance['editing']()?.id).toBe('t2');
+    expect(screen(fixture).field('name').value).toBe('Confirmação');
     http.verify();
   });
 });
 
 describe('Comunicações: proteção contra submissão dupla e recuperação de 412', () => {
-  it('ignora chamadas síncronas duplicadas em save() e saveSettings() enquanto aguarda resposta', async () => {
+  it('não duplica pedidos ao submeter os formulários enquanto aguarda resposta', async () => {
     const { fixture, http } = setup();
     await load(http, [], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
 
-    component['form'].patchValue({ name: 'Novo', channel: 'sms', body: 'Olá' });
-    const firstSave = component['save']();
-    const secondSave = component['save']();
+    ui.fill({ name: 'Novo', channel: 'sms', body: 'Olá' });
+    const firstSave = ui.save();
+    const secondSave = ui.save();
     const post = http.expectOne('/api/communications/templates');
     post.flush({ ...template, id: 't-new', name: 'Novo', body: 'Olá', version: 1 });
     await Promise.all([firstSave, secondSave]);
 
-    component['settingsForm'].patchValue({ smsEnabled: true, smsSender: 'ClinicaSol' });
-    const firstSettings = component['saveSettings']();
-    const secondSettings = component['saveSettings']();
+    ui.fill({ smsEnabled: true, smsSender: 'ClinicaSol' }, true);
+    const firstSettings = ui.save(true);
+    const secondSettings = ui.save(true);
     const put = http.expectOne('/api/communications/settings');
     put.flush({ ...settings, saved: true, smsEnabled: true, smsSender: 'ClinicaSol', version: 1 });
     await Promise.all([firstSettings, secondSettings]);
@@ -392,26 +462,27 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
   it('reutiliza a chave de criação após falha e gera outra para um novo modelo', async () => {
     const { fixture, http } = setup();
     await load(http, [], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const url = '/api/communications/templates';
-    component['form'].patchValue({ name: 'Novo', body: 'Olá' });
+    ui.fill({ name: 'Novo', body: 'Olá' });
 
-    const first = component['save']();
+    const first = ui.save();
     const original = http.expectOne(url);
     const key = original.request.headers.get('Idempotency-Key');
     expect(key).toBeTruthy();
     original.error(new ProgressEvent('network error'));
     await first;
 
-    const retry = component['save']();
+    const retry = ui.save();
     const repeated = http.expectOne(url);
     expect(repeated.request.headers.get('Idempotency-Key')).toBe(key);
     repeated.flush({ ...template, id: 'novo', name: 'Novo', body: 'Olá' });
     await retry;
 
-    component['edit'](null);
-    component['form'].patchValue({ name: 'Outro', body: 'Olá' });
-    const next = component['save']();
+    ui.button('Novo modelo').click();
+    fixture.detectChanges();
+    ui.fill({ name: 'Outro', body: 'Olá' });
+    const next = ui.save();
     const nextRequest = http.expectOne(url);
     expect(nextRequest.request.headers.get('Idempotency-Key')).not.toBe(key);
     nextRequest.flush({ ...template, id: 'outro', name: 'Outro' });
@@ -423,11 +494,11 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
     const { fixture, http } = setup();
     await load(http, [template], null);
     fixture.detectChanges();
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
 
-    component['form'].controls.body.setValue('Alterado localmente');
-    const savePromise = component['save']();
+    ui.fill({ body: 'Alterado localmente' });
+    const savePromise = ui.save();
     http
       .expectOne('/api/communications/templates/t1')
       .flush({}, { status: 412, statusText: 'Precondition Failed' });
@@ -450,14 +521,21 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
         b.textContent?.includes('Guardar modelo'),
       )?.disabled,
     ).toBe(true);
-    component['choose'](null);
-    expect(component['editing']()?.id).toBe('t1');
-    await component['save']();
+    ui.button('Novo modelo').click();
+    fixture.detectChanges();
+    expect(ui.field('name').value).toBe(template.name);
+    await ui.save();
     http.expectNone({ method: 'PUT', url: '/api/communications/templates/t1' });
     templatesGet.flush([{ ...template, body: 'Versão recente', version: 5 }]);
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
-    expect(component['editing']()?.version).toBe(5);
+    expect(ui.field('body').value).toBe('Versão recente');
+    ui.fill({ body: 'Nova alteração' });
+    const nextSave = ui.save();
+    const next = http.expectOne('/api/communications/templates/t1');
+    expect(next.request.body.version).toBe(5);
+    next.flush({ ...template, body: 'Nova alteração', version: 6 });
+    await nextSave;
 
     http.verify();
   });
@@ -465,11 +543,11 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
   it('bloqueia a edição e a gravação das definições durante o GET após 412', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
-    component['activeTab'].set('automatic');
+    ui.automatic();
     fixture.detectChanges();
-    const settingsPromise = component['saveSettings']();
+    const settingsPromise = ui.save(true);
     http
       .expectOne('/api/communications/settings')
       .flush({}, { status: 412, statusText: 'Precondition Failed' });
@@ -492,12 +570,16 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
         b.textContent?.includes('Guardar definições'),
       )?.disabled,
     ).toBe(true);
-    await component['saveSettings']();
+    await ui.save(true);
     http.expectNone({ method: 'PUT', url: '/api/communications/settings' });
     settingsGet.flush({ ...settings, version: 4 });
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
-    expect(component['settings']()?.version).toBe(4);
+    const nextSave = ui.save(true);
+    const next = http.expectOne('/api/communications/settings');
+    expect(next.request.body.version).toBe(4);
+    next.flush({ ...settings, version: 5 });
+    await nextSave;
     http.verify();
   });
 });
@@ -581,11 +663,11 @@ describe('Comunicações: estados completos e confirmações', () => {
   it('explica os campos inválidos ao tentar guardar pelo botão real', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
 
-    component['form'].controls.name.setValue('');
-    component['form'].controls.body.setValue('');
+    ui.fill({ name: '' });
+    ui.fill({ body: '' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
     fixture.detectChanges();
@@ -599,14 +681,17 @@ describe('Comunicações: estados completos e confirmações', () => {
     ).toBe('true');
     http.expectNone('/api/communications/templates/t1');
 
-    component['activeTab'].set('automatic');
+    ui.automatic();
     fixture.detectChanges();
-    component['settingsForm'].patchValue({
-      smsEnabled: true,
-      smsSender: '',
-      quietHoursStart: '22:00',
-      reminderHoursBefore: 12.5,
-    });
+    ui.fill(
+      {
+        smsEnabled: true,
+        smsSender: '',
+        quietHoursStart: '22:00',
+        reminderHoursBefore: 12.5,
+      },
+      true,
+    );
     fixture.detectChanges();
     button(page, 'Guardar definições').click();
     fixture.detectChanges();
@@ -622,7 +707,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     http.expectNone('/api/communications/settings');
 
     // Same bound on both ends is also rejected by the API (QuietHours requires start != end).
-    component['settingsForm'].patchValue({ quietHoursEnd: '22:00' });
+    ui.fill({ quietHoursEnd: '22:00' }, true);
     fixture.detectChanges();
     button(page, 'Guardar definições').click();
     fixture.detectChanges();
@@ -651,11 +736,11 @@ describe('Comunicações: estados completos e confirmações', () => {
   it('oferece nova tentativa depois de uma falha de gravação sem perder o formulário', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
 
-    component['form'].controls.body.setValue('Texto novo');
-    const first = component['save']();
+    ui.fill({ body: 'Texto novo' });
+    const first = ui.save();
     http
       .expectOne('/api/communications/templates/t1')
       .flush({}, { status: 503, statusText: 'Service Unavailable' });
@@ -687,13 +772,13 @@ describe('Comunicações: estados completos e confirmações', () => {
     };
     const { fixture, http } = setup();
     await load(http, [template], null, {}, saved);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
 
-    component['activeTab'].set('automatic');
+    ui.automatic();
     fixture.detectChanges();
-    component['settingsForm'].patchValue({ smsEnabled: false, birthdaySmsEnabled: false });
-    void component['saveSettings']();
+    ui.fill({ smsEnabled: false, birthdaySmsEnabled: false }, true);
+    void ui.save(true);
     fixture.detectChanges();
 
     const dialog = page.querySelector('dialog')!;
@@ -707,7 +792,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     expect(page.querySelector('dialog')).toBeNull();
     http.expectNone('/api/communications/settings');
 
-    void component['saveSettings']();
+    void ui.save(true);
     fixture.detectChanges();
     button(page.querySelector('dialog') as HTMLElement, 'Guardar mesmo assim').click();
     const request = http.expectOne('/api/communications/settings');
@@ -721,12 +806,12 @@ describe('Comunicações: estados completos e confirmações', () => {
     const saved = { ...settings, saved: true, reminderTemplateId: 't1' };
     const { fixture, http } = setup();
     await load(http, [template], null, {}, saved);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
 
-    component['activeTab'].set('automatic');
+    ui.automatic();
     fixture.detectChanges();
-    component['settingsForm'].patchValue({ reminderTemplateId: '' });
-    void component['saveSettings']();
+    ui.fill({ reminderTemplateId: '' }, true);
+    void ui.save(true);
     fixture.detectChanges();
 
     const page = fixture.nativeElement as HTMLElement;
@@ -747,7 +832,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     const email = { ...template, id: 'email', channel: 'email' as const };
     const { fixture, http } = setup();
     await load(http, [template, email], null, {}, saved);
-    fixture.componentInstance['activeTab'].set('automatic');
+    screen(fixture).automatic();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     const select = Array.from(page.querySelectorAll('select')).find((field) =>
@@ -771,11 +856,11 @@ describe('Comunicações: estados completos e confirmações', () => {
     const saved = { ...settings, saved: true, reminderTemplateId: 't1' };
     const { fixture, http } = setup();
     await load(http, [template], null, {}, saved);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
 
-    component['form'].controls.active.setValue(false);
-    void component['save']();
+    ui.fill({ active: false });
+    void ui.save();
     fixture.detectChanges();
 
     expect(page.textContent).toContain('Este modelo é usado em «Lembrete antes da marcação»');
@@ -792,29 +877,29 @@ describe('Comunicações: estados completos e confirmações', () => {
   it('«Cancelar» repõe os valores carregados nos dois formulários', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
     fixture.detectChanges();
 
     // «Inserir variável» is user work even though setValue() leaves the control pristine.
     button(page, 'Nome do cliente').click();
     fixture.detectChanges();
-    expect(component['form'].dirty).toBe(true);
+    expect(ui.button('Cancelar').disabled).toBe(false);
     expect(button(page, 'Cancelar').hasAttribute('disabled')).toBe(false);
 
     button(page, 'Cancelar').click();
     fixture.detectChanges();
-    expect(component['form'].controls.body.value).toBe(template.body);
-    expect(component['form'].dirty).toBe(false);
+    expect(ui.field('body').value).toBe(template.body);
+    expect(ui.button('Cancelar').disabled).toBe(true);
 
-    component['activeTab'].set('automatic');
+    ui.automatic();
     fixture.detectChanges();
-    component['settingsForm'].patchValue({ smsSender: 'ClinicaSol' });
-    component['settingsForm'].markAsDirty();
+    ui.fill({ smsSender: 'ClinicaSol' }, true);
+
     fixture.detectChanges();
     button(page, 'Cancelar').click();
     fixture.detectChanges();
-    expect(component['settingsForm'].controls.smsSender.value).toBe('');
+    expect(ui.field('smsSender').value).toBe('');
     http.verify();
   });
 
@@ -830,11 +915,11 @@ describe('Comunicações: estados completos e confirmações', () => {
     fixture.detectChanges();
 
     expect(page.textContent).toContain('alterações por guardar');
-    expect(fixture.componentInstance['editing']()?.id).toBe('t1');
+    expect(screen(fixture).field('name').value).toBe(template.name);
 
     button(page, 'Descartar e trocar').click();
     fixture.detectChanges();
-    expect(fixture.componentInstance['editing']()?.id).toBe('t2');
+    expect(screen(fixture).field('name').value).toBe('Confirmação');
     http.verify();
   });
 
@@ -842,17 +927,17 @@ describe('Comunicações: estados completos e confirmações', () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
     fixture.detectChanges();
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
     const area = page.querySelector('[formControlName="body"]') as HTMLTextAreaElement;
 
-    component['form'].controls.body.setValue('Olá mundo');
+    ui.fill({ body: 'Olá mundo' });
     fixture.detectChanges();
     area.setSelectionRange(4, 4);
-    component['insert']('nome_paciente');
+    ui.button('Nome do cliente').click();
     fixture.detectChanges();
 
-    expect(component['form'].controls.body.value).toBe('Olá {{nome_paciente}}mundo');
+    expect(ui.field('body').value).toBe('Olá {{nome_paciente}}mundo');
     expect(area.selectionStart).toBe(4 + '{{nome_paciente}}'.length);
     http.verify();
   });
@@ -959,7 +1044,7 @@ describe('Comunicações: entrega de modelos ativos', () => {
     const channel = page.querySelector('[formControlName="channel"]') as HTMLSelectElement;
     channel.value = 'email';
     channel.dispatchEvent(new Event('change'));
-    fixture.componentInstance['form'].controls.subject.setValue('Lembrete');
+    screen(fixture).fill({ subject: 'Lembrete' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
     fixture.detectChanges();
@@ -992,7 +1077,7 @@ describe('Comunicações: entrega de modelos ativos', () => {
     const channel = page.querySelector('[formControlName="channel"]') as HTMLSelectElement;
     channel.value = 'email';
     channel.dispatchEvent(new Event('change'));
-    fixture.componentInstance['form'].controls.subject.setValue('Lembrete');
+    screen(fixture).fill({ subject: 'Lembrete' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
     fixture.detectChanges();
@@ -1007,12 +1092,12 @@ describe('Comunicações: entrega de modelos ativos', () => {
     const saved = { ...settings, saved: true, smsEnabled: true, birthdaySmsEnabled: true };
     const { fixture, http } = setup();
     await load(http, [template], null, {}, saved);
-    const component = fixture.componentInstance;
-    component['activeTab'].set('automatic');
+    const ui = screen(fixture);
+    ui.automatic();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
 
-    component['settingsForm'].controls.smsEnabled.setValue(false);
+    ui.fill({ smsEnabled: false }, true);
     fixture.detectChanges();
     button(page, 'Guardar definições').click();
     fixture.detectChanges();
@@ -1047,7 +1132,7 @@ describe('Comunicações: gravação sem perda de trabalho', () => {
     expect(body().disabled).toBe(true);
     button(page, 'Confirmação').click();
     fixture.detectChanges();
-    expect(fixture.componentInstance['editing']()?.id).toBe('t1');
+    expect(screen(fixture).field('name').value).toBe(template.name);
     expect(page.querySelector('dialog')).toBeNull();
 
     request.flush({ ...template, body: 'Texto novo', version: 3 });
@@ -1061,12 +1146,12 @@ describe('Comunicações: gravação sem perda de trabalho', () => {
   it('bloqueia as definições enquanto são guardadas', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
-    component['activeTab'].set('automatic');
+    const ui = screen(fixture);
+    ui.automatic();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
 
-    component['settingsForm'].patchValue({ smsSender: 'ClinicaSol' });
+    ui.fill({ smsSender: 'ClinicaSol' }, true);
     fixture.detectChanges();
     button(page, 'Guardar definições').click();
     fixture.detectChanges();
@@ -1085,10 +1170,10 @@ describe('Comunicações: gravação sem perda de trabalho', () => {
   it('uma falha de permissão na gravação mantém o rascunho e explica o motivo', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     const page = fixture.nativeElement as HTMLElement;
 
-    component['form'].controls.body.setValue('Texto novo');
+    ui.fill({ body: 'Texto novo' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
 
@@ -1162,8 +1247,8 @@ describe('Comunicações: navegação e recuperação', () => {
       .flush({}, { status: 503, statusText: 'Service Unavailable' });
     await new Promise((resolve) => setTimeout(resolve));
     fixture.detectChanges();
-    const component = fixture.componentInstance;
-    component['activeTab'].set('automatic');
+    const ui = screen(fixture);
+    ui.automatic();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
 
@@ -1207,7 +1292,7 @@ describe('Comunções: espera das definições sem estados intermédios', () => 
     expect(save.disabled).toBe(true);
     button(page, 'Confirmação').click();
     fixture.detectChanges();
-    expect(fixture.componentInstance['editing']()?.id).toBe('t1');
+    expect(screen(fixture).field('name').value).toBe(template.name);
     expect(page.querySelector('dialog')).toBeNull();
     http.expectNone('/api/communications/templates/t1');
 
@@ -1273,9 +1358,9 @@ describe('Comunicações: foco no primeiro campo inválido', () => {
     await load(http, [template], null);
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
 
-    component['form'].controls.name.setValue('   ');
+    ui.fill({ name: '   ' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
     fixture.detectChanges();
@@ -1292,12 +1377,12 @@ describe('Comunicações: foco no primeiro campo inválido', () => {
   it('foca o remetente SMS ao tentar guardar definições incompletas', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
-    component['activeTab'].set('automatic');
+    const ui = screen(fixture);
+    ui.automatic();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
 
-    component['settingsForm'].patchValue({ smsEnabled: true, smsSender: '' });
+    ui.fill({ smsEnabled: true, smsSender: '' }, true);
     fixture.detectChanges();
     button(page, 'Guardar definições').click();
     fixture.detectChanges();
@@ -1321,14 +1406,14 @@ describe('Comunicações: contrato de campos de texto', () => {
     await load(http, [], null);
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
 
     button(page, 'Novo modelo').click();
     fixture.detectChanges();
     const channel = page.querySelector('[formControlName="channel"]') as HTMLSelectElement;
     channel.value = 'email';
     channel.dispatchEvent(new Event('change'));
-    component['form'].patchValue({ name: 'Promoções', body: 'Olá {{nome_paciente}}' });
+    ui.fill({ name: 'Promoções', body: 'Olá {{nome_paciente}}' });
     fixture.detectChanges();
 
     button(page, 'Guardar modelo').click();
@@ -1336,14 +1421,14 @@ describe('Comunicações: contrato de campos de texto', () => {
     expect(page.textContent).toContain('Indique o assunto do email.');
     http.expectNone('/api/communications/templates');
 
-    component['form'].controls.subject.setValue('   ');
+    ui.fill({ subject: '   ' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
     fixture.detectChanges();
     expect(page.textContent).toContain('Indique o assunto do email.');
     http.expectNone('/api/communications/templates');
 
-    component['form'].controls.subject.setValue('Novidades do gabinete');
+    ui.fill({ subject: 'Novidades do gabinete' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
     const request = http.expectOne('/api/communications/templates');
@@ -1358,11 +1443,11 @@ describe('Comunicações: contrato de campos de texto', () => {
     await load(http, [], null);
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
 
     button(page, 'Novo modelo').click();
     fixture.detectChanges();
-    component['form'].patchValue({ name: '   ', body: '  ' });
+    ui.fill({ name: '   ', body: '  ' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
     fixture.detectChanges();
@@ -1382,14 +1467,14 @@ describe('Comunicações: overflow e avisos de canal', () => {
   it('a pré-visualização e os campos de eventos estão protegidos contra overflow', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
 
     const preview = page.querySelector('p.whitespace-pre-wrap') as HTMLElement;
     expect(preview.className).toContain('wrap-anywhere');
 
-    component['activeTab'].set('automatic');
+    ui.automatic();
     fixture.detectChanges();
     const labels = Array.from(page.querySelectorAll('label'));
     for (const text of ['Confirmação ao marcar', 'Lembrete (horas antes)']) {
@@ -1411,12 +1496,12 @@ describe('Comunicações: overflow e avisos de canal', () => {
     await load(http, [template], null, {}, saved);
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
 
     const channel = page.querySelector('[formControlName="channel"]') as HTMLSelectElement;
     channel.value = 'email';
     channel.dispatchEvent(new Event('change'));
-    component['form'].controls.subject.setValue('Lembrete');
+    ui.fill({ subject: 'Lembrete' });
     fixture.detectChanges();
     button(page, 'Guardar modelo').click();
     fixture.detectChanges();
@@ -1439,7 +1524,7 @@ describe('Comunicações: erros de gravação e retries', () => {
   it('«Cancelar» limpa o erro de gravação do modelo e das definições', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
+    const ui = screen(fixture);
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
 
@@ -1459,10 +1544,10 @@ describe('Comunicações: erros de gravação e retries', () => {
     fixture.detectChanges();
     expect(page.textContent).not.toContain('temporariamente indisponível');
 
-    component['activeTab'].set('automatic');
+    ui.automatic();
     fixture.detectChanges();
-    component['settingsForm'].patchValue({ smsSender: 'ClinicaSol' });
-    component['settingsForm'].markAsDirty();
+    ui.fill({ smsSender: 'ClinicaSol' }, true);
+
     fixture.detectChanges();
     button(page, 'Guardar definições').click();
     http
@@ -1506,13 +1591,13 @@ describe('Comunicações: erros de gravação e retries', () => {
   it('oferece nova tentativa depois de uma falha de gravação nas definições', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);
-    const component = fixture.componentInstance;
-    component['activeTab'].set('automatic');
+    const ui = screen(fixture);
+    ui.automatic();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     const form = page.querySelector('form[aria-labelledby="automatic-title"]') as HTMLElement;
 
-    component['settingsForm'].patchValue({ smsEnabled: true, smsSender: 'ClinicaSol' });
+    ui.fill({ smsEnabled: true, smsSender: 'ClinicaSol' }, true);
     fixture.detectChanges();
     button(page, 'Guardar definições').click();
     http
