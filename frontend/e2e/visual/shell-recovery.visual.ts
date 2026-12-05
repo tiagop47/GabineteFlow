@@ -273,6 +273,7 @@ test.describe('shell final · toque', () => {
     });
     await page.goto('/agenda');
     // Phones open the list by default; this journey checks the grid card.
+    await page.getByRole('button', { name: /^Mais(?: opções,|$)/ }).tap();
     await page.getByRole('button', { name: 'Grelha', exact: true }).tap();
     await page.locator('.resource-appointment').filter({ hasText: appointment.patientName }).tap();
     const detail = page.getByRole('dialog', { name: 'Detalhes da marcação' });

@@ -1,8 +1,21 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  inject,
+  input,
+  viewChild,
+} from '@angular/core';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { SignedDocumentCopy } from './signing-api';
 import { STROKE_COORD_MAX, strokesToSvgPaths } from './signing-canvas';
+
+/** While set on <html>, printing shows only the signed copy (see styles.css). */
+export const PRINT_ISOLATION_CLASS = 'gf-print-isolated';
 
 const OPTION_LABELS: Record<string, string> = {
   promotionalSms: 'Comunicações promocionais por SMS',
@@ -27,7 +40,7 @@ const OPTION_LABELS: Record<string, string> = {
         </button>
       </div>
 
-      <section gfCard class="signed-copy-sheet flex flex-col gap-5 p-4 md:p-6">
+      <section #sheet gfCard class="signed-copy-sheet flex flex-col gap-5 p-4 md:p-6">
         <p class="m-0 hidden text-xs text-muted print:block!">
           Cópia oficial para arquivo — documento assinado eletronicamente no GabineteFlow.
         </p>
@@ -46,9 +59,11 @@ const OPTION_LABELS: Record<string, string> = {
           </p>
         </header>
 
-        <div class="signed-copy-body text-base leading-relaxed whitespace-pre-wrap text-ink">
-          {{ copy().documentText }}
-        </div>
+        <!-- textContent keeps the exact signed text without template indentation. -->
+        <div
+          class="signed-copy-body text-base leading-relaxed whitespace-pre-wrap text-ink"
+          [textContent]="copy().documentText"
+        ></div>
 
         @if (optionEntries().length > 0) {
           <section
@@ -72,7 +87,7 @@ const OPTION_LABELS: Record<string, string> = {
         }
 
         <section
-          class="grid gap-4 border-t border-line pt-4 md:grid-cols-2"
+          class="signed-copy-proof grid gap-4 border-t border-line pt-4"
           aria-label="Prova de assinatura"
         >
           <div class="flex flex-col gap-2 text-sm">
@@ -124,8 +139,11 @@ const OPTION_LABELS: Record<string, string> = {
     </article>
   `,
   styles: `
+    /* The pad on the reception tablet is about three times wider than tall. */
     .signed-copy-signature {
-      height: 7.5rem;
+      width: 100%;
+      max-width: 28rem;
+      aspect-ratio: 3 / 1;
     }
     @page {
       size: A4;
@@ -137,6 +155,11 @@ const OPTION_LABELS: Record<string, string> = {
         padding: 0;
         background: var(--color-surface);
       }
+      .signed-copy-sheet {
+        box-shadow: none;
+        border-radius: 0;
+      }
+      .signed-copy-proof,
       .signed-copy-signature {
         break-inside: avoid;
       }
@@ -146,6 +169,9 @@ const OPTION_LABELS: Record<string, string> = {
 export class SignedDocumentCopyView {
   readonly copy = input.required<SignedDocumentCopy>();
   readonly timeZone = input<string>('Europe/Lisbon');
+
+  private readonly document = inject(DOCUMENT);
+  private readonly sheet = viewChild.required<ElementRef<HTMLElement>>('sheet');
 
   protected readonly viewBox = `0 0 ${STROKE_COORD_MAX} ${STROKE_COORD_MAX}`;
 
@@ -171,9 +197,42 @@ export class SignedDocumentCopyView {
     }
   });
 
+  constructor() {
+    // While a copy is open, any print (button, Ctrl+P or browser menu) hides the rest of the
+    // app, so the client record behind the dialog never reaches the paper. If a browser skips
+    // `beforeprint`, the output is blank rather than the record.
+    const doc = this.document;
+    const win = doc.defaultView;
+    const prepare = () => this.preparePrintSheet();
+    const release = () => this.removePrintSheet();
+    doc.documentElement.classList.add(PRINT_ISOLATION_CLASS);
+    win?.addEventListener('beforeprint', prepare);
+    win?.addEventListener('afterprint', release);
+    inject(DestroyRef).onDestroy(() => {
+      win?.removeEventListener('beforeprint', prepare);
+      win?.removeEventListener('afterprint', release);
+      release();
+      doc.documentElement.classList.remove(PRINT_ISOLATION_CLASS);
+    });
+  }
+
   protected printCopy(): void {
-    if (typeof window !== 'undefined' && typeof window.print === 'function') {
-      window.print();
-    }
+    const win = this.document.defaultView;
+    if (!win || typeof win.print !== 'function') return;
+    this.preparePrintSheet();
+    win.print();
+  }
+
+  /** Prints a detached copy of the sheet only; it stays hidden on screen. */
+  private preparePrintSheet(): void {
+    this.removePrintSheet();
+    const root = this.document.createElement('div');
+    root.className = 'gf-print-root';
+    root.appendChild(this.sheet().nativeElement.cloneNode(true));
+    this.document.body.appendChild(root);
+  }
+
+  private removePrintSheet(): void {
+    this.document.querySelectorAll('.gf-print-root').forEach((node) => node.remove());
   }
 }

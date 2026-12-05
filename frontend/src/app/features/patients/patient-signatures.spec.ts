@@ -213,9 +213,12 @@ describe('PatientSignatures', () => {
     copyBtn.click();
     fixture.detectChanges();
 
+    // Browser printing is isolated while the copy loads and after it fails.
+    expect(document.documentElement.classList.contains('gf-print-isolated')).toBe(true);
     http.expectOne('/api/documents/doc-1/copy').flush('erro', { status: 500, statusText: 'Erro' });
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(document.documentElement.classList.contains('gf-print-isolated')).toBe(true);
 
     const dialog = fixture.nativeElement.querySelector('gf-dialog') as HTMLElement;
     expect(dialog.querySelector('gf-alert')?.textContent).toBeTruthy();
@@ -257,6 +260,7 @@ describe('PatientSignatures', () => {
 
     expect(dialog.textContent).toContain('Texto assinado.');
     fixture.destroy();
+    expect(document.documentElement.classList.contains('gf-print-isolated')).toBe(false);
   });
 
   it('shows error and retry action when loading team witnesses fails', async () => {
