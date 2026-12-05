@@ -1,6 +1,6 @@
 # Plataforma multi-instância numa VPS partilhada
 
-Decisão de 19–20/11/2026. Cada cliente tem uma instalação com uma empresa e vários gabinetes. A aplicação segue o [contrato de instalação única](INSTALACAO-EMPRESA-UNICA.md). A proposta multiempresa com RLS está arquivada nos branches `wt/f1a` e `wt/f1b`.
+Decisão de 19–20/11/2026. Cada cliente tem uma instalação com uma empresa e vários gabinetes. A aplicação segue o [contrato de instalação única](INSTALACAO-EMPRESA-UNICA.md). A proposta multiempresa com RLS foi rejeitada.
 
 - `compose.plataforma.yaml` executa um PostgreSQL e um Caddy. O Caddy encaminha pelos hostnames e lê um ficheiro por cliente. Só o Caddy publica portas na Internet. A rede `gf-plataforma-admin` serve apenas o PostgreSQL e os processos Admin; cada cliente tem uma rede Docker dedicada (`gf-cliente-<slug>`) ligada apenas ao PostgreSQL, ao Caddy e à sua aplicação, impedindo acesso direto de uma aplicação a qualquer Admin ou a aplicações de outros clientes.
 - `compose.cliente.yaml` é o modelo único. Cada projeto Compose executa uma API com Angular e workers, e aplica migrations em processos de execução única. Cada cliente tem configuração, limites de recursos e chaves próprios.

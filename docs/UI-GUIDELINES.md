@@ -2,45 +2,39 @@
 
 ## 1. Âmbito
 
-Qualquer ecrã novo ou alterado segue este guia. Decidir aqui os casos novos antes de implementar. Manter percursos claros e consistentes para a receção, incluindo portátil e telemóvel.
+Todo o ecrã novo/alterado segue este guia; decidir aqui casos novos antes de implementar. Percursos consistentes para receção, portátil e telemóvel.
 
 ## 2. Tailwind CSS v4 e componentes partilhados
 
-Tailwind v4 usa os tokens de `src/tokens.css` e o plugin de `frontend/.postcssrc.json`. As páginas compõem as primitivas de `src/app/shared/ui/`; os diálogos usam `<dialog>` nativo e a gaveta usa um `<aside>` com fundo sobreposto. Não acrescentar outra biblioteca visual nem variantes locais para controlos repetidos.
+Tailwind v4 (`frontend/.postcssrc.json`), tokens de `src/tokens.css` e primitivas de `src/app/shared/ui/`. Diálogos `<dialog>` nativos, gaveta `<aside>` com fundo sobreposto. Sem outra biblioteca visual ou variantes locais de controlos repetidos.
 
-`frontend/src/styles.css` e `tailwind.css` fixam a ordem `theme`, `base`, `legacy`, `components`, `utilities`. O preflight está integrado. A camada `legacy` conserva os estilos de elementos nativos, impressão, acessibilidade e a conversão de tabelas em cartões no telemóvel. Os templates usam primitivas e utilitários para os restantes estilos. Rever os percursos visuais antes de alterar a ordem das camadas.
-
-A fonte Inter é servida localmente por `@fontsource`, sem pedidos ao Google Fonts.
+`styles.css`/`tailwind.css`: ordem `theme`, `base`, `legacy`, `components`, `utilities`, com preflight. `legacy` conserva elementos nativos, impressão, acessibilidade e tabelas móveis; restantes estilos em primitivas/utilitários. Rever percursos visuais antes de mudar camadas. Inter local via `@fontsource`, sem Google Fonts.
 
 ## 3. Tokens (`src/tokens.css`)
 
-[tokens.css](../frontend/src/tokens.css) é a fonte dos valores de `@theme static`, incluindo cor, raio, sombra, escala tipográfica pública e movimento. Usar primeiro nomes semânticos e reservar a escala de marca para casos específicos. Usar os tokens de duração e suavização de movimento, incluindo `--duration-micro`, `--duration-panel` e `--ease-motion`.
+[tokens.css](../frontend/src/tokens.css) é a fonte de `@theme static` (cor, raio, sombra, tipografia pública, movimento). Preferir nomes semânticos; escala de marca só em casos específicos. Movimento usa `--duration-micro`, `--duration-panel`, `--ease-motion`.
 
-**Raios e sombras (páginas públicas Material 3):** além da escala interna (`--radius-sm` 6px, `--radius-md` 10px, `--radius-lg` 14px, `--shadow-card`), as páginas públicas usam `--radius-xl` (20px, cartões de serviços, equipa e novidades), `--radius-2xl` (28px, capa do hero, equipamentos, estabelecimentos e painéis principais), `--shadow-card-hover` (elevação subtil no hover de cartões clicáveis e capa) e `--shadow-bar` (barras fixas/flutuantes). Botões principais e etiquetas de estado usam `rounded-full`. Com `gfButton`, usar `rounded-full!` para prevalecer sobre o raio do botão base. As etiquetas sobre fotografias usam `--shadow-public-pill`. As cinco paletas `public-tone-*` das ilustrações sem fotografia combinam superfícies e cores semânticas existentes.
-
-**Tipografia** — nas áreas internas, só estes tamanhos (classes Tailwind): `text-xs` 12px (legendas, nunca abaixo), `text-sm` 14px (tabelas, ajuda), `text-base` 16px (corpo, campos), `text-lg` 18px (títulos de cartão), `text-xl` 20px, `text-2xl` 24px (título de página no telemóvel), `text-3xl` 30px (título de página). Nas **páginas públicas**, acrescem os tokens fluidos `text-public-display` (`clamp(2.125rem, 3.8vw, 3.375rem)`, H1 do hero) e `text-public-headline` (`clamp(1.625rem, 2.4vw, 2.25rem)`, H2 de secção), além de `text-4xl`/`text-5xl`. Sem *eyebrows* decorativos em maiúsculas. Pesos: 400 texto, 500 rótulos/botões, 600 títulos. Uma só família; números de tabelas, horas e totais com `tabular-nums`.
-
-**Páginas públicas (`/g/:slug`, `/lojas`, `/marcar/:slug`):** linguagem genérica e neutra. Referir o estabelecimento pelo nome e usar «Marcar» nas ações de marcação. Mostrar «Pedido sujeito a confirmação.» uma vez nas secções em que se aplica. A secção de equipamentos mostra uma única nota «Horários estimados, sujeitos a confirmação.». Alvos interativos ≥ 44 px (`min-h-11` / `min-h-12`). Ordem fixa das secções em `/g/:slug`: Hero → (Os meus pedidos) → Serviços → Equipamentos → Equipa → Sobre/Novidades → Contactos e localização → Rodapé; quando o estabelecimento publica equipamentos e tem poucos serviços (`≤ 2`), Equipamentos antecede Serviços.
-
-**Espaçamento** — escala de 4px do Tailwind (`1`=4px … `8`=32px). Padding de cartão `p-6` (desktop) / `p-4` (telemóvel); espaço entre secções `gap-6`; entre campos `gap-4`.
-
-**Proibido nas features:** cores hexadecimais, `font-size` em px, valores arbitrários (`text-[13px]`, `bg-[#64748b]`, `mt-[7px]`), `font-family`, sombras próprias. Se for preciso um valor novo, entra aqui com justificação.
+- Raios internos: sm=6px, md=10px, lg=14px; `--shadow-card`. Públicos: xl=20px (serviços/equipa/novidades), 2xl=28px (hero/equipamentos/estabelecimentos/painéis), `--shadow-card-hover` (cartões clicáveis/capa), `--shadow-bar` (barras fixas/flutuantes), `--shadow-public-pill` (etiquetas sobre fotos). Ações principais/estados: `rounded-full`; com `gfButton`, `rounded-full!`. Cinco paletas `public-tone-*` combinam cores/superfícies semânticas para ilustrações sem foto.
+- Tipografia interna: `text-xs` 12px (mínimo, legendas), sm 14 (tabelas/ajuda), base 16 (corpo/campos), lg 18 (cartão), xl 20, 2xl 24 (título móvel), 3xl 30 (página). Pública: também `text-4xl`/`text-5xl`, `text-public-display` (`clamp(2.125rem, 3.8vw, 3.375rem)`, H1 hero) e `text-public-headline` (`clamp(1.625rem, 2.4vw, 2.25rem)`, H2). Sem eyebrows decorativos em maiúsculas. Pesos 400 texto, 500 rótulos/botões, 600 títulos; uma família; números/horas/totais com `tabular-nums`.
+- Público (`/g/:slug`, `/lojas`, `/marcar/:slug`): linguagem neutra, nome do estabelecimento, ação «Marcar». «Pedido sujeito a confirmação.» uma vez nas secções aplicáveis; equipamentos com uma nota «Horários estimados, sujeitos a confirmação.». Alvos ≥44px (`min-h-11`/`min-h-12`). Ordem `/g/:slug`: Hero → (Os meus pedidos) → Serviços → Equipamentos → Equipa → Sobre/Novidades → Contactos/localização → Rodapé; com equipamentos publicados e ≤2 serviços, Equipamentos antes de Serviços.
+- Espaçamento: escala Tailwind de 4px; cartões `p-6` desktop/`p-4` móvel, secções `gap-6`, campos `gap-4`.
+- Proibidos nas features: hex, `font-size` em px, valores arbitrários, `font-family`, sombras próprias. Valores novos exigem justificação neste guia.
 
 ## 4. Layout
 
 **Shell**
 
-Ação principal a um clique no topo da barra lateral: **POS** (`/vendas`, visível com `Finance.Read`), em tom suave para o verde sólido ficar reservado à ação principal de cada página. Menu principal: Hoje, Agenda (ou «A minha agenda»), Máquinas, Clientes e Caixa, conforme capacidades atuais. Abaixo de um separador, três grupos recolhíveis começam fechados e abrem automaticamente ao entrar numa das suas rotas: **Negócio** (Relatórios, Comunicações, Agenda Inteligente, Marcação online), **Catálogo e equipa** (Artigos, Máquinas e equipamentos, Funcionários, Horários) e **Definições** (Gabinetes, Configuração, Módulos, O meu gabinete). `/vendas` e `/vendas/historico` destacam **POS**, não Caixa. Os grupos conservam as condições de visibilidade de cada destino.
+**POS** (`/vendas`, `Finance.Read`) a um clique no topo da barra lateral, tom suave; verde sólido reservado à ação principal da página. Menu conforme capacidades: Hoje, Agenda/«A minha agenda», Máquinas, Clientes, Caixa. Após separador, grupos inicialmente fechados, abertos automaticamente na sua rota: **Negócio** (Relatórios, Comunicações, Agenda Inteligente, Marcação online); **Catálogo e equipa** (Artigos, Máquinas e equipamentos, Funcionários, Horários); **Definições** (Gabinetes, Configuração, Módulos, O meu gabinete). Preservar condições de visibilidade. `/vendas` e `/vendas/historico` destacam POS.
 
-- Desktop (≥1024px): barra lateral fixa de 256px com navegação e conta no rodapé. No cabeçalho, o seletor de gabinete fica à esquerda e o papel e fuso ficam à direita.
-- Tablet/telemóvel (<1024px): botão de menu e gabinete na barra superior. O logótipo e os destinos ficam na gaveta lateral, com itens de pelo menos 48 px e indicação em pílula do destino ativo. Tocar no botão ou deslizar para a direita a partir dele abre a gaveta. Deslizar para a esquerda dentro da gaveta, tocar em «Fechar menu», tocar fora, premir Escape ou navegar fecha-a. O conteúdo começa abaixo da barra superior. A gaveta, o rodapé, as ações do POS e as notificações respeitam a área segura inferior reportada pelo browser.
-- **Precisa de ajuda?** Entrada discreta no rodapé da barra lateral, acima da conta, só com `supportContact` na sessão e papel de líder ou responsável de gabinete (sem botão flutuante). Abre um `gf-dialog` com nome, horário e as ações WhatsApp (`https://wa.me/<dígitos>?text=` com «Olá, preciso de ajuda com o GabineteFlow.», sem dados de clientes nem IDs), «Ligar» (`tel:`) e «Email» (`mailto:`), apenas para os canais configurados. Fecha sozinho quando o contacto deixa de existir na sessão. Aberto a partir da gaveta em ecrã compacto, a gaveta continua visível mas deixa de ser modal (sem `role="dialog"` nem `aria-modal`), para haver um só modal. Sem estados próprios de carregamento ou erro: os dados chegam com a sessão e, sem contacto válido, a entrada não aparece.
-- Conteúdo com largura máxima `max-w-7xl`, padding `px-4 md:px-8`, `py-6 md:py-8`.
-- A rota inicial é **Hoje** (`/hoje`), com a agenda a um clique; `GET /api/today` alimenta o resumo do dia. Ordem: A seguir, Precisa de si, totais e packs. Num dia sem marcações, quem gere a equipa e a configuração vê primeiro «Primeiros passos» enquanto faltar um serviço ou um profissional ativo; uma falha de leitura não mostra nada e os horários são apresentados como opcionais. Cada navegação coloca o foco em `#main` e anuncia o título da página numa região viva (`aria-live="polite"`).
+- ≥1024px: lateral fixa 256px, conta no rodapé; cabeçalho com gabinete à esquerda, papel/fuso à direita.
+- <1024px: barra superior com botão menu/gabinete; logótipo/destinos na gaveta, itens ≥48px e destino ativo em pílula. Abrir por botão ou gesto à direita iniciado nele; fechar por gesto à esquerda dentro, «Fechar menu», toque fora, Escape ou navegação. Conteúdo abaixo da barra. Gaveta, rodapé, ações POS e notificações respeitam área segura inferior.
+- **Precisa de ajuda?** No rodapé lateral acima da conta, só com `supportContact` e líder/responsável, sem botão flutuante. `gf-dialog` com nome, horário e canais configurados: WhatsApp (`https://wa.me/<dígitos>?text=`; «Olá, preciso de ajuda com o GabineteFlow.», sem dados de clientes/IDs), «Ligar» (`tel:`), «Email» (`mailto:`). Fecha se contacto desaparecer da sessão. Em compacto, a gaveta permanece visível mas perde `role="dialog"`/`aria-modal` para existir um só modal. Dados na sessão; sem contacto válido, omitir entrada; sem carga/erro próprios.
+- Conteúdo `max-w-7xl`, `px-4 md:px-8`, `py-6 md:py-8`.
+- Entrada **Hoje** (`/hoje`, `GET /api/today`), agenda a um clique. Ordem: A seguir → Precisa de si → totais → packs. Dia vazio: gestores de equipa/configuração veem «Primeiros passos» se faltar serviço/profissional ativo; falha de leitura omite cartão, horários opcionais. Navegação foca `#main` e anuncia título (`aria-live="polite"`).
 
-**Atualidade de Hoje:** leitura manual por «Atualizar» e periódica a cada 60 segundos com a página visível, sem sobrepor pedidos nem substituir dados por esqueletos a cada atualização. «A seguir»/«A decorrer» usam o instante do servidor mais o tempo monotónico decorrido, não a hora civil do navegador. Contagens correspondem à última leitura do servidor, cuja hora no fuso do gabinete fica visível («Atualizado às HH:mm»); a data aparece quando a leitura é de outro dia. Uma falha transitória conserva o resumo identificado como antigo; mudança de dia avisa e deixa de apresentar a lista anterior como consultas de hoje. Respostas 401/403/404 removem o resumo. Destruição/mudança de sessão ou gabinete cancela leituras e impede respostas antigas; página oculta suspende atualização periódica. Isto não é atualização em tempo real por push.
+**Atualidade de Hoje:** manual e a cada 60s visíveis, sem sobrepor pedidos ou repor esqueletos. A seguir/A decorrer: instante do servidor + tempo monotónico, nunca relógio civil do browser. Contagens da última leitura, hora no fuso («Atualizado às HH:mm») e data se outro dia. Falha transitória conserva dados identificados como antigos; mudança de dia avisa sem os apresentar como marcações de hoje. 401/403/404 limpam resumo. Destruição/troca de sessão ou gabinete cancela leituras/rejeita respostas antigas; página oculta suspende atualização. Sem push.
 
-**Atualização da aplicação:** o build de produção grava `DEPLOY_REVISION` no documento carregado (`gf-revision`). A aplicação compara essa revisão com `/health/live`, sem cache, ao abrir, ao recuperar foco/visibilidade e a cada cinco minutos visíveis, sem pedidos sobrepostos. Uma diferença apresenta «Nova versão disponível — Atualizar». Falhas de rede conservam o último aviso confirmado. Atualizar pede primeiro para guardar ou descartar formulários alterados, cestos, contagens de outros dias e movimentos/vendas por resolver, ou aguardar operações de escrita em curso. Builds sem revisão (`development`) e páginas públicas não consultam a revisão. Confirmar o percurso num deploy HTTPS antes da aceitação em produção.
+**Atualização da aplicação:** produção grava `DEPLOY_REVISION` em `gf-revision`. Comparar com `/health/live` sem cache ao abrir, recuperar foco/visibilidade e cada 5 minutos visíveis, sem sobreposição. Diferença: «Nova versão disponível — Atualizar»; falha de rede conserva aviso confirmado. Antes de atualizar, guardar/descartar formulários, cestos, contagens de outros dias e movimentos/vendas por resolver; aguardar escritas em curso. `development` sem revisão e páginas públicas não consultam. Aceitação exige deploy HTTPS.
 
 **Cabeçalho de página** (componente `gf-page-header`, igual em todas as rotas):
 
@@ -71,11 +65,11 @@ Implementação em `frontend/src/app/shared/ui/primitives.ts`, exportação `UI_
 | Cabeçalho de página | `gf-page-header` em `page-header.ts`. Seguir a secção 4 |
 | Aviso temporário | `ToastService` e `gf-toast-outlet` em `toast.ts` |
 
-Avisos temporários vivem em `frontend/src/app/shared/ui/toast.ts`: `ToastService.show(mensagem, { tone, actionLabel, action, duration })` e um único `<gf-toast-outlet />` no shell. Confirmam uma ação sem bloquear o ecrã, duram 8 segundos por omissão e anunciam em `role="status"`; a ação opcional serve para anular. Não usar para erros que exigem decisão — esses ficam em `gf-alert` junto ao controlo.
+`ToastService.show(mensagem, { tone, actionLabel, action, duration })` em `toast.ts`, único `<gf-toast-outlet />` no shell: confirmação não bloqueante, 8s por omissão, `role="status"`, ação opcional para anular. Erros que exigem decisão ficam em `gf-alert` junto ao controlo.
 
-Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõem estas primitivas; alterações de linguagem visual fazem-se aqui e nos tokens. Campos não substituem ReactiveForms/validação de domínio. Tabelas não acrescentam roles ARIA que substituam a semântica nativa. As badges incluem texto para não depender apenas da cor.
+Compor primitivas; novas variantes visuais só aqui/tokens. Campos preservam ReactiveForms e validação de domínio; tabelas mantêm semântica HTML sem roles substitutos; badges têm texto.
 
-`gfButton` dispõe ícone/texto em linha por omissão. A variante `quiet` em linha usa espaçamento horizontal zero por omissão para alinhar o seu texto com o conteúdo adjacente quando o botão tem a largura do conteúdo. Mantém um alvo de pelo menos 44 × 44 px e o contorno de foco. Para cartões de ação com vários campos, usar `layout="stack"` com disposição vertical, alinhamento à esquerda e quebra normal. O conteúdo continua a precisar de largura limitada e quebra de palavras quando pode conter identificadores ou nomes sem espaços.
+`gfButton`: ícone/texto em linha; `quiet` sem espaçamento horizontal quando à largura do conteúdo, alinhado ao texto adjacente; alvo ≥44×44px e foco visível. Cartões com vários campos usam `layout="stack"`: vertical, alinhado à esquerda, quebra normal; limitar largura e quebrar nomes/IDs sem espaços.
 
 ## 6. Conteúdo e linguagem
 
@@ -90,15 +84,13 @@ Não inventar variantes locais de cor, tamanho ou sombra. Novas features compõe
 
 ## 7. Acessibilidade
 
-Mínimo obrigatório. `npm run lint:contrast` corre no gate. O `axe-core`, o transbordo e os alvos de toque são verificados pela regressão visual (`npm run e2e:visual`), que **não** corre no gate: executá-la antes de entregar alterações visuais.
-
-
-- Contraste WCAG AA: texto normal ≥ 4.5:1, texto grande e ícones ≥ 3:1. Os pares texto/fundo dos tokens foram medidos (muted 5,1–5,8; estados sobre o fundo suave 4,6–5,8; branco sobre brand-700 8,5). Cores novas só com medição. Verificação automática com `npm run lint:contrast` (`frontend/scripts/contrast-audit.mjs`): recalcula estes pares a partir de `tokens.css` e falha abaixo do mínimo, correndo também no gate `scripts/Validar.ps1`.
-- Letra mínima 12px; corpo 16px nos campos (evita zoom automático no iOS). O mesmo script falha qualquer `font-size` abaixo de 12px em `frontend/src`; exceção única e documentada: o talão térmico (`shared/thermal-ticket.ts`), impresso em papel de 80mm, onde 10–11px mantém o ticket dentro da rolagem.
-- Foco visível em tudo o que é interativo (`focus-visible:outline-2 outline-offset-2 outline-brand-700`, igual nas primitivas e nos controlos legados; ≥3:1 sobre surface, canvas e subtle, verificado por `npm run lint:contrast`).
-- Alvos de toque ≥ 44px (`min-h-11` / `size-11`; fasquia do produto acima do mínimo de 24×24 px da WCAG 2.2 AA 2.5.8).
-- Associar rótulo e erro ao campo. Botões só com ícone precisam de `aria-label`. Mostrar estados com texto.
-- Navegação completa por teclado; diálogos devolvem o foco ao elemento que os abriu e a mudança de rota coloca o foco no conteúdo principal (`#main`) e anuncia o título.
+- WCAG AA: texto ≥4,5:1; texto grande/ícones ≥3:1. Medir cores novas. `npm run lint:contrast` (`contrast-audit.mjs`) recalcula pares de `tokens.css`, verifica no gate. Pares medidos: muted 5,1–5,8; estados/fundo suave 4,6–5,8; branco/brand-700 8,5.
+- Letra ≥12px; campos 16px para evitar zoom iOS. Script rejeita `font-size` <12px em `frontend/src`; única exceção documentada: `thermal-ticket.ts` em papel 80mm, 10–11px.
+- Foco em todos os interativos: `focus-visible:outline-2 outline-offset-2 outline-brand-700`, primitivas/legados; ≥3:1 em surface/canvas/subtle, verificado por lint.
+- Alvos ≥44px (`min-h-11`/`size-11`), acima do mínimo WCAG 2.2 AA 2.5.8.
+- Associar label/erro ao campo; ícones com `aria-label`; estados com texto.
+- Teclado completo; diálogos restauram foco no invocador; rota foca `#main` e anuncia título.
+- `npm run e2e:visual` verifica axe, transbordo e alvos antes de entregar alterações visuais; não corre no gate.
 
 ## 8. Responsivo
 
