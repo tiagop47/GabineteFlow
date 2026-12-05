@@ -263,7 +263,12 @@ if (Test-Path -LiteralPath (Join-Path '$stubStateEscaped' 'fail-audit.txt')) {
 Write-Host 'Audit stub ok'
 exit 0
 "@
-    Write-Text (Join-Path $repo 'scripts\tests\Auditar-Dependencias.Tests.ps1') "Write-Host 'Audit tests stub ok'; exit 0"
+    Write-Text (Join-Path $repo 'scripts\tests\Auditar-Dependencias.Tests.ps1') @"
+`$stamp = [DateTime]::UtcNow.Ticks.ToString('D20') + '-' + [Guid]::NewGuid().ToString('N')
+[IO.File]::WriteAllText((Join-Path '$stubCallsEscaped' "`$stamp.log"), "audit-tests`n")
+Write-Host 'Audit tests stub ok'
+exit 0
+"@
     Write-Text (Join-Path $repo 'scripts\tests\Validar.Tests.ps1') @"
 `$stamp = [DateTime]::UtcNow.Ticks.ToString('D20') + '-' + [Guid]::NewGuid().ToString('N')
 [IO.File]::WriteAllText((Join-Path '$stubCallsEscaped' "`$stamp.log"), "validar-self-tests`n")
@@ -296,7 +301,7 @@ exit 0
     #    - Runs the 4 frontend lint targets in Phase 2, plus the isolated frontend test (Finding 4 coverage)
     #    - Runs the isolated frontend test BEFORE dotnet build (Vitest must not compete with MSBuild)
     #    - Runs dependency audit BEFORE starting Docker containers (Finding 3 regression)
-    #    - Skips Validar.Tests.ps1 when scripts/ did not change (Finding 3 regression)
+    #    - Skips Validar.Tests.ps1 and Auditar-Dependencias.Tests.ps1 when scripts/ did not change (Finding 3 regression)
     #    - Exits 0 even when docker rm -fv returns exit code 1 (anomaly regression)
     #    - Writes .local/validar/last-completo.json
     Invoke-Scenario 'completo-sem-flags-corre-vps-e-auditoria-antes-docker' @() -ExpectedExit 0 `
@@ -308,7 +313,7 @@ exit 0
             'dotnet csharpier check .', 'dotnet build', 'dotnet test', 'dotnet-env-pg=SET', 'dotnet-env-maria=SET',
             'instalar-test.sh', 'atualizar-test.sh', 'publicar-test.sh', 'backup-agent-test.sh', 'gf-clientes-test.sh', 'docker rm -fv'
         ) `
-        -CallsMustNotContain @('validar-self-tests') `
+        -CallsMustNotContain @('validar-self-tests', 'audit-tests') `
         -ExtraAssert {
             param($out, $calls, $r)
             $idxAudit = $calls.IndexOf('audit-deps')
@@ -334,11 +339,11 @@ exit 0
         -CallsContain @('audit-deps') `
         -CallsMustNotContain @('docker run')
 
-    # 5. Full gate when scripts/ changed: runs Validar.Tests.ps1 (Finding 3 regression).
+    # 5. Full gate when scripts/ changed: runs Auditar-Dependencias.Tests.ps1 and Validar.Tests.ps1 (Finding 3 regression).
     Invoke-Scenario 'completo-corre-validar-tests-quando-scripts-muda' @() -ExpectedExit 0 `
         -StateFiles @{ 'changed.txt' = "scripts/Validar.ps1`n" } `
         -OutputContains @('Validacao local concluida') `
-        -CallsContain @('validar-self-tests', 'instalar-test.sh')
+        -CallsContain @('audit-tests', 'validar-self-tests', 'instalar-test.sh')
 
     # 6. Full gate (unchanged package.json, package-lock.json, node_modules/.package-lock.json): skips npm ci, still runs VPS!
     Invoke-Scenario 'completo-ignora-npm-ci-com-triplo-hash' @() -ExpectedExit 0 `
@@ -462,7 +467,7 @@ exit 0
     # 17. -DryRun never runs docker, dotnet or npm, shows the isolated frontend test before Phase 2, and does not write receipt!
     Invoke-Scenario 'dryrun-sem-efeitos' @('-DryRun') -ExpectedExit 0 `
         -StateFiles @{ 'changed.txt' = "docs/TESTES.md`n" } `
-        -OutputContains @('Plano (-DryRun / Gate completo)', 'sempre obrigatorio no gate completo', 'frontend test (isolado', 'Frontend: format:check, lint, lint:ui, lint:contrast | Backend: dotnet build') `
+        -OutputContains @('Plano (-DryRun / Gate completo)', 'sempre obrigatorio no gate completo', 'frontend test (isolado', 'Frontend: format:check, lint, lint:ui, lint:contrast | Backend: dotnet build', 'IGNORAR] scripts/tests/Auditar-Dependencias.Tests.ps1') `
         -CallsMustNotContain @('docker ', 'dotnet ', 'npm ') `
         -ExtraAssert {
             param($out, $calls, $r)
@@ -473,6 +478,16 @@ exit 0
             }
             if (Test-Path -LiteralPath (Join-Path $r '.local\validar\last-completo.json')) { return 'DryRun nao deve gravar recibo' }
         }
+
+    # 18. Full-gate -DryRun with scripts/ changed plans both script test suites; without scripts/ it ignores them.
+    Invoke-Scenario 'dryrun-scripts-mudanca-corre-testes-scripts' @('-DryRun') -ExpectedExit 0 `
+        -StateFiles @{ 'changed.txt' = "scripts/Validar.ps1`n" } `
+        -OutputContains @('CORRER] scripts/tests/Auditar-Dependencias.Tests.ps1 (alteracoes em scripts/)', 'CORRER] scripts/tests/Validar.Tests.ps1 (alteracoes em scripts/)') `
+        -CallsMustNotContain @('docker ', 'dotnet ', 'npm ')
+    Invoke-Scenario 'dryrun-sem-scripts-ignora-testes-scripts' @('-DryRun') -ExpectedExit 0 `
+        -StateFiles @{ 'changed.txt' = "docs/TESTES.md`n" } `
+        -OutputContains @('IGNORAR] scripts/tests/Auditar-Dependencias.Tests.ps1 (sem alteracoes em scripts/)', 'IGNORAR] scripts/tests/Validar.Tests.ps1 (sem alteracoes em scripts/)') `
+        -CallsMustNotContain @('docker ', 'dotnet ', 'npm ')
 }
 finally {
     $resolvedWork = [IO.Path]::GetFullPath($workRoot)

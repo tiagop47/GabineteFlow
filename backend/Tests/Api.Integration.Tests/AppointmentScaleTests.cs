@@ -10,6 +10,7 @@ namespace GabineteFlow.Api.Integration.Tests;
 // Scheduling must not slow down as history grows: with years of past appointments, the queries behind
 // slot search, booking, the agenda and the shared team agenda have to stay on index ranges. Asserted with
 // PostgreSQL's own counter of full table scans, on the SQL the application really generates.
+[Collection(SerialMeasurementCollection.Name)]
 public sealed class AppointmentScaleTests(PostgresFixture fixture, ITestOutputHelper output)
     : IClassFixture<PostgresFixture>
 {
