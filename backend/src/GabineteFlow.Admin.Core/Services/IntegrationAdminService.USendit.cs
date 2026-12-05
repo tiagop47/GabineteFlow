@@ -117,8 +117,30 @@ public sealed partial class IntegrationAdminService
             request.PricePerSegmentInternational,
             request.DailyLimitOrg,
             request.DailyLimitPlatform,
-            request.Endpoint
+            NormalizeAndValidateUSenditEndpoint(request.Mode, request.Endpoint)
         );
+
+    private static string NormalizeAndValidateUSenditEndpoint(string mode, string? rawEndpoint)
+    {
+        var host = mode == "Live" ? "api.usendit.pt" : "apitest.usendit.pt";
+        var endpoint = string.IsNullOrWhiteSpace(rawEndpoint)
+            ? $"https://{host}/v2/remoteusendit.asmx"
+            : rawEndpoint.Trim().TrimEnd('/');
+        if (
+            !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+            || uri.Scheme != "https"
+            || !uri.IsDefaultPort
+            || !string.IsNullOrEmpty(uri.UserInfo)
+            || !string.IsNullOrEmpty(uri.Query)
+            || !string.IsNullOrEmpty(uri.Fragment)
+            || !uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)
+            || uri.AbsolutePath != "/v2/remoteusendit.asmx"
+        )
+            throw new AdminConflictException(
+                "Use o endpoint oficial uSendit correspondente ao modo selecionado."
+            );
+        return $"https://{host}/v2/remoteusendit.asmx";
+    }
 
     public async Task<TestIntegrationResult> TestUSenditIntegrationAsync(
         ConfigureUSenditIntegrationRequest request,
@@ -135,21 +157,15 @@ public sealed partial class IntegrationAdminService
         if (request.Mode is not ("Live" or "Sandbox"))
             return new(false, "Escolha o modo Sandbox ou Live.", null);
 
-        var host = request.Mode == "Live" ? "api.usendit.pt" : "apitest.usendit.pt";
-        var endpoint = string.IsNullOrWhiteSpace(request.Endpoint)
-            ? $"https://{host}/v2/remoteusendit.asmx"
-            : request.Endpoint.TrimEnd('/');
-        if (
-            !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
-            || uri.Scheme != "https"
-            || !uri.IsDefaultPort
-            || !string.IsNullOrEmpty(uri.UserInfo)
-            || !string.IsNullOrEmpty(uri.Query)
-            || !string.IsNullOrEmpty(uri.Fragment)
-            || !uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)
-            || uri.AbsolutePath != "/v2/remoteusendit.asmx"
-        )
-            return new(false, "Use o endpoint oficial uSendit correspondente ao modo selecionado.", null);
+        string endpoint;
+        try
+        {
+            endpoint = NormalizeAndValidateUSenditEndpoint(request.Mode, request.Endpoint);
+        }
+        catch (AdminConflictException error)
+        {
+            return new(false, error.Message, null);
+        }
         if (httpClients is null)
             return new(false, "O serviço de teste de credenciais não está configurado.", null);
 
@@ -171,48 +187,9 @@ public sealed partial class IntegrationAdminService
                     null
                 );
 
-            var body = await response.Content.ReadAsStringAsync(ct);
-            var xml = System.Xml.Linq.XDocument.Parse(body);
-            var states = xml.Descendants()
-                .Where(x => x.Name.LocalName == "AuthenticateResultStatus")
-                .ToArray();
-            var balances = xml.Descendants().Where(x => x.Name.LocalName == "UserCredits").ToArray();
-            if (states.Length != 1)
-                return new(
-                    false,
-                    "Resposta uSendit inválida: não foi possível confirmar a autenticação.",
-                    null
-                );
-            var state = states[0].Value.Trim();
-            if (state is not ("0" or "SUCCESS"))
-                return new(
-                    false,
-                    state switch
-                    {
-                        "1" or "USER_UNKNOWN" =>
-                            "Credenciais recusadas pela uSendit. Verifique o utilizador e a palavra-passe.",
-                        "2" or "PENDING_SMS_CONFIRMATION_CODE" =>
-                            "A conta uSendit aguarda confirmação por SMS no portal do fornecedor.",
-                        _ => "A uSendit não confirmou a autenticação. Tente novamente mais tarde.",
-                    },
-                    null
-                );
-            if (
-                balances.Length != 1
-                || !int.TryParse(
-                    balances[0].Value,
-                    System.Globalization.NumberStyles.None,
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    out var credits
-                )
-                || credits < 0
-            )
-                return new(false, "Conta autenticada, mas a uSendit não devolveu um saldo válido.", null);
-            return new(
-                true,
-                $"Credenciais válidas · {credits} créditos disponíveis ({request.Mode}). Não foi enviado nenhum SMS. O teste não valida o remetente nem o tipo de utilizador.",
-                request.Mode,
-                credits
+            return ReadUSenditAuthenticationResult(
+                await response.Content.ReadAsStringAsync(ct),
+                request.Mode
             );
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -228,5 +205,45 @@ public sealed partial class IntegrationAdminService
                 null
             );
         }
+    }
+
+    private static TestIntegrationResult ReadUSenditAuthenticationResult(string body, string mode)
+    {
+        var xml = System.Xml.Linq.XDocument.Parse(body);
+        var states = xml.Descendants().Where(x => x.Name.LocalName == "AuthenticateResultStatus").ToArray();
+        var balances = xml.Descendants().Where(x => x.Name.LocalName == "UserCredits").ToArray();
+        if (states.Length != 1)
+            return new(false, "Resposta uSendit inválida: não foi possível confirmar a autenticação.", null);
+        var state = states[0].Value.Trim();
+        if (state is not ("0" or "SUCCESS"))
+            return new(
+                false,
+                state switch
+                {
+                    "1" or "USER_UNKNOWN" =>
+                        "Credenciais recusadas pela uSendit. Verifique o utilizador e a palavra-passe.",
+                    "2" or "PENDING_SMS_CONFIRMATION_CODE" =>
+                        "A conta uSendit aguarda confirmação por SMS no portal do fornecedor.",
+                    _ => "A uSendit não confirmou a autenticação. Tente novamente mais tarde.",
+                },
+                null
+            );
+        if (
+            balances.Length != 1
+            || !int.TryParse(
+                balances[0].Value,
+                System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out var credits
+            )
+            || credits < 0
+        )
+            return new(false, "Conta autenticada, mas a uSendit não devolveu um saldo válido.", null);
+        return new(
+            true,
+            $"Credenciais válidas · {credits} créditos disponíveis ({mode}). Não foi enviado nenhum SMS. O teste não valida o remetente nem o tipo de utilizador.",
+            mode,
+            credits
+        );
     }
 }
