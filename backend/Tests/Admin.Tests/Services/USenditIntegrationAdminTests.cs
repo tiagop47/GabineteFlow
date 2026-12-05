@@ -22,6 +22,58 @@ public sealed class USenditIntegrationAdminTests
             new IntegrationAdminService(repository, TimeProvider.System, secretProtection: Protection)
         );
 
+    [Theory]
+    [InlineData("Portugal", "1.5")]
+    [InlineData("Portugal", "2147483648")]
+    [InlineData("International", "4.5")]
+    [InlineData("International", "2147483648")]
+    [InlineData("Portugal", "0")]
+    [InlineData("International", "-1")]
+    [InlineData("OrganizationLimit", "0")]
+    [InlineData("PlatformLimit", "-1")]
+    public async Task Invalid_credits_are_rejected_without_changing_stored_configuration(
+        string field,
+        string raw
+    )
+    {
+        var repository = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Synthetic", null, null, DateTimeOffset.UtcNow);
+        repository.Organizations.Add(org);
+        var service = Service(repository);
+        var request = new ConfigureUSenditIntegrationRequest(
+            "SMS",
+            "test-user",
+            "test-password",
+            "TEST",
+            "Sandbox",
+            1,
+            4,
+            200,
+            1000,
+            null
+        );
+        var created = await service.ConfigureUSenditIntegrationAsync("actor", org.Id, null, request, default);
+        var stored = Assert.Single(repository.IntegrationConnections);
+        var original = stored.EncryptedConfiguration;
+        var value = decimal.Parse(raw, System.Globalization.CultureInfo.InvariantCulture);
+        var invalid = field switch
+        {
+            "Portugal" => request with { PricePerSegmentPortugal = value },
+            "International" => request with { PricePerSegmentInternational = value },
+            "OrganizationLimit" => request with { DailyLimitOrg = (int)value },
+            _ => request with { DailyLimitPlatform = (int)value },
+        };
+        var error = await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureUSenditIntegrationAsync("actor", org.Id, created.Id, invalid, default)
+        );
+        Assert.Contains("créditos", error.Message);
+        Assert.Equal(original, stored.EncryptedConfiguration);
+        Assert.DoesNotContain(
+            repository.CommercialAuditEntries,
+            x => x.Action == "Integration.USenditUpdated"
+        );
+    }
+
     [Fact]
     public async Task Can_create_and_update_usendit_gateway_configuration()
     {
@@ -85,8 +137,8 @@ public sealed class USenditIntegrationAdminTests
             "",
             "NovaClinica",
             "Live",
-            1.2m,
-            4.5m,
+            2m,
+            5m,
             500,
             2000,
             "https://custom.usendit.api"
@@ -112,8 +164,8 @@ public sealed class USenditIntegrationAdminTests
         Assert.Equal("super_secret_pw", updatedConfig.Password); // preserved!
         Assert.Equal("NovaClinica", updatedConfig.SenderName);
         Assert.Equal("Live", updatedConfig.Mode);
-        Assert.Equal(1.2m, updatedConfig.PricePerSegmentPortugal);
-        Assert.Equal(4.5m, updatedConfig.PricePerSegmentInternational);
+        Assert.Equal(2m, updatedConfig.PricePerSegmentPortugal);
+        Assert.Equal(5m, updatedConfig.PricePerSegmentInternational);
         Assert.Equal(500, updatedConfig.DailyLimitOrg);
         Assert.Equal(2000, updatedConfig.DailyLimitPlatform);
         Assert.Equal("https://custom.usendit.api", updatedConfig.Endpoint);
@@ -179,7 +231,7 @@ public sealed class USenditIntegrationAdminTests
     }
 
     [Fact]
-    public async Task USendit_validates_fields_applies_defaults_and_rejects_duplicate_or_wrong_provider()
+    public async Task USendit_validates_fields_preserves_explicit_credits_and_rejects_duplicate_or_wrong_provider()
     {
         var now = DateTimeOffset.UtcNow;
         var repository = new InMemoryAdminRepository();
@@ -232,7 +284,18 @@ public sealed class USenditIntegrationAdminTests
             "admin",
             org.Id,
             null,
-            new ConfigureUSenditIntegrationRequest("U", "user", "pw", "Clinica", "Sandbox", 0, 0, 0, 0, null),
+            new ConfigureUSenditIntegrationRequest(
+                "U",
+                "user",
+                "pw",
+                "Clinica",
+                "Sandbox",
+                1,
+                4,
+                200,
+                1000,
+                null
+            ),
             default
         );
         var stored = repository.IntegrationConnections.Single(x => x.Id == created.Id);

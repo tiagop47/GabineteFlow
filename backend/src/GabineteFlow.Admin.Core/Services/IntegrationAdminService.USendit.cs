@@ -88,6 +88,20 @@ public sealed partial class IntegrationAdminService
             throw new AdminConflictException("Escolha o modo Sandbox ou Live.");
         if (string.IsNullOrWhiteSpace(request.SenderName) || request.SenderName.Trim().Length > 16)
             throw new AdminConflictException("Indique o remetente autorizado para este subutilizador.");
+        ValidateUSenditCredits(request.PricePerSegmentPortugal);
+        ValidateUSenditCredits(request.PricePerSegmentInternational);
+        if (request.DailyLimitOrg <= 0 || request.DailyLimitPlatform <= 0)
+            throw new AdminConflictException(
+                "Os limites diários têm de ser números inteiros de créditos entre 1 e 2147483647."
+            );
+    }
+
+    private static void ValidateUSenditCredits(decimal value)
+    {
+        if (value <= 0 || value > int.MaxValue || decimal.Truncate(value) != value)
+            throw new AdminConflictException(
+                "As tarifas têm de ser números inteiros de créditos entre 1 e 2147483647."
+            );
     }
 
     private static USenditConnectionConfig BuildUSenditConfig(
@@ -99,10 +113,10 @@ public sealed partial class IntegrationAdminService
             password,
             request.SenderName.Trim(),
             request.Mode,
-            request.PricePerSegmentPortugal > 0 ? request.PricePerSegmentPortugal : 1,
-            request.PricePerSegmentInternational > 0 ? request.PricePerSegmentInternational : 4,
-            request.DailyLimitOrg > 0 ? request.DailyLimitOrg : 200,
-            request.DailyLimitPlatform > 0 ? request.DailyLimitPlatform : 1000,
+            request.PricePerSegmentPortugal,
+            request.PricePerSegmentInternational,
+            request.DailyLimitOrg,
+            request.DailyLimitPlatform,
             request.Endpoint
         );
 
