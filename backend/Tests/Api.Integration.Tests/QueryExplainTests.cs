@@ -29,6 +29,7 @@ public sealed class QueryExplainFactAttribute : FactAttribute
     }
 }
 
+[Collection(SerialMeasurementCollection.Name)]
 public sealed class QueryExplainTests(ITestOutputHelper output)
 {
     private const int Warmups = 2;
