@@ -1,6 +1,6 @@
 # Faturação certificada (módulo `Invoicing`, Moloni)
 
-Contrato do plano aprovado pelo utilizador em 04/12/2026, revisto por Codex, Gemini, Devin e DeepSeek. A GabineteFlow **não** é software de faturação certificado e não passa a ser. Com o módulo `Invoicing`, a app prepara documentos e pede a sua emissão ao software certificado da empresa cliente, através da API do fornecedor. O primeiro fornecedor é a Moloni. A empresa cliente é o emitente e responde pelo conteúdo, pelas taxas, pelas isenções e pelo NIF (DL 28/2019, art. 5.º, n.º 1).
+Contrato do plano aprovado pelo utilizador em 04/12/2026. A GabineteFlow **não** é software de faturação certificado e não passa a ser. Com o módulo `Invoicing`, a app prepara documentos e pede a sua emissão ao software certificado da empresa cliente, através da API do fornecedor. O primeiro fornecedor é a Moloni. A empresa cliente é o emitente e responde pelo conteúdo, pelas taxas, pelas isenções e pelo NIF (DL 28/2019, art. 5.º, n.º 1).
 
 Sem o módulo, o POS continua a registar vendas e a fatura é emitida à parte (XD ou Portal das Finanças), como em [Artigos e vendas](ARTIGOS-E-VENDAS.md). O risco do talão atual mantém-se nesse caso (ver [Talões e documentos ao cliente](#talões-e-documentos-ao-cliente)).
 

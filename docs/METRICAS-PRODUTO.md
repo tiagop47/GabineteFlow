@@ -1,128 +1,126 @@
 # Métricas de produto por cliente
 
-Contrato por implementar e aprovar (ver [estado do produto](ESTADO-PRODUTO.md#outras-pendências)). Todos os componentes técnicos novos neste documento são propostas (`[Proposta]`) desenhadas para reutilizar a infraestrutura existente sem alterar o comportamento funcional nem os contratos HTTP atuais.
+Contrato por aprovar e implementar; todos os componentes novos são propostas. Ver [pendências](ESTADO-PRODUTO.md#outras-pendências). Preserva comportamento funcional e contratos HTTP existentes.
 
 ## 1. Objetivo e exclusões
 
 ### Objetivo
 
-- Dar ao proprietário da plataforma evidência objetiva sobre onde melhorar o produto: atrito no funil de marcação online, tempos reais de tarefa da receção/caixa e taxas de erro HTTP (`409`, `412`, `5xx`).
-- Fornecer no painel Admin (`https://127.0.0.1:7241/admin/metrics`, acessível apenas por túnel SSH em loopback conforme a [plataforma multi-instância](PLATAFORMA-MULTI-INSTANCIA.md)) um **semáforo de adoção por cliente** (verde, amarelo, vermelho) para decidir a quem dar acompanhamento ou visitar presencialmente durante o período experimental de 1 mês.
+Medir atrito na marcação pública, tempos da receção/caixa e erros `409`/`412`/`5xx`. Semáforo por cliente no [Admin por túnel SSH](PLATAFORMA-MULTI-INSTANCIA.md), `/admin/metrics`, para acompanhamento/visitas no mês experimental.
 
 ### Exclusões (não-objetivos)
 
-- **Sem monitorização de cliques nem gravação de sessões:** proibido registar cliques individuais (*click tracking*), posição de cursor, *scroll*, mapas de calor ou *session replay*.
-- **Sem ferramentas externas nem cookies:** proibido enviar telemetria para serviços terceiros, incluir scripts/pixels externos ou criar cookies de analítica, `localStorage`, `sessionStorage` ou *fingerprinting*.
-- **Sem avaliação individual de colaboradores:** nunca associar métricas a `UserId`, `StaffMemberId` ou `PractitionerId`, nem expor métricas de produtividade na aplicação operacional da clínica.
-- **Sem dados pessoais ou clínicos:** proibido persistir `PatientId`, `PortalRequestOwnerId`, `AppointmentId`, `SaleId`, `CashMovementId`, nomes, contactos, NIF, datas de nascimento, notas, texto livre, montantes financeiros ou URLs com dados.
-- **Páginas públicas anónimas:** `/g/:slug`, `/marcar/:slug` e `/lojas` registam apenas contagens agregadas de funil no servidor, sem identificadores de visitante nem correlação entre sessões.
-
----
+- Proibidos cliques individuais, cursor, scroll, mapas de calor e gravação de sessões.
+- Sem terceiros, scripts/pixels externos, cookies de analítica, `localStorage`, `sessionStorage` ou fingerprinting.
+- Sem avaliação individual, associação a `UserId`/`StaffMemberId`/`PractitionerId` ou produtividade na aplicação operacional.
+- Sem dados pessoais/clínicos: IDs de paciente/titular/marcação/venda/movimento, nomes, contactos, NIF, nascimento, notas, texto livre, montantes ou URLs com dados.
+- `/g/:slug`, `/marcar/:slug`, `/lojas`: apenas contagens agregadas no servidor, sem visitante identificado ou correlação de sessões.
 
 ## 2. Catálogo de eventos
 
 ### Esquema comum e regras de recolha
 
-Os eventos de tarefa são registados no servidor em pontos de conclusão de operações de negócio (preferidos face ao frontend). Todos partilham o mesmo envelope em memória antes da agregação diária:
+Eventos no servidor, preferencialmente na conclusão do negócio; envelope em memória antes da agregação diária:
 
-| Campo | Tipo | Regra |
-| --- | --- | --- |
-| `organization_id` | `Guid` | Obrigatório; empresa da instalação (`InstallationCompany`). |
-| `clinic_id` | `Guid?` | Gabinete resolvido pela sessão (`X-Establishment-Id`) ou pelo `{slug}`; `null` em leituras transversais (`/api/public/home`, `/api/public/stores`) ou jobs globais da empresa. |
-| `bucket_date` | `DateOnly` | Data UTC da agregação (`DateOnly.FromDateTime(utcNow)`). Ver nota abaixo sobre fuso horário local dos gabinetes. |
-| `event_name` | `string` | Identificador fechado do catálogo (máx. 64 caracteres ASCII). |
-| `coarse_role` | `string` | Apenas `"Anonymous" \| "Patient" \| "Reception" \| "Practitioner" \| "Admin" \| "System"`. No modo de assinatura em tablet (`SigningSession.Scheme = "SigningSession"`), o coletor fixa diretamente `"Patient"` sem procurar claim de papel, pois `SigningSession.Principal` (`SigningSession.cs:38-48`) transporta apenas `ClaimTypes.NameIdentifier`, `"signing_clinic"` e `"signing_session"`. Na Área de cliente (`PatientPortalSession.Scheme`), corresponde a `IPatientPortalIdentity.Role` (`"Patient"`). |
-| `module` | `string` | Código fechado de `ModuleCatalog`: `"Core" \| "OnlineBooking" \| "Communications" \| "SmartScheduling" \| "XdSync" \| "Reports"`. |
-| `status_code` | `smallint` | Código HTTP **aberto** (`100..599`) efetivo ou equivalente técnico em workers (`200`/`500`). Proibido descartar ou forçar códigos fora de uma lista fechada; inclui explicitamente `410` (`SigningRequestExpired`), `413` (limite de corpo) e `423` (`SigningModeActive`), além de `200..204`, `400`, `401`, `403`, `404`, `409`, `412`, `428`, `429`, `500`, `503`. |
-| `outcome` | `string` | `"Success" \| "Replayed" \| "Conflict" \| "StaleVersion" \| "ValidationFailed" \| "RateLimited" \| "ServerError" \| "Skipped"`, derivado de forma determinística pelo mapeamento abaixo. |
-| `channel_or_source` | `string?` | Subcategoria técnica fechada (enumeração por evento, máx. 24 caracteres; ex.: `"sms-reminder"`, `"pack"`, `"clinic"`, `"initial"`). |
-| `server_duration_ms` | `int` | Tempo de execução no servidor (`>= 0`, truncado a `600000`). |
-| `task_duration_ms` | `int?` | `[Proposta]` Estimativa de interação na UI em ms enviada pelo cliente via cabeçalho opcional `X-Task-Duration-Ms` (**declarada pelo cliente e não confiável** / *untrusted*), aceite apenas nos fluxos da receção/caixa no intervalo `0..600000` **e exclusivamente quando `outcome = "Success"`**. Em qualquer resposta de erro (`status_code >= 400`), repetição (`outcome = "Replayed"`), valor inválido ou fora do intervalo, é descartada sem falhar o pedido. Na persistência, está sujeita à supressão $k$-anonimato ($k = 5$, Secção 5). |
+| Campo | Tipo/regra |
+| --- | --- |
+| `organization_id` | `Guid` obrigatório de `InstallationCompany` |
+| `clinic_id` | `Guid?` resolvido por sessão/`X-Establishment-Id` ou `{slug}`; nulo em `/api/public/home`, `/api/public/stores` e jobs globais |
+| `bucket_date` | `DateOnly`, dia UTC (`DateOnly.FromDateTime(utcNow)`) |
+| `event_name` | Catálogo fechado, até 64 caracteres ASCII |
+| `coarse_role` | `Anonymous`, `Patient`, `Reception`, `Practitioner`, `Admin`, `System` |
+| `module` | `Core`, `OnlineBooking`, `Communications`, `SmartScheduling`, `XdSync`, `Reports` |
+| `status_code` | `smallint` aberto `100..599`; HTTP efetivo ou `200`/`500` em workers. Não descartar/forçar códigos, incluindo `410`, `413`, `423`, `428` |
+| `outcome` | `Success`, `Replayed`, `Conflict`, `StaleVersion`, `ValidationFailed`, `RateLimited`, `ServerError`, `Skipped` |
+| `channel_or_source` | Enumeração por evento, até 24 caracteres; opcional |
+| `server_duration_ms` | Inteiro ≥ 0, truncado a 600000 |
+| `task_duration_ms` | Inteiro opcional de `X-Task-Duration-Ms`, declarado pelo cliente e não confiável; apenas receção/caixa, `0..600000`, `Success`. Erros, repetições ou valor inválido: ignorar sem falhar o pedido. Supressão k=5 na escrita |
 
-**Nota sobre dias UTC vs. dias locais do gabinete:** `bucket_date` utiliza sempre o dia UTC (alinhado com `AdminRepository.GetOrganizationActivityAsync`, `AdminRepository.cs:718-750`), ao passo que a gestão de caixa (`CashOpening`, `CashMovement.CashDate` em `CashMovement.cs:23`, `BlindClose`) usa a data local do gabinete (`Clinic.TimeZone` em `Clinic.cs:16` / `OperationalClinic.TimeZone` em `AdminDbContext.cs:11`, por omissão `Europe/Lisbon`). Operações realizadas entre as `23:00` e as `23:59` locais durante o horário de verão (`WEST`, UTC+1) transitam para o `bucket_date` UTC seguinte; em janelas deslizantes de 7 dias, o desvio máximo de fronteira é de 1 hora e aceitável para leitura direcional, desde que cada indicador compare sempre timestamps UTC consistentes no numerador e no denominador (ex.: `CashMovement.CreatedAt` em vez de `CashDate`).
+`SigningSession.Scheme` fixa `Patient` sem procurar papel: o principal só contém `NameIdentifier`, `signing_clinic` e `signing_session`. No portal, usar `IPatientPortalIdentity.Role` (`Patient`).
 
-**Mapeamento determinístico de `status_code` aberto para `outcome`:**
+Dias UTC seguem `AdminRepository.GetOrganizationActivityAsync`; caixa usa dia local (`Clinic.TimeZone`/`OperationalClinic.TimeZone`, omissão `Europe/Lisbon`). O contrato admite desvio de fronteira de uma hora no verão na leitura direcional de 7 dias; numerador e denominador usam timestamps UTC consistentes (`CashMovement.CreatedAt`, nunca `CashDate`).
 
-- `200..299` (`200`, `201`, `202`, `204`): `"Replayed"` quando o cabeçalho de resposta `Idempotency-Replayed` for `"true"` (`AppointmentsController.cs:56`, `SalesController.cs:22`, `CashRegisterController.cs:24`); caso contrário `"Success"`.
-- `409` (`ConflictException`, `AdminConflictException`, `SubscriptionLimitExceededException`, `PersistenceFailure.Concurrency | Constraint` em `ExcecoesMiddleware.cs:42-43`): `"Conflict"`.
-- `412` (`StaleVersionException` em `ExcecoesMiddleware.cs:44`): `"StaleVersion"`.
-- `429` (limitadores `public-booking`, `public-booking-request`, `patient-portal-link`, `patient-portal-redeem`, `patient-portal-pre-intake`, `smart-scheduling` em `DependencyInjection.cs:250-258`): `"RateLimited"`.
-- Restantes `400..499`: `"ValidationFailed"` mantendo o `status_code` exato em `product_metric_daily` — cobre explicitamente `400` (`DomainException`, `BadHttpRequestException`, `AntiforgeryValidationException`), `401` (`SigningSession.cs:28`, `DocumentSigningService.cs:1012` `SigningSessionInvalid`), `403` (`UnauthorizedAccessException`, `SmartSchedulingAccessException`), `404` (`NotFoundException`, `AdminNotFoundException`), `410` (`DocumentSigningService.cs:1014` `SigningRequestExpired` via `SigningSessionException`), `413` (`RequestBodyLimitMiddleware.cs:21` e corte chunked em `ExcecoesMiddleware.cs:36`), `423` (`SigningModeLockMiddleware.cs:38-40` `SigningModeActive`) e `428` (`OnlineBookingController.cs:93,112`).
-- `500..599` (`500` em `ExcecoesMiddleware.cs:51`; `503` para `PersistenceFailure.Transient`, `XdUnavailableException`, `XdNotConfiguredException` em `ExcecoesMiddleware.cs:41,50`): `"ServerError"`.
-- Workers sem trabalho elegível: `status_code = 200`, `outcome = "Skipped"`.
+Mapeamento determinístico:
 
-**API única de emissão contra deriva de instrumentação:** `[Proposta]` é proibido emitir eventos por literais ad-hoc dispersos nos controllers ou serviços. Toda a emissão passa por uma interface única (`ITaskTelemetryCollector`) vinculada ao catálogo fechado e fortemente tipado `ProductMetricEventCatalog` (contendo os 26 descritores imutáveis: `EventName`, `Module`, `AllowedCoarseRoles`, `AllowedChannels` e flag de elegibilidade para `X-Task-Duration-Ms`), acionado por filtro/atributo declarativo nos endpoints HTTP (`[TrackProductMetric(...)]`) e por chamadas tipadas em `OutboxProcessor` e `XdCustomerImportService`, verificados por testes de contrato automatizados (Secção 7).
+| Estado | `outcome` |
+| --- | --- |
+| `200..299` | `Replayed` se `Idempotency-Replayed=true`; restante `Success` |
+| `409` | `Conflict` |
+| `412` | `StaleVersion` |
+| `429` | `RateLimited` |
+| Restantes `400..499` | `ValidationFailed`, conservando código exato (inclui `400`, `401`, `403`, `404`, `410`, `413`, `423`, `428`) |
+| `500..599` | `ServerError` (inclui `503` de persistência transitória/XD indisponível ou não configurado) |
+| Worker sem trabalho elegível | `200`, `Skipped` |
 
-**Campos proibidos globalmente:** `UserId`, `StaffMemberId`, `PractitionerId`, `PatientId`, `PortalRequestOwnerId`, `AppointmentId`, `SaleId`, `CashMovementId`, `TraceId` persistido, nomes, emails, telemóveis, NIF, `slug` em texto não resolvido, parâmetros `query`/`search`, mensagens de exceção sem sanitização e montantes.
+Emissão só pela interface `ITaskTelemetryCollector` e catálogo tipado `ProductMetricEventCatalog`: 26 descritores imutáveis (`EventName`, `Module`, `AllowedCoarseRoles`, `AllowedChannels`, elegibilidade de duração). HTTP por filtro/atributo `[TrackProductMetric(...)]`; workers por chamadas tipadas em `OutboxProcessor`/`XdCustomerImportService`. Proibidos literais dispersos; testes de contrato obrigatórios.
 
-**Reutilização de logs estruturados existentes:** a recolha reaproveita os pontos já instrumentados em `ExcecoesMiddleware` (`Request {StatusCode} type={ErrorType}`), `RequestErrorDiagnostics` (`admin.platform_errors` sanitizado por `PlatformErrorSanitizer`), `AppointmentNotificationInterceptor`, `OutboxProcessor`, `ReminderRecovery` e `XdReadAdapter` (`durationMs`). A ponte para métricas lê apenas o padrão da rota (`RouteEndpoint.RoutePattern.RawText`), código de estado, cadeia de tipo sem mensagem, papel grosso, âmbito e duração — descartando `TraceId`, IDs de entidade e `ConnectionId` antes de enfileirar.
+Além dos dados já excluídos, proibir `TraceId` persistido, `slug` não resolvido, `query`/`search` e exceções não sanitizadas. Reutilizar pontos de `ExcecoesMiddleware`, `RequestErrorDiagnostics` (`admin.platform_errors`/`PlatformErrorSanitizer`), `AppointmentNotificationInterceptor`, `OutboxProcessor`, `ReminderRecovery`, `XdReadAdapter`. A ponte só lê padrão de rota (`RoutePattern.RawText`), estado, tipo sem mensagem, papel, âmbito e duração; retira `TraceId`, IDs de entidade e `ConnectionId` antes da fila.
 
 ### Eventos do catálogo (26 eventos)
 
 #### A. Funil público e Área de cliente (`OnlineBooking`)
 
-| # | Evento | Ponto de disparo (endpoint/serviço real) | Campos permitidos específicos | Campos proibidos específicos |
-| --- | --- | --- | --- | --- |
-| 1 | `public.home.viewed` | `GET /api/public/booking/{slug}/home` e `GET /api/public/home` (`PublicBookingController.Home` `PublicBookingController.cs:30-35` / `CompanyHome` `PublicBookingController.cs:37-42` → `PublicBookingApplicationService.GetHomeAsync` / `GetCompanyHomeAsync`) | `coarse_role="Anonymous"`, `module="OnlineBooking"`, `channel_or_source="clinic" \| "company"` (`"clinic"` com `clinic_id` preenchido entra no funil de marcação; `"company"` com `clinic_id=null` vai para contador institucional separado) | `slug` em texto, IP, User-Agent, cookies, referrers |
-| 2 | `public.booking_page.loaded` | `GET /api/public/booking/{slug}` (`PublicBookingController.Page` → `PublicBookingApplicationService.GetPageAsync`) | `coarse_role="Anonymous" \| "Patient"`, `module="OnlineBooking"` | `slug`, parâmetros `?servico=`/`?profissional=`/`?retomar=` |
-| 3 | `public.slots.queried` | `GET /api/public/booking/{slug}/slots` (`PublicBookingController.Slots` → `PublicBookingApplicationService.GetSlotsAsync`) | `coarse_role="Anonymous" \| "Patient"`, `module="OnlineBooking"` | `serviceId`, `practitionerId`, `date` |
-| 4 | `public.portal_link.requested` | `POST /api/patient-portal/session/{slug}/link` (`PatientPortalSessionController.RequestLink` → `IPatientPortalIdentity.IssueLinkAsync` / `IPatientPortalLinkDelivery.SendAsync`) | `coarse_role="Anonymous"`, `module="OnlineBooking"` | `email`, `bookingResume`, token de acesso, hash HMAC |
-| 5 | `public.portal_link.redeemed` | `POST /api/patient-portal/session/{slug}/redeem` (`PatientPortalSessionController.Redeem` → `IPatientPortalIdentity.RedeemLinkAsync`) | `coarse_role="Anonymous" \| "Patient"`, `module="OnlineBooking"` | `token`, `UserId`, `email` |
-| 6 | `public.booking_request.submitted` | `POST /api/patient-portal/session/{slug}/requests` e alias `POST /api/public/booking/{slug}/requests` (`PatientPortalSessionController.SubmitRequest` → `PublicBookingApplicationService.RequestAsync`) | `coarse_role="Patient"`, `module="OnlineBooking"`, `outcome` distingue `"Success"` (`201`) de `"Replayed"` (`Idempotency-Key` repetida) | `PortalRequestOwnerId`, nome/telemóvel, `Idempotency-Key`, `AppointmentId` |
-| 7 | `public.proposal.responded` | `POST /api/patient-portal/session/{slug}/requests/{id}/proposal/accept` e `/decline` (`PatientPortalSessionController.AcceptProposal` / `DeclineProposal` → `PublicBookingApplicationService.AcceptProposalAsync` / `DeclineProposalAsync`) | `coarse_role="Patient"`, `module="OnlineBooking"`, `channel_or_source="accept" \| "decline"` | `id` da marcação, `PortalRequestOwnerId`, horário proposto |
-| 8 | `public.pre_intake.submitted` | `PUT /api/patient-portal/session/{slug}/requests/{appointmentId}/pre-intake` (`PatientPortalSessionController.SavePreIntake` → `PublicBookingApplicationService.SavePortalPreIntakeAsync`) | `coarse_role="Patient"`, `module="OnlineBooking"` | Conteúdo clínico da pré-ficha, `appointmentId`, consentimento textual |
+Só campos do envelope e alternativas abaixo. Proibir também IP/User-Agent/cookies/referrers, tokens/HMAC de acesso, `bookingResume`, parâmetros de serviço/profissional/data/retoma, Idempotency-Key/If-Match, horários propostos/antigos/novos, duração clínica, consentimento textual/individual, itens/quantidades/preços vendidos, PackId/Description, motivos/reembolsos, contagens de caixa/diferenças XD, traços/hash de documento, ExternalMessageId/erro bruto, CustomerKey/ConnectionId/SQL/erros MySQL. São exclusões adicionais aos dados pessoais, clínicos e financeiros globais.
+
+Abreviaturas: A=Admin, R=Reception, P=Practitioner; «duração» permite `task_duration_ms`. Caminhos abreviados partilham o prefixo anterior na mesma célula.
+
+| # / Evento | Disparo | Papéis; canal/regra |
+| --- | --- | --- |
+| 1 `public.home.viewed` | GET `/api/public/booking/{slug}/home`, `/api/public/home` | Anonymous; `clinic` com gabinete para funil, `company` com gabinete nulo para contador separado |
+| 2 `public.booking_page.loaded` | GET `/api/public/booking/{slug}` | Anonymous/Patient |
+| 3 `public.slots.queried` | GET `/api/public/booking/{slug}/slots` | Anonymous/Patient |
+| 4 `public.portal_link.requested` | POST `/api/patient-portal/session/{slug}/link` | Anonymous |
+| 5 `public.portal_link.redeemed` | POST `/api/patient-portal/session/{slug}/redeem` | Anonymous/Patient |
+| 6 `public.booking_request.submitted` | POST `/api/patient-portal/session/{slug}/requests`, alias `/api/public/booking/{slug}/requests` | Patient; Success 201 ou Replayed |
+| 7 `public.proposal.responded` | POST `/api/patient-portal/session/{slug}/requests/{id}/proposal/accept`, `/decline` | Patient; `accept`/`decline` |
+| 8 `public.pre_intake.submitted` | PUT `/api/patient-portal/session/{slug}/requests/{appointmentId}/pre-intake` | Patient |
 
 #### B. Receção, agenda e marcações (`Core`, `OnlineBooking`, `SmartScheduling`)
 
-| # | Evento | Ponto de disparo (endpoint/serviço real) | Campos permitidos específicos | Campos proibidos específicos |
-| --- | --- | --- | --- | --- |
-| 9 | `reception.availability.queried` | `GET /api/availability/slots` (`SlotsController.Search` → `ISlotApplicationService.SearchAsync`) | `coarse_role="Admin" \| "Reception" \| "Practitioner"`, `module="Core"` | `practitionerId`, `serviceId`, datas consultadas |
-| 10 | `reception.appointment.scheduled` | `POST /api/appointments` (`AppointmentsController.Schedule` → `ClinicApplication.ScheduleAsync`) | `coarse_role="Admin" \| "Reception" \| "Practitioner"`, `module="Core"`, `task_duration_ms`, `outcome` (`"Replayed"` quando `Idempotency-Replayed=true`) | `PatientId`, `PractitionerId`, `StaffMemberId`, notas, preço, `Idempotency-Key` |
-| 11 | `reception.online_request.approved` | `POST /api/online-booking/requests/{id}/approve` (`OnlineBookingController.Approve` → `OnlineBookingService.ApproveAsync`) | `coarse_role="Admin" \| "Reception"`, `module="OnlineBooking"`, `task_duration_ms`, `channel_or_source="new-patient" \| "existing-patient"` | `id` do pedido, `ExistingPatientId`, `If-Match` |
-| 12 | `reception.online_request.proposed` | `POST /api/online-booking/requests/{id}/propose` (`OnlineBookingController.Propose` → `OnlineBookingService.ProposeAsync`) | `coarse_role="Admin" \| "Reception"`, `module="OnlineBooking"`, `channel_or_source="initial" \| "replacement"` (distingue a primeira contraproposta da substituição `Appointment.ProposalReplaced` em `OnlineBookingRepository.cs:1121-1127`), `task_duration_ms` | `id`, horário proposto |
-| 13 | `reception.appointment.checked_in` | `POST /api/appointments/{id}/arrival` e `POST /api/appointments/{id}/attendance` (`state = "Arrived" \| "InService"`, `AppointmentsController.Arrival` / `Attendance` → `ClinicApplication.RecordAttendanceAsync`) | `coarse_role="Admin" \| "Reception" \| "Practitioner"`, `module="Core"`, `channel_or_source="arrival" \| "arrived" \| "in-service"`, `task_duration_ms` | `id` da marcação, `StaffMemberId`, `PatientId` |
-| 14 | `reception.appointment.rescheduled` | `POST /api/appointments/{id}/reschedule` (`AppointmentsController.Reschedule` → `ClinicApplication.RescheduleAsync`) | `coarse_role="Admin" \| "Reception" \| "Practitioner"`, `module="Core"` | `id`, datas antiga/nova, `PractitionerId` |
-| 15 | `reception.appointment.completed` | `POST /api/appointments/{id}/complete` (`AppointmentsController.Complete` → `ClinicApplication.TransitionAsync`) | `coarse_role="Admin" \| "Reception" \| "Practitioner"`, `module="Core"` | `id`, duração clínica real, notas |
-| 16 | `reception.appointment.cancelled_or_noshow` | `POST /api/appointments/{id}/cancel` e `/no-show` (`AppointmentsController.Cancel` / `NoShow` → `ClinicApplication.TransitionAsync`) | `coarse_role="Admin" \| "Reception" \| "Practitioner"`, `module="Core"`, `channel_or_source="cancel" \| "cancel-online-pending" \| "no-show"` (`"cancel-online-pending"` distingue a recusa manual pela receção de pedido online ainda `PendingApproval=true`, conforme `OnlineBookingController.cs:13` e `Appointment.cs:289-307`) | `id`, motivo livre, `PatientId` |
-| 17 | `reception.waitlist.approved` | `POST /api/smart-scheduling/waitlist/{id}/approve` (`SmartSchedulingController.Approve` → `ISmartSchedulingService.ApproveAsync`) | `coarse_role="Admin" \| "Reception"`, `module="SmartScheduling"`, `task_duration_ms` | `id` da lista de espera, `PatientId` |
+| # / Evento | Disparo | Módulo; papéis; canal/duração |
+| --- | --- | --- |
+| 9 `reception.availability.queried` | GET `/api/availability/slots` | Core; A/R/P |
+| 10 `reception.appointment.scheduled` | POST `/api/appointments` | Core; A/R/P; duração, Replayed quando aplicável |
+| 11 `reception.online_request.approved` | POST `/api/online-booking/requests/{id}/approve` | OnlineBooking; A/R; duração; `new-patient`/`existing-patient` |
+| 12 `reception.online_request.proposed` | POST `/api/online-booking/requests/{id}/propose` | OnlineBooking; A/R; duração; `initial`/`replacement` (substituição Appointment.ProposalReplaced) |
+| 13 `reception.appointment.checked_in` | POST `/api/appointments/{id}/arrival`, `/attendance` (Arrived/InService) | Core; A/R/P; duração; `arrival`/`arrived`/`in-service` |
+| 14 `reception.appointment.rescheduled` | POST `/api/appointments/{id}/reschedule` | Core; A/R/P |
+| 15 `reception.appointment.completed` | POST `/api/appointments/{id}/complete` | Core; A/R/P |
+| 16 `reception.appointment.cancelled_or_noshow` | POST `/api/appointments/{id}/cancel`, `/no-show` | Core; A/R/P; `cancel`/`cancel-online-pending`/`no-show`; segundo canal distingue recusa manual de pedido PendingApproval=true |
+| 17 `reception.waitlist.approved` | POST `/api/smart-scheduling/waitlist/{id}/approve` | SmartScheduling; A/R; duração |
 
 #### C. Caixa, cobrança e POS (`Core`, `Reports`)
 
-| # | Evento | Ponto de disparo (endpoint/serviço real) | Campos permitidos específicos | Campos proibidos específicos |
-| --- | --- | --- | --- | --- |
-| 18 | `cash.appointment.charged` | `POST /api/cash-register/movements` (`Income` com `AppointmentId`, `CashRegisterController.AddMovement` → `CashRegisterApplicationService.AddCashMovementAsync`), `POST /api/appointments/{id}/settle-pack` (`AppointmentsController.SettlePack` → `SessionPacksApplicationService.SettleAppointmentWithPackAsync`) e `POST /api/appointments/{id}/settle-free` (`AppointmentsController.SettleFree` → `ClinicApplication.SettleFreeAppointmentAsync`) | `coarse_role="Admin" \| "Reception"`, `module="Core"`, `channel_or_source="cash-movement" \| "pack" \| "free"`, `task_duration_ms` | Montante, método discriminado com valor, `AppointmentId`, `PatientId`, `PackId`, `Description` |
-| 19 | `pos.sale.completed` | `POST /api/sales` (`SalesController.Create` → `SalesService.SellAsync`) | `coarse_role="Admin" \| "Reception"`, `module="Core"`, `task_duration_ms`, `outcome` (`"Replayed"` se repetido) | Artigos vendidos, quantidades, preços, total, `PatientId` |
-| 20 | `pos.sale.voided` | `POST /api/sales/{id}/void` (`SalesController.Void` → `SalesService.VoidAsync`) | `coarse_role="Admin"`, `module="Core"` | `id` da venda, motivo de anulação, valor reembolsado |
-| 21 | `cash.day.opened` | `POST /api/cash-register/opening` (`CashOpeningController.Open` → `CashOpeningService.OpenAsync`) | `coarse_role="Admin" \| "Reception"`, `module="Core"` | Valor de fundo de maneio, diferença face ao último fecho |
-| 22 | `cash.day.blind_closed` | `POST /api/reports/blind-close` (`ReportsController.BlindClose` → `ClinicApplication.PerformBlindCashCloseAsync`) | `coarse_role="Admin" \| "Reception"`, `module="Reports"` | Valores contados, totais esperados, diferenças XD |
+| # / Evento | Disparo | Módulo; papéis; canal/duração |
+| --- | --- | --- |
+| 18 `cash.appointment.charged` | POST `/api/cash-register/movements` (Income com AppointmentId), `/api/appointments/{id}/settle-pack`, `/settle-free` | Core; A/R; duração; `cash-movement`/`pack`/`free` |
+| 19 `pos.sale.completed` | POST `/api/sales` | Core; A/R; duração, Replayed quando aplicável |
+| 20 `pos.sale.voided` | POST `/api/sales/{id}/void` | Core; A |
+| 21 `cash.day.opened` | POST `/api/cash-register/opening` | Core; A/R |
+| 22 `cash.day.blind_closed` | POST `/api/reports/blind-close` | Reports; A/R |
 
 #### D. Pacientes, tablet de assinatura e integrações (`Core`, `Communications`, `XdSync`)
 
-| # | Evento | Ponto de disparo (endpoint/serviço real) | Campos permitidos específicos | Campos proibidos específicos |
-| --- | --- | --- | --- | --- |
-| 23 | `reception.patient.created` | `POST /api/patients` (`PatientsController.Create` → `ClinicApplication.CreatePatientAsync`) | `coarse_role="Admin" \| "Reception" \| "Practitioner"`, `module="Core"` | Nome, telefone, email, NIF, data de nascimento, `PatientId` |
-| 24 | `signing.document.completed` | `POST /api/signing/session/sign` (`SigningSessionController.Sign` → `IDocumentSigningService.SignAsync`) | `coarse_role="Patient"` (fixado pelo coletor a partir do esquema `SigningSession.Scheme`, pois `SigningSession.Principal` não possui claim de papel — `SigningSession.cs:12,38-48`), `module="Core"` (assinatura no tablet integra o módulo `Core`) | Nome do signatário, traços, hash do documento, opções de consentimento individuais |
-| 25 | `comms.outbox.dispatched` | `OutboxProcessor` (`GabineteFlow.Communications` — transição para `Accepted`, `Delivered`, `Failed` ou `Unknown`) | `coarse_role="System"`, `module="Communications"`, `channel_or_source="sms-reminder" \| "sms-birthday" \| "sms-other" \| "email"` | Destinatário, conteúdo, nome do paciente, `ExternalMessageId`, erro bruto do fornecedor |
-| 26 | `xd.sync.executed` | `POST /api/integrations/xd/sync` (`XdController.Sync`, `XdController.cs:30-32`), `POST /api/patients/import-from-xd` (`PatientsController.Import`, `PatientsController.cs:75-80`), `POST /api/articles/import-xd` (`ArticleXdImportController.Import`, `ArticleXdImportController.cs:11-13`) e `XdCustomerImportService.RunOnceAsync` (`XdCustomerImportService.cs:29`, com leitura via `XdReadAdapter`) | `module="XdSync"`, `channel_or_source` e `coarse_role` acoplados: `"manual-sync"` e `"patient-import"` admitem `"Admin" \| "Reception"`; `"articles-import"` admite apenas `"Admin"` (`[Authorize(Policy="Admin")]`); `"auto-import"` admite apenas `"System"` | `CustomerKey`, `ConnectionId`, nomes/NIFs importados, SQL ou mensagens MySQL |
-
----
+| # / Evento | Disparo | Módulo; papéis; canal |
+| --- | --- | --- |
+| 23 `reception.patient.created` | POST `/api/patients` | Core; A/R/P |
+| 24 `signing.document.completed` | POST `/api/signing/session/sign` | Core; Patient fixado por SigningSession, sem claim de papel |
+| 25 `comms.outbox.dispatched` | OutboxProcessor: transição Accepted/Delivered/Failed/Unknown | Communications; System; `sms-reminder`/`sms-birthday`/`sms-other`/`email` |
+| 26 `xd.sync.executed` | POST `/api/integrations/xd/sync`, `/api/patients/import-from-xd`, `/api/articles/import-xd`; `XdCustomerImportService.RunOnceAsync` via XdReadAdapter | XdSync; canais/papéis acoplados: `manual-sync`/`patient-import` A/R; `articles-import` só A; `auto-import` só System |
 
 ## 3. Agregados e vistas no Admin
 
-`[Proposta]` A vista reside exclusivamente em `/admin/metrics` (`GabineteFlow.Admin.Api/Pages/Metrics/Index.cshtml`), alargando `AdminApplicationService.GetPlatformMetricsAsync`, `AdminRepository` e `OperationalReadModels.cs` (que hoje leem apenas colunas base de `AppointmentActivity`, `PatientActivity`, `CashActivity`, `MessageActivity` e `AuditActivity`, passando a ler também `ProductMetricDaily`, `AuditActivity.ActorId` e os campos de estado, preço e origem necessários ao semáforo). As janelas selecionáveis são **7 dias** (omissão para acompanhamento do mês experimental), **30 dias** e **90 dias**.
+Vista exclusiva `/admin/metrics` (`Pages/Metrics/Index.cshtml`), por `AdminApplicationService.GetPlatformMetricsAsync`, `AdminRepository`, `OperationalReadModels.cs`. Acrescentar `ProductMetricDaily`, `AuditActivity.ActorId` e estados/preço/origem necessários às leituras de `AppointmentActivity`, `PatientActivity`, `CashActivity`, `MessageActivity`, `AuditActivity`. Janelas: 7 dias por omissão, 30 e 90.
 
 ### Funis direcionais de volume por etapa (sem coorte de sessão)
 
-Todas as contagens de funil excluem pedidos repetidos por idempotência (`outcome = "Replayed"`), falhas de validação (`400`) e erros (`>= 409`).
+Excluir repetições idempotentes, validação `400` e erros `>=409`.
 
-1. **Funil de marcação pública (`OnlineBooking`, contagens anónimas sem coorte):**
-   - Etapas: `public.home.viewed` (`channel_or_source="clinic"` apenas) → `public.booking_page.loaded` → `public.slots.queried` → `public.portal_link.requested` → `public.portal_link.redeemed` → `public.booking_request.submitted` (`201`) → `reception.online_request.approved` (`200`).
-   - As visualizações de `public.home.viewed` com `channel_or_source="company"` (`GET /api/public/home`, `clinic_id = null`, `PublicBookingController.cs:37-42`) são apresentadas num contador institucional separado, para não misturar visitas transversais à empresa com a etapa por gabinete antes de `public.booking_page.loaded`.
-   - **Rácio direcional de volume entre etapas** (não é taxa de conversão de coorte): $R_i = \frac{N_i}{\max(N_{i-1},\ 1)} \times 100\%$; rácio página-para-aprovação: $\frac{N_{\text{approved}}}{\max(N_{\text{booking\_page.loaded}},\ 1)} \times 100\%$.
-   - **Aviso metodológico obrigatório ($R_i$ pode exceder $100\%$):** por ausência deliberada de cookies/identificadores de visitante ou sessão, cada etapa contabiliza operações HTTP válidas e não utilizadores únicos. Um visitante dispara `public.slots.queried` (`PublicBookingController.cs:96-106`) múltiplas vezes ao explorar datas/serviços; quem entra diretamente em `/marcar/:slug` salta `public.home.viewed`; e clientes recorrentes com cookie `PatientPortalSession` válido (`PatientPortalSessionController.cs:143-178`) submetem `public.booking_request.submitted` sem passar por `portal_link.requested` nem `portal_link.redeemed`. Ler exclusivamente como indicador direcional de tendência e atrito relativo entre versões.
-   - Indicador auxiliar (Fase 2, Lote 4): rácio direcional de contrapropostas aceites (`public.proposal.responded` com `channel_or_source="accept"` sobre `reception.online_request.proposed` com `channel_or_source="initial"`).
-2. **Funil operacional da receção (`Core`, contagens direcionais de volume):**
-   - Na Fase 1: (`reception.appointment.scheduled` + `reception.online_request.approved` + `reception.waitlist.approved`) → `reception.appointment.checked_in` → `cash.appointment.charged` (`channel_or_source="cash-movement" | "pack"`). Na Fase 2 acrescenta-se a etapa intermédia `reception.appointment.completed` antes da cobrança.
+- Público: `public.home.viewed` (só `clinic`) → `public.booking_page.loaded` → `public.slots.queried` → `public.portal_link.requested` → `public.portal_link.redeemed` → `public.booking_request.submitted` (`201`) → `reception.online_request.approved` (`200`). Visitas `company` ficam num contador institucional separado.
+- Rácio entre etapas: `Ni / max(Ni-1, 1) × 100%`; página/aprovação: `Napproved / max(Nbooking_page.loaded, 1) × 100%`.
+- Aviso metodológico obrigatório: são volumes HTTP, sem coorte/utilizadores únicos; podem exceder 100%. Pesquisar várias datas multiplica vagas; entrada direta salta homepage; sessão válida salta pedido/resgate de link. Só tendências/atrito relativo entre versões.
+- Fase 2: contrapropostas aceites (`public.proposal.responded`, `accept`) / primeiras propostas (`reception.online_request.proposed`, `initial`).
+- Receção Fase 1: (`reception.appointment.scheduled` + `reception.online_request.approved` + `reception.waitlist.approved`) → `reception.appointment.checked_in` → `cash.appointment.charged` (`cash-movement`/`pack`). Fase 2 acrescenta `reception.appointment.completed` antes da cobrança.
 
 ### Tempos medianos (`p50`) e `p90`
 
@@ -138,62 +136,65 @@ Calculados por interpolação linear dentro dos *buckets* fixos do histograma pe
 
 ### Taxas de erro (`409`, `412`, `5xx`)
 
-Calculadas por evento e no agregado da organização no período selecionado (mantendo todos os códigos HTTP emitidos no `smallint` aberto de `status_code`, incluindo `410`, `413` e `423`):
+Por evento e organização no período; conservar todos os códigos HTTP:
 
-- **Taxa `409` (conflito de agenda/caixa/idempotência):**
-  $$\text{Taxa}_{409} = \frac{\sum \text{eventos com } status\_code = 409}{\max(\sum \text{mutações do grupo de eventos},\ 1)} \times 100\%$$
-- **Taxa `412` (concorrência otimista / `If-Match` obsoleto):**
-  $$\text{Taxa}_{412} = \frac{\sum \text{eventos com } status\_code = 412}{\max(\sum \text{mutações versionadas},\ 1)} \times 100\%$$
-- **Taxa `5xx` (falhas de servidor / BD / integrações):**
-  $$\text{Taxa}_{5xx} = \frac{\sum \text{eventos com } status\_code \ge 500}{\max(\sum \text{total de eventos registados},\ 1)} \times 100\%$$
-  Cruza visualmente por ligação direta com `/admin/errors` (`admin.platform_errors`) para inspeção técnica sanitizada.
+| Taxa | Numerador / denominador (mínimo 1), ×100% |
+| --- | --- |
+| 409 | Eventos 409 / mutações do grupo de eventos |
+| 412 | Eventos 412 / mutações versionadas |
+| 5xx | Eventos ≥500 / todos os eventos |
+
+Ligar visualmente a `/admin/errors` (`admin.platform_errors`) para diagnóstico sanitizado.
 
 ### Semáforo de adoção por cliente (últimos 7 dias)
 
-`[Proposta · limiares ajustáveis]` Todos os limiares abaixo são propostos por omissão em `GabineteFlow.Admin.Api/appsettings.json`, lidos via `IConfiguration` (`IOptions<AdoptionThresholdOptions>` no host `GabineteFlow.Admin.Api`) e sobreponíveis sem alteração de código nem de base de dados por variáveis de ambiente `Metrics__AdoptionThresholds__*` no `.env` da instalação (encaminhadas no arranque do contentor Admin efémero via `compose.cliente.yaml` / `gf-clientes admin-abrir <cliente>`).
+Limiares propostos/configuráveis em `GabineteFlow.Admin.Api/appsettings.json`, via `IConfiguration`/`IOptions<AdoptionThresholdOptions>`. Sobreposição `Metrics__AdoptionThresholds__*` no `.env`, encaminhada ao Admin efémero por `compose.cliente.yaml`/`gf-clientes admin-abrir <cliente>`. Janela: últimos 7 dias UTC.
 
-| Indicador (janela deslizante de 7 dias UTC) | Fórmula exata e fonte real | Verde (`2 pts`) | Amarelo (`1 pt`) | Vermelho (`0 pts`) |
-| --- | --- | --- | --- | --- |
-| **1. Dias ativos reais da equipa nos últimos 7 ($D_7$)** | Dias UTC distintos nos últimos 7 dias com $\ge 1$ evento em `product_metric_daily` de papel de equipa (`coarse_role IN ("Admin", "Reception", "Practitioner")`) **ou** $\ge 1$ registo em `AuditEntries` (`AuditActivity` alargado com `ActorId` em `OperationalReadModels.cs:75-81`) cujo `ActorId` **pertença à *allowlist* de utilizadores da equipa da organização** (`EstablishmentAccesses` $\cup$ `OrganizationLeaders` $\cup$ `StaffSeats` com `UserId != null`, projeção de `OrganizationSeats.cs:8-19` sem filtro `Active` para preservar histórico da semana) **e**, como defesa em profundidade, não corresponda aos atores não humanos/pacientes (`"online-booking"` de `OnlineBookingService.Actor` em `OnlineBookingRepository.cs:684-692`, `"online-booking-expiry"` em `OnlineBookingRepository.cs:165-173`, `"xd-auto-import"` de `XdCustomerImportService.Actor` em `XdCustomerImportService.cs:26`/`ClinicRepository.cs:669`, `"system"` em `DocumentSigningService.cs:34`, prefixo `"patient:"` em `DocumentSigningService.cs:774-775` e `ownerId` da Área de cliente em `OnlineBookingRepository.cs:1311,1466,1900,1981`). O mesmo filtro aplica-se a `ActiveDaysLast30`, `ActionsLast7Days` e `LastActivityAt` em `AdminRepository.GetOrganizationActivityAsync` (`AdminRepository.cs:740-750`). | $D_7 \ge 5$ | $3 \le D_7 \le 4$ | $D_7 \le 2$ |
-| **2. Quota de marcações geridas na app ($Q_{\text{app}}$, rácio direcional)** | $Q_{\text{app}} = \frac{M_{\text{app},7}}{\max(M_{\text{app},7} + V_{\text{avulso},7},\ 1)} \times 100\%$ (**rácio direcional** entre consultas confirmadas na app e recebimentos manuais avulsos sem marcação). $M_{\text{app},7}$: todas as marcações confirmadas na plataforma nos 7 dias UTC independentemente da origem (`Origin = "Staff"` ou `"Online"` com `PendingApproval = false`, `Appointment.cs:82-83,98,105-114`): eventos `outcome = "Success"` de `reception.appointment.scheduled` (`#10`), `reception.online_request.approved` (`#11`), `reception.waitlist.approved` (`#17`, `SmartSchedulingController.cs:51-56`) e `public.proposal.responded` com `channel_or_source="accept"` (`#7`, `OnlineBookingRepository.cs:1302`). $V_{\text{avulso},7}$: **exclusivamente** `CashMovements` manuais sem marcação nem venda POS (`Type = CashMovementType.Income`, `AppointmentId = NULL`, `SaleId = NULL`, `CashMovement.cs:15-18`, filtrados por `CreatedAt` UTC); exclui `Sales` (`SalesController.cs:14-24`). | $Q_{\text{app}} \ge 70\%$ **e** $M_{\text{app},7} \ge 10$ | $40\% \le Q_{\text{app}} < 70\%$ **ou** $3 \le M_{\text{app},7} \le 9$ (com $Q_{\text{app}} \ge 40\%$) | $Q_{\text{app}} < 40\%$ **ou** $M_{\text{app},7} \le 2$ |
-| **3. Lembretes SMS enviados ($S_{\text{lemb}}$)** | Em `communications.outbox_messages`, `MessageType = "appointment.reminder"` (`AppointmentNotificationPlanner.Reminder`, `AppointmentNotifications.cs:128-135`) e `Channel = "sms"`: **não usar `CreatedAt`** (planeamento ocorre na criação da marcação, semanas antes do envio). Janela `[now - 7d, now]` UTC pelos estados exatos de `OutboxMessageStatus` (`OutboxMessage.cs:7-27`): $S_{\text{env},7}$ com `Status IN (Delivered=2, Accepted=4)` e `COALESCE(AcceptedAt, DeliveredAt, NextAttemptAt)` na janela; $S_{\text{eleg},7}$ com estados terminais `Status IN (Delivered=2, Failed=3, Accepted=4, Unknown=5)` com `COALESCE(AcceptedAt, DeliveredAt, FailedAt, NextAttemptAt)` na janela **mais** mensagens vencidas e retidas `Status IN (Pending=0, Processing=1)` com `NextAttemptAt IN [now - 7d, now - 15m]`. Exclui `Cancelled` (`6`) e mensagens futuras/`Pending` recentes (`NextAttemptAt > now - 15m`). $T_{\text{sms}} = \frac{S_{\text{env},7}}{\max(S_{\text{eleg},7},\ 1)} \times 100\%$. | $S_{\text{env},7} \ge 5$ (ou $100\%$ se $1 \le S_{\text{eleg},7} \le 4$) **e** $T_{\text{sms}} \ge 90\%$ | $S_{\text{env},7} \ge 1$ com $70\% \le T_{\text{sms}} < 90\%$, **ou** conta uSendit em `Sandbox`/`Off` | $S_{\text{env},7} = 0$ havendo consultas elegíveis em `Live` **ou** $T_{\text{sms}} < 70\%$ |
-| **4. Marcações online recebidas ($O_7$) e resposta da receção ($T_{\text{resp}}$)** | $O_7$: pedidos `public.booking_request.submitted` (`201`, `outcome="Success"`) nos últimos 7 dias UTC. $T_{\text{resp}} = \min\!\left(\frac{N_{\text{staff\_resp},7}}{\max(O_7,\ 1)} \times 100\%,\ 100\%\right)$ (**índice direcional de resposta da receção**, limitado a $100\%$ no semáforo e com rácio bruto entre parênteses no Admin se exceder $100\%$ por resolução de pedidos da semana anterior). $N_{\text{staff\_resp},7}$ conta apenas primeiras ações humanas da equipa (`outcome="Success"`): `reception.online_request.approved` (`#11`) + `reception.online_request.proposed` com `channel_or_source="initial"` (`#12`, excluindo `"replacement"` de `OnlineBookingController.Propose`, `OnlineBookingController.cs:83-100` / `OnlineBookingRepository.cs:1121-1127`) + `reception.appointment.cancelled_or_noshow` com `channel_or_source="cancel-online-pending"` (`#16`, recusa manual pela receção em `OnlineBookingController.cs:13` / `Appointment.cs:289-307`). Exclui ações do paciente (`#7`) e expirações (`"online-booking-expiry"`). | $O_7 \ge 3$ **e** $T_{\text{resp}} \ge 90\%$ | $1 \le O_7 \le 2$, **ou** $O_7 = 0$ nos primeiros 14 dias com página publicada, **ou** $70\% \le T_{\text{resp}} < 90\%$ | Página despublicada com licença ativa, **ou** $O_7 = 0$ após 14 dias, **ou** $T_{\text{resp}} < 70\%$ |
-| **5. Cobranças pagas no POS / Caixa ($C_7$)** | Exclui liquidações gratuitas (`POST /api/appointments/{id}/settle-free`, `channel_or_source="free"`, que exige `ExpectedPrice == 0m` em `Appointment.cs:62-76`, apresentadas apenas em nota informativa separada): $C_7 = \text{POS}_7 + \text{CaixaConsultaPaga}_7$ (`pos.sale.completed` `201` `Success` + `cash.appointment.charged` `200`/`201` `Success` com `channel_or_source IN ("cash-movement", "pack")`); $T_{\text{cob}} = \frac{\text{Completed nos 7 dias com } ExpectedPrice > 0 \text{ e } PaymentRecorded = \text{true}}{\max(\text{Total Completed nos 7 dias com } ExpectedPrice > 0,\ 1)} \times 100\%$. | $C_7 \ge 5$ **e** $T_{\text{cob}} \ge 70\%$ | $1 \le C_7 \le 4$ **ou** $30\% \le T_{\text{cob}} < 70\%$ | $C_7 = 0$ **ou** $T_{\text{cob}} < 30\%$ |
+Definições:
 
-**Semântica exata de `N/A` por indicador:**
+1. **D7, dias ativos reais:** dias UTC com ≥1 evento de equipa (`Admin`/`Reception`/`Practitioner`) ou auditoria cujo `ActorId` esteja na allowlist `EstablishmentAccesses ∪ OrganizationLeaders ∪ StaffSeats` com `UserId != null`, sem filtro Active para preservar histórico. Excluir também `online-booking`, `online-booking-expiry`, `xd-auto-import`, `system`, prefixo `patient:` e ownerId do portal. Aplicar filtro igualmente a `ActiveDaysLast30`, `ActionsLast7Days`, `LastActivityAt` em `GetOrganizationActivityAsync` e totais Admin.
+2. **Qapp, quota direcional:** `Mapp / max(Mapp + Vavulso, 1) ×100%`. Mapp: marcações confirmadas na app, Staff ou Online sem PendingApproval, Success de #10, #11, #17 e #7 accept. Vavulso: só CashMovements Income manuais com AppointmentId/SaleId nulos e CreatedAt UTC na janela; excluir Sales.
+3. **SMS:** só outbox `MessageType="appointment.reminder"`, `Channel="sms"`. Nunca usar CreatedAt (planeamento anterior ao envio). Senv: Delivered=2/Accepted=4 com `COALESCE(AcceptedAt, DeliveredAt, NextAttemptAt)` em `[now-7d, now]`. Seleg: terminais Delivered=2/Failed=3/Accepted=4/Unknown=5 com `COALESCE(AcceptedAt, DeliveredAt, FailedAt, NextAttemptAt)` nessa janela, mais Pending=0/Processing=1 com NextAttemptAt em `[now-7d, now-15m]`. Excluir Cancelled=6, futuras e Pending recentes. `Tsms = Senv / max(Seleg,1) ×100%`.
+4. **O7/resposta:** O7 = #6 Success/201. `Tresp = min(Nstaff / max(O7,1) ×100%, 100%)`; mostrar rácio bruto entre parênteses se >100% por pedidos da semana anterior. Nstaff: primeiras ações humanas Success, #11 + #12 initial + #16 cancel-online-pending. Excluir replacement, ações do cliente #7 e expirações.
+5. **C7/cobrança:** `C7 = POS7 + CaixaConsultaPaga7`: #19 Success/201 e #18 Success/200 ou 201, canais cash-movement/pack. Excluir settle-free (ExpectedPrice=0), apenas nota informativa. `Tcob = Completed nos 7d com ExpectedPrice>0 e PaymentRecorded=true / max(total Completed nos 7d com ExpectedPrice>0,1) ×100%`.
 
-- **Indicador 1 ($D_7$):** **sempre aplicável** (módulo `Core`).
-- **Indicador 2 ($Q_{\text{app}}$):** **sempre aplicável** (módulo `Core`); se $M_{\text{app},7} = 0$ e $V_{\text{avulso},7} = 0$, pontua **Vermelho** ($0\text{ pts}$).
-- **Indicador 3 ($S_{\text{lemb}}$):** **`N/A`** se o módulo `Communications` não estiver licenciado (`AdminApplicationService.cs:410`), **ou** se $S_{\text{eleg},7} = 0$ com conta uSendit em modo `Live` (sem consultas na janela de lembrete); se a licença estiver ativa e a conta estiver em `Sandbox`/`Off`, é **aplicável** e pontua **Amarelo**.
-- **Indicador 4 ($O_7$):** **`N/A`** exclusivamente quando o módulo `OnlineBooking` não estiver licenciado. Com licença ativa e página despublicada, é **aplicável** e pontua **Vermelho**.
-- **Indicador 5 ($C_7$):** **sempre aplicável** por omissão (caixa e POS pertencem ao módulo `Core`; clínicas sem retalho satisfazem $C_7$ e $T_{\text{cob}}$ através da cobrança de consultas por caixa ou pack). Só assume **`N/A`** quando existirem simultaneamente $0$ consultas `Completed` com `ExpectedPrice > 0` **e** $\text{POS}_7 = 0$ na janela de 7 dias (ex.: semana composta apenas por atos gratuitos `ExpectedPrice == 0`).
+| Indicador | Verde (2 pontos) | Amarelo (1) | Vermelho (0) |
+| --- | --- | --- | --- |
+| D7 | ≥5 | 3–4 | ≤2 |
+| Qapp | ≥70% e Mapp≥10 | 40%≤Qapp<70% ou 3≤Mapp≤9 com Qapp≥40% | Qapp<40% ou Mapp≤2 |
+| SMS | Senv≥5 (ou 100% se 1≤Seleg≤4), e Tsms≥90% | Senv≥1 com 70%≤Tsms<90%, ou Sandbox/Off | Senv=0 com consultas elegíveis em Live, ou Tsms<70% |
+| O7/Tresp | O7≥3 e Tresp≥90% | 1≤O7≤2, ou O7=0 nos primeiros 14d com página publicada, ou 70%≤Tresp<90% | Página despublicada com licença, ou O7=0 após 14d, ou Tresp<70% |
+| C7/Tcob | C7≥5 e Tcob≥70% | 1≤C7≤4 ou 30%≤Tcob<70% | C7=0 ou Tcob<30% |
 
-**Fórmula global do semáforo:** sendo $N_{\text{ap}}$ o número de indicadores aplicáveis ($2$ a $5$ consoante licenças ativas e elegibilidade de SMS/cobranças nos 7 dias) e $P = \frac{\sum \text{pontos}}{2 \times N_{\text{ap}}} \times 100\%$:
+N/A:
 
-- **Vermelho (visita prioritária):** subscrição não operacional, **ou** $D_7 \le 2$, **ou** $\ge 2$ indicadores a Vermelho, **ou** $P < 50\%$.
-- **Verde (adoção saudável):** $D_7 \ge 5$, **0** indicadores a Vermelho **e** $P \ge 75\%$.
-- **Amarelo (acompanhamento recomendado):** restantes casos.
+- D7 e Qapp sempre aplicáveis (Core); Mapp=Vavulso=0 → Qapp vermelho.
+- SMS N/A sem Communications ou Seleg=0 em Live. Licenciado em Sandbox/Off: aplicável/amarelo.
+- Online N/A só sem OnlineBooking; página despublicada com licença: vermelho.
+- Cobrança Core aplicável, incluindo clínicas sem retalho via caixa/pack; N/A só se não houver Completed com ExpectedPrice>0 nem POS na janela (ex.: atos apenas gratuitos).
+
+Pontuação `P = soma(pontos) / (2 × indicadores aplicáveis) ×100%`; 2–5 indicadores conforme licença/elegibilidade.
+
+- Vermelho/visita prioritária: subscrição não operacional, D7≤2, ≥2 indicadores vermelhos ou P<50%.
+- Verde/adoção saudável: D7≥5, zero vermelhos e P≥75%.
+- Amarelo/acompanhamento: restantes.
 
 ### Reconciliação com `HealthStatus` e `AdoptionTier` em `/admin/metrics` (`AdminApplicationService.cs`)
 
-Hoje `AdminApplicationService.GetPlatformMetricsAsync` (`AdminApplicationService.cs:419-462`) e `GabineteFlow.Admin.Api/Pages/Metrics/Index.cshtml:19-33,151-169` calculam dois rótulos por organização com base no histórico de `AuditEntries` (que sofre do mesmo ruído de atores não humanos identificado no Indicador 1): `HealthStatus` (`"Active" | "Attention" | "AtRisk" | "Suspended"`) na coluna `Estado`, e `AdoptionTier` (`"PowerUser" | "Regular" | "LowUsage" | "Dormant"`) sobre `ActiveDaysLast30` na coluna `Nível`.
+Atualmente `GetPlatformMetricsAsync`/`Pages/Metrics/Index.cshtml` calculam `HealthStatus` (Active/Attention/AtRisk/Suspended, coluna Estado) e `AdoptionTier` (PowerUser/Regular/LowUsage/Dormant, coluna Nível) por AuditEntries, com ruído de atores não humanos.
 
-Para evitar apresentar dois vereditos contraditórios na mesma linha da tabela (ex.: `"PowerUser"` / `"Active"` ao lado de um semáforo **Vermelho**):
-
-- **Recomendação do contrato («substituir ou fundir»):** o Semáforo de adoção (**Verde**, **Amarelo**, **Vermelho**, ou **Suspensa** quando `sub?.IsOperational(now) != true`) **substitui** `HealthStatus` (coluna `Estado`) como veredito operacional único de acompanhamento, e **funde-se** com `AdoptionTier` eliminando o segundo rótulo qualitativo concorrente na coluna `Nível`.
-- **Métrica descritiva preservada:** `Dias ativos (30)` (`ActiveDaysLast30`) e `Ações (7 dias)` (`ActionsLast7Days`) mantêm-se na tabela exclusivamente como contadores numéricos descritivos, passando a aplicar o mesmo filtro estrito de atores reais da equipa (`OrganizationSeats`) descrito no Indicador 1 ($D_7$), tal como os totais agregados de topo de `/admin/metrics`.
-
----
+Recomendação por confirmar: semáforo como veredito único (Verde/Amarelo/Vermelho, ou Suspensa quando `sub?.IsOperational(now) != true`), substituindo HealthStatus e fundindo AdoptionTier sem segundo rótulo concorrente. Conservar «Dias ativos (30)»/«Ações (7 dias)» apenas como contadores numéricos filtrados pela allowlist de equipa do indicador 1, incluindo totais de topo.
 
 ## 4. Privacidade, RGPD e base legal
 
-- **Base legal e LIA escrita obrigatória:** interesse legítimo do responsável e do prestador para melhoria contínua do produto, deteção de erros operacionais e acompanhamento técnico de adoção (artigo 6.º, n.º 1, alínea f) do RGPD). Os registos contêm exclusivamente contagens e histogramas agregados sem dados pessoais, pelo que o tratamento de categorias especiais de dados (artigo 9.º) não se aplica. Antes de ativar em produção, é obrigatória uma **Ponderação formal e escrita de Interesse Legítimo (LIA — *Legitimate Interest Assessment*)** estruturada em três testes cumulativos: (i) **finalidade legítima** (ergonomia de software, estabilidade técnica e apoio à adoção no mês experimental), (ii) **necessidade e proporcionalidade** (insuficiência dos logs de erro para medir tempos de tarefa, mitigada pela ausência de identificadores individuais e supressão $k \ge 5$ na escrita) e (iii) **equilíbrio e salvaguardas** (aviso prévio aos colaboradores, proibição contratual de uso disciplinar/laboral e retenção máxima de 90 dias).
-- **Páginas públicas sem consentimento de cookies:** a recolha nas rotas públicas decorre exclusivamente no servidor, sem escrita nem leitura no equipamento terminal do visitante (artigo 5.º da Lei n.º 41/2004 e orientação da CNPD).
-- **Minimização, pseudonimização e mitigação de quase-identificação ($k = 5$):** agregação imediata por dia UTC, gabinete (`clinic_id`), evento e papel grosso (`coarse_role`). A ausência de `UserId`, `StaffMemberId` e `PractitionerId` impede a monitorização individual de trabalhadores (em alinhamento com o artigo 20.º do Código do Trabalho). Contudo, em clínicas muito pequenas (ex.: gabinete com um único rececionista ou um único profissional), uma célula diária por `coarse_role` com tempos de tarefa poderia refletir o ritmo diário dessa pessoa se cruzada com o horário público. Para eliminar esse risco de quase-identificação, aplica-se **supressão obrigatória de pequenas contagens na escrita/flush ($k = 5$)**: o `TaskTelemetryFlushWorker` grava `task_duration_count = 0`, `task_duration_sum_ms = 0` e `task_buckets = '{0,0,0,0,0,0,0,0,0,0}'` enquanto a célula diária tiver `< 5` amostras válidas, e descarta da memória as amostras sub-$k$ no fecho do dia UTC — nenhuma célula com $1 \le \text{task\_duration\_count} < 5$ chega a ser persistida em PostgreSQL. A ausência de `PatientId` mantém esta tabela independente dos fluxos de exportação (`GET /api/patients/{id}/export`) e anonimização (`POST /api/patients/{id}/anonymize`), porque já nasce anonimizada na origem.
-- **Retenção de 90 dias, eliminação e *kill-switch* `Retention:Enabled`:** `[Proposta]` nova chave `Retention:ProductMetricsDays` (valor por omissão `90`; valores `<= 0` usam `90` para impedir retenção infinita). A purga executa em lotes de `5000` (`ExecuteDeleteAsync`) no processo contínuo `DataRetentionService` (host `app`), a cada `Retention:IntervalHours` (6 horas por omissão), garantindo eliminação mesmo quando o contentor Admin efémero está encerrado na plataforma partilhada (`gf-clientes admin-fechar`). **Atenção operacional:** `DataRetentionService.ExecuteAsync` (`DataRetentionService.cs:35-36`) termina imediatamente no arranque se `Retention:Enabled = false` — desligar esse *kill-switch* suspende também a purga de `product_metric_daily`, retendo métricas indefinidamente. Por isso, `Retention:Enabled` deve permanecer `true` em produção, `deploy/vps/compose.cliente.yaml` (`compose.cliente.yaml:68-70`) deve encaminhar `Retention__*` igualmente para o serviço `app` (não apenas para `admin`), e `/admin/metrics` deve exibir um alerta caso `Retention:Enabled = false` ou existam registos com `bucket_date < hoje_utc - 91 dias`.
-- **Backups:** por residir na base da instalação, `product_metric_daily` integra automaticamente o dump PostgreSQL cifrado com `age` (`backup.sh` e `gf-clientes backup`, chave privada fora da VPS). Após um restauro, o próximo ciclo de `DataRetentionService` purga de imediato entradas com mais de 90 dias.
-- **Acesso exclusivo pelo Admin:** os dados só são consultáveis no painel Admin (`/admin/metrics`) atrás de túnel SSH e autenticação administrativa; zero exposição em `/api/*`.
-- **Ponderação de AIPD (DPIA, artigo 35.º do RGPD):** não existe avaliação sistemática de pessoas singulares, tratamento em grande escala de dados clínicos para fins analíticos nem vigilância de trabalhadores; nos termos do artigo 35.º e da Deliberação CNPD n.º 1/2018, a dispensa de AIPD assenta cumulativamente na ausência de identificadores (`UserId`, `StaffMemberId`, `PractitionerId`, `PatientId`) **e** na supressão física $k = 5$ na escrita para histogramas de `task_duration_ms`. Exige-se aprovação da **LIA escrita** e parecer jurídico breve antes de ativar em produção, passando a AIPD a ser obrigatória caso um requisito futuro adicione identificadores individuais ou remova o limiar $k$.
+- **Base legal proposta:** interesse legítimo do responsável/prestador (RGPD 6.º/1/f), para melhoria técnica, erros e acompanhamento de adoção. Só agregados sem dados pessoais; não aplicar artigo 9.º. Antes de produção, LIA escrita com três testes cumulativos: finalidade legítima (ergonomia, estabilidade, apoio no mês experimental); necessidade/proporcionalidade (logs insuficientes para tempos, sem identificadores e k≥5); equilíbrio/salvaguardas (aviso à equipa, proibição de uso disciplinar/laboral, máximo 90 dias).
+- Público: só servidor, sem leitura/escrita no terminal; sem consentimento de cookies de analítica (Lei 41/2004, artigo 5.º/CNPD).
+- Agregar por dia UTC, gabinete, evento e papel. Sem IDs individuais (artigo 20.º CT), mas papel/horário podem quase identificar numa clínica pequena: supressão física k=5 conforme Secção 5, descarte sub-k ao fechar dia. Tabela nasce anonimizada, independente de exportação/anonimização de pacientes.
+- `Retention:ProductMetricsDays`: omissão 90; ≤0 usa 90, nunca infinito. `DataRetentionService` no host app purga por ExecuteDeleteAsync em lotes 5000 a cada `Retention:IntervalHours` (omissão 6h), mesmo com Admin efémero fechado.
+- `Retention:Enabled=false` termina serviço ao arrancar e suspende purga indefinidamente: manter true em produção, encaminhar `Retention__*` também a app em `compose.cliente.yaml`. Alertar no Admin se false ou houver bucket anterior a hoje UTC−91 dias.
+- Backups: dump da base cifrado age (`backup.sh`/`gf-clientes backup`), chave privada fora da VPS; após restauro, próximo ciclo purga entradas >90d.
+- Acesso só Admin autenticado por túnel SSH, nunca `/api/*`.
+- Dispensa de AIPD proposta (RGPD artigo 35.º/Deliberação CNPD 1/2018): depende cumulativamente de não avaliar pessoas/vigiar trabalhadores/tratar clínica em grande escala, ausência de IDs individuais e supressão física k=5. LIA aprovada e parecer jurídico breve antes de ativar; AIPD obrigatória se requisitos futuros acrescentarem IDs individuais ou retirarem k.
 
 ### Texto proposto para o Aviso de Privacidade público (`OnlineBookingSettings.PrivacyNotice`)
 
@@ -248,7 +249,7 @@ A disponibilizar na aplicação operacional da clínica (em `Definições` / inf
   - Drena o canal para um dicionário agregado do dia UTC corrente em memória e persiste a cada **30 segundos** (e no encerramento controlado do processo) num único lote por `INSERT ... ON CONFLICT (...) DO UPDATE` (usando um auxiliar dedicado como em `API-TIPOS-E-CONSULTAS.md#primitivas-postgresql`).
   - **Supressão $k = 5$ na escrita/flush:** enquanto uma célula `(organization_id, clinic_id, bucket_date, event_name, coarse_role, status_code, outcome, channel_or_source)` acumular `< 5` amostras válidas (`outcome = "Success"`) de `task_duration_ms` no dia UTC, o worker persiste `event_count` e `server_*` normalmente, mas escreve `task_duration_count = 0`, `task_duration_sum_ms = 0` e `task_buckets = '{0,0,0,0,0,0,0,0,0,0}'`. Ao atingir `>= 5` amostras no mesmo dia UTC, passa a escrever o total e os *buckets* acumulados do dia. Na viragem de dia UTC (ou em `StopAsync`), descarta definitivamente da memória os histogramas de tarefa das células abaixo de $k = 5$.
   - Se o PostgreSQL falhar transitoriamente, descarta o lote antigo após exceder o teto de memória (nunca bloqueia pedidos nem retém filas crescentes).
-  - `ApplicationDbContext.ProtectHistory()` (`ApplicationDbContext.cs:105-148`) apenas inspeciona entidades rastreadas em `ChangeTracker.Entries()` durante `SaveChanges`/`SaveChangesAsync` (protegendo `ClinicEntity` e entidades históricas imutáveis). A purga em `DataRetentionService` usa `ExecuteDeleteAsync` em lotes de `5000` (`DataRetentionService.cs:84-107,151-159`), que executa `DELETE` SQL direto contornando o `ChangeTracker` (tal como já sucede para `PatientPortalLinks`, `IdempotencyRecords`, `PublicBookingSubmissions` e `AuditEntries`), além de `ProductMetricDaily` não herdar de `ClinicEntity`.
+  - `ProductMetricDaily` não herda `ClinicEntity`. `ProtectHistory()` só inspeciona ChangeTracker em SaveChanges; purga por `ExecuteDeleteAsync` contorna-o, como em links do portal, idempotência, submissões públicas e auditoria.
   - Após a migration que cria `product_metric_daily`, executar `deploy/vps/permissoes-runtime.sh` para atribuir `SELECT, INSERT, UPDATE, DELETE` a `gabineteflow_runtime` no esquema `public`.
 
 ### Índices obrigatórios
@@ -286,29 +287,13 @@ A disponibilizar na aplicação operacional da clínica (em `Definições` / inf
 
 ## 7. Critérios de aceitação e testes obrigatórios
 
-Antes de declarar a funcionalidade pronta em produção, cumprir os requisitos de [TESTES.md](TESTES.md) com as seguintes provas obrigatórias:
+Cumprir [TESTES.md](TESTES.md), com dados sintéticos e provas:
 
-- **Privacidade, supressão $k = 5$ e sanitização (unitários + inspeção de esquema + integração):**
-  - Verificar que `ProductMetricDaily` não possui colunas ou campos com PII, IDs de utilizador/profissional/paciente/consulta ou URLs arbitrárias.
-  - Testar valores malformados, negativos ou `> 600000` em `X-Task-Duration-Ms` (ignorados sem falhar o pedido HTTP) e provar que respostas com `status_code >= 400` ou `outcome = "Replayed"` nunca incrementam `task_duration_count`.
-  - Provar em PostgreSQL que células diárias com $1..4$ amostras válidas de `X-Task-Duration-Ms` gravam `task_duration_count = 0`, `task_duration_sum_ms = 0` e `task_buckets` a zeros no flush, só persistindo o histograma após a 5.ª amostra válida no mesmo dia UTC, e descartando amostras sub-$k$ na viragem de dia / `StopAsync`.
-- **Contrato do catálogo e `status_code` aberto (`Application.Tests` / `Api.Integration.Tests`):**
-  - Teste de contrato automatizado sobre `ProductMetricEventCatalog` provando que todos os 26 eventos estão ligados ao respetivo endpoint/worker real, respeitam os `coarse_role` por `channel_or_source` (incluindo `ArticleXdImportController` restrito a `"Admin"` e `SigningSession.Scheme` mapeado para `"Patient"` sem claim de papel) e preservam códigos fora de listas fechadas (`410`, `413`, `423`).
-- **Desempenho e tolerância a falhas (unitários + integração):**
-  - Provar que quando o canal em memória enche (`DropWrite`) ou o PostgreSQL falha durante o flush do `TaskTelemetryFlushWorker`, os endpoints públicos, de agenda e de caixa continuam a responder normalmente sem atraso nem erro 500.
-  - Provar ausência de aumento no número máximo de ligações simultâneas abertas por pedido HTTP.
-- **Precisão dos agregados, exclusão de repetições e fórmulas do semáforo (`Application.Tests` / `Admin.Tests`):**
-  - Provar que repetições com `Idempotency-Key` (`outcome = "Replayed"`) não inflam os rácios direcionais do funil público nem cobranças no semáforo, e que `public.home.viewed` com `channel_or_source = "company"` não contamina o funil por gabinete.
-  - Provar que $D_7$ e `ActiveDaysLast30` ignoram `AuditEntries` com `ActorId` igual a `"online-booking"`, `"online-booking-expiry"`, `"xd-auto-import"`, `"system"`, `"patient:{id}"` e `ownerId` da Área de cliente, contando apenas utilizadores reais da equipa (`OrganizationSeats`).
-  - Provar que $Q_{\text{app}}$ inclui marcações online aprovadas (`Origin = "Online"`) e da lista de espera (`reception.waitlist.approved`) e não é diluído por `Sales`.
-  - Provar que $C_7$ e $T_{\text{cob}}$ excluem `settle-free` (`ExpectedPrice == 0`), que $T_{\text{resp}}$ exclui ações do paciente e contrapropostas `"replacement"`, e que $S_{\text{eleg},7}$ / $S_{\text{env},7}$ filtram pela janela de despacho/vencimento e não por `CreatedAt`.
-  - Testar cálculo exato de `p50`/`p90`, regra de amostra mínima ($N < 5$) e todos os ramos do semáforo (Verde/Amarelo/Vermelho, semântica `N/A` por indicador, veto por $D_7 \le 2$ e substituição/fusão de `HealthStatus` e `AdoptionTier`).
-- **Isolamento, autorização e retenção em PostgreSQL (`Api.Integration.Tests` / `Infrastructure.Integration.Tests` / `Admin.Tests`):**
-  - Provar que nenhum endpoint sob `/api/*` expõe dados de `product_metric_daily` a utilizadores anónimos, pacientes, receção, profissionais ou líderes da clínica (`404`/`401`/`403`).
-  - Provar isolamento por `OrganizationId`/`ClinicId` e execução correta da purga aos 90 dias em lotes pelo `DataRetentionService` sobre PostgreSQL 18 (e comportamento observado quando `Retention:Enabled = false`).
-  - Confirmar em VPS/stack local que `deploy/vps/permissoes-runtime.sh` concede exatamente as permissões necessárias a `gabineteflow_runtime` após a migration.
-
----
+- **Privacidade** (unitários, esquema, integração): sem PII, IDs de equipa/paciente/marcação ou URLs arbitrárias em ProductMetricDaily. Cabeçalho malformado/negativo/>600000 ignorado sem falhar HTTP; erros e Replayed não incrementam task_duration_count. PostgreSQL: 1–4 amostras válidas persistem count/sum/buckets zero; 5.ª no mesmo dia permite histograma; dia novo/StopAsync descarta sub-k.
+- **Catálogo** (Application/Api.Integration): 26 eventos ligados a endpoints/workers reais, papéis por canal, importação de artigos só Admin, SigningSession→Patient sem claim; códigos abertos incluindo 410/413/423.
+- **Desempenho/falhas:** DropWrite ou PostgreSQL indisponível no flush não atrasam endpoints públicos/agenda/caixa nem causam 500; sem aumentar máximo de ligações simultâneas por pedido.
+- **Agregados** (Application/Admin): Replayed não infla funil/cobranças; company não contamina funil de gabinete. D7/ActiveDaysLast30 só equipa real, excluindo atores públicos/sistema/paciente/ownerId. Qapp inclui Online aprovado/lista de espera, exclui Sales do denominador. C7/Tcob excluem settle-free; Tresp exclui paciente/replacement; SMS usa despacho/vencimento, nunca CreatedAt. Percentis exatos, N<5 e todos os ramos Verde/Amarelo/Vermelho/N/A, veto D7≤2 e fusão HealthStatus/AdoptionTier.
+- **Isolamento/autorização/retenção** (Api/Infrastructure.Integration/Admin): nenhum `/api/*` expõe métricas a anónimo/cliente/receção/profissional/líder (404/401/403); OrganizationId/ClinicId isolados; purga 90d em lotes no PostgreSQL 18, incluindo observar Enabled=false. VPS/stack local: permissões runtime exatas após migration.
 
 ## 8. Decisões em aberto
 
