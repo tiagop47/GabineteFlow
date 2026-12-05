@@ -2,13 +2,5 @@
   "name": "Pedro Studio",
   "version": "1.0.0",
   "private": true,
-  "description": "Pedro Studio",
-  "scripts": {
-    "test:api": "postman collection run postman/GabineteFlow_API_Tests.postman_collection.json -e postman/local.postman_environment.json --insecure --no-report-events",
-    "test:api:bail": "npm run test:api -- --bail",
-    "test:api:report": "node scripts/run-postman.mjs",
-    "test:api:sandbox": "node scripts/run-postman.mjs",
-    "test:api:ui": "node scripts/run-postman.mjs --manual",
-    "test:api:check": "node postman/scripts/check-collection.mjs"
-  }
+  "description": "Pedro Studio"
 }

@@ -59,8 +59,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Auto -D
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -DryRun
 ```
 
-`npm run test:api:check`, na raiz, valida a coleção Postman, asserções e cobertura de operações. Ver [pendência de cobertura](ESTADO-PRODUTO.md#outras-pendências).
-
 **Regra do modo automático (`-Auto`, usado por `.githooks/pre-push`):** compara os ficheiros alterados face a `@{upstream}` ou `merge-base` com `main`/`origin/main` (ou `-BaseRef <ref>`). Quando **todos** os ficheiros pertencem ao conjunto ligeiro (`frontend/src/app/features/**/*.{html,css,scss}`, componentes `.ts` em `frontend/src/app/features/` que não importem de `core/`/`api`/`auth`/`guards`/`interceptors` nem pertençam a SMS/caixa/agenda, `frontend/e2e/visual/**`, snapshots `*.png`, `docs/**` e `*.md`), `-Rapido` é suficiente para push e deploy. Qualquer outro caminho (`backend/**`, migrations, `deploy/**`, `scripts/**`, `.githooks/**`, `frontend/src/app/core/**`, `package.json`/`package-lock.json`, `appsettings*`, SMS/caixa/agenda, ou ausência de diff/base) escala automaticamente para o gate integral e imprime os ficheiros que causaram a escalada.
 
 Cada execução concluída (sem `-DryRun`) grava o modo escolhido e a revisão `HEAD` em `.local/validar/last-<mode>.json` (`last-rapido.json` ou `last-completo.json`), permitindo que futuros controlos de publicação em `deploy/vps/atualizar.sh` exijam comprovativo de validação para a revisão a publicar.

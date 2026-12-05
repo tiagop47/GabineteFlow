@@ -15,7 +15,6 @@
       "Read(./frontend/e2e/visual/__screenshots__/**)",
       "Read(./backend/**/Migrations/*.Designer.cs)",
       "Read(./backend/**/Migrations/*ModelSnapshot.cs)",
-      "Read(./postman/*.postman_collection.json)",
       "Read(**/package-lock.json)"
     ]
   }

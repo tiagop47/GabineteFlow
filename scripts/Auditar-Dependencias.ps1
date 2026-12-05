@@ -247,7 +247,7 @@ try {
     Write-Host 'Auditoria de dependencias: NuGet (diretas e transitivas) e npm (incluindo desenvolvimento).'
 
     Test-NuGet
-    # The root manifest only holds Postman scripts today; it is audited as soon as it declares dependencies.
+    # The root manifest declares no dependencies; it is audited as soon as it declares some.
     Test-Npm -Relative '' -Name 'raiz' -Required $false
     Test-Npm -Relative 'frontend' -Name 'frontend' -Required $true
 }
