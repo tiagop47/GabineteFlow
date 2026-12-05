@@ -18,7 +18,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 // Two-connection PostgreSQL barrier regression tests for scheduling, online booking and catalogue races.
-public sealed class SchedulingConcurrencyTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
+    : IClassFixture<PostgresFixture>
 {
     private sealed class PauseSave(int triggerOnCall = 1, Exception? throwInstead = null)
         : SaveChangesInterceptor
