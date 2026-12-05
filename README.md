@@ -37,11 +37,9 @@ dotnet run --project backend/src/GabineteFlow.Api
 
 API: `https://localhost:7240`; Admin: `https://localhost:7241`. Interface em desenvolvimento: [frontend/README.md](frontend/README.md). Para interface na mesma origem da API, executar `npm ci` e `npm run publish:api` em `frontend/` antes do publish .NET.
 
-## Windows e stack local
+## Stack local
 
 - [Stack local de produção](deploy/local/README.md): configuração equivalente à VPS, com base isolada; o script inicia contentores, pelo que não o executar sem intenção de os arrancar.
-- `Instalar.cmd`, `scripts/Windows.ps1` e `scripts/Publicar-Windows.ps1` destinam-se ao percurso local. Configurar empresa e líder pelo Admin conforme o [procedimento](docs/AUTENTICACAO-ADMIN.md). O pacote Windows não inclui o Admin, pelo que não permite a primeira configuração por si só. Ver a [pendência](docs/ESTADO-PRODUTO.md#outras-pendências).
-- `Publicar-Windows.ps1 -Runtime win-x64` gera o pacote para essa arquitetura; o runtime .NET acompanha a aplicação. Não incluir dados, `.env`, credenciais ou chaves no ZIP; conservar os originais e os volumes nas atualizações.
 
 ## Dados de demonstração
 
@@ -60,4 +58,4 @@ dotnet build GabineteFlow.slnx --artifacts-path .local/build
 dotnet test backend/Tests/Application.Tests --artifacts-path .local/application-tests
 ```
 
-[Suites e gate local](docs/TESTES.md) · [Contentores e hook pre-push](AGENTS.md#comandos) · [Coleção Postman](postman/README.md).
+[Suites e gate local](docs/TESTES.md) · [Contentores e hook pre-push](AGENTS.md#comandos).
