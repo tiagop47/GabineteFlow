@@ -89,6 +89,10 @@ public sealed partial class IntegrationAdminService
             existing.OrganizationId,
             secretProtection
         );
+        if (prevConfig is null && (string.IsNullOrEmpty(apiKey) || string.IsNullOrEmpty(webhookSecret)))
+            throw new AdminConflictException(
+                "Não foi possível ler a configuração Resend guardada para preservar os segredos. Volte a indicar a chave da API e o segredo de assinatura de webhooks."
+            );
         if (string.IsNullOrEmpty(apiKey))
             apiKey = prevConfig?.ApiKey ?? "";
         if (string.IsNullOrEmpty(webhookSecret))
