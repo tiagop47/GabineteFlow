@@ -66,6 +66,49 @@ public sealed partial class ClinicRepository
                 await transaction.CommitAsync(ct);
             return existing;
         }
+        var appointment = await BuildAppointmentUnderScheduleLocksAsync(
+            context,
+            patientId,
+            serviceId,
+            practitionerId,
+            build,
+            ct
+        );
+        await AuditOutsideUsualHoursAsync(context, appointment, ct);
+        StageNewAppointment(context, appointment, key, hash);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException { SqlState: "23505" or "23P01" })
+        {
+            if (transaction is null)
+                throw new ConflictException(AppointmentConflictMessage(ex));
+            await transaction.RollbackAsync(ct);
+            db.ChangeTracker.Clear();
+            var replay = await ReplayAsync(context, key, hash, ct);
+            if (replay is not null)
+                return replay;
+            throw new ConflictException(AppointmentConflictMessage(ex));
+        }
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+        return new(
+            await GetAppointmentAsync(context.ClinicId, appointment.Id, ct) ?? throw new NotFoundException(),
+            false
+        );
+    }
+
+    private async Task<Appointment> BuildAppointmentUnderScheduleLocksAsync(
+        ClinicContext context,
+        Guid patientId,
+        Guid serviceId,
+        Guid practitionerId,
+        Func<Patient, Service, Practitioner, Appointment> build,
+        CancellationToken ct
+    )
+    {
         // Global lock order: practitioner → service → equipment → staff → patient (→ message-privacy on save).
         await AvailabilityRepository.LockAsync(db, context.ClinicId, practitionerId, ct);
         await AvailabilityRepository.LockServiceAsync(db, context.ClinicId, serviceId, ct);
@@ -95,18 +138,29 @@ public sealed partial class ClinicRepository
         appointment.SetEquipmentCleanup(
             await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct)
         );
+        await ValidateNewAppointmentAsync(context.ClinicId, appointment, staff, ct);
+        return appointment;
+    }
+
+    private async Task ValidateNewAppointmentAsync(
+        Guid clinic,
+        Appointment appointment,
+        StaffMember? staff,
+        CancellationToken ct
+    )
+    {
         // Recheck under locks: team links, practitioner or staff status may have changed concurrently.
         if (
             SessionOrganization.HasValue
             && !await TeamPractitioners
-                .Active(db, context.ClinicId)
+                .Active(db, clinic)
                 .AnyAsync(x => x.Id == appointment.PractitionerId, ct)
         )
             throw new NotFoundException();
         if (
             appointment.PendingApproval
             && !await TeamPractitioners
-                .Active(db, context.ClinicId)
+                .Active(db, clinic)
                 .AnyAsync(x => x.Id == appointment.PractitionerId, ct)
         )
             throw new ConflictException("O profissional já não está disponível para marcação online.");
@@ -117,17 +171,10 @@ public sealed partial class ClinicRepository
             if (!appointment.PendingApproval)
                 await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
         }
-        if (
-            !await AvailabilityRepository.IsWithinUsualHoursAsync(
-                db,
-                context.ClinicId,
-                appointment.PractitionerId,
-                appointment.StartsAt,
-                appointment.EndsAt,
-                ct
-            )
-        )
-            Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointment.Id);
+    }
+
+    private void StageNewAppointment(ClinicContext context, Appointment appointment, string key, string hash)
+    {
         // One transaction for appointment, request identity and audit. Constraints arbitrate concurrent requests.
         if (!appointment.PendingApproval && CanAuthorizeClinicalAccess)
         {
@@ -137,28 +184,6 @@ public sealed partial class ClinicRepository
         db.Appointments.Add(appointment);
         db.IdempotencyRecords.Add(new(context.ClinicId, context.ActorId, key, hash, appointment.Id));
         Audit(context.ClinicId, context.ActorId, "Appointment.Created", appointment.Id);
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex)
-            when (ex.InnerException is PostgresException { SqlState: "23505" or "23P01" })
-        {
-            if (transaction is null)
-                throw new ConflictException(AppointmentConflictMessage(ex));
-            await transaction.RollbackAsync(ct);
-            db.ChangeTracker.Clear();
-            var replay = await ReplayAsync(context, key, hash, ct);
-            if (replay is not null)
-                return replay;
-            throw new ConflictException(AppointmentConflictMessage(ex));
-        }
-        if (transaction is not null)
-            await transaction.CommitAsync(ct);
-        return new(
-            await GetAppointmentAsync(context.ClinicId, appointment.Id, ct) ?? throw new NotFoundException(),
-            false
-        );
     }
 
     private IQueryable<AppointmentView> Views(IQueryable<Appointment> appointments) =>
@@ -231,11 +256,41 @@ public sealed partial class ClinicRepository
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (appointment, originalPatientId) = await LoadAppointmentUnderScheduleLocksAsync(
+            context.ClinicId,
+            id,
+            ct
+        );
+        var onlineApproval = action == "Appointment.OnlineApproved";
+        var rescheduling = action == "Appointment.Rescheduled";
+        ValidateAppointmentUpdateVersion(appointment, version, onlineApproval);
+        var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
+        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, originalPatientId, ct);
+        await ValidatePatientForScheduleChangeAsync(appointment, onlineApproval, rescheduling, ct);
+        if (onlineApproval)
+            await EnsureOnlineApprovalHoursAsync(context.ClinicId, appointment, ct);
+        var closedProposal = await ApplyAppointmentUpdateAsync(context, appointment, action, update, ct);
+        await CheckUpdatedAppointmentAvailabilityAsync(context, appointment, staff, rescheduling, ct);
+        Audit(context.ClinicId, context.ActorId, action, appointment.Id);
+        if (closedProposal)
+            Audit(context.ClinicId, context.ActorId, "Appointment.ProposalClosed", appointment.Id);
+        await Save(ct);
+        if (action == "Appointment.Cancelled" && appointment.PaymentRecorded)
+            await RestorePackSessionAsync(context, appointment, ct);
+        await transaction.CommitAsync(ct);
+        return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
+    }
+
+    private async Task<(
+        Appointment Appointment,
+        Guid OriginalPatientId
+    )> LoadAppointmentUnderScheduleLocksAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
         var resources =
             await db
                 .Appointments.AsNoTracking()
                 .Where(x =>
-                    x.ClinicId == context.ClinicId
+                    x.ClinicId == clinic
                     && x.Id == id
                     && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
                 )
@@ -247,18 +302,23 @@ public sealed partial class ClinicRepository
                 })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
-        await AvailabilityRepository.LockAsync(db, context.ClinicId, resources.PractitionerId, ct);
-        await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, resources.EquipmentId, ct);
+        await AvailabilityRepository.LockAsync(db, clinic, resources.PractitionerId, ct);
+        await AvailabilityRepository.LockEquipmentAsync(db, clinic, resources.EquipmentId, ct);
         var appointment =
             await db.Appointments.SingleOrDefaultAsync(
                 x =>
-                    x.ClinicId == context.ClinicId
+                    x.ClinicId == clinic
                     && x.Id == id
                     && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId),
                 ct
             ) ?? throw new NotFoundException();
+        return (appointment, resources.PatientId);
+    }
+
+    private void ValidateAppointmentUpdateVersion(Appointment appointment, int version, bool onlineApproval)
+    {
         if (
-            action == "Appointment.OnlineApproved"
+            onlineApproval
             && (
                 appointment.EffectiveRequestExpiresAt <= clock.GetUtcNow()
                 || appointment.OnlineRequestExpiresAt <= clock.GetUtcNow()
@@ -269,12 +329,18 @@ public sealed partial class ClinicRepository
             );
         if (appointment.Version != version)
             throw new StaleVersionException();
-        var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
-        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, resources.PatientId, ct);
+    }
+
+    private async Task ValidatePatientForScheduleChangeAsync(
+        Appointment appointment,
+        bool onlineApproval,
+        bool rescheduling,
+        CancellationToken ct
+    )
+    {
         // Archiving prevents new bookings and approvals. Existing bookings can still be rescheduled.
-        var rescheduling = action == "Appointment.Rescheduled";
         if (
-            (action == "Appointment.OnlineApproved" || rescheduling)
+            (onlineApproval || rescheduling)
             && !await db.Patients.AnyAsync(
                 x =>
                     x.OrganizationId == appointment.OrganizationId
@@ -285,20 +351,19 @@ public sealed partial class ClinicRepository
             )
         )
             throw new ConflictException("O cliente encontra-se inativo ou anonimizado.");
+    }
 
-        if (
-            action == "Appointment.OnlineApproved"
-            && !await AvailabilityRepository.IsWithinUsualHoursAsync(
-                db,
-                context.ClinicId,
-                appointment.PractitionerId,
-                appointment.StartsAt,
-                appointment.EndsAt,
-                ct
-            )
-        )
-            throw new ConflictException("A disponibilidade mudou. Combine outro horário com o cliente.");
-        var cleanupMinutes = action is "Appointment.OnlineApproved" or "Appointment.Rescheduled"
+    private async Task<bool> ApplyAppointmentUpdateAsync(
+        ClinicContext context,
+        Appointment appointment,
+        string action,
+        Action<Appointment> update,
+        CancellationToken ct
+    )
+    {
+        var onlineApproval = action == "Appointment.OnlineApproved";
+        var changesSchedule = onlineApproval || action == "Appointment.Rescheduled";
+        var cleanupMinutes = changesSchedule
             ? await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct)
             : 0;
         if (action == "Appointment.ClinicalAccessAuthorized" && !CanAuthorizeClinicalAccess)
@@ -315,17 +380,28 @@ public sealed partial class ClinicRepository
         }
         update(appointment);
         // Approval and rescheduling both take the machine's current cleanup, not the one at request time.
-        if (action is "Appointment.Rescheduled" or "Appointment.OnlineApproved")
+        if (changesSchedule)
             appointment.SetEquipmentCleanup(cleanupMinutes);
-        if (action == "Appointment.OnlineApproved" && CanAuthorizeClinicalAccess)
+        if (onlineApproval && CanAuthorizeClinicalAccess)
         {
             appointment.AuthorizeClinicalAccess(initial: true);
             Audit(context.ClinicId, context.ActorId, "Appointment.ClinicalAccessAuthorized", appointment.Id);
         }
+        return closingActiveProposal;
+    }
+
+    private async Task CheckUpdatedAppointmentAvailabilityAsync(
+        ClinicContext context,
+        Appointment appointment,
+        StaffMember? staff,
+        bool rescheduling,
+        CancellationToken ct
+    )
+    {
         if (
             !appointment.PendingApproval
             && (
-                action == "Appointment.Rescheduled"
+                rescheduling
                 || appointment.Status
                     is GabineteFlow.Domain.Enums.AppointmentStatus.Scheduled
                         or GabineteFlow.Domain.Enums.AppointmentStatus.Confirmed
@@ -334,27 +410,28 @@ public sealed partial class ClinicRepository
         {
             if (staff is not null)
                 await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
-            if (
-                action == "Appointment.Rescheduled"
-                && !await AvailabilityRepository.IsWithinUsualHoursAsync(
-                    db,
-                    context.ClinicId,
-                    appointment.PractitionerId,
-                    appointment.StartsAt,
-                    appointment.EndsAt,
-                    ct
-                )
-            )
-                Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointment.Id);
+            if (rescheduling)
+                await AuditOutsideUsualHoursAsync(context, appointment, ct);
         }
-        Audit(context.ClinicId, context.ActorId, action, appointment.Id);
-        if (closingActiveProposal)
-            Audit(context.ClinicId, context.ActorId, "Appointment.ProposalClosed", appointment.Id);
-        await Save(ct);
-        if (action == "Appointment.Cancelled" && appointment.PaymentRecorded)
-            await RestorePackSessionAsync(context, appointment, ct);
-        await transaction.CommitAsync(ct);
-        return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
+    }
+
+    private async Task AuditOutsideUsualHoursAsync(
+        ClinicContext context,
+        Appointment appointment,
+        CancellationToken ct
+    )
+    {
+        if (
+            !await AvailabilityRepository.IsWithinUsualHoursAsync(
+                db,
+                context.ClinicId,
+                appointment.PractitionerId,
+                appointment.StartsAt,
+                appointment.EndsAt,
+                ct
+            )
+        )
+            Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointment.Id);
     }
 
     private async Task RestorePackSessionAsync(
@@ -436,27 +513,37 @@ public sealed partial class ClinicRepository
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var resources =
-            await db
-                .Appointments.AsNoTracking()
-                .Where(x =>
-                    x.ClinicId == context.ClinicId
-                    && x.Id == id
-                    && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
-                )
-                .Select(x => new { x.PractitionerId, x.EquipmentId })
-                .SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException();
-        await AvailabilityRepository.LockAsync(db, context.ClinicId, resources.PractitionerId, ct);
-        await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, resources.EquipmentId, ct);
-        var appointment =
-            await db.Appointments.SingleOrDefaultAsync(
-                x =>
-                    x.ClinicId == context.ClinicId
-                    && x.Id == id
-                    && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId),
-                ct
-            ) ?? throw new NotFoundException();
+        var (appointment, _) = await LoadAppointmentUnderScheduleLocksAsync(context.ClinicId, id, ct);
+        ValidateOnlineApproval(appointment, version);
+
+        var originalPatientId = appointment.PatientId;
+        var switchingPatient = existingPatientId is Guid chosen && chosen != originalPatientId;
+        var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
+        await AvailabilityRepository.LockPatientsAsync(
+            db,
+            context.ClinicId,
+            originalPatientId,
+            switchingPatient ? existingPatientId : null,
+            ct
+        );
+        await SelectOnlineApprovalPatientAsync(
+            context.ClinicId,
+            appointment,
+            switchingPatient ? existingPatientId : null,
+            ct
+        );
+        await EnsureOnlineApprovalHoursAsync(context.ClinicId, appointment, ct);
+        await ApplyOnlineApprovalAsync(context, appointment, staff, ct);
+        // Flush approval and enforce GiST overlap constraints on the chosen patient before retiring the duplicate.
+        await Save(ct);
+        if (switchingPatient)
+            await RetireOnlineDuplicateAsync(context, appointment, originalPatientId, ct);
+        await transaction.CommitAsync(ct);
+        return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
+    }
+
+    private void ValidateOnlineApproval(Appointment appointment, int version)
+    {
         if (
             (
                 appointment.PendingApproval
@@ -477,35 +564,39 @@ public sealed partial class ClinicRepository
             || appointment.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Scheduled
         )
             throw new DomainException("Esta marcação não é um pedido online por aceitar.");
+    }
 
-        var originalPatientId = appointment.PatientId;
-        var switchingPatient = existingPatientId is Guid chosen && chosen != originalPatientId;
-        var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
-        await AvailabilityRepository.LockPatientsAsync(
-            db,
-            context.ClinicId,
-            originalPatientId,
-            switchingPatient ? existingPatientId : null,
-            ct
-        );
-
+    private async Task SelectOnlineApprovalPatientAsync(
+        Guid clinic,
+        Appointment appointment,
+        Guid? replacementPatientId,
+        CancellationToken ct
+    )
+    {
         // Re-read the target patient inside the transaction under patient lock to prevent approving for an
         // inactive or concurrently anonymized record.
-        var targetPatientId = switchingPatient ? existingPatientId!.Value : originalPatientId;
+        var targetPatientId = replacementPatientId ?? appointment.PatientId;
         var targetPatient =
-            await OrganizationPatients(context.ClinicId)
+            await OrganizationPatients(clinic)
                 .AsNoTracking()
                 .SingleOrDefaultAsync(x => x.Id == targetPatientId, ct)
             ?? throw new NotFoundException();
-        if (switchingPatient)
+        if (replacementPatientId.HasValue)
             appointment.UseExistingPatient(targetPatient);
         else if (!targetPatient.Active || targetPatient.IsAnonymized)
             throw new ConflictException("Essa ficha está inativa. Escolha outra.");
+    }
 
+    private async Task EnsureOnlineApprovalHoursAsync(
+        Guid clinic,
+        Appointment appointment,
+        CancellationToken ct
+    )
+    {
         if (
             !await AvailabilityRepository.IsWithinUsualHoursAsync(
                 db,
-                context.ClinicId,
+                clinic,
                 appointment.PractitionerId,
                 appointment.StartsAt,
                 appointment.EndsAt,
@@ -513,6 +604,15 @@ public sealed partial class ClinicRepository
             )
         )
             throw new ConflictException("A disponibilidade mudou. Combine outro horário com o cliente.");
+    }
+
+    private async Task ApplyOnlineApprovalAsync(
+        ClinicContext context,
+        Appointment appointment,
+        StaffMember? staff,
+        CancellationToken ct
+    )
+    {
         var cleanupMinutes = await EquipmentBooking.GetCleanupMinutesAsync(
             db,
             context.ClinicId,
@@ -529,36 +629,36 @@ public sealed partial class ClinicRepository
         if (staff is not null)
             await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
         Audit(context.ClinicId, context.ActorId, "Appointment.OnlineApproved", appointment.Id);
-        // Flush approval and enforce GiST overlap constraints on the chosen patient before retiring the duplicate.
-        await Save(ct);
+    }
 
-        if (switchingPatient)
-        {
-            var duplicate = await db.Patients.SingleOrDefaultAsync(
-                x => x.OrganizationId == appointment.OrganizationId && x.Id == originalPatientId,
+    private async Task RetireOnlineDuplicateAsync(
+        ClinicContext context,
+        Appointment appointment,
+        Guid originalPatientId,
+        CancellationToken ct
+    )
+    {
+        var duplicate = await db.Patients.SingleOrDefaultAsync(
+            x => x.OrganizationId == appointment.OrganizationId && x.Id == originalPatientId,
+            ct
+        );
+        if (
+            duplicate is not null
+            && duplicate.Active
+            && !duplicate.IsAnonymized
+            && !await db.Appointments.AnyAsync(
+                x =>
+                    x.OrganizationId == appointment.OrganizationId
+                    && x.PatientId == originalPatientId
+                    && x.Id != appointment.Id
+                    && x.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled,
                 ct
-            );
-            if (
-                duplicate is not null
-                && duplicate.Active
-                && !duplicate.IsAnonymized
-                && !await db.Appointments.AnyAsync(
-                    x =>
-                        x.OrganizationId == appointment.OrganizationId
-                        && x.PatientId == originalPatientId
-                        && x.Id != appointment.Id
-                        && x.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled,
-                    ct
-                )
             )
-            {
-                duplicate.Deactivate();
-                Audit(context.ClinicId, context.ActorId, "Patient.OnlineDuplicateRetired", originalPatientId);
-                await Save(ct);
-            }
+        )
+        {
+            duplicate.Deactivate();
+            Audit(context.ClinicId, context.ActorId, "Patient.OnlineDuplicateRetired", originalPatientId);
+            await Save(ct);
         }
-
-        await transaction.CommitAsync(ct);
-        return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
     }
 }
