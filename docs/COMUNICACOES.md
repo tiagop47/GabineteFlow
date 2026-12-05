@@ -1,6 +1,6 @@
 # Módulo de comunicações
 
-Implementação: `backend/src/GabineteFlow.Communications`, com contratos públicos e implementação interna. SMS e email usam a mesma base da aplicação, no esquema `communications`. Regras de negócio em [SMS-REGRAS-PRODUTO.md](SMS-REGRAS-PRODUTO.md); configuração operacional em [SMS-ATIVACAO.md](SMS-ATIVACAO.md).
+`backend/src/GabineteFlow.Communications`: contratos públicos/implementação interna, esquema communications na base da app para SMS/email. [Produto](SMS-REGRAS-PRODUTO.md), [ativação](SMS-ATIVACAO.md).
 
 ## Responsabilidades
 
@@ -14,14 +14,14 @@ Implementação: `backend/src/GabineteFlow.Communications`, com contratos públi
 | Limites e proteção contra repetição | `SendSafeguards`, `RecipientGuard`, quotas/reservas persistentes |
 | Carteira interna legada | `SmsCreditService`, `sms_wallets`, `sms_ledger`; não substitui o saldo da conta uSendit configurada no Admin |
 
-O host regista `AddCommunications`, integra o modelo EF e o interceptor da agenda, e fornece `ICommunicationsDatabase` e licenciamento. Todas as leituras e escritas mantêm âmbito explícito de empresa/gabinete. Só o módulo escreve carteira e reservas.
+Host: AddCommunications, modelo EF/interceptor, ICommunicationsDatabase e licença. Âmbito explícito empresa/gabinete em todas as operações; só módulo escreve carteira/reservas.
 
 ## Planeamento e estados
 
-1. Criar, alterar ou cancelar uma consulta planeia ou retira notificações na mesma gravação. O fornecedor fica fora da transação da consulta. Uma falha na leitura da conta SMS não deve impedir a gravação da consulta, a retirada de mensagens pendentes anteriores nem o planeamento do canal de email.
-2. A outbox PostgreSQL conserva `NextAttemptAt`, identificador estável e unicidade de empresa/canal/evento. A reclamação é atómica entre processos; uma mensagem não é enviada simultaneamente por dois workers.
-3. Antes da chamada, revalidar licença, configuração, destinatário/contacto atual, data/estado, preferências, lista permitida, bloqueio do fornecedor, quotas, créditos aplicáveis e cooldown.
-4. Uma chamada por tentativa, com timeout HTTP de 30 s nos clientes uSendit/Resend. O ID da outbox permite correlação e reconciliação. O processador considera uma reclamação abandonada após 15 minutos e espera pelo menos 5 minutos antes de uma tentativa de reconciliação. Reiniciar após possível envio mantém a proteção contra repetição.
+1. Criar/alterar/cancelar consulta planeia/retira avisos na mesma gravação; fornecedor fora da transação. Falha de leitura SMS não impede gravar consulta, retirar pendentes antigos ou planear email.
+2. Outbox PostgreSQL persiste NextAttemptAt/ID estável/unicidade empresa-canal-evento; reclamação atómica entre processos, sem dois envios simultâneos.
+3. Antes do HTTP revalidar licença/configuração, destinatário/contacto atual, data/estado, preferências, allowlist, fornecedor bloqueado, quotas/créditos/cooldown.
+4. Uma chamada/tentativa, timeout uSendit/Resend 30s; ID outbox para correlacionar/reconciliar. Reclamação abandonada após 15min; esperar ≥5min para reconciliação. Reinício após possível envio conserva proteção.
 
 | Estado | Significado |
 | --- | --- |
@@ -33,11 +33,11 @@ O host regista `AddCommunications`, integra o modelo EF e o interceptor da agend
 
 `NotAttempted` só permite nova tentativa quando há prova de que o pedido não chegou ao fornecedor ou foi recusado antes de ser agendado, como em HTTP 401, 403 ou 429. Os lembretes SMS e aniversários voltam à fila com intervalos de 1, 4, 16 e até 64 minutos, limitados às 08:00–21:00 no fuso do gabinete. Se a próxima tentativa já não couber antes do início atual da consulta ou da expiração do aniversário, a mensagem fica falhada e a receção pode contactar o paciente. Cada nova tentativa por `NotAttempted` incrementa o contador e o limite persistentes em conjunto, preservando as tentativas disponíveis para erros internos, eventos já reservados e conflitos cuja causa não foi confirmada. As novas tentativas pendentes aparecem em Comunicações e em Hoje, mesmo antes de vencer o próximo horário.
 
-Uma ausência em `GetPartnerEvents` não prova ausência de envio. Mensagens por reconciliar mantêm proteção contra repetição; uma falha de uma mensagem não deve bloquear a reconciliação das restantes.
+Ausência em GetPartnerEvents não prova não envio. Conservar proteção nas mensagens por reconciliar; falha individual não bloqueia restantes.
 
-O registo persistente em `Processing` precede o pedido ao fornecedor. Se a gravação do resultado falhar, a recuperação de um processamento antigo só o pode mover para `Unknown`. Uma falha no registo de saúde do fornecedor conserva o resultado já conhecido. Os workers registam o tipo do erro e voltam a correr após o intervalo normal. Um `Retention:IntervalHours` inválido usa seis horas e gera um aviso. O intervalo configurável vai de 1 a 1193 horas devido ao limite dos temporizadores.
+Persistir Processing antes do HTTP; falha ao gravar resultado só permite recuperar para Unknown. Falha de saúde do fornecedor preserva resultado conhecido. Workers registam tipo de erro e retomam intervalo normal. Retention:IntervalHours inválido usa 6h com aviso; permitido 1–1193h (limite de timers).
 
-Se a leitura da conta SMS falhar, a alteração da consulta e a retirada dos avisos antigos continuam na mesma transação. Nesse evento, o planeamento é interrompido. O processo periódico volta a procurar o lembrete para o horário atual, enquanto ainda for possível cumprir as 24 horas.
+Falha ao ler conta SMS interrompe planeamento desse evento, preservando alteração/retirada de avisos na transação. Recuperação periódica procura lembrete do horário atual enquanto cumprir 24h.
 
 ## Conta e configuração
 
@@ -55,17 +55,17 @@ O email de acesso usa o mesmo transporte, destinatários autorizados e bloqueio 
 | Fornecedor em falha | `ProviderFailuresBeforeBlocking` (5) e `ProviderBlockMinutes` (15), sob `Communications:Limits`; bloqueio temporário persistente |
 | Saldo baixo | `Communications:LowSmsCredits`; saldo, data e falhas visíveis no painel, sem enviar SMS de alerta |
 
-Cada nova reserva guarda o dia UTC e as unidades debitadas. Quando há prova de que o pedido não chegou ao fornecedor, o processador devolve as unidades na mesma transação que grava o estado da mensagem. Uma nova tentativa volta a verificar a capacidade disponível. Resultados desconhecidos conservam o débito.
+Reserva persiste dia UTC/unidades; só prova de não chegada ao fornecedor devolve unidades, atomicamente com estado. Nova tentativa revalida capacidade; Unknown conserva débito.
 
-Reservas anteriores à migração `SmsQuotaAndRequestIdempotency` só guardam o dia e ficam com `Units = NULL`. O custo atual, os segmentos e o saldo da carteira não permitem apurar o débito original. O processador conserva a reserva e, numa falha terminal antes do envio, regista os identificadores da mensagem e da empresa para reconciliação. Na investigação, cruzar esses identificadores com `communications.send_quota_usage` e registar o dia original. A utilização permanece no dia original e a quota do dia seguinte é independente. A retenção remove os registos antigos conforme a política de quotas.
+Reservas pré-SmsQuotaAndRequestIdempotency: Units=NULL; custo/segmentos/saldo atuais não reconstituem débito. Conservar reserva; falha terminal pré-envio regista IDs mensagem/empresa para reconciliação com communications.send_quota_usage/dia original. Uso fica nesse dia, quota seguinte independente; retenção segue política.
 
 `RecipientGuard` reserva contacto e cliente por empresa/canal, com intervalo mínimo de 60 segundos medido pelo PostgreSQL. Contacto, cliente e evento são resolvidos pelo servidor e persistidos como HMAC. A reserva do evento impede a repetição mesmo que mudem o contacto e o cliente. Quando o bloqueio de um lembrete SMS ou aniversário resulta apenas de intervalos confirmados, o envio é adiado até ao fim do último intervalo e ajustado à janela e ao prazo útil, sem consumir uma tentativa. Uma falha ambígua conserva a reserva.
 
-A carteira interna mantém ledger imutável, unicidade por mensagem/tipo e reservas/acertos/devoluções transacionais. O percurso de conta uSendit guardada usa o saldo do fornecedor e não exige uma segunda atribuição interna.
+Carteira legada: ledger imutável, único mensagem/tipo, reservas/acertos/devoluções transacionais. Conta uSendit guardada usa saldo do fornecedor, sem atribuição interna adicional.
 
-O formulário de ajustes do Admin envia um identificador de pedido gravado na mesma transação que o saldo e o movimento. A repetição do mesmo ajuste na empresa devolve o saldo após o movimento original. Reutilizar o identificador com outro operador, valor ou motivo devolve 409.
+Ajuste Admin: ID de pedido, saldo e movimento na mesma transação; repetir na empresa devolve saldo pós-movimento original. Mesmo ID com operador/valor/motivo diferente: 409.
 
-A criação de modelos aceita `Idempotency-Key` com um UUID e a UI conserva-o nas repetições do formulário. No mesmo gabinete, repetir os dados de criação devolve o mesmo modelo e mantém uma única entrada de auditoria. Reutilizar a chave com dados diferentes devolve 409. Clientes existentes podem continuar a criar modelos sem cabeçalho.
+Criar modelo: Idempotency-Key UUID conservado pela UI ao repetir. Mesmo gabinete/dados devolve modelo original e uma auditoria; dados diferentes com mesma chave: 409. Clientes antigos sem cabeçalho continuam suportados.
 
 ## Segurança e preferências
 
