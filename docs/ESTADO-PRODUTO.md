@@ -59,7 +59,6 @@
 - **Comunicações.** Rever acertos de reservas/quotas nas falhas antes do fornecedor e o relógio injetado nas falhas, com PostgreSQL e fornecedor simulado. Migrar consultas legadas de `SmsCreditService`, `ResendDeliveryReports`, `SendSafeguards` e `OutboxProcessor` para LINQ quando houver equivalente seguro, preservando atomicidade. Email usa Resend e webhooks Svix.
 - **Quotas e créditos SMS.** Executar regressões PostgreSQL e aceitação controlada com fornecedor de `SmsQuotaAndRequestIdempotency`; preservar [reservas antigas](COMUNICACOES.md#conta-e-configuração).
 - **Idempotência clínica:** executar PostgreSQL para repetição, concorrência, alteração do pedido e revogação. [Contrato](API-TIPOS-E-CONSULTAS.md#escritas-versões-e-registos-clínicos).
-- **Postman:** `npm run test:api:check` falha cobertura: 95/140 operações, 45 em falta (19/11). JSON/scripts/asserções aprovados não cobrem essa lacuna.
 - **XD:** expor SslMode por ligação antes de exigir no remoto. Medir importação incremental/histórico longo/carga no primeiro XD real. XdSyncLease TTL=10min sem heartbeat: avaliar renovação se excedido. Contactos multi-terminal/nuvem sem propagação garantida; escrita desligada por omissão, rever antes de vários postos. [Contrato](XD-VALIDACAO.md#configuração-e-transporte).
 - **Publicação.** Falta aceitar a preparação do arquivo de revisão e checksum num comando.
 - **Consultas.** Medir capacidade da VPS com 20 instalações concorrentes, N+1 de próxima vaga por máquina (seis comandos/máquina) e filtro residual na pesquisa paginada de pacientes. [Ensaio](API-TIPOS-E-CONSULTAS.md#desempenho-das-consultas).
@@ -72,7 +71,7 @@
 - **Diagnóstico SMS:** --check-sms/--check-communications só leem USendit__* de processo e devolvem 2 numa VPS configurada na base. Antes de monitorizar, ler conta da empresa ou distinguir não aplicável; âmbito local já indicado.
 - **Sessão portal:** RecipientHashKey ausente/curta dá 202 sem enviar: tornar observável com 503. Verificar bloqueio de /link e /redeem pelo cookie operacional com password por alterar.
 - **Concorrência HTTP:** decidir compatibilidade antes de harmonizar PUT pacientes/serviços/profissionais/tipos (409 obsoleto), aprovação online (428 If-Match ausente/inválido) e consultas (400).
-- **E2E/Windows:** isolar web root E2E; ZIP Publicar-Windows só inicia API, sem provisionamento inicial suportado. Incluir/iniciar Admin ou limitar a instalações configuradas, como já avisam launcher/LEIA-ME.
+- **E2E:** isolar web root E2E.
 - **Manual VPS.** Rever menu Empresa, IDs antigos, migrations e duplicações.
 
 ## Auditoria UI/UX de 07/11/2026

@@ -30,9 +30,6 @@
     <File Path="frontend/scripts/publish.mjs" />
   </Folder>
   <Folder Name="/Scripts/">
-    <File Path="scripts/Smoke.ps1" />
-    <File Path="scripts/Windows.ps1" />
-    <File Path="scripts/Publicar-Windows.ps1" />
     <File Path="scripts/Local-Prod.ps1" />
   </Folder>
   <Folder Name="/Deploy/">

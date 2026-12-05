@@ -50,7 +50,6 @@
 - [Testes e requisitos](TESTES.md).
 - [Guia de UI e componentes](UI-GUIDELINES.md).
 - [Frontend](../frontend/README.md).
-- [Coleção Postman](../postman/README.md).
 
 ## Manter esta documentação
 
