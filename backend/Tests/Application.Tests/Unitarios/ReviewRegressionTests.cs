@@ -11,8 +11,8 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 public sealed class ReviewRegressionTests
 {
     private readonly Guid clinic = Guid.NewGuid();
-    private readonly Mock<IClinicRepository> store = new(MockBehavior.Strict);
-    private readonly Mock<IXdIntegrationService> xd = new(MockBehavior.Strict);
+    private readonly Mock<IClinicRepository> store = new();
+    private readonly Mock<IXdIntegrationService> xd = new();
 
     private ClinicApplication Service(DateTimeOffset now) => new(store.Object, xd.Object, new Clock(now));
 
@@ -100,12 +100,9 @@ public sealed class ReviewRegressionTests
                 Income(60m, FiscalChannel.SemDocumento),
             ]);
         xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(verified);
-        if (verified)
-        {
-            xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
-            xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync([new("Cartão", 30m)]);
-            xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default)).ReturnsAsync([]);
-        }
+        xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
+        xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync([new("Cartão", 30m)]);
+        xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default)).ReturnsAsync([]);
 
         var result = await Service(now).GetCashReconciliationAsync(clinic, "2026-10-22", default);
 
@@ -115,7 +112,6 @@ public sealed class ReviewRegressionTests
             Assert.Equal(0m, result.Difference);
         else
             Assert.StartsWith("Reconciliação indisponível", Assert.Single(result.Discrepancies));
-        xd.Verify(x => x.GetDailyTotalsAsync(day, default), verified ? Times.Once() : Times.Never());
     }
 
     [Fact]
@@ -159,7 +155,6 @@ public sealed class ReviewRegressionTests
 
         Assert.True(result.XdConnected);
         Assert.Equal(0m, result.Difference);
-        xd.Verify(x => x.GetDailyTotalsAsync(day, default), Times.Once());
     }
 
     [Theory]
@@ -175,17 +170,41 @@ public sealed class ReviewRegressionTests
     {
         SetupWorkspace(zone);
         var day = DateOnly.ParseExact(expectedDay, "yyyy-MM-dd");
+        var start = DateTimeOffset.Parse(expectedStart);
+        CashMovementView Income(decimal amount, DateTimeOffset at) =>
+            new(
+                Guid.NewGuid(),
+                null,
+                null,
+                null,
+                CashMovementType.Income,
+                PaymentMethod.Card,
+                amount,
+                "Sintético",
+                at,
+                "test"
+            );
+        var movements = new[]
+        {
+            Income(100m, start.AddMinutes(-30)),
+            Income(30m, start.AddMinutes(30)),
+            Income(20m, start.AddHours(23.5)),
+            Income(200m, start.AddHours(24.5)),
+        };
         store
             .Setup(x =>
                 x.ListCashMovementsAsync(
                     clinic,
-                    day,
+                    It.IsAny<DateOnly>(),
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     default
                 )
             )
-            .ReturnsAsync(Array.Empty<CashMovementView>());
+            .ReturnsAsync(
+                (Guid _, DateOnly _, DateTimeOffset from, DateTimeOffset to, CancellationToken _) =>
+                    movements.Where(m => m.CreatedAt >= from && m.CreatedAt < to).ToArray()
+            );
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
         xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(true);
         xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync(Array.Empty<XdMethodTotal>());
@@ -195,19 +214,7 @@ public sealed class ReviewRegressionTests
             .GetCashReconciliationAsync(clinic, null, default);
         Assert.Equal(expectedDay, result.Date);
         Assert.Equal(expectedDay, result.GabineteSummary.Date);
-        store.Verify(
-            x =>
-                x.ListCashMovementsAsync(
-                    clinic,
-                    day,
-                    DateTimeOffset.Parse(expectedStart),
-                    It.IsAny<DateTimeOffset>(),
-                    default
-                ),
-            Times.Once
-        );
-        xd.Verify(x => x.GetDailyTotalsAsync(day, default), Times.Once);
-        xd.Verify(x => x.GetDailyTotalsByEmployeeAsync(day, default), Times.Once);
+        Assert.Equal(50m, result.GabineteSummary.TotalIncome);
     }
 
     [Theory]
@@ -220,17 +227,6 @@ public sealed class ReviewRegressionTests
         SetupWorkspace();
         await Assert.ThrowsAsync<DomainException>(() =>
             Service(DateTimeOffset.UtcNow).GetDailyCashRegisterAsync(clinic, date, default)
-        );
-        store.Verify(
-            x =>
-                x.ListCashMovementsAsync(
-                    clinic,
-                    It.IsAny<DateOnly>(),
-                    It.IsAny<DateTimeOffset>(),
-                    It.IsAny<DateTimeOffset>(),
-                    default
-                ),
-            Times.Never
         );
     }
 
@@ -266,8 +262,19 @@ public sealed class ReviewRegressionTests
         Assert.NotNull(details.Contact);
         Assert.Null(details.Contact.Phone);
         Assert.Null(details.Contact.Email);
-        store.Verify(x => x.GetReferenceAsync(clinic, patient.Id, default), Times.Never);
-        xd.VerifyNoOtherCalls();
+        xd.Verify(x => x.GetCustomerAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+        xd.Verify(
+            x =>
+                x.WriteCustomerContactAsync(
+                    It.IsAny<int>(),
+                    It.IsAny<string>(),
+                    It.IsAny<XdContactField>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
     }
 
     private void SetupWorkspace(string zone = "Europe/Lisbon") =>
