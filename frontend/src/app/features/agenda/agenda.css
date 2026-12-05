@@ -21,6 +21,7 @@ gf-agenda .status-card[data-status='Cancelled'] .card-title {
     flex-direction: column;
     min-height: 0;
     max-width: none;
+    background: var(--color-surface);
     padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
       env(safe-area-inset-left, 0px);
   }
