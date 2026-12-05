@@ -261,14 +261,13 @@ public sealed partial class ClinicRepository
             id,
             ct
         );
-        var onlineApproval = action == "Appointment.OnlineApproved";
-        var rescheduling = action == "Appointment.Rescheduled";
-        ValidateAppointmentUpdateVersion(appointment, version, onlineApproval);
+        if (appointment.Version != version)
+            throw new StaleVersionException();
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, originalPatientId, ct);
-        await ValidatePatientForScheduleChangeAsync(appointment, onlineApproval, rescheduling, ct);
-        if (onlineApproval)
-            await EnsureOnlineApprovalHoursAsync(context.ClinicId, appointment, ct);
+        var rescheduling = action == "Appointment.Rescheduled";
+        if (rescheduling)
+            await ValidatePatientForReschedulingAsync(appointment, ct);
         var closedProposal = await ApplyAppointmentUpdateAsync(context, appointment, action, update, ct);
         await CheckUpdatedAppointmentAvailabilityAsync(context, appointment, staff, rescheduling, ct);
         Audit(context.ClinicId, context.ActorId, action, appointment.Id);
@@ -315,37 +314,15 @@ public sealed partial class ClinicRepository
         return (appointment, resources.PatientId);
     }
 
-    private void ValidateAppointmentUpdateVersion(Appointment appointment, int version, bool onlineApproval)
-    {
-        if (
-            onlineApproval
-            && (
-                appointment.EffectiveRequestExpiresAt <= clock.GetUtcNow()
-                || appointment.OnlineRequestExpiresAt <= clock.GetUtcNow()
-            )
-        )
-            throw new ConflictException(
-                "Este pedido expirou. Contacte o cliente para combinar outro horário."
-            );
-        if (appointment.Version != version)
-            throw new StaleVersionException();
-    }
-
-    private async Task ValidatePatientForScheduleChangeAsync(
-        Appointment appointment,
-        bool onlineApproval,
-        bool rescheduling,
-        CancellationToken ct
-    )
+    private async Task ValidatePatientForReschedulingAsync(Appointment appointment, CancellationToken ct)
     {
         // Archiving prevents new bookings and approvals. Existing bookings can still be rescheduled.
         if (
-            (onlineApproval || rescheduling)
-            && !await db.Patients.AnyAsync(
+            !await db.Patients.AnyAsync(
                 x =>
                     x.OrganizationId == appointment.OrganizationId
                     && x.Id == appointment.PatientId
-                    && (x.Active || (rescheduling && x.ArchivedUtc != null))
+                    && (x.Active || x.ArchivedUtc != null)
                     && !x.IsAnonymized,
                 ct
             )
@@ -361,9 +338,8 @@ public sealed partial class ClinicRepository
         CancellationToken ct
     )
     {
-        var onlineApproval = action == "Appointment.OnlineApproved";
-        var changesSchedule = onlineApproval || action == "Appointment.Rescheduled";
-        var cleanupMinutes = changesSchedule
+        var rescheduling = action == "Appointment.Rescheduled";
+        var cleanupMinutes = rescheduling
             ? await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct)
             : 0;
         if (action == "Appointment.ClinicalAccessAuthorized" && !CanAuthorizeClinicalAccess)
@@ -379,14 +355,9 @@ public sealed partial class ClinicRepository
                 throw new ConflictException("O prazo desta proposta terminou.");
         }
         update(appointment);
-        // Approval and rescheduling both take the machine's current cleanup, not the one at request time.
-        if (changesSchedule)
+        // Rescheduling takes the machine's current cleanup.
+        if (rescheduling)
             appointment.SetEquipmentCleanup(cleanupMinutes);
-        if (onlineApproval && CanAuthorizeClinicalAccess)
-        {
-            appointment.AuthorizeClinicalAccess(initial: true);
-            Audit(context.ClinicId, context.ActorId, "Appointment.ClinicalAccessAuthorized", appointment.Id);
-        }
         return closingActiveProposal;
     }
 
