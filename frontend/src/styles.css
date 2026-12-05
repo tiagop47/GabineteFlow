@@ -3,6 +3,8 @@
    still wins over both. The same order is declared in tailwind.css; this file is loaded first and fixes it. */
 @layer theme, base, legacy, components, utilities;
 @import './responsive.css' layer(legacy);
+@import './standalone.css' layer(legacy);
+@import './view-transition.css';
 
 @layer legacy {
   /* What the screens took from the browser before Tailwind's reset (preflight): headings stand out and text links are

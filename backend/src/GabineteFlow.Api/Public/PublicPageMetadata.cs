@@ -64,9 +64,17 @@ public sealed class PublicPageMetadata(
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant
     );
     private static readonly Regex StaffInstallTag = new(
-        """<(?:link\b[^>]*?\srel\s*=\s*(?<quote>["']?)(?:manifest|apple-touch-icon)\k<quote>|meta\b[^>]*?\sname\s*=\s*(?<quote>["']?)apple-mobile-web-app-title\k<quote>)(?=[\s/>])[^>]*>""",
+        """<(?:link\b[^>]*?\srel\s*=\s*(?<quote>["']?)(?:manifest|apple-touch-icon|apple-touch-startup-image)\k<quote>|meta\b[^>]*?\sname\s*=\s*(?<quote>["']?)(?:apple-mobile-web-app-title|apple-mobile-web-app-capable|mobile-web-app-capable|apple-mobile-web-app-status-bar-style|application-name|theme-color|color-scheme)\k<quote>)(?=[\s/>])[^>]*>""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
     );
+
+    private static readonly Regex ViewportTag = new(
+        """<meta\b[^>]*?\sname\s*=\s*(["']?)viewport\1(?=[\s/>])[^>]*>""",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    );
+
+    public IResult RenderPublicShell(HttpContext http) =>
+        HtmlResponse(http, Inject(template.Read(), "<title>GabineteFlow</title>"), StatusCodes.Status200OK);
 
     internal static string NotFoundPage(string? knownSlug = null)
     {
@@ -271,7 +279,11 @@ public sealed class PublicPageMetadata(
     }
 
     public IResult RenderAccountShell(HttpContext http) =>
-        HtmlResponse(http, StaffInstallTag.Replace(template.Read(), string.Empty), StatusCodes.Status200OK);
+        HtmlResponse(
+            http,
+            Inject(template.Read(), "<title>Área de cliente · GabineteFlow</title>"),
+            StatusCodes.Status200OK
+        );
 
     /// <summary>Store chooser (/lojas): static link-preview tags, cached per origin like the clinic pages.</summary>
     public IResult RenderStoresShell(HttpContext http) =>
@@ -505,6 +517,14 @@ public sealed class PublicPageMetadata(
     internal static string Inject(string html, string tags, bool keepStaffInstall = false)
     {
         var cleaned = keepStaffInstall ? html : StaffInstallTag.Replace(html, string.Empty);
+        if (!keepStaffInstall)
+        {
+            cleaned = ViewportTag.Replace(
+                cleaned,
+                """<meta name="viewport" content="width=device-width, initial-scale=1" />"""
+            );
+            tags += """<meta name="theme-color" content="#244f46" />""";
+        }
         var withoutTitle = TitleTag.Replace(cleaned, string.Empty);
         var index = withoutTitle.LastIndexOf("</head>", StringComparison.OrdinalIgnoreCase);
         return index < 0 ? withoutTitle + tags : withoutTitle.Insert(index, tags);
