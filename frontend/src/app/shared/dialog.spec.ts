@@ -175,6 +175,29 @@ describe('gf-dialog', () => {
     }
   });
 
+  it('keeps the dialog shift at zero when the keyboard resizes the layout viewport', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+    Object.defineProperty(window, 'visualViewport', {
+      configurable: true,
+      value: {
+        height: window.innerHeight,
+        offsetTop: 20,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      },
+    });
+    try {
+      const fixture = TestBed.createComponent(DialogHost);
+      fixture.detectChanges();
+      const dialog = (fixture.nativeElement as HTMLElement).querySelector('dialog')!;
+      expect(dialog.style.getPropertyValue('--gf-vv-shift')).toBe('0px');
+      fixture.destroy();
+    } finally {
+      if (descriptor) Object.defineProperty(window, 'visualViewport', descriptor);
+      else Reflect.deleteProperty(window, 'visualViewport');
+    }
+  });
+
   it('bloqueia o scroll do body enquanto há diálogos abertos e coordena diálogos aninhados', () => {
     const fixture = TestBed.createComponent(DialogHost);
     const host = fixture.componentInstance;
