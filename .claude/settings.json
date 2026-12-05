@@ -11,6 +11,11 @@
       "Read(**/.angular/**)",
       "Read(./frontend/dist/**)",
       "Read(./backend/src/GabineteFlow.Api/wwwroot/**)",
+      "Read(./backend/src/GabineteFlow.Admin.Api/wwwroot/lib/**)",
+      "Read(./frontend/e2e/visual/__screenshots__/**)",
+      "Read(./backend/**/Migrations/*.Designer.cs)",
+      "Read(./backend/**/Migrations/*ModelSnapshot.cs)",
+      "Read(./postman/*.postman_collection.json)",
       "Read(**/package-lock.json)"
     ]
   }
