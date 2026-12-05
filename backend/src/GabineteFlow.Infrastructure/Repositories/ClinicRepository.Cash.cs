@@ -260,8 +260,7 @@ public sealed partial class ClinicRepository
         CancellationToken ct
     )
     {
-        // Paid (also a request paid while pending, before this rule) or cancelled keeps the existing
-        // conflict; the other messages apply only when they are the actual cause.
+        // Existing payments take precedence, including legacy payments for pending requests.
         var current = await db
             .Appointments.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
@@ -269,8 +268,8 @@ public sealed partial class ClinicRepository
             {
                 x.PendingApproval,
                 Changed = x.PatientId != patientId || x.ExpectedPrice != amount,
-                Settled = x.Status == AppointmentStatus.Cancelled
-                    || x.PaymentRecorded
+                Cancelled = x.Status == AppointmentStatus.Cancelled,
+                Paid = x.PaymentRecorded
                     || db.CashMovements.Any(m =>
                         m.ClinicId == clinic
                         && m.AppointmentId == appointmentId
@@ -278,9 +277,11 @@ public sealed partial class ClinicRepository
                     ),
             })
             .SingleOrDefaultAsync(ct);
-        if (current is { Settled: false, PendingApproval: true })
+        if (current is { Paid: false, Cancelled: true })
+            throw new ConflictException("Esta marcação foi cancelada e não pode receber pagamento.");
+        if (current is { Paid: false, PendingApproval: true })
             throw new DomainException("Aceite primeiro o pedido online.");
-        if (current is { Settled: false, Changed: true })
+        if (current is { Paid: false, Changed: true })
             throw new ConflictException(
                 "A marcação foi alterada entretanto. Atualize antes de registar o pagamento."
             );
