@@ -268,439 +268,588 @@ internal sealed class OutboxProcessor(
                 x => x.Id == item.Id && x.OrganizationId == item.OrganizationId,
                 CancellationToken.None
             );
-        var credits = services.GetRequiredService<ISmsCredits>();
-        var cooldown = services.GetRequiredService<IRecipientCooldown>();
-        var safeguards = services.GetRequiredService<ISendSafeguards>();
-        // Set right before the provider call: from then on the request may have arrived and is never repeated.
+        var attempt = new DispatchAttempt(
+            message,
+            services.GetRequiredService<ISmsCredits>(),
+            services.GetRequiredService<IRecipientCooldown>(),
+            services.GetRequiredService<ISendSafeguards>()
+        );
         var attempted = false;
-        // Kept for the cleanup: a message that never reaches the provider must not hold a reservation,
-        // a credit or a unit of the daily limit.
-        var cooldownReserved = false;
-        var providerNotReached = false;
-        string? rejectedRefundReason = null;
-        var reserved = 0;
         try
         {
             ct.ThrowIfCancellationRequested();
-            // Each channel resolves only its own account: an SMS message never sees the stored
-            // Resend account and an email message never sees the uSendit one. In particular a
-            // Live SMS account must never move queued email out of the global delivery mode.
-            var smsAccount =
-                message.Channel == "sms" && services.GetService<ISmsAccountSource>() is { } accountSource
-                    ? await accountSource.LoadAsync(item.OrganizationId, ct)
-                    : null;
-            // Without a stored account only the mode is pinned so the platform Resend:* values
-            // keep applying; a broken stored account never blocks SMS.
-            EmailAccount? emailAccount = null;
-            if (
-                message.Channel == "email"
-                && services.GetService<IEmailAccountSource>() is { } emailAccountSource
-                && item.OrganizationId != Guid.Empty
-            )
-            {
-                try
-                {
-                    emailAccount = await emailAccountSource.LoadAsync(item.OrganizationId, ct);
-                }
-                catch (Exception) when (!ct.IsCancellationRequested)
-                {
-                    message.MarkFailed(
-                        "Conta Resend da organização ilegível; envio de email bloqueado.",
-                        clock.GetUtcNow()
-                    );
-                    return;
-                }
-            }
-            var platformMode = (configuration as SmsAccountConfiguration)?.Baseline[
-                "Communications:Delivery:Mode"
-            ];
-            var overlay =
-                message.Channel == "sms" ? smsAccount : EmailAccountSettings.For(emailAccount, platformMode);
-            using var account = (configuration as SmsAccountConfiguration)?.Begin(overlay);
-            if (message.ExpiresAt is { } expires && expires <= clock.GetUtcNow())
-            {
-                message.MarkRejected("Não enviado: o dia do aniversário terminou.", clock.GetUtcNow());
-                await TryRefundAsync(credits, message, "SMS de aniversário expirado");
+            var (loaded, overlay) = await LoadAccountOverlayAsync(services, item, message, ct);
+            if (!loaded)
                 return;
-            }
+            using var account = (configuration as SmsAccountConfiguration)?.Begin(overlay);
+
+            if (await RejectExpiredMessageAsync(attempt))
+                return;
             var channelReady = gate.ChannelReady(message.Channel);
             var mandatorySms = HasMandatorySmsDeadline(message);
-            if (!channelReady && !mandatorySms)
-            {
-                // The channel lost a setting after this message was planned: it waits, nothing is attempted.
-                message.Postpone(clock.GetUtcNow().AddMinutes(15));
-                message.Note("Canal por configurar; ver o estado dos envios em Comunicações.");
+            var context = await ResolveSendContextAsync(
+                services,
+                db,
+                attempt,
+                channelReady,
+                mandatorySms,
+                ct
+            );
+            if (context is null)
                 return;
+            if (!await CheckRecipientAndProviderAsync(attempt, context, mandatorySms, ct))
+                return;
+
+            var sms = message.Channel == "sms";
+            var reserved = await ReserveQuotaAndCreditsAsync(attempt, context, sms, mandatorySms, ct);
+            if (reserved is null)
+                return;
+            if (!await ReserveCooldownAsync(attempt, context, sms, ct))
+                return;
+            if (!await PrepareProviderRequestAsync(db, item, attempt, context, sms, ct))
+                return;
+
+            // From here the request may have arrived, even when the call throws.
+            attempted = true;
+            var result = await SendToProviderAsync(services, message, context, sms);
+            await ApplyOutcomeAsync(attempt, context, result, sms, reserved.Value);
+        }
+        catch (Exception ex) when (!attempted)
+        {
+            await HandleBeforeSendFailureAsync(attempt, ex, ct);
+        }
+        catch (Exception ex)
+        {
+            HandleAfterSendFailure(message, ex);
+        }
+        finally
+        {
+            await CompleteDispatchAsync(db, item, attempt, attempted);
+        }
+    }
+
+    private sealed class DispatchAttempt(
+        OutboxMessage message,
+        ISmsCredits credits,
+        IRecipientCooldown cooldown,
+        ISendSafeguards safeguards
+    )
+    {
+        public OutboxMessage Message { get; } = message;
+        public ISmsCredits Credits { get; } = credits;
+        public IRecipientCooldown Cooldown { get; } = cooldown;
+        public ISendSafeguards Safeguards { get; } = safeguards;
+        public bool CooldownReserved { get; set; }
+        public bool ProviderNotReached { get; set; }
+        public string? RejectedRefundReason { get; set; }
+    }
+
+    private async Task<(bool Loaded, IReadOnlyDictionary<string, string?>? Overlay)> LoadAccountOverlayAsync(
+        IServiceProvider services,
+        Claimed item,
+        OutboxMessage message,
+        CancellationToken ct
+    )
+    {
+        // Resolve only the account for this channel. SMS mode must never affect queued email.
+        var smsAccount =
+            message.Channel == "sms" && services.GetService<ISmsAccountSource>() is { } accountSource
+                ? await accountSource.LoadAsync(item.OrganizationId, ct)
+                : null;
+        // Without a stored email account, only pin the mode and keep the platform Resend settings.
+        EmailAccount? emailAccount = null;
+        if (
+            message.Channel == "email"
+            && services.GetService<IEmailAccountSource>() is { } emailAccountSource
+            && item.OrganizationId != Guid.Empty
+        )
+        {
+            try
+            {
+                emailAccount = await emailAccountSource.LoadAsync(item.OrganizationId, ct);
+            }
+            catch (Exception) when (!ct.IsCancellationRequested)
+            {
+                message.MarkFailed(
+                    "Conta Resend da organização ilegível; envio de email bloqueado.",
+                    clock.GetUtcNow()
+                );
+                return (false, null);
+            }
+        }
+        var platformMode = (configuration as SmsAccountConfiguration)?.Baseline[
+            "Communications:Delivery:Mode"
+        ];
+        var overlay =
+            message.Channel == "sms" ? smsAccount : EmailAccountSettings.For(emailAccount, platformMode);
+        return (true, overlay);
+    }
+
+    private async Task<bool> RejectExpiredMessageAsync(DispatchAttempt attempt)
+    {
+        var message = attempt.Message;
+        if (message.ExpiresAt is { } expires && expires <= clock.GetUtcNow())
+        {
+            message.MarkRejected("Não enviado: o dia do aniversário terminou.", clock.GetUtcNow());
+            await TryRefundAsync(attempt.Credits, message, "SMS de aniversário expirado");
+            return true;
+        }
+        return false;
+    }
+
+    private async Task<DispatchContext?> ResolveSendContextAsync(
+        IServiceProvider services,
+        DbContext db,
+        DispatchAttempt attempt,
+        bool channelReady,
+        bool mandatorySms,
+        CancellationToken ct
+    )
+    {
+        var message = attempt.Message;
+        if (!channelReady && !mandatorySms)
+        {
+            // The channel lost a setting after this message was planned: it waits, nothing is attempted.
+            message.Postpone(clock.GetUtcNow().AddMinutes(15));
+            message.Note("Canal por configurar; ver o estado dos envios em Comunicações.");
+            return null;
+        }
+
+        var context = await ResolveAsync(services, db, message, clock.GetUtcNow(), channelReady, ct);
+        if (context.Denied == "quiet_hours")
+        {
+            message.Postpone(clock.GetUtcNow().AddMinutes(30));
+            return null;
+        }
+        if (context.Denied is { } denied)
+        {
+            message.MarkRejected("Não enviado: " + denied, clock.GetUtcNow());
+            // A retry may hold the reservation of an earlier attempt that never reached the provider.
+            if (message.Channel == "sms")
+                await TryRefundAsync(attempt.Credits, message, "SMS não enviado: " + denied);
+            return null;
+        }
+        if (!channelReady)
+        {
+            MarkNotAttempted(
+                message,
+                "Canal por configurar; ver o estado dos envios em Comunicações.",
+                clock.GetUtcNow(),
+                context.RetryDeadline,
+                context.TimeZone
+            );
+            if (message.Status == OutboxMessageStatus.Failed)
+                await TryRefundAsync(attempt.Credits, message, "SMS sem horário útil para nova tentativa");
+            return null;
+        }
+        if (context.RetryDeadline is { } retryDeadline && message.AttemptCount > 0)
+        {
+            var now = clock.GetUtcNow();
+            if (now >= retryDeadline || WithinSendingWindow(now, context.TimeZone) != now)
+            {
+                await PostponeAsync(attempt, context, now);
+                return null;
+            }
+        }
+
+        // Before every check on the recipient: the allowed list and the cooldown judge the current contact.
+        if (context.CurrentRecipient is { } currentRecipient)
+            message.RedirectTo(currentRecipient);
+
+        return context;
+    }
+
+    private async Task PostponeAsync(DispatchAttempt attempt, DispatchContext context, DateTimeOffset next)
+    {
+        var message = attempt.Message;
+        if ((context.RetryDeadline ?? message.ExpiresAt) is not { } deadline)
+        {
+            message.Postpone(next);
+            return;
+        }
+        if (context.RetryDeadline is not null)
+            next = WithinSendingWindow(next, context.TimeZone);
+        if (next < deadline)
+            message.Postpone(next);
+        else
+        {
+            message.FailBeforeRetry(RetryDeadlinePassed, clock.GetUtcNow());
+            await TryRefundAsync(attempt.Credits, message, "SMS sem horário útil para nova tentativa");
+        }
+    }
+
+    private async Task<bool> CheckRecipientAndProviderAsync(
+        DispatchAttempt attempt,
+        DispatchContext context,
+        bool mandatorySms,
+        CancellationToken ct
+    )
+    {
+        var message = attempt.Message;
+        if (!attempt.Safeguards.RecipientAllowed(message.Channel, message.Recipient))
+        {
+            // Sandbox / first launch: only listed recipients receive anything. Nothing was reserved yet.
+            message.MarkRejected(
+                "Não enviado: destinatário fora da lista de destinatários permitidos.",
+                clock.GetUtcNow()
+            );
+            if (mandatorySms)
+                await TryRefundAsync(attempt.Credits, message, "Destinatário fora da lista permitida");
+            return false;
+        }
+        if (await attempt.Safeguards.BlockedUntilAsync(message.Channel, ct) is { } blockedUntil)
+        {
+            // The provider failed repeatedly: wait without counting an attempt.
+            await PostponeAsync(attempt, context, blockedUntil);
+            return false;
+        }
+        return true;
+    }
+
+    private async Task<int?> ReserveQuotaAndCreditsAsync(
+        DispatchAttempt attempt,
+        DispatchContext context,
+        bool sms,
+        bool mandatorySms,
+        CancellationToken ct
+    )
+    {
+        var message = attempt.Message;
+        if (sms && ConfirmedPricing is null)
+        {
+            // Confirmed account pricing is required to check the SMS budget.
+            message.MarkRejected(
+                "Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…).",
+                clock.GetUtcNow()
+            );
+            if (mandatorySms)
+                await TryRefundAsync(attempt.Credits, message, "Preço por segmento SMS não confirmado");
+            return null;
+        }
+        var reserved = sms
+            ? ConfirmedPricing!.Credits(
+                message.Recipient.TrimStart('+'),
+                SmsSegmentEstimator.Estimate(message.Content).Segments
+            )
+            : 0;
+        var quotaUnits = sms ? reserved : 1;
+        if (
+            !await attempt.Safeguards.TryConsumeQuotaAsync(
+                message.OrganizationId,
+                message.Id,
+                message.Channel,
+                quotaUnits,
+                ct
+            )
+        )
+        {
+            // Defer to the next UTC day within the sending window, without counting an attempt.
+            await PostponeAsync(attempt, context, AfterDailyLimit(clock.GetUtcNow(), context.TimeZone));
+            if (message.Status == OutboxMessageStatus.Pending)
+                message.Note("Limite diário de envios atingido; adiada para amanhã.");
+            return null;
+        }
+        if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
+        {
+            if (!await attempt.Credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
+            {
+                // D3: an exhausted balance is terminal; reception sees the failed message.
+                message.MarkRejected(
+                    "Créditos SMS insuficientes; avisar o paciente à mão.",
+                    clock.GetUtcNow()
+                );
+                return null;
+            }
+        }
+        return reserved;
+    }
+
+    private async Task<bool> ReserveCooldownAsync(
+        DispatchAttempt attempt,
+        DispatchContext context,
+        bool sms,
+        CancellationToken ct
+    )
+    {
+        var message = attempt.Message;
+        // The reservation may commit before reporting an error, so allow cleanup from this point.
+        attempt.CooldownReserved = true;
+        var reservation = await attempt.Cooldown.ReserveAsync(
+            message.OrganizationId,
+            message.Channel,
+            message.Recipient,
+            message.EventKey,
+            context.PatientId?.ToString("N"),
+            ct
+        );
+        // A definite refusal leaves nothing of ours to release.
+        attempt.CooldownReserved = reservation.Acquired;
+        if (!attempt.CooldownReserved)
+        {
+            if (context.RetryDeadline is not null && reservation.IntervalRemaining is { } interval)
+            {
+                await PostponeAsync(attempt, context, clock.GetUtcNow() + interval);
+                return false;
             }
 
-            var context = await ResolveAsync(services, db, message, clock.GetUtcNow(), channelReady, ct);
-            async Task PostponeAsync(DateTimeOffset next)
-            {
-                if ((context.RetryDeadline ?? message.ExpiresAt) is not { } deadline)
-                {
-                    message.Postpone(next);
-                    return;
-                }
-                if (context.RetryDeadline is not null)
-                    next = WithinSendingWindow(next, context.TimeZone);
-                if (next < deadline)
-                    message.Postpone(next);
-                else
-                {
-                    message.FailBeforeRetry(RetryDeadlinePassed, clock.GetUtcNow());
-                    await TryRefundAsync(credits, message, "SMS sem horário útil para nova tentativa");
-                }
-            }
+            // An existing event or an unclassified conflict stays bounded.
+            // The reservation is kept for the next attempt and returned only when the message gives up.
+            message.MarkFailed(
+                "Aguardar: mensagem recente para este destinatário ou evento já reservado.",
+                clock.GetUtcNow()
+            );
+            if (sms && message.Status == OutboxMessageStatus.Failed)
+                await TryRefundAsync(attempt.Credits, message, "Bloqueado pelo intervalo entre mensagens");
+            return false;
+        }
+        return true;
+    }
 
-            if (context.Denied == "quiet_hours")
-            {
-                message.Postpone(clock.GetUtcNow().AddMinutes(30));
-                return;
-            }
-            if (context.Denied is { } denied)
-            {
-                message.MarkRejected("Não enviado: " + denied, clock.GetUtcNow());
-                // A retry may hold the reservation of an earlier attempt that never reached the provider.
-                if (message.Channel == "sms")
-                    await TryRefundAsync(credits, message, "SMS não enviado: " + denied);
-                return;
-            }
-            if (!channelReady)
-            {
+    private async Task<bool> PrepareProviderRequestAsync(
+        DbContext db,
+        Claimed item,
+        DispatchAttempt attempt,
+        DispatchContext context,
+        bool sms,
+        CancellationToken ct
+    )
+    {
+        var message = attempt.Message;
+        // Persist the destination for callback matching after erasure, only while this claim still owns the row.
+        var ready = await db.Set<OutboxMessage>()
+            .Where(x =>
+                x.Id == message.Id
+                && x.Status == OutboxMessageStatus.Processing
+                && x.NextAttemptAt == item.NextAttemptAt
+                && !x.Recipient.StartsWith(ErasedRecipient.Prefix)
+            )
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Recipient, message.Recipient), ct);
+        if (ready == 0)
+        {
+            message.MarkRejected(
+                "Não enviado: mensagem retirada antes do pedido ao fornecedor.",
+                clock.GetUtcNow()
+            );
+            await TryReleaseCooldownAsync(attempt.Cooldown, message);
+            if (sms)
+                await TryRefundAsync(attempt.Credits, message, "Mensagem retirada antes do pedido");
+            return false;
+        }
+        ct.ThrowIfCancellationRequested();
+        var sendAt = clock.GetUtcNow();
+        if (
+            (context.RetryDeadline ?? message.ExpiresAt) is { } cutoff
+            && (
+                sendAt >= cutoff
+                || (
+                    context.RetryDeadline is not null
+                    && message.AttemptCount > 0
+                    && WithinSendingWindow(sendAt, context.TimeZone) != sendAt
+                )
+            )
+        )
+        {
+            await TryReleaseCooldownAsync(attempt.Cooldown, message);
+            await PostponeAsync(attempt, context, sendAt);
+            return false;
+        }
+        return true;
+    }
+
+    private static async Task<GatewayResult> SendToProviderAsync(
+        IServiceProvider services,
+        OutboxMessage message,
+        DispatchContext context,
+        bool sms
+    )
+    {
+        // Let the provider timeout govern the request so shutdown can still persist its result.
+        return sms
+            ? await services
+                .GetRequiredService<ISmsGateway>()
+                .SendAsync(
+                    new SmsSubmission(message.Id, message.Recipient, message.Content, context.SmsSender!),
+                    CancellationToken.None
+                )
+            : await services
+                .GetRequiredService<IEmailGateway>()
+                .SendAsync(
+                    new EmailSubmission(
+                        message.Id,
+                        message.Recipient,
+                        message.RecipientName,
+                        message.Subject ?? context.ClinicName,
+                        message.Content,
+                        context.ClinicName,
+                        message.OrganizationId
+                    ),
+                    CancellationToken.None
+                );
+    }
+
+    private async Task ApplyOutcomeAsync(
+        DispatchAttempt attempt,
+        DispatchContext context,
+        GatewayResult result,
+        bool sms,
+        int reserved
+    )
+    {
+        var message = attempt.Message;
+        switch (result.Outcome)
+        {
+            case DeliveryOutcome.Accepted:
+                message.MarkAccepted(result.MessageId, clock.GetUtcNow());
+                if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
+                    await attempt.Credits.SettleAsync(
+                        message.OrganizationId,
+                        message.Id,
+                        result.CreditsSpent ?? reserved,
+                        CancellationToken.None
+                    );
+                break;
+            case DeliveryOutcome.Unknown:
+                message.MarkUnknown(
+                    "Resultado desconhecido (" + result.ErrorCode + "); a confirmar com o fornecedor."
+                );
+                break;
+            case DeliveryOutcome.NotAttempted:
+                // Release the event reservation. Wallet credits remain reserved across safe retries.
+                await attempt.Cooldown.ReleaseAsync(
+                    message.OrganizationId,
+                    message.Channel,
+                    message.EventKey,
+                    CancellationToken.None
+                );
                 MarkNotAttempted(
                     message,
-                    "Canal por configurar; ver o estado dos envios em Comunicações.",
+                    "Não enviado (" + result.ErrorCode + "); nova tentativa automática.",
                     clock.GetUtcNow(),
                     context.RetryDeadline,
                     context.TimeZone
                 );
-                if (message.Status == OutboxMessageStatus.Failed)
-                    await TryRefundAsync(credits, message, "SMS sem horário útil para nova tentativa");
-                return;
-            }
-            if (context.RetryDeadline is { } retryDeadline && message.AttemptCount > 0)
-            {
-                var now = clock.GetUtcNow();
-                if (now >= retryDeadline || WithinSendingWindow(now, context.TimeZone) != now)
-                {
-                    await PostponeAsync(now);
-                    return;
-                }
-            }
-
-            // Before every check on the recipient: the allowed list and the cooldown judge the current contact.
-            if (context.CurrentRecipient is { } currentRecipient)
-                message.RedirectTo(currentRecipient);
-
-            if (!safeguards.RecipientAllowed(message.Channel, message.Recipient))
-            {
-                // Sandbox / first launch: only listed recipients receive anything. Nothing was reserved yet.
-                message.MarkRejected(
-                    "Não enviado: destinatário fora da lista de destinatários permitidos.",
-                    clock.GetUtcNow()
-                );
-                if (mandatorySms)
-                    await TryRefundAsync(credits, message, "Destinatário fora da lista permitida");
-                return;
-            }
-            if (await safeguards.BlockedUntilAsync(message.Channel, ct) is { } blockedUntil)
-            {
-                // The provider failed repeatedly: wait without counting an attempt.
-                await PostponeAsync(blockedUntil);
-                return;
-            }
-
-            var sms = message.Channel == "sms";
-            if (sms && ConfirmedPricing is null)
-            {
-                // The credits per segment in the spec are examples; without the account's confirmed price the
-                // budget cannot be checked, so nothing leaves.
-                message.MarkRejected(
-                    "Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…).",
-                    clock.GetUtcNow()
-                );
-                if (mandatorySms)
-                    await TryRefundAsync(credits, message, "Preço por segmento SMS não confirmado");
-                return;
-            }
-            reserved = sms
-                ? ConfirmedPricing!.Credits(
-                    message.Recipient.TrimStart('+'),
-                    SmsSegmentEstimator.Estimate(message.Content).Segments
-                )
-                : 0;
-            var quotaUnits = sms ? reserved : 1;
-            if (
-                !await safeguards.TryConsumeQuotaAsync(
-                    message.OrganizationId,
-                    message.Id,
-                    message.Channel,
-                    quotaUnits,
-                    ct
-                )
-            )
-            {
-                // Daily limit of the organization or of the platform reached: no attempt counted, it waits for the
-                // next UTC day, but never goes out to the patient in the middle of the night.
-                await PostponeAsync(AfterDailyLimit(clock.GetUtcNow(), context.TimeZone));
-                if (message.Status == OutboxMessageStatus.Pending)
-                    message.Note("Limite diário de envios atingido; adiada para amanhã.");
-                return;
-            }
-            if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
-            {
-                if (!await credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
-                {
-                    // D3: an exhausted balance is terminal; reception sees the failed message.
-                    message.MarkRejected(
-                        "Créditos SMS insuficientes; avisar o paciente à mão.",
-                        clock.GetUtcNow()
-                    );
-                    return;
-                }
-            }
-
-            // Marked before the call: the reservation may have been committed even when it reports an error. A
-            // Pending message never reached the provider, so the cleanup may release its own event.
-            cooldownReserved = true;
-            var reservation = await cooldown.ReserveAsync(
-                message.OrganizationId,
-                message.Channel,
-                message.Recipient,
-                message.EventKey,
-                context.PatientId?.ToString("N"),
-                ct
-            );
-            // A definite refusal leaves nothing of ours to release.
-            cooldownReserved = reservation.Acquired;
-            if (!cooldownReserved)
-            {
-                if (context.RetryDeadline is not null && reservation.IntervalRemaining is { } interval)
-                {
-                    await PostponeAsync(clock.GetUtcNow() + interval);
-                    return;
-                }
-
-                // An existing event or an unclassified conflict stays bounded.
-                // The reservation is kept for the next attempt and returned only when the message gives up.
-                message.MarkFailed(
-                    "Aguardar: mensagem recente para este destinatário ou evento já reservado.",
-                    clock.GetUtcNow()
-                );
+                attempt.ProviderNotReached = true;
                 if (sms && message.Status == OutboxMessageStatus.Failed)
-                    await TryRefundAsync(credits, message, "Bloqueado pelo intervalo entre mensagens");
-                return;
-            }
-
-            // Persist the actual destination before HTTP, so erasure can retain only its callback fingerprint.
-            // If erasure or stale recovery already won the row, no identifying payload may leave this worker's snapshot.
-            var ready = await db.Set<OutboxMessage>()
-                .Where(x =>
-                    x.Id == message.Id
-                    && x.Status == OutboxMessageStatus.Processing
-                    && x.NextAttemptAt == item.NextAttemptAt
-                    && !x.Recipient.StartsWith(ErasedRecipient.Prefix)
-                )
-                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Recipient, message.Recipient), ct);
-            if (ready == 0)
-            {
-                message.MarkRejected(
-                    "Não enviado: mensagem retirada antes do pedido ao fornecedor.",
-                    clock.GetUtcNow()
-                );
-                await TryReleaseCooldownAsync(cooldown, message);
+                    await TryRefundAsync(attempt.Credits, message, "SMS não enviado: " + result.ErrorCode);
+                break;
+            case DeliveryOutcome.Rejected:
+                message.MarkRejected("Não enviado (" + result.ErrorCode + ").", clock.GetUtcNow());
                 if (sms)
-                    await TryRefundAsync(credits, message, "Mensagem retirada antes do pedido");
-                return;
-            }
-            ct.ThrowIfCancellationRequested();
-            var sendAt = clock.GetUtcNow();
-            if (
-                (context.RetryDeadline ?? message.ExpiresAt) is { } cutoff
-                && (
-                    sendAt >= cutoff
-                    || (
-                        context.RetryDeadline is not null
-                        && message.AttemptCount > 0
-                        && WithinSendingWindow(sendAt, context.TimeZone) != sendAt
-                    )
-                )
-            )
-            {
-                await TryReleaseCooldownAsync(cooldown, message);
-                await PostponeAsync(sendAt);
-                return;
-            }
-            attempted = true;
-            // Beyond this point do not cancel on host shutdown: the provider HTTP client has a 30 s timeout and
-            // finishing settlement/persistence avoids stranding the row in Processing for 15 minutes.
-            var result = sms
-                ? await services
-                    .GetRequiredService<ISmsGateway>()
-                    .SendAsync(
-                        new SmsSubmission(message.Id, message.Recipient, message.Content, context.SmsSender!),
-                        CancellationToken.None
-                    )
-                : await services
-                    .GetRequiredService<IEmailGateway>()
-                    .SendAsync(
-                        new EmailSubmission(
-                            message.Id,
-                            message.Recipient,
-                            message.RecipientName,
-                            message.Subject ?? context.ClinicName,
-                            message.Content,
-                            context.ClinicName,
-                            message.OrganizationId
-                        ),
-                        CancellationToken.None
-                    );
+                    attempt.RejectedRefundReason = "SMS não enviado: " + result.ErrorCode;
+                break;
+            default:
+                throw new InvalidOperationException("Unexpected provider outcome.");
+        }
+        await attempt.Safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, CancellationToken.None);
+    }
 
-            switch (result.Outcome)
-            {
-                case DeliveryOutcome.Accepted:
-                    message.MarkAccepted(result.MessageId, clock.GetUtcNow());
-                    if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
-                        await credits.SettleAsync(
-                            message.OrganizationId,
-                            message.Id,
-                            result.CreditsSpent ?? reserved,
-                            CancellationToken.None
-                        );
-                    break;
-                case DeliveryOutcome.Unknown:
-                    message.MarkUnknown(
-                        "Resultado desconhecido (" + result.ErrorCode + "); a confirmar com o fornecedor."
-                    );
-                    break;
-                case DeliveryOutcome.NotAttempted:
-                    // Release the event reservation. Wallet credits remain reserved across safe retries.
-                    await cooldown.ReleaseAsync(
-                        message.OrganizationId,
-                        message.Channel,
-                        message.EventKey,
-                        CancellationToken.None
-                    );
-                    MarkNotAttempted(
-                        message,
-                        "Não enviado (" + result.ErrorCode + "); nova tentativa automática.",
-                        clock.GetUtcNow(),
-                        context.RetryDeadline,
-                        context.TimeZone
-                    );
-                    providerNotReached = true;
-                    if (sms && message.Status == OutboxMessageStatus.Failed)
-                        await TryRefundAsync(credits, message, "SMS não enviado: " + result.ErrorCode);
-                    break;
-                case DeliveryOutcome.Rejected:
-                    message.MarkRejected("Não enviado (" + result.ErrorCode + ").", clock.GetUtcNow());
-                    if (sms)
-                        rejectedRefundReason = "SMS não enviado: " + result.ErrorCode;
-                    break;
-                default:
-                    throw new InvalidOperationException("Unexpected provider outcome.");
-            }
-            await safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, CancellationToken.None);
-        }
-        catch (Exception ex) when (!attempted)
+    private async Task HandleBeforeSendFailureAsync(
+        DispatchAttempt attempt,
+        Exception ex,
+        CancellationToken ct
+    )
+    {
+        var message = attempt.Message;
+        // Shutdown before the request postpones the message without counting an attempt.
+        if (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
-            // Failed before any provider call (database error, shutdown): nothing left. One message never stops
-            // the batch nor stays stuck in Processing. A shutdown postpones without counting an attempt.
-            if (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                var (errorType, errorCode) = DescribeFailure(ex);
-                logger.LogError(
-                    "Outbox: mensagem {Id} falhou antes do envio ({ErrorType}, {ErrorCode}); nova tentativa.",
-                    message.Id,
-                    errorType,
-                    errorCode
-                );
-            }
-            if (message.Status == OutboxMessageStatus.Processing)
-            {
-                if (ct.IsCancellationRequested)
-                    message.Postpone(clock.GetUtcNow());
-                else
-                    message.MarkFailed(
-                        "Erro interno antes do envio; nova tentativa automática.",
-                        clock.GetUtcNow()
-                    );
-            }
-            // A reservation made for this attempt must not block the retry: nothing reached the provider.
-            if (cooldownReserved)
-                await TryReleaseCooldownAsync(cooldown, message);
-            if (message.Channel == "sms" && message.Status == OutboxMessageStatus.Failed)
-                await TryRefundAsync(credits, message, "SMS não enviado: erro interno");
-        }
-        catch (Exception ex)
-        {
-            // After the provider call the request may have arrived: never repeated, reconciled instead.
-            if (message.Status == OutboxMessageStatus.Processing)
-                message.MarkUnknown("Erro depois do pedido ao fornecedor; resultado por confirmar.");
             var (errorType, errorCode) = DescribeFailure(ex);
             logger.LogError(
-                "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor ({ErrorType}, {ErrorCode}).",
+                "Outbox: mensagem {Id} falhou antes do envio ({ErrorType}, {ErrorCode}); nova tentativa.",
                 message.Id,
                 errorType,
                 errorCode
             );
         }
-        finally
+        if (message.Status == OutboxMessageStatus.Processing)
         {
-            // The durable claim is fenced by its timestamp. If persistence fails, stale recovery can
-            // only move Processing to Unknown. It must never turn that claim into a retry.
-            if ((!attempted || providerNotReached) && message.Status != OutboxMessageStatus.Processing)
-            {
-                await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
-                if (
-                    await PersistAsync(
-                        db,
-                        message,
-                        OutboxMessageStatus.Processing,
-                        CancellationToken.None,
-                        item.NextAttemptAt
-                    ) == 1
-                )
-                {
-                    await SendSafeguards.ReleaseQuotaAsync(db, message, CancellationToken.None);
-                    if (
-                        message.Status == OutboxMessageStatus.Failed
-                        && await db.Set<SendQuotaUsage>()
-                            .AnyAsync(
-                                x => x.MessageId == message.Id && x.Units == null,
-                                CancellationToken.None
-                            )
-                    )
-                    {
-                        logger.LogWarning(
-                            "Outbox: quota legada da mensagem {MessageId}, empresa {OrganizationId}, requer reconciliação.",
-                            message.Id,
-                            message.OrganizationId
-                        );
-                    }
-                }
-                await transaction.CommitAsync(CancellationToken.None);
-            }
+            if (ct.IsCancellationRequested)
+                message.Postpone(clock.GetUtcNow());
             else
-            {
-                var affected = await PersistAsync(
+                message.MarkFailed(
+                    "Erro interno antes do envio; nova tentativa automática.",
+                    clock.GetUtcNow()
+                );
+        }
+        // A reservation made for this attempt must not block the retry: nothing reached the provider.
+        if (attempt.CooldownReserved)
+            await TryReleaseCooldownAsync(attempt.Cooldown, message);
+        if (message.Channel == "sms" && message.Status == OutboxMessageStatus.Failed)
+            await TryRefundAsync(attempt.Credits, message, "SMS não enviado: erro interno");
+    }
+
+    private void HandleAfterSendFailure(OutboxMessage message, Exception ex)
+    {
+        // After the provider call the request may have arrived: never repeated, reconciled instead.
+        if (message.Status == OutboxMessageStatus.Processing)
+            message.MarkUnknown("Erro depois do pedido ao fornecedor; resultado por confirmar.");
+        var (errorType, errorCode) = DescribeFailure(ex);
+        logger.LogError(
+            "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor ({ErrorType}, {ErrorCode}).",
+            message.Id,
+            errorType,
+            errorCode
+        );
+    }
+
+    private async Task CompleteDispatchAsync(
+        DbContext db,
+        Claimed item,
+        DispatchAttempt attempt,
+        bool attempted
+    )
+    {
+        var message = attempt.Message;
+        // The durable claim is fenced by its timestamp. If persistence fails, stale recovery can
+        // only move Processing to Unknown. It must never turn that claim into a retry.
+        if ((!attempted || attempt.ProviderNotReached) && message.Status != OutboxMessageStatus.Processing)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+            if (
+                await PersistAsync(
                     db,
                     message,
                     OutboxMessageStatus.Processing,
                     CancellationToken.None,
                     item.NextAttemptAt
-                );
-                // Durably record the rejection before attempting the refund, and only for this worker's claim.
-                if (affected == 1 && rejectedRefundReason is not null)
-                    await TryRefundAsync(credits, message, rejectedRefundReason);
+                ) == 1
+            )
+            {
+                await SendSafeguards.ReleaseQuotaAsync(db, message, CancellationToken.None);
+                if (
+                    message.Status == OutboxMessageStatus.Failed
+                    && await db.Set<SendQuotaUsage>()
+                        .AnyAsync(x => x.MessageId == message.Id && x.Units == null, CancellationToken.None)
+                )
+                {
+                    logger.LogWarning(
+                        "Outbox: quota legada da mensagem {MessageId}, empresa {OrganizationId}, requer reconciliação.",
+                        message.Id,
+                        message.OrganizationId
+                    );
+                }
             }
-            logger.LogInformation(
-                "Outbox: mensagem {Id} ({Channel}) → {Status}.",
-                message.Id,
-                message.Channel,
-                message.Status
-            );
+            await transaction.CommitAsync(CancellationToken.None);
         }
+        else
+        {
+            var affected = await PersistAsync(
+                db,
+                message,
+                OutboxMessageStatus.Processing,
+                CancellationToken.None,
+                item.NextAttemptAt
+            );
+            // Durably record the rejection before attempting the refund, and only for this worker's claim.
+            if (affected == 1 && attempt.RejectedRefundReason is { } refundReason)
+                await TryRefundAsync(attempt.Credits, message, refundReason);
+        }
+        logger.LogInformation(
+            "Outbox: mensagem {Id} ({Channel}) → {Status}.",
+            message.Id,
+            message.Channel,
+            message.Status
+        );
     }
 
     internal static void MarkNotAttempted(
