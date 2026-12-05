@@ -127,4 +127,125 @@ public sealed class ResendIntegrationAdminTests
             )
         );
     }
+
+    [Fact]
+    public async Task Updating_resend_with_blank_secrets_preserves_stored_api_key_and_webhook_secret_without_auditing_secrets()
+    {
+        var repository = RepositoryWithOrganization(out var organizationId);
+        var service = Service(repository);
+        var webhookSecret = "whsec_" + Convert.ToBase64String(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
+
+        var created = await service.ConfigureResendIntegrationAsync(
+            "admin",
+            organizationId,
+            null,
+            new ConfigureResendIntegrationRequest(
+                "Resend Principal",
+                "re_secret_original_123",
+                "no-reply@exemplo.pt",
+                "Clínica",
+                "apoio@exemplo.pt",
+                "https://api.resend.com/",
+                webhookSecret
+            ),
+            default
+        );
+
+        var updated = await service.ConfigureResendIntegrationAsync(
+            "admin",
+            organizationId,
+            created.Id,
+            new ConfigureResendIntegrationRequest(
+                "Resend Atualizado",
+                "",
+                "geral@exemplo.pt",
+                "Nova Clínica",
+                null,
+                null,
+                ""
+            ),
+            default
+        );
+
+        Assert.Equal("Resend Atualizado", updated.Name);
+        Assert.True(updated.HasResendWebhookSigningSecret);
+        var stored = Assert.Single(repository.IntegrationConnections);
+        var config = IntegrationConfigSerializer.DeserializeResend(
+            stored.EncryptedConfiguration,
+            organizationId,
+            Protection
+        );
+        Assert.NotNull(config);
+        Assert.Equal("re_secret_original_123", config.ApiKey);
+        Assert.Equal(webhookSecret, config.WebhookSigningSecret);
+        Assert.Equal("geral@exemplo.pt", config.FromEmail);
+        Assert.Equal("Nova Clínica", config.FromName);
+        Assert.Null(config.ReplyTo);
+        Assert.Contains(repository.CommercialAuditEntries, e => e.Action == "Integration.ResendCreated");
+        Assert.Contains(repository.CommercialAuditEntries, e => e.Action == "Integration.ResendUpdated");
+        Assert.All(
+            repository.CommercialAuditEntries,
+            e =>
+            {
+                Assert.DoesNotContain("re_secret_original_123", e.Details ?? "");
+                Assert.DoesNotContain(webhookSecret, e.Details ?? "");
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Resend_rejects_invalid_credentials_addresses_svix_secret_and_duplicate_active_connection()
+    {
+        var repository = RepositoryWithOrganization(out var organizationId);
+        var service = Service(repository);
+
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureResendIntegrationAsync(
+                "admin",
+                organizationId,
+                null,
+                new ConfigureResendIntegrationRequest("R", "invalid_key", "a@b.pt"),
+                default
+            )
+        );
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureResendIntegrationAsync(
+                "admin",
+                organizationId,
+                null,
+                new ConfigureResendIntegrationRequest("R", "re_123", "not-an-email"),
+                default
+            )
+        );
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureResendIntegrationAsync(
+                "admin",
+                organizationId,
+                null,
+                new ConfigureResendIntegrationRequest("R", "re_123", "a@b.pt", ReplyTo: "bad-reply"),
+                default
+            )
+        );
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureResendIntegrationAsync(
+                "admin",
+                organizationId,
+                null,
+                new ConfigureResendIntegrationRequest(
+                    "R",
+                    "re_123",
+                    "a@b.pt",
+                    WebhookSigningSecret: "whsec_not-valid-base64!!!"
+                ),
+                default
+            )
+        );
+
+        await service.ConfigureResendIntegrationAsync("admin", organizationId, null, Request(null), default);
+
+        var duplicate = await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureResendIntegrationAsync("admin", organizationId, null, Request(null), default)
+        );
+        Assert.Contains("já tem uma conta Resend", duplicate.Message);
+    }
 }

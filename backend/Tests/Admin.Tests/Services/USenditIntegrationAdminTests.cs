@@ -177,4 +177,127 @@ public sealed class USenditIntegrationAdminTests
         Assert.False(result.Success);
         Assert.Contains("obrigatórios", result.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task USendit_validates_fields_applies_defaults_and_rejects_duplicate_or_wrong_provider()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var repository = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Clinica Validacao", null, null, now);
+        repository.Organizations.Add(org);
+        var service = Service(repository);
+
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureUSenditIntegrationAsync(
+                "admin",
+                org.Id,
+                null,
+                new ConfigureUSenditIntegrationRequest(
+                    "U",
+                    "user",
+                    "pw",
+                    "Remetente",
+                    "InvalidMode",
+                    1,
+                    4,
+                    100,
+                    1000,
+                    null
+                ),
+                default
+            )
+        );
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureUSenditIntegrationAsync(
+                "admin",
+                org.Id,
+                null,
+                new ConfigureUSenditIntegrationRequest(
+                    "U",
+                    "user",
+                    "pw",
+                    "RemetenteComMaisDe16Chars",
+                    "Sandbox",
+                    1,
+                    4,
+                    100,
+                    1000,
+                    null
+                ),
+                default
+            )
+        );
+
+        var created = await service.ConfigureUSenditIntegrationAsync(
+            "admin",
+            org.Id,
+            null,
+            new ConfigureUSenditIntegrationRequest("U", "user", "pw", "Clinica", "Sandbox", 0, 0, 0, 0, null),
+            default
+        );
+        var stored = repository.IntegrationConnections.Single(x => x.Id == created.Id);
+        var config = IntegrationConfigSerializer.DeserializeUSendit(
+            stored.EncryptedConfiguration,
+            org.Id,
+            Protection
+        );
+        Assert.NotNull(config);
+        Assert.Equal(1, config.PricePerSegmentPortugal);
+        Assert.Equal(4, config.PricePerSegmentInternational);
+        Assert.Equal(200, config.DailyLimitOrg);
+        Assert.Equal(1000, config.DailyLimitPlatform);
+
+        var duplicate = await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureUSenditIntegrationAsync(
+                "admin",
+                org.Id,
+                null,
+                new ConfigureUSenditIntegrationRequest(
+                    "U2",
+                    "user2",
+                    "pw2",
+                    "Clinica",
+                    "Sandbox",
+                    1,
+                    4,
+                    100,
+                    1000,
+                    null
+                ),
+                default
+            )
+        );
+        Assert.Contains("já tem uma conta uSendit", duplicate.Message);
+
+        var xdConnection = new IntegrationConnection(
+            Guid.NewGuid(),
+            org.Id,
+            "XD",
+            IntegrationProvider.Xd,
+            "enc",
+            now
+        );
+        repository.IntegrationConnections.Add(xdConnection);
+        var wrongProvider = await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureUSenditIntegrationAsync(
+                "admin",
+                org.Id,
+                xdConnection.Id,
+                new ConfigureUSenditIntegrationRequest(
+                    "U",
+                    "user",
+                    "pw",
+                    "Clinica",
+                    "Sandbox",
+                    1,
+                    4,
+                    100,
+                    1000,
+                    null
+                ),
+                default
+            )
+        );
+        Assert.Contains("uSendit", wrongProvider.Message);
+    }
 }
