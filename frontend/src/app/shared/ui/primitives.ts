@@ -30,13 +30,14 @@ export class UiButton {
       this.layout() === 'stack'
         ? 'min-w-0 flex-col items-start justify-start rounded-xl px-4 py-3 text-left whitespace-normal'
         : `items-center justify-center rounded-full py-2.5 ${inline}`;
-    return `inline-flex min-h-11 gap-2 border text-sm font-semibold no-underline transition-all duration-150 disabled:cursor-not-allowed aria-busy:cursor-wait! disabled:opacity-50 ${focus} ${layout} ${
+    return `inline-flex min-h-11 gap-2 border text-sm font-semibold no-underline transition-all duration-150 active:duration-0 disabled:cursor-not-allowed aria-busy:cursor-wait! disabled:opacity-50 ${focus} ${layout} ${
       {
         primary:
-          'border-brand-700 bg-brand-700 text-white shadow-card hover:border-brand-800 hover:bg-brand-800 hover:shadow-card-hover print:shadow-none',
-        secondary: 'border-line bg-surface text-ink hover:border-line-strong hover:bg-subtle',
-        danger: 'border-danger bg-danger-soft text-danger hover:bg-surface',
-        quiet: 'border-transparent bg-transparent text-brand-700 hover:bg-subtle',
+          'border-brand-700 bg-brand-700 text-white shadow-card hover:border-brand-800 hover:bg-brand-800 hover:shadow-card-hover active:border-brand-800 active:bg-brand-800 print:shadow-none',
+        secondary:
+          'border-line bg-surface text-ink hover:border-line-strong hover:bg-subtle active:border-line-strong active:bg-subtle',
+        danger: 'border-danger bg-danger-soft text-danger hover:bg-surface active:bg-surface',
+        quiet: 'border-transparent bg-transparent text-brand-700 hover:bg-subtle active:bg-subtle',
       }[this.variant()]
     }`;
   });

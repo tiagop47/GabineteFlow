@@ -28,6 +28,16 @@ Para interface na mesma origem da API: `npm run publish:api` em `frontend/`, seg
 
 `public/manifest.webmanifest`, os ícones em `public/icons/` e `public/sw.js` permitem instalar a aplicação no telemóvel e no PC. O service worker é registado em `core/pwa.ts`, só no build de produção. **Nunca guarda dados clínicos.** Só ficam em cache os ficheiros com hash do build e a página `offline.html`. `/api`, `/webhooks` e `/health` passam sempre pela rede. A navegação também vem sempre da rede, por isso um `atualizar.sh` chega aos utilizadores no carregamento seguinte. Sem rede, aparece a página «Sem ligação». No fundo da navegação lateral, `layout/install-app.ts` mostra «Instalar aplicação» enquanto a aplicação está num separador do browser. Nas páginas públicas (`/g/*` e `/marcar/*`) não há registo do service worker nem oferecimento de instalação: `core/public-route.ts` partilha a deteção com `core/auth.ts`, `core/pwa.ts` e `layout/install-app.ts`. Em Edge, Chrome e Android, o clique abre a janela de instalação do browser. No iPhone e no iPad, mostra como usar «Partilhar → Adicionar ao ecrã principal». «Agora não» esconde a entrada neste browser (`localStorage`). Ao mudar a estratégia de cache, mude o nome `CACHE` em `sw.js`: assim a versão anterior é apagada.
 
+`start_url` é `/hoje` para a aplicação instalada abrir a área de trabalho e registar o service worker; o `theme_color` acompanha o cabeçalho claro. Os ícones (`public/icons/`), o `apple-touch-icon` e os 72 ecrãs de arranque iOS (`public/splash/`) são gerados a partir de `public/app-icon-source.svg` (opção C) e das cores de `src/tokens.css`:
+
+```powershell
+npm run pwa:assets
+```
+
+O comando usa o Edge do Playwright como rasterizador, sem dependências novas. Gera também o favicon arredondado e os links estáticos de arranque em `src/index.html` (iPhones, incluindo Air, e iPads, em ambas as orientações e esquemas de cor). Os metadados iOS e o viewport existem antes de JavaScript. A aplicação tem tema claro; ambos os `theme-color` acompanham o cabeçalho claro. O backend remove estes metadados, repõe o viewport normal e a cor pública em `/lojas`, `/g/*`, `/marcar/*` e `/assinar/*`. O servidor Angular de desenvolvimento não aplica esta transformação do backend. As capturas em `public/screenshots/` usam dados sintéticos e não são geradas por este comando.
+
+`/hoje` passa pelo guard `agendaReader`: uma conta sem acesso à agenda segue para `/meu-gabinete`, disponível a qualquer funcionário autenticado; nunca abre um 403. As transições só animam o conteúdo na aplicação instalada e respeitam movimento reduzido; cabeçalho e gaveta conservam o empilhamento normal.
+
 Guias: [UI/componentes](../docs/UI-GUIDELINES.md), [modelo de funcionários](../docs/MODELO-FUNCIONARIOS.md), [contratos API](../docs/API-TIPOS-E-CONSULTAS.md) e [documentação por área](../docs/README.md).
 
 ## Validação
