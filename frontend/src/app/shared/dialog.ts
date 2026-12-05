@@ -53,8 +53,14 @@ import { Icon } from './icon';
       border: 1px solid var(--color-line);
       border-radius: var(--radius-2xl);
       padding: 0;
-      width: min(580px, calc(100vw - 16px));
-      max-height: 90dvh;
+      width: min(
+        580px,
+        calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+      );
+      max-height: min(
+        90dvh,
+        calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px)
+      );
       overflow: hidden;
       box-shadow: var(--shadow-overlay);
       background: var(--color-surface);
@@ -75,11 +81,11 @@ import { Icon } from './icon';
     @keyframes gf-dialog-in {
       from {
         opacity: 0;
-        transform: translateY(8px) scale(0.98);
+        transform: translateY(calc(var(--gf-vv-shift, 0px) + 8px)) scale(0.98);
       }
       to {
         opacity: 1;
-        transform: none;
+        transform: translateY(var(--gf-vv-shift, 0px));
       }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -99,7 +105,7 @@ import { Icon } from './icon';
     .dialog-surface {
       flex: 1 1 auto;
       min-height: 0;
-      padding: 0 var(--dialog-padding) var(--dialog-padding);
+      padding: 0 var(--dialog-padding) max(var(--dialog-padding), env(safe-area-inset-bottom, 0px));
       overflow-y: auto;
       overscroll-behavior: contain;
     }
@@ -114,9 +120,20 @@ import { Icon } from './icon';
       dialog {
         --dialog-padding: 16px;
         border-radius: var(--radius-xl);
+        /* visualViewport shrinks when the keyboard opens (iOS); keep the sheet above it and
+           inside the notch/home-indicator area. */
+        max-height: min(
+          90dvh,
+          calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 16px),
+          calc(var(--gf-vv-height, 100dvh) - 16px)
+        );
+        transform: translateY(var(--gf-vv-shift, 0px));
       }
       .dialog-header {
         margin-bottom: 16px;
+      }
+      .dialog-surface {
+        scroll-padding-block: 16px 96px;
       }
     }
     @media print {
@@ -146,6 +163,7 @@ export class Dialog implements AfterViewInit, OnDestroy {
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   private previouslyFocused: HTMLElement | null = null;
   private releaseScrollLock: (() => void) | null = null;
+  private releaseViewportTracking: (() => void) | null = null;
   private backdropPointer: number | null = null;
   private releasedOnBackdrop = false;
 
@@ -155,7 +173,9 @@ export class Dialog implements AfterViewInit, OnDestroy {
     this.releaseScrollLock = acquireBodyScrollLock(this.document);
     const dialog = this.dialog()?.nativeElement;
     dialog?.addEventListener('click', this.onBackdropClick);
+    dialog?.addEventListener('focusin', this.onFocusIn);
     dialog?.showModal();
+    this.trackVisualViewport();
   }
 
   protected onPointerDown(event: PointerEvent): void {
@@ -181,6 +201,40 @@ export class Dialog implements AfterViewInit, OnDestroy {
     }
   };
 
+  /** Keep the focused field visible when the on-screen keyboard shrinks the visual viewport. */
+  private readonly onFocusIn = (event: FocusEvent): void => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement)) return;
+    requestAnimationFrame(() => {
+      if (typeof target.scrollIntoView === 'function') {
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    });
+  };
+
+  private trackVisualViewport(): void {
+    const view = this.document.defaultView;
+    const dialog = this.dialog()?.nativeElement;
+    const viewport = view?.visualViewport;
+    if (!view || !dialog || !viewport) return;
+    const update = (): void => {
+      const height = viewport.height;
+      const top = viewport.offsetTop;
+      dialog.style.setProperty('--gf-vv-height', `${height}px`);
+      // Counter the half of the layout viewport hidden by the keyboard; zero when it resizes the page.
+      const hiddenHeight = Math.max(0, view.innerHeight - height);
+      const shift = hiddenHeight > 1 ? top - hiddenHeight / 2 : 0;
+      dialog.style.setProperty('--gf-vv-shift', `${shift}px`);
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    this.releaseViewportTracking = () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }
+
   private isBackdrop(event: MouseEvent): boolean {
     const dialog = this.dialog()!.nativeElement;
     if (event.target !== dialog) return false;
@@ -196,8 +250,11 @@ export class Dialog implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.releaseScrollLock?.();
     this.releaseScrollLock = null;
+    this.releaseViewportTracking?.();
+    this.releaseViewportTracking = null;
     const dialog = this.dialog()?.nativeElement;
     dialog?.removeEventListener('click', this.onBackdropClick);
+    dialog?.removeEventListener('focusin', this.onFocusIn);
     if (dialog?.open) dialog.close();
     // Native dialog already restores focus in most browsers; keep it explicit for the ones that do not.
     this.previouslyFocused?.focus();

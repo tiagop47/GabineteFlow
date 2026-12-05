@@ -98,6 +98,10 @@ test('a gaveta móvel distingue gestos horizontais de scroll', async ({ page }) 
   await expect(page.locator('.app-footer')).toHaveCSS('padding-bottom', '34px');
 
   await page.setViewportSize({ width: 1440, height: 900 });
+  // The override is a phone simulation; a desktop window has no safe-area inset.
+  await cdp.send('Emulation.setSafeAreaInsetsOverride', {
+    insets: { top: 0, bottom: 0, left: 0, right: 0 },
+  });
   await expect(menu).toBeHidden();
   await expect(nav).toBeVisible();
   await expect(sidebar).toHaveCSS('padding-bottom', '12px');
