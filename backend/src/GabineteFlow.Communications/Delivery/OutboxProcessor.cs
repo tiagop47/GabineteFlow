@@ -1269,7 +1269,10 @@ internal sealed class OutboxProcessor(
                         .ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(clinic.TimeZone))
                         .DateTime
                 ),
-                message.Purpose == "promotional" ? settings.QuietHours : null
+                // Quiet hours are labelled "for campaigns"; birthdays keep the mandatory 12:00 send.
+                message.Purpose == "promotional" && message.MessageType != BirthdaySchedule.MessageType
+                    ? settings.QuietHours
+                    : null
             )
         );
         return decision.Allowed
