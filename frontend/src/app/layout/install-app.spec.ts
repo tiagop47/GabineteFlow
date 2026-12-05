@@ -109,14 +109,14 @@ describe('Install app entry', () => {
     expect(fixture.nativeElement.querySelector('button')).toBeNull();
   });
 
-  it('garante alvos de toque de 40 px para instalar e fechar', () => {
+  it('garante alvos de toque de 44 px para instalar e fechar', () => {
     const fixture = start();
     const styles = Array.from(document.head.querySelectorAll('style'))
       .map((el) => el.textContent ?? '')
       .join('\n');
-    expect(styles).toMatch(/\.install-button[^{]*\{[^}]*min-height:\s*40px/);
-    expect(styles).toMatch(/\.install-dismiss[^{]*\{[^}]*min-width:\s*40px/);
-    expect(styles).toMatch(/\.install-dismiss[^{]*\{[^}]*min-height:\s*40px/);
+    expect(styles).toMatch(/\.install-button[^{]*\{[^}]*min-height:\s*44px/);
+    expect(styles).toMatch(/\.install-dismiss[^{]*\{[^}]*min-width:\s*44px/);
+    expect(styles).toMatch(/\.install-dismiss[^{]*\{[^}]*min-height:\s*44px/);
     fixture.destroy();
   });
 

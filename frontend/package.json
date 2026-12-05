@@ -11,6 +11,7 @@
     "lint:contrast": "node scripts/contrast-audit.mjs",
     "e2e": "playwright test",
     "e2e:visual": "playwright test -c playwright.visual.config.ts",
+    "pwa:assets": "node scripts/generate-pwa-assets.mjs && prettier --write public/pwa-head.js",
     "e2e:visual:update": "playwright test -c playwright.visual.config.ts --update-snapshots",
     "test:api": "npm --prefix .. run test:api",
     "publish:api": "npm run build && node scripts/publish.mjs",

@@ -141,6 +141,40 @@ describe('gf-dialog', () => {
     fixture.destroy();
   });
 
+  it('sobe o diálogo quando o teclado reduz o visual viewport', () => {
+    const listeners = new Map<string, () => void>();
+    const viewport = {
+      height: 400,
+      offsetTop: 20,
+      addEventListener: vi.fn((type: string, listener: () => void) =>
+        listeners.set(type, listener),
+      ),
+      removeEventListener: vi.fn((type: string) => listeners.delete(type)),
+    };
+    const descriptor = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: viewport });
+    try {
+      const fixture = TestBed.createComponent(DialogHost);
+      fixture.detectChanges();
+      const dialog = (fixture.nativeElement as HTMLElement).querySelector('dialog')!;
+      const shift = 20 - (window.innerHeight - 400) / 2;
+      expect(dialog.style.getPropertyValue('--gf-vv-height')).toBe('400px');
+      expect(dialog.style.getPropertyValue('--gf-vv-shift')).toBe(`${shift}px`);
+
+      // A taller visual viewport (URL bar collapsed) is followed too.
+      viewport.height = 500;
+      listeners.get('resize')?.();
+      expect(dialog.style.getPropertyValue('--gf-vv-height')).toBe('500px');
+
+      fixture.destroy();
+      expect(viewport.removeEventListener).toHaveBeenCalledWith('resize', expect.any(Function));
+      expect(viewport.removeEventListener).toHaveBeenCalledWith('scroll', expect.any(Function));
+    } finally {
+      if (descriptor) Object.defineProperty(window, 'visualViewport', descriptor);
+      else Reflect.deleteProperty(window, 'visualViewport');
+    }
+  });
+
   it('bloqueia o scroll do body enquanto há diálogos abertos e coordena diálogos aninhados', () => {
     const fixture = TestBed.createComponent(DialogHost);
     const host = fixture.componentInstance;

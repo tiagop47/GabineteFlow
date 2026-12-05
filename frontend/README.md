@@ -28,6 +28,14 @@ Para interface na mesma origem da API: `npm run publish:api` em `frontend/`, seg
 
 `public/manifest.webmanifest`, os ícones em `public/icons/` e `public/sw.js` permitem instalar a aplicação no telemóvel e no PC. O service worker é registado em `core/pwa.ts`, só no build de produção. **Nunca guarda dados clínicos.** Só ficam em cache os ficheiros com hash do build e a página `offline.html`. `/api`, `/webhooks` e `/health` passam sempre pela rede. A navegação também vem sempre da rede, por isso um `atualizar.sh` chega aos utilizadores no carregamento seguinte. Sem rede, aparece a página «Sem ligação». No fundo da navegação lateral, `layout/install-app.ts` mostra «Instalar aplicação» enquanto a aplicação está num separador do browser. Nas páginas públicas (`/g/*` e `/marcar/*`) não há registo do service worker nem oferecimento de instalação: `core/public-route.ts` partilha a deteção com `core/auth.ts`, `core/pwa.ts` e `layout/install-app.ts`. Em Edge, Chrome e Android, o clique abre a janela de instalação do browser. No iPhone e no iPad, mostra como usar «Partilhar → Adicionar ao ecrã principal». «Agora não» esconde a entrada neste browser (`localStorage`). Ao mudar a estratégia de cache, mude o nome `CACHE` em `sw.js`: assim a versão anterior é apagada.
 
+`start_url` é `/hoje` para a aplicação instalada abrir a área de trabalho e registar o service worker; o `theme_color` acompanha o cabeçalho claro. Os ícones (`public/icons/`), o `apple-touch-icon` e os 44 ecrãs de arranque iOS (`public/splash/`) são gerados a partir de `public/favicon.svg` e das cores de `src/tokens.css`:
+
+```powershell
+npm run pwa:assets
+```
+
+O comando usa o Edge do Playwright como rasterizador, sem dependências novas. Também gera `public/pwa-head.js` a partir de `scripts/pwa-head.template.js`: esse script corre antes do Angular e acrescenta o viewport `cover`, o `theme-color` claro, os metadados iOS e os ecrãs de arranque. Só o faz quando o `manifest` está presente; a API remove o manifesto das páginas públicas, por isso `/lojas`, `/g/*` e `/marcar/*` mantêm o viewport e as cores originais. Depois de substituir o SVG, basta voltar a correr; o `index.html` não precisa de edição. As capturas em `public/screenshots/` são estáticas (dados sintéticos) e não são geradas por este comando.
+
 Guias: [UI/componentes](../docs/UI-GUIDELINES.md), [modelo de funcionários](../docs/MODELO-FUNCIONARIOS.md), [contratos API](../docs/API-TIPOS-E-CONSULTAS.md) e [documentação por área](../docs/README.md).
 
 ## Validação
