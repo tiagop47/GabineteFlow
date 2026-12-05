@@ -3,44 +3,92 @@
   <head>
     <meta charset="utf-8" />
     <title>Sem ligação · GabineteFlow</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#244f46" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#fffefa" />
+    <meta name="robots" content="noindex" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <style>
+      /* Static fallback: it cannot load the Angular bundle, so tokens are copied from tokens.css. */
+      :root {
+        --canvas: #f6f7f1;
+        --surface: #fffefa;
+        --ink: #243b32;
+        --muted: #5b685d;
+        --line: #e3e7dc;
+        --brand: #285548;
+        --brand-strong: #1e4339;
+      }
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
-        min-height: 100vh;
+        min-height: 100dvh;
         display: grid;
         place-items: center;
-        background: #f6f7f1;
-        color: #1f2a27;
-        font-family: system-ui, 'Segoe UI', sans-serif;
+        padding: calc(1.5rem + env(safe-area-inset-top, 0px))
+          calc(1.5rem + env(safe-area-inset-right, 0px))
+          calc(1.5rem + env(safe-area-inset-bottom, 0px))
+          calc(1.5rem + env(safe-area-inset-left, 0px));
+        background: var(--canvas);
+        color: var(--ink);
+        font-family:
+          'Inter Variable',
+          'Segoe UI',
+          system-ui,
+          -apple-system,
+          sans-serif;
+        overscroll-behavior: none;
       }
       main {
-        max-width: 22rem;
+        width: min(24rem, 100%);
         padding: 2rem 1.5rem;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        background: var(--surface);
+        box-shadow: 0 12px 32px rgb(36 59 50 / 0.18);
         text-align: center;
       }
       img {
-        width: 4rem;
-        height: 4rem;
+        width: 4.5rem;
+        height: 4.5rem;
       }
       h1 {
-        font-size: 1.25rem;
         margin: 1rem 0 0.5rem;
+        font-size: 1.5rem;
+        font-weight: 600;
+        line-height: 1.25;
       }
       p {
         margin: 0 0 1.5rem;
-        line-height: 1.5;
+        color: var(--muted);
+        font-size: 1rem;
+        line-height: 1.6;
       }
       a {
-        display: inline-block;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
         padding: 0.65rem 1.25rem;
-        border-radius: 0.6rem;
-        background: #244f46;
-        color: #fffefa;
+        border: 1px solid var(--brand);
+        border-radius: 999px;
+        background: var(--brand);
+        color: var(--surface);
         text-decoration: none;
         font-weight: 600;
+      }
+      a:hover {
+        border-color: var(--brand-strong);
+        background: var(--brand-strong);
+      }
+      a:active {
+        opacity: 0.85;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--brand);
+        outline-offset: 2px;
       }
     </style>
   </head>
@@ -52,7 +100,7 @@
         O GabineteFlow precisa de ligação para mostrar a agenda e os clientes. Nenhum dado fica
         guardado neste aparelho.
       </p>
-      <a href="/">Tentar novamente</a>
+      <a href="/hoje">Tentar novamente</a>
     </main>
   </body>
 </html>
