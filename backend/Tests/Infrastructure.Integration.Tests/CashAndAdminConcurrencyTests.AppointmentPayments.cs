@@ -10,8 +10,6 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed partial class CashAndAdminConcurrencyTests
 {
-    // P1: an Income payment for an online request still pending approval is refused inside the
-    // atomic claim; approval, replay and cancelled requests keep their behaviour.
     [PostgresFact]
     public async Task Income_payment_for_pending_online_request_is_refused_then_accepted_after_approval()
     {
@@ -103,26 +101,60 @@ public sealed partial class CashAndAdminConcurrencyTests
         Assert.True(
             await db.Appointments.Where(x => x.Id == appt.Id).Select(x => x.PaymentRecorded).SingleAsync()
         );
+    }
 
-        // A declined (cancelled) request keeps the pre-existing conflict message, not the pending one.
-        var declinedAt = at.AddDays(1);
-        var declined = await SeedAppointmentAsync(declinedAt, 30m, pendingApproval: true);
-        await using (var cancelDb = AppDb())
-        {
-            var tracked = await cancelDb.Appointments.SingleAsync(x => x.Id == declined.Id);
-            tracked.Transition(AppointmentStatus.Cancelled, declinedAt);
-            await cancelDb.SaveChangesAsync();
-        }
-        var cancelled = await Assert.ThrowsAsync<ConflictException>(() =>
-            repo.AddCashMovementWithIdempotencyAsync(
+    [PostgresTheory]
+    [InlineData(false, "Esta marcação foi cancelada e não pode receber pagamento.")]
+    [InlineData(
+        true,
+        "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
+    )]
+    public async Task Cash_payment_for_cancelled_appointment_reports_whether_it_was_paid(
+        bool alreadyPaid,
+        string expectedMessage
+    )
+    {
+        var context = new ClinicContext(fixture.ClinicId, "cash-cancelled");
+        var clock = new FixedClock(new DateTimeOffset(2044, 8, 1, 10, 0, 0, TimeSpan.Zero));
+        var at = clock.GetUtcNow();
+        var appointment = await SeedAppointmentAsync(at, 30m, pendingApproval: !alreadyPaid);
+        await using var db = AppDb();
+        var repo = new ClinicRepository(db, clock);
+        if (alreadyPaid)
+            await repo.AddCashMovementWithIdempotencyAsync(
                 context,
-                Payment(declined, $"pay-{Guid.NewGuid():N}"),
+                PaymentOf(appointment, at, context.ActorId),
                 default
-            )
+            );
+
+        await repo.UpdateAppointmentAsync(
+            context,
+            appointment.Id,
+            appointment.Version,
+            a => a.Transition(AppointmentStatus.Cancelled, at),
+            "Appointment.Cancelled",
+            default
+        );
+        var attempted = PaymentOf(appointment, at, context.ActorId);
+        var cancelled = await Assert.ThrowsAsync<ConflictException>(() =>
+            repo.AddCashMovementWithIdempotencyAsync(context, attempted, default)
+        );
+        Assert.Equal(expectedMessage, cancelled.Message);
+        Assert.Equal(
+            alreadyPaid,
+            await db
+                .Appointments.Where(x => x.Id == appointment.Id)
+                .Select(x => x.PaymentRecorded)
+                .SingleAsync()
         );
         Assert.Equal(
-            "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão.",
-            cancelled.Message
+            alreadyPaid ? 1 : 0,
+            await db.CashMovements.CountAsync(x => x.AppointmentId == appointment.Id)
+        );
+        Assert.False(
+            await db.AuditEntries.AnyAsync(x =>
+                x.ResourceId == attempted.Id && x.Action == "CashMovement.Created"
+            )
         );
     }
 
