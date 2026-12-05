@@ -5,8 +5,10 @@ import {
   DestroyRef,
   effect,
   inject,
+  Injector,
   signal,
   afterEveryRender,
+  afterNextRender,
   ElementRef,
   viewChild,
   ViewEncapsulation,
@@ -43,6 +45,7 @@ import { OnlineRequests } from './online-requests';
 import { ReceptionActions } from './reception-actions';
 
 type AgendaLayout = 'grid' | 'list';
+type ToolbarPanel = 'search' | 'more';
 const OPENING_HOUR = 8;
 const shortDate = new Intl.DateTimeFormat('pt-PT', {
   day: '2-digit',
@@ -75,6 +78,7 @@ export class Agenda {
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly injector = inject(Injector);
   protected readonly session = inject(Session);
   protected readonly date = signal(today(this.session.timeZone()));
   protected readonly mode = signal<'day' | 'week'>('day');
@@ -85,6 +89,21 @@ export class Agenda {
   private readonly linkedList = signal(false);
   protected readonly unconfirmedOnly = signal(false);
   protected readonly openRequests = signal(false);
+  protected readonly compactToolbar = signal(false);
+  protected readonly toolbarPanel = signal<ToolbarPanel | null>(null);
+  private readonly searchTrigger = viewChild<ElementRef<HTMLButtonElement>>('searchTrigger');
+  private readonly searchField = viewChild<ElementRef<HTMLInputElement>>('searchField');
+  private readonly moreTrigger = viewChild<ElementRef<HTMLButtonElement>>('moreTrigger');
+  private readonly morePanel = viewChild<ElementRef<HTMLElement>>('morePanel');
+  private readonly onlineRequests = viewChild(OnlineRequests);
+  protected readonly pendingOnlineCount = computed(
+    () => this.onlineRequests()?.pendingCount() ?? 0,
+  );
+  protected readonly moreOptionsLabel = computed(() => {
+    const count = this.pendingOnlineCount();
+    if (!count) return null;
+    return `Mais opções, ${count} ${count === 1 ? 'pedido online por responder' : 'pedidos online por responder'}`;
+  });
   protected readonly layout = computed<AgendaLayout>(() => {
     if (this.linkedList()) return 'list';
     const key = this.layoutKey();
@@ -102,6 +121,7 @@ export class Agenda {
   protected readonly filtersOpen = signal(false);
   protected readonly practitioner = signal('');
   protected readonly search = signal('');
+  protected searchText = '';
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly editorPractitioner = signal('');
   protected readonly preview = signal<Appointment | null>(null);
@@ -113,6 +133,11 @@ export class Agenda {
   private loadedRange = '';
   protected readonly canReadBoard = computed(
     () => this.session.can('Agenda.ReadTeam') || this.session.can('Agenda.ReadBoard'),
+  );
+  protected readonly canReadRequests = computed(
+    () =>
+      this.session.hasModule('OnlineBooking') &&
+      (this.session.isAdmin() || this.session.user()?.roles?.includes('Reception')),
   );
   protected readonly appointments = signal<Appointment[]>([]);
   protected readonly practitioners = signal<Practitioner[]>([]);
@@ -379,6 +404,17 @@ export class Agenda {
       screen.addEventListener('change', update);
       destroyRef.onDestroy(() => screen.removeEventListener('change', update));
     }
+    const toolbarScreen = window.matchMedia?.('(width <= 640px)');
+    if (toolbarScreen) {
+      this.compactToolbar.set(toolbarScreen.matches);
+      const update = (event: MediaQueryListEvent) => {
+        this.compactToolbar.set(event.matches);
+        const requestsOpen = this.morePanel()?.nativeElement.querySelector('dialog[open]');
+        this.toolbarPanel.set(event.matches && requestsOpen ? 'more' : null);
+      };
+      toolbarScreen.addEventListener('change', update);
+      destroyRef.onDestroy(() => toolbarScreen.removeEventListener('change', update));
+    }
     // A link's date applies once; the reception may move away from it afterwards.
     let linkedDate: string | null = null;
     this.route.queryParamMap.pipe(takeUntilDestroyed(destroyRef)).subscribe((params) => {
@@ -387,6 +423,9 @@ export class Agenda {
       this.linkedList.set(linkedList);
       this.unconfirmedOnly.set(unconfirmed);
       this.openRequests.set(params.get('requests') === 'open');
+      if (this.openRequests() && this.canReadRequests() && this.compactToolbar()) {
+        this.toolbarPanel.set('more');
+      }
       if (linkedList) this.mode.set('day');
       const date = params.get('date');
       if (date !== linkedDate) {
@@ -562,11 +601,42 @@ export class Agenda {
   /** The grid re-evaluates every slot binding per keystroke: commit the query after a pause. */
   protected onSearchInput(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
+    this.searchText = value;
     if (this.searchTimer) clearTimeout(this.searchTimer);
     this.searchTimer = setTimeout(() => {
       this.mobilePractitioner.set('');
       this.search.set(value);
     }, 250);
+  }
+
+  protected toggleToolbarPanel(panel: ToolbarPanel): void {
+    if (this.toolbarPanel() === panel) {
+      this.closeToolbarPanel();
+      return;
+    }
+    this.toolbarPanel.set(panel);
+    afterNextRender(
+      () => {
+        const content = panel === 'search' ? this.searchField() : this.morePanel();
+        content?.nativeElement.focus({ preventScroll: true });
+      },
+      { injector: this.injector },
+    );
+  }
+
+  protected closeToolbarPanel(event?: Event): void {
+    if ((event?.target as HTMLElement | null)?.closest('dialog')) return;
+    const panel = this.toolbarPanel();
+    if (panel === null) return;
+    event?.preventDefault();
+    this.toolbarPanel.set(null);
+    const trigger = panel === 'search' ? this.searchTrigger() : this.moreTrigger();
+    trigger?.nativeElement.focus();
+  }
+
+  protected chooseToolbarLayout(layout: AgendaLayout): void {
+    this.setLayout(layout);
+    if (this.compactToolbar()) this.closeToolbarPanel();
   }
   protected matches(appointment: Appointment): boolean {
     const query = this.search().trim();

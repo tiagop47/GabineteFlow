@@ -81,6 +81,7 @@
 - **Marcação e conta.** Executar E2E com servidor (`online-booking.spec.ts`) e percurso com email real.
 - **Referências visuais e aceitação.** Rever quatro divergências anteriores: `booking-equipment` a três larguras e `public-home-news`; restantes baselines também por atualizar. Falta telemóvel real e teste com rececionistas.
 
+- **Agenda móvel (04/12).** Barra até 640 px com pesquisa recolhida e opções em «Mais»: aceitação em telemóvel real pendente.
 - **Menu.** Gate integral e baselines por atualizar. A barra lateral pode rolar com um grupo aberto; menu fechado exige zero scroll, e o último destino deve continuar acessível por scroll a 1366×768 (`shell.visual.ts`, `menu.visual.ts`).
 - **UX-03 — Navegação móvel.** Validar gestos do sistema e área segura em Android/iOS reais. Corrigir foco: abrir gaveta a 768 px, passar a 1024 px, focar conteúdo e voltar a 768 px reabre-a sem foco no interior.
 - **UX-09:** confirmar recuperação transversal após erro nos estados de carga, vazio e erro, incluindo Comunicações e Módulos.

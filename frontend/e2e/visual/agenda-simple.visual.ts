@@ -7,7 +7,7 @@ import {
   FIXED_DATE,
   TEAM_AGENDA_FIXTURE,
 } from './fixtures';
-import { auditResponsiveLayout, runAxeAudit, VISUAL_VIEWPORTS } from './audit';
+import { auditResponsiveLayout, runAxeAudit, stabilizePage, VISUAL_VIEWPORTS } from './audit';
 import type { AppointmentDetails } from '../../src/app/core/models';
 
 test.use({ viewport: { width: 1024, height: 900 } });
@@ -176,6 +176,99 @@ test('A lista móvel mostra seis marcações inteiras com acesso ao detalhe', as
   mock.assertClean();
 });
 
+for (const viewport of [
+  { width: 320, height: 640 },
+  { width: 360, height: 740 },
+  { width: 390, height: 844 },
+]) {
+  test(`Barra móvel mostra o pedido pendente e mantém os alvos a ${viewport.width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const mock = await installMockApi(page, { role: 'reception' });
+    await page.goto('/agenda');
+    await expect(
+      page.getByRole('region', { name: 'Lista de marcações' }).getByRole('listitem'),
+    ).toHaveCount(APPOINTMENTS_FIXTURE.length);
+    const title = page.getByRole('heading', { name: 'Agenda', exact: true });
+    const more = page.getByRole('button', {
+      name: 'Mais opções, 1 pedido online por responder',
+      exact: true,
+    });
+    await expect(more.locator('gf-badge')).toHaveText('1');
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(title).toBeInViewport({ ratio: 1 });
+    await stabilizePage(page);
+    const titleBox = (await title.boundingBox())!;
+    for (const control of [
+      page.getByRole('button', { name: 'Nova marcação', exact: true }),
+      page.getByRole('button', { name: 'Pesquisar na agenda', exact: true }),
+      more,
+    ]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      const box = (await control.boundingBox())!;
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(titleBox.y + titleBox.height / 2).toBeGreaterThanOrEqual(box.y);
+      expect(titleBox.y + titleBox.height / 2).toBeLessThanOrEqual(box.y + box.height);
+    }
+    expect(await auditResponsiveLayout(page)).toEqual([]);
+    expect(await runAxeAudit(page)).toEqual([]);
+    await page.screenshot({ path: testInfo.outputPath(`after2-${viewport.width}.png`) });
+    if (viewport.width === 320) await expect(page).toHaveScreenshot('agenda-pedidos-320.png');
+    mock.assertClean();
+  });
+}
+
+test('Pesquisa e opções da agenda móvel abrem com foco e deixam a lista em primeiro plano', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mock = await installMockApi(page, { role: 'reception' });
+  await page.goto('/agenda');
+  const search = page.getByRole('button', { name: 'Pesquisar na agenda' });
+  const field = page.getByRole('searchbox', { name: 'Procurar cliente na agenda' });
+  const more = page.getByRole('button', { name: /^Mais(?: opções,|$)/ });
+  const professional = page.getByRole('combobox', { name: 'Profissional' });
+  await expect(field).toBeHidden();
+  await expect(professional).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Nova marcação' })).toBeVisible();
+  await search.click();
+  await expect(field).toBeFocused();
+  await field.fill(APPOINTMENTS_FIXTURE[0].patientName);
+  const rows = page.getByRole('region', { name: 'Lista de marcações' }).getByRole('listitem');
+  await expect(rows).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+  await expect(field).toBeHidden();
+  await expect(rows).toHaveCount(1);
+  await search.click();
+  await expect(field).toHaveValue(APPOINTMENTS_FIXTURE[0].patientName);
+  await field.clear();
+  await expect(rows).toHaveCount(APPOINTMENTS_FIXTURE.length);
+
+  await more.click();
+  await expect(page.getByRole('group', { name: 'Mais opções da agenda' })).toBeFocused();
+  await expect(professional).toBeVisible();
+  await expect(field).toBeHidden();
+  expect(await auditResponsiveLayout(page)).toEqual([]);
+  expect(await runAxeAudit(page)).toEqual([]);
+  await professional.focus();
+  await page.keyboard.press('Escape');
+  await expect(professional).toBeHidden();
+  await expect(more).toBeFocused();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await auditResponsiveLayout(page)).toEqual([]);
+  await page.setViewportSize({ width: 640, height: 844 });
+  await expect(more).toBeVisible();
+  await expect(field).toBeHidden();
+  await page.setViewportSize({ width: 641, height: 844 });
+  await expect(more).toBeHidden();
+  await expect(field).toBeVisible();
+  mock.assertClean();
+});
+
 test('Sem seletor nativo, o campo de data abre por baixo sem tapar o período seguinte', async ({
   page,
 }) => {
@@ -213,6 +306,8 @@ for (const viewport of VISUAL_VIEWPORTS) {
     const mock = await installMockApi(page, { role: 'reception' });
     await page.goto('/agenda');
     if (viewport.width === 390) {
+      const more = page.getByRole('button', { name: /^Mais(?: opções,|$)/ });
+      await more.click();
       await expect(page.getByRole('button', { name: 'Lista', exact: true })).toHaveAttribute(
         'aria-pressed',
         'true',
@@ -222,6 +317,7 @@ for (const viewport of VISUAL_VIEWPORTS) {
       const headings = page.locator('.resource-heading');
       await expect(headings).toHaveCount(1);
       await expect(headings).toContainText('Ana');
+      await more.click();
       await page
         .getByRole('group', { name: 'Profissional na grelha' })
         .getByRole('button', { name: 'Dr. Rui Tavares' })
@@ -296,10 +392,16 @@ for (const viewport of VISUAL_VIEWPORTS) {
       expect.soft(await auditResponsiveLayout(page)).toEqual([]);
       expect.soft(await runAxeAudit(page)).toEqual([]);
     } else {
-      await page.getByRole('button', { name: 'Pedidos · 1' }).click();
-      await expect(page.getByRole('dialog', { name: 'Pedidos de marcação online' })).toBeVisible();
+      await page.getByRole('button', { name: /^Mais(?: opções,|$)/ }).click();
+      const requests = page.getByRole('button', { name: 'Pedidos · 1' });
+      await requests.click();
+      const dialog = page.getByRole('dialog', { name: 'Pedidos de marcação online' });
+      await expect(dialog).toBeVisible();
       expect.soft(await auditResponsiveLayout(page)).toEqual([]);
       expect.soft(await runAxeAudit(page)).toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(requests).toBeFocused();
     }
     mock.assertClean();
   });
