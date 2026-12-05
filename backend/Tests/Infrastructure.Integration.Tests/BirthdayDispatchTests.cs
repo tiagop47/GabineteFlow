@@ -607,7 +607,7 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
     }
 
     [PostgresFact]
-    public async Task Birthday_respects_readiness_quiet_hours_and_licence_revocation()
+    public async Task Birthday_respects_readiness_and_licence_revocation()
     {
         var scenario = await SetupAsync();
         await using var factory = scenario.Factory;
@@ -616,6 +616,28 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
         await dispatcher.RunOnceAsync(default);
         Assert.Empty(await MessagesAsync(scenario));
         scenario.Gate.SendingEnabled = true;
+
+        await dispatcher.RunOnceAsync(default);
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        await worker.ProcessBatchAsync(default);
+        Assert.Empty(scenario.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Pending, Assert.Single(await MessagesAsync(scenario)).Status);
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(4);
+        var licensing = Mock.Get(factory.Services.GetRequiredService<ICommunicationsLicensing>());
+        licensing
+            .Setup(x => x.IsLicensedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        await worker.ProcessBatchAsync(default);
+        Assert.Empty(scenario.Sms.Sent);
+        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
+    }
+
+    [PostgresFact]
+    public async Task Birthday_is_sent_at_noon_even_inside_campaign_quiet_hours()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
         await using (var scope = factory.Services.CreateAsyncScope())
         {
             var settings = scope.ServiceProvider.GetRequiredService<ICommunicationSettingsService>();
@@ -641,19 +663,10 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
         }
 
         await dispatcher.RunOnceAsync(default);
+        // 13:00 in Lisbon, inside the 11:00–14:00 campaign silence.
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
-        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
-        await worker.ProcessBatchAsync(default);
-        Assert.Empty(scenario.Sms.Sent);
-        Assert.Equal(OutboxMessageStatus.Pending, Assert.Single(await MessagesAsync(scenario)).Status);
-        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
-        var licensing = Mock.Get(factory.Services.GetRequiredService<ICommunicationsLicensing>());
-        licensing
-            .Setup(x => x.IsLicensedAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
-        await worker.ProcessBatchAsync(default);
-        Assert.Empty(scenario.Sms.Sent);
-        Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        Assert.Single(scenario.Sms.Sent);
     }
 
     [PostgresFact]

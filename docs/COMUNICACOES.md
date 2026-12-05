@@ -90,7 +90,7 @@ SMS tem reconciliação de aceitação; a entrega final via DR Forwarder não es
 
 ## Aniversários
 
-Sem XD, o aniversário dá preferência ao gabinete da marcação não pendente e não cancelada com início mais recente, se tiver SMS e aniversários ativos. Caso contrário, pode ser planeado por outro gabinete elegível. A regra de produto das 12:00 no fuso do gabinete mantém-se (ver [pendência sobre `QuietHours`](ESTADO-PRODUTO.md#outras-pendências)).
+Sem XD, o aniversário dá preferência ao gabinete da marcação não pendente e não cancelada com início mais recente, se tiver SMS e aniversários ativos. Caso contrário, pode ser planeado por outro gabinete elegível. A regra de produto das 12:00 no fuso do gabinete mantém-se; o silêncio para campanhas (`QuietHours`) não se aplica ao aniversário.
 
 ## Retenção e verificação
 

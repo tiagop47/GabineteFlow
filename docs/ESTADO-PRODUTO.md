@@ -53,7 +53,6 @@
 - **[Fitness](MARCACAO-ONLINE.md#utilização-de-máquinas-na-área-de-cliente-fitness):** aceitar percurso na instalação; incluir análise interna de utilização no aviso de privacidade.
 - **[Homepage/novidades](MARCACAO-ONLINE.md#entrada-do-cliente-e-novidades):** aceitação por domínio, browser e telemóvel (incluindo histórico autenticado com pedidos em pausa).
 
-- **Aniversários/QuietHours:** Purpose=promotional, expiração à meia-noite local e adiamentos de 30min podem expirar silenciosamente. Corrigir para preservar envio às 12:00.
 - **Decisões pendentes do utilizador.** «Os meus avisos» foi retirado da navegação (vazio permanente), mas a rota e `features/personal/` continuam: retirar ou repor. POS sem saída self-service quando a venda é provadamente inexistente (hoje encaminha para suporte, por contrato).
 - **Perfil:** homepage pode manter-se publicada com pedidos suspensos; logótipo/galeria adiados. Capa segue [contrato atual](MARCACAO-ONLINE.md#imagem-de-capa-da-homepage).
 - **Ficha no portal:** completar dados próprios, ligação por convite individual/receção, histórico próprio sem notas clínicas/administrativas. Provar repetição/concorrência sem duplicar ficha/ligação; duas contas, associação pendente/revogada e acesso à equipa autorizados. Teclado/telemóvel completos.
