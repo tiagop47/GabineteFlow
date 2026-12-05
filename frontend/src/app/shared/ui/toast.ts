@@ -182,7 +182,7 @@ export class ToastItem implements OnInit, OnDestroy {
   template: `
     <div
       class="pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4"
-      style="bottom: calc(1rem + env(safe-area-inset-bottom, 0px))"
+      style="bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); padding-left: calc(1rem + env(safe-area-inset-left, 0px)); padding-right: calc(1rem + env(safe-area-inset-right, 0px))"
       role="status"
       aria-live="polite"
       aria-atomic="false"

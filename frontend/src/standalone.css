@@ -1,0 +1,33 @@
+/* Native touch feel only while running as the installed app and only inside the staff shell; a
+   browser tab and the public pages keep their normal behaviour. Text stays selectable. */
+@media (display-mode: standalone) {
+  /* :has() keeps the root rules off /g/*, /marcar/* and /lojas inside the installed window. */
+  :root:has(gf-shell) {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    /* No pull-to-refresh or whole-page rubber band; inner scrollers keep their own contain. */
+    overscroll-behavior: none;
+  }
+  :root:has(gf-shell) body {
+    overscroll-behavior: none;
+  }
+  /* Navigation, header and bottom bars behave like native chrome: no callout or selection. */
+  gf-shell :is(.topbar, .sidebar, .app-footer, .sales-mobile-bar, .nav-backdrop, gf-toast-outlet) {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  /* Remove the double-tap delay on controls; pinch zoom remains available (a11y). */
+  gf-shell :is(a, button, [role='button'], input, select, textarea) {
+    touch-action: manipulation;
+  }
+  /* Immediate press feedback, like a native list row. */
+  gf-shell :is(a, button, [role='button']):active:not(:disabled) {
+    opacity: 0.82;
+  }
+  /* Fields and page text stay selectable. */
+  gf-shell :is(input, textarea, select, [contenteditable='true']) {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}

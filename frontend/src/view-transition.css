@@ -1,0 +1,23 @@
+/* Fade only the workspace. Chrome never gains a transition containing block. */
+@media (display-mode: standalone) and (prefers-reduced-motion: no-preference) {
+  gf-shell #main {
+    view-transition-name: gf-content;
+  }
+  ::view-transition-group(root),
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+  }
+  ::view-transition-old(gf-content),
+  ::view-transition-new(gf-content) {
+    animation-duration: var(--duration-micro);
+    animation-timing-function: var(--ease-motion);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

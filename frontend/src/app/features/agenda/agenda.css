@@ -21,7 +21,9 @@ gf-agenda .status-card[data-status='Cancelled'] .card-title {
     flex-direction: column;
     min-height: 0;
     max-width: none;
-    padding: 0 0 env(safe-area-inset-bottom, 0px);
+    background: var(--color-surface);
+    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px)
+      env(safe-area-inset-left, 0px);
   }
   gf-shell .workspace:has(> #main > gf-agenda) > .app-footer {
     display: none;
@@ -44,7 +46,11 @@ gf-agenda .status-card[data-status='Cancelled'] .card-title {
     height: 100dvh;
     max-height: none;
     margin: 0;
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
     border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+  }
+  gf-agenda .online-requests-panel .dialog-header {
+    padding-top: max(var(--dialog-padding), env(safe-area-inset-top, 0px));
   }
   gf-agenda .online-requests-panel .dialog-surface {
     padding-bottom: max(var(--dialog-padding), env(safe-area-inset-bottom, 0px));

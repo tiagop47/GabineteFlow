@@ -129,6 +129,11 @@ public sealed class PublicPageMetaHttpTests
     [InlineData("/g/gabinete")]
     [InlineData("/marcar/gabinete")]
     [InlineData("/marcar/unknown/conta")]
+    [InlineData("/lojas")]
+    [InlineData("/assinar")]
+    [InlineData("/assinar/documento")]
+    [InlineData("/g/gabinete/outro")]
+    [InlineData("/marcar/gabinete/servicos")]
     public async Task Public_shell_omits_staff_install_metadata(string path)
     {
         using var root = new ControllerTests.ControllerFactory();
@@ -143,7 +148,12 @@ public sealed class PublicPageMetaHttpTests
         Assert.Contains("<link rel=\"icon\" href=\"favicon.svg\">", html);
         Assert.DoesNotContain("manifest.webmanifest", html);
         Assert.DoesNotContain("apple-touch-icon", html);
-        Assert.DoesNotContain("apple-mobile-web-app-title", html);
+        foreach (var tag in InstallTags)
+            Assert.DoesNotContain(tag, html);
+        Assert.DoesNotContain("viewport-fit=cover", html);
+        Assert.Contains("content=\"width=device-width, initial-scale=1\"", html);
+        Assert.Contains("content=\"#244f46\"", html);
+        Assert.DoesNotContain("#fffefa", html);
     }
 
     [Fact]
@@ -229,6 +239,14 @@ public sealed class PublicPageMetaHttpTests
 
             var staffHtml = await client.GetStringAsync("/entrar");
             Assert.Contains("manifest.webmanifest", staffHtml);
+            foreach (var path in new[] { "/entrar", "/hoje", "/agenda", "/meu-gabinete" })
+            {
+                var html = await client.GetStringAsync(path);
+                foreach (var tag in InstallTags)
+                    Assert.Contains(tag, html);
+                Assert.Contains("viewport-fit=cover", html);
+                Assert.Contains("#fffefa", html);
+            }
 
             foreach (
                 var (path, status) in new (string, HttpStatusCode)[]
@@ -238,6 +256,8 @@ public sealed class PublicPageMetaHttpTests
                     ("/g/unknown", HttpStatusCode.NotFound),
                     ("/marcar/unknown", HttpStatusCode.NotFound),
                     ("/marcar/unknown/conta", HttpStatusCode.OK),
+                    ("/assinar", HttpStatusCode.OK),
+                    ("/assinar/documento", HttpStatusCode.OK),
                 }
             )
             {
@@ -722,12 +742,30 @@ public sealed class PublicPageMetaHttpTests
         public string Read() => throw failure;
     }
 
+    private static readonly string[] InstallTags =
+    [
+        "apple-mobile-web-app-title",
+        "apple-mobile-web-app-capable",
+        "mobile-web-app-capable",
+        "apple-mobile-web-app-status-bar-style",
+        "application-name",
+        "apple-touch-startup-image",
+    ];
+
     private sealed class FixedTemplate : IPublicPageTemplate
     {
         public string Read() =>
             """
                 <!doctype html><html lang="pt-PT"><head><meta charset="utf-8" />
                 <title>GabineteFlow</title>
+                <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+                <meta name="theme-color" content="#fffefa" media="(prefers-color-scheme: light)">
+                <meta name="theme-color" content="#fffefa" media="(prefers-color-scheme: dark)">
+                <meta name="apple-mobile-web-app-capable" content="yes">
+                <meta name='mobile-web-app-capable' content="yes">
+                <meta name=apple-mobile-web-app-status-bar-style content="default">
+                <meta name="application-name" content="GabineteFlow">
+                <link rel="apple-touch-startup-image" href="splash/test.png" media="(device-width: 390px)">
                 <link rel="icon" href="favicon.svg">
                 <link href="manifest.webmanifest" rel="manifest">
                 <link rel='apple-touch-icon' href="icons/apple-touch-icon.png">
