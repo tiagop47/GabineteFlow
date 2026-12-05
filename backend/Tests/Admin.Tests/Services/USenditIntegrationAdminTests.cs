@@ -23,6 +23,96 @@ public sealed class USenditIntegrationAdminTests
         );
 
     [Theory]
+    [InlineData("Sandbox", null, "https://apitest.usendit.pt/v2/remoteusendit.asmx")]
+    [InlineData(
+        "Live",
+        " https://API.usendit.pt:443/v2/remoteusendit.asmx/ ",
+        "https://api.usendit.pt/v2/remoteusendit.asmx"
+    )]
+    [InlineData(
+        "Sandbox",
+        "https://apitest.usendit.pt/v2/remoteusendit.asmx/",
+        "https://apitest.usendit.pt/v2/remoteusendit.asmx"
+    )]
+    public async Task Saves_canonical_endpoint_for_selected_mode(
+        string mode,
+        string? endpoint,
+        string expected
+    )
+    {
+        var repository = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Synthetic", null, null, DateTimeOffset.UtcNow);
+        repository.Organizations.Add(org);
+        await Service(repository)
+            .ConfigureUSenditIntegrationAsync(
+                "actor",
+                org.Id,
+                null,
+                new ConfigureUSenditIntegrationRequest(
+                    "SMS",
+                    "user",
+                    "password",
+                    "TEST",
+                    mode,
+                    1,
+                    4,
+                    200,
+                    1000,
+                    endpoint
+                ),
+                default
+            );
+        var config = IntegrationConfigSerializer.DeserializeUSendit(
+            Assert.Single(repository.IntegrationConnections).EncryptedConfiguration,
+            org.Id,
+            Protection
+        );
+        Assert.NotNull(config);
+        Assert.Equal(expected, config.Endpoint);
+    }
+
+    [Theory]
+    [InlineData("Sandbox", "https://api.usendit.pt/v2/remoteusendit.asmx")]
+    [InlineData("Live", "https://apitest.usendit.pt/v2/remoteusendit.asmx")]
+    [InlineData("Live", "https://custom.usendit.api")]
+    [InlineData("Live", "http://api.usendit.pt/v2/remoteusendit.asmx")]
+    [InlineData("Live", "https://api.usendit.pt:8443/v2/remoteusendit.asmx")]
+    [InlineData("Live", "https://user@api.usendit.pt/v2/remoteusendit.asmx")]
+    [InlineData("Live", "https://api.usendit.pt/v2/remoteusendit.asmx?x=1")]
+    [InlineData("Live", "https://api.usendit.pt/v2/remoteusendit.asmx#fragment")]
+    public async Task Save_and_credential_test_reject_endpoint_outside_selected_mode(
+        string mode,
+        string endpoint
+    )
+    {
+        var repository = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Synthetic", null, null, DateTimeOffset.UtcNow);
+        repository.Organizations.Add(org);
+        var request = new ConfigureUSenditIntegrationRequest(
+            "SMS",
+            "user",
+            "password",
+            "TEST",
+            mode,
+            1,
+            4,
+            200,
+            1000,
+            endpoint
+        );
+        var service = Service(repository);
+        var result = await service.TestUSenditIntegrationAsync(request, default);
+        Assert.False(result.Success);
+        Assert.Contains("endpoint oficial", result.Message);
+        var error = await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureUSenditIntegrationAsync("actor", org.Id, null, request, default)
+        );
+        Assert.Equal(result.Message, error.Message);
+        Assert.Empty(repository.IntegrationConnections);
+        Assert.Empty(repository.CommercialAuditEntries);
+    }
+
+    [Theory]
     [InlineData("Portugal", "1.5")]
     [InlineData("Portugal", "2147483648")]
     [InlineData("International", "4.5")]
@@ -141,7 +231,7 @@ public sealed class USenditIntegrationAdminTests
             5m,
             500,
             2000,
-            "https://custom.usendit.api"
+            "https://api.usendit.pt/v2/remoteusendit.asmx/"
         );
 
         var updated = await service.ConfigureUSenditIntegrationAsync(
@@ -168,7 +258,7 @@ public sealed class USenditIntegrationAdminTests
         Assert.Equal(5m, updatedConfig.PricePerSegmentInternational);
         Assert.Equal(500, updatedConfig.DailyLimitOrg);
         Assert.Equal(2000, updatedConfig.DailyLimitPlatform);
-        Assert.Equal("https://custom.usendit.api", updatedConfig.Endpoint);
+        Assert.Equal("https://api.usendit.pt/v2/remoteusendit.asmx", updatedConfig.Endpoint);
         Assert.All(
             repository.CommercialAuditEntries,
             entry => Assert.DoesNotContain("super_secret_pw", entry.Details ?? "")
