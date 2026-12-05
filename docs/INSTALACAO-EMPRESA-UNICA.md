@@ -1,6 +1,6 @@
 # Uma empresa por instalação
 
-Contrato de cada instalação (um cliente). Várias instalações podem partilhar uma VPS segundo a [plataforma multi-instância](PLATAFORMA-MULTI-INSTANCIA.md); cada uma tem domínio e base próprios, uma empresa e vários gabinetes. A infraestrutura de VPS partilhada está por implementar. A aplicação resolve a empresa sem seletor.
+Contrato de cada instalação (um cliente). Várias instalações podem partilhar uma VPS segundo a [plataforma multi-instância](PLATAFORMA-MULTI-INSTANCIA.md); cada uma tem domínio e base próprios, uma empresa e vários gabinetes. Aceitação da VPS partilhada em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md#épico-plataforma-multi-instância-e-presença-pública). A aplicação resolve a empresa sem seletor.
 
 ## Provisionamento e acesso
 

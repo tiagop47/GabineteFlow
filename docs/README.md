@@ -5,7 +5,7 @@
 - [Estado e aceitação de produção](ESTADO-PRODUTO.md): épico multi-instância e presença pública, bloqueios e provas pendentes.
 - [Regras para agentes](../AGENTS.md): decisões obrigatórias e forma de trabalhar no repositório.
 - [Coordenação](COORDENACAO-AGENTES.md): protocolo, reservas e pedidos abertos.
-- [Roadmap de diferenciação](ROADMAP-DIFERENCIACAO.md): o que já está feito e as próximas funcionalidades de retenção.
+- [Próximas funcionalidades de retenção](ESTADO-PRODUTO.md#próximas-funcionalidades-de-retenção).
 
 ## Instalação e operação
 

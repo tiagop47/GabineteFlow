@@ -1,6 +1,6 @@
 # Assinaturas no tablet da receção
 
-Assinatura eletrónica simples, desenhada no tablet, com testemunha da equipa. **Fatia A (backend implementado em `feat/assinaturas`): só consentimento RGPD/marketing** (`DocumentKind.RgpdMarketingConsent`). O consentimento informado clínico (`ClinicalInformedConsent`) existe só no enum e fica para a Fatia B. CMD e Cartão de Cidadão ficam fora da v1. Incluído no módulo `Core` (sem licença própria).
+Assinatura eletrónica simples, desenhada no tablet, com testemunha da equipa. **Fatia A (backend): só consentimento RGPD/marketing** (`DocumentKind.RgpdMarketingConsent`). O consentimento informado clínico (`ClinicalInformedConsent`) existe só no enum e fica para a Fatia B. CMD e Cartão de Cidadão ficam fora da v1. Incluído no módulo `Core` (sem licença própria).
 
 ## Percurso e invariantes
 
@@ -70,7 +70,7 @@ Erros: 400 corpo, traço, nome ou opção inválidos; 401 sessão ou segredo; 40
 
 - Unitários (`SigningDocumentTests`): renderização determinista, hash por opção, opções explícitas, limites de traços, nome, hash da submissão e bloqueio do PIN.
 - Fronteira sem base (`RequestBoundarySweepTests`, `SigningTests.An_authenticated_team_session_is_not_a_signing_session`): 400/413 nas novas rotas; sessão da equipa → 401 na API de assinatura.
-- PostgreSQL (`SigningTests`, **15/15 executados**): segredo único e reutilizado, isolamento dos dois cookies, bloqueio 423 da API da equipa, preview sem escrita, assinatura atómica com consentimento e auditoria, hash adulterado, traços inválidos, concorrência (prova única), expirado 410, cancelado 409, outro gabinete 404, profissional 403, receção sem leitura da prova, PIN errado e bloqueio, revogação, exportação, anonimização, cliente arquivado a meio (leituras respondem como o `sign`), e nova revisão sem alterar provas.
+- PostgreSQL (`SigningTests`, executados): segredo único e reutilizado, isolamento dos dois cookies, bloqueio 423 da API da equipa, preview sem escrita, assinatura atómica com consentimento e auditoria, hash adulterado, traços inválidos, concorrência (prova única), expirado 410, cancelado 409, outro gabinete 404, profissional 403, receção sem leitura da prova, PIN errado e bloqueio, revogação, exportação, anonimização, cliente arquivado a meio (leituras respondem como o `sign`), e nova revisão sem alterar provas.
 - Por provar: percurso no tablet (frontend), falha parcial forçada com rollback, gate integral.
 
 ## Questões em aberto

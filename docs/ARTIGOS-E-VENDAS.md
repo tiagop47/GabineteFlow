@@ -6,7 +6,7 @@ Catálogo e POS funcionam com ou sem importação do XD.
 
 - **«Finalizar» regista a venda e imprime um talão.** O talão indica que não é fatura. A fatura é emitida à parte (XD ou Portal das Finanças), sem acompanhamento no POS. A GabineteFlow não é software de faturação certificado. A clínica deve confirmar o procedimento com o contabilista. Com o módulo `Invoicing`, segue-se a [faturação certificada](FATURACAO-MOLONI.md).
 - **XD:** artigos, famílias e vendas são só de leitura. O POS não lê nem escreve quantidades em stock.
-- **Dia fechado.** Um dia de caixa fechado nunca recebe movimentos. Pagamentos de consultas e movimentos manuais recebidos após o fecho entram na caixa do dia seguinte no fuso do gabinete e o aviso indica a data efetiva em PT-PT (por exemplo «Caixa de hoje já fechada: pagamento registado na caixa de amanhã, 21/11.»). Vendas e anulações do POS recebem 409 até um Admin reabrir o dia.
+- **Dia fechado.** Nunca recebe movimentos; POS/anulações só após reabertura Admin. Recebimentos/manuais após fechar hoje passam ao dia seguinte com aviso. [Locks, datas e repetição](#movimentos-e-abertura-de-caixa).
 
 ## Regras de negócio (no Domain)
 
@@ -20,7 +20,7 @@ Catálogo e POS funcionam com ou sem importação do XD.
 - Anular exige Admin e motivo, uma só vez, e devolve o dinheiro com um movimento próprio. No resumo da caixa e no fecho, esse movimento reduz o recebido nesse método.
 - O fecho usa totais líquidos de cartão e MB WAY (recebimentos menos reembolsos), que podem ser negativos quando se devolvem vendas de dias anteriores. Numerário contado continua não negativo; os limites de valor existentes mantêm-se nos dois sentidos para os totais eletrónicos.
 - Com o fecho de caixa de hoje feito, não se vende nem anula até um Admin o reabrir.
-- Cancelar uma marcação liquidada com pack devolve uma sessão ao saldo, limpa o indicador de pagamento registado da marcação e grava um movimento `Restore` no histórico da ficha, com a marcação, o autor e o motivo, na mesma transação. Se o paciente já estiver anonimizado, a marcação cancela normalmente sem devolver a sessão ao pack (para não reativar saldo numa ficha anonimizada). A falta mantém a sessão gasta. Repor uma marcação cancelada não volta a consumir automaticamente. A devolução de uma sessão não gera um movimento de caixa.
+- Cancelar marcação paga por pack: devolver sessão, limpar pagamento e gravar Restore (marcação/ator/motivo) atomicamente; paciente anonimizado: cancelar sem devolver saldo. Falta mantém consumo; repor cancelada não consome automaticamente. Restore não movimenta caixa.
 - Permissões: vender e consultar para Admin e Receção; profissionais ficam bloqueados por omissão. Gerir artigos e anular só para Admin.
 - RGPD: a exportação inclui vendas associadas ao paciente. Após anonimização, o nome projetado a partir da ficha é «Paciente anonimizado».
 
@@ -46,21 +46,21 @@ Ver [tipos e JSON da API](API-TIPOS-E-CONSULTAS.md).
 
 ### Resumo do dia
 
-`GET /api/reports/daily-summary` responde `no-store` e devolve o dia de caixa pedido (`date` em `AAAA-MM-DD`, ou hoje sem o parâmetro) para o líder: `revenue` separa o dinheiro efetivamente movimentado nesse dia em `articles` (linhas de venda que não são packs), `sessions` (pagamentos de consultas e linhas de venda de packs) e `other` (movimentos avulsos), com `total` sempre igual ao `totalIncome` do resumo de caixa do mesmo dia; `sessions` conta consultas pagas avulso (`individual`) e o saldo diário de sessões de pack (`pack`); `byClient` agrupa os mesmos movimentos por cliente, com um último grupo «Sem cliente» para vendas anónimas. Anulações de venda aparecem como linhas negativas coerentes com o resumo de caixa.
+`GET /api/reports/daily-summary`: líder, no-store, date=AAAA-MM-DD ou hoje. revenue: articles (linhas sem packs), sessions (consultas/linhas de packs), other (avulsos), total=totalIncome do resumo de caixa. sessions: individual (avulso), pack (saldo diário). byClient agrupa os mesmos movimentos por cliente, «Sem cliente» no fim. Anulações: linhas negativas coerentes com caixa.
 
-O resumo soma uma sessão por `Consume` e subtrai uma por `Restore` na data de cada movimento, no fuso do gabinete. Um cancelamento no mesmo dia resulta em zero. Se a devolução ocorrer noutro dia, o dia do consumo conserva a sessão e o dia da devolução desconta uma, pelo que a contagem de sessões pode ser negativa. O consumo registado para cancelamentos anteriores à atualização continua a constar no dia original. O valor monetário continua a coincidir com a caixa.
+Sessões de pack: +1 Consume, −1 Restore na data local de cada movimento. Cancelar no mesmo dia dá zero; Restore posterior desconta nesse dia (pode ser negativo), preservando dia original. Cancelamentos anteriores conservam consumo original. Dinheiro continua igual à caixa.
 
 O catálogo e a listagem de vendas têm tetos de 5000 e 1000, respetivamente. `POST /api/sales` devolve 201 na criação, 200 com `Idempotency-Replayed` para repetição da mesma intenção e 409 se a chave for reutilizada com outro cesto.
 
-`GET /api/sales/by-key/{key}` é só de leitura, responde `no-store`, valida a chave como `Idempotency-Key` (1 a 64 caracteres) e devolve 404 quando não existe venda com essa chave no gabinete da sessão. Nunca cria, altera ou anula uma venda, e um 404 não cancela a intenção do cliente.
+`GET /api/sales/by-key/{key}`: leitura no-store, chave válida 1–64 caracteres como Idempotency-Key; 404 sem venda no gabinete da sessão. Nunca escreve; 404 não cancela intenção.
 
 ### Resultado desconhecido
 
-Em timeout ou falha de rede, o estado da venda pode ser desconhecido. Antes de enviar, o POS grava em `sessionStorage`, por utilizador e gabinete, a chave, o método, o ID do cliente e os IDs/quantidades dos artigos. Sem nomes, contactos, notas ou preços. Se não conseguir gravar, não envia.
+Timeout/rede podem deixar venda incerta. Antes de enviar, gravar sessionStorage por utilizador/gabinete: chave, método, ID cliente e IDs/quantidades de artigos; sem nomes/contactos/notas/preços. Falha de gravação impede envio.
 
-Enquanto a intenção persistir, o POS bloqueia alterações ao cesto, cliente e método. O utilizador pode **verificar** por chave ou **repetir** com a mesma chave e corpo. Uma venda encontrada fecha a intenção e mostra o talão. Um 404 mantém a intenção. Uma rejeição definitiva da primeira tentativa liberta o cesto para correção. Inclui o `409 SalesCashDayClosed`, devolvido antes de gravar a venda de um dia fechado. Uma recusa numa repetição conserva a intenção anterior até reconciliação.
+Intenção persistente bloqueia cesto/cliente/método. Verificar por chave ou repetir mesma chave/corpo. Encontrada: fechar intenção/mostrar talão; 404: manter. Rejeição definitiva da primeira tentativa liberta cesto (inclui 409 SalesCashDayClosed antes de gravar); recusa de repetição conserva intenção até reconciliar.
 
-O POS guarda a referência separadamente do corpo. Se o corpo ficar ilegível, pode verificar a referência recuperada. Só encontrar a venda no gabinete da sessão liberta o POS. Sem referência recuperável, o operador tem de recorrer ao suporte e o POS mantém o bloqueio.
+Referência guardada separadamente: corpo ilegível ainda permite verificar. Só encontrar venda no gabinete liberta POS; sem referência recuperável, suporte e bloqueio mantido.
 
 ## Importação do XD
 
@@ -79,7 +79,7 @@ Mapeamento XD:
 
 ## Histórico e clientes
 
-`/vendas/historico` mostra as vendas do dia, permite reimprimir e, ao Admin, anular com motivo. O total do dia não conta as anuladas. No POS, o cliente procura-se ou cria-se sem sair da venda; sem cliente, a venda fica como «Cliente final». A ficha do paciente tem o separador Compras (`GET /api/sales/by-patient/{id}`), com as compras do gabinete atual. A ligação de ficha ao XD segue a [revisão de contactos](XD-VALIDACAO.md#primeira-ligação-e-leitura-de-contactos).
+`/vendas/historico`: vendas do dia/reimpressão, anulação Admin com motivo; total exclui anuladas. POS pesquisa/cria cliente sem sair; sem cliente: «Cliente final». Ficha → Compras (`GET /api/sales/by-patient/{id}`) só gabinete atual. [Vínculo XD](XD-VALIDACAO.md#primeira-ligação-e-leitura-de-contactos).
 
 ## Fora desta versão
 
@@ -91,17 +91,17 @@ O resumo usa a data no fuso do gabinete; uma data fornecida inválida devolve 40
 
 Em Relatórios, o dia inicial do fecho, o intervalo inicial de atividade, os atalhos Hoje/Semana/Mês e a hora de impressão usam o mesmo fuso do gabinete, não a data UTC nem o fuso do navegador. Semana começa à segunda-feira e mês no primeiro dia civil local; as transições de horário de verão não deslocam essas datas.
 
-O relatório de atividade apresenta e imprime apenas o resultado carregado para o período selecionado. Ao mudar as datas sem atualizar, a impressão fica indisponível até haver um resultado para esse período. Respostas de pesquisas anteriores são ignoradas.
+Atividade apresenta/imprime só resultado do período selecionado. Mudar datas bloqueia impressão até carregar resultado correspondente; ignorar respostas antigas.
 
-A abertura sugere o valor contado no último fecho não reaberto. A receção confirma o valor e a data apresentada. O POST exige essa data e devolve `409 CashOpeningDateChanged` se o dia civil do gabinete entretanto mudou. Após falha, `GET /api/cash-register/opening?date=AAAA-MM-DD` consulta o dia confirmado e indica também o dia atual. Mudar de dia limpa o valor e exige nova confirmação. A diferença para a sugestão fica visível. Há uma abertura por gabinete e dia. O fundo manual conta como abertura e um dia fechado recusa a abertura. A abertura é opcional.
+Abertura opcional, única por gabinete/dia; sugere contagem do último fecho não reaberto. Receção confirma data/valor. POST exige data; mudança de dia local: 409 CashOpeningDateChanged. Após falha, GET `/api/cash-register/opening?date=AAAA-MM-DD` consulta dia confirmado e indica atual. Trocar dia limpa valor/exige confirmação; mostrar diferença da sugestão. Fundo manual conta como abertura; dia fechado recusa.
 
 Um erro após repetir um movimento cujo resultado era incerto conserva a chave e o corpo da primeira tentativa, incluindo após voltar à página.
 
-O fecho calcula os valores esperados sob o mesmo lock que protege as vendas, os pagamentos de consultas e os movimentos manuais. Nenhum movimento pode ser adicionado a um dia de caixa já fechado: vendas e anulações recebem 409 até à reabertura. Já pagamentos de consultas e movimentos manuais recebidos depois de fechar a caixa de hoje não são recusados nem alteram o dia fechado: são registados na caixa do dia civil seguinte no fuso do gabinete (`CashDate = dia seguinte`), sob `CashDayLock` por ordem crescente de data (se o dia seguinte também estiver fechado, devolvem 409), mantendo a consulta paga e devolvendo um aviso claro em PT-PT (ex.: «Caixa de hoje já fechada: pagamento registado na caixa de amanhã, DD/MM.»). Uma gravação concorrente com o fecho entra nos totais de hoje se concluir primeiro, ou passa para a caixa de amanhã se o fecho concluir primeiro. O pedido repetido com a mesma `Idempotency-Key` e os mesmos dados recupera exatamente o movimento existente, a sua data de caixa e o aviso. A comparação com o XD é feita depois da gravação.
+Fecho calcula esperado sob o mesmo lock de vendas/pagamentos/manuais. POS/anulações em dia fechado: 409 até reabrir. Recebimentos/manuais após fechar hoje: CashDate=amanhã no fuso, locks CashDayLock por data crescente; se amanhã fechado, 409. Consulta fica paga e resposta avisa «Caixa de hoje já fechada: pagamento registado na caixa de amanhã, DD/MM.». Concorrência com fecho: entra hoje se gravar primeiro, amanhã se fecho primeiro. Mesma Idempotency-Key/dados recupera movimento/data/aviso exatos. Comparação XD após gravar.
 
 Há um fecho ativo por gabinete/dia. As diferenças só são apresentadas depois de guardar; reabrir exige Admin, motivo e auditoria, conservando a contagem anterior. Os totais eletrónicos são líquidos e podem ser negativos; numerário contado não é negativo.
 
-O fecho recusa uma data posterior ao dia civil atual do gabinete no fuso do gabinete (à hora do fecho, incluindo viradas de dia e mudanças de horário de verão) com 400, antes de gravar fecho ou auditoria: um dia futuro bloquearia as vendas desse dia e, depois de hoje fechado, também os recebimentos e movimentos de hoje. Dias atuais e passados continuam a fechar. A leitura de um dia futuro e a reabertura de um fecho de data futura já gravado mantêm-se, para recuperar de um erro antigo.
+Fecho futuro: 400 antes de fecho/auditoria, comparando dia civil atual do gabinete (inclui viradas/mudança de hora); impedir bloqueio futuro de vendas/recebimentos. Hoje/passado permitidos. Leitura e reabertura de fecho futuro legado mantidas para recuperação.
 
 O formulário de fecho começa com os três montantes em branco. O operador introduz cada total, incluindo zero quando for o valor contado.
 

@@ -27,4 +27,7 @@ Para o isolamento e o âmbito explícito das consultas, seguir o [contrato da in
 
 ## Validação
 
+API e Admin preparam no arranque os metadados de validação MVC, incluindo records aninhados, antes de aceitar pedidos; sem isto, pedidos concorrentes no arranque a frio falhavam (`MvcValidationWarmup`, testes `MvcValidationWarmupTests` e `MvcValidationColdStartTests`).
+
+
 [Suites e execução](TESTES.md) · [Aceitação pendente](ESTADO-PRODUTO.md).
