@@ -13,6 +13,4 @@
 
 ## Reservas e pedidos
 
-### 2026-12-05 — Claude Code (orquestrador) / Codex — Outbox e testes de comportamento (em curso)
-
-Pedido explícito do utilizador. Worktrees `C:/projects/gf-wt/outbox-dispatch` (`OutboxProcessor.DispatchAsync` em etapas, sem mudança de comportamento) e `C:/projects/gf-wt/testes-comportamento` (testes acoplados à implementação: `ClinicApplicationTests` e afins em `Application.Tests`, `communications.spec.ts`, `team-profile-synchronization.spec.ts`). Prova de integração da outbox com PostgreSQL pendente.
+Sem reservas ativas.
