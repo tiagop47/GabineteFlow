@@ -109,7 +109,7 @@ describe('Créditos SMS', () => {
     http.verify();
   });
 
-  it('mantém o último valor e indica a hora no fuso do gabinete quando a leitura falha', async () => {
+  it('identifica o valor como último saldo conhecido e mostra a data quando a leitura falha', async () => {
     const { card, fixture, http } = open({
       ...unknown,
       smsCreditsAvailable: 45,
@@ -134,11 +134,30 @@ describe('Créditos SMS', () => {
     fixture.detectChanges();
 
     expect(card.textContent).toContain('45');
-    expect(card.textContent).toContain('Saldo desconhecido · última leitura às 10:30');
+    expect(card.textContent).toContain('Último saldo conhecido de 14/07/2026 às 10:30');
     expect(card.querySelector('[role="alert"]')?.textContent).toContain(
       'Não foi possível atualizar o saldo de SMS.',
     );
     http.verify();
+  });
+
+  it('mostra o dia da última leitura quando já passou a meia-noite no gabinete', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-14T23:05:00Z'));
+    try {
+      const { card } = open(
+        {
+          ...unknown,
+          smsCreditsAvailable: 45,
+          smsBalanceStatus: 'ok',
+          smsBalanceReadAt: '2026-07-14T22:30:00Z',
+        },
+        false,
+      );
+      expect(card.textContent).toContain('Lido em 14/07/2026 às 23:30');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('permite nova tentativa depois de falhar sem mostrar o erro bruto do pedido', async () => {
