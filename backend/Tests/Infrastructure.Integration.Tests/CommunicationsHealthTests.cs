@@ -211,4 +211,57 @@ public sealed class CommunicationsHealthPostgresTests(PostgresFixture fixture)
             return message;
         }
     }
+
+    private sealed class ThrowingSmsAccountSource : ISmsAccountSource
+    {
+        public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
+            Guid organizationId,
+            CancellationToken ct
+        ) => throw new InvalidOperationException("Chave de cifra indisponível");
+    }
+
+    [PostgresFact]
+    public async Task Unreadable_sms_account_returns_unready_summary_and_health_instead_of_throwing()
+    {
+        await using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+        await db.Database.MigrateAsync();
+
+        var clinicId = Guid.NewGuid();
+        var orgId = Guid.NewGuid();
+        db.Clinics.Add(new Clinic(clinicId, "Clínica Sem SMS"));
+        db.Set<ClinicOrganization>().Add(new ClinicOrganization(clinicId, orgId));
+        await db.SaveChangesAsync();
+
+        var baseline = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Communications:Delivery:Mode"] = "Live",
+                    ["USendit:Username"] = "platform-user",
+                    ["USendit:Password"] = "platform-pass",
+                    ["USendit:Sender"] = "Platform",
+                }
+            )
+            .Build();
+        var smsConfig = new SmsAccountConfiguration(baseline, storedAccounts: true);
+        var delivery = new DeliveryConfiguration(smsConfig);
+        var service = new CommunicationsService(
+            new Database(db),
+            delivery,
+            delivery: delivery,
+            accountConfiguration: smsConfig,
+            accountSource: new ThrowingSmsAccountSource()
+        );
+
+        var summary = await service.GetSummaryAsync(clinicId, default);
+        var health = await service.GetHealthAsync(clinicId, default);
+
+        Assert.False(summary.SendingEnabled);
+        Assert.NotNull(summary.Channels);
+        var smsStatus = Assert.Single(summary.Channels, c => c.Channel == "sms");
+        Assert.False(smsStatus.Ready);
+        Assert.False(health.SendingEnabled);
+    }
 }
