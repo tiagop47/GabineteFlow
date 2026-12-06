@@ -186,17 +186,29 @@ public sealed class SigningDocumentTests
     }
 
     [Fact]
-    public void Pin_locks_after_five_failures_for_fifteen_minutes()
+    public void Unlock_failures_lock_the_request_for_fifteen_minutes()
     {
         var now = DateTimeOffset.Parse("2026-11-25T10:00:00Z");
-        var pin = new StaffPinCredential(Guid.NewGuid(), Guid.NewGuid());
-        pin.Set("hash", "leader", now);
+        var request = new SigningRequest(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            DocumentKind.RgpdMarketingConsent,
+            new string('a', 64),
+            now,
+            now.AddMinutes(30),
+            "user",
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "witness"
+        );
         for (var i = 0; i < 4; i++)
-            pin.Failed(now);
-        Assert.False(pin.IsLocked(now));
-        pin.Failed(now);
-        Assert.True(pin.IsLocked(now.AddMinutes(14)));
-        Assert.False(pin.IsLocked(now.AddMinutes(15)));
+            request.RegisterUnlockFailure(now);
+        Assert.False(request.IsUnlockLocked(now));
+        request.RegisterUnlockFailure(now);
+        Assert.True(request.IsUnlockLocked(now.AddMinutes(14)));
+        Assert.False(request.IsUnlockLocked(now.AddMinutes(15)));
         Assert.True(StaffPinCredential.IsValidFormat("1234"));
         Assert.False(StaffPinCredential.IsValidFormat("123"));
         Assert.False(StaffPinCredential.IsValidFormat("123456789"));

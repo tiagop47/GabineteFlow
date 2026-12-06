@@ -85,9 +85,8 @@ export interface SignedDocumentCopy {
 }
 
 export interface UnlockSessionRequest {
-  staffMemberId?: string | null;
   pin: string;
-  actor?: 'issuer' | 'witness' | null;
+  actor?: 'issuer' | null;
 }
 
 export interface CreateSigningRequestBody {

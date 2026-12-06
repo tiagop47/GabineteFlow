@@ -157,9 +157,31 @@ public sealed class SigningRequest : ClinicEntity
     public string? ClosedByUserId { get; private set; }
     public int Version { get; private set; } = 1;
 
+    /// <summary>Wrong exit-PIN guesses count on the request, never on the member: enough of them cancel a
+    /// pending request and refuse further unlocks of this session, without locking the PIN elsewhere.</summary>
+    public const int MaxUnlockFailures = 5;
+    public static readonly TimeSpan UnlockLockDuration = TimeSpan.FromMinutes(15);
+    public int UnlockFailedCount { get; private set; }
+    public DateTimeOffset? UnlockLockedUntilUtc { get; private set; }
+
     public bool IsExpired(DateTimeOffset now) =>
         Status == SigningRequestStatus.Expired
         || (Status == SigningRequestStatus.Pending && now >= ExpiresAtUtc);
+
+    public bool IsUnlockLocked(DateTimeOffset now) => UnlockLockedUntilUtc is { } until && until > now;
+
+    public void RegisterUnlockFailure(DateTimeOffset now)
+    {
+        if (IsUnlockLocked(now))
+            return;
+        UnlockFailedCount++;
+        if (UnlockFailedCount >= MaxUnlockFailures)
+        {
+            UnlockFailedCount = 0;
+            UnlockLockedUntilUtc = now.ToUniversalTime() + UnlockLockDuration;
+        }
+        Version++;
+    }
 
     public Guid Redeem(DateTimeOffset now)
     {
@@ -322,12 +344,9 @@ public sealed class DocumentRevocation : ClinicEntity
 }
 
 /// <summary>Exit PIN of one team member for the tablet signing mode. Only a hash is stored; it never
-/// authenticates the team API.</summary>
+/// authenticates the team API. Failed guesses are counted per signing request, not here.</summary>
 public sealed class StaffPinCredential
 {
-    public const int MaxFailures = 5;
-    public static readonly TimeSpan LockDuration = TimeSpan.FromMinutes(15);
-
     private StaffPinCredential() { }
 
     public StaffPinCredential(Guid organizationId, Guid staffMemberId)
@@ -339,8 +358,6 @@ public sealed class StaffPinCredential
     public Guid StaffMemberId { get; private set; }
     public Guid OrganizationId { get; private set; }
     public string PinHash { get; private set; } = "";
-    public int FailedCount { get; private set; }
-    public DateTimeOffset? LockedUntilUtc { get; private set; }
     public DateTimeOffset UpdatedAtUtc { get; private set; }
     public string UpdatedByUserId { get; private set; } = "";
     public int Version { get; private set; }
@@ -351,32 +368,8 @@ public sealed class StaffPinCredential
     public void Set(string pinHash, string actorId, DateTimeOffset now)
     {
         PinHash = Rules.Text(pinHash, 450, "PIN");
-        FailedCount = 0;
-        LockedUntilUtc = null;
         UpdatedAtUtc = now.ToUniversalTime();
         UpdatedByUserId = Rules.Text(actorId, 450, "Utilizador");
-        Version++;
-    }
-
-    public bool IsLocked(DateTimeOffset now) => LockedUntilUtc is { } until && until > now;
-
-    public void Failed(DateTimeOffset now)
-    {
-        FailedCount++;
-        if (FailedCount >= MaxFailures)
-        {
-            FailedCount = 0;
-            LockedUntilUtc = now.ToUniversalTime() + LockDuration;
-        }
-        Version++;
-    }
-
-    public void Succeeded()
-    {
-        if (FailedCount == 0 && LockedUntilUtc is null)
-            return;
-        FailedCount = 0;
-        LockedUntilUtc = null;
         Version++;
     }
 }

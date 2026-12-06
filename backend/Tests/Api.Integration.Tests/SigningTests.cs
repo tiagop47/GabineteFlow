@@ -478,7 +478,7 @@ public sealed partial class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task Wrong_pin_is_refused_and_locks_after_five_attempts_and_unlock_never_opens_the_team_api()
+    public async Task Wrong_pin_is_refused_and_the_witness_pin_unlocks_without_opening_the_team_api()
     {
         await using var world = await CreateWorld();
         using var leader = await Login(world);
@@ -525,24 +525,17 @@ public sealed partial class SigningTests : IAsyncLifetime
         var patient = await Patient(leader);
         var (id, secret) = await CreateRequest(receptionClient, patient);
         using var tablet = await OpenedTablet(world, id, secret);
-        for (var attempt = 0; attempt < 5; attempt++)
+        // A few wrong guesses count on the request but do not lock it yet.
+        for (var attempt = 0; attempt < 4; attempt++)
         {
             using var wrong = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "0000" });
             Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
         }
-        // Locked: even the right PIN of this member is refused for 15 minutes.
-        using (var locked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "2468" }))
-            Assert.Equal(HttpStatusCode.Forbidden, locked.StatusCode);
         using (var stillOpen = await tablet.GetAsync("/api/signing/session"))
             Assert.Equal(HttpStatusCode.OK, stillOpen.StatusCode);
 
-        using (
-            var unlocked = await SendSigning(
-                tablet,
-                "/api/signing/session/unlock",
-                new { staffMemberId = leaderMember, pin = "135790" }
-            )
-        )
+        // The witness is also the issuer here; their PIN ends the session.
+        using (var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "2468" }))
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
         using (var ended = await tablet.GetAsync("/api/signing/session"))
             Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
