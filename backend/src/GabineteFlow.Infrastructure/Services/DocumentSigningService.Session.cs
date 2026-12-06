@@ -383,7 +383,7 @@ public sealed partial class DocumentSigningService
             staffAccess.Status != EstablishmentAccessStatus.Authorized
             || staffAccess.Context is not { } context
             || context.EstablishmentId != clinicId
-            || (context.UserRole is not ("Admin" or "Reception") && context.OrganizationRole != "Leader")
+            || !CanUsePin(context)
         )
             return false;
         var credential = await db
