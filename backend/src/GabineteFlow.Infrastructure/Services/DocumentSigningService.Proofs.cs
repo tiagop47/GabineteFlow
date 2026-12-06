@@ -75,6 +75,7 @@ public sealed partial class DocumentSigningService
                     x.PatientId,
                     x.OrganizationId,
                     x.SignedAtUtc,
+                    x.ProofSequence,
                     x.OptionsJson,
                 })
                 .SingleOrDefaultAsync(ct)
@@ -111,7 +112,7 @@ public sealed partial class DocumentSigningService
             await ConsentAfterRevocationAsync(
                 head.OrganizationId,
                 head.PatientId,
-                head.SignedAtUtc,
+                head.ProofSequence,
                 scope,
                 DocumentRevocationScope.PromotionalSms,
                 ct
@@ -119,7 +120,7 @@ public sealed partial class DocumentSigningService
             await ConsentAfterRevocationAsync(
                 head.OrganizationId,
                 head.PatientId,
-                head.SignedAtUtc,
+                head.ProofSequence,
                 scope,
                 DocumentRevocationScope.PromotionalEmail,
                 ct
@@ -132,11 +133,13 @@ public sealed partial class DocumentSigningService
     }
 
     /// <summary>Null leaves the stored consent untouched; false withdraws it. A newer proof that still
-    /// grants the channel keeps it on, so revoking an older document changes nothing for the patient.</summary>
+    /// grants the channel keeps it on, so revoking an older document changes nothing for the patient.
+    /// "Newer" is the per-patient proof sequence, never the timestamp: equal or skewed clocks cannot
+    /// reorder the decision.</summary>
     private async Task<bool?> ConsentAfterRevocationAsync(
         Guid organizationId,
         Guid patientId,
-        DateTimeOffset signedAtUtc,
+        long proofSequence,
         DocumentRevocationScope revokedScope,
         DocumentRevocationScope channel,
         CancellationToken ct
@@ -145,7 +148,7 @@ public sealed partial class DocumentSigningService
         var covered = revokedScope == DocumentRevocationScope.PromotionalAll || revokedScope == channel;
         if (!covered)
             return null;
-        return await NewerGrantingProofExistsAsync(organizationId, patientId, signedAtUtc, channel, ct)
+        return await NewerGrantingProofExistsAsync(organizationId, patientId, proofSequence, channel, ct)
             ? null
             : false;
     }
@@ -153,7 +156,7 @@ public sealed partial class DocumentSigningService
     private async Task<bool> NewerGrantingProofExistsAsync(
         Guid organizationId,
         Guid patientId,
-        DateTimeOffset signedAtUtc,
+        long proofSequence,
         DocumentRevocationScope channel,
         CancellationToken ct
     )
@@ -161,7 +164,9 @@ public sealed partial class DocumentSigningService
         var candidates = await db
             .SignedDocuments.AsNoTracking()
             .Where(x =>
-                x.OrganizationId == organizationId && x.PatientId == patientId && x.SignedAtUtc > signedAtUtc
+                x.OrganizationId == organizationId
+                && x.PatientId == patientId
+                && x.ProofSequence > proofSequence
             )
             .Select(x => new { x.Id, x.OptionsJson })
             .ToListAsync(ct);
