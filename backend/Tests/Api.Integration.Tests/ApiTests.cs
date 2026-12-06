@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
-public sealed class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     [PostgresFact]
     public async Task Appointment_receipt_is_atomic_unique_and_persists_across_sessions_with_contact()
