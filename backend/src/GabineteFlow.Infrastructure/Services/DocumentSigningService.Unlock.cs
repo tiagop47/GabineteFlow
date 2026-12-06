@@ -31,6 +31,9 @@ public sealed partial class DocumentSigningService
         await AvailabilityRepository.LockPatientAsync(db, head.ClinicId, head.PatientId, ct);
         var row = await LockedSessionRowAsync(session, ct);
         var now = clock.GetUtcNow();
+        // An exit already recorded on the tablet is final: repeating it is a no-op, PIN or not.
+        if (row.TabletExitedAtUtc is not null)
+            return;
         // The per-request lock fails closed: the tablet stays locked until the window ends.
         if (row.IsUnlockLocked(now))
             throw PinRefused();
@@ -42,13 +45,17 @@ public sealed partial class DocumentSigningService
                 .ForUpdate()
                 .SingleOrDefaultAsync(ct)
             ?? throw PinRefused();
+        // The credential lock only refuses PIN exits; the member keeps working and logging in.
+        if (credential.IsLocked(now))
+            throw PinRefused();
         if (
             PinHasher.VerifyHashedPassword(credential, credential.PinHash, request.Pin!)
             == PasswordVerificationResult.Failed
         )
         {
-            // The failure counts on the request, never on the member's PIN.
+            // The failure counts on the request and, across requests, on the credential.
             row.RegisterUnlockFailure(now);
+            credential.Failed(now);
             if (row.IsUnlockLocked(now))
             {
                 if (row.Status == SigningRequestStatus.Pending && !row.IsExpired(now))
@@ -63,6 +70,7 @@ public sealed partial class DocumentSigningService
             await transaction.CommitAsync(ct);
             throw PinRefused();
         }
+        credential.Succeeded();
         EndSessionIfOpen(row, now, "Unlocked", staff.UserId);
         row.ExitTablet(now);
         db.AuditEntries.Add(new(row.ClinicId, staff.UserId, SessionUnlocked, row.Id, now));
