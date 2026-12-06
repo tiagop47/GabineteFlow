@@ -99,6 +99,26 @@ internal sealed class AppointmentNotificationInterceptor(
             await PlanAppointmentAsync(db, appointment, @event, now, ct);
     }
 
+    private sealed record ChannelReadiness(bool SmsReady, bool EmailReady)
+    {
+        public bool AnyReady => SmsReady || EmailReady;
+
+        public bool IsReady(string channel) => channel == "sms" ? SmsReady : EmailReady;
+    }
+
+    private sealed record PatientContactSnapshot(string Name, string? Phone, string? Email, bool Active);
+
+    private sealed record ClinicSnapshot(string Name, string TimeZone);
+
+    private sealed record AppointmentPlanningData(
+        CommunicationSettings Settings,
+        Dictionary<Guid, TemplateFacts> Templates,
+        PatientContactSnapshot Patient,
+        CommunicationPreferences? Preferences,
+        ClinicSnapshot Clinic,
+        string PractitionerName
+    );
+
     /// <summary>Queues what this event of the appointment must send, for the channels that can send now. Also
     /// used by <see cref="ReminderRecovery"/> for appointments booked while nothing could be planned.</summary>
     internal async Task PlanAppointmentAsync(
@@ -126,106 +146,9 @@ internal sealed class AppointmentNotificationInterceptor(
             await WithdrawPendingAsync(db, appointment.Id, ct);
         }
 
-        IReadOnlyDictionary<string, string?>? accountSettings = null;
-        var smsAccountUnavailable = false;
-        try
-        {
-            if (services.GetService<ISmsAccountSource>() is { } accountSource)
-                accountSettings = await accountSource.LoadAsync(appointment.OrganizationId, ct);
-        }
-        catch (Exception) when (!ct.IsCancellationRequested)
-        {
-            // Block only SMS (no global fallback); email notifications still plan and SMS reminders recover later.
-            smsAccountUnavailable = true;
-            logger.LogWarning("Configuração SMS indisponível ao planear notificações; canal SMS bloqueado.");
-        }
-        EmailAccount? emailAccount = null;
-        var emailAccountUnavailable = false;
-        try
-        {
-            if (services.GetService<IEmailAccountSource>() is { } emailAccountSource)
-                emailAccount = await emailAccountSource.LoadAsync(appointment.OrganizationId, ct);
-        }
-        catch (Exception) when (!ct.IsCancellationRequested)
-        {
-            // A stored Resend account that cannot be read blocks email planning for this save; the
-            // platform credentials are never substituted silently.
-            emailAccountUnavailable = true;
-            logger.LogWarning(
-                "Configuração Resend indisponível ao planear notificações; canal email bloqueado."
-            );
-        }
-        var smsConfiguration = services.GetService<SmsAccountConfiguration>();
-        var platformMode = smsConfiguration?.Baseline["Communications:Delivery:Mode"];
-        // Readiness is resolved per channel under its own account overlay: a Live SMS account
-        // never moves email planning out of the global mode, and an SMS account in Off never
-        // blocks email. The overlay lives only for the synchronous readiness check.
-        bool ChannelReadyNow(string channel)
-        {
-            var overlay =
-                channel == "sms" ? accountSettings : EmailAccountSettings.For(emailAccount, platformMode);
-            using var scope = smsConfiguration?.Begin(overlay);
-            return gate.ChannelReady(channel);
-        }
-
-        var smsReady = !smsAccountUnavailable && ChannelReadyNow("sms");
-        var emailReady = !emailAccountUnavailable && ChannelReadyNow("email");
-        var sendingEnabled = smsReady || emailReady;
-
-        var settings = await db.Set<CommunicationSettings>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(x => x.ClinicId == appointment.ClinicId, ct);
-        if (settings is null)
-            return;
-        var templateIds = new[]
-        {
-            settings.ConfirmationTemplateId,
-            settings.ReminderTemplateId,
-            settings.RescheduleTemplateId,
-            settings.CancellationTemplateId,
-        }
-            .Where(x => x.HasValue)
-            .Select(x => x!.Value)
-            .ToArray();
-        if (templateIds.Length == 0)
-            return;
-
-        var templates = await db.Set<MessageTemplate>()
-            .AsNoTracking()
-            .Where(x => x.ClinicId == appointment.ClinicId && templateIds.Contains(x.Id))
-            .ToDictionaryAsync(
-                x => x.Id,
-                x => new TemplateFacts(x.Id, x.Channel, x.Subject, x.Body, x.Active),
-                ct
-            );
-        var patient = await db.Set<Patient>()
-            .AsNoTracking()
-            .Where(x => x.OrganizationId == appointment.OrganizationId && x.Id == appointment.PatientId)
-            .Select(x => new
-            {
-                x.Name,
-                x.Phone,
-                x.Email,
-                x.Active,
-            })
-            .SingleOrDefaultAsync(ct);
-        var preferences = await db.Set<CommunicationPreferences>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                x => x.OrganizationId == appointment.OrganizationId && x.PatientId == appointment.PatientId,
-                ct
-            );
-        var clinic = await db.Set<Clinic>()
-            .AsNoTracking()
-            .Where(x => x.Id == appointment.ClinicId)
-            .Select(x => new { x.Name, x.TimeZone })
-            .SingleAsync(ct);
-        var practitioner = await db.Set<Practitioner>()
-            .AsNoTracking()
-            .Where(x => x.ClinicId == appointment.ClinicId && x.Id == appointment.PractitionerId)
-            .Select(x => x.Name)
-            .SingleOrDefaultAsync(ct);
-        if (patient is null || practitioner is null)
+        var readiness = await ResolveChannelReadinessAsync(appointment.OrganizationId, ct);
+        var data = await LoadPlanningDataAsync(db, appointment, ct);
+        if (data is null)
             return;
 
         var plan = AppointmentNotificationPlanner.Plan(
@@ -240,43 +163,177 @@ internal sealed class AppointmentNotificationInterceptor(
                     appointment.Version,
                     appointment.ServiceName
                 ),
-                settings,
-                templates,
+                data.Settings,
+                data.Templates,
                 new NotificationRecipient(
-                    patient.Name,
-                    patient.Phone,
-                    patient.Email,
-                    patient.Active,
-                    preferences?.TransactionalSmsAllowed ?? true,
-                    preferences?.TransactionalEmailAllowed ?? true
+                    data.Patient.Name,
+                    data.Patient.Phone,
+                    data.Patient.Email,
+                    data.Patient.Active,
+                    data.Preferences?.TransactionalSmsAllowed ?? true,
+                    data.Preferences?.TransactionalEmailAllowed ?? true
                 ),
-                clinic.Name,
-                practitioner,
-                TimeZoneInfo.FindSystemTimeZoneById(clinic.TimeZone),
+                data.Clinic.Name,
+                data.PractitionerName,
+                TimeZoneInfo.FindSystemTimeZoneById(data.Clinic.TimeZone),
                 now,
-                sendingEnabled,
+                readiness.AnyReady,
                 await LicensedAsync(appointment.OrganizationId, ct),
                 await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
                 await ChannelLicensedAsync(appointment.OrganizationId, "email", ct)
             )
         );
 
-        bool ChannelReady(string channel) => channel == "sms" ? smsReady : emailReady;
+        EnqueuePlannedMessages(db, appointment, plan, readiness);
+    }
 
+    private async Task<ChannelReadiness> ResolveChannelReadinessAsync(
+        Guid organizationId,
+        CancellationToken ct
+    )
+    {
+        var (smsAvailable, smsAccountSettings) = await TryLoadSmsAccountAsync(organizationId, ct);
+        var (emailAvailable, emailAccount) = await TryLoadEmailAccountAsync(organizationId, ct);
+        var smsConfiguration = services.GetService<SmsAccountConfiguration>();
+        var platformMode = smsConfiguration?.Baseline["Communications:Delivery:Mode"];
+
+        // Readiness is resolved per channel under its own account overlay: a Live SMS account
+        // never moves email planning out of the global mode, and an SMS account in Off never
+        // blocks email. The overlay lives only for the synchronous readiness check.
+        bool ChannelReadyNow(string channel, IReadOnlyDictionary<string, string?>? overlay)
+        {
+            using var scope = smsConfiguration?.Begin(overlay);
+            return gate.ChannelReady(channel);
+        }
+
+        var smsReady = smsAvailable && ChannelReadyNow("sms", smsAccountSettings);
+        var emailReady =
+            emailAvailable && ChannelReadyNow("email", EmailAccountSettings.For(emailAccount, platformMode));
+        return new ChannelReadiness(smsReady, emailReady);
+    }
+
+    private async Task<(
+        bool Available,
+        IReadOnlyDictionary<string, string?>? Settings
+    )> TryLoadSmsAccountAsync(Guid organizationId, CancellationToken ct)
+    {
+        try
+        {
+            if (services.GetService<ISmsAccountSource>() is { } accountSource)
+                return (true, await accountSource.LoadAsync(organizationId, ct));
+            return (true, null);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Block only SMS (no global fallback); email notifications still plan and SMS reminders recover later.
+            logger.LogWarning("Configuração SMS indisponível ao planear notificações; canal SMS bloqueado.");
+            return (false, null);
+        }
+    }
+
+    private async Task<(bool Available, EmailAccount? Account)> TryLoadEmailAccountAsync(
+        Guid organizationId,
+        CancellationToken ct
+    )
+    {
+        try
+        {
+            if (services.GetService<IEmailAccountSource>() is { } emailAccountSource)
+                return (true, await emailAccountSource.LoadAsync(organizationId, ct));
+            return (true, null);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // A stored Resend account that cannot be read blocks email planning for this save; the
+            // platform credentials are never substituted silently.
+            logger.LogWarning(
+                "Configuração Resend indisponível ao planear notificações; canal email bloqueado."
+            );
+            return (false, null);
+        }
+    }
+
+    private static async Task<AppointmentPlanningData?> LoadPlanningDataAsync(
+        DbContext db,
+        Appointment appointment,
+        CancellationToken ct
+    )
+    {
+        var settings = await db.Set<CommunicationSettings>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == appointment.ClinicId, ct);
+        if (settings is null)
+            return null;
+
+        var templateIds = new[]
+        {
+            settings.ConfirmationTemplateId,
+            settings.ReminderTemplateId,
+            settings.RescheduleTemplateId,
+            settings.CancellationTemplateId,
+        }
+            .Where(x => x.HasValue)
+            .Select(x => x!.Value)
+            .ToArray();
+        if (templateIds.Length == 0)
+            return null;
+
+        var templates = await db.Set<MessageTemplate>()
+            .AsNoTracking()
+            .Where(x => x.ClinicId == appointment.ClinicId && templateIds.Contains(x.Id))
+            .ToDictionaryAsync(
+                x => x.Id,
+                x => new TemplateFacts(x.Id, x.Channel, x.Subject, x.Body, x.Active),
+                ct
+            );
+        var patient = await db.Set<Patient>()
+            .AsNoTracking()
+            .Where(x => x.OrganizationId == appointment.OrganizationId && x.Id == appointment.PatientId)
+            .Select(x => new PatientContactSnapshot(x.Name, x.Phone, x.Email, x.Active))
+            .SingleOrDefaultAsync(ct);
+        var preferences = await db.Set<CommunicationPreferences>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.OrganizationId == appointment.OrganizationId && x.PatientId == appointment.PatientId,
+                ct
+            );
+        var clinic = await db.Set<Clinic>()
+            .AsNoTracking()
+            .Where(x => x.Id == appointment.ClinicId)
+            .Select(x => new ClinicSnapshot(x.Name, x.TimeZone))
+            .SingleAsync(ct);
+        var practitioner = await db.Set<Practitioner>()
+            .AsNoTracking()
+            .Where(x => x.ClinicId == appointment.ClinicId && x.Id == appointment.PractitionerId)
+            .Select(x => x.Name)
+            .SingleOrDefaultAsync(ct);
+        if (patient is null || practitioner is null)
+            return null;
+
+        return new AppointmentPlanningData(settings, templates, patient, preferences, clinic, practitioner);
+    }
+
+    private void EnqueuePlannedMessages(
+        DbContext db,
+        Appointment appointment,
+        NotificationPlan plan,
+        ChannelReadiness readiness
+    )
+    {
         foreach (var reason in plan.Skipped)
             logger.LogInformation(
                 "Notificação da consulta {Appointment} não planeada: {Reason}",
                 appointment.Id,
                 reason
             );
-        foreach (var message in plan.Messages.Where(m => !ChannelReady(m.Channel)))
+        foreach (var message in plan.Messages.Where(m => !readiness.IsReady(m.Channel)))
             logger.LogInformation(
                 "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
                 appointment.Id,
                 message.Channel
             );
         // Only channels that can actually send get queued: nothing piles up behind a missing credential.
-        foreach (var message in plan.Messages.Where(m => ChannelReady(m.Channel)))
+        foreach (var message in plan.Messages.Where(m => readiness.IsReady(m.Channel)))
             db.Set<OutboxMessage>()
                 .Add(
                     OutboxMessage.Create(
