@@ -218,23 +218,52 @@ internal sealed class ResendDeliveryReports(
             || string.IsNullOrWhiteSpace(svixSignature)
         )
             return 401;
-        var now = clock.GetUtcNow();
-        // The scope that authenticated decides which outbox rows may be updated: a stored
-        // organization secret only its own organization's rows, the platform secret only rows
-        // of organizations without a stored Resend account (the platform-sent ones).
-        SigningCandidate? matched = null;
-        foreach (var candidate in candidates)
-        {
-            if (Authentic(rawBody, svixId, svixTimestamp, svixSignature, candidate.Key, now))
-            {
-                matched = candidate;
-                break;
-            }
-        }
+        var matched = Authenticate(candidates, rawBody, svixId, svixTimestamp, svixSignature);
         if (matched is null)
             return 401;
 
         // Only now, with the signature proven over these exact bytes, is the body parsed as JSON.
+        if (!TryReadDeliveryEvent(rawBody, out var delivery, out var earlyStatus))
+            return earlyStatus;
+
+        await using var connection = await source.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        var receiptStatus = await RecordReceiptAsync(connection, transaction, matched, svixId, rawBody, ct);
+        if (receiptStatus is { } status)
+            return status;
+        await ApplyDeliveryAsync(connection, transaction, matched, storedOrganizations, delivery, ct);
+        await transaction.CommitAsync(ct);
+        return 200;
+    }
+
+    // The scope that authenticated decides which outbox rows may be updated: a stored
+    // organization secret only its own organization's rows, the platform secret only rows
+    // of organizations without a stored Resend account (the platform-sent ones).
+    private SigningCandidate? Authenticate(
+        List<SigningCandidate> candidates,
+        byte[] rawBody,
+        string svixId,
+        string svixTimestamp,
+        string svixSignature
+    )
+    {
+        var now = clock.GetUtcNow();
+        foreach (var candidate in candidates)
+            if (Authentic(rawBody, svixId, svixTimestamp, svixSignature, candidate.Key, now))
+                return candidate;
+        return null;
+    }
+
+    // Returns the event to apply, or the HTTP status to answer instead (200 for events that
+    // change nothing here, 400 for a signed but malformed envelope).
+    private bool TryReadDeliveryEvent(
+        byte[] rawBody,
+        [NotNullWhen(true)] out DeliveryEvent? delivery,
+        out int status
+    )
+    {
+        delivery = null;
+        status = 200;
         JsonDocument document;
         try
         {
@@ -242,148 +271,225 @@ internal sealed class ResendDeliveryReports(
         }
         catch (JsonException)
         {
-            return 400;
+            status = 400;
+            return false;
         }
         using (document)
         {
             var payload = document.RootElement;
             if (payload.ValueKind != JsonValueKind.Object)
-                return 400;
+            {
+                status = 400;
+                return false;
+            }
             var type = String(payload, "type");
             var terminalFailure = type is "email.bounced" or "email.complained";
             if (type != "email.delivered" && !terminalFailure)
-                return 200; // Opens, clicks and delays change nothing here and never trigger a resend.
+                return false; // Opens, clicks and delays change nothing here and never trigger a resend.
             if (!payload.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
-                return 400;
+            {
+                status = 400;
+                return false;
+            }
             if (MessageId(data) is not { } messageId)
-                return 200; // Other applications may share this Resend account.
+                return false; // Other applications may share this Resend account.
             var recipient = Recipient(data);
             if (string.IsNullOrWhiteSpace(recipient))
-                return 400;
+            {
+                status = 400;
+                return false;
+            }
             var at = EventTime(payload, data);
             if (at is null)
-                return 400;
-
-            // Replay receipts are namespaced by the authenticated scope: the same svix-id arriving
-            // under another account's secret is a different receipt, never a replay of this one.
-            var scopeName = matched.OrganizationId?.ToString("N") ?? "platform";
-            var tokenHash = Convert.ToHexString(
-                SHA256.HashData(Encoding.UTF8.GetBytes($"{scopeName}:{svixId}"))
-            );
-            var payloadHash = Convert.ToHexString(SHA256.HashData(rawBody));
-            // The row lookup and every update stay inside the authenticated scope: an organization
-            // secret can only touch its own rows, the platform secret only platform-sent rows.
-            object scopeParameter = matched.OrganizationId is { } boundOrganization
-                ? boundOrganization
-                : storedOrganizations.ToArray();
-            string ScopePredicate(int index) =>
-                matched.OrganizationId is { }
-                    ? $"\"OrganizationId\" = ${index}"
-                    : $"\"OrganizationId\" <> ALL(${index})";
-            await using var connection = await source.OpenConnectionAsync(ct);
-            await using var transaction = await connection.BeginTransactionAsync(ct);
-            await using (
-                var receipt = new NpgsqlCommand(
-                    """
-                    INSERT INTO communications.webhook_receipts ("TokenHash", "PayloadHash", "ReceivedAt")
-                    VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
-                    """,
-                    connection,
-                    transaction
-                )
-            )
             {
-                receipt.Parameters.AddWithValue(tokenHash);
-                receipt.Parameters.AddWithValue(payloadHash);
-                receipt.Parameters.AddWithValue(clock.GetUtcNow());
-                if (await receipt.ExecuteNonQueryAsync(ct) == 0)
-                {
-                    await using var existing = new NpgsqlCommand(
-                        "SELECT \"PayloadHash\" FROM communications.webhook_receipts WHERE \"TokenHash\" = $1",
-                        connection,
-                        transaction
-                    );
-                    existing.Parameters.AddWithValue(tokenHash);
-                    return (string?)await existing.ExecuteScalarAsync(ct) == payloadHash ? 200 : 401;
-                }
+                status = 400;
+                return false;
             }
-            int? status;
-            await using (
-                var find = new NpgsqlCommand(
-                    $"""
-                    SELECT "Status" FROM communications.outbox_messages
-                    WHERE "Id" = $1 AND "Channel" = 'email'
-                    AND (lower("Recipient") = lower($2) OR "Recipient" = $4)
-                    AND "CreatedAt" <= $3 AND {ScopePredicate(5)} FOR UPDATE
-                    """,
-                    connection,
-                    transaction
-                )
-            )
-            {
-                find.Parameters.AddWithValue(messageId);
-                find.Parameters.AddWithValue(recipient);
-                find.Parameters.AddWithValue(at.Value);
-                find.Parameters.AddWithValue(
-                    ErasedRecipient.Fingerprint(messageId, recipient, configuration) ?? ""
-                );
-                find.Parameters.AddWithValue(scopeParameter);
-                status = (int?)await find.ExecuteScalarAsync(ct);
-            }
-            if (
-                status
-                is (int)OutboxMessageStatus.Accepted
-                    or (int)OutboxMessageStatus.Unknown
-                    or (int)OutboxMessageStatus.Processing
-            )
-            {
-                await using var update = new NpgsqlCommand(
-                    $"""
-                    UPDATE communications.outbox_messages SET "Status" = $2,
-                    "DeliveredAt" = $3, "LastError" = $4, "AcceptedAt" = COALESCE("AcceptedAt", $5)
-                    WHERE "Id" = $1 AND {ScopePredicate(6)}
-                    """,
-                    connection,
-                    transaction
-                );
-                update.Parameters.AddWithValue(messageId);
-                update.Parameters.AddWithValue(
-                    (int)(terminalFailure ? OutboxMessageStatus.Failed : OutboxMessageStatus.Delivered)
-                );
-                update.Parameters.AddWithValue(
-                    NpgsqlTypes.NpgsqlDbType.TimestampTz,
-                    terminalFailure ? DBNull.Value : at.Value
-                );
-                update.Parameters.AddWithValue(
-                    NpgsqlTypes.NpgsqlDbType.Text,
-                    terminalFailure ? FailureCode(type) : DBNull.Value
-                );
-                update.Parameters.AddWithValue(at.Value);
-                update.Parameters.AddWithValue(scopeParameter);
-                await update.ExecuteNonQueryAsync(ct);
-            }
-            else if (status == (int)OutboxMessageStatus.Delivered && terminalFailure)
-            {
-                // A complaint or late bounce after delivery keeps the delivery evidence
-                // (DeliveredAt stays) and records the terminal signal in LastError.
-                await using var note = new NpgsqlCommand(
-                    $"""
-                    UPDATE communications.outbox_messages SET "LastError" = $2
-                    WHERE "Id" = $1 AND "Status" = $3 AND {ScopePredicate(4)}
-                    """,
-                    connection,
-                    transaction
-                );
-                note.Parameters.AddWithValue(messageId);
-                note.Parameters.AddWithValue(FailureCode(type));
-                note.Parameters.AddWithValue((int)OutboxMessageStatus.Delivered);
-                note.Parameters.AddWithValue(scopeParameter);
-                await note.ExecuteNonQueryAsync(ct);
-            }
-            await transaction.CommitAsync(ct);
-            return 200;
+            delivery = new(type, terminalFailure, messageId, recipient, at.Value);
+            return true;
         }
     }
+
+    // Replay receipts are namespaced by the authenticated scope: the same svix-id arriving
+    // under another account's secret is a different receipt, never a replay of this one.
+    // Returns the HTTP status for an already-seen receipt, or null when the receipt is new.
+    private async Task<int?> RecordReceiptAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        SigningCandidate matched,
+        string svixId,
+        byte[] rawBody,
+        CancellationToken ct
+    )
+    {
+        var scopeName = matched.OrganizationId?.ToString("N") ?? "platform";
+        var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{scopeName}:{svixId}")));
+        var payloadHash = Convert.ToHexString(SHA256.HashData(rawBody));
+        await using (
+            var receipt = new NpgsqlCommand(
+                """
+                INSERT INTO communications.webhook_receipts ("TokenHash", "PayloadHash", "ReceivedAt")
+                VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+                """,
+                connection,
+                transaction
+            )
+        )
+        {
+            receipt.Parameters.AddWithValue(tokenHash);
+            receipt.Parameters.AddWithValue(payloadHash);
+            receipt.Parameters.AddWithValue(clock.GetUtcNow());
+            if (await receipt.ExecuteNonQueryAsync(ct) == 1)
+                return null;
+        }
+        await using var existing = new NpgsqlCommand(
+            "SELECT \"PayloadHash\" FROM communications.webhook_receipts WHERE \"TokenHash\" = $1",
+            connection,
+            transaction
+        );
+        existing.Parameters.AddWithValue(tokenHash);
+        return (string?)await existing.ExecuteScalarAsync(ct) == payloadHash ? 200 : 401;
+    }
+
+    private async Task ApplyDeliveryAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        SigningCandidate matched,
+        HashSet<Guid> storedOrganizations,
+        DeliveryEvent delivery,
+        CancellationToken ct
+    )
+    {
+        // The row lookup and every update stay inside the authenticated scope: an organization
+        // secret can only touch its own rows, the platform secret only platform-sent rows.
+        object scopeParameter = matched.OrganizationId is { } boundOrganization
+            ? boundOrganization
+            : storedOrganizations.ToArray();
+        var status = await FindMessageStatusAsync(
+            connection,
+            transaction,
+            delivery,
+            matched,
+            scopeParameter,
+            ct
+        );
+        if (
+            status
+            is (int)OutboxMessageStatus.Accepted
+                or (int)OutboxMessageStatus.Unknown
+                or (int)OutboxMessageStatus.Processing
+        )
+        {
+            await MarkDeliveredAsync(connection, transaction, delivery, matched, scopeParameter, ct);
+        }
+        else if (status == (int)OutboxMessageStatus.Delivered && delivery.TerminalFailure)
+        {
+            // A complaint or late bounce after delivery keeps the delivery evidence
+            // (DeliveredAt stays) and records the terminal signal in LastError.
+            await NoteTerminalFailureAsync(connection, transaction, delivery, matched, scopeParameter, ct);
+        }
+    }
+
+    private async Task<int?> FindMessageStatusAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        DeliveryEvent delivery,
+        SigningCandidate matched,
+        object scopeParameter,
+        CancellationToken ct
+    )
+    {
+        await using var find = new NpgsqlCommand(
+            $"""
+            SELECT "Status" FROM communications.outbox_messages
+            WHERE "Id" = $1 AND "Channel" = 'email'
+            AND (lower("Recipient") = lower($2) OR "Recipient" = $4)
+            AND "CreatedAt" <= $3 AND {ScopePredicate(matched, 5)} FOR UPDATE
+            """,
+            connection,
+            transaction
+        );
+        find.Parameters.AddWithValue(delivery.MessageId);
+        find.Parameters.AddWithValue(delivery.Recipient);
+        find.Parameters.AddWithValue(delivery.At);
+        find.Parameters.AddWithValue(
+            ErasedRecipient.Fingerprint(delivery.MessageId, delivery.Recipient, configuration) ?? ""
+        );
+        find.Parameters.AddWithValue(scopeParameter);
+        return (int?)await find.ExecuteScalarAsync(ct);
+    }
+
+    private async Task MarkDeliveredAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        DeliveryEvent delivery,
+        SigningCandidate matched,
+        object scopeParameter,
+        CancellationToken ct
+    )
+    {
+        await using var update = new NpgsqlCommand(
+            $"""
+            UPDATE communications.outbox_messages SET "Status" = $2,
+            "DeliveredAt" = $3, "LastError" = $4, "AcceptedAt" = COALESCE("AcceptedAt", $5)
+            WHERE "Id" = $1 AND {ScopePredicate(matched, 6)}
+            """,
+            connection,
+            transaction
+        );
+        update.Parameters.AddWithValue(delivery.MessageId);
+        update.Parameters.AddWithValue(
+            (int)(delivery.TerminalFailure ? OutboxMessageStatus.Failed : OutboxMessageStatus.Delivered)
+        );
+        update.Parameters.AddWithValue(
+            NpgsqlTypes.NpgsqlDbType.TimestampTz,
+            delivery.TerminalFailure ? DBNull.Value : delivery.At
+        );
+        update.Parameters.AddWithValue(
+            NpgsqlTypes.NpgsqlDbType.Text,
+            delivery.TerminalFailure ? FailureCode(delivery.Type) : DBNull.Value
+        );
+        update.Parameters.AddWithValue(delivery.At);
+        update.Parameters.AddWithValue(scopeParameter);
+        await update.ExecuteNonQueryAsync(ct);
+    }
+
+    private async Task NoteTerminalFailureAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        DeliveryEvent delivery,
+        SigningCandidate matched,
+        object scopeParameter,
+        CancellationToken ct
+    )
+    {
+        await using var note = new NpgsqlCommand(
+            $"""
+            UPDATE communications.outbox_messages SET "LastError" = $2
+            WHERE "Id" = $1 AND "Status" = $3 AND {ScopePredicate(matched, 4)}
+            """,
+            connection,
+            transaction
+        );
+        note.Parameters.AddWithValue(delivery.MessageId);
+        note.Parameters.AddWithValue(FailureCode(delivery.Type));
+        note.Parameters.AddWithValue((int)OutboxMessageStatus.Delivered);
+        note.Parameters.AddWithValue(scopeParameter);
+        await note.ExecuteNonQueryAsync(ct);
+    }
+
+    private static string ScopePredicate(SigningCandidate matched, int index) =>
+        matched.OrganizationId is { }
+            ? $"\"OrganizationId\" = ${index}"
+            : $"\"OrganizationId\" <> ALL(${index})";
+
+    private sealed record DeliveryEvent(
+        string? Type,
+        bool TerminalFailure,
+        Guid MessageId,
+        string Recipient,
+        DateTimeOffset At
+    );
 
     private static string FailureCode(string? type) =>
         type == "email.complained" ? "resend_email_complained" : "resend_email_bounced";
