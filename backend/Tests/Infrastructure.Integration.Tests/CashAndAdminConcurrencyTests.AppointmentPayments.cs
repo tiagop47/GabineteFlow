@@ -130,7 +130,7 @@ public sealed partial class CashAndAdminConcurrencyTests
         await repo.UpdateAppointmentAsync(
             context,
             appointment.Id,
-            appointment.Version,
+            alreadyPaid ? appointment.Version + 1 : appointment.Version,
             a => a.Transition(AppointmentStatus.Cancelled, at),
             "Appointment.Cancelled",
             default

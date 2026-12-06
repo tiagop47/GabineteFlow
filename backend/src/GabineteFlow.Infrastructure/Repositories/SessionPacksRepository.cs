@@ -268,22 +268,13 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             throw new ConflictException(SettledConflict);
 
         // Same atomic compare-and-set as cash movements and settle-free: only one settlement wins.
-        var claimed = await db
-            .Appointments.Where(x =>
-                x.ClinicId == context.ClinicId
-                && x.Id == appointmentId
-                && !x.PaymentRecorded
-                && !x.PendingApproval
-                && x.Status != AppointmentStatus.Cancelled
-                && x.ExpectedPrice > 0
-            )
-            .ExecuteUpdateAsync(
-                set =>
-                    set.SetProperty(x => x.PaymentRecorded, true)
-                        .SetProperty(x => x.Version, x => x.Version + 1),
-                ct
-            );
-        if (claimed != 1)
+        var claimed = await AppointmentPaymentClaim.TryClaimForSessionPackAsync(
+            db,
+            context.ClinicId,
+            appointmentId,
+            ct
+        );
+        if (!claimed)
         {
             // A concurrent request with the same key may have won the claim and committed while
             // this one waited on the row lock: replay its stored result instead of a bare 409.
