@@ -168,28 +168,14 @@ public sealed partial class OnlineBookingRepository
         CancellationToken ct
     )
     {
-        var resources =
-            await db
-                .Appointments.AsNoTracking()
-                .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
-                .Select(x => new
-                {
-                    x.PractitionerId,
-                    x.ServiceId,
-                    x.EquipmentId,
-                    x.PatientId,
-                })
-                .SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException();
-
-        return await LockProposalScheduleAsync(
+        var (_, staff) = await AppointmentScheduleLocks.AcquireAsync(
+            db,
             clinic,
-            resources.PractitionerId,
-            resources.ServiceId,
-            resources.EquipmentId,
-            resources.PatientId,
+            db.Appointments.AsNoTracking().Where(x => x.ClinicId == clinic && x.Id == appointmentId),
+            AppointmentScheduleOperation.ProposeOrAccept,
             ct
         );
+        return staff;
     }
 
     private async Task<Appointment> LoadProposableRequestAsync(
@@ -315,29 +301,14 @@ public sealed partial class OnlineBookingRepository
         CancellationToken ct
     )
     {
-        var resources = await PortalProposalAppointments(target, appointmentId)
-            .AsNoTracking()
-            .Select(x => new
-            {
-                x.PractitionerId,
-                x.ServiceId,
-                x.EquipmentId,
-                x.PatientId,
-                x.PortalRequestOwnerId,
-            })
-            .SingleOrDefaultAsync(ct);
-        if (resources is null || resources.PortalRequestOwnerId != ownerId)
-            throw new NotFoundException();
-
-        // Never lock the appointment row before the patient lock (anonymization locks patient first).
-        return await LockProposalScheduleAsync(
+        var (_, staff) = await AppointmentScheduleLocks.AcquireAsync(
+            db,
             target.ClinicId,
-            resources.PractitionerId,
-            resources.ServiceId,
-            resources.EquipmentId,
-            resources.PatientId,
+            OwnedProposalAppointments(target, ownerId, appointmentId),
+            AppointmentScheduleOperation.ProposeOrAccept,
             ct
         );
+        return staff;
     }
 
     private async Task<(
@@ -502,29 +473,19 @@ public sealed partial class OnlineBookingRepository
         }
     }
 
-    private async Task LockProposalDeclineAsync(
+    private Task LockProposalDeclineAsync(
         PublicBookingTarget target,
         string ownerId,
         Guid appointmentId,
         CancellationToken ct
-    )
-    {
-        var resources = await PortalProposalAppointments(target, appointmentId)
-            .AsNoTracking()
-            .Select(x => new
-            {
-                x.PractitionerId,
-                x.PatientId,
-                x.PortalRequestOwnerId,
-            })
-            .SingleOrDefaultAsync(ct);
-        if (resources is null || resources.PortalRequestOwnerId != ownerId)
-            throw new NotFoundException();
-
-        // Global lock order: practitioner -> patient. Never lock the appointment row before patient lock.
-        await AvailabilityRepository.LockAsync(db, target.ClinicId, resources.PractitionerId, ct);
-        await AvailabilityRepository.LockPatientAsync(db, target.ClinicId, resources.PatientId, ct);
-    }
+    ) =>
+        AppointmentScheduleLocks.AcquireAsync(
+            db,
+            target.ClinicId,
+            OwnedProposalAppointments(target, ownerId, appointmentId),
+            AppointmentScheduleOperation.DeclineProposal,
+            ct
+        );
 
     private sealed record ProposalDeclineState(
         Guid Id,
@@ -678,23 +639,14 @@ public sealed partial class OnlineBookingRepository
             && x.Origin == "Online"
         );
 
-    private async Task<StaffMember?> LockProposalScheduleAsync(
-        Guid clinic,
-        Guid practitionerId,
-        Guid serviceId,
-        Guid? equipmentId,
-        Guid patientId,
-        CancellationToken ct
-    )
-    {
-        // Global lock order: practitioner -> service -> equipment -> staff -> patient.
-        await AvailabilityRepository.LockAsync(db, clinic, practitionerId, ct);
-        await AvailabilityRepository.LockServiceAsync(db, clinic, serviceId, ct);
-        await AvailabilityRepository.LockEquipmentAsync(db, clinic, equipmentId, ct);
-        var staff = await StaffConcurrency.ResolveAndLockAsync(db, clinic, practitionerId, ct);
-        await AvailabilityRepository.LockPatientAsync(db, clinic, patientId, ct);
-        return staff;
-    }
+    private IQueryable<Appointment> OwnedProposalAppointments(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId
+    ) =>
+        PortalProposalAppointments(target, appointmentId)
+            .AsNoTracking()
+            .Where(x => x.PortalRequestOwnerId == ownerId);
 
     private async Task EnsureProposalPractitionerActiveAsync(
         Guid clinic,
