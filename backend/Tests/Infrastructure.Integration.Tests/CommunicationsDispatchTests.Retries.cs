@@ -23,7 +23,7 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed partial class CommunicationsDispatchTests
 {
-    public sealed class RetryTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+    public sealed partial class RetryTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
     {
         // Keep fake-clock scenarios isolated from the real-clock dispatch cases.
         private readonly CommunicationsDispatchTests bookings = new(fixture);

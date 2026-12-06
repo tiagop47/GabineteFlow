@@ -115,47 +115,21 @@ internal sealed partial class OutboxProcessor
     )
     {
         var message = attempt.Message;
-        // The durable claim is fenced by its timestamp. If persistence fails, stale recovery can
-        // only move Processing to Unknown. It must never turn that claim into a retry.
-        var releaseQuota =
-            (!attempted || attempt.ProviderNotReached) && message.Status != OutboxMessageStatus.Processing;
-        var releaseCooldownInTx = attempt.ReleaseCooldownOnCommit && attempt.Cooldown is RecipientGuard;
-        var refundInTx = attempt.RefundReason is not null && attempt.Credits is SmsCreditService;
-        int affected;
-        if (releaseQuota || releaseCooldownInTx || refundInTx)
-        {
-            await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
-            affected = await PersistAsync(
-                db,
-                message,
-                OutboxMessageStatus.Processing,
-                CancellationToken.None,
-                item.NextAttemptAt
-            );
-            if (affected == 1)
-                await ApplyInTransactionCompensationAsync(
-                    db,
-                    transaction,
-                    attempt,
-                    releaseQuota,
-                    releaseCooldownInTx,
-                    refundInTx
-                );
-            await transaction.CommitAsync(CancellationToken.None);
-        }
-        else
-        {
-            affected = await PersistAsync(
-                db,
-                message,
-                OutboxMessageStatus.Processing,
-                CancellationToken.None,
-                item.NextAttemptAt
-            );
-        }
-        // Any remaining compensation (e.g., non-PostgreSQL test doubles) runs only when this claim won.
-        if (affected == 1)
-            await ApplyFencedCompensationAsync(attempt);
+        var compensation = new DispatchCompensation(
+            (!attempted || attempt.ProviderNotReached) && message.Status != OutboxMessageStatus.Processing,
+            attempt.ReleaseCooldownOnCommit && attempt.Cooldown is RecipientGuard,
+            configuration is not SmsAccountConfiguration { ProviderBalance: true }
+            && attempt.Credits is SmsCreditService
+                ? attempt.RefundReason
+                : null
+        );
+        var affected = compensation.Required
+            ? await CompleteWithCompensationAsync(db, item, attempt, compensation)
+            : await PersistDispatchAsync(db, item, message);
+        if (affected != 1)
+            return;
+
+        await ApplyFencedCompensationAsync(attempt, compensation);
         logger.LogInformation(
             "Outbox: mensagem {Id} ({Channel}) → {Status}.",
             message.Id,
@@ -164,17 +138,84 @@ internal sealed partial class OutboxProcessor
         );
     }
 
+    private sealed record DispatchCompensation(bool ReleaseQuota, bool ReleaseCooldown, string? WalletRefund)
+    {
+        public bool Required => ReleaseQuota || ReleaseCooldown || WalletRefund is not null;
+    }
+
+    private async Task<int> CompleteWithCompensationAsync(
+        DbContext db,
+        Claimed item,
+        DispatchAttempt attempt,
+        DispatchCompensation compensation
+    )
+    {
+        var (affected, failure) = await TryCommitCompensatedDispatchAsync(db, item, attempt, compensation);
+        if (
+            failure is PostgresException
+            {
+                SqlState: PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure
+            }
+        )
+            (affected, failure) = await TryCommitCompensatedDispatchAsync(db, item, attempt, compensation);
+        if (failure is null)
+            return affected;
+
+        var (errorType, errorCode) = DescribeFailure(failure);
+        logger.LogError(
+            "Outbox: compensação pendente para mensagem {Id}, empresa {OrganizationId} "
+                + "(quota {ReleaseQuota}, reserva {ReleaseCooldown}, créditos {RefundCredits}, {ErrorType}, {ErrorCode}).",
+            item.Id,
+            item.OrganizationId,
+            compensation.ReleaseQuota,
+            compensation.ReleaseCooldown,
+            compensation.WalletRefund is not null,
+            errorType,
+            errorCode
+        );
+        // The failed transaction has rolled back. Preserve the proven outcome under the same claim fence.
+        await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+        affected = await PersistDispatchAsync(db, item, attempt.Message);
+        await transaction.CommitAsync(CancellationToken.None);
+        return affected;
+    }
+
+    private async Task<(int Affected, Exception? Failure)> TryCommitCompensatedDispatchAsync(
+        DbContext db,
+        Claimed item,
+        DispatchAttempt attempt,
+        DispatchCompensation compensation
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+        var affected = await PersistDispatchAsync(db, item, attempt.Message);
+        if (affected == 1)
+        {
+            try
+            {
+                await ApplyInTransactionCompensationAsync(db, transaction, attempt, compensation);
+            }
+            catch (Exception ex)
+            {
+                return (0, ex);
+            }
+        }
+        await transaction.CommitAsync(CancellationToken.None);
+        return (affected, null);
+    }
+
+    private static Task<int> PersistDispatchAsync(DbContext db, Claimed item, OutboxMessage message) =>
+        PersistAsync(db, message, OutboxMessageStatus.Processing, CancellationToken.None, item.NextAttemptAt);
+
     private async Task ApplyInTransactionCompensationAsync(
         DbContext db,
         IDbContextTransaction transaction,
         DispatchAttempt attempt,
-        bool releaseQuota,
-        bool releaseCooldownInTx,
-        bool refundInTx
+        DispatchCompensation compensation
     )
     {
         var message = attempt.Message;
-        if (releaseQuota)
+        if (compensation.ReleaseQuota)
         {
             await SendSafeguards.ReleaseQuotaAsync(db, message, CancellationToken.None);
             if (
@@ -190,20 +231,16 @@ internal sealed partial class OutboxProcessor
                 );
             }
         }
-        if (releaseCooldownInTx)
-        {
+        if (compensation.ReleaseCooldown)
             await RecipientGuard.ReleaseReservationAsync(db, configuration, message, CancellationToken.None);
-            attempt.CooldownReserved = false;
-            attempt.ReleaseCooldownOnCommit = false;
-        }
         if (
-            refundInTx
+            compensation.WalletRefund is { } refund
             && attempt.Credits is SmsCreditService creditService
             && db.Database.GetDbConnection() is NpgsqlConnection connection
             && transaction.GetDbTransaction() is NpgsqlTransaction npgsqlTx
         )
         {
-            var reason = attempt.RefundReason!.Trim();
+            var reason = refund.Trim();
             if (reason.Length > 200)
                 reason = reason[..200];
             await creditService.RefundInTransactionAsync(
@@ -214,18 +251,17 @@ internal sealed partial class OutboxProcessor
                 reason,
                 CancellationToken.None
             );
-            attempt.RefundReason = null;
         }
     }
 
-    private async Task ApplyFencedCompensationAsync(DispatchAttempt attempt)
+    private async Task ApplyFencedCompensationAsync(
+        DispatchAttempt attempt,
+        DispatchCompensation compensation
+    )
     {
-        if (attempt.ReleaseCooldownOnCommit)
-        {
+        if (attempt.ReleaseCooldownOnCommit && !compensation.ReleaseCooldown)
             await TryReleaseCooldownAsync(attempt.Cooldown, attempt.Message);
-            attempt.CooldownReserved = false;
-        }
-        if (attempt.RefundReason is { } refundReason)
+        if (attempt.RefundReason is { } refundReason && compensation.WalletRefund is null)
             await TryRefundAsync(attempt.Credits, attempt.Message, refundReason);
     }
 
@@ -254,6 +290,8 @@ internal sealed partial class OutboxProcessor
 
     private async Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason)
     {
+        if (configuration is SmsAccountConfiguration { ProviderBalance: true })
+            return;
         try
         {
             // Idempotent and a no-op without a reservation; never lets a refund error hide the message state.
