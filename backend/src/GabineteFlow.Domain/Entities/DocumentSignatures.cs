@@ -260,6 +260,7 @@ public sealed class SignedDocument : ClinicEntity
         int pointCount,
         string submissionSha256,
         DateTimeOffset signedAt,
+        long proofSequence,
         Guid witnessStaffMemberId,
         string witnessUserId
     )
@@ -283,6 +284,9 @@ public sealed class SignedDocument : ClinicEntity
         PointCount = pointCount;
         SubmissionSha256 = submissionSha256;
         SignedAtUtc = signedAt.ToUniversalTime();
+        // Order of the patient's proofs, assigned under the patient lock: revocations compare it,
+        // never the clock, so equal or skewed timestamps cannot reorder consent decisions.
+        ProofSequence = proofSequence;
         WitnessStaffMemberId = witnessStaffMemberId;
         WitnessUserId = witnessUserId;
     }
@@ -306,6 +310,7 @@ public sealed class SignedDocument : ClinicEntity
     public int PointCount { get; private set; }
     public string SubmissionSha256 { get; private set; } = "";
     public DateTimeOffset SignedAtUtc { get; private set; }
+    public long ProofSequence { get; private set; }
     public Guid WitnessStaffMemberId { get; private set; }
     public string WitnessUserId { get; private set; } = "";
 }
