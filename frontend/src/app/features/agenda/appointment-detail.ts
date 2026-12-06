@@ -498,6 +498,11 @@ export class AppointmentDetail {
       const appointment = await firstValueFrom(
         this.api.reschedule(current, start, durationMinutes),
       );
+      // The detail may have switched to another appointment while the request was in flight.
+      if (this.id() !== current.id) {
+        this.changed.emit();
+        return;
+      }
       this.data.update((data) => (data ? { ...data, appointment } : data));
       this.rescheduleConflict.set(null);
       this.rescheduling.set(false);
@@ -684,6 +689,10 @@ export class AppointmentDetail {
     this.busy.set(true);
     try {
       const payment = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
+      if (this.id() !== appointment.id) {
+        this.changed.emit();
+        return;
+      }
       this.applyPaymentSuccess(payment);
     } catch (error) {
       await this.handlePaymentFailure(error, appointment.id, isRetry);
@@ -738,6 +747,7 @@ export class AppointmentDetail {
     appointmentId: string,
     isRetry: boolean,
   ): Promise<void> {
+    if (this.id() !== appointmentId) return;
     const refused = definitivePaymentRejection(error);
     const rejected = refused && !isRetry;
     const conflict = rejected && error instanceof HttpErrorResponse && error.status === 409;
