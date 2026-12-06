@@ -408,7 +408,8 @@ public sealed class BusinessRuleSecurityTests : IAsyncLifetime
                 leader,
                 HttpMethod.Post,
                 $"/api/appointments/{id}/authorize-clinical-access",
-                version: 1
+                // The cash receipt claimed the appointment and bumped its version.
+                version: 2
             );
             Assert.Equal(HttpStatusCode.OK, authorized.StatusCode);
         }
