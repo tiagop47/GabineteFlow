@@ -101,11 +101,12 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             employee,
             HttpMethod.Post,
             $"/api/appointments/{id}/complete",
-            version: 1
+            // Paying the consultation bumped the version.
+            version: 2
         );
         var after = DateTimeOffset.UtcNow;
         Assert.Equal(HttpStatusCode.OK, completed.StatusCode);
-        Assert.Equal("\"2\"", completed.Headers.ETag?.Tag);
+        Assert.Equal("\"3\"", completed.Headers.ETag?.Tag);
         var result = await completed.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Completed", result.GetProperty("status").GetString());
         Assert.InRange(result.GetProperty("endsAt").GetDateTimeOffset(), before, after);
@@ -119,14 +120,14 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
             employee,
             HttpMethod.Post,
             $"/api/appointments/{id}/complete",
-            version: 1
+            version: 2
         );
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
         using var repeated = await Send(
             employee,
             HttpMethod.Post,
             $"/api/appointments/{id}/complete",
-            version: 2
+            version: 3
         );
         Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
         using var rebooked = await Send(
