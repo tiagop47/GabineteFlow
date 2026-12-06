@@ -124,7 +124,7 @@ internal sealed partial class OutboxProcessor
         );
         var affected = compensation.Required
             ? await CompleteWithCompensationAsync(db, item, attempt, compensation)
-            : await PersistDispatchAsync(db, item, message);
+            : await PersistUncompensatedDispatchAsync(db, item, message);
         if (affected != 1)
             return;
 
@@ -150,12 +150,7 @@ internal sealed partial class OutboxProcessor
     )
     {
         var (affected, failure) = await TryCommitCompensatedDispatchAsync(db, item, attempt, compensation);
-        if (
-            failure is PostgresException
-            {
-                SqlState: PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure
-            }
-        )
+        if (failure is not null && IsTransactionConflict(failure))
             (affected, failure) = await TryCommitCompensatedDispatchAsync(db, item, attempt, compensation);
         if (failure is null)
             return affected;
@@ -186,21 +181,61 @@ internal sealed partial class OutboxProcessor
         DispatchCompensation compensation
     )
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
-        var affected = await PersistDispatchAsync(db, item, attempt.Message);
-        if (affected == 1)
+        try
         {
-            try
+            await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
+            var affected = await PersistDispatchAsync(db, item, attempt.Message);
+            if (affected == 1)
             {
-                await ApplyInTransactionCompensationAsync(db, transaction, attempt, compensation);
+                try
+                {
+                    await ApplyInTransactionCompensationAsync(db, transaction, attempt, compensation);
+                }
+                catch (Exception ex) when (!IsTransactionConflict(ex))
+                {
+                    return (0, ex);
+                }
             }
-            catch (Exception ex)
-            {
-                return (0, ex);
-            }
+            await transaction.CommitAsync(CancellationToken.None);
+            return (affected, null);
         }
-        await transaction.CommitAsync(CancellationToken.None);
-        return (affected, null);
+        catch (Exception ex) when (IsTransactionConflict(ex))
+        {
+            // PostgreSQL rolled back the transaction. Retry both the claim fence and compensation.
+            return (0, ex);
+        }
+    }
+
+    private static bool IsTransactionConflict(Exception exception)
+    {
+        // EF can wrap PostgreSQL failures surfaced by ExecuteUpdateAsync.
+        for (var cause = exception; cause is not null; cause = cause.InnerException)
+        {
+            if (
+                cause is PostgresException
+                {
+                    SqlState: PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure
+                }
+            )
+                return true;
+        }
+        return false;
+    }
+
+    private static async Task<int> PersistUncompensatedDispatchAsync(
+        DbContext db,
+        Claimed item,
+        OutboxMessage message
+    )
+    {
+        try
+        {
+            return await PersistDispatchAsync(db, item, message);
+        }
+        catch (Exception ex) when (IsTransactionConflict(ex))
+        {
+            return await PersistDispatchAsync(db, item, message);
+        }
     }
 
     private static Task<int> PersistDispatchAsync(DbContext db, Claimed item, OutboxMessage message) =>
