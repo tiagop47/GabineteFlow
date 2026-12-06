@@ -104,27 +104,6 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class Source(Guid connectionId) : IBirthdaySource
-    {
-        public Guid ConnectionId { get; set; } = connectionId;
-        public bool Unavailable { get; set; }
-        public Dictionary<string, DateOnly?> Dates { get; } = [];
-
-        public Task<BirthdaySourceSnapshot> ReadAsync(
-            Guid clinic,
-            IReadOnlyCollection<string> keys,
-            CancellationToken ct
-        ) =>
-            Unavailable
-                ? throw new XdUnavailableException()
-                : Task.FromResult(
-                    new BirthdaySourceSnapshot(
-                        ConnectionId,
-                        keys.Where(Dates.ContainsKey).Select(x => new CustomerBirthday(x, Dates[x])).ToArray()
-                    )
-                );
-    }
-
     private sealed class Gate : IDeliveryGate
     {
         public bool SendingEnabled { get; set; } = true;
