@@ -50,8 +50,7 @@ public sealed class StoredSmsAdminConfigurationTests(PostgresFixture fixture) : 
                         1,
                         int.MaxValue,
                         1,
-                        int.MaxValue,
-                        $" {endpoint}/ "
+                        int.MaxValue
                     ),
                     default
                 );
