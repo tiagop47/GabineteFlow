@@ -191,4 +191,14 @@ public sealed class BirthdayScheduleTests
 
         Assert.Equal(new DateTimeOffset(2031, 6, 15, 7, 0, 0, TimeSpan.Zero), utc);
     }
+
+    [Fact]
+    public void LocalToUtc_rejects_an_instant_already_in_utc()
+    {
+        var utc = new DateTime(2031, 6, 15, 12, 0, 0, DateTimeKind.Utc);
+
+        Assert.Throws<ArgumentException>(() =>
+            OutboxProcessor.LocalToUtc(utc, TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon"))
+        );
+    }
 }
