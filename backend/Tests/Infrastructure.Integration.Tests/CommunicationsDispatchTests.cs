@@ -1020,6 +1020,9 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         await using var _ = factory;
         Guid insideWindowId;
         Guid smsRefusedOnlyId;
+        Guid inactivePatientId;
+        Guid anonymizedPatientId;
+        Guid noPhonePatientId;
         Guid eligibleId;
         Guid clinicId;
         await using (var scope = factory.Services.CreateAsyncScope())
@@ -1032,9 +1035,17 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
 
             var pInside = new Patient(template.OrganizationId, "Dentro Janela", now, phone: "+351912000452");
             var pSmsRefused = new Patient(template.OrganizationId, "Recusa Sms", now, phone: "+351912000453");
+            var pInactive = new Patient(template.OrganizationId, "Inativo", now, phone: "+351912000455");
+            var pAnonymized = new Patient(template.OrganizationId, "Anonimo", now, phone: "+351912000456");
+            var pNoPhone = new Patient(
+                template.OrganizationId,
+                "Sem Telefone",
+                now,
+                email: "sem-telefone@example.test"
+            );
             var pEligible = new Patient(template.OrganizationId, "Elegivel", now, phone: "+351912000454");
             var practitioner = new Practitioner(clinicId, "Profissional Recuperacao");
-            db.AddRange(pInside, pSmsRefused, pEligible, practitioner);
+            db.AddRange(pInside, pSmsRefused, pInactive, pAnonymized, pNoPhone, pEligible, practitioner);
 
             // Refuses SMS (the clinic's reminder channel) while keeping email allowed.
             var prefs = new CommunicationPreferences(template.OrganizationId, pSmsRefused.Id);
@@ -1061,6 +1072,36 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 null,
                 null
             );
+            var inactiveAppt = Appointment.Schedule(
+                clinicId,
+                pInactive,
+                service,
+                practitioner,
+                now.AddHours(49),
+                null,
+                null,
+                null
+            );
+            var anonymizedAppt = Appointment.Schedule(
+                clinicId,
+                pAnonymized,
+                service,
+                practitioner,
+                now.AddHours(50),
+                null,
+                null,
+                null
+            );
+            var noPhoneAppt = Appointment.Schedule(
+                clinicId,
+                pNoPhone,
+                service,
+                practitioner,
+                now.AddHours(51),
+                null,
+                null,
+                null
+            );
             var eligible = Appointment.Schedule(
                 clinicId,
                 pEligible,
@@ -1071,11 +1112,16 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 null,
                 null
             );
-            db.AddRange(insideWindow, smsRefusedOnly, eligible);
+            db.AddRange(insideWindow, smsRefusedOnly, inactiveAppt, anonymizedAppt, noPhoneAppt, eligible);
+            pInactive.Deactivate();
+            pAnonymized.Anonymize("Utente removido");
             await db.SaveChangesAsync();
 
             insideWindowId = insideWindow.Id;
             smsRefusedOnlyId = smsRefusedOnly.Id;
+            inactivePatientId = inactiveAppt.Id;
+            anonymizedPatientId = anonymizedAppt.Id;
+            noPhonePatientId = noPhoneAppt.Id;
             eligibleId = eligible.Id;
         }
 
@@ -1085,6 +1131,9 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         Assert.Contains(eligibleId, candidates);
         Assert.DoesNotContain(insideWindowId, candidates);
         Assert.DoesNotContain(smsRefusedOnlyId, candidates);
+        Assert.DoesNotContain(inactivePatientId, candidates);
+        Assert.DoesNotContain(anonymizedPatientId, candidates);
+        Assert.DoesNotContain(noPhonePatientId, candidates);
 
         // Disabling SMS on the clinic must also make FindActiveReminderChannelAsync return null.
         await using (var disableScope = factory.Services.CreateAsyncScope())
