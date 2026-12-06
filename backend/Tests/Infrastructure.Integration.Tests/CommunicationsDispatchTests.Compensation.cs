@@ -227,7 +227,9 @@ public sealed partial class CommunicationsDispatchTests
             await using (var cancelScope = factory.Services.CreateAsyncScope())
             {
                 var cancelDb = cancelScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                var appointment = await cancelDb.Appointments.SingleAsync(x => x.Id == reminder.AppointmentId);
+                var appointment = await cancelDb.Appointments.SingleAsync(x =>
+                    x.Id == reminder.AppointmentId
+                );
                 appointment.Transition(AppointmentStatus.Cancelled, clock.Now);
                 await cancelDb.SaveChangesAsync();
             }
@@ -284,7 +286,9 @@ public sealed partial class CommunicationsDispatchTests
             await using (var cancelScope = factory.Services.CreateAsyncScope())
             {
                 var cancelDb = cancelScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-                var appointment = await cancelDb.Appointments.SingleAsync(x => x.Id == reminder.AppointmentId);
+                var appointment = await cancelDb.Appointments.SingleAsync(x =>
+                    x.Id == reminder.AppointmentId
+                );
                 appointment.Transition(AppointmentStatus.Cancelled, clock.Now);
                 await cancelDb.SaveChangesAsync();
             }
