@@ -2,6 +2,7 @@ using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Communications;
 using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -62,6 +63,10 @@ public sealed class StoredSmsAdminConfigurationTests(PostgresFixture fixture) : 
                 default
             );
             Assert.NotNull(account);
+            Assert.Equal(
+                $"{integrationId:N}:{(mode == "Sandbox" ? 1 : 2)}",
+                account[ISmsAccountSource.AccountRevisionKey]
+            );
             Assert.Equal(endpoint, account["USendit:Endpoint"]);
             Assert.Equal(mode, account["Communications:Delivery:Mode"]);
             Assert.Equal("1", account["USendit:CreditsPerSegmentPortugal"]);
