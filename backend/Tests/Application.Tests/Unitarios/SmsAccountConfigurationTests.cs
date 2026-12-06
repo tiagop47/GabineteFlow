@@ -119,6 +119,52 @@ public sealed class SmsAccountConfigurationTests
     }
 
     [Fact]
+    public void Begin_applies_settings_overlay_over_baseline_when_stored_accounts_is_false()
+    {
+        var platformSecret = "whsec_" + Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray());
+        var accountSecret = "whsec_" + Convert.ToBase64String(Enumerable.Repeat((byte)9, 32).ToArray());
+        var baseline = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Communications:Delivery:Mode"] = "Sandbox",
+                    ["Resend:ApiKey"] = "re_platform_key",
+                    ["Resend:FromEmail"] = "platform@example.test",
+                    ["Resend:WebhookSigningSecret"] = platformSecret,
+                    ["Communications:Limits:EmailsPerOrganizationPerDay"] = "50",
+                    ["Communications:Limits:EmailsPlatformPerDay"] = "200",
+                    ["Communications:RecipientHashKey"] = new string('a', 32),
+                    ["Communications:AllowedRecipients:0"] = "test@example.test",
+                }
+            )
+            .Build();
+        var runtime = new SmsAccountConfiguration(baseline, storedAccounts: false);
+        var gate = new DeliveryConfiguration(runtime);
+
+        var incomplete = new EmailAccount("re_org_key", "org@example.test", null, null, null, null);
+        using (runtime.Begin(EmailAccountSettings.For(incomplete, "Sandbox")))
+        {
+            Assert.Equal("re_org_key", runtime["Resend:ApiKey"]);
+            Assert.True(string.IsNullOrWhiteSpace(runtime["Resend:WebhookSigningSecret"]));
+            Assert.False(gate.ChannelReady("email"));
+        }
+
+        var complete = incomplete with { WebhookSigningSecret = accountSecret };
+        using (runtime.Begin(EmailAccountSettings.For(complete, "Sandbox")))
+        {
+            Assert.Equal(accountSecret, runtime["Resend:WebhookSigningSecret"]);
+            Assert.True(gate.ChannelReady("email"), string.Join(";", gate.Email.Missing));
+        }
+
+        // Empty or null overlay leaves baseline untouched when storedAccounts is false.
+        using (runtime.Begin(null))
+        {
+            Assert.Equal(platformSecret, runtime["Resend:WebhookSigningSecret"]);
+            Assert.True(gate.ChannelReady("email"), string.Join(";", gate.Email.Missing));
+        }
+    }
+
+    [Fact]
     public async Task Gateway_uses_the_same_account_snapshot_and_no_account_makes_no_http_request()
     {
         var runtime = new SmsAccountConfiguration(Baseline(), true);
