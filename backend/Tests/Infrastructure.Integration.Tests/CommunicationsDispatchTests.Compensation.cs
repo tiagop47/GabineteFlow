@@ -151,8 +151,9 @@ public sealed partial class CommunicationsDispatchTests
             );
             await using var ownedFactory = factory;
             var credits = factory.Services.GetRequiredService<ISmsCredits>();
-            var balance = await credits.BalanceAsync(organization, default);
             using var worker = NewWorker(factory.Services, clock);
+            await worker.ReconcileWalletRefundsAsync(default);
+            var balance = await credits.BalanceAsync(organization, default);
             sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             Assert.True(await credits.BalanceAsync(organization, default) < balance);
@@ -218,8 +219,9 @@ public sealed partial class CommunicationsDispatchTests
             var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000481");
             await using var ownedFactory = factory;
             var credits = factory.Services.GetRequiredService<ISmsCredits>();
-            var balance = await credits.BalanceAsync(organization, default);
             using var worker = NewWorker(factory.Services, clock);
+            await worker.ReconcileWalletRefundsAsync(default);
+            var balance = await credits.BalanceAsync(organization, default);
             sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             Assert.True(await credits.BalanceAsync(organization, default) < balance);
@@ -277,8 +279,9 @@ public sealed partial class CommunicationsDispatchTests
             var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000482");
             await using var ownedFactory = factory;
             var credits = factory.Services.GetRequiredService<ISmsCredits>();
-            var balance = await credits.BalanceAsync(organization, default);
             using var worker = NewWorker(factory.Services, clock);
+            await worker.ReconcileWalletRefundsAsync(default);
+            var balance = await credits.BalanceAsync(organization, default);
             sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             Assert.True(await credits.BalanceAsync(organization, default) < balance);
