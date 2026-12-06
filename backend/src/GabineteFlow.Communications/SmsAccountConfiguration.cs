@@ -46,12 +46,10 @@ internal sealed class SmsAccountConfiguration(
     public IDisposable Begin(IReadOnlyDictionary<string, string?>? settings)
     {
         var previous = current.Value;
-        current.Value = storedAccounts
-            ? new ConfigurationBuilder()
-                .AddConfiguration(Disabled)
-                .AddInMemoryCollection(settings ?? new Dictionary<string, string?>())
-                .Build()
-            : baseline;
+        var baseConfig = storedAccounts ? Disabled : baseline;
+        current.Value = settings is { Count: > 0 }
+            ? new ConfigurationBuilder().AddConfiguration(baseConfig).AddInMemoryCollection(settings).Build()
+            : baseConfig;
         return new Restore(() => current.Value = previous);
     }
 
