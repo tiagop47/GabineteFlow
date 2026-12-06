@@ -73,25 +73,6 @@ public sealed partial class TeamAdministrationService(
         return sub;
     }
 
-    private async Task<HashSet<string>> ActiveUsersAsync(AdminDbContext admin, CancellationToken ct)
-    {
-        var org = Workspace.OrganizationId;
-        var members = await admin
-            .EstablishmentAccesses.Where(x => x.OrganizationId == org && x.Active)
-            .Select(x => x.UserId)
-            .Union(
-                admin
-                    .OrganizationLeaders.Where(x => x.OrganizationId == org && x.Active)
-                    .Select(x => x.UserId)
-            )
-            .ToListAsync(ct);
-        var staff = await db
-            .StaffMembers.Where(x => x.OrganizationId == org && x.Active)
-            .Select(x => x.UserId)
-            .ToListAsync(ct);
-        return members.Concat(staff).ToHashSet(StringComparer.Ordinal);
-    }
-
     private Task<bool> IsActiveOrganizationEstablishmentAsync(
         AdminDbContext admin,
         Guid establishmentId,
