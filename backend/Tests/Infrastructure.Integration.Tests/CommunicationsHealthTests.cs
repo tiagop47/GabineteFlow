@@ -220,8 +220,12 @@ public sealed class CommunicationsHealthPostgresTests(PostgresFixture fixture)
         ) => throw new InvalidOperationException("Chave de cifra indisponível");
     }
 
-    [PostgresFact]
-    public async Task Unreadable_sms_account_returns_unready_summary_and_health_instead_of_throwing()
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Unreadable_sms_account_blocks_platform_credentials_and_explains_the_health_warning(
+        bool storedAccounts
+    )
     {
         await using var db = new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options
@@ -242,10 +246,18 @@ public sealed class CommunicationsHealthPostgresTests(PostgresFixture fixture)
                     ["USendit:Username"] = "platform-user",
                     ["USendit:Password"] = "platform-pass",
                     ["USendit:Sender"] = "Platform",
+                    ["USendit:Endpoint"] = DeliveryConfiguration.UsenditProductionEndpoint,
+                    ["USendit:CreditsPerSegmentPortugal"] = "1",
+                    ["USendit:CreditsPerSegmentInternational"] = "4",
+                    ["Communications:RecipientHashKey"] = "test-only-stable-hmac-key-at-least-32-characters",
+                    ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "100",
+                    ["Communications:Limits:SmsCreditsPlatformPerDay"] = "100",
+                    ["Communications:RestrictRecipients"] = "false",
                 }
             )
             .Build();
-        var smsConfig = new SmsAccountConfiguration(baseline, storedAccounts: true);
+        Assert.True(new DeliveryConfiguration(baseline).Sms.Ready);
+        var smsConfig = new SmsAccountConfiguration(baseline, storedAccounts);
         var delivery = new DeliveryConfiguration(smsConfig);
         var service = new CommunicationsService(
             new Database(db),
@@ -263,5 +275,6 @@ public sealed class CommunicationsHealthPostgresTests(PostgresFixture fixture)
         var smsStatus = Assert.Single(summary.Channels, c => c.Channel == "sms");
         Assert.False(smsStatus.Ready);
         Assert.False(health.SendingEnabled);
+        Assert.Contains("Conta SMS guardada ilegível.", health.Warnings);
     }
 }
