@@ -310,6 +310,7 @@ public sealed partial class CommunicationsDispatchTests
             );
 
             Assert.Equal(0, await offWorker.ReconcileAsync(default));
+            await offWorker.ReconcileWalletRefundsAsync(default);
             Assert.Equal(balance, await credits.BalanceAsync(organization, default));
         }
 
