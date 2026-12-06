@@ -3,6 +3,8 @@ using GabineteFlow.Communications;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Primitives;
+using Moq;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
 
@@ -115,6 +117,48 @@ public sealed class SmsAccountConfigurationTests
         {
             Assert.Equal(accountValidSecret, runtime["Resend:WebhookSigningSecret"]);
             Assert.True(gate.ChannelReady("email"), string.Join(";", gate.Email.Missing));
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Disposing_nested_account_scopes_releases_baseline_reload_subscriptions(bool storedAccounts)
+    {
+        var token = new ReloadSubscriptions();
+        var baseline = new Mock<IConfiguration>();
+        baseline.Setup(x => x.GetReloadToken()).Returns(token);
+        var runtime = new SmsAccountConfiguration(baseline.Object, storedAccounts);
+        _ = runtime["USendit:Username"];
+        var initial = token.Active;
+
+        using (runtime.Begin(Account("outer")))
+        {
+            using (runtime.Begin(Account("inner")))
+                Assert.Equal("inner", runtime["USendit:Username"]);
+            Assert.Equal("outer", runtime["USendit:Username"]);
+        }
+
+        Assert.Equal(initial, token.Active);
+        Assert.True(string.IsNullOrEmpty(runtime["USendit:Username"]));
+        Assert.Equal(initial, token.Active);
+    }
+
+    private sealed class ReloadSubscriptions : IChangeToken
+    {
+        public int Active { get; private set; }
+        public bool HasChanged => false;
+        public bool ActiveChangeCallbacks => true;
+
+        public IDisposable RegisterChangeCallback(Action<object?> callback, object? state)
+        {
+            Active++;
+            return new Subscription(() => Active--);
+        }
+
+        private sealed class Subscription(Action release) : IDisposable
+        {
+            public void Dispose() => release();
         }
     }
 
