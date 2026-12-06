@@ -145,13 +145,14 @@ internal sealed partial class OutboxProcessor(
 
     public async Task<int> ReconcileAsync(CancellationToken ct)
     {
-        if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
-            return 0;
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
-        var now = clock.GetUtcNow();
+        // Wallet refund reconciliation only corrects the internal ledger; it must run even with delivery off.
         await ReconcileWalletRefundsAsync(services, db, ct);
+        if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
+            return 0;
+        var now = clock.GetUtcNow();
         // Claim atomically: bump NextAttemptAt under FOR UPDATE SKIP LOCKED so concurrent instances do not
         // query GetPartnerEvents or race Refund/Accepted on the same Unknown message.
         var due = await db
