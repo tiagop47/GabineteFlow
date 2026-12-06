@@ -181,4 +181,39 @@ public sealed partial class SigningTests
         var preferences = await Preferences(leader, patient);
         Assert.True(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
     }
+
+    [PostgresFact]
+    public async Task Revocation_without_effect_keeps_the_preferences_version()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var patient = await Patient(leader);
+        var older = await SignedDocument(world, leader, patient, sms: true, email: true);
+        await SignedDocument(world, leader, patient, sms: true, email: true);
+
+        // Revoking the older proof changes nothing: the newer proof still grants both channels,
+        // so the stored preferences — version, timestamps and author — must stay exactly as they were.
+        var before = await Preferences(leader, patient);
+        using (
+            var revoked = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/documents/{older}/revocations",
+                new { scope = "PromotionalAll" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.Created, revoked.StatusCode);
+        var after = await Preferences(leader, patient);
+        Assert.Equal(before.GetProperty("version").GetInt32(), after.GetProperty("version").GetInt32());
+        Assert.Equal(
+            before.GetProperty("updatedAt").GetString(),
+            after.GetProperty("updatedAt").GetString()
+        );
+        Assert.Equal(
+            before.GetProperty("updatedBy").GetString(),
+            after.GetProperty("updatedBy").GetString()
+        );
+        Assert.True(after.GetProperty("promotionalSmsConsent").GetBoolean());
+        Assert.True(after.GetProperty("promotionalEmailConsent").GetBoolean());
+    }
 }
