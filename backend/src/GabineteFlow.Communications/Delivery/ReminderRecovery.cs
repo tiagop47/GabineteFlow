@@ -171,6 +171,25 @@ internal sealed class ReminderRecovery(
                                         || (template.Channel == "email" && !p.TransactionalEmailAllowed)
                                     )
                                 )
+                            && db.Set<Patient>()
+                                .Any(patient =>
+                                    patient.OrganizationId == appointment.OrganizationId
+                                    && patient.Id == appointment.PatientId
+                                    && patient.Active
+                                    && !patient.IsAnonymized
+                                    && (
+                                        (
+                                            template.Channel == "sms"
+                                            && patient.Phone != null
+                                            && patient.Phone != ""
+                                        )
+                                        || (
+                                            template.Channel == "email"
+                                            && patient.Email != null
+                                            && patient.Email != ""
+                                        )
+                                    )
+                                )
                         )
                 )
         );

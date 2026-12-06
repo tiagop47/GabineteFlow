@@ -362,6 +362,7 @@ internal sealed partial class OutboxProcessor(
     /// invalid (skipped) times advance to the first valid minute; ambiguous times pick the earlier UTC instant.</summary>
     internal static DateTimeOffset LocalToUtc(DateTime local, TimeZoneInfo zone)
     {
+        local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         while (zone.IsInvalidTime(local))
             local = local.AddMinutes(1);
         if (zone.IsAmbiguousTime(local))

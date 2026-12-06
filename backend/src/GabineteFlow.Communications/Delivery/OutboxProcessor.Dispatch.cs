@@ -275,7 +275,8 @@ internal sealed partial class OutboxProcessor
         else
         {
             message.FailBeforeRetry(RetryDeadlinePassed, clock.GetUtcNow());
-            attempt.RefundReason = "SMS sem horário útil para nova tentativa";
+            if (message.Channel == "sms")
+                attempt.RefundReason = "SMS sem horário útil para nova tentativa";
         }
     }
 

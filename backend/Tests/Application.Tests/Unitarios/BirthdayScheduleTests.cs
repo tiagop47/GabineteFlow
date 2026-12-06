@@ -175,4 +175,20 @@ public sealed class BirthdayScheduleTests
         Assert.NotNull(explicitOld);
         Assert.Equal(oldConnection, explicitOld!.ConnectionId);
     }
+
+    [Fact]
+    public void LocalToUtc_accepts_local_kind_without_throwing_for_non_local_timezone()
+    {
+        var nonLocalZone = TimeZoneInfo.CreateCustomTimeZone(
+            "TestOffsetZone",
+            TimeSpan.FromHours(5),
+            "TestOffsetZone",
+            "TestOffsetZone"
+        );
+        var localKind = new DateTime(2031, 6, 15, 12, 0, 0, DateTimeKind.Local);
+
+        var utc = OutboxProcessor.LocalToUtc(localKind, nonLocalZone);
+
+        Assert.Equal(new DateTimeOffset(2031, 6, 15, 7, 0, 0, TimeSpan.Zero), utc);
+    }
 }
