@@ -23,6 +23,8 @@ Host: AddCommunications, modelo EF/interceptor, ICommunicationsDatabase e licen�
 3. Antes do HTTP revalidar licença/configuração, destinatário/contacto atual, data/estado, preferências, allowlist, fornecedor bloqueado, quotas/créditos/cooldown.
 4. Uma chamada/tentativa, timeout uSendit/Resend 30s; ID outbox para correlacionar/reconciliar. Reclamação abandonada após 15min; esperar ≥5min para reconciliação. Reinício após possível envio conserva proteção.
 
+A autorização do pedido fica fixada quando o worker confirma a reclamação de `Processing` em transação. Sob os locks da consulta e do paciente, volta a verificar o estado e a hora da consulta, o contacto e as preferências. Uma mudança de contacto obriga a reservar novamente para o novo destino. Os locks são libertados antes do pedido HTTP.
+
 | Estado | Significado |
 | --- | --- |
 | Pending / Processing | Aguarda ou está reclamada pelo processador |
