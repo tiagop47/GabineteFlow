@@ -41,6 +41,11 @@ public sealed class SigningSessionController(IDocumentSigningService signing) : 
             )
         );
 
+    // Exit options for the PIN dialog: answers even when the request already expired or was cancelled.
+    [HttpGet("exit-options")]
+    public async Task<ActionResult<SigningSessionExitOptions>> ExitOptions(CancellationToken ct) =>
+        Ok(await signing.GetExitOptionsAsync(Claims(), ct));
+
     [HttpPost("preview")]
     public async Task<ActionResult<SigningPreview>> Preview(
         SigningPreviewRequest request,

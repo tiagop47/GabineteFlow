@@ -326,48 +326,11 @@
 <gf-dialog title="Sair do modo assinatura" [busy]="unlockBusy()" (closed)="closeUnlockDialog()">
   <form class="flex flex-col gap-4" (submit)="submitUnlock($event)">
     <p class="m-0 text-sm text-muted">
-      Introduza o PIN de um colaborador para sair do ecrã de assinatura do tablet.
+      Introduza o PIN da testemunha ou do emissor do pedido para sair do ecrã de assinatura do
+      tablet.
     </p>
 
-    @if (unlockSelf(); as self) {
-    <fieldset class="m-0 flex flex-col gap-2">
-      <legend class="px-1 text-sm font-medium text-ink">Quem sai?</legend>
-      <div class="grid gap-2">
-        <label
-          class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700"
-          [class.border-brand-700]="unlockActor() === 'self'"
-          [class.bg-brand-50]="unlockActor() === 'self'"
-          [class.border-line-strong]="unlockActor() !== 'self'"
-        >
-          <input
-            type="radio"
-            class="h-5 w-5 accent-brand-700"
-            name="unlock-actor"
-            [checked]="unlockActor() === 'self'"
-            [disabled]="unlockBusy()"
-            (change)="unlockActor.set('self')"
-          />
-          <span>Eu — {{ self.name }}</span>
-        </label>
-        <label
-          class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-base font-medium has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand-700"
-          [class.border-brand-700]="unlockActor() === 'witness'"
-          [class.bg-brand-50]="unlockActor() === 'witness'"
-          [class.border-line-strong]="unlockActor() !== 'witness'"
-        >
-          <input
-            type="radio"
-            class="h-5 w-5 accent-brand-700"
-            name="unlock-actor"
-            [checked]="unlockActor() === 'witness'"
-            [disabled]="unlockBusy()"
-            (change)="unlockActor.set('witness')"
-          />
-          <span>Testemunha do pedido</span>
-        </label>
-      </div>
-    </fieldset>
-    } @else if (hasDistinctIssuer()) {
+    @if (hasDistinctIssuer()) {
     <fieldset class="m-0 flex flex-col gap-2">
       <legend class="px-1 text-sm font-medium text-ink">Quem sai?</legend>
       <div class="grid gap-2">

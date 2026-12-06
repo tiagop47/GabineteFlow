@@ -58,7 +58,6 @@ public sealed partial class DocumentSigningService
             row.ClinicId,
             row.WitnessStaffMemberId,
             row.CreatedByStaffMemberId,
-            now,
             ct
         );
         var sessionId = row.Redeem(now);
@@ -163,6 +162,20 @@ public sealed partial class DocumentSigningService
             null,
             null,
             context.HasDistinctIssuer
+        );
+    }
+
+    /// <summary>Minimal metadata for the PIN exit of a request that may already be closed: the session GET
+    /// answers 410/409 there, but the tablet still has to offer the witness and the issuer.</summary>
+    public async Task<SigningSessionExitOptions> GetExitOptionsAsync(
+        SigningSessionClaims session,
+        CancellationToken ct
+    )
+    {
+        var head = await SessionHeadAsync(session, ct);
+        return new(
+            head.CreatedByStaffMemberId.HasValue
+                && head.CreatedByStaffMemberId.Value != head.WitnessStaffMemberId
         );
     }
 
@@ -337,16 +350,15 @@ public sealed partial class DocumentSigningService
         Guid clinicId,
         Guid witnessStaffMemberId,
         Guid? issuerStaffMemberId,
-        DateTimeOffset now,
         CancellationToken ct
     )
     {
-        if (await HasUsableExitPinAsync(organizationId, clinicId, witnessStaffMemberId, now, ct))
+        if (await HasUsableExitPinAsync(organizationId, clinicId, witnessStaffMemberId, ct))
             return;
         if (
             issuerStaffMemberId.HasValue
             && issuerStaffMemberId.Value != witnessStaffMemberId
-            && await HasUsableExitPinAsync(organizationId, clinicId, issuerStaffMemberId.Value, now, ct)
+            && await HasUsableExitPinAsync(organizationId, clinicId, issuerStaffMemberId.Value, ct)
         )
             return;
         throw new ConflictException(
@@ -359,7 +371,6 @@ public sealed partial class DocumentSigningService
         Guid organizationId,
         Guid clinicId,
         Guid staffMemberId,
-        DateTimeOffset now,
         CancellationToken ct
     )
     {
@@ -382,7 +393,7 @@ public sealed partial class DocumentSigningService
             .StaffPinCredentials.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && x.StaffMemberId == staffMemberId)
             .SingleOrDefaultAsync(ct);
-        return credential is not null && !credential.IsLocked(now);
+        return credential is not null;
     }
 
     // ---------------------------------------------------------------- lookups
