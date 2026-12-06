@@ -58,7 +58,6 @@ public sealed partial class DocumentSigningService
         if (templateKey != SigningDocumentRenderer.RgpdMarketingKey)
             throw new NotFoundException();
         var options = SigningDocumentRenderer.ValidateRgpdMarketingOptions(request.Options);
-        await EnsureDefaultTemplateAsync(tenant.OrganizationId, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.AdvisoryLockAsync($"document-template:{tenant.OrganizationId}:{templateKey}", ct);
         var now = clock.GetUtcNow();

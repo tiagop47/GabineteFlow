@@ -16,7 +16,7 @@ O cookie isolado `__Host-GabineteFlow-Signing` (HttpOnly, Secure, SameSite=Stric
 
 | Entidade | Dados e regras |
 | --- | --- |
-| `DocumentTemplateVersion` | Empresa, `TemplateKey` (`rgpd-marketing`), tipo, revisão, título, texto, opções `{key,label}` (exatamente `promotionalSms` e `promotionalEmail`), estado `Published`/`Retired`. Uma publicada por chave. A versão 1 é criada pelo serviço no primeiro uso (texto provisório, por validar juridicamente); o líder publica novas revisões. |
+| `DocumentTemplateVersion` | Empresa, `TemplateKey` (`rgpd-marketing`), tipo, revisão, título, texto, opções `{key,label}` (exatamente `promotionalSms` e `promotionalEmail`), estado `Published`/`Retired`. Uma publicada por chave. Se ainda não houver versões, a publicação direta pelo líder cria a revisão 1. Se o modelo for usado primeiro na listagem ou num pedido, o serviço cria a revisão 1 com texto provisório, por validar juridicamente. |
 | `SigningRequest` | Gabinete, empresa, cliente, versão, testemunha (`StaffMember` + utilizador), criador, prazo (30 min), hash SHA-256 do segredo, resgate, `SessionId`, estado `Pending`/`Signed`/`Cancelled`/`Expired` e motivo técnico. Um pendente por cliente e tipo. |
 | `SignedDocument` | Imutável. Texto renderizado exato, SHA-256 dos bytes UTF-8, versão do renderizador, opções, nome do signatário (texto livre obrigatório, 2–100), traços, contagens, hash da submissão, instante UTC do servidor, testemunha. |
 | `DocumentRevocation` | Imutável. Âmbito `PromotionalSms`/`PromotionalEmail`/`PromotionalAll`, ator e instante. Estado efetivo = prova menos revogações. |
@@ -76,5 +76,5 @@ Erros: 400 corpo, traço, nome ou opção inválidos; 401 sessão ou segredo; 40
 
 ## Questões em aberto
 
-- **Validar com advogado e encarregado de proteção de dados:** texto do modelo (a versão 1 é provisória e separa a informação sobre o tratamento dos consentimentos promocionais), se a assinatura simples com testemunha basta, representação e capacidade (o nome do signatário é livre e não tem de coincidir com o da ficha), entrega da cópia, prazos e fundamento para conservar a prova e os traços após a anonimização, e quem pode revogar.
+- **Validar com advogado e encarregado de proteção de dados:** texto do modelo (o texto fornecido pelo sistema é provisório e separa a informação sobre o tratamento dos consentimentos promocionais), se a assinatura simples com testemunha basta, representação e capacidade (o nome do signatário é livre e não tem de coincidir com o da ficha), entrega da cópia, prazos e fundamento para conservar a prova e os traços após a anonimização, e quem pode revogar.
 - **Decisão de produto:** tablet separado (exige outro mecanismo de entrega do segredo), saída do modo sem cookie da equipa no mesmo browser, validade do pedido (30 min) e do PIN, percurso assistido.
