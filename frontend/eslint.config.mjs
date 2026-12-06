@@ -23,6 +23,13 @@ export default tseslint.config(
     },
   },
   {
+    // Ratchet: functions above complexity 15 are warnings and package.json caps their count.
+    // When you simplify one, lower --max-warnings so the debt can only shrink.
+    files: ['src/**/*.ts'],
+    ignores: ['src/**/*.spec.ts'],
+    rules: { complexity: ['warn', 15] },
+  },
+  {
     files: ['src/**/*.html'],
     extends: [...angular.configs.templateRecommended, ...angular.configs.templateAccessibility],
   },
