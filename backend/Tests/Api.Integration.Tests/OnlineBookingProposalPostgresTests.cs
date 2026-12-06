@@ -145,6 +145,73 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
     }
 
     [PostgresFact]
+    public async Task Changing_service_duration_keeps_the_proposal_pending_when_the_owner_tries_to_accept()
+    {
+        var s = await ConfigureAsync();
+        using var staff = s.Staff;
+        const string owner = "portal-duration-owner";
+        const string phone = "918100031";
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        await WithPortalAsync(portal =>
+            portal.RequestAsync(
+                target,
+                new OnlineBookingRequest(
+                    s.ServiceId,
+                    s.PractitionerId,
+                    s.Slots[0].ToString("O"),
+                    "Titular Fictício",
+                    phone,
+                    null,
+                    true
+                ),
+                Guid.NewGuid().ToString("N"),
+                owner,
+                default
+            )
+        );
+        var queued = Assert.Single(
+            (await staff.GetFromJsonAsync<PendingOnlineRequest[]>("/api/online-booking/requests", ApiJson))!,
+            x => x.PatientPhone == phone
+        );
+        var proposed = await ProposeAsync(staff, queued.Id, queued.Version, s.Slots[1]);
+        using var changedService = await OnlineBookingTests.Send(
+            staff,
+            HttpMethod.Put,
+            $"/api/services/{s.ServiceId}",
+            new
+            {
+                name = "Consulta Lote 4",
+                durationMinutes = 45,
+                price = 30m,
+                version = 1,
+            }
+        );
+        Assert.Equal(HttpStatusCode.OK, changedService.StatusCode);
+
+        var conflict = await Assert.ThrowsAsync<ConflictException>(() =>
+            WithPortalAsync(portal =>
+                portal.AcceptProposalAsync(target, owner, queued.Id, proposed.ProposalVersion, default)
+            )
+        );
+        Assert.Equal("A duração do serviço foi alterada. Escolha outro horário.", conflict.Message);
+
+        var list = await WithPortalAsync(portal => portal.ListPortalRequestsAsync(target, owner, 1, default));
+        var pending = Assert.Single(list.Items, x => x.Id == queued.Id);
+        Assert.Equal(PortalBookingStatus.Proposed, pending.Status);
+        Assert.Equal(s.Slots[0], pending.StartsAt);
+        Assert.Equal(s.Slots[1], pending.ProposedStartsAt);
+        Assert.Equal(proposed.ProposalVersion, pending.ProposalVersion);
+
+        await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
+        var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.False(
+            await db.AuditEntries.AnyAsync(x =>
+                x.ResourceId == queued.Id && x.Action == "Appointment.ProposalAccepted"
+            )
+        );
+    }
+
+    [PostgresFact]
     public async Task Staff_closure_and_expiry_distinguish_from_owner_decline_and_create_no_outbox_messages()
     {
         var s = await ConfigureAsync();
