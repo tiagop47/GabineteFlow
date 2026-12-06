@@ -10,7 +10,7 @@
 | Planeamento com a consulta | `Delivery/AppointmentNotificationInterceptor`, na mesma transação do negócio |
 | Recuperação e aniversários | `ReminderRecovery`, `BirthdayDispatcher` |
 | Envio e reconciliação | `OutboxProcessor`, gateways uSendit/Resend |
-| Saldo e retenção | `SmsBalanceMonitor`, `OutboxRetention` |
+| Saldo e retenção | `SmsBalanceRefresh`, `SmsBalanceMonitor`, `OutboxRetention` |
 | Limites e proteção contra repetição | `SendSafeguards`, `RecipientGuard`, quotas/reservas persistentes |
 | Carteira interna legada | `SmsCreditService`, `sms_wallets`, `sms_ledger`; não substitui o saldo da conta uSendit configurada no Admin |
 
@@ -67,6 +67,10 @@ Reservas pré-SmsQuotaAndRequestIdempotency: Units=NULL; custo/segmentos/saldo a
 
 Carteira legada: ledger imutável, único mensagem/tipo, reservas/acertos/devoluções transacionais. Conta uSendit guardada usa saldo do fornecedor, sem atribuição interna adicional.
 
+O monitor horário, a atualização pedida no painel e a leitura agendada pela outbox usam `SmsBalanceRefresh`. O bloqueio transacional por empresa e o `CheckedAt` persistido aplicam os [limites do produto](SMS-REGRAS-PRODUTO.md#conta-saldo-e-segurança) entre processos. A consulta usa `AuthenticateUser`, com cinco segundos de timeout, e grava apenas um código interno em caso de falha. O monitor agrupa os pedidos dos lotes em memória e volta a tentar no ciclo seguinte se o limite ou o bloqueio impedir a leitura. O ciclo horário recupera o saldo após reinício.
+
+`GET /api/communications/summary` lê o estado gravado. `POST /api/communications/sms-balance/refresh` devolve o saldo e o mesmo estado de leitura, incluindo durante o intervalo mínimo ou uma leitura concorrente. Os campos `smsBalanceReadAt` e `smsBalanceCheckedAt` indicam a última leitura bem-sucedida e a última tentativa. `smsBalanceStatus` é `ok`, `falhou` ou `desconhecido`, acompanhado de uma mensagem PT-PT quando aplicável.
+
 Ajuste Admin: ID de pedido, saldo e movimento na mesma transação; repetir na empresa devolve saldo pós-movimento original. Mesmo ID com operador/valor/motivo diferente: 409.
 
 Criar modelo: Idempotency-Key UUID conservado pela UI ao repetir. Mesmo gabinete/dados devolve modelo original e uma auditoria; dados diferentes com mesma chave: 409. Clientes antigos sem cabeçalho continuam suportados.
@@ -75,6 +79,7 @@ Criar modelo: Idempotency-Key UUID conservado pela UI ao repetir. Mesmo gabinete
 
 - Envio desligado/incompleto não produz sucesso nem identificadores simulados. `ExternalHttpSafety` só permite HTTPS para o fornecedor de um canal explicitamente pronto, nos clientes criados por `IHttpClientFactory`. O cliente `USenditCredentials` permite testar credenciais nos hosts uSendit permitidos sem exigir um canal pronto. Não acrescentar transportes alternativos com `new HttpClient`, SMTP ou sockets para contornar a barreira.
 - `GET /api/communications/{summary,health,logs,settings,templates}` permite Admin e Receção com sessão, módulo e gabinete autorizado. Alterar definições/modelos exige Admin e CSRF. Novos endpoints de funcionário são bloqueados por omissão. A API não expõe envio manual de campanhas.
+- O pedido de atualização do saldo exige a mesma autorização do resumo e CSRF.
 - Preferências têm versão, autor e auditoria. As regras de consentimento e recusa estão em [SMS-REGRAS-PRODUTO.md](SMS-REGRAS-PRODUTO.md).
 - Após conflito de versão, o formulário de preferências parte da versão atual e reaplica as escolhas locais por campo. Quando há uma escolha local e uma alteração concorrente no mesmo campo, o operador confirma o valor a aplicar antes de guardar.
 - Mudar o modelo de um evento automático para outro canal exige confirmação do impacto na entrega. Durante a atualização de modelos ou definições após conflito, a edição e a gravação desse formulário ficam bloqueadas até terminar a leitura.
