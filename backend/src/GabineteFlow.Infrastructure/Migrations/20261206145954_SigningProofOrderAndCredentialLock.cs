@@ -6,14 +6,17 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace GabineteFlow.Infrastructure.Migrations
 {
     /// <inheritdoc />
-    public partial class SigningUnlockFailuresPerRequest : Migration
+    public partial class SigningProofOrderAndCredentialLock : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropColumn(name: "FailedCount", table: "StaffPinCredentials");
-
-            migrationBuilder.DropColumn(name: "LockedUntilUtc", table: "StaffPinCredentials");
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "FailureWindowStartedAtUtc",
+                table: "StaffPinCredentials",
+                type: "timestamp with time zone",
+                nullable: true
+            );
 
             migrationBuilder.AddColumn<int>(
                 name: "UnlockFailedCount",
@@ -29,29 +32,26 @@ namespace GabineteFlow.Infrastructure.Migrations
                 type: "timestamp with time zone",
                 nullable: true
             );
+
+            migrationBuilder.AddColumn<long>(
+                name: "ProofSequence",
+                table: "SignedDocuments",
+                type: "bigint",
+                nullable: false,
+                defaultValue: 0L
+            );
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.DropColumn(name: "FailureWindowStartedAtUtc", table: "StaffPinCredentials");
+
             migrationBuilder.DropColumn(name: "UnlockFailedCount", table: "SigningRequests");
 
             migrationBuilder.DropColumn(name: "UnlockLockedUntilUtc", table: "SigningRequests");
 
-            migrationBuilder.AddColumn<int>(
-                name: "FailedCount",
-                table: "StaffPinCredentials",
-                type: "integer",
-                nullable: false,
-                defaultValue: 0
-            );
-
-            migrationBuilder.AddColumn<DateTimeOffset>(
-                name: "LockedUntilUtc",
-                table: "StaffPinCredentials",
-                type: "timestamp with time zone",
-                nullable: true
-            );
+            migrationBuilder.DropColumn(name: "ProofSequence", table: "SignedDocuments");
         }
     }
 }
