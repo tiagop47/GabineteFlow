@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { Session } from '../../core/auth';
 import { SmsBalance, SmsBalanceView } from './sms-balance';
 
@@ -33,6 +34,51 @@ function open(balance: SmsBalanceView, ready = true) {
 }
 
 describe('Créditos SMS', () => {
+  it('indica quando pode repetir uma atualização adiada', async () => {
+    const { card, fixture, http } = open(unknown);
+    http.expectOne({ method: 'POST', url: endpoint }).flush({
+      ...unknown,
+      smsCreditsAvailable: 45,
+      smsBalanceStatus: 'ok',
+      refreshDeferred: true,
+      nextRefreshAt: '2026-07-14T09:32:00Z',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(card.textContent).toContain('Atualizado há pouco; pode atualizar às 10:32');
+  });
+
+  it('consulta a leitura em curso até mostrar o saldo gravado sem repetir o POST', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { card, fixture, http } = open(unknown);
+      http.expectOne({ method: 'POST', url: endpoint }).flush({
+        ...unknown,
+        refreshDeferred: true,
+        refreshInProgress: true,
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      fixture.detectChanges();
+      expect(card.textContent).toContain('Leitura de saldo em curso');
+      http.expectNone(endpoint);
+      http.expectOne({ method: 'GET', url: '/api/communications/sms-balance' }).flush({
+        ...unknown,
+        smsCreditsAvailable: 32,
+        smsBalanceReadAt: new Date().toISOString(),
+        smsBalanceStatus: 'ok',
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      fixture.detectChanges();
+      expect(card.textContent).toContain('32');
+      expect(card.textContent).not.toContain('Leitura de saldo em curso');
+      fixture.destroy();
+      http.verify();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('atualiza ao abrir com leitura antiga e mostra zero quando confirmado', async () => {
     const old = new Date(Date.now() - 3 * 60_000).toISOString();
     const { card, fixture, http } = open({

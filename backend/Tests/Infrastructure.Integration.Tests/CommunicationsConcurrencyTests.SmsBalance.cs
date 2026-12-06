@@ -156,6 +156,8 @@ public sealed partial class CommunicationsConcurrencyTests
         {
             var concurrent = await next.RefreshAsync(company, default);
             Assert.True(concurrent.Deferred);
+            Assert.True(concurrent.Balance.RefreshInProgress);
+            Assert.Equal(now.AddMinutes(2), concurrent.Balance.NextRefreshAt);
             Assert.Null(concurrent.Balance.SmsCreditsAvailable);
             Assert.Equal(0, (await next.RefreshAsync(Guid.NewGuid(), default)).Balance.SmsCreditsAvailable);
         }
@@ -166,7 +168,11 @@ public sealed partial class CommunicationsConcurrencyTests
 
         Assert.Equal(42, (await running).Balance.SmsCreditsAvailable);
         clock.Set(now.AddSeconds(119));
-        Assert.Equal(42, (await next.RefreshAsync(company, default)).Balance.SmsCreditsAvailable);
+        var cooldown = await next.RefreshAsync(company, default);
+        Assert.True(cooldown.Deferred);
+        Assert.False(cooldown.Balance.RefreshInProgress);
+        Assert.Equal(now.AddMinutes(2), cooldown.Balance.NextRefreshAt);
+        Assert.Equal(42, cooldown.Balance.SmsCreditsAvailable);
         clock.Set(now.AddMinutes(2));
         var refreshed = (await next.RefreshAsync(company, default)).Balance;
         Assert.Equal(0, refreshed.SmsCreditsAvailable);

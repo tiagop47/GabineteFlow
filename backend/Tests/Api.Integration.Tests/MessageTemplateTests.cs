@@ -121,9 +121,12 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
     public async Task Communications_balance_refresh_requires_session_and_csrf_and_allows_reception()
     {
         const string url = "/api/communications/sms-balance/refresh";
+        const string statusUrl = "/api/communications/sms-balance";
         using var client = fixture.Client();
         using var anonymous = await Send(client, HttpMethod.Post, url, null);
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using var anonymousStatus = await client.GetAsync(statusUrl);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousStatus.StatusCode);
 
         using var login = await Send(
             client,
@@ -143,6 +146,8 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
         Assert.Null(balance.SmsBalanceReadAt);
         Assert.Null(balance.SmsBalanceCheckedAt);
         Assert.NotEmpty(balance.SmsBalanceMessage!);
+        var status = await client.GetFromJsonAsync<SmsBalanceView>(statusUrl);
+        Assert.Equal(balance, status);
 
         var summary = await client.GetFromJsonAsync<CommunicationsSummaryDto>("/api/communications/summary");
         Assert.Equal(balance.SmsBalanceStatus, summary!.SmsBalanceStatus);

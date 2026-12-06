@@ -61,6 +61,10 @@ public sealed class CommunicationsController(
     public async Task<ActionResult<CommunicationsSummaryDto>> GetSummary(CancellationToken ct) =>
         Ok(await communications.GetSummaryAsync(context.ClinicId, ct));
 
+    [HttpGet("sms-balance")]
+    public async Task<ActionResult<SmsBalanceView>> GetSmsBalance(CancellationToken ct) =>
+        Ok(await communications.GetSmsBalanceAsync(context.ClinicId, ct));
+
     [HttpPost("sms-balance/refresh")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("communications")]
     public async Task<ActionResult<SmsBalanceView>> RefreshSmsBalance(CancellationToken ct) =>
