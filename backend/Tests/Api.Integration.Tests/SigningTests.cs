@@ -997,6 +997,59 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Setting_a_pin_on_an_inactive_collaborator_is_refused()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var reception = await Employee(world, leader, "Reception");
+        var members = await leader.GetFromJsonAsync<PagedResult<TeamMemberView>>("/api/team/members");
+        var member = members!.Items.Single(x => x.Id == reception.Id);
+        using (
+            var deactivate = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{reception.Id}",
+                new UpdateTeamMember(member.Name, false, member.TransferBufferMinutes, member.Version)
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+
+        using (
+            var pin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{reception.Id}/pin",
+                new { pin = "2468" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NotFound, pin.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_first_time_pin_sets_do_not_conflict()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var reception = await Employee(world, leader, "Reception");
+
+        var responses = await Task.WhenAll(
+            Enumerable
+                .Range(0, 6)
+                .Select(i =>
+                    Send(
+                        leader,
+                        HttpMethod.Put,
+                        $"/api/team/members/{reception.Id}/pin",
+                        new { pin = $"1234{i}" }
+                    )
+                )
+        );
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode));
+        foreach (var response in responses)
+            response.Dispose();
+    }
+
+    [PostgresFact]
     public async Task Creating_or_opening_without_a_usable_exit_pin_is_refused_and_abandon_logs_out_both_sessions()
     {
         await using var world = await CreateWorld();
