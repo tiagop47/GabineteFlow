@@ -10,6 +10,12 @@ namespace GabineteFlow.Communications;
 /// current patient contact, and communication policy.</summary>
 internal sealed partial class OutboxProcessor
 {
+    private enum DispatchDenialKind
+    {
+        Rejected,
+        FailedBeforeRetry,
+    }
+
     /// <summary>PatientId: identity resolved by the server, so a changed contact cannot dodge the cooldown.
     /// CurrentRecipient: set when the patient's contact is no longer the one the message was planned for.</summary>
     private sealed record DispatchContext(
@@ -20,7 +26,8 @@ internal sealed partial class OutboxProcessor
         string? CurrentRecipient = null,
         string? TimeZone = null,
         DateTimeOffset? RetryDeadline = null,
-        string? RetryReason = null
+        string? RetryReason = null,
+        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected
     );
 
     private sealed record ResolvedRecipient(
@@ -29,12 +36,26 @@ internal sealed partial class OutboxProcessor
         Guid? PatientId = null,
         string? CurrentRecipient = null,
         DateTimeOffset? RetryDeadline = null,
-        string? RetryReason = null
+        string? RetryReason = null,
+        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected
     )
     {
-        public static ResolvedRecipient Deny(string reason) =>
-            new(reason, new RecipientPreferences(false, new(false, false), new(false, false)));
+        public static ResolvedRecipient Deny(
+            string reason,
+            DispatchDenialKind kind = DispatchDenialKind.Rejected
+        ) =>
+            new(
+                reason,
+                new RecipientPreferences(false, new(false, false), new(false, false)),
+                DenialKind: kind
+            );
     }
+
+    private sealed record BirthdayDateValidation(
+        string? Error,
+        string? RetryReason,
+        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected
+    );
 
     /// <summary>Rules again at send time: a reminder planned days ago must respect today's settings,
     /// preferences, licence and appointment state.</summary>
@@ -57,7 +78,8 @@ internal sealed partial class OutboxProcessor
             .SingleOrDefaultAsync(x => x.ClinicId == message.ClinicId, ct);
         var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
         var sender = ResolveSmsSender(services, settings);
-        DispatchContext Deny(string code) => new(code, clinic.Name, sender, TimeZone: clinic.TimeZone);
+        DispatchContext Deny(string code, DispatchDenialKind kind = DispatchDenialKind.Rejected) =>
+            new(code, clinic.Name, sender, TimeZone: clinic.TimeZone, DenialKind: kind);
 
         var configDenied = await ValidateChannelConfigurationAsync(
             db,
@@ -83,7 +105,7 @@ internal sealed partial class OutboxProcessor
             ct
         );
         if (recipient.Denied is not null)
-            return Deny(recipient.Denied);
+            return Deny(recipient.Denied, recipient.DenialKind);
 
         var decision = EvaluateSendPolicy(
             message,
@@ -341,7 +363,7 @@ internal sealed partial class OutboxProcessor
         if (patient is null || !patient.Active || patient.IsAnonymized)
             return ResolvedRecipient.Deny("paciente inexistente ou inativo");
 
-        var (birthDateError, retryReason) = await ValidateBirthdayDateAsync(
+        var birthDate = await ValidateBirthdayDateAsync(
             services,
             db,
             message,
@@ -350,8 +372,8 @@ internal sealed partial class OutboxProcessor
             channelReady,
             ct
         );
-        if (birthDateError is not null)
-            return ResolvedRecipient.Deny(birthDateError);
+        if (birthDate.Error is not null)
+            return ResolvedRecipient.Deny(birthDate.Error, birthDate.DenialKind);
 
         var (contactError, currentRecipient) = ResolveBirthdayContact(message, patient.Phone);
         if (contactError is not null)
@@ -369,7 +391,14 @@ internal sealed partial class OutboxProcessor
             new(false, granted?.BirthdaySmsAllowed ?? true),
             new(false, false)
         );
-        return new ResolvedRecipient(null, preferences, birthdayPatient, currentRecipient, end, retryReason);
+        return new ResolvedRecipient(
+            null,
+            preferences,
+            birthdayPatient,
+            currentRecipient,
+            end,
+            birthDate.RetryReason
+        );
     }
 
     private static (string? Error, Guid PatientId, DateOnly Day, DateTimeOffset End) ValidateBirthdayWindow(
@@ -411,7 +440,7 @@ internal sealed partial class OutboxProcessor
             .OrderByDescending(x => x.VerifiedAt)
             .ThenByDescending(x => x.Id);
 
-    private static async Task<(string? Error, string? RetryReason)> ValidateBirthdayDateAsync(
+    private static async Task<BirthdayDateValidation> ValidateBirthdayDateAsync(
         IServiceProvider services,
         DbContext db,
         OutboxMessage message,
@@ -432,7 +461,7 @@ internal sealed partial class OutboxProcessor
         {
             // While the SMS channel is down only the external read can wait.
             if (!channelReady)
-                return (null, null);
+                return new(null, null);
             return await ValidateXdBirthdayAsync(services, link, day, ct);
         }
 
@@ -440,14 +469,12 @@ internal sealed partial class OutboxProcessor
             message.BirthdayConnectionId is not null
             || await db.Set<ExternalCustomerReference>().AnyAsync(x => x.PatientId == patient.Id, ct)
         )
-            return ("ligação XD alterada ou noutro gabinete", null);
+            return new("ligação XD alterada ou noutro gabinete", null);
 
-        return (BirthdayDateError(patient.BirthDate, day), null);
+        return new(BirthdayDateError(patient.BirthDate, day), null);
     }
 
-    private const string XdBirthdayNotConfigured = "a ligação XD não está configurada.";
-
-    private static async Task<(string? Error, string? RetryReason)> ValidateXdBirthdayAsync(
+    private static async Task<BirthdayDateValidation> ValidateXdBirthdayAsync(
         IServiceProvider services,
         ExternalCustomerReference link,
         DateOnly day,
@@ -455,7 +482,7 @@ internal sealed partial class OutboxProcessor
     )
     {
         if (services.GetService<IBirthdaySource>() is not { } birthdaySource)
-            return ("fonte XD indisponível", null);
+            return new("fonte XD indisponível", null);
         BirthdaySourceSnapshot snapshot;
         try
         {
@@ -463,20 +490,20 @@ internal sealed partial class OutboxProcessor
         }
         catch (XdNotConfiguredException)
         {
-            return (XdBirthdayNotConfigured, null);
+            return new("a ligação XD não está configurada.", null, DispatchDenialKind.FailedBeforeRetry);
         }
         catch (XdUnavailableException)
         {
-            return (null, "Não foi possível confirmar o aniversário no XD; nova tentativa automática.");
+            return new(null, "Não foi possível confirmar o aniversário no XD; nova tentativa automática.");
         }
         if (snapshot.ConnectionId != link.ConnectionId)
-            return ("sem ligação XD atual", null);
+            return new("sem ligação XD atual", null);
         var birthDate = snapshot
             .Customers.FirstOrDefault(x =>
                 string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
             )
             ?.BirthDate;
-        return (BirthdayDateError(birthDate, day), null);
+        return new(BirthdayDateError(birthDate, day), null);
     }
 
     private static string? BirthdayDateError(DateOnly? birthDate, DateOnly day) =>
