@@ -70,9 +70,18 @@ public sealed partial class DocumentSigningService
         var head =
             await db
                 .SignedDocuments.Where(x => x.ClinicId == tenant.EstablishmentId && x.Id == id)
-                .Select(x => new { x.PatientId, x.OrganizationId })
+                .Select(x => new
+                {
+                    x.PatientId,
+                    x.OrganizationId,
+                    x.SignedAtUtc,
+                    x.OptionsJson,
+                })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
+        // A revocation can only reach the channels this proof actually granted.
+        if (!ScopeGranted(SigningDocumentRenderer.ParseChoices(head.OptionsJson), scope))
+            throw new DomainException("Este documento não concedeu o âmbito indicado.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AvailabilityRepository.LockPatientAsync(db, tenant.EstablishmentId, head.PatientId, ct);
         var existing = await db
@@ -93,23 +102,96 @@ public sealed partial class DocumentSigningService
         );
         db.DocumentRevocations.Add(revocation);
         db.AuditEntries.Add(new(tenant.EstablishmentId, tenant.UserId, "SignedDocument.Revoked", id, now));
+        // A channel only switches off when no newer, still-valid proof of the same patient grants it.
         await preferences.ApplyPromotionalConsentAsync(
             tenant.EstablishmentId,
             tenant.UserId,
             head.OrganizationId,
             head.PatientId,
-            scope is DocumentRevocationScope.PromotionalSms or DocumentRevocationScope.PromotionalAll
-                ? false
-                : null,
-            scope is DocumentRevocationScope.PromotionalEmail or DocumentRevocationScope.PromotionalAll
-                ? false
-                : null,
+            await ConsentAfterRevocationAsync(
+                head.OrganizationId,
+                head.PatientId,
+                head.SignedAtUtc,
+                scope,
+                DocumentRevocationScope.PromotionalSms,
+                ct
+            ),
+            await ConsentAfterRevocationAsync(
+                head.OrganizationId,
+                head.PatientId,
+                head.SignedAtUtc,
+                scope,
+                DocumentRevocationScope.PromotionalEmail,
+                ct
+            ),
             ct
         );
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return (RevocationView(revocation), true);
     }
+
+    /// <summary>Null leaves the stored consent untouched; false withdraws it. A newer proof that still
+    /// grants the channel keeps it on, so revoking an older document changes nothing for the patient.</summary>
+    private async Task<bool?> ConsentAfterRevocationAsync(
+        Guid organizationId,
+        Guid patientId,
+        DateTimeOffset signedAtUtc,
+        DocumentRevocationScope revokedScope,
+        DocumentRevocationScope channel,
+        CancellationToken ct
+    )
+    {
+        var covered = revokedScope == DocumentRevocationScope.PromotionalAll || revokedScope == channel;
+        if (!covered)
+            return null;
+        return await NewerGrantingProofExistsAsync(organizationId, patientId, signedAtUtc, channel, ct)
+            ? null
+            : false;
+    }
+
+    private async Task<bool> NewerGrantingProofExistsAsync(
+        Guid organizationId,
+        Guid patientId,
+        DateTimeOffset signedAtUtc,
+        DocumentRevocationScope channel,
+        CancellationToken ct
+    )
+    {
+        var candidates = await db
+            .SignedDocuments.AsNoTracking()
+            .Where(x =>
+                x.OrganizationId == organizationId && x.PatientId == patientId && x.SignedAtUtc > signedAtUtc
+            )
+            .Select(x => new { x.Id, x.OptionsJson })
+            .ToListAsync(ct);
+        var granting = candidates
+            .Where(x => ChannelGranted(SigningDocumentRenderer.ParseChoices(x.OptionsJson), channel))
+            .Select(x => x.Id)
+            .ToList();
+        if (granting.Count == 0)
+            return false;
+        var revoked = await db
+            .DocumentRevocations.AsNoTracking()
+            .Where(x =>
+                x.OrganizationId == organizationId
+                && granting.Contains(x.SignedDocumentId)
+                && (x.Scope == channel || x.Scope == DocumentRevocationScope.PromotionalAll)
+            )
+            .Select(x => x.SignedDocumentId)
+            .ToListAsync(ct);
+        return granting.Except(revoked).Any();
+    }
+
+    private static bool ScopeGranted(SigningChoices choices, DocumentRevocationScope scope) =>
+        scope == DocumentRevocationScope.PromotionalAll
+            ? choices.PromotionalSms == true && choices.PromotionalEmail == true
+            : ChannelGranted(choices, scope);
+
+    private static bool ChannelGranted(SigningChoices choices, DocumentRevocationScope channel) =>
+        channel == DocumentRevocationScope.PromotionalSms ? choices.PromotionalSms == true
+        : channel == DocumentRevocationScope.PromotionalEmail ? choices.PromotionalEmail == true
+        : choices.PromotionalSms == true && choices.PromotionalEmail == true;
 
     public async Task<IReadOnlyList<SignedDocumentExport>> ExportPatientAsync(
         Guid organizationId,
