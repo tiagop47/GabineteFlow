@@ -90,49 +90,44 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
     public Task RefundAsync(Guid organizationId, Guid messageId, string reason, CancellationToken ct) =>
         InTransactionAsync(
             async (connection, tx) =>
-            {
-                if (await LockWalletAsync(connection, tx, organizationId, ct) is null)
-                    return (true, false);
-                var reserved = await ReservedAsync(connection, tx, organizationId, messageId, ct);
-                if (
-                    reserved is null
-                    || await HasEntryAsync(
-                        connection,
-                        tx,
-                        organizationId,
-                        messageId,
-                        SmsLedgerKind.Refund,
-                        ct
-                    )
-                    || await HasEntryAsync(
-                        connection,
-                        tx,
-                        organizationId,
-                        messageId,
-                        SmsLedgerKind.Settle,
-                        ct
-                    )
-                )
-                    return (true, false);
-                var after = await CreditAsync(connection, tx, organizationId, reserved.Value, ct);
-                return (
-                    true,
-                    await InsertEntryAsync(
-                        connection,
-                        tx,
-                        organizationId,
-                        reserved.Value,
-                        SmsLedgerKind.Refund,
-                        Reason(reason),
-                        messageId,
-                        SystemActor,
-                        after,
-                        ct
-                    )
-                );
-            },
+                (true, await RefundInTransactionAsync(connection, tx, organizationId, messageId, reason, ct)),
             ct
         );
+
+    // Dispatch calls this inside the transaction that marks a message Failed so a crash after commit never
+    // leaves reserved SMS credits un-refunded. Lock order: outbox -> quotas/reservations -> sms_wallets.
+    internal async Task<bool> RefundInTransactionAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction tx,
+        Guid organizationId,
+        Guid messageId,
+        string reason,
+        CancellationToken ct
+    )
+    {
+        if (await LockWalletAsync(connection, tx, organizationId, ct) is null)
+            return false;
+        var reserved = await ReservedAsync(connection, tx, organizationId, messageId, ct);
+        if (
+            reserved is null
+            || await HasEntryAsync(connection, tx, organizationId, messageId, SmsLedgerKind.Refund, ct)
+            || await HasEntryAsync(connection, tx, organizationId, messageId, SmsLedgerKind.Settle, ct)
+        )
+            return false;
+        var after = await CreditAsync(connection, tx, organizationId, reserved.Value, ct);
+        return await InsertEntryAsync(
+            connection,
+            tx,
+            organizationId,
+            reserved.Value,
+            SmsLedgerKind.Refund,
+            Reason(reason),
+            messageId,
+            SystemActor,
+            after,
+            ct
+        );
+    }
 
     public Task SettleAsync(Guid organizationId, Guid messageId, int? creditsSpent, CancellationToken ct) =>
         InTransactionAsync(
