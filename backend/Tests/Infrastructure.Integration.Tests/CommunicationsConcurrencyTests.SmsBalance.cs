@@ -7,11 +7,42 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed partial class CommunicationsConcurrencyTests
 {
+    [PostgresFact]
+    public async Task SmsBalance_logs_only_internal_provider_failure_codes()
+    {
+        var company = Guid.NewGuid();
+        var now = new DateTimeOffset(2031, 6, 1, 10, 0, 0, TimeSpan.Zero);
+        var clock = new StaticClock(now);
+        var log = new BalanceLog();
+        var sms = new ControllableSmsGateway
+        {
+            OnReadBalanceAsync = _ =>
+                Task.FromResult<(int?, string?)>((null, "usendit_authentication_refused")),
+        };
+        await using var host = CreateBalanceHost(sms, clock, logger: log);
+        var refresh = host.Services.GetRequiredService<SmsBalanceRefresh>();
+        await refresh.RefreshAsync(company, default);
+        var refused = Assert.Single(log.Warnings);
+        Assert.Equal(company, refused["OrganizationId"]);
+        Assert.Equal("usendit_authentication_refused", refused["ErrorCode"]);
+
+        const string privateText = "usendit_http_synthetic@example.invalid";
+        sms.OnReadBalanceAsync = _ => Task.FromResult<(int?, string?)>((null, privateText));
+        clock.Set(now.AddMinutes(2));
+        await refresh.RefreshAsync(company, default);
+        Assert.Equal("balance_unavailable", log.Warnings.Last()["ErrorCode"]);
+        Assert.DoesNotContain(
+            log.Warnings.SelectMany(entry => entry.Values),
+            value => value?.ToString()?.Contains(privateText, StringComparison.Ordinal) == true
+        );
+    }
+
     [PostgresFact]
     public async Task Outbox_restore_override_keeps_live_sms_pending_without_contacting_provider()
     {
@@ -254,7 +285,8 @@ public sealed partial class CommunicationsConcurrencyTests
         bool stored = true,
         string? mode = "Sandbox",
         string? deliveryOverride = null,
-        SavedBalanceAccount? savedAccount = null
+        SavedBalanceAccount? savedAccount = null,
+        ILogger<SmsBalanceRefresh>? logger = null
     ) =>
         fixture.Factory.WithWebHostBuilder(builder =>
         {
@@ -281,10 +313,34 @@ public sealed partial class CommunicationsConcurrencyTests
                 services.AddSingleton(new SmsAccountConfiguration(baseline, stored, singleAccount: !stored));
                 services.RemoveAll<ISmsGateway>();
                 services.AddSingleton<ISmsGateway>(sms);
+                if (logger is not null)
+                    services.AddSingleton(logger);
                 services.RemoveAll<ICommunicationsLicensing>();
                 services.AddSingleton<ICommunicationsLicensing, AllLicensed>();
             });
         });
+
+    private sealed class BalanceLog : ILogger<SmsBalanceRefresh>
+    {
+        public List<Dictionary<string, object?>> Warnings { get; } = [];
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Warning;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        )
+        {
+            if (IsEnabled(logLevel) && state is IEnumerable<KeyValuePair<string, object?>> properties)
+                Warnings.Add(properties.ToDictionary());
+        }
+    }
 
     private sealed class SavedBalanceAccount(string? mode) : ISmsAccountSource
     {

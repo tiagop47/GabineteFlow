@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -96,14 +97,16 @@ internal sealed class SmsBalanceRefresh(
         using var timeout = new CancellationTokenSource(ProviderTimeout, clock);
         try
         {
-            var (credits, _) = await reader.ReadBalanceAsync(timeout.Token);
+            var (credits, error) = await reader.ReadBalanceAsync(timeout.Token);
             if (timeout.IsCancellationRequested)
-                return (null, "balance_timeout");
-            return credits is >= 0 ? (credits, null) : (null, "balance_unavailable");
+                return ProviderFailure(organization, "balance_timeout", "balance_timeout");
+            return credits is >= 0
+                ? (credits, null)
+                : ProviderFailure(organization, SafeProviderError(error), "balance_unavailable");
         }
         catch (OperationCanceledException) when (timeout.IsCancellationRequested)
         {
-            return (null, "balance_timeout");
+            return ProviderFailure(organization, "balance_timeout", "balance_timeout");
         }
         catch (Exception ex)
         {
@@ -114,6 +117,50 @@ internal sealed class SmsBalanceRefresh(
             );
             return (null, "balance_unavailable");
         }
+    }
+
+    private (int? Credits, string Failure) ProviderFailure(
+        Guid organization,
+        string errorCode,
+        string failure
+    )
+    {
+        logger.LogWarning(
+            "SMS balance provider check failed for {OrganizationId} ({ErrorCode}).",
+            organization,
+            errorCode
+        );
+        return (null, failure);
+    }
+
+    private static string SafeProviderError(string? error) =>
+        error switch
+        {
+            "usendit_authentication_refused"
+            or "usendit_invalid_balance"
+            or "usendit_invalid_response"
+            or "usendit_not_configured"
+            or "usendit_unavailable"
+            or "usendit_unreachable"
+            or "usendit_timeout"
+            or "external_http_blocked" => error,
+            _ when IsProviderHttpError(error) => error!,
+            _ => "balance_unavailable",
+        };
+
+    private static bool IsProviderHttpError(string? error)
+    {
+        const string prefix = "usendit_http_";
+        return error is not null
+            && error.Length == prefix.Length + 3
+            && error.StartsWith(prefix, StringComparison.Ordinal)
+            && int.TryParse(
+                error.AsSpan(prefix.Length),
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out var status
+            )
+            && status is >= 100 and <= 599;
     }
 
     // The upsert commits the lease before authentication opens a connection to uSendit.
