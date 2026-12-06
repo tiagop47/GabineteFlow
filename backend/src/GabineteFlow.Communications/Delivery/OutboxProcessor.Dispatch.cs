@@ -13,20 +13,8 @@ internal sealed partial class OutboxProcessor
     private async Task DispatchAsync(IServiceProvider services, Claimed item, CancellationToken ct)
     {
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
-        db.ChangeTracker.Clear();
-        // Load with CancellationToken.None so a cancellation right after claim still enters the try/finally
-        // block and postpones back to Pending instead of stranding the row in Processing.
-        var message = await db.Set<OutboxMessage>()
-            .SingleAsync(
-                x => x.Id == item.Id && x.OrganizationId == item.OrganizationId,
-                CancellationToken.None
-            );
-        var attempt = new DispatchAttempt(
-            message,
-            services.GetRequiredService<ISmsCredits>(),
-            services.GetRequiredService<IRecipientCooldown>(),
-            services.GetRequiredService<ISendSafeguards>()
-        );
+        var attempt = await LoadDispatchAttemptAsync(services, db, item);
+        var message = attempt.Message;
         var attempted = false;
         try
         {
@@ -38,29 +26,19 @@ internal sealed partial class OutboxProcessor
 
             if (RejectExpiredMessage(attempt))
                 return;
-            var channelReady = accountLoad.UnreadyReason is null && gate.ChannelReady(message.Channel);
-            var mandatorySms = HasMandatorySmsDeadline(message);
-            var context = await ResolveSendContextAsync(
-                services,
-                db,
-                attempt,
-                channelReady,
-                mandatorySms,
-                accountLoad.UnreadyReason,
-                ct
-            );
+            var context = await ResolveSendContextAsync(services, db, attempt, accountLoad.UnreadyReason, ct);
             if (context is null)
                 return;
-            if (!await CheckRecipientAndProviderAsync(attempt, context, mandatorySms, ct))
+            if (!await CheckRecipientAndProviderAsync(attempt, context, ct))
                 return;
 
             var sms = message.Channel == "sms";
-            var reserved = await ReserveQuotaAndCreditsAsync(attempt, context, sms, mandatorySms, ct);
+            var reserved = await ReserveQuotaAndCreditsAsync(attempt, context, sms, ct);
             if (reserved is null)
                 return;
-            if (!await ReserveCooldownAsync(attempt, context, sms, ct))
+            if (!await ReserveCooldownAsync(attempt, context, ct))
                 return;
-            if (!await PrepareProviderRequestAsync(db, item, attempt, context, sms, ct))
+            if (!await PrepareProviderRequestAsync(db, item, attempt, context, ct))
                 return;
 
             // From here the request may have arrived, even when the call throws.
@@ -82,6 +60,27 @@ internal sealed partial class OutboxProcessor
         }
     }
 
+    private static async Task<DispatchAttempt> LoadDispatchAttemptAsync(
+        IServiceProvider services,
+        DbContext db,
+        Claimed item
+    )
+    {
+        db.ChangeTracker.Clear();
+        // Even after cancellation, load the claim so dispatch can return it to Pending.
+        var message = await db.Set<OutboxMessage>()
+            .SingleAsync(
+                x => x.Id == item.Id && x.OrganizationId == item.OrganizationId,
+                CancellationToken.None
+            );
+        return new DispatchAttempt(
+            message,
+            services.GetRequiredService<ISmsCredits>(),
+            services.GetRequiredService<IRecipientCooldown>(),
+            services.GetRequiredService<ISendSafeguards>()
+        );
+    }
+
     private sealed class DispatchAttempt(
         OutboxMessage message,
         ISmsCredits credits,
@@ -96,7 +95,13 @@ internal sealed partial class OutboxProcessor
         public bool CooldownReserved { get; set; }
         public bool ReleaseCooldownOnCommit { get; set; }
         public bool ProviderNotReached { get; set; }
-        public string? RefundReason { get; set; }
+        public string? RefundReason { get; private set; }
+
+        public void SetSmsRefundReason(string reason)
+        {
+            if (Message.Channel == "sms")
+                RefundReason = reason;
+        }
     }
 
     private sealed record AccountLoadResult(
@@ -147,7 +152,7 @@ internal sealed partial class OutboxProcessor
                 clock.GetUtcNow()
             );
             if (attempt.Message.Status == OutboxMessageStatus.Failed)
-                attempt.RefundReason = "Conta SMS da organização ilegível";
+                attempt.SetSmsRefundReason("Conta SMS da organização ilegível");
             return new(false, null);
         }
     }
@@ -191,7 +196,7 @@ internal sealed partial class OutboxProcessor
         if (message.ExpiresAt is { } expires && expires <= clock.GetUtcNow())
         {
             message.MarkRejected("Não enviado: o dia do aniversário terminou.", clock.GetUtcNow());
-            attempt.RefundReason = "SMS de aniversário expirado";
+            attempt.SetSmsRefundReason("SMS de aniversário expirado");
             return true;
         }
         return false;
@@ -201,14 +206,13 @@ internal sealed partial class OutboxProcessor
         IServiceProvider services,
         DbContext db,
         DispatchAttempt attempt,
-        bool channelReady,
-        bool mandatorySms,
         string? unreadyReason,
         CancellationToken ct
     )
     {
         var message = attempt.Message;
-        if (!channelReady && !mandatorySms)
+        var channelReady = unreadyReason is null && gate.ChannelReady(message.Channel);
+        if (!channelReady && !HasMandatorySmsDeadline(message))
         {
             // The channel lost a setting after this message was planned: it waits, nothing is attempted.
             message.Postpone(clock.GetUtcNow().AddMinutes(15));
@@ -226,23 +230,15 @@ internal sealed partial class OutboxProcessor
         {
             message.MarkRejected("Não enviado: " + denied, clock.GetUtcNow());
             // A retry may hold the reservation of an earlier attempt that never reached the provider.
-            if (message.Channel == "sms")
-                attempt.RefundReason = "SMS não enviado: " + denied;
+            attempt.SetSmsRefundReason("SMS não enviado: " + denied);
             return null;
         }
-        if (!channelReady || context.RetryReason is not null)
+        var retryReason = channelReady
+            ? context.RetryReason
+            : unreadyReason ?? "Canal por configurar; ver o estado dos envios em Comunicações.";
+        if (retryReason is not null)
         {
-            MarkNotAttempted(
-                message,
-                context.RetryReason
-                    ?? unreadyReason
-                    ?? "Canal por configurar; ver o estado dos envios em Comunicações.",
-                clock.GetUtcNow(),
-                context.RetryDeadline,
-                context.TimeZone
-            );
-            if (message.Status == OutboxMessageStatus.Failed)
-                attempt.RefundReason = "SMS sem horário útil para nova tentativa";
+            ScheduleProvenRetry(attempt, context, retryReason);
             return null;
         }
         if (context.RetryDeadline is { } retryDeadline && message.AttemptCount > 0)
@@ -262,6 +258,14 @@ internal sealed partial class OutboxProcessor
         return context;
     }
 
+    private void ScheduleProvenRetry(DispatchAttempt attempt, DispatchContext context, string reason)
+    {
+        var message = attempt.Message;
+        MarkNotAttempted(message, reason, clock.GetUtcNow(), context.RetryDeadline, context.TimeZone);
+        if (message.Status == OutboxMessageStatus.Failed)
+            attempt.SetSmsRefundReason("SMS sem horário útil para nova tentativa");
+    }
+
     private void Postpone(DispatchAttempt attempt, DispatchContext context, DateTimeOffset next)
     {
         var message = attempt.Message;
@@ -277,28 +281,25 @@ internal sealed partial class OutboxProcessor
         else
         {
             message.FailBeforeRetry(RetryDeadlinePassed, clock.GetUtcNow());
-            if (message.Channel == "sms")
-                attempt.RefundReason = "SMS sem horário útil para nova tentativa";
+            attempt.SetSmsRefundReason("SMS sem horário útil para nova tentativa");
         }
     }
 
     private async Task<bool> CheckRecipientAndProviderAsync(
         DispatchAttempt attempt,
         DispatchContext context,
-        bool mandatorySms,
         CancellationToken ct
     )
     {
         var message = attempt.Message;
         if (!attempt.Safeguards.RecipientAllowed(message.Channel, message.Recipient))
         {
-            // Sandbox / first launch: only listed recipients receive anything. Nothing was reserved yet.
+            // A prior attempt may have kept a wallet reservation for this message.
             message.MarkRejected(
                 "Não enviado: destinatário fora da lista de destinatários permitidos.",
                 clock.GetUtcNow()
             );
-            if (mandatorySms)
-                attempt.RefundReason = "Destinatário fora da lista permitida";
+            attempt.SetSmsRefundReason("Destinatário fora da lista permitida");
             return false;
         }
         if (await attempt.Safeguards.BlockedUntilAsync(message.Channel, ct) is { } blockedUntil)
@@ -314,7 +315,6 @@ internal sealed partial class OutboxProcessor
         DispatchAttempt attempt,
         DispatchContext context,
         bool sms,
-        bool mandatorySms,
         CancellationToken ct
     )
     {
@@ -326,8 +326,7 @@ internal sealed partial class OutboxProcessor
                 "Não enviado: preço por segmento SMS não confirmado (USendit:CreditsPerSegment…).",
                 clock.GetUtcNow()
             );
-            if (mandatorySms)
-                attempt.RefundReason = "Preço por segmento SMS não confirmado";
+            attempt.SetSmsRefundReason("Preço por segmento SMS não confirmado");
             return null;
         }
         var reserved = sms
@@ -371,7 +370,6 @@ internal sealed partial class OutboxProcessor
     private async Task<bool> ReserveCooldownAsync(
         DispatchAttempt attempt,
         DispatchContext context,
-        bool sms,
         CancellationToken ct
     )
     {
@@ -402,8 +400,8 @@ internal sealed partial class OutboxProcessor
                 "Aguardar: mensagem recente para este destinatário ou evento já reservado.",
                 clock.GetUtcNow()
             );
-            if (sms && message.Status == OutboxMessageStatus.Failed)
-                attempt.RefundReason = "Bloqueado pelo intervalo entre mensagens";
+            if (message.Status == OutboxMessageStatus.Failed)
+                attempt.SetSmsRefundReason("Bloqueado pelo intervalo entre mensagens");
             return false;
         }
         return true;
@@ -414,7 +412,6 @@ internal sealed partial class OutboxProcessor
         Claimed item,
         DispatchAttempt attempt,
         DispatchContext context,
-        bool sms,
         CancellationToken ct
     )
     {
@@ -436,8 +433,7 @@ internal sealed partial class OutboxProcessor
             );
             // Deferred to CompleteDispatchAsync so a worker that lost its claim never releases or refunds.
             attempt.ReleaseCooldownOnCommit = true;
-            if (sms)
-                attempt.RefundReason = "Mensagem retirada antes do pedido";
+            attempt.SetSmsRefundReason("Mensagem retirada antes do pedido");
             return false;
         }
         ct.ThrowIfCancellationRequested();
