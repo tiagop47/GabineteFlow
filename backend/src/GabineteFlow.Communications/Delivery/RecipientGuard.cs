@@ -1,6 +1,7 @@
 using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
 
@@ -155,7 +156,12 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         return new(acquired, remaining);
     }
 
-    public async Task ReleaseAsync(Guid organizationId, string channel, string eventKey, CancellationToken ct)
+    private const string ReleaseReservationSql = $"""
+        DELETE FROM {CommunicationsSchema.Name}.communication_reservations
+        WHERE "OrganizationId" = @organizationId AND "Channel" = @channel AND "EventKey" = @eventKey
+        """;
+
+    private static string EventHash(IConfiguration configuration, Guid organizationId, string eventKey)
     {
         var secret = configuration["Communications:RecipientHashKey"];
         if (
@@ -165,12 +171,17 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             || secret.Length < 32
         )
             throw new ArgumentException("Empresa, evento de negócio ou chave de reserva inválidos.");
-        var hash = Convert.ToHexString(
+        return Convert.ToHexString(
             HMACSHA256.HashData(
                 Encoding.UTF8.GetBytes(secret),
                 Encoding.UTF8.GetBytes($"{organizationId:N}:event:{eventKey.Trim()}")
             )
         );
+    }
+
+    public async Task ReleaseAsync(Guid organizationId, string channel, string eventKey, CancellationToken ct)
+    {
+        var hash = EventHash(configuration, organizationId, eventKey);
         await using var command = dataSource.CreateCommand(
             $"""
             DELETE FROM {CommunicationsSchema.Name}.communication_reservations
@@ -181,6 +192,27 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         command.Parameters.Add(new() { Value = channel.Trim().ToLowerInvariant() });
         command.Parameters.Add(new() { Value = hash });
         await command.ExecuteNonQueryAsync(ct);
+    }
+
+    // Dispatch calls this inside the transaction that relinquishes Processing so a crash or concurrent claim
+    // can never observe Pending while the EventKey reservation is still present.
+    internal static Task<int> ReleaseReservationAsync(
+        DbContext db,
+        IConfiguration configuration,
+        OutboxMessage message,
+        CancellationToken ct
+    )
+    {
+        var hash = EventHash(configuration, message.OrganizationId, message.EventKey);
+        return db.Database.ExecuteSqlRawAsync(
+            ReleaseReservationSql,
+            [
+                new NpgsqlParameter("organizationId", message.OrganizationId),
+                new NpgsqlParameter("channel", message.Channel.Trim().ToLowerInvariant()),
+                new NpgsqlParameter("eventKey", hash),
+            ],
+            ct
+        );
     }
 
     public static string NormalizeRecipient(string channel, string recipient)

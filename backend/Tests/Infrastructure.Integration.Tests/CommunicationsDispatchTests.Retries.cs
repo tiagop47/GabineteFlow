@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -6,11 +7,14 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
@@ -711,6 +715,126 @@ public sealed partial class CommunicationsDispatchTests
             {
                 ReleaseCalls++;
                 return Task.CompletedTask;
+            }
+        }
+
+        [PostgresFact]
+        public async Task Cooldown_release_commits_atomically_with_pending_transition()
+        {
+            const string phone = "+351912000488";
+            var observedPendingCommit = false;
+            var reservationsVisibleAtCommit = -1;
+            Guid targetMessageId = Guid.Empty;
+            Guid targetOrganizationId = Guid.Empty;
+            NpgsqlDataSource? observerDataSource = null;
+
+            var interceptor = new CommitObserverInterceptor(async ct =>
+            {
+                if (targetMessageId == Guid.Empty || observerDataSource is null)
+                    return;
+                await using var statusCmd = observerDataSource.CreateCommand(
+                    """SELECT "Status" FROM communications.outbox_messages WHERE "Id" = $1"""
+                );
+                statusCmd.Parameters.Add(new() { Value = targetMessageId });
+                var status = await statusCmd.ExecuteScalarAsync(ct);
+                if (status is int s && s == (int)OutboxMessageStatus.Pending)
+                {
+                    observedPendingCommit = true;
+                    await using var countCmd = observerDataSource.CreateCommand(
+                        """SELECT COUNT(*) FROM communications.communication_reservations WHERE "OrganizationId" = $1"""
+                    );
+                    countCmd.Parameters.Add(new() { Value = targetOrganizationId });
+                    reservationsVisibleAtCommit = Convert.ToInt32(await countCmd.ExecuteScalarAsync(ct));
+                }
+            });
+
+            var (factory, sms, _, organization, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                {
+                    services.ConfigureDbContext<ApplicationDbContext>(options =>
+                        options.AddInterceptors(interceptor)
+                    );
+                }
+            );
+            await using var ownedFactory = factory;
+            targetOrganizationId = organization;
+            targetMessageId = reminder.Id;
+            observerDataSource = bookings.Ledger;
+
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_unreachable"));
+            var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+            Assert.True(observedPendingCommit);
+            Assert.Equal(0, reservationsVisibleAtCommit);
+        }
+
+        [PostgresFact]
+        public async Task Credit_refund_commits_atomically_with_failed_transition()
+        {
+            const string phone = "+351912000487";
+            var observedFailedCommit = false;
+            int? balanceVisibleAtCommit = null;
+            Guid targetMessageId = Guid.Empty;
+            Guid targetOrganizationId = Guid.Empty;
+            NpgsqlDataSource? observerDataSource = null;
+
+            var interceptor = new CommitObserverInterceptor(async ct =>
+            {
+                if (targetMessageId == Guid.Empty || observerDataSource is null)
+                    return;
+                await using var statusCmd = observerDataSource.CreateCommand(
+                    """SELECT "Status" FROM communications.outbox_messages WHERE "Id" = $1"""
+                );
+                statusCmd.Parameters.Add(new() { Value = targetMessageId });
+                var status = await statusCmd.ExecuteScalarAsync(ct);
+                if (status is int s && s == (int)OutboxMessageStatus.Failed)
+                {
+                    observedFailedCommit = true;
+                    await using var balCmd = observerDataSource.CreateCommand(
+                        """SELECT "Balance" FROM communications.sms_wallets WHERE "OrganizationId" = $1"""
+                    );
+                    balCmd.Parameters.Add(new() { Value = targetOrganizationId });
+                    balanceVisibleAtCommit = await balCmd.ExecuteScalarAsync(ct) as int?;
+                }
+            });
+
+            var (factory, sms, _, organization, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                {
+                    services.ConfigureDbContext<ApplicationDbContext>(options =>
+                        options.AddInterceptors(interceptor)
+                    );
+                }
+            );
+            await using var ownedFactory = factory;
+            var credits = factory.Services.GetRequiredService<ISmsCredits>();
+            var balanceBefore = await credits.BalanceAsync(organization, default);
+            targetOrganizationId = organization;
+            targetMessageId = reminder.Id;
+            observerDataSource = bookings.Ledger;
+
+            sms.Results.Enqueue(new(DeliveryOutcome.Rejected, ErrorCode: "usendit_http_400"));
+            var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+            Assert.True(observedFailedCommit);
+            Assert.Equal(balanceBefore, balanceVisibleAtCommit);
+        }
+
+        private sealed class CommitObserverInterceptor(Func<CancellationToken, Task> onCommitted)
+            : DbTransactionInterceptor
+        {
+            public override async Task TransactionCommittedAsync(
+                DbTransaction transaction,
+                TransactionEndEventData eventData,
+                CancellationToken cancellationToken = default
+            )
+            {
+                await onCommitted(cancellationToken);
+                await base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
             }
         }
 
