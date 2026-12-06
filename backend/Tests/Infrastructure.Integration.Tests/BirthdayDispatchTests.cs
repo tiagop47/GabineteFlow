@@ -906,6 +906,61 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
         ) => throw new InvalidOperationException("Falha sintética ao ler conta SMS");
     }
 
+    private sealed class CountingThrowingBirthdaySource : IBirthdaySource
+    {
+        public int Calls { get; private set; }
+
+        public Task<BirthdaySourceSnapshot> ReadAsync(
+            Guid clinicId,
+            IReadOnlyCollection<string> customerKeys,
+            CancellationToken ct
+        )
+        {
+            Calls++;
+            throw new InvalidOperationException("XD indisponível durante retry");
+        }
+    }
+
+    [PostgresFact]
+    public async Task Unreadable_sms_account_skips_xd_read_during_mandatory_birthday_retry()
+    {
+        var scenario = await SetupAsync(linked: true, birthDate: new(2000, 2, 29));
+        await using var baseFactory = scenario.Factory;
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        Assert.Equal(
+            1,
+            await baseFactory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default)
+        );
+
+        var xdSource = new CountingThrowingBirthdaySource();
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ISmsAccountSource>();
+                services.AddSingleton<ISmsAccountSource>(new ThrowingSmsAccountSource());
+                services.RemoveAll<IBirthdaySource>();
+                services.AddSingleton<IBirthdaySource>(xdSource);
+            })
+        );
+
+        Assert.Equal(
+            1,
+            await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default)
+        );
+
+        Assert.Equal(0, xdSource.Calls);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var message = await scope
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Set<OutboxMessage>()
+            .AsNoTracking()
+            .SingleAsync(x => x.BirthdayPatientId == scenario.Patient);
+        Assert.Equal(OutboxMessageStatus.Pending, message.Status);
+        Assert.Equal(1, message.AttemptCount);
+        Assert.Equal(6, message.MaxAttempts);
+        Assert.Contains("Conta SMS da organização ilegível", message.LastError);
+    }
+
     [PostgresFact]
     public async Task Birthday_keyset_pagination_never_skips_boundary_patient_when_earlier_page_shrinks()
     {

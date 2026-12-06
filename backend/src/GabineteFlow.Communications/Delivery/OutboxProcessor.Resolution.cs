@@ -76,6 +76,7 @@ internal sealed partial class OutboxProcessor
             settings!,
             clinic.TimeZone,
             now,
+            channelReady,
             ct
         );
         if (recipient.Denied is not null)
@@ -111,6 +112,7 @@ internal sealed partial class OutboxProcessor
         CommunicationSettings settings,
         string timeZone,
         DateTimeOffset now,
+        bool channelReady,
         CancellationToken ct
     )
     {
@@ -133,6 +135,7 @@ internal sealed partial class OutboxProcessor
                 settings,
                 timeZone,
                 now,
+                channelReady,
                 ct
             );
         return recipient;
@@ -311,6 +314,7 @@ internal sealed partial class OutboxProcessor
         CommunicationSettings settings,
         string timeZone,
         DateTimeOffset now,
+        bool channelReady,
         CancellationToken ct
     )
     {
@@ -332,18 +336,23 @@ internal sealed partial class OutboxProcessor
         if (patient is null || !patient.Active)
             return ResolvedRecipient.Deny("paciente inexistente ou inativo");
 
-        var (birthDateError, birthDate) = await ResolveAuthoritativeBirthDateAsync(
-            services,
-            db,
-            message,
-            birthdayPatient,
-            patient.BirthDate,
-            ct
-        );
-        if (birthDateError is not null)
-            return ResolvedRecipient.Deny(birthDateError);
-        if (birthDate is null || !BirthdaySchedule.Matches(birthDate.Value, day))
-            return ResolvedRecipient.Deny("sem aniversário válido confirmado na origem da ficha");
+        // When the SMS channel is unready no send will happen; skip the external XD read so retries
+        // wait until RetryDeadline without hitting XD or burning the 5-attempt budget on XD errors.
+        if (channelReady)
+        {
+            var (birthDateError, birthDate) = await ResolveAuthoritativeBirthDateAsync(
+                services,
+                db,
+                message,
+                birthdayPatient,
+                patient.BirthDate,
+                ct
+            );
+            if (birthDateError is not null)
+                return ResolvedRecipient.Deny(birthDateError);
+            if (birthDate is null || !BirthdaySchedule.Matches(birthDate.Value, day))
+                return ResolvedRecipient.Deny("sem aniversário válido confirmado na origem da ficha");
+        }
 
         var (contactError, currentRecipient) = ResolveBirthdayContact(message, patient.Phone);
         if (contactError is not null)
