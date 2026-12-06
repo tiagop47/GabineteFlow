@@ -65,7 +65,7 @@ public sealed partial class DocumentSigningService
         db.AuditEntries.Add(new(row.ClinicId, row.CreatedByUserId, "SigningSession.Opened", row.Id, now));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(row.Id, row.ClinicId, sessionId, row.ExpiresAtUtc + CookieGrace);
+        return new(row.Id, row.ClinicId, sessionId);
     }
 
     public async Task<SigningSessionView> GetSessionAsync(
@@ -207,17 +207,29 @@ public sealed partial class DocumentSigningService
         var row = await LockedSessionRowAsync(session, ct);
         var now = clock.GetUtcNow();
         EndSessionIfOpen(row, now, "Abandoned", row.CreatedByUserId);
-        db.AuditEntries.Add(new(row.ClinicId, row.CreatedByUserId, "SigningSession.Abandoned", row.Id, now));
+        db.AuditEntries.Add(new(row.ClinicId, row.CreatedByUserId, SessionAbandoned, row.Id, now));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
 
-    public Task<bool> IsSessionCookieCurrentAsync(SigningSessionClaims session, CancellationToken ct) =>
+    // Remote cancellation ends document access immediately. The exit event records when the tablet itself exits.
+    public Task<bool> IsTabletLockedAsync(SigningSessionClaims session, CancellationToken ct) =>
         db.SigningRequests.AnyAsync(
             x =>
                 x.ClinicId == session.ClinicId
                 && x.Id == session.RequestId
-                && x.SessionId == session.SessionId,
+                && x.SessionId == session.SessionId
+                && (
+                    x.SessionEndedAtUtc == null
+                    || (
+                        x.Status == SigningRequestStatus.Cancelled
+                        && !db.AuditEntries.Any(a =>
+                            a.ClinicId == x.ClinicId
+                            && a.ResourceId == x.Id
+                            && (a.Action == SessionUnlocked || a.Action == SessionAbandoned)
+                        )
+                    )
+                ),
             ct
         );
 

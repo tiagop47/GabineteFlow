@@ -23,8 +23,8 @@ public sealed partial class DocumentSigningService(
 {
     public static readonly TimeSpan RequestLifetime = TimeSpan.FromMinutes(30);
 
-    /// <summary>The cookie outlives the request so the copy and the PIN exit still work after signing/expiry.</summary>
-    public static readonly TimeSpan CookieGrace = TimeSpan.FromMinutes(30);
+    private const string SessionUnlocked = "SigningSession.Unlocked";
+    private const string SessionAbandoned = "SigningSession.Abandoned";
 
     private const string Core = "Core";
     private static readonly PasswordHasher<StaffPinCredential> PinHasher = new();
