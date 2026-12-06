@@ -82,18 +82,27 @@ internal static class CommunicationPolicy
             return Deny("channel_disabled");
         if (!context.HasRecipient)
             return Deny("recipient_missing");
-        if (context.Preferences.BlockedAll)
-            return Deny("recipient_opted_out");
-
-        var preferences =
-            context.Channel == CommunicationChannel.Sms ? context.Preferences.Sms : context.Preferences.Email;
-        if (context.Purpose == CommunicationPurpose.Promotional && !preferences.PromotionalConsent)
-            return Deny("promotional_consent_required");
-        if (context.Purpose == CommunicationPurpose.Transactional && !preferences.TransactionalAllowed)
-            return Deny("transactional_disabled");
+        if (EvaluatePreferences(context.Channel, context.Purpose, context.Preferences) is { } denial)
+            return denial;
         if (context.QuietHours?.Contains(context.LocalTime) == true)
             return Deny("quiet_hours");
         return new CommunicationPolicyDecision(true, "eligible");
+    }
+
+    internal static CommunicationPolicyDecision? EvaluatePreferences(
+        CommunicationChannel channel,
+        CommunicationPurpose purpose,
+        RecipientPreferences recipient
+    )
+    {
+        if (recipient.BlockedAll)
+            return Deny("recipient_opted_out");
+        var preferences = channel == CommunicationChannel.Sms ? recipient.Sms : recipient.Email;
+        if (purpose == CommunicationPurpose.Promotional && !preferences.PromotionalConsent)
+            return Deny("promotional_consent_required");
+        if (purpose == CommunicationPurpose.Transactional && !preferences.TransactionalAllowed)
+            return Deny("transactional_disabled");
+        return null;
     }
 
     private static CommunicationPolicyDecision Deny(string code) => new(false, code);

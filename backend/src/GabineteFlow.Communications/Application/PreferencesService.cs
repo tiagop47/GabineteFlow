@@ -34,6 +34,26 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         CancellationToken ct
     )
     {
+        await using var transaction = Db.Database.CurrentTransaction is null
+            ? await Db.Database.BeginTransactionAsync(ct)
+            : null;
+        // The same lock gates dispatch even when this is the patient's first preference row.
+        await Db.LockPatientMessagesAsync(organizationId, patientId, ct);
+        var result = await SavePreferencesAsync(clinicId, actorId, organizationId, patientId, request, ct);
+        if (transaction is not null)
+            await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    private async Task<PatientCommunicationPreferences> SavePreferencesAsync(
+        Guid clinicId,
+        string actorId,
+        Guid organizationId,
+        Guid patientId,
+        UpdatePatientCommunicationPreferences request,
+        CancellationToken ct
+    )
+    {
         var active = await EnsurePatientAsync(organizationId, patientId, ct);
         var row = await Db.Set<CommunicationPreferences>()
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
@@ -75,11 +95,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         // Consent is evidence: who granted or revoked what, and when, stays in the audit trail.
         Db.Set<AuditEntry>()
             .Add(new(clinicId, actorId, "Patient.CommunicationPreferencesUpdated", patientId, at));
-        foreach (var (name, before, after) in changes.Where(change => change.Item2 != change.Item3))
-            Db.Set<AuditEntry>()
-                .Add(
-                    new(clinicId, actorId, $"Patient.{name}.{(after ? "Granted" : "Revoked")}", patientId, at)
-                );
+        AuditPreferenceChanges(clinicId, actorId, patientId, at, changes);
         try
         {
             await Db.SaveChangesAsync(ct);
@@ -90,7 +106,6 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         }
         catch (DbUpdateException) when (request.Version == 1)
         {
-            // Two first saves at once: the primary key keeps one; the other reloads.
             throw new StaleVersionException();
         }
         return View(row);
@@ -109,6 +124,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
             var org = Rules.Identifier(organizationId, "Organização");
             var patient = Rules.Identifier(patientId, "Paciente");
             var actor = Rules.Text(actorId, 450, "Utilizador");
+            await Db.LockPatientMessagesAsync(org, patient, ct);
             // Atomic upsert inside the caller's transaction avoids stale-version or 23505 races with concurrent updates.
             await Db.Database.ExecuteSqlInterpolatedAsync(
                 $"""
@@ -164,6 +180,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         var patient = Rules.Identifier(patientId, "Paciente");
         var actor = Rules.Text(actorId, 450, "Utilizador");
         var at = clock.GetUtcNow().ToUniversalTime();
+        await Db.LockPatientMessagesAsync(org, patient, ct);
         // Row lock first, so the audited "before" is what the upsert replaces.
         await Db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -207,15 +224,31 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
                 .ToList()
         )
             entry.State = EntityState.Detached;
-        foreach (
-            var (name, before, after) in new[]
-            {
+        AuditPreferenceChanges(
+            clinicId,
+            actorId,
+            patient,
+            at,
+            [
                 ("PromotionalSmsConsent", previous.PromotionalSmsConsent, sms),
                 ("PromotionalEmailConsent", previous.PromotionalEmailConsent, email),
-            }.Where(change => change.Item2 != change.Item3)
-        )
+            ]
+        );
+    }
+
+    private void AuditPreferenceChanges(
+        Guid clinicId,
+        string actorId,
+        Guid patientId,
+        DateTimeOffset at,
+        IEnumerable<(string Name, bool Before, bool After)> changes
+    )
+    {
+        foreach (var (name, _, after) in changes.Where(change => change.Before != change.After))
             Db.Set<AuditEntry>()
-                .Add(new(clinicId, actor, $"Patient.{name}.{(after ? "Granted" : "Revoked")}", patient, at));
+                .Add(
+                    new(clinicId, actorId, $"Patient.{name}.{(after ? "Granted" : "Revoked")}", patientId, at)
+                );
     }
 
     private async Task<bool> EnsurePatientAsync(Guid organizationId, Guid patientId, CancellationToken ct)
