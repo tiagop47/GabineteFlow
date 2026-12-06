@@ -52,7 +52,7 @@ internal sealed class CommunicationsService(
             EmailAccountSettings.Merge(accountSettings, EmailOverlay(emailAccount))
         );
         var sendingEnabled = gate.SendingEnabled;
-        var balance = await ReadSmsBalanceAsync(orgId, ct);
+        var balance = await ReadSmsBalanceAsync(orgId, accountSettings, ct);
 
         return new CommunicationsSummaryDto(
             clinicId,
@@ -87,7 +87,10 @@ internal sealed class CommunicationsService(
     {
         var orgId = await OrganizationAsync(clinicId, ct);
         if (balanceRefresh is null || accountConfiguration is not { ProviderBalance: true })
-            return await ReadSmsBalanceAsync(orgId, ct);
+        {
+            var (settings, _) = await LoadSmsAccountAsync(orgId, ct);
+            return await ReadSmsBalanceAsync(orgId, settings, ct);
+        }
         var (balance, _) = await balanceRefresh.RefreshAsync(orgId, ct);
         return balance;
     }
@@ -161,7 +164,7 @@ internal sealed class CommunicationsService(
         );
         var now = DateTimeOffset.UtcNow;
         var (overdue, unknown, failed, failures) = await ReadOutboxHealthAsync(orgId, now, ct);
-        var balance = await ReadSmsBalanceAsync(orgId, ct);
+        var balance = await ReadSmsBalanceAsync(orgId, accountSettings, ct);
         var threshold = int.TryParse(
             accountConfiguration?["Communications:LowSmsCredits"],
             out var configured
@@ -241,10 +244,19 @@ internal sealed class CommunicationsService(
         return (overdue, unknown, failed, failures);
     }
 
-    private async Task<SmsBalanceView> ReadSmsBalanceAsync(Guid orgId, CancellationToken ct)
+    private async Task<SmsBalanceView> ReadSmsBalanceAsync(
+        Guid orgId,
+        IReadOnlyDictionary<string, string?>? accountSettings,
+        CancellationToken ct
+    )
     {
         if (accountConfiguration is { ProviderBalance: true })
-            return await SmsBalanceRefresh.CurrentAsync(Db, orgId, ct);
+            return await SmsBalanceRefresh.CurrentAsync(
+                Db,
+                orgId,
+                accountSettings?.GetValueOrDefault(ISmsAccountSource.AccountRevisionKey),
+                ct
+            );
         return SmsBalanceRefresh.View(
             credits is null ? null : await credits.BalanceAsync(orgId, ct),
             null,

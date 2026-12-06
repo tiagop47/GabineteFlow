@@ -26,7 +26,12 @@ public sealed partial class CommunicationsConcurrencyTests
                 return Task.FromResult(new GatewayResult(DeliveryOutcome.Accepted, "synthetic"));
             },
         };
-        await using var host = CreateBalanceHost(sms, new StaticClock(now), mode: "Live", deliveryOverride: "Off");
+        await using var host = CreateBalanceHost(
+            sms,
+            new StaticClock(now),
+            mode: "Live",
+            deliveryOverride: "Off"
+        );
 
         Assert.Equal(0, await host.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default));
         Assert.Empty(sent);
@@ -35,6 +40,57 @@ public sealed partial class CommunicationsConcurrencyTests
         var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == id);
         Assert.Equal(OutboxMessageStatus.Pending, message.Status);
         Assert.Equal(0, message.AttemptCount);
+    }
+
+    [PostgresFact]
+    public async Task SmsBalance_reconfigured_account_starts_unknown_and_failure_does_not_keep_old_credits()
+    {
+        var (company, clinic, _, _, _) = await SeedAppointmentWithReminderAsync("+351912100006");
+        var now = new DateTimeOffset(2031, 6, 1, 10, 0, 0, TimeSpan.Zero);
+        var account = new SavedBalanceAccount("Sandbox");
+        var sms = new ControllableSmsGateway();
+        await using var host = CreateBalanceHost(sms, new StaticClock(now), savedAccount: account);
+        var refresh = host.Services.GetRequiredService<SmsBalanceRefresh>();
+        Assert.Equal(10, (await refresh.RefreshAsync(company, default)).Balance.SmsCreditsAvailable);
+
+        account.Settings["USendit:AccountRevision"] = "account:2";
+        sms.OnReadBalanceAsync = _ =>
+            Task.FromResult<(int?, string?)>((null, "usendit_authentication_refused"));
+        await using var scope = host.Services.CreateAsyncScope();
+        var summary = await scope
+            .ServiceProvider.GetRequiredService<ICommunicationsService>()
+            .GetSummaryAsync(clinic, default);
+        Assert.Equal("desconhecido", summary.SmsBalanceStatus);
+        Assert.Null(summary.SmsCreditsAvailable);
+        Assert.Null(summary.SmsBalanceCheckedAt);
+
+        var (failed, deferred) = await refresh.RefreshAsync(company, default);
+        Assert.False(deferred);
+        Assert.Equal("falhou", failed.SmsBalanceStatus);
+        Assert.Null(failed.SmsCreditsAvailable);
+        Assert.Null(failed.SmsBalanceReadAt);
+    }
+
+    [PostgresFact]
+    public async Task SmsBalance_discards_response_if_the_account_changes_during_authentication()
+    {
+        var company = Guid.NewGuid();
+        var account = new SavedBalanceAccount("Sandbox");
+        var sms = new ControllableSmsGateway
+        {
+            OnReadBalanceAsync = _ =>
+            {
+                account.Settings["USendit:AccountRevision"] = "account:2";
+                return Task.FromResult<(int?, string?)>((45, null));
+            },
+        };
+        await using var host = CreateBalanceHost(sms, TimeProvider.System, savedAccount: account);
+        var refresh = host.Services.GetRequiredService<SmsBalanceRefresh>();
+
+        var (discarded, _) = await refresh.RefreshAsync(company, default);
+        Assert.Null(discarded.SmsCreditsAvailable);
+        sms.OnReadBalanceAsync = null;
+        Assert.Equal(10, (await refresh.RefreshAsync(company, default)).Balance.SmsCreditsAvailable);
     }
 
     [PostgresFact]
@@ -197,13 +253,14 @@ public sealed partial class CommunicationsConcurrencyTests
         TimeProvider clock,
         bool stored = true,
         string? mode = "Sandbox",
-        string? deliveryOverride = null
+        string? deliveryOverride = null,
+        SavedBalanceAccount? savedAccount = null
     ) =>
         fixture.Factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureTestServices(services =>
             {
-                var settings = new SavedBalanceAccount(mode);
+                var settings = savedAccount ?? new SavedBalanceAccount(mode);
                 var baseline = new ConfigurationBuilder()
                     .AddInMemoryCollection(
                         new Dictionary<string, string?>(new SavedBalanceAccount("Sandbox").Settings)
@@ -236,9 +293,11 @@ public sealed partial class CommunicationsConcurrencyTests
             {
                 ["Communications:Delivery:Mode"] = mode,
                 ["USendit:Username"] = "company-user",
+                ["USendit:AccountRevision"] = "account:1",
                 ["USendit:Password"] = "test-password",
                 ["USendit:Sender"] = "Gabinete",
-                ["USendit:Endpoint"] = mode == "Live" ? DeliveryConfiguration.UsenditProductionEndpoint : null,
+                ["USendit:Endpoint"] =
+                    mode == "Live" ? DeliveryConfiguration.UsenditProductionEndpoint : null,
                 ["USendit:CreditsPerSegmentPortugal"] = "1",
                 ["USendit:CreditsPerSegmentInternational"] = "4",
                 ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "100",
@@ -250,7 +309,9 @@ public sealed partial class CommunicationsConcurrencyTests
             CancellationToken ct
         ) =>
             Task.FromResult<IReadOnlyDictionary<string, string?>?>(
-                Settings["Communications:Delivery:Mode"] is null ? null : Settings
+                Settings["Communications:Delivery:Mode"] is null
+                    ? null
+                    : new Dictionary<string, string?>(Settings)
             );
     }
 }

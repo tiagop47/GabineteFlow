@@ -31,7 +31,14 @@ internal sealed class SmsBalanceRefresh(
             || gateway is not ISmsBalanceReader reader
             || services.GetService<ISmsAccountSource>() is not { } source
         )
-            return (await CurrentAsync(db, organization, ct), false);
+            return (View(null, null, null, null), false);
+
+        var settings = await LoadAccountAsync(source, organization, ct);
+        if (settings?.GetValueOrDefault(ISmsAccountSource.AccountRevisionKey) is not { } revision)
+            return (View(null, null, null, null), false);
+        using var account = accounts.Begin(settings);
+        if (!delivery.Sms.Ready)
+            return (await CurrentAsync(db, organization, revision, ct), false);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Hold the lock through authentication and persistence, including on the first read.
@@ -41,17 +48,18 @@ internal sealed class SmsBalanceRefresh(
                 $"""SELECT pg_try_advisory_xact_lock(hashtextextended({lockKey}, 0)) AS "Value" """
             )
             .SingleAsync(ct);
-        var current = await CurrentAsync(db, organization, ct);
+        var current = await CurrentAsync(db, organization, revision, ct);
         if (!acquired || current.SmsBalanceCheckedAt > clock.GetUtcNow() - MinimumInterval)
             return (current, true);
 
-        var sample = await ReadStoredAccountAsync(source, reader, organization, ct);
-        if (sample is null)
-            return (current, false);
-
-        var (credits, failure) = sample.Value;
+        ct.ThrowIfCancellationRequested();
+        var (credits, failure) = await ReadProviderAsync(reader, organization);
+        var latestSettings = await LoadAccountAsync(source, organization, CancellationToken.None);
+        var latestRevision = latestSettings?.GetValueOrDefault(ISmsAccountSource.AccountRevisionKey);
+        if (latestRevision != revision)
+            return (await CurrentAsync(db, organization, latestRevision, CancellationToken.None), false);
         var now = clock.GetUtcNow();
-        await StoreAsync(db, organization, credits, failure, now);
+        await StoreAsync(db, organization, revision, credits, failure, now);
         await transaction.CommitAsync(CancellationToken.None);
         return (
             View(
@@ -64,17 +72,15 @@ internal sealed class SmsBalanceRefresh(
         );
     }
 
-    private async Task<(int? Credits, string? Failure)?> ReadStoredAccountAsync(
+    private async Task<IReadOnlyDictionary<string, string?>?> LoadAccountAsync(
         ISmsAccountSource source,
-        ISmsBalanceReader reader,
         Guid organization,
         CancellationToken ct
     )
     {
-        IReadOnlyDictionary<string, string?>? settings;
         try
         {
-            settings = await source.LoadAsync(organization, ct);
+            return await source.LoadAsync(organization, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -83,16 +89,8 @@ internal sealed class SmsBalanceRefresh(
                 organization,
                 ex.GetType().Name
             );
-            return (null, "balance_account_unavailable");
+            return null;
         }
-        if (settings is not { Count: > 0 })
-            return null;
-        using var account = accounts.Begin(settings);
-        if (!delivery.Sms.Ready)
-            return null;
-
-        ct.ThrowIfCancellationRequested();
-        return await ReadProviderAsync(reader, organization);
     }
 
     private async Task<(int? Credits, string? Failure)> ReadProviderAsync(
@@ -127,6 +125,7 @@ internal sealed class SmsBalanceRefresh(
     private static Task StoreAsync(
         DbContext db,
         Guid organization,
+        string revision,
         int? credits,
         string? failure,
         DateTimeOffset now
@@ -134,16 +133,18 @@ internal sealed class SmsBalanceRefresh(
         db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO communications.sms_balance_readings
-                ("OrganizationId", "Credits", "ReadAt", "CheckedAt", "LastError")
-            VALUES ({organization}, {credits}, {(
+                ("OrganizationId", "AccountRevision", "Credits", "ReadAt", "CheckedAt", "LastError")
+            VALUES ({organization}, {revision}, {credits}, {(
                 credits is null ? (DateTimeOffset?)null : now
             )}, {now}, {failure})
             ON CONFLICT ("OrganizationId") DO UPDATE SET
-                "Credits" = COALESCE(EXCLUDED."Credits", communications.sms_balance_readings."Credits"),
-                "ReadAt" = COALESCE(EXCLUDED."ReadAt", communications.sms_balance_readings."ReadAt"),
+                "Credits" = COALESCE(EXCLUDED."Credits", CASE WHEN communications.sms_balance_readings."AccountRevision" = EXCLUDED."AccountRevision" THEN communications.sms_balance_readings."Credits" END),
+                "ReadAt" = COALESCE(EXCLUDED."ReadAt", CASE WHEN communications.sms_balance_readings."AccountRevision" = EXCLUDED."AccountRevision" THEN communications.sms_balance_readings."ReadAt" END),
+                "AccountRevision" = EXCLUDED."AccountRevision",
                 "CheckedAt" = EXCLUDED."CheckedAt",
                 "LastError" = EXCLUDED."LastError"
-            WHERE communications.sms_balance_readings."CheckedAt" < EXCLUDED."CheckedAt"
+            WHERE communications.sms_balance_readings."AccountRevision" IS DISTINCT FROM EXCLUDED."AccountRevision"
+               OR communications.sms_balance_readings."CheckedAt" < EXCLUDED."CheckedAt"
             """,
             CancellationToken.None
         );
@@ -151,12 +152,15 @@ internal sealed class SmsBalanceRefresh(
     internal static async Task<SmsBalanceView> CurrentAsync(
         DbContext db,
         Guid organization,
+        string? revision,
         CancellationToken ct
     )
     {
+        if (revision is null)
+            return View(null, null, null, null);
         var reading = await db.Set<SmsBalanceReading>()
             .AsNoTracking()
-            .SingleOrDefaultAsync(x => x.OrganizationId == organization, ct);
+            .SingleOrDefaultAsync(x => x.OrganizationId == organization && x.AccountRevision == revision, ct);
         return View(reading?.Credits, reading?.ReadAt, reading?.CheckedAt, reading?.LastError);
     }
 

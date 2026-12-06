@@ -7,6 +7,8 @@ namespace GabineteFlow.Communications;
 /// <summary>Host-owned storage of the SMS account belonging exclusively to one organization.</summary>
 public interface ISmsAccountSource
 {
+    public const string AccountRevisionKey = "USendit:AccountRevision";
+
     Task<IReadOnlyDictionary<string, string?>?> LoadAsync(Guid organizationId, CancellationToken ct);
 }
 
