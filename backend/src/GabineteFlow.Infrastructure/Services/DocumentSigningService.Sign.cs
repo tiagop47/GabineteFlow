@@ -45,6 +45,16 @@ public sealed partial class DocumentSigningService
                 "O documento mudou desde que foi apresentado. Reveja-o e assine de novo.",
                 "DocumentChanged"
             );
+        // The patient lock serializes signs, so max+1 is a gapless per-patient proof order.
+        var proofSequence =
+            (
+                await db
+                    .SignedDocuments.Where(x =>
+                        x.OrganizationId == row.OrganizationId && x.PatientId == row.PatientId
+                    )
+                    .Select(x => (long?)x.ProofSequence)
+                    .MaxAsync(ct)
+            ) ?? 0;
         var document = new SignedDocument(
             row.ClinicId,
             row.OrganizationId,
@@ -60,6 +70,7 @@ public sealed partial class DocumentSigningService
             input.PointCount,
             input.Submission,
             now,
+            proofSequence + 1,
             row.WitnessStaffMemberId,
             row.WitnessUserId
         );

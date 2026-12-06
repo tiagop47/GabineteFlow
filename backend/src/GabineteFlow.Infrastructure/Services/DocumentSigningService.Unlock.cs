@@ -30,6 +30,13 @@ public sealed partial class DocumentSigningService
         var staff = await ResolveUnlockStaffAsync(head, staffId, ct);
         await AvailabilityRepository.LockPatientAsync(db, head.ClinicId, head.PatientId, ct);
         var row = await LockedSessionRowAsync(session, ct);
+        var now = clock.GetUtcNow();
+        // An exit already recorded on the tablet is final: repeating it is a no-op, PIN or not.
+        if (row.TabletExitedAtUtc is not null)
+            return;
+        // The per-request lock fails closed: the tablet stays locked until the window ends.
+        if (row.IsUnlockLocked(now))
+            throw PinRefused();
         var credential =
             await db
                 .StaffPinCredentials.Where(x =>
@@ -38,7 +45,7 @@ public sealed partial class DocumentSigningService
                 .ForUpdate()
                 .SingleOrDefaultAsync(ct)
             ?? throw PinRefused();
-        var now = clock.GetUtcNow();
+        // The credential lock only refuses PIN exits; the member keeps working and logging in.
         if (credential.IsLocked(now))
             throw PinRefused();
         if (
@@ -46,8 +53,27 @@ public sealed partial class DocumentSigningService
             == PasswordVerificationResult.Failed
         )
         {
-            // The failure counts even though the request is refused.
+            // The failure counts on the request and, across requests, on the credential.
+            row.RegisterUnlockFailure(now);
             credential.Failed(now);
+            if (row.IsUnlockLocked(now))
+            {
+                if (row.Status == SigningRequestStatus.Pending && !row.IsExpired(now))
+                    row.Cancel("PinAttemptsExceeded", null, now);
+                else
+                    row.Expire(now);
+                // The PIN was never verified: the actor is the tablet session, not the member
+                // whose credential was tried. Only a verified exit attributes the member.
+                db.AuditEntries.Add(
+                    new(
+                        row.ClinicId,
+                        $"tablet:{session.SessionId:N}",
+                        "SigningSession.UnlockBlocked",
+                        row.Id,
+                        now
+                    )
+                );
+            }
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             throw PinRefused();
@@ -60,16 +86,22 @@ public sealed partial class DocumentSigningService
         await transaction.CommitAsync(ct);
     }
 
-    /// <summary>The unlocking staff member: explicit choice, the issuer when asked, or the witness by default.
-    /// Anyone without a PIN-capable exit role is refused before the PIN is even checked.</summary>
-    private static Guid UnlockStaffId(SigningRequest head, SigningUnlockRequest request) =>
-        request.StaffMemberId
-        ?? (
-            string.Equals(request.Actor, "issuer", StringComparison.OrdinalIgnoreCase)
-            && head.CreatedByStaffMemberId is { } issuerId
-                ? issuerId
-                : head.WitnessStaffMemberId
-        );
+    /// <summary>Only the witness or the issuer of the request may leave the tablet. Any other staff member —
+    /// or a missing issuer — gets the same refusal as a wrong PIN, so the answer reveals nothing.</summary>
+    private static Guid UnlockStaffId(SigningRequest head, SigningUnlockRequest request)
+    {
+        var staffId =
+            request.StaffMemberId
+            ?? (
+                string.Equals(request.Actor, "issuer", StringComparison.OrdinalIgnoreCase)
+                && head.CreatedByStaffMemberId is { } issuerId
+                    ? issuerId
+                    : head.WitnessStaffMemberId
+            );
+        if (staffId != head.WitnessStaffMemberId && staffId != head.CreatedByStaffMemberId)
+            throw PinRefused();
+        return staffId;
+    }
 
     private async Task<StaffRef> ResolveUnlockStaffAsync(
         SigningRequest head,

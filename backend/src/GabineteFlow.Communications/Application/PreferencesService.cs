@@ -180,6 +180,10 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         );
         var sms = promotionalSms ?? previous.PromotionalSmsConsent;
         var email = promotionalEmail ?? previous.PromotionalEmailConsent;
+        // No effective change: keep Version/UpdatedAt/UpdatedBy untouched, so clients holding the
+        // current version are not hit by a false 412 on their next save.
+        if (sms == previous.PromotionalSmsConsent && email == previous.PromotionalEmailConsent)
+            return;
         // Without a row nothing was refused: transactional and birthday stay allowed, as in the default view.
         await Db.Database.ExecuteSqlInterpolatedAsync(
             $"""

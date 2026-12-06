@@ -2480,6 +2480,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<int>("PointCount")
                         .HasColumnType("integer");
 
+                    b.Property<long>("ProofSequence")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("RendererVersion")
                         .HasColumnType("integer");
 
@@ -2617,6 +2620,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<Guid>("TemplateVersionId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("UnlockFailedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("UnlockLockedUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer");
@@ -2705,6 +2714,9 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.Property<int>("FailedCount")
                         .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("FailureWindowStartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("LockedUntilUtc")
                         .HasColumnType("timestamp with time zone");

@@ -95,16 +95,10 @@ export class SigningSession implements OnInit, OnDestroy {
   protected readonly unlockErrorRef = signal<string | null>(null);
   protected readonly hasDistinctIssuer = signal(false);
   protected readonly abandonConfirming = signal(false);
-  /** 'self' is the logged staff member; 'issuer'/'witness' let the backend resolve from the request even after reload. */
-  protected readonly unlockActor = signal<'self' | 'issuer' | 'witness'>('witness');
+  /** Only the request's witness or issuer may leave the tablet; the backend resolves both. */
+  protected readonly unlockActor = signal<'issuer' | 'witness'>('witness');
 
   protected readonly clinicTimeZone = computed(() => this.session.timeZone() || 'Europe/Lisbon');
-
-  /** The logged collaborator can only unlock with their own PIN when they have a staff member record. */
-  protected readonly unlockSelf = computed(() => {
-    const user = this.session.user();
-    return user?.staffMemberId ? { id: user.staffMemberId, name: user.name } : null;
-  });
 
   protected readonly missingRequirements = computed<string[]>(() => {
     const missing: string[] = [];
@@ -228,10 +222,12 @@ export class SigningSession implements OnInit, OnDestroy {
     this.wipeSignatureMemory();
     if (error instanceof HttpErrorResponse) {
       if (error.status === 410) {
+        void this.loadExitOptions();
         this.phase.set('expired');
         return;
       }
       if (error.status === 409) {
+        void this.loadExitOptions();
         this.phase.set('cancelled');
         return;
       }
@@ -241,6 +237,7 @@ export class SigningSession implements OnInit, OnDestroy {
         try {
           const { token } = await firstValueFrom(this.api.getSessionCsrf());
           this.csrfToken.set(token);
+          void this.loadExitOptions();
           this.phase.set('cancelled');
           return;
         } catch {
@@ -257,6 +254,17 @@ export class SigningSession implements OnInit, OnDestroy {
     this.loadError.set(details.message);
     this.loadErrorRef.set(details.reference);
     this.phase.set('error');
+  }
+
+  /** Closed requests answer 410/409 on GET /session, so the issuer/witness choice comes from the
+   * dedicated exit-options call; a failure keeps the previous value (witness only). */
+  private async loadExitOptions(): Promise<void> {
+    try {
+      const options = await firstValueFrom(this.api.getExitOptions());
+      this.hasDistinctIssuer.set(Boolean(options.hasDistinctIssuer));
+    } catch {
+      // The unlock dialog still works with the witness default.
+    }
   }
 
   protected selectOption(key: string, value: boolean): void {
@@ -447,9 +455,7 @@ export class SigningSession implements OnInit, OnDestroy {
     this.pin.set('');
     this.unlockError.set('');
     this.abandonConfirming.set(false);
-    this.unlockActor.set(
-      this.unlockSelf() ? 'self' : this.hasDistinctIssuer() ? 'issuer' : 'witness',
-    );
+    this.unlockActor.set(this.hasDistinctIssuer() ? 'issuer' : 'witness');
     this.unlockDialogOpen.set(true);
   }
 
@@ -473,7 +479,6 @@ export class SigningSession implements OnInit, OnDestroy {
       await firstValueFrom(
         this.api.unlock(
           {
-            staffMemberId: this.unlockActor() === 'self' ? (this.unlockSelf()?.id ?? null) : null,
             actor: this.unlockActor() === 'issuer' ? 'issuer' : null,
             pin: pinValue,
           },
