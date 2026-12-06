@@ -3270,6 +3270,61 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Null(await source.GetAsync(Guid.NewGuid(), CancellationToken.None));
     }
 
+    [PostgresFact]
+    public async Task ResetPassword_is_refused_when_subscription_is_suspended()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var username = "reset-sub-" + Guid.NewGuid().ToString("N");
+        using var created = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/team/members",
+            new CreateTeamMember("Colaborador Suspenso", username, fixture.Password)
+        );
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var member = (await created.Content.ReadFromJsonAsync<TeamMemberView>())!;
+
+        string leaderUserId;
+        await using (var admin = AdminContext())
+        {
+            leaderUserId = (
+                await admin.OrganizationLeaders.SingleAsync(x =>
+                    x.OrganizationId == world.Organization && x.Active
+                )
+            ).UserId;
+            var sub = await admin.Subscriptions.SingleAsync(x => x.OrganizationId == world.Organization);
+            sub.Suspend("Suspensão de teste", DateTimeOffset.UtcNow);
+            await admin.SaveChangesAsync();
+        }
+
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        var httpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext();
+        httpContext.Features.Set(
+            new EstablishmentExecutionContext(
+                world.Organization,
+                world.Clinic,
+                leaderUserId,
+                "Admin",
+                new HashSet<string> { "Core" },
+                "Leader"
+            )
+        );
+        scope
+            .ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Http.IHttpContextAccessor>()
+            .HttpContext = httpContext;
+        var teamService = scope.ServiceProvider.GetRequiredService<ITeamAdministrationService>();
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            teamService.ResetPasswordAsync(member.Id, CancellationToken.None)
+        );
+
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.False(
+            await db.AuditEntries.AnyAsync(x => x.Action == "Team.PasswordReset" && x.ResourceId == member.Id)
+        );
+    }
+
     private AdminDbContext AdminContext() =>
         new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
 
