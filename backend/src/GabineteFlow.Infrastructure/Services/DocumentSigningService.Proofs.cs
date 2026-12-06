@@ -92,6 +92,22 @@ public sealed partial class DocumentSigningService
         if (existing is not null)
             return (RevocationView(existing), false);
         var now = clock.GetUtcNow();
+        var smsConsent = await ConsentAfterRevocationAsync(
+            head.OrganizationId,
+            head.PatientId,
+            head.ProofSequence,
+            scope,
+            DocumentRevocationScope.PromotionalSms,
+            ct
+        );
+        var emailConsent = await ConsentAfterRevocationAsync(
+            head.OrganizationId,
+            head.PatientId,
+            head.ProofSequence,
+            scope,
+            DocumentRevocationScope.PromotionalEmail,
+            ct
+        );
         var revocation = new DocumentRevocation(
             tenant.EstablishmentId,
             head.OrganizationId,
@@ -109,20 +125,18 @@ public sealed partial class DocumentSigningService
             tenant.UserId,
             head.OrganizationId,
             head.PatientId,
-            await ConsentAfterRevocationAsync(
-                head.OrganizationId,
+            await KeepLaterConsentAsync(
                 head.PatientId,
-                head.ProofSequence,
-                scope,
-                DocumentRevocationScope.PromotionalSms,
+                head.SignedAtUtc,
+                smsConsent,
+                "PromotionalSmsConsent",
                 ct
             ),
-            await ConsentAfterRevocationAsync(
-                head.OrganizationId,
+            await KeepLaterConsentAsync(
                 head.PatientId,
-                head.ProofSequence,
-                scope,
-                DocumentRevocationScope.PromotionalEmail,
+                head.SignedAtUtc,
+                emailConsent,
+                "PromotionalEmailConsent",
                 ct
             ),
             ct
@@ -151,6 +165,31 @@ public sealed partial class DocumentSigningService
         return await NewerGrantingProofExistsAsync(organizationId, patientId, proofSequence, channel, ct)
             ? null
             : false;
+    }
+
+    /// <summary>A consent change audited after the revoked proof by another path — a staff edit through
+    /// communication-preferences, for example — is newer evidence than the document: the stored value
+    /// stays. Proof-driven writes share the patient actor and are already ordered by the proof
+    /// sequence, so only foreign actors count here.</summary>
+    private async Task<bool?> KeepLaterConsentAsync(
+        Guid patientId,
+        DateTimeOffset signedAtUtc,
+        bool? consent,
+        string channel,
+        CancellationToken ct
+    )
+    {
+        if (consent != false)
+            return consent;
+        var laterChange = await db.AuditEntries.AnyAsync(
+            x =>
+                x.ResourceId == patientId
+                && x.At > signedAtUtc
+                && x.ActorId != $"patient:{patientId:N}"
+                && (x.Action == $"Patient.{channel}.Granted" || x.Action == $"Patient.{channel}.Revoked"),
+            ct
+        );
+        return laterChange ? null : consent;
     }
 
     private async Task<bool> NewerGrantingProofExistsAsync(

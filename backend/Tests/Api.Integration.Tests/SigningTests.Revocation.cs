@@ -136,4 +136,49 @@ public sealed partial class SigningTests
         Assert.False(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
         Assert.True(preferences.GetProperty("promotionalEmailConsent").GetBoolean());
     }
+
+    [PostgresFact]
+    public async Task Revocation_keeps_consent_regranted_after_the_proof_through_preferences()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var patient = await Patient(leader);
+        var document = await SignedDocument(world, leader, patient, sms: true, email: false);
+
+        // The staff path withdraws and then re-grants SMS after the proof: that stored consent
+        // is newer evidence than the document, so revoking the document must not switch it off.
+        var stored = await Preferences(leader, patient);
+        var version = stored.GetProperty("version").GetInt32();
+        foreach (var sms in new[] { false, true })
+        {
+            using var put = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/patients/{patient}/communication-preferences",
+                new
+                {
+                    transactionalSmsAllowed = stored.GetProperty("transactionalSmsAllowed").GetBoolean(),
+                    transactionalEmailAllowed = stored.GetProperty("transactionalEmailAllowed").GetBoolean(),
+                    promotionalSmsConsent = sms,
+                    promotionalEmailConsent = stored.GetProperty("promotionalEmailConsent").GetBoolean(),
+                    version,
+                }
+            );
+            Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+            stored = await put.Content.ReadFromJsonAsync<JsonElement>();
+            version = stored.GetProperty("version").GetInt32();
+        }
+
+        using (
+            var revoked = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/documents/{document}/revocations",
+                new { scope = "PromotionalSms" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.Created, revoked.StatusCode);
+        var preferences = await Preferences(leader, patient);
+        Assert.True(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
+    }
 }
