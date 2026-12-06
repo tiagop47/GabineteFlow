@@ -5,6 +5,7 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -114,6 +115,73 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
             foreach (var reply in replies)
                 reply.Dispose();
         }
+    }
+
+    [PostgresFact]
+    public async Task Communications_balance_refresh_requires_session_and_csrf_and_allows_reception()
+    {
+        const string url = "/api/communications/sms-balance/refresh";
+        using var client = fixture.Client();
+        using var anonymous = await Send(client, HttpMethod.Post, url, null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+
+        using var login = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/auth/login",
+            new { username = "reception", password = fixture.Password }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        using var noCsrf = await client.PostAsync(url, null);
+        Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
+
+        using var refresh = await Send(client, HttpMethod.Post, url, null);
+        Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+        var balance = await refresh.Content.ReadFromJsonAsync<SmsBalanceView>();
+        Assert.Equal("desconhecido", balance!.SmsBalanceStatus);
+        Assert.Null(balance.SmsCreditsAvailable);
+        Assert.Null(balance.SmsBalanceReadAt);
+        Assert.Null(balance.SmsBalanceCheckedAt);
+        Assert.NotEmpty(balance.SmsBalanceMessage!);
+
+        var summary = await client.GetFromJsonAsync<CommunicationsSummaryDto>("/api/communications/summary");
+        Assert.Equal(balance.SmsBalanceStatus, summary!.SmsBalanceStatus);
+        Assert.Equal(balance.SmsBalanceMessage, summary.SmsBalanceMessage);
+        Assert.Null(summary.SmsBalanceReadAt);
+        Assert.Null(summary.SmsBalanceCheckedAt);
+    }
+
+    [PostgresFact]
+    public async Task Communications_balance_refresh_denies_practitioner_even_with_csrf()
+    {
+        const string username = "sms-balance-practitioner";
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Setup:Username"] = username,
+                    ["Setup:Password"] = fixture.Password,
+                    ["Setup:Role"] = "Practitioner",
+                }
+            )
+            .Build();
+        await GabineteFlow.Api.Setup.BootstrapAsync(fixture.Factory.Services, config, fixture.ClinicId);
+        using var client = fixture.Client();
+        using var login = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/auth/login",
+            new { username, password = fixture.Password }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+
+        using var response = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/communications/sms-balance/refresh",
+            null
+        );
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
     [PostgresFact]

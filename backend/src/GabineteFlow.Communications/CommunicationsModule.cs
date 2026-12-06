@@ -210,7 +210,8 @@ public static class CommunicationsModule
             sp.GetRequiredService<IDeliveryGate>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<SmsAccountConfiguration>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OutboxProcessor>>()
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OutboxProcessor>>(),
+            sp.GetRequiredService<SmsBalanceMonitor>()
         ));
         // The dispatcher runs only when delivery was deliberately configured (Sandbox or Live); it still checks each
         // channel's readiness before every message.
@@ -218,6 +219,7 @@ public static class CommunicationsModule
             services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
         services.AddSingleton<ReminderRecovery>();
         services.AddHostedService(sp => sp.GetRequiredService<ReminderRecovery>());
+        services.AddSingleton<SmsBalanceRefresh>();
         services.AddSingleton<SmsBalanceMonitor>();
         services.AddHostedService(sp => sp.GetRequiredService<SmsBalanceMonitor>());
         services.AddSingleton<BirthdayDispatcher>();

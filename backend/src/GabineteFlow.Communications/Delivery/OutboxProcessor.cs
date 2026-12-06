@@ -19,7 +19,8 @@ internal sealed partial class OutboxProcessor(
     IDeliveryGate gate,
     TimeProvider clock,
     IConfiguration configuration,
-    ILogger<OutboxProcessor> logger
+    ILogger<OutboxProcessor> logger,
+    SmsBalanceMonitor? balanceMonitor = null
 ) : BackgroundService
 {
     private const int BatchSize = 10;
@@ -100,12 +101,32 @@ internal sealed partial class OutboxProcessor(
         // Claim one row at a time so slow items (e.g. external XD birthday reads) or shutdowns never strand
         // unclaimed batch neighbours in Processing until StaleProcessing expires.
         var processed = 0;
-        for (var i = 0; i < BatchSize && !ct.IsCancellationRequested; i++)
+        var acceptedSms = new HashSet<Guid>();
+        try
         {
-            var claimNow = clock.GetUtcNow();
-            var claimed = await db
-                .Database.SqlQuery<Claimed>(
-                    $"""
+            for (var i = 0; i < BatchSize && !ct.IsCancellationRequested; i++)
+            {
+                var claimed = await ClaimNextAsync(db, ct);
+                if (claimed is null)
+                    break;
+                await DispatchClaimAsync(services, claimed, acceptedSms, ct);
+                processed++;
+            }
+        }
+        finally
+        {
+            foreach (var organization in acceptedSms)
+                balanceMonitor?.Schedule(organization);
+        }
+        return processed;
+    }
+
+    private async Task<Claimed?> ClaimNextAsync(DbContext db, CancellationToken ct)
+    {
+        var claimNow = clock.GetUtcNow();
+        var claimed = await db
+            .Database.SqlQuery<Claimed>(
+                $"""
                     UPDATE communications.outbox_messages SET "Status" = {(int)
                         OutboxMessageStatus.Processing}, "NextAttemptAt" = {claimNow}
                     WHERE "Id" IN (
@@ -115,21 +136,21 @@ internal sealed partial class OutboxProcessor(
                         FOR UPDATE SKIP LOCKED)
                     RETURNING "Id", "OrganizationId", "NextAttemptAt"
                     """
-                )
-                .ToListAsync(ct);
-            if (claimed.Count == 0)
-                break;
-            await DispatchClaimAsync(services, claimed[0], ct);
-            processed++;
-        }
-        return processed;
+            )
+            .ToListAsync(ct);
+        return claimed.SingleOrDefault();
     }
 
-    private async Task DispatchClaimAsync(IServiceProvider services, Claimed item, CancellationToken ct)
+    private async Task DispatchClaimAsync(
+        IServiceProvider services,
+        Claimed item,
+        HashSet<Guid> acceptedSms,
+        CancellationToken ct
+    )
     {
         try
         {
-            await DispatchAsync(services, item, ct);
+            await DispatchAsync(services, item, acceptedSms, ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
