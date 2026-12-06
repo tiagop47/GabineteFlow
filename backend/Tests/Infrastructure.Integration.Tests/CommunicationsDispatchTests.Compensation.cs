@@ -1,5 +1,7 @@
 using System.Data.Common;
 using GabineteFlow.Communications;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -145,6 +147,63 @@ public sealed partial class CommunicationsDispatchTests
             await Task.WhenAll(first.ReconcileAsync(default), second.ReconcileAsync(default));
             await first.ReconcileAsync(default);
             Assert.Equal(balance, await credits.BalanceAsync(organization, default));
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var refunds = await db.Set<SmsLedgerEntry>()
+                .Where(x =>
+                    x.MessageId == reminder.Id
+                    && x.OrganizationId == organization
+                    && x.Kind == SmsLedgerKind.Refund
+                )
+                .ToListAsync();
+            Assert.Single(refunds);
+            await retention.RunOnceAsync(default);
+            Assert.False(await db.Set<OutboxMessage>().AnyAsync(x => x.Id == reminder.Id));
+        }
+
+        [PostgresFact]
+        public async Task A_cancelled_sms_with_a_reserved_wallet_debit_is_retained_until_reconciled_and_refunded_once()
+        {
+            var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000481");
+            await using var ownedFactory = factory;
+            var credits = factory.Services.GetRequiredService<ISmsCredits>();
+            var balance = await credits.BalanceAsync(organization, default);
+            using var worker = NewWorker(factory.Services, clock);
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+            Assert.True(await credits.BalanceAsync(organization, default) < balance);
+
+            await using (var cancelScope = factory.Services.CreateAsyncScope())
+            {
+                var cancelDb = cancelScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var appointment = await cancelDb.Appointments.SingleAsync(x => x.Id == reminder.AppointmentId);
+                appointment.Transition(AppointmentStatus.Cancelled, clock.Now);
+                await cancelDb.SaveChangesAsync();
+            }
+
+            Assert.Equal(
+                OutboxMessageStatus.Cancelled,
+                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
+            );
+
+            clock.Now = clock.Now.AddDays(181);
+            var retention = new OutboxRetention(
+                factory.Services.GetRequiredService<IServiceScopeFactory>(),
+                factory.Services.GetRequiredService<SmsAccountConfiguration>(),
+                clock,
+                NullLogger<OutboxRetention>.Instance
+            );
+            await retention.RunOnceAsync(default);
+            var retained = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.Equal(OutboxMessageStatus.Cancelled, retained.Status);
+            Assert.Equal(ErasedRecipient.Prefix, retained.Recipient);
+            Assert.Empty(retained.Content);
+            Assert.Null(retained.LastError);
+
+            await worker.ReconcileAsync(default);
+            await worker.ReconcileAsync(default);
+            Assert.Equal(balance, await credits.BalanceAsync(organization, default));
+
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var refunds = await db.Set<SmsLedgerEntry>()
