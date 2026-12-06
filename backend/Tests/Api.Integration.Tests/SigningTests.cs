@@ -801,6 +801,27 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task An_identical_replay_after_signing_still_revalidates_patient_and_module()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var patient = await Patient(leader);
+        var (id, secret) = await CreateRequest(leader, patient);
+        using var tablet = await OpenedTablet(world, id, secret);
+        var hash = (await Preview(tablet, false, false)).GetProperty("renderedSha256").GetString()!;
+        var body = SignBody(false, false, hash);
+        using (var signed = await SendSigning(tablet, "/api/signing/session/sign", body))
+            Assert.Equal(HttpStatusCode.Created, signed.StatusCode);
+
+        await Archive(leader, patient);
+
+        // The replay is a session call like any other: archived patient answers 409, not the stored receipt.
+        using var replay = await SendSigning(tablet, "/api/signing/session/sign", body);
+        Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+        Assert.Contains("PatientInactive", await replay.Content.ReadAsStringAsync());
+    }
+
+    [PostgresFact]
     public async Task Leader_publishes_a_new_revision_and_signed_proofs_keep_the_exact_previous_text()
     {
         await using var world = await CreateWorld();
