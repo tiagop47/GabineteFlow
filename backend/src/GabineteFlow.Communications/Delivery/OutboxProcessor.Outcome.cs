@@ -36,13 +36,8 @@ internal sealed partial class OutboxProcessor
                 );
                 break;
             case DeliveryOutcome.NotAttempted:
-                // Release the event reservation. Wallet credits remain reserved across safe retries.
-                await attempt.Cooldown.ReleaseAsync(
-                    message.OrganizationId,
-                    message.Channel,
-                    message.EventKey,
-                    CancellationToken.None
-                );
+                // Release the event reservation after fencing. Wallet credits remain reserved across safe retries.
+                attempt.ReleaseCooldownOnCommit = true;
                 MarkNotAttempted(
                     message,
                     "Não enviado (" + result.ErrorCode + "); nova tentativa automática.",
@@ -52,12 +47,12 @@ internal sealed partial class OutboxProcessor
                 );
                 attempt.ProviderNotReached = true;
                 if (sms && message.Status == OutboxMessageStatus.Failed)
-                    await TryRefundAsync(attempt.Credits, message, "SMS não enviado: " + result.ErrorCode);
+                    attempt.RefundReason = "SMS não enviado: " + result.ErrorCode;
                 break;
             case DeliveryOutcome.Rejected:
                 message.MarkRejected("Não enviado (" + result.ErrorCode + ").", clock.GetUtcNow());
                 if (sms)
-                    attempt.RejectedRefundReason = "SMS não enviado: " + result.ErrorCode;
+                    attempt.RefundReason = "SMS não enviado: " + result.ErrorCode;
                 break;
             default:
                 throw new InvalidOperationException("Unexpected provider outcome.");
@@ -65,11 +60,7 @@ internal sealed partial class OutboxProcessor
         await attempt.Safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, CancellationToken.None);
     }
 
-    private async Task HandleBeforeSendFailureAsync(
-        DispatchAttempt attempt,
-        Exception ex,
-        CancellationToken ct
-    )
+    private void HandleBeforeSendFailure(DispatchAttempt attempt, Exception ex, CancellationToken ct)
     {
         var message = attempt.Message;
         // Shutdown before the request postpones the message without counting an attempt.
@@ -95,9 +86,9 @@ internal sealed partial class OutboxProcessor
         }
         // A reservation made for this attempt must not block the retry: nothing reached the provider.
         if (attempt.CooldownReserved)
-            await TryReleaseCooldownAsync(attempt.Cooldown, message);
+            attempt.ReleaseCooldownOnCommit = true;
         if (message.Channel == "sms" && message.Status == OutboxMessageStatus.Failed)
-            await TryRefundAsync(attempt.Credits, message, "SMS não enviado: erro interno");
+            attempt.RefundReason ??= "SMS não enviado: erro interno";
     }
 
     private void HandleAfterSendFailure(OutboxMessage message, Exception ex)
@@ -124,18 +115,18 @@ internal sealed partial class OutboxProcessor
         var message = attempt.Message;
         // The durable claim is fenced by its timestamp. If persistence fails, stale recovery can
         // only move Processing to Unknown. It must never turn that claim into a retry.
+        int affected;
         if ((!attempted || attempt.ProviderNotReached) && message.Status != OutboxMessageStatus.Processing)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
-            if (
-                await PersistAsync(
-                    db,
-                    message,
-                    OutboxMessageStatus.Processing,
-                    CancellationToken.None,
-                    item.NextAttemptAt
-                ) == 1
-            )
+            affected = await PersistAsync(
+                db,
+                message,
+                OutboxMessageStatus.Processing,
+                CancellationToken.None,
+                item.NextAttemptAt
+            );
+            if (affected == 1)
             {
                 await SendSafeguards.ReleaseQuotaAsync(db, message, CancellationToken.None);
                 if (
@@ -155,23 +146,34 @@ internal sealed partial class OutboxProcessor
         }
         else
         {
-            var affected = await PersistAsync(
+            affected = await PersistAsync(
                 db,
                 message,
                 OutboxMessageStatus.Processing,
                 CancellationToken.None,
                 item.NextAttemptAt
             );
-            // Durably record the rejection before attempting the refund, and only for this worker's claim.
-            if (affected == 1 && attempt.RejectedRefundReason is { } refundReason)
-                await TryRefundAsync(attempt.Credits, message, refundReason);
         }
+        // Durably record the state before releasing cooldown or refunding credits, and only for this claim.
+        if (affected == 1)
+            await ApplyFencedCompensationAsync(attempt);
         logger.LogInformation(
             "Outbox: mensagem {Id} ({Channel}) → {Status}.",
             message.Id,
             message.Channel,
             message.Status
         );
+    }
+
+    private async Task ApplyFencedCompensationAsync(DispatchAttempt attempt)
+    {
+        if (attempt.ReleaseCooldownOnCommit)
+        {
+            await TryReleaseCooldownAsync(attempt.Cooldown, attempt.Message);
+            attempt.CooldownReserved = false;
+        }
+        if (attempt.RefundReason is { } refundReason)
+            await TryRefundAsync(attempt.Credits, attempt.Message, refundReason);
     }
 
     internal static void MarkNotAttempted(

@@ -587,6 +587,81 @@ public sealed partial class CommunicationsDispatchTests
             );
         }
 
+        [PostgresFact]
+        public async Task Stalled_worker_that_lost_claim_never_releases_cooldown_or_refunds_credits()
+        {
+            const string phone = "+351912000489";
+            LostClaimCooldown? cooldown = null;
+            var (factory, sms, _, organization, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                {
+                    services.RemoveAll<IRecipientCooldown>();
+                    services.AddSingleton<IRecipientCooldown>(sp =>
+                    {
+                        cooldown = new LostClaimCooldown(sp.GetRequiredService<IServiceScopeFactory>());
+                        return cooldown;
+                    });
+                }
+            );
+            await using var ownedFactory = factory;
+            var credits = factory.Services.GetRequiredService<ISmsCredits>();
+            var balanceBefore = await credits.BalanceAsync(organization, default);
+
+            var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+            Assert.Empty(sms.Sent);
+            Assert.NotNull(cooldown);
+            Assert.Equal(1, cooldown!.ReserveCalls);
+            // The claim was already overtaken before PrepareProviderRequestAsync: never release cooldown or refund.
+            Assert.Equal(0, cooldown.ReleaseCalls);
+            Assert.Equal(
+                OutboxMessageStatus.Unknown,
+                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
+            );
+            Assert.True(await credits.BalanceAsync(organization, default) < balanceBefore);
+        }
+
+        private sealed class LostClaimCooldown(IServiceScopeFactory scopes) : IRecipientCooldown
+        {
+            public int ReserveCalls { get; private set; }
+            public int ReleaseCalls { get; private set; }
+
+            public async Task<RecipientReservation> ReserveAsync(
+                Guid organizationId,
+                string channel,
+                string recipient,
+                string eventKey,
+                string? clientId,
+                CancellationToken ct
+            )
+            {
+                ReserveCalls++;
+                // Simulate stale recovery overtaking the row after this worker reserved credits and cooldown.
+                await using var scope = scopes.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                await db.Set<OutboxMessage>()
+                    .Where(x => x.OrganizationId == organizationId && x.EventKey == eventKey)
+                    .ExecuteUpdateAsync(
+                        set => set.SetProperty(x => x.Status, OutboxMessageStatus.Unknown),
+                        ct
+                    );
+                return new RecipientReservation(true);
+            }
+
+            public Task ReleaseAsync(
+                Guid organizationId,
+                string channel,
+                string eventKey,
+                CancellationToken ct
+            )
+            {
+                ReleaseCalls++;
+                return Task.CompletedTask;
+            }
+        }
+
         private static OutboxProcessor NewWorker(
             IServiceProvider services,
             TimeProvider clock,
