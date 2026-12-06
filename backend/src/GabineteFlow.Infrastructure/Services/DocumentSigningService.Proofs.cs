@@ -80,6 +80,14 @@ public sealed partial class DocumentSigningService
                 })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
+        // A recorded revocation replays as-is: the stored event decides, so a repeat stays
+        // successful even if the scope would not be granted today.
+        var recorded = await db
+            .DocumentRevocations.AsNoTracking()
+            .Where(x => x.ClinicId == tenant.EstablishmentId && x.SignedDocumentId == id && x.Scope == scope)
+            .SingleOrDefaultAsync(ct);
+        if (recorded is not null)
+            return (RevocationView(recorded), false);
         // A revocation can only reach the channels this proof actually granted.
         if (!ScopeGranted(SigningDocumentRenderer.ParseChoices(head.OptionsJson), scope))
             throw new DomainException("Este documento não concedeu o âmbito indicado.");

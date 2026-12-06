@@ -216,4 +216,53 @@ public sealed partial class SigningTests
         Assert.True(after.GetProperty("promotionalSmsConsent").GetBoolean());
         Assert.True(after.GetProperty("promotionalEmailConsent").GetBoolean());
     }
+
+    // ------------------------------------------------------------ idempotent revocation
+
+    [PostgresFact]
+    public async Task Revoking_an_already_recorded_event_replays_it_without_revalidating_the_scope()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var patient = await Patient(leader);
+        var document = await SignedDocument(world, leader, patient, sms: true, email: false);
+
+        Guid recorded;
+        using (
+            var first = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/documents/{document}/revocations",
+                new { scope = "PromotionalSms" }
+            )
+        )
+        {
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+            recorded = (await first.Content.ReadFromJsonAsync<JsonElement>())
+                .GetProperty("id")
+                .GetGuid();
+        }
+
+        // Repeating the same recorded event replays it (200) instead of re-validating
+        // the scope or touching the preferences again: the stored revocation decides.
+        using (
+            var replay = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/documents/{document}/revocations",
+                new { scope = "PromotionalSms" }
+            )
+        )
+        {
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            Assert.Equal(
+                recorded,
+                (await replay.Content.ReadFromJsonAsync<JsonElement>())
+                    .GetProperty("id")
+                    .GetGuid()
+            );
+        }
+        var preferences = await Preferences(leader, patient);
+        Assert.False(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
+    }
 }
