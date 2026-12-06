@@ -1,0 +1,125 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { Session } from '../../core/auth';
+import { SmsBalance, SmsBalanceView } from './sms-balance';
+
+const endpoint = '/api/communications/sms-balance/refresh';
+const unknown: SmsBalanceView = {
+  smsCreditsAvailable: null,
+  smsBalanceReadAt: null,
+  smsBalanceCheckedAt: null,
+  smsBalanceStatus: 'desconhecido',
+  smsBalanceMessage: 'Ainda não foi possível ler o saldo de SMS na uSendit.',
+};
+
+function open(balance: SmsBalanceView, ready = true) {
+  TestBed.configureTestingModule({
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      { provide: Session, useValue: { timeZone: () => 'Europe/Lisbon' } },
+    ],
+  });
+  const fixture = TestBed.createComponent(SmsBalance);
+  fixture.componentRef.setInput('initialBalance', balance);
+  fixture.componentRef.setInput('ready', ready);
+  fixture.detectChanges();
+  return {
+    fixture,
+    http: TestBed.inject(HttpTestingController),
+    card: fixture.nativeElement as HTMLElement,
+  };
+}
+
+describe('Créditos SMS', () => {
+  it('atualiza ao abrir com leitura antiga e mostra zero quando confirmado', async () => {
+    const old = new Date(Date.now() - 3 * 60_000).toISOString();
+    const { card, fixture, http } = open({
+      ...unknown,
+      smsCreditsAvailable: 45,
+      smsBalanceStatus: 'ok',
+      smsBalanceReadAt: old,
+      smsBalanceCheckedAt: old,
+    });
+
+    expect(card.textContent).toContain('Lido há 3 min');
+    expect(card.querySelector('button')?.disabled).toBe(true);
+    expect(card.textContent).toContain('A atualizar…');
+    const request = http.expectOne({ method: 'POST', url: endpoint });
+    const now = new Date().toISOString();
+    request.flush({
+      ...unknown,
+      smsCreditsAvailable: 0,
+      smsBalanceStatus: 'ok',
+      smsBalanceReadAt: now,
+      smsBalanceCheckedAt: now,
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(card.querySelector('[role="status"] span')?.textContent).toBe('0');
+    expect(card.textContent).toContain('Lido há 0 min');
+    expect(card.querySelector('button')?.disabled).toBe(false);
+    http.verify();
+  });
+
+  it('mantém o último valor e indica a hora no fuso do gabinete quando a leitura falha', async () => {
+    const { card, fixture, http } = open({
+      ...unknown,
+      smsCreditsAvailable: 45,
+      smsBalanceStatus: 'ok',
+      smsBalanceReadAt: new Date().toISOString(),
+      smsBalanceCheckedAt: new Date().toISOString(),
+    });
+    http.expectNone(endpoint);
+    const update = card.querySelector('button')!;
+    expect(update.textContent).toContain('Atualizar saldo');
+    update.click();
+    const request = http.expectOne({ method: 'POST', url: endpoint });
+    request.flush({
+      ...unknown,
+      smsCreditsAvailable: 45,
+      smsBalanceReadAt: '2026-07-14T09:30:00Z',
+      smsBalanceCheckedAt: new Date().toISOString(),
+      smsBalanceStatus: 'falhou',
+      smsBalanceMessage: 'Não foi possível atualizar o saldo de SMS.',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(card.textContent).toContain('45');
+    expect(card.textContent).toContain('Saldo desconhecido · última leitura às 10:30');
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain(
+      'Não foi possível atualizar o saldo de SMS.',
+    );
+    http.verify();
+  });
+
+  it('permite nova tentativa depois de falhar sem mostrar o erro bruto do pedido', async () => {
+    const { card, fixture, http } = open(unknown);
+    expect(card.textContent).toContain('Saldo desconhecido');
+    http.expectOne(endpoint).flush('synthetic@example.invalid', {
+      status: 500,
+      statusText: 'Server error',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(card.textContent).toContain('Tente novamente.');
+    expect(card.textContent).not.toContain('synthetic@example.invalid');
+    card.querySelector('button')!.click();
+    http.expectOne(endpoint).flush(unknown);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(card.querySelector('[role="alert"]')).toBeNull();
+    http.verify();
+  });
+
+  it('mostra o saldo desconhecido sem fazer pedidos quando o canal está inativo', () => {
+    const { card, http } = open(unknown, false);
+    expect(card.textContent).toContain('Saldo desconhecido');
+    expect(card.textContent).toContain('Disponível quando o canal SMS estiver ativo.');
+    expect(card.querySelector('button')).toBeNull();
+    http.expectNone(endpoint);
+  });
+});
