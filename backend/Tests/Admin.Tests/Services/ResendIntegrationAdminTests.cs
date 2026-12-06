@@ -176,6 +176,26 @@ public sealed class ResendIntegrationAdminTests
         );
     }
 
+    [Theory]
+    [InlineData("https://user:pass@api.resend.com")]
+    [InlineData("https://api.resend.com:8443")]
+    [InlineData("https://api.resend.com?x=1")]
+    [InlineData("https://api.resend.com#frag")]
+    [InlineData("https://api.resend.com/evil")]
+    [InlineData("https://api.resend.com/v1/")]
+    public async Task Resend_base_url_rejects_userinfo_query_fragment_non_default_port_and_non_root_path(
+        string baseUrl
+    )
+    {
+        var repository = RepositoryWithOrganization(out var organizationId);
+        var service = Service(repository);
+
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureResendIntegrationAsync("admin", organizationId, null, Request(baseUrl), default)
+        );
+        Assert.Empty(repository.IntegrationConnections);
+    }
+
     [Fact]
     public async Task Updating_resend_with_blank_secrets_preserves_stored_api_key_and_webhook_secret_without_auditing_secrets()
     {

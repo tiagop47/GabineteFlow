@@ -68,6 +68,14 @@ public static class ExternalHttpSafety
     {
         public bool Allows(string? clientName, HttpRequestMessage request, Uri uri)
         {
+            if (
+                !uri.IsDefaultPort
+                || !string.IsNullOrEmpty(uri.UserInfo)
+                || !string.IsNullOrEmpty(uri.Query)
+                || !string.IsNullOrEmpty(uri.Fragment)
+            )
+                return false;
+
             // Decisions are current for each request; an Admin-entered Resend URL cannot authorize its own host.
             var ready = new[] { delivery.Sms, delivery.Email }.Any(channel =>
                 channel.Ready
@@ -81,7 +89,6 @@ public static class ExternalHttpSafety
                 || (
                     clientName == "USenditCredentials"
                     && request.Method == HttpMethod.Post
-                    && uri is { Port: 443, Query: "", UserInfo: "" }
                     && (uri.Host == "api.usendit.pt" || uri.Host == "apitest.usendit.pt")
                     && uri.AbsolutePath == "/v2/remoteusendit.asmx/AuthenticateUser"
                 );

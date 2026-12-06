@@ -141,6 +141,10 @@ public sealed partial class IntegrationAdminService
             || baseUri.Scheme != Uri.UriSchemeHttps
         )
             throw new AdminConflictException("O endpoint Resend tem de ser HTTPS.");
+        if (!IsStrictHttpsOrigin(baseUri))
+            throw new AdminConflictException(
+                "O endpoint Resend tem de ser um URL HTTPS válido sem credenciais, porta personalizada, parâmetros ou caminho."
+            );
         // The transport allowlist is independent of this form: only Resend's own API
         // host or the platform-configured Resend:BaseUrl host may receive patient email.
         if (!AllowedResendBaseUrlHost(baseUri.Host))
@@ -149,6 +153,14 @@ public sealed partial class IntegrationAdminService
             );
         return baseUrl;
     }
+
+    private static bool IsStrictHttpsOrigin(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttps
+        && uri.IsDefaultPort
+        && string.IsNullOrEmpty(uri.UserInfo)
+        && string.IsNullOrEmpty(uri.Query)
+        && string.IsNullOrEmpty(uri.Fragment)
+        && uri.AbsolutePath == "/";
 
     private static bool IsValidEmail(string value) =>
         !string.IsNullOrWhiteSpace(value)
@@ -162,7 +174,7 @@ public sealed partial class IntegrationAdminService
         if (string.Equals(host, "api.resend.com", StringComparison.OrdinalIgnoreCase))
             return true;
         return Uri.TryCreate(configuration?["Resend:BaseUrl"], UriKind.Absolute, out var platform)
-            && platform.Scheme == Uri.UriSchemeHttps
+            && IsStrictHttpsOrigin(platform)
             && string.Equals(platform.Host, host, StringComparison.OrdinalIgnoreCase);
     }
 

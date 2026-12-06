@@ -64,17 +64,35 @@ public sealed class USenditAuthenticationTests
     }
 
     [Theory]
-    [InlineData("http://apitest.usendit.pt/v2/remoteusendit.asmx")]
-    [InlineData("https://api.usendit.pt/v2/remoteusendit.asmx")]
-    [InlineData("https://apitest.usendit.pt.evil.test/v2/remoteusendit.asmx")]
-    [InlineData("https://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage")]
-    [InlineData("https://apitest.usendit.pt:8443/v2/remoteusendit.asmx")]
-    [InlineData("https://apitest.usendit.pt/v2/remoteusendit.asmx?other=endpoint")]
-    public async Task Test_credentials_never_posts_to_an_unapproved_endpoint(string endpoint)
+    [InlineData("Sandbox", "https://apitest.usendit.pt/v2/remoteusendit.asmx/AuthenticateUser")]
+    [InlineData("Live", "https://api.usendit.pt/v2/remoteusendit.asmx/AuthenticateUser")]
+    public async Task Test_credentials_always_posts_to_the_official_endpoint_for_the_selected_mode(
+        string mode,
+        string expectedUri
+    )
+    {
+        var handler = new ProbeHandler(
+            """
+            <AuthenticateResult xmlns="https://www.usendit.pt/">
+                <AuthenticateResultStatus>0</AuthenticateResultStatus>
+                <UserCredits>5</UserCredits>
+            </AuthenticateResult>
+            """
+        );
+        var result = await Service(handler)
+            .TestUSenditIntegrationAsync(Request() with { Mode = mode }, default);
+        Assert.True(result.Success);
+        Assert.Equal(expectedUri, handler.Uri);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Staging")]
+    public async Task Test_credentials_never_posts_when_mode_is_invalid(string mode)
     {
         var handler = new ProbeHandler("unused");
         var result = await Service(handler)
-            .TestUSenditIntegrationAsync(Request() with { Endpoint = endpoint }, default);
+            .TestUSenditIntegrationAsync(Request() with { Mode = mode }, default);
         Assert.False(result.Success);
         Assert.Null(handler.Uri);
     }
