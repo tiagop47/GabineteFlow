@@ -1,6 +1,7 @@
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Communications;
 
@@ -13,7 +14,8 @@ internal sealed class CommunicationsService(
     DeliveryConfiguration? delivery = null,
     SmsAccountConfiguration? accountConfiguration = null,
     ISmsAccountSource? accountSource = null,
-    IEmailAccountSource? emailAccountSource = null
+    IEmailAccountSource? emailAccountSource = null,
+    ILogger<CommunicationsService>? logger = null
 ) : ICommunicationsService
 {
     private DbContext Db => database.Context;
@@ -84,7 +86,7 @@ internal sealed class CommunicationsService(
             samplePractitioner,
             clinicName
         );
-        var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
+        var accountSettings = await LoadSmsAccountAsync(orgId, ct);
         var emailAccount = await LoadEmailAccountAsync(orgId, ct);
         using var account = accountConfiguration?.Begin(
             EmailAccountSettings.Merge(accountSettings, EmailOverlay(emailAccount))
@@ -137,7 +139,7 @@ internal sealed class CommunicationsService(
     public async Task<CommunicationsHealthDto> GetHealthAsync(Guid clinicId, CancellationToken ct)
     {
         var orgId = await OrganizationAsync(clinicId, ct);
-        var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
+        var accountSettings = await LoadSmsAccountAsync(orgId, ct);
         var emailAccount = await LoadEmailAccountAsync(orgId, ct);
         using var account = accountConfiguration?.Begin(
             EmailAccountSettings.Merge(accountSettings, EmailOverlay(emailAccount))
@@ -233,6 +235,32 @@ internal sealed class CommunicationsService(
             failures,
             warnings
         );
+    }
+
+    // A stored SMS account that cannot be read must never break the dashboard or fall back to platform
+    // credentials: returning null keeps SmsAccountConfiguration in Disabled so SMS reports not ready.
+    private async Task<IReadOnlyDictionary<string, string?>?> LoadSmsAccountAsync(
+        Guid orgId,
+        CancellationToken ct
+    )
+    {
+        if (accountSource is null)
+            return null;
+        try
+        {
+            return await accountSource.LoadAsync(orgId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
+            logger?.LogError(
+                "Comunicações: conta SMS da organização {OrganizationId} ilegível ({ErrorType}, {ErrorCode}).",
+                orgId,
+                errorType,
+                errorCode
+            );
+            return null;
+        }
     }
 
     // A stored Resend account that cannot be read must never fall back to the platform credentials:
