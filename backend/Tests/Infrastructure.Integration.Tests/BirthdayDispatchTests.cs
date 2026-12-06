@@ -905,4 +905,116 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
             CancellationToken ct
         ) => throw new InvalidOperationException("Falha sintética ao ler conta SMS");
     }
+
+    [PostgresFact]
+    public async Task Birthday_keyset_pagination_never_skips_boundary_patient_when_earlier_page_shrinks()
+    {
+        var scenario = await SetupAsync(linked: true, birthDate: new(2000, 2, 29));
+        await using var baseFactory = scenario.Factory;
+        Guid? deletedOnFirstPage = null;
+        var expectedBirthdayPatients = new HashSet<Guid>();
+        await using (var seedScope = baseFactory.Services.CreateAsyncScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            // Seed 204 extra patients so the run spans two 200-row pages; the linked patient triggers ReadAsync on page 1.
+            var extras = Enumerable
+                .Range(0, 204)
+                .Select(i => new Patient(
+                    scenario.Organization,
+                    $"Paginacao {i}",
+                    scenario.Clock.Now,
+                    phone: "+351912000491",
+                    birthDate: new(2000, 2, 29)
+                ))
+                .ToList();
+            db.Patients.AddRange(extras);
+            await db.SaveChangesAsync();
+
+            var extraIds = extras.Select(x => x.Id).ToHashSet();
+            var ordered = await db
+                .Patients.AsNoTracking()
+                .Where(x => x.OrganizationId == scenario.Organization)
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id)
+                .ToListAsync();
+            // Link one active patient seeded by this test on page 1 so ReadAsync is guaranteed on page 1.
+            var extraOnPage1 = ordered.Take(200).Where(extraIds.Contains).ToList();
+            var linkedExtra = extraOnPage1[0];
+            var key = "PAGE1-" + Interlocked.Increment(ref customerId);
+            db.Set<ExternalCustomerReference>()
+                .Add(
+                    new ExternalCustomerReference(
+                        fixture.ClinicId,
+                        linkedExtra,
+                        fixture.Xd.ConnectionId,
+                        customerId,
+                        key,
+                        scenario.Clock.Now
+                    )
+                );
+            await db.SaveChangesAsync();
+            // Pick a different unlinked patient seeded by this test on page 1 to delete during page 1's XD read.
+            deletedOnFirstPage = extraOnPage1[1];
+            foreach (var id in extraIds)
+                if (id != linkedExtra && id != deletedOnFirstPage.Value)
+                    expectedBirthdayPatients.Add(id);
+        }
+
+        var shrunk = false;
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IBirthdaySource>();
+                services.AddSingleton<IBirthdaySource>(sp => new ShrinkingPageSource(
+                    fixture.Xd.ConnectionId,
+                    async ct =>
+                    {
+                        if (shrunk)
+                            return;
+                        shrunk = true;
+                        await using var scope = sp.GetRequiredService<IServiceScopeFactory>()
+                            .CreateAsyncScope();
+                        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                        await db
+                            .Patients.Where(x => x.Id == deletedOnFirstPage!.Value)
+                            .ExecuteDeleteAsync(ct);
+                    }
+                ));
+            })
+        );
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+
+        Assert.True(shrunk);
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var queuedPatients = (
+            await verifyScope
+                .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+                .Set<OutboxMessage>()
+                .AsNoTracking()
+                .Where(x =>
+                    x.OrganizationId == scenario.Organization
+                    && x.MessageType == BirthdaySchedule.MessageType
+                    && x.BirthdayPatientId != null
+                )
+                .Select(x => x.BirthdayPatientId!.Value)
+                .ToListAsync()
+        ).ToHashSet();
+        Assert.All(expectedBirthdayPatients, id => Assert.Contains(id, queuedPatients));
+    }
+
+    private sealed class ShrinkingPageSource(Guid connectionId, Func<CancellationToken, Task> onFirstRead)
+        : IBirthdaySource
+    {
+        public async Task<BirthdaySourceSnapshot> ReadAsync(
+            Guid clinic,
+            IReadOnlyCollection<string> keys,
+            CancellationToken ct
+        )
+        {
+            await onFirstRead(ct);
+            return new BirthdaySourceSnapshot(connectionId, []);
+        }
+    }
 }
