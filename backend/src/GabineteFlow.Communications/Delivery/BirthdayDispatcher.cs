@@ -32,9 +32,11 @@ internal static class BirthdaySchedule
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
         var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
-        DateTimeOffset Utc(DateOnly date, TimeOnly time) =>
-            new(TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(time), zone), TimeSpan.Zero);
-        return (day, Utc(day, new(12, 0)), Utc(day.AddDays(1), TimeOnly.MinValue));
+        return (
+            day,
+            OutboxProcessor.LocalToUtc(day.ToDateTime(new(12, 0)), zone),
+            OutboxProcessor.LocalToUtc(day.AddDays(1).ToDateTime(TimeOnly.MinValue), zone)
+        );
     }
 
     /// <summary>First name and GSM-7 letters: "Maria da Conceição Simões" would make it two UCS-2 segments.</summary>
