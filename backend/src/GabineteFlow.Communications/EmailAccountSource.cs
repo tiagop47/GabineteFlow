@@ -53,8 +53,8 @@ internal static class EmailAccountSettings
             settings["Resend:BaseUrl"] = string.IsNullOrWhiteSpace(account.BaseUrl)
                 ? ResendDefaultBaseUrl
                 : account.BaseUrl.Trim();
-            if (!string.IsNullOrWhiteSpace(account.WebhookSigningSecret))
-                settings["Resend:WebhookSigningSecret"] = account.WebhookSigningSecret;
+            // Always overwrite so a stored account without a signing secret never inherits the platform secret.
+            settings["Resend:WebhookSigningSecret"] = account.WebhookSigningSecret ?? "";
         }
         return settings;
     }

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Primitives;
 
@@ -20,6 +21,14 @@ internal sealed class SmsAccountConfiguration(
     bool singleAccount = false
 ) : IConfiguration
 {
+    internal static IReadOnlyDictionary<string, string?> BlankCredentials { get; } =
+        new Dictionary<string, string?>
+        {
+            ["USendit:Username"] = "",
+            ["USendit:Password"] = "",
+            ["USendit:Sender"] = "",
+        }.ToFrozenDictionary();
+
     private readonly AsyncLocal<IConfiguration?> current = new();
     public IConfiguration Baseline => baseline;
     public bool StoredAccounts => storedAccounts;
@@ -32,26 +41,17 @@ internal sealed class SmsAccountConfiguration(
     private IConfiguration Disabled =>
         new ConfigurationBuilder()
             .AddConfiguration(baseline)
-            .AddInMemoryCollection(
-                new Dictionary<string, string?>
-                {
-                    ["USendit:Username"] = "",
-                    ["USendit:Password"] = "",
-                    ["USendit:Sender"] = "",
-                    ["Communications:Delivery:Mode"] = "Off",
-                }
-            )
+            .AddInMemoryCollection(BlankCredentials)
+            .AddInMemoryCollection([new("Communications:Delivery:Mode", "Off")])
             .Build();
 
     public IDisposable Begin(IReadOnlyDictionary<string, string?>? settings)
     {
         var previous = current.Value;
-        current.Value = storedAccounts
-            ? new ConfigurationBuilder()
-                .AddConfiguration(Disabled)
-                .AddInMemoryCollection(settings ?? new Dictionary<string, string?>())
-                .Build()
-            : baseline;
+        var baseConfig = storedAccounts ? Disabled : baseline;
+        current.Value = settings is { Count: > 0 }
+            ? new ConfigurationBuilder().AddConfiguration(baseConfig).AddInMemoryCollection(settings).Build()
+            : baseConfig;
         return new Restore(() => current.Value = previous);
     }
 

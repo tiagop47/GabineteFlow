@@ -1,6 +1,7 @@
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Communications;
 
@@ -13,7 +14,8 @@ internal sealed class CommunicationsService(
     DeliveryConfiguration? delivery = null,
     SmsAccountConfiguration? accountConfiguration = null,
     ISmsAccountSource? accountSource = null,
-    IEmailAccountSource? emailAccountSource = null
+    IEmailAccountSource? emailAccountSource = null,
+    ILogger<CommunicationsService>? logger = null
 ) : ICommunicationsService
 {
     private DbContext Db => database.Context;
@@ -41,7 +43,48 @@ internal sealed class CommunicationsService(
             .Where(c => c.Id == clinicId)
             .Select(c => new { c.Name, c.TimeZone })
             .SingleAsync(ct);
-        var clinicName = clinic.Name;
+        var (smsSentMonth, emailsSentMonth) = await CountSentThisMonthAsync(orgId, clinic.TimeZone, ct);
+        var preview = await LoadPreviewAsync(clinicId, clinic.Name, patients, ct);
+        var (accountSettings, smsWarning) = await LoadSmsAccountAsync(orgId, ct);
+        var emailAccount = await LoadEmailAccountAsync(orgId, ct);
+        using var account = accountConfiguration?.Begin(
+            EmailAccountSettings.Merge(accountSettings, EmailOverlay(emailAccount))
+        );
+        var sendingEnabled = gate.SendingEnabled;
+        var balance = await ReadSmsBalanceAsync(orgId, ct);
+
+        return new CommunicationsSummaryDto(
+            clinicId,
+            clinic.Name,
+            totalPatients,
+            patientsWithPhone,
+            patientsWithEmail,
+            byStatus.Values.Sum(),
+            completed,
+            noShow,
+            Count(AppointmentStatus.Confirmed),
+            Count(AppointmentStatus.Scheduled),
+            attendanceRate,
+            sendingEnabled,
+            (delivery?.Mode ?? (sendingEnabled ? DeliveryMode.Live : DeliveryMode.Off)).ToString(),
+            smsSentMonth,
+            emailsSentMonth,
+            balance.Credits,
+            // No verified provider plafond is available; zero would falsely claim a known value.
+            SmsCreditsTotal: null,
+            preview,
+            delivery is null ? null : [Status(delivery.Sms, smsWarning), Status(delivery.Email)],
+            accountConfiguration is { ProviderBalance: true }
+        );
+    }
+
+    private async Task<CommunicationsPreviewContextDto> LoadPreviewAsync(
+        Guid clinicId,
+        string clinicName,
+        IQueryable<Patient> patients,
+        CancellationToken ct
+    )
+    {
         var samplePatient = await patients
             .Where(p => p.Phone != null && p.Phone != "")
             .OrderBy(p => p.Name)
@@ -63,20 +106,7 @@ internal sealed class CommunicationsService(
             .Select(p => p.Name)
             .FirstOrDefaultAsync(ct);
 
-        var now = DateTimeOffset.UtcNow;
-        // "This month" is the month the clinic sees, not a UTC boundary.
-        var startOfMonth = StartOfMonth(now, clinic.TimeZone);
-        // Sent = accepted by the provider; a delivery report may later confirm it as delivered.
-        var sent = Db.Set<OutboxMessage>()
-            .Where(m =>
-                m.OrganizationId == orgId
-                && (m.Status == OutboxMessageStatus.Accepted || m.Status == OutboxMessageStatus.Delivered)
-                && (m.AcceptedAt ?? m.DeliveredAt) >= startOfMonth
-            );
-        var smsSentMonth = await sent.CountAsync(m => m.Channel == "sms", ct);
-        var emailsSentMonth = await sent.CountAsync(m => m.Channel == "email", ct);
-
-        var preview = new CommunicationsPreviewContextDto(
+        return new(
             samplePatient?.Name,
             string.IsNullOrWhiteSpace(samplePatient?.Email) ? null : samplePatient.Email,
             samplePatient?.Phone,
@@ -84,65 +114,84 @@ internal sealed class CommunicationsService(
             samplePractitioner,
             clinicName
         );
-        var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
-        var emailAccount = await LoadEmailAccountAsync(orgId, ct);
-        using var account = accountConfiguration?.Begin(
-            EmailAccountSettings.Merge(accountSettings, EmailOverlay(emailAccount))
-        );
-        var sendingEnabled = gate.SendingEnabled;
-        var providerBalance = accountConfiguration is { ProviderBalance: true };
-        var reading = providerBalance
-            ? await Db.Set<SmsBalanceReading>()
-                .AsNoTracking()
-                .Where(x => x.OrganizationId == orgId)
-                .Select(x => new { x.Credits, x.ReadAt })
-                .SingleOrDefaultAsync(ct)
-            : null;
-        // uSendit's own balance when the account is billed there, the platform wallet otherwise.
-        int? smsCreditsAvailable =
-            providerBalance ? reading?.Credits
-            : credits is null ? null
-            : await credits.BalanceAsync(orgId, ct);
+    }
 
-        return new CommunicationsSummaryDto(
-            clinicId,
-            clinicName,
-            totalPatients,
-            patientsWithPhone,
-            patientsWithEmail,
-            byStatus.Values.Sum(),
-            completed,
-            noShow,
-            Count(AppointmentStatus.Confirmed),
-            Count(AppointmentStatus.Scheduled),
-            attendanceRate,
-            sendingEnabled,
-            (delivery?.Mode ?? (sendingEnabled ? DeliveryMode.Live : DeliveryMode.Off)).ToString(),
-            smsSentMonth,
-            emailsSentMonth,
-            // Internal SMS credits of the organization (Admin › Créditos SMS) or the uSendit balance, never zero
-            // to pretend a known value.
-            smsCreditsAvailable,
-            // No verified provider plafond is available; zero would falsely claim a known value.
-            SmsCreditsTotal: null,
-            preview,
-            // Readiness per channel, so the clinic sees exactly which setting is still missing.
-            delivery is null
-                ? null
-                : [Status(delivery.Sms), Status(delivery.Email)],
-            providerBalance
+    private async Task<(int Sms, int Email)> CountSentThisMonthAsync(
+        Guid orgId,
+        string timeZone,
+        CancellationToken ct
+    )
+    {
+        // "This month" is the month the clinic sees, not a UTC boundary.
+        var startOfMonth = StartOfMonth(DateTimeOffset.UtcNow, timeZone);
+        // Sent = accepted by the provider; a delivery report may later confirm it as delivered.
+        var sent = Db.Set<OutboxMessage>()
+            .Where(m =>
+                m.OrganizationId == orgId
+                && (m.Status == OutboxMessageStatus.Accepted || m.Status == OutboxMessageStatus.Delivered)
+                && (m.AcceptedAt ?? m.DeliveredAt) >= startOfMonth
+            );
+        return (
+            await sent.CountAsync(m => m.Channel == "sms", ct),
+            await sent.CountAsync(m => m.Channel == "email", ct)
         );
     }
 
     public async Task<CommunicationsHealthDto> GetHealthAsync(Guid clinicId, CancellationToken ct)
     {
         var orgId = await OrganizationAsync(clinicId, ct);
-        var accountSettings = accountSource is null ? null : await accountSource.LoadAsync(orgId, ct);
+        var (accountSettings, smsWarning) = await LoadSmsAccountAsync(orgId, ct);
         var emailAccount = await LoadEmailAccountAsync(orgId, ct);
         using var account = accountConfiguration?.Begin(
             EmailAccountSettings.Merge(accountSettings, EmailOverlay(emailAccount))
         );
         var now = DateTimeOffset.UtcNow;
+        var (overdue, unknown, failed, failures) = await ReadOutboxHealthAsync(orgId, now, ct);
+        var balance = await ReadSmsBalanceAsync(orgId, ct);
+        var threshold = int.TryParse(
+            accountConfiguration?["Communications:LowSmsCredits"],
+            out var configured
+        )
+            ? configured
+            : DefaultLowCredits;
+
+        var warnings = new List<string>();
+        if (smsWarning is not null)
+            warnings.Add(smsWarning);
+        AddSmsBalanceWarnings(warnings, balance, threshold, now);
+        if (overdue > 0)
+            warnings.Add($"{overdue} mensagens estão atrasadas: o envio pode estar parado.");
+        if (unknown > 0)
+            warnings.Add($"{unknown} mensagens aguardam confirmação do fornecedor.");
+        if (failed > 0)
+            warnings.Add($"{failed} mensagens falharam nas últimas 24 horas: avise estes pacientes à mão.");
+        if (
+            delivery?.Mode == DeliveryMode.Live
+            && accountConfiguration?["Communications:RestrictRecipients"] != "false"
+        )
+            warnings.Add("Só os números de teste autorizados recebem SMS: os pacientes não estão a receber.");
+
+        return new(
+            (delivery?.Mode ?? DeliveryMode.Off).ToString(),
+            gate.SendingEnabled,
+            balance.Credits,
+            balance.ReadAt,
+            threshold,
+            overdue,
+            unknown,
+            failed,
+            failures,
+            warnings
+        );
+    }
+
+    private async Task<(
+        int Overdue,
+        int Unknown,
+        int Failed,
+        List<CommunicationFailureCount> Failures
+    )> ReadOutboxHealthAsync(Guid orgId, DateTimeOffset now, CancellationToken ct)
+    {
         var messages = Db.Set<OutboxMessage>().Where(m => m.OrganizationId == orgId);
         var overdueBefore = now - OverdueAfter;
         var overdue = await messages.CountAsync(
@@ -175,64 +224,70 @@ internal sealed class CommunicationsService(
             m => m.Status == OutboxMessageStatus.Failed && m.FailedAt >= since,
             ct
         );
+        return (overdue, unknown, failed, failures);
+    }
 
-        var providerBalance = accountConfiguration is { ProviderBalance: true };
-        var reading = providerBalance
-            ? await Db.Set<SmsBalanceReading>()
+    private sealed record SmsBalance(int? Credits, DateTimeOffset? ReadAt);
+
+    private async Task<SmsBalance> ReadSmsBalanceAsync(Guid orgId, CancellationToken ct)
+    {
+        if (accountConfiguration is not { ProviderBalance: true })
+            return new(credits is null ? null : await credits.BalanceAsync(orgId, ct), null);
+        return await Db.Set<SmsBalanceReading>()
                 .AsNoTracking()
                 .Where(x => x.OrganizationId == orgId)
-                .Select(x => new { x.Credits, x.ReadAt })
+                .Select(x => new SmsBalance(x.Credits, x.ReadAt))
                 .SingleOrDefaultAsync(ct)
-            : null;
-        var smsCredits =
-            providerBalance ? reading?.Credits
-            : credits is null ? null
-            : await credits.BalanceAsync(orgId, ct);
-        var threshold = int.TryParse(
-            accountConfiguration?["Communications:LowSmsCredits"],
-            out var configured
-        )
-            ? configured
-            : DefaultLowCredits;
-        var smsReady = delivery?.Sms.Ready == true;
-        var live = (delivery?.Mode ?? DeliveryMode.Off) == DeliveryMode.Live;
+            ?? new(null, null);
+    }
 
-        var warnings = new List<string>();
-        if (smsReady && smsCredits <= 0)
+    private void AddSmsBalanceWarnings(
+        List<string> warnings,
+        SmsBalance balance,
+        int threshold,
+        DateTimeOffset now
+    )
+    {
+        if (delivery?.Sms.Ready != true)
+            return;
+        if (balance.Credits <= 0)
             warnings.Add("O saldo de SMS acabou: os lembretes e aniversários vão falhar até carregar.");
-        else if (smsReady && smsCredits <= threshold)
-            warnings.Add($"Saldo de SMS baixo: restam {smsCredits} créditos.");
+        else if (balance.Credits <= threshold)
+            warnings.Add($"Saldo de SMS baixo: restam {balance.Credits} créditos.");
         if (
-            smsReady
-            && providerBalance
-            && (reading?.ReadAt is null || reading.ReadAt < now - StaleBalanceAfter)
+            accountConfiguration is { ProviderBalance: true }
+            && (balance.ReadAt is null || balance.ReadAt < now - StaleBalanceAfter)
         )
             warnings.Add(
-                reading?.ReadAt is null
+                balance.ReadAt is null
                     ? "Ainda não foi possível ler o saldo de SMS na uSendit."
                     : "Não foi possível atualizar o saldo de SMS: o valor mostrado pode estar desatualizado."
             );
-        if (overdue > 0)
-            warnings.Add($"{overdue} mensagens estão atrasadas: o envio pode estar parado.");
-        if (unknown > 0)
-            warnings.Add($"{unknown} mensagens aguardam confirmação do fornecedor.");
-        if (failed > 0)
-            warnings.Add($"{failed} mensagens falharam nas últimas 24 horas: avise estes pacientes à mão.");
-        if (live && accountConfiguration?["Communications:RestrictRecipients"] != "false")
-            warnings.Add("Só os números de teste autorizados recebem SMS: os pacientes não estão a receber.");
+    }
 
-        return new(
-            (delivery?.Mode ?? DeliveryMode.Off).ToString(),
-            gate.SendingEnabled,
-            smsCredits,
-            reading?.ReadAt,
-            threshold,
-            overdue,
-            unknown,
-            failed,
-            failures,
-            warnings
-        );
+    private async Task<(IReadOnlyDictionary<string, string?>? Settings, string? Warning)> LoadSmsAccountAsync(
+        Guid orgId,
+        CancellationToken ct
+    )
+    {
+        if (accountSource is null)
+            return (null, null);
+        try
+        {
+            return (await accountSource.LoadAsync(orgId, ct), null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
+            logger?.LogError(
+                "Comunicações: conta SMS da organização {OrganizationId} ilegível ({ErrorType}, {ErrorCode}).",
+                orgId,
+                errorType,
+                errorCode
+            );
+            // Blank the platform credentials while preserving the independent email mode.
+            return (SmsAccountConfiguration.BlankCredentials, "Conta SMS guardada ilegível.");
+        }
     }
 
     // A stored Resend account that cannot be read must never fall back to the platform credentials:
@@ -261,8 +316,8 @@ internal sealed class CommunicationsService(
     private static readonly TimeSpan OverdueAfter = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan StaleBalanceAfter = TimeSpan.FromHours(3);
 
-    private static DeliveryChannelStatus Status(ChannelReadiness channel) =>
-        new(channel.Channel, channel.Ready, channel.Missing);
+    private static DeliveryChannelStatus Status(ChannelReadiness channel, string? warning = null) =>
+        new(channel.Channel, channel.Ready, warning is null ? channel.Missing : [warning]);
 
     // First instant of the clinic's current month, in UTC, with the offset that applied on that day.
     private static DateTimeOffset StartOfMonth(DateTimeOffset now, string timeZone)
