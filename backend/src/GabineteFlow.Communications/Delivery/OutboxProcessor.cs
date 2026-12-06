@@ -118,10 +118,29 @@ internal sealed partial class OutboxProcessor(
                 .ToListAsync(ct);
             if (claimed.Count == 0)
                 break;
-            await DispatchAsync(services, claimed[0], ct);
+            await DispatchClaimAsync(services, claimed[0], ct);
             processed++;
         }
         return processed;
+    }
+
+    private async Task DispatchClaimAsync(IServiceProvider services, Claimed item, CancellationToken ct)
+    {
+        try
+        {
+            await DispatchAsync(services, item, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Stale recovery reconciles an unfinished claim without retrying a possible send.
+            var (errorType, errorCode) = DescribeFailure(ex);
+            logger.LogError(
+                "Outbox: processamento da mensagem {Id} falhou ({ErrorType}, {ErrorCode}).",
+                item.Id,
+                errorType,
+                errorCode
+            );
+        }
     }
 
     public async Task<int> ReconcileAsync(CancellationToken ct)
