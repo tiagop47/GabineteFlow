@@ -10,13 +10,13 @@ Assinatura eletrónica simples, desenhada no tablet, com testemunha da equipa. *
 4. Numa transação: lock do paciente (`schedule-patient`, ordem global de `AvailabilityRepository`) → linha do pedido `FOR UPDATE` → prova `SignedDocument` + pedido `Signed` + auditoria + consentimento promocional por canal (`ApplyPromotionalConsentAsync`, upsert atómico que preserva transacionais e aniversário). As alterações de consentimento são atribuídas ao cliente (`patient:{id}`).
 5. A cópia fica disponível logo após assinar (`GET /api/signing/session/copy`) e para o líder. Sair do modo exige PIN de um colaborador `Admin`/`Reception` (ou líder) com acesso ao gabinete; o diálogo deixa escolher o colaborador logado ou a testemunha do pedido (sem `staffMemberId`, o servidor usa a testemunha). O desbloqueio termina a sessão de assinatura (e cancela o pedido se ainda estiver pendente, `Unlocked`); **nunca autentica a API da equipa**.
 
-Isolamento: o esquema `SigningSession` (cookie `__Host-GabineteFlow-Signing`, HttpOnly, Secure, SameSite=Strict, `Path=/`, sem renovação, expira 30 min após o prazo do pedido) só autoriza `/api/signing/session/*`; o cookie da equipa não autoriza essas rotas e o cookie de assinatura não autoriza nenhuma rota da equipa. **O bloqueio é imposto pelo servidor:** enquanto o pedido transporta um cookie de assinatura atual, `SigningModeLockMiddleware` responde 423 (`SigningModeActive`) a qualquer outra rota `/api`, e um cookie órfão/expirado é removido. Cada chamada relê pedido, sessão (`SessionId` no cookie e `SessionEndedAtUtc`), módulo `Core` e estado do cliente — incluindo as leituras (`GET /session`, `preview`, `copy`), que respondem como o `sign` (409 `PatientInactive`, 403 módulo). Respostas com `no-store`.
+O cookie isolado `__Host-GabineteFlow-Signing` (HttpOnly, Secure, SameSite=Strict, `Path=/`, sem renovação) só autoriza `/api/signing/session/*`. A sua duração usa o `ExpireTimeSpan` configurado para a autenticação da equipa, contado a partir da abertura da assinatura. O cookie da equipa só autoriza as rotas da equipa. Nas rotas da equipa, `SigningModeLockMiddleware` responde 423 (`SigningModeActive`) enquanto o tablet enviar o cookie de uma sessão sem saída registada. O bloqueio mantém-se após expiração ou cancelamento do pedido noutro dispositivo. O PIN continua a permitir a saída nesses casos. O middleware remove cookies de sessões com saída registada por PIN ou abandono, assim como cookies inválidos ou órfãos. Cada chamada relê pedido, sessão (`SessionId` no cookie e `TabletExitedAtUtc`, gravado só pela saída no tablet), módulo `Core` e estado do cliente — incluindo as leituras (`GET /session`, `preview`, `copy`), que respondem como o `sign` (409 `PatientInactive`, 403 módulo). Respostas com `no-store`.
 
 ## Entidades e prova
 
 | Entidade | Dados e regras |
 | --- | --- |
-| `DocumentTemplateVersion` | Empresa, `TemplateKey` (`rgpd-marketing`), tipo, revisão, título, texto, opções `{key,label}` (exatamente `promotionalSms` e `promotionalEmail`), estado `Published`/`Retired`. Uma publicada por chave. A versão 1 é criada pelo serviço no primeiro uso (texto provisório, por validar juridicamente); o líder publica novas revisões. |
+| `DocumentTemplateVersion` | Empresa, `TemplateKey` (`rgpd-marketing`), tipo, revisão, título, texto, opções `{key,label}` (exatamente `promotionalSms` e `promotionalEmail`), estado `Published`/`Retired`. Uma publicada por chave. Se ainda não houver versões, a publicação direta pelo líder cria a revisão 1. Se o modelo for usado primeiro na listagem ou num pedido, o serviço cria a revisão 1 com texto provisório, por validar juridicamente. |
 | `SigningRequest` | Gabinete, empresa, cliente, versão, testemunha (`StaffMember` + utilizador), criador, prazo (30 min), hash SHA-256 do segredo, resgate, `SessionId`, estado `Pending`/`Signed`/`Cancelled`/`Expired` e motivo técnico. Um pendente por cliente e tipo. |
 | `SignedDocument` | Imutável. Texto renderizado exato, SHA-256 dos bytes UTF-8, versão do renderizador, opções, nome do signatário (texto livre obrigatório, 2–100), traços, contagens, hash da submissão, instante UTC do servidor, testemunha. |
 | `DocumentRevocation` | Imutável. Âmbito `PromotionalSms`/`PromotionalEmail`/`PromotionalAll`, ator e instante. Estado efetivo = prova menos revogações. |
@@ -37,12 +37,13 @@ Equipa: política `Clinic` com papéis `Admin,Reception` (profissional → 403).
 | `POST /api/documents/signing-requests/{id}/cancel` | 204; 409 se já não estiver pendente. |
 | `GET /api/documents/{id}` · `GET /api/documents/{id}/copy` | Só líder (receção → 403). Metadados com revogações e estado efetivo; cópia exata. Leituras auditadas. |
 | `POST /api/documents/{id}/revocations` | Só líder. `{scope}` → 201 novo evento e preferências atualizadas na mesma transação; repetição do mesmo âmbito → 200. |
-| `PUT` · `DELETE /api/team/members/{id}/pin` | `{pin}` → 204. Líder para qualquer colaborador da empresa; os restantes só para si (outro → 403). |
+| `PUT` · `DELETE /api/team/members/{id}/pin` | `{pin}` no PUT. Sucesso → 204. Líder para colaboradores da empresa, restantes utilizadores só para si. Definir exige colaborador ativo e papel `Admin`/`Reception` num gabinete da empresa ou papel de líder. O DELETE permite remover PINs antigos de colaboradores inativos ou que perderam o papel. |
 
 Onde definir ou remover o PIN na interface:
-- **Equipa → Funcionários** (`/funcionarios`, ficha do funcionário, só para quem gere a equipa): secção «PIN do tablet de assinatura» com «Definir / alterar PIN» e «Remover PIN».
-- **A minha conta** (`/conta`, para qualquer utilizador autenticado com `staffMemberId` em `/api/auth/me` fora da mudança forçada de palavra-passe): a mesma secção para o próprio PIN.
-- `/api/auth/me` devolve `hasSigningPin` apenas para o próprio utilizador autenticado; a lista da equipa continua sem expor o estado do PIN de terceiros.
+
+- **Equipa → Funcionários** (`/funcionarios`, ficha do funcionário) apresenta «PIN do tablet de assinatura» a quem gere a equipa. Para colaboradores inativos, só «Remover PIN» está disponível.
+- **A minha conta** (`/conta`) apresenta a secção do próprio PIN a utilizadores com `staffMemberId` e papel `Admin`/`Reception` no gabinete em uso ou papel de líder, fora da mudança forçada de palavra-passe.
+- `/api/auth/me` devolve `hasSigningPin` para o próprio utilizador quando tem um destes papéis. A lista da equipa continua sem expor o estado do PIN de terceiros.
 
 Tablet (`[Authorize(AuthenticationSchemes = SigningSession)]`, CSRF do token devolvido pela própria sessão):
 
@@ -75,5 +76,5 @@ Erros: 400 corpo, traço, nome ou opção inválidos; 401 sessão ou segredo; 40
 
 ## Questões em aberto
 
-- **Validar com advogado e encarregado de proteção de dados:** texto do modelo (a versão 1 é provisória e separa a informação sobre o tratamento dos consentimentos promocionais), se a assinatura simples com testemunha basta, representação e capacidade (o nome do signatário é livre e não tem de coincidir com o da ficha), entrega da cópia, prazos e fundamento para conservar a prova e os traços após a anonimização, e quem pode revogar.
+- **Validar com advogado e encarregado de proteção de dados:** texto do modelo (o texto fornecido pelo sistema é provisório e separa a informação sobre o tratamento dos consentimentos promocionais), se a assinatura simples com testemunha basta, representação e capacidade (o nome do signatário é livre e não tem de coincidir com o da ficha), entrega da cópia, prazos e fundamento para conservar a prova e os traços após a anonimização, e quem pode revogar.
 - **Decisão de produto:** tablet separado (exige outro mecanismo de entrega do segredo), saída do modo sem cookie da equipa no mesmo browser, validade do pedido (30 min) e do PIN, percurso assistido.

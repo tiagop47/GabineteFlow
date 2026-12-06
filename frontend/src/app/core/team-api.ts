@@ -20,6 +20,8 @@ export interface TeamMember {
   transferBufferMinutes: number;
   version: number;
   assignments: TeamAssignment[];
+  /** Server-computed: active member who can hold a tablet signing exit PIN (leader or Admin/Reception). */
+  canHoldSigningPin?: boolean;
   email?: string | null;
   emailConfirmed?: boolean;
   /** Grants beyond the employee's own agenda, valid in every workspace of the organization. */

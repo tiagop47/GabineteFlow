@@ -108,7 +108,7 @@
           {{ busy() ? 'A guardar…' : 'Guardar palavra-passe' }} <span aria-hidden="true">↗</span>
         </button>
       </form>
-      @if (!forced() && staffMemberId(); as memberId) {
+      @if (!forced() && signingPinMemberId(); as memberId) {
       <gf-staff-pin-section
         [staffMemberId]="memberId"
         [headingLevel]="2"

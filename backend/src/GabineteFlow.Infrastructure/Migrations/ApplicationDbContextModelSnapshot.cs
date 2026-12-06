@@ -2611,6 +2611,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)");
 
+                    b.Property<DateTimeOffset?>("TabletExitedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("TemplateVersionId")
                         .HasColumnType("uuid");
 

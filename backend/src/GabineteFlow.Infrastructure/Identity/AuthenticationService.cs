@@ -84,11 +84,70 @@ public sealed class AuthenticationService(
                 GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(tenant.ActiveModules, code)
             )
             .ToList();
-        var roles = new List<string> { tenant.UserRole };
-        var profile = await profiles.ResolveAsync(user.Id, context.ClinicId, tenant?.OrganizationId, ct);
+        var profile = await profiles.ResolveAsync(user.Id, context.ClinicId, tenant.OrganizationId, ct);
+        var staffMemberId = profile?.StaffMemberId ?? await FindActiveStaffMemberIdAsync(tenant, ct);
+        var hasSigningPin = await ReadSigningPinStatusAsync(tenant, staffMemberId, ct);
+        // Platform support is for whoever manages: the company leader and gabinete managers (Admin).
+        // Reception and employees do not receive the field at all.
+        var supportContact =
+            tenant.OrganizationRole == "Leader" || tenant.UserRole == "Admin"
+                ? await support.GetAsync(tenant.OrganizationId, ct)
+                : null;
+        return new(
+            user.Id,
+            user.UserName,
+            [tenant.UserRole],
+            clinic.Id,
+            clinic.Name,
+            clinic.TimeZone,
+            activeModules,
+            tenant.OrganizationId,
+            tenant.OrganizationRole,
+            staffMemberId,
+            profile?.PractitionerId,
+            SessionCapabilities(tenant, profile),
+            tenant.UserRole == "Practitioner" && profile is null,
+            (await users.GetClaimsAsync(user)).Any(x => x.Type == PasswordPolicy.MustChangeClaim),
+            hasSigningPin,
+            supportContact
+        );
+    }
+
+    private Task<Guid?> FindActiveStaffMemberIdAsync(
+        EstablishmentExecutionContext tenant,
+        CancellationToken ct
+    ) =>
+        db
+            .StaffMembers.AsNoTracking()
+            .Where(x => x.OrganizationId == tenant.OrganizationId && x.UserId == tenant.UserId && x.Active)
+            .Select(x => (Guid?)x.Id)
+            .SingleOrDefaultAsync(ct);
+
+    private async Task<bool?> ReadSigningPinStatusAsync(
+        EstablishmentExecutionContext tenant,
+        Guid? staffMemberId,
+        CancellationToken ct
+    )
+    {
+        if (tenant.UserRole is not ("Admin" or "Reception") && tenant.OrganizationRole != "Leader")
+            return null;
+        return staffMemberId.HasValue
+            && await db
+                .StaffPinCredentials.AsNoTracking()
+                .AnyAsync(
+                    x => x.OrganizationId == tenant.OrganizationId && x.StaffMemberId == staffMemberId.Value,
+                    ct
+                );
+    }
+
+    private static IReadOnlyList<string> SessionCapabilities(
+        EstablishmentExecutionContext tenant,
+        ActiveStaffProfile? profile
+    )
+    {
         var capabilities = new List<string>();
-        var admin = roles.Contains("Admin");
-        var reception = roles.Contains("Reception");
+        var admin = tenant.UserRole == "Admin";
+        var reception = tenant.UserRole == "Reception";
         if (admin || reception)
             capabilities.AddRange([
                 "Agenda.ReadTeam",
@@ -99,9 +158,8 @@ public sealed class AuthenticationService(
             ]);
         if (admin)
             capabilities.AddRange(["Availability.Manage", "Clinical.Manage", "Communications.Manage"]);
-        if (tenant?.OrganizationRole == "Leader")
+        if (tenant.OrganizationRole == "Leader")
             capabilities.Add("Team.Manage");
-        var profileRequired = !admin && !reception && roles.Contains("Practitioner") && profile is null;
         if (!admin && !reception && profile is not null)
         {
             capabilities.AddRange([
@@ -116,46 +174,6 @@ public sealed class AuthenticationService(
             else if (profile.Has(StaffPermissions.TeamAgendaBilled))
                 capabilities.AddRange(["Agenda.ReadBoard", "Agenda.ReadBoardBilledOnly"]);
         }
-        var staffMemberId =
-            profile?.StaffMemberId
-            ?? (
-                tenant?.OrganizationId is { } orgId
-                    ? await db
-                        .StaffMembers.AsNoTracking()
-                        .Where(x => x.OrganizationId == orgId && x.UserId == user.Id && x.Active)
-                        .Select(x => (Guid?)x.Id)
-                        .SingleOrDefaultAsync(ct)
-                    : null
-            );
-        var hasSigningPin =
-            staffMemberId.HasValue
-            && tenant?.OrganizationId is { } pinOrgId
-            && await db
-                .StaffPinCredentials.AsNoTracking()
-                .AnyAsync(x => x.OrganizationId == pinOrgId && x.StaffMemberId == staffMemberId.Value, ct);
-        // Platform support is for whoever manages: the company leader and gabinete managers (Admin).
-        // Reception and employees do not receive the field at all.
-        var supportContact =
-            (tenant?.OrganizationRole == "Leader" || admin) && tenant?.OrganizationId is { } supportOrgId
-                ? await support.GetAsync(supportOrgId, ct)
-                : null;
-        return new(
-            user.Id,
-            user.UserName,
-            roles,
-            clinic.Id,
-            clinic.Name,
-            clinic.TimeZone,
-            activeModules,
-            tenant?.OrganizationId,
-            tenant?.OrganizationRole ?? "Member",
-            staffMemberId,
-            profile?.PractitionerId,
-            capabilities,
-            profileRequired,
-            (await users.GetClaimsAsync(user)).Any(x => x.Type == PasswordPolicy.MustChangeClaim),
-            hasSigningPin,
-            supportContact
-        );
+        return capabilities;
     }
 }
