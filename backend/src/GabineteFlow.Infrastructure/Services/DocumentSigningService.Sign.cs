@@ -29,7 +29,11 @@ public sealed partial class DocumentSigningService
             .SingleAsync(ct);
         EnsureSession(row, session);
         if (row.Status == SigningRequestStatus.Signed)
+        {
+            // A replay is still a session call: module and patient are revalidated like every other read.
+            await EnsurePatientAndModuleAsync(row, ct);
             return await RepeatSignAsync(row, input.Submission, ct);
+        }
         var now = clock.GetUtcNow();
         await EnsureOpenAsync(row, now, transaction, ct);
         await EnsurePatientAndModuleAsync(row, ct);
