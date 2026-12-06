@@ -409,8 +409,8 @@
                                 <input asp-for="USenditDailyLimitPlatform" type="number" step="1" min="1" max="2147483647" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
                             </div>
                             <div>
-                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Endpoint oficial uSendit (opcional)</label>
-                                <input asp-for="USenditEndpoint" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Vazio para usar o endpoint oficial do modo escolhido" />
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Endpoint oficial uSendit</label>
+                                <p id="usendit-official-endpoint" class="w-full px-3 py-2 border border-zinc-200 bg-zinc-50 text-xs font-mono text-zinc-700">@Model.USenditOfficialEndpoint</p>
                             </div>
                         </div>
                     </details>
@@ -710,5 +710,17 @@
                 updateEstCount(prefix);
             });
         });
+
+        const uSenditModeSelect = document.getElementById('USenditMode');
+        const uSenditEndpointDisplay = document.getElementById('usendit-official-endpoint');
+        if (uSenditModeSelect && uSenditEndpointDisplay) {
+            const syncUSenditEndpoint = () => {
+                uSenditEndpointDisplay.textContent = uSenditModeSelect.value === 'Live'
+                    ? 'https://api.usendit.pt/v2/remoteusendit.asmx'
+                    : 'https://apitest.usendit.pt/v2/remoteusendit.asmx';
+            };
+            uSenditModeSelect.addEventListener('change', syncUSenditEndpoint);
+            syncUSenditEndpoint();
+        }
     });
 </script>
