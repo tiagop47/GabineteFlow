@@ -355,8 +355,17 @@ internal sealed partial class OutboxProcessor(
             if (morning.Hour >= 21)
                 morning = morning.Date.AddDays(1).AddHours(8);
         }
-        if (zone.IsAmbiguousTime(morning))
-            return new DateTimeOffset(morning, zone.GetAmbiguousTimeOffsets(morning).Max()).ToUniversalTime();
-        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(morning, zone), TimeSpan.Zero);
+        return LocalToUtc(morning, zone);
+    }
+
+    /// <summary>Converts a local clock time to UTC without throwing across DST transitions:
+    /// invalid (skipped) times advance to the first valid minute; ambiguous times pick the earlier UTC instant.</summary>
+    internal static DateTimeOffset LocalToUtc(DateTime local, TimeZoneInfo zone)
+    {
+        while (zone.IsInvalidTime(local))
+            local = local.AddMinutes(1);
+        if (zone.IsAmbiguousTime(local))
+            return new DateTimeOffset(local, zone.GetAmbiguousTimeOffsets(local).Max()).ToUniversalTime();
+        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, zone), TimeSpan.Zero);
     }
 }

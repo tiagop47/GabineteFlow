@@ -114,4 +114,65 @@ public sealed class BirthdayScheduleTests
         Assert.Null(candidate);
         Assert.Equal("Inativos", skipReason);
     }
+
+    [Fact]
+    public void Window_handles_midnight_dst_transitions_without_throwing()
+    {
+        // Cuba (America/Havana) springs forward at 00:00 -> 01:00 on the second Sunday of March (2031-03-09).
+        var springForwardEve = BirthdaySchedule.Window(
+            new DateTimeOffset(2031, 3, 8, 15, 0, 0, TimeSpan.Zero),
+            "America/Havana"
+        );
+        Assert.Equal(new DateOnly(2031, 3, 8), springForwardEve.Day);
+        Assert.Equal(new DateTimeOffset(2031, 3, 8, 17, 0, 0, TimeSpan.Zero), springForwardEve.Noon);
+        Assert.Equal(new DateTimeOffset(2031, 3, 9, 5, 0, 0, TimeSpan.Zero), springForwardEve.End);
+
+        // Cuba falls back at 01:00 -> 00:00 on the first Sunday of November (2031-11-02); midnight is ambiguous.
+        var fallBackEve = BirthdaySchedule.Window(
+            new DateTimeOffset(2031, 11, 1, 15, 0, 0, TimeSpan.Zero),
+            "America/Havana"
+        );
+        Assert.Equal(new DateOnly(2031, 11, 1), fallBackEve.Day);
+        Assert.Equal(new DateTimeOffset(2031, 11, 1, 16, 0, 0, TimeSpan.Zero), fallBackEve.Noon);
+        Assert.Equal(new DateTimeOffset(2031, 11, 2, 4, 0, 0, TimeSpan.Zero), fallBackEve.End);
+    }
+
+    [Fact]
+    public void OrderAuthoritativeLinks_picks_most_recently_verified_link_deterministically_when_multiple_exist()
+    {
+        var clinicId = Guid.NewGuid();
+        var patientId = Guid.NewGuid();
+        var oldConnection = Guid.NewGuid();
+        var newConnection = Guid.NewGuid();
+        var older = new GabineteFlow.Domain.Entities.ExternalCustomerReference(
+            clinicId,
+            patientId,
+            oldConnection,
+            101,
+            "OLD-101",
+            new DateTimeOffset(2030, 1, 1, 10, 0, 0, TimeSpan.Zero)
+        );
+        var newer = new GabineteFlow.Domain.Entities.ExternalCustomerReference(
+            clinicId,
+            patientId,
+            newConnection,
+            202,
+            "NEW-202",
+            new DateTimeOffset(2031, 1, 1, 10, 0, 0, TimeSpan.Zero)
+        );
+        var links = new[] { older, newer }.AsQueryable();
+
+        var chosen = OutboxProcessor
+            .OrderAuthoritativeLinks(links, clinicId, patientId, birthdayConnectionId: null)
+            .FirstOrDefault();
+        Assert.NotNull(chosen);
+        Assert.Equal(newConnection, chosen!.ConnectionId);
+        Assert.Equal("NEW-202", chosen.CustomerKey);
+
+        var explicitOld = OutboxProcessor
+            .OrderAuthoritativeLinks(links, clinicId, patientId, birthdayConnectionId: oldConnection)
+            .FirstOrDefault();
+        Assert.NotNull(explicitOld);
+        Assert.Equal(oldConnection, explicitOld!.ConnectionId);
+    }
 }
