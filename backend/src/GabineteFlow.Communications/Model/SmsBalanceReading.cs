@@ -8,6 +8,9 @@ internal sealed class SmsBalanceReading
     public SmsBalanceReading(Guid organizationId) => OrganizationId = organizationId;
 
     public Guid OrganizationId { get; private set; }
+    public string? AccountRevision { get; private set; }
+    public DateTimeOffset? InFlightUntil { get; private set; }
+    public Guid? AttemptId { get; private set; }
     public int? Credits { get; private set; }
     public DateTimeOffset? ReadAt { get; private set; }
     public DateTimeOffset CheckedAt { get; private set; }

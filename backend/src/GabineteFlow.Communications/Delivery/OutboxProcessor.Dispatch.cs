@@ -10,7 +10,12 @@ namespace GabineteFlow.Communications;
 /// atomic quota/credit/cooldown reservations, and the single provider call.</summary>
 internal sealed partial class OutboxProcessor
 {
-    private async Task DispatchAsync(IServiceProvider services, Claimed item, CancellationToken ct)
+    private async Task DispatchAsync(
+        IServiceProvider services,
+        Claimed item,
+        HashSet<Guid> acceptedSms,
+        CancellationToken ct
+    )
     {
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var attempt = await LoadDispatchAttemptAsync(services, db, item);
@@ -44,6 +49,12 @@ internal sealed partial class OutboxProcessor
             // From here the request may have arrived, even when the call throws.
             attempted = true;
             var result = await SendToProviderAsync(services, message, context, sms);
+            if (
+                sms
+                && result.Outcome == DeliveryOutcome.Accepted
+                && configuration is SmsAccountConfiguration { StoredAccounts: true }
+            )
+                acceptedSms.Add(message.OrganizationId);
             await ApplyOutcomeAsync(attempt, context, result, sms, reserved.Value);
         }
         catch (Exception ex) when (!attempted)
@@ -413,56 +424,6 @@ internal sealed partial class OutboxProcessor
             );
             if (message.Status == OutboxMessageStatus.Failed)
                 attempt.SetSmsRefundReason("Bloqueado pelo intervalo entre mensagens");
-            return false;
-        }
-        return true;
-    }
-
-    private async Task<bool> PrepareProviderRequestAsync(
-        DbContext db,
-        Claimed item,
-        DispatchAttempt attempt,
-        DispatchContext context,
-        CancellationToken ct
-    )
-    {
-        var message = attempt.Message;
-        // Persist the destination for callback matching after erasure, only while this claim still owns the row.
-        var ready = await db.Set<OutboxMessage>()
-            .Where(x =>
-                x.Id == message.Id
-                && x.Status == OutboxMessageStatus.Processing
-                && x.NextAttemptAt == item.NextAttemptAt
-                && !x.Recipient.StartsWith(ErasedRecipient.Prefix)
-            )
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Recipient, message.Recipient), ct);
-        if (ready == 0)
-        {
-            message.MarkRejected(
-                "Não enviado: mensagem retirada antes do pedido ao fornecedor.",
-                clock.GetUtcNow()
-            );
-            // Deferred to CompleteDispatchAsync so a worker that lost its claim never releases or refunds.
-            attempt.ReleaseCooldownOnCommit = true;
-            attempt.SetSmsRefundReason("Mensagem retirada antes do pedido");
-            return false;
-        }
-        ct.ThrowIfCancellationRequested();
-        var sendAt = clock.GetUtcNow();
-        if (
-            (context.RetryDeadline ?? message.ExpiresAt) is { } cutoff
-            && (
-                sendAt >= cutoff
-                || (
-                    context.RetryDeadline is not null
-                    && message.AttemptCount > 0
-                    && WithinSendingWindow(sendAt, context.TimeZone) != sendAt
-                )
-            )
-        )
-        {
-            attempt.ReleaseCooldownOnCommit = true;
-            Postpone(attempt, context, sendAt);
             return false;
         }
         return true;

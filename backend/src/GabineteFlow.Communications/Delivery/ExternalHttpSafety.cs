@@ -19,6 +19,13 @@ public static class ExternalHttpSafety
             "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado."
         );
 
+    internal static bool IsProviderEndpoint(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttps
+        && uri.IsDefaultPort
+        && string.IsNullOrEmpty(uri.UserInfo)
+        && string.IsNullOrEmpty(uri.Query)
+        && string.IsNullOrEmpty(uri.Fragment);
+
     public static IServiceCollection AddExternalHttpAllowance<T>(this IServiceCollection services)
         where T : class, IExternalHttpAllowance
     {
@@ -68,12 +75,7 @@ public static class ExternalHttpSafety
     {
         public bool Allows(string? clientName, HttpRequestMessage request, Uri uri)
         {
-            if (
-                !uri.IsDefaultPort
-                || !string.IsNullOrEmpty(uri.UserInfo)
-                || !string.IsNullOrEmpty(uri.Query)
-                || !string.IsNullOrEmpty(uri.Fragment)
-            )
+            if (!IsProviderEndpoint(uri))
                 return false;
 
             // Decisions are current for each request; an Admin-entered Resend URL cannot authorize its own host.
