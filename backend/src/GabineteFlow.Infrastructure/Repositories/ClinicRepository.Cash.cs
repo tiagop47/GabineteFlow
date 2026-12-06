@@ -217,7 +217,7 @@ public sealed partial class ClinicRepository
         return (CashRegisterCalculator.LocalDate(startsAt, tz), null);
     }
 
-    private async Task<bool> TryClaimAppointmentIncomeAsync(
+    private Task<bool> TryClaimAppointmentIncomeAsync(
         Guid clinic,
         Guid appointmentId,
         Guid patientId,
@@ -230,26 +230,8 @@ public sealed partial class ClinicRepository
             throw new DomainException(
                 "Registe o valor integral previsto para a marcação. Pagamentos parciais não são suportados."
             );
-        // Atomic compare-and-set on the appointment PK: competing API instances cannot both claim it.
         // The marker, movement and audit commit together, including when the client closes the receipt.
-        var claimed = await db
-            .Appointments.Where(x =>
-                x.ClinicId == clinic
-                && x.Id == appointmentId
-                && x.Status != AppointmentStatus.Cancelled
-                && !x.PendingApproval
-                // An approval may move the request to another patient between the read and this claim.
-                && x.PatientId == patientId
-                && x.ExpectedPrice == amount
-                && !x.PaymentRecorded
-                && !db.CashMovements.Any(m =>
-                    m.ClinicId == clinic
-                    && m.AppointmentId == appointmentId
-                    && m.Type == CashMovementType.Income
-                )
-            )
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.PaymentRecorded, true), ct);
-        return claimed == 1;
+        return AppointmentPaymentClaim.TryClaimForCashAsync(db, clinic, appointmentId, patientId, amount, ct);
     }
 
     private async Task RejectUnclaimedAppointmentIncomeAsync(
