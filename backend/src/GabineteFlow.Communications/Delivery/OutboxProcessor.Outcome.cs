@@ -48,13 +48,12 @@ internal sealed partial class OutboxProcessor
                     context.TimeZone
                 );
                 attempt.ProviderNotReached = true;
-                if (sms && message.Status == OutboxMessageStatus.Failed)
-                    attempt.RefundReason = "SMS não enviado: " + result.ErrorCode;
+                if (message.Status == OutboxMessageStatus.Failed)
+                    attempt.SetSmsRefundReason("SMS não enviado: " + result.ErrorCode);
                 break;
             case DeliveryOutcome.Rejected:
                 message.MarkRejected("Não enviado (" + result.ErrorCode + ").", clock.GetUtcNow());
-                if (sms)
-                    attempt.RefundReason = "SMS não enviado: " + result.ErrorCode;
+                attempt.SetSmsRefundReason("SMS não enviado: " + result.ErrorCode);
                 break;
             default:
                 throw new InvalidOperationException("Unexpected provider outcome.");
@@ -89,8 +88,8 @@ internal sealed partial class OutboxProcessor
         // A reservation made for this attempt must not block the retry: nothing reached the provider.
         if (attempt.CooldownReserved)
             attempt.ReleaseCooldownOnCommit = true;
-        if (message.Channel == "sms" && message.Status == OutboxMessageStatus.Failed)
-            attempt.RefundReason ??= "SMS não enviado: erro interno";
+        if (message.Status == OutboxMessageStatus.Failed && attempt.RefundReason is null)
+            attempt.SetSmsRefundReason("SMS não enviado: erro interno");
     }
 
     private void HandleAfterSendFailure(OutboxMessage message, Exception ex)
