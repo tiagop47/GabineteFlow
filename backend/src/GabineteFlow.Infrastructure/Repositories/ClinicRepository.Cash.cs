@@ -40,145 +40,19 @@ public sealed partial class ClinicRepository
         var today = CashRegisterCalculator.LocalDate(movement.CreatedAt, tz);
         await CashDayLock.AcquireAsync(db, context.ClinicId, today, ct);
 
-        if (movement.IdempotencyKey is not null)
+        var (appointmentDay, replay) = await PrepareCashMovementAsync(
+            context.ClinicId,
+            movement,
+            today,
+            tz,
+            ct
+        );
+        if (replay is not null)
         {
-            var replay = await TryReplayCashMovementAsync(context.ClinicId, movement, tz, ct);
-            if (replay is not null)
-            {
-                await transaction.CommitAsync(ct);
-                return new(replay, true);
-            }
+            await transaction.CommitAsync(ct);
+            return new(replay, true);
         }
 
-        var targetDay = today;
-        if (
-            await db.CashClosures.AnyAsync(
-                x => x.ClinicId == context.ClinicId && x.Date == today && x.ReopenedAt == null,
-                ct
-            )
-        )
-        {
-            // Today's cash was already counted and closed: record in tomorrow's cash in ascending CashDayLock order.
-            targetDay = today.AddDays(1);
-            await CashDayLock.AcquireAsync(db, context.ClinicId, targetDay, ct);
-            if (
-                await db.CashClosures.AnyAsync(
-                    x => x.ClinicId == context.ClinicId && x.Date == targetDay && x.ReopenedAt == null,
-                    ct
-                )
-            )
-                throw new ConflictException(
-                    $"O fecho de caixa de {targetDay.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} já foi feito. Peça a um administrador para o reabrir antes de continuar."
-                );
-        }
-        movement.AssignCashDate(targetDay);
-
-        if (
-            movement.Type == GabineteFlow.Domain.Enums.CashMovementType.Float
-            && movement.Method == GabineteFlow.Domain.Enums.PaymentMethod.Cash
-        )
-        {
-            var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(targetDay, tz);
-            if (
-                await db.CashOpenings.AnyAsync(x => x.ClinicId == context.ClinicId && x.Date == targetDay, ct)
-                || await db.CashMovements.AnyAsync(
-                    x =>
-                        x.ClinicId == context.ClinicId
-                        && x.Type == GabineteFlow.Domain.Enums.CashMovementType.Float
-                        && x.Method == GabineteFlow.Domain.Enums.PaymentMethod.Cash
-                        && (
-                            x.CashDate == targetDay
-                            || (x.CashDate == null && x.CreatedAt >= fromUtc && x.CreatedAt < toUtc)
-                        ),
-                    ct
-                )
-            )
-                throw new ConflictException(
-                    targetDay == today
-                        ? "A caixa de hoje já tem um fundo de maneio registado. Atualize para ver o valor."
-                        : $"A caixa de amanhã ({targetDay.ToString("dd/MM", CultureInfo.InvariantCulture)}) já tem um fundo de maneio registado."
-                );
-        }
-
-        DateOnly? appointmentDay = null;
-        if (movement.AppointmentId is Guid appointmentId)
-        {
-            var appointment =
-                await db
-                    .Appointments.AsNoTracking()
-                    .Where(x => x.ClinicId == context.ClinicId && x.Id == appointmentId)
-                    .Select(x => new { x.PatientId, x.ExpectedPrice })
-                    .SingleOrDefaultAsync(ct)
-                ?? throw new NotFoundException();
-            if (movement.PatientId.HasValue && movement.PatientId != appointment.PatientId)
-                throw new DomainException("O cliente do movimento não corresponde à marcação.");
-            if (movement.Type == GabineteFlow.Domain.Enums.CashMovementType.Income)
-            {
-                if (movement.Amount != appointment.ExpectedPrice)
-                    throw new DomainException(
-                        "Registe o valor integral previsto para a marcação. Pagamentos parciais não são suportados."
-                    );
-                // Atomic compare-and-set on the appointment PK: competing API instances cannot both claim it.
-                // The marker, movement and audit commit together, including when the client closes the receipt.
-                var claimed = await db
-                    .Appointments.Where(x =>
-                        x.ClinicId == context.ClinicId
-                        && x.Id == appointmentId
-                        && x.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
-                        && !x.PendingApproval
-                        // An approval may move the request to another patient between the read and this claim.
-                        && x.PatientId == appointment.PatientId
-                        && x.ExpectedPrice == movement.Amount
-                        && !x.PaymentRecorded
-                        && !db.CashMovements.Any(m =>
-                            m.ClinicId == context.ClinicId
-                            && m.AppointmentId == appointmentId
-                            && m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income
-                        )
-                    )
-                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.PaymentRecorded, true), ct);
-                if (claimed != 1)
-                {
-                    // Paid (also a request paid while pending, before this rule) or cancelled keeps the existing
-                    // conflict; the other messages apply only when they are the actual cause.
-                    var current = await db
-                        .Appointments.AsNoTracking()
-                        .Where(x => x.ClinicId == context.ClinicId && x.Id == appointmentId)
-                        .Select(x => new
-                        {
-                            x.PendingApproval,
-                            Changed = x.PatientId != appointment.PatientId
-                                || x.ExpectedPrice != movement.Amount,
-                            Settled = x.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
-                                || x.PaymentRecorded
-                                || db.CashMovements.Any(m =>
-                                    m.ClinicId == context.ClinicId
-                                    && m.AppointmentId == appointmentId
-                                    && m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income
-                                ),
-                        })
-                        .SingleOrDefaultAsync(ct);
-                    if (current is { Settled: false, PendingApproval: true })
-                        throw new DomainException("Aceite primeiro o pedido online.");
-                    if (current is { Settled: false, Changed: true })
-                        throw new ConflictException(
-                            "A marcação foi alterada entretanto. Atualize antes de registar o pagamento."
-                        );
-                    throw new ConflictException(
-                        "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
-                    );
-                }
-
-                if (fiscalPlanner is not null)
-                {
-                    var startsAt = await db
-                        .Appointments.Where(x => x.ClinicId == context.ClinicId && x.Id == appointmentId)
-                        .Select(x => x.StartsAt)
-                        .SingleAsync(ct);
-                    appointmentDay = CashRegisterCalculator.LocalDate(startsAt, tz);
-                }
-            }
-        }
         if (fiscalPlanner is not null)
             await fiscalPlanner.PlanCashAsync(organization, movement, today, appointmentDay, timeZoneId, ct);
         db.CashMovements.Add(movement);
@@ -204,6 +78,216 @@ public sealed partial class ClinicRepository
         if (movement.FiscalChannel == FiscalChannel.Moloni)
             fiscalPlanner?.SignalCommitted();
         return new(await ToCashMovementViewAsync(context.ClinicId, movement, tz, ct), false);
+    }
+
+    private async Task<(DateOnly? AppointmentDay, CashMovementView? Replay)> PrepareCashMovementAsync(
+        Guid clinic,
+        CashMovement movement,
+        DateOnly today,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        var replay = await TryReplayCashMovementAsync(clinic, movement, tz, ct);
+        if (replay is not null)
+            return (null, replay);
+
+        var targetDay = await ResolveCashMovementDateAsync(clinic, today, ct);
+        movement.AssignCashDate(targetDay);
+        await EnsureCashFloatAvailableAsync(clinic, movement, today, targetDay, tz, ct);
+        return await ValidateAndClaimCashAppointmentAsync(clinic, movement, tz, ct);
+    }
+
+    private async Task<DateOnly> ResolveCashMovementDateAsync(
+        Guid clinic,
+        DateOnly today,
+        CancellationToken ct
+    )
+    {
+        if (
+            await db.CashClosures.AnyAsync(
+                x => x.ClinicId == clinic && x.Date == today && x.ReopenedAt == null,
+                ct
+            )
+        )
+        {
+            // Today's cash was already counted and closed: record in tomorrow's cash in ascending CashDayLock order.
+            var targetDay = today.AddDays(1);
+            await CashDayLock.AcquireAsync(db, clinic, targetDay, ct);
+            if (
+                await db.CashClosures.AnyAsync(
+                    x => x.ClinicId == clinic && x.Date == targetDay && x.ReopenedAt == null,
+                    ct
+                )
+            )
+                throw new ConflictException(
+                    $"O fecho de caixa de {targetDay.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} já foi feito. Peça a um administrador para o reabrir antes de continuar."
+                );
+            return targetDay;
+        }
+        return today;
+    }
+
+    private async Task EnsureCashFloatAvailableAsync(
+        Guid clinic,
+        CashMovement movement,
+        DateOnly today,
+        DateOnly targetDay,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        if (movement.Type != CashMovementType.Float || movement.Method != PaymentMethod.Cash)
+            return;
+        var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(targetDay, tz);
+        if (
+            await db.CashOpenings.AnyAsync(x => x.ClinicId == clinic && x.Date == targetDay, ct)
+            || await db.CashMovements.AnyAsync(
+                x =>
+                    x.ClinicId == clinic
+                    && x.Type == CashMovementType.Float
+                    && x.Method == PaymentMethod.Cash
+                    && (
+                        x.CashDate == targetDay
+                        || (x.CashDate == null && x.CreatedAt >= fromUtc && x.CreatedAt < toUtc)
+                    ),
+                ct
+            )
+        )
+            throw new ConflictException(
+                targetDay == today
+                    ? "A caixa de hoje já tem um fundo de maneio registado. Atualize para ver o valor."
+                    : $"A caixa de amanhã ({targetDay.ToString("dd/MM", CultureInfo.InvariantCulture)}) já tem um fundo de maneio registado."
+            );
+    }
+
+    private async Task<(
+        DateOnly? AppointmentDay,
+        CashMovementView? Replay
+    )> ValidateAndClaimCashAppointmentAsync(
+        Guid clinic,
+        CashMovement movement,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        if (movement.AppointmentId is not Guid appointmentId)
+            return (null, null);
+        var appointment =
+            await db
+                .Appointments.AsNoTracking()
+                .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
+                .Select(x => new { x.PatientId, x.ExpectedPrice })
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        if (movement.PatientId.HasValue && movement.PatientId != appointment.PatientId)
+            throw new DomainException("O cliente do movimento não corresponde à marcação.");
+        if (movement.Type != CashMovementType.Income)
+            return (null, null);
+
+        var claimed = await TryClaimAppointmentIncomeAsync(
+            clinic,
+            appointmentId,
+            appointment.PatientId,
+            appointment.ExpectedPrice,
+            movement.Amount,
+            ct
+        );
+        if (!claimed)
+        {
+            // A retry across cash days may observe the winner only after waiting on the appointment row.
+            var replay = await TryReplayCashMovementAsync(clinic, movement, tz, ct);
+            if (replay is not null)
+                return (null, replay);
+            await RejectUnclaimedAppointmentIncomeAsync(
+                clinic,
+                appointmentId,
+                appointment.PatientId,
+                movement.Amount,
+                ct
+            );
+        }
+        if (fiscalPlanner is null)
+            return (null, null);
+
+        var startsAt = await db
+            .Appointments.Where(x => x.ClinicId == clinic && x.Id == appointmentId)
+            .Select(x => x.StartsAt)
+            .SingleAsync(ct);
+        return (CashRegisterCalculator.LocalDate(startsAt, tz), null);
+    }
+
+    private async Task<bool> TryClaimAppointmentIncomeAsync(
+        Guid clinic,
+        Guid appointmentId,
+        Guid patientId,
+        decimal expectedPrice,
+        decimal amount,
+        CancellationToken ct
+    )
+    {
+        if (amount != expectedPrice)
+            throw new DomainException(
+                "Registe o valor integral previsto para a marcação. Pagamentos parciais não são suportados."
+            );
+        // Atomic compare-and-set on the appointment PK: competing API instances cannot both claim it.
+        // The marker, movement and audit commit together, including when the client closes the receipt.
+        var claimed = await db
+            .Appointments.Where(x =>
+                x.ClinicId == clinic
+                && x.Id == appointmentId
+                && x.Status != AppointmentStatus.Cancelled
+                && !x.PendingApproval
+                // An approval may move the request to another patient between the read and this claim.
+                && x.PatientId == patientId
+                && x.ExpectedPrice == amount
+                && !x.PaymentRecorded
+                && !db.CashMovements.Any(m =>
+                    m.ClinicId == clinic
+                    && m.AppointmentId == appointmentId
+                    && m.Type == CashMovementType.Income
+                )
+            )
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.PaymentRecorded, true), ct);
+        return claimed == 1;
+    }
+
+    private async Task RejectUnclaimedAppointmentIncomeAsync(
+        Guid clinic,
+        Guid appointmentId,
+        Guid patientId,
+        decimal amount,
+        CancellationToken ct
+    )
+    {
+        // Existing payments take precedence, including legacy payments for pending requests.
+        var current = await db
+            .Appointments.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
+            .Select(x => new
+            {
+                x.PendingApproval,
+                Changed = x.PatientId != patientId || x.ExpectedPrice != amount,
+                Cancelled = x.Status == AppointmentStatus.Cancelled,
+                Paid = x.PaymentRecorded
+                    || db.CashMovements.Any(m =>
+                        m.ClinicId == clinic
+                        && m.AppointmentId == appointmentId
+                        && m.Type == CashMovementType.Income
+                    ),
+            })
+            .SingleOrDefaultAsync(ct);
+        if (current is { Paid: false, Cancelled: true })
+            throw new ConflictException("Esta marcação foi cancelada e não pode receber pagamento.");
+        if (current is { Paid: false, PendingApproval: true })
+            throw new DomainException("Aceite primeiro o pedido online.");
+        if (current is { Paid: false, Changed: true })
+            throw new ConflictException(
+                "A marcação foi alterada entretanto. Atualize antes de registar o pagamento."
+            );
+        throw new ConflictException(
+            "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
+        );
     }
 
     private async Task<CashMovementView?> TryReplayCashMovementAsync(
