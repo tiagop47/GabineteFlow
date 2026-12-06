@@ -376,14 +376,17 @@ internal sealed partial class OutboxProcessor
         var message = attempt.Message;
         // The reservation may commit before reporting an error, so allow cleanup from this point.
         attempt.CooldownReserved = true;
-        var reservation = await attempt.Cooldown.ReserveAsync(
-            message.OrganizationId,
-            message.Channel,
-            message.Recipient,
-            message.EventKey,
-            context.PatientId?.ToString("N"),
-            ct
-        );
+        var clientId = context.PatientId?.ToString("N");
+        var reservation = attempt.Cooldown is RecipientGuard guard
+            ? await guard.ReserveMessageAsync(message, clientId, ct)
+            : await attempt.Cooldown.ReserveAsync(
+                message.OrganizationId,
+                message.Channel,
+                message.Recipient,
+                message.EventKey,
+                clientId,
+                ct
+            );
         // A definite refusal leaves nothing of ours to release.
         attempt.CooldownReserved = reservation.Acquired;
         if (!attempt.CooldownReserved)

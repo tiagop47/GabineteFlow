@@ -1,5 +1,6 @@
 using System.Data;
 using GabineteFlow.Domain.Exceptions;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace GabineteFlow.Communications;
@@ -85,6 +86,29 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             },
             ct
         );
+    }
+
+    internal static IQueryable<OutboxMessage> PendingRefunds(DbContext db)
+    {
+        var ledger = db.Set<SmsLedgerEntry>();
+        // Failed SMS without acceptance evidence are terminal. The outstanding debit is the durable work item.
+        return db.Set<OutboxMessage>()
+            .Where(message =>
+                message.Channel == "sms"
+                && message.Status == OutboxMessageStatus.Failed
+                && message.AcceptedAt == null
+                && message.ExternalMessageId == null
+                && ledger.Any(entry =>
+                    entry.OrganizationId == message.OrganizationId
+                    && entry.MessageId == message.Id
+                    && entry.Kind == SmsLedgerKind.Reserve
+                )
+                && !ledger.Any(entry =>
+                    entry.OrganizationId == message.OrganizationId
+                    && entry.MessageId == message.Id
+                    && (entry.Kind == SmsLedgerKind.Refund || entry.Kind == SmsLedgerKind.Settle)
+                )
+            );
     }
 
     public Task RefundAsync(Guid organizationId, Guid messageId, string reason, CancellationToken ct) =>

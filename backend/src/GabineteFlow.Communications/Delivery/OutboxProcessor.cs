@@ -151,6 +151,7 @@ internal sealed partial class OutboxProcessor(
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var now = clock.GetUtcNow();
+        await ReconcileWalletRefundsAsync(services, db, ct);
         // Claim atomically: bump NextAttemptAt under FOR UPDATE SKIP LOCKED so concurrent instances do not
         // query GetPartnerEvents or race Refund/Accepted on the same Unknown message.
         var due = await db
