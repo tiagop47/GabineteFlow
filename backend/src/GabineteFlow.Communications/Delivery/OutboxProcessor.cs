@@ -377,10 +377,12 @@ internal sealed partial class OutboxProcessor(
         return LocalToUtc(morning, zone);
     }
 
-    /// <summary>Converts a local clock time to UTC without throwing across DST transitions:
+    /// <summary>Converts a local clock time to UTC across DST transitions:
     /// invalid (skipped) times advance to the first valid minute; ambiguous times pick the earlier UTC instant.</summary>
     internal static DateTimeOffset LocalToUtc(DateTime local, TimeZoneInfo zone)
     {
+        if (local.Kind == DateTimeKind.Utc)
+            throw new ArgumentException("Expected a local clock time.", nameof(local));
         local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         while (zone.IsInvalidTime(local))
             local = local.AddMinutes(1);
