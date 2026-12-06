@@ -24,13 +24,48 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         CancellationToken ct
     ) => (await ReserveAsync(organizationId, channel, recipient, businessEventId, clientId, ct)).Acquired;
 
-    public async Task<RecipientReservation> ReserveAsync(
+    public Task<RecipientReservation> ReserveAsync(
         Guid organizationId,
         string channel,
         string recipient,
         string businessEventId,
         string? clientId,
         CancellationToken ct
+    ) => ReserveAsync(CreateKeys(organizationId, channel, recipient, businessEventId, clientId), ct);
+
+    internal Task<RecipientReservation> ReserveMessageAsync(
+        OutboxMessage message,
+        string? clientId,
+        CancellationToken ct
+    ) =>
+        ReserveAsync(
+            CreateKeys(
+                message.OrganizationId,
+                message.Channel,
+                message.Recipient,
+                message.EventKey,
+                clientId,
+                message.Id
+            ),
+            ct
+        );
+
+    private sealed record ReservationKeys(
+        Guid OrganizationId,
+        string Channel,
+        string RecipientKey,
+        string? ClientKey,
+        string EventKey,
+        Guid? MessageId
+    );
+
+    private ReservationKeys CreateKeys(
+        Guid organizationId,
+        string channel,
+        string recipient,
+        string businessEventId,
+        string? clientId,
+        Guid? messageId = null
     )
     {
         if (
@@ -56,28 +91,85 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
                 )
             );
 
-        var recipientKey = Hash(channel, contact);
-        var clientKey = clientId is null ? null : Hash("client", clientId.Trim());
-        var eventKey = Hash("event", businessEventId.Trim());
+        return new(
+            organizationId,
+            channel,
+            Hash(channel, contact),
+            clientId is null ? null : Hash("client", clientId.Trim()),
+            Hash("event", businessEventId.Trim()),
+            messageId
+        );
+    }
 
+    private async Task<RecipientReservation> ReserveAsync(ReservationKeys keys, CancellationToken ct)
+    {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(
             System.Data.IsolationLevel.ReadCommitted,
             ct
         );
-        // The indexes also include recipient or client. Serialize the event even when both identities change.
-        await using (
-            var lockEvent = new NpgsqlCommand(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                connection,
-                transaction
-            )
-        )
-        {
-            lockEvent.Parameters.Add(new() { Value = $"communications:event:{channel}:{eventKey}" });
-            await lockEvent.ExecuteNonQueryAsync(ct);
-        }
+        await LockEventAsync(connection, transaction, keys, ct);
+        if (keys.MessageId is { } messageId)
+            await ReleaseOwnedReservationAsync(connection, transaction, keys, messageId, ct);
+        var (acquired, eventReserved, attemptedAt) = await InsertReservationAsync(
+            connection,
+            transaction,
+            keys,
+            ct
+        );
+        var remaining =
+            !acquired && !eventReserved
+                ? await ReadBlockingIntervalAsync(connection, transaction, keys, attemptedAt, ct)
+                : null;
+        await transaction.CommitAsync(ct);
+        return new(acquired, remaining);
+    }
 
+    private static async Task LockEventAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        ReservationKeys keys,
+        CancellationToken ct
+    )
+    {
+        // The indexes also include recipient or client. Serialize the event even when both identities change.
+        await using var command = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            connection,
+            transaction
+        );
+        command.Parameters.Add(new() { Value = $"communications:event:{keys.Channel}:{keys.EventKey}" });
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task ReleaseOwnedReservationAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        ReservationKeys keys,
+        Guid messageId,
+        CancellationToken ct
+    )
+    {
+        // Only a proven-safe outbox retry can claim this ID again. Recheck the interval for the current contact.
+        await using var command = new NpgsqlCommand(ReleaseReservationSql, connection, transaction);
+        command.Parameters.AddWithValue("messageId", messageId);
+        command.Parameters.AddWithValue("organizationId", keys.OrganizationId);
+        command.Parameters.AddWithValue("channel", keys.Channel);
+        command.Parameters.AddWithValue("eventKey", keys.EventKey);
+        await command.ExecuteNonQueryAsync(ct);
+    }
+
+    private static async Task<(
+        bool Acquired,
+        bool EventReserved,
+        DateTime AttemptedAt
+    )> InsertReservationAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        ReservationKeys keys,
+        CancellationToken ct
+    )
+    {
         await using var command = new NpgsqlCommand(
             $"""
             WITH instant AS MATERIALIZED (SELECT clock_timestamp() AS now),
@@ -97,68 +189,70 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             connection,
             transaction
         );
-        command.Parameters.Add(new() { Value = Guid.NewGuid() });
-        command.Parameters.Add(new() { Value = organizationId });
-        command.Parameters.Add(new() { Value = channel });
-        command.Parameters.Add(new() { Value = recipientKey });
+        command.Parameters.Add(new() { Value = keys.MessageId ?? Guid.NewGuid() });
+        command.Parameters.Add(new() { Value = keys.OrganizationId });
+        command.Parameters.Add(new() { Value = keys.Channel });
+        command.Parameters.Add(new() { Value = keys.RecipientKey });
         command.Parameters.Add(
-            new() { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text, Value = (object?)clientKey ?? DBNull.Value }
+            new()
+            {
+                NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text,
+                Value = (object?)keys.ClientKey ?? DBNull.Value,
+            }
         );
-        command.Parameters.Add(new() { Value = eventKey });
+        command.Parameters.Add(new() { Value = keys.EventKey });
         command.Parameters.Add(new() { Value = MinimumIntervalSeconds });
-        bool acquired;
-        bool eventReserved;
-        DateTime attemptedAt;
-        await using (var result = await command.ExecuteReaderAsync(ct))
-        {
-            await result.ReadAsync(ct);
-            acquired = result.GetBoolean(0);
-            eventReserved = result.GetBoolean(1);
-            attemptedAt = result.GetDateTime(2);
-        }
+        await using var result = await command.ExecuteReaderAsync(ct);
+        await result.ReadAsync(ct);
+        return (result.GetBoolean(0), result.GetBoolean(1), result.GetDateTime(2));
+    }
 
-        TimeSpan? remaining = null;
-        if (!acquired && !eventReserved)
-        {
-            // A fresh snapshot can see the row a concurrent INSERT committed while our INSERT waited.
-            // Only overlapping rows explain the conflict. If the evidence disappeared, stay bounded.
-            await using var blockers = new NpgsqlCommand(
-                $"""
-                SELECT CASE WHEN bool_or("EventKey" = $3) THEN NULL
-                       ELSE max("BlockedUntil") - clock_timestamp() END
-                FROM {CommunicationsSchema.Name}.communication_reservations
-                WHERE "OrganizationId" = $1 AND "Channel" = $2
-                  AND ("EventKey" = $3 OR (
-                    ("RecipientKey" = $4 OR "ClientKey" = $5)
-                    AND "BlockedUntil" > $6 AND "ReservedAt" < $6 + $7 * interval '1 second'
-                  ))
-                """,
-                connection,
-                transaction
-            );
-            blockers.Parameters.Add(new() { Value = organizationId });
-            blockers.Parameters.Add(new() { Value = channel });
-            blockers.Parameters.Add(new() { Value = eventKey });
-            blockers.Parameters.Add(new() { Value = recipientKey });
-            blockers.Parameters.Add(
-                new()
-                {
-                    NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text,
-                    Value = (object?)clientKey ?? DBNull.Value,
-                }
-            );
-            blockers.Parameters.Add(new() { Value = attemptedAt });
-            blockers.Parameters.Add(new() { Value = MinimumIntervalSeconds });
-            if (await blockers.ExecuteScalarAsync(ct) is TimeSpan interval)
-                remaining = interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1);
-        }
-        await transaction.CommitAsync(ct);
-        return new(acquired, remaining);
+    private static async Task<TimeSpan?> ReadBlockingIntervalAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        ReservationKeys keys,
+        DateTime attemptedAt,
+        CancellationToken ct
+    )
+    {
+        // A fresh snapshot can see the row a concurrent INSERT committed while our INSERT waited.
+        // Only overlapping rows explain the conflict. If the evidence disappeared, stay bounded.
+        await using var blockers = new NpgsqlCommand(
+            $"""
+            SELECT CASE WHEN bool_or("EventKey" = $3) THEN NULL
+                   ELSE max("BlockedUntil") - clock_timestamp() END
+            FROM {CommunicationsSchema.Name}.communication_reservations
+            WHERE "OrganizationId" = $1 AND "Channel" = $2
+              AND ("EventKey" = $3 OR (
+                ("RecipientKey" = $4 OR "ClientKey" = $5)
+                AND "BlockedUntil" > $6 AND "ReservedAt" < $6 + $7 * interval '1 second'
+              ))
+            """,
+            connection,
+            transaction
+        );
+        blockers.Parameters.Add(new() { Value = keys.OrganizationId });
+        blockers.Parameters.Add(new() { Value = keys.Channel });
+        blockers.Parameters.Add(new() { Value = keys.EventKey });
+        blockers.Parameters.Add(new() { Value = keys.RecipientKey });
+        blockers.Parameters.Add(
+            new()
+            {
+                NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text,
+                Value = (object?)keys.ClientKey ?? DBNull.Value,
+            }
+        );
+        blockers.Parameters.Add(new() { Value = attemptedAt });
+        blockers.Parameters.Add(new() { Value = MinimumIntervalSeconds });
+        if (await blockers.ExecuteScalarAsync(ct) is TimeSpan interval)
+            return interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1);
+        return null;
     }
 
     private const string ReleaseReservationSql = $"""
         DELETE FROM {CommunicationsSchema.Name}.communication_reservations
-        WHERE "OrganizationId" = @organizationId AND "Channel" = @channel AND "EventKey" = @eventKey
+        WHERE "Id" = @messageId AND "OrganizationId" = @organizationId
+          AND "Channel" = @channel AND "EventKey" = @eventKey
         """;
 
     private static string EventHash(IConfiguration configuration, Guid organizationId, string eventKey)
@@ -194,8 +288,7 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         await command.ExecuteNonQueryAsync(ct);
     }
 
-    // Dispatch calls this inside the transaction that relinquishes Processing so a crash or concurrent claim
-    // can never observe Pending while the EventKey reservation is still present.
+    // Release under the same claim fence as the outcome, without touching another message’s event.
     internal static Task<int> ReleaseReservationAsync(
         DbContext db,
         IConfiguration configuration,
@@ -207,6 +300,7 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         return db.Database.ExecuteSqlRawAsync(
             ReleaseReservationSql,
             [
+                new NpgsqlParameter("messageId", message.Id),
                 new NpgsqlParameter("organizationId", message.OrganizationId),
                 new NpgsqlParameter("channel", message.Channel.Trim().ToLowerInvariant()),
                 new NpgsqlParameter("eventKey", hash),

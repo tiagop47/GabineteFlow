@@ -287,21 +287,29 @@ internal sealed partial class OutboxProcessor
             message.MarkRejected(RetryDeadlinePassed, now);
     }
 
-    private async Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason)
+    private Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason) =>
+        configuration is SmsAccountConfiguration { ProviderBalance: true }
+            ? Task.CompletedTask
+            : TryRefundWalletAsync(credits, message.OrganizationId, message.Id, reason);
+
+    private async Task TryRefundWalletAsync(
+        ISmsCredits credits,
+        Guid organizationId,
+        Guid messageId,
+        string reason
+    )
     {
-        if (configuration is SmsAccountConfiguration { ProviderBalance: true })
-            return;
         try
         {
             // Idempotent and a no-op without a reservation; never lets a refund error hide the message state.
-            await credits.RefundAsync(message.OrganizationId, message.Id, reason, CancellationToken.None);
+            await credits.RefundAsync(organizationId, messageId, reason, CancellationToken.None);
         }
         catch (Exception ex)
         {
             var (errorType, errorCode) = DescribeFailure(ex);
             logger.LogError(
                 "Outbox: devolução de créditos da mensagem {Id} falhou ({ErrorType}, {ErrorCode}).",
-                message.Id,
+                messageId,
                 errorType,
                 errorCode
             );
