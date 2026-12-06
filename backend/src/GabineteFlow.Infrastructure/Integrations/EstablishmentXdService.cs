@@ -4,6 +4,7 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -22,75 +23,76 @@ public sealed class EstablishmentXdService(
 
     private IXdIntegrationService GetService()
     {
+        try
+        {
+            return ResolveService();
+        }
+        catch (Exception ex)
+        {
+            LogResolutionFailure(ex);
+            return resolvedService = new UnavailableXdService();
+        }
+    }
+
+    private IXdIntegrationService ResolveService()
+    {
         if (resolvedService is not null)
             return resolvedService;
 
-        if (context.ClinicId != Guid.Empty)
+        if (context.ClinicId == Guid.Empty)
+            return resolvedService = new UnavailableXdService();
+
+        using var scope = scopeFactory.CreateScope();
+        var adminDb = scope.ServiceProvider.GetService<AdminDbContext>();
+        var integration = adminDb is null
+            ? null
+            : (
+                from map in adminDb.EstablishmentIntegrations
+                join conn in adminDb.IntegrationConnections on map.IntegrationConnectionId equals conn.Id
+                join establishment in adminDb.Establishments on map.EstablishmentId equals establishment.Id
+                where
+                    map.EstablishmentId == context.ClinicId
+                    && conn.Provider == IntegrationProvider.Xd
+                    && conn.OrganizationId == establishment.OrganizationId
+                    && establishment.Active
+                select conn
+            ).FirstOrDefault();
+
+        if (integration is null)
+            return resolvedService = new UnavailableXdService();
+
+        var config =
+            IntegrationConfigSerializer.DeserializeXd(
+                integration.EncryptedConfiguration,
+                integration.OrganizationId,
+                scope.ServiceProvider.GetRequiredService<IntegrationSecretProtection>()
+            ) ?? throw new InvalidOperationException("Stored XD configuration is unreadable.");
+        if (string.IsNullOrWhiteSpace(config.Host) || string.IsNullOrWhiteSpace(config.User))
+            return resolvedService = new UnavailableXdService();
+
+        var xdOpts = new XdOptions
         {
-            try
-            {
-                using var scope = scopeFactory.CreateScope();
-                var adminDb = scope.ServiceProvider.GetService<AdminDbContext>();
-                if (adminDb is not null)
-                {
-                    var integration = (
-                        from map in adminDb.EstablishmentIntegrations
-                        join conn in adminDb.IntegrationConnections
-                            on map.IntegrationConnectionId equals conn.Id
-                        join establishment in adminDb.Establishments
-                            on map.EstablishmentId equals establishment.Id
-                        where
-                            map.EstablishmentId == context.ClinicId
-                            && conn.Provider == IntegrationProvider.Xd
-                            && conn.OrganizationId == establishment.OrganizationId
-                            && establishment.Active
-                        select conn
-                    ).FirstOrDefault();
-
-                    if (integration is not null)
-                    {
-                        var config = IntegrationConfigSerializer.DeserializeXd(
-                            integration.EncryptedConfiguration,
-                            integration.OrganizationId,
-                            scope.ServiceProvider.GetRequiredService<IntegrationSecretProtection>()
-                        );
-                        if (
-                            config is not null
-                            && !string.IsNullOrWhiteSpace(config.Host)
-                            && !string.IsNullOrWhiteSpace(config.User)
-                        )
-                        {
-                            var xdOpts = new XdOptions
-                            {
-                                ConnectionId = integration.Id.ToString(),
-                                Host = config.Host,
-                                Port = config.Port,
-                                Database = config.Database,
-                                User = config.User,
-                                Password = config.Password,
-                                CustomerEntityType = config.CustomerEntityType.ToString(),
-                                ContactWriteEnabled = config.ContactWriteEnabled,
-                            };
-                            return resolvedService = new XdReadAdapter(
-                                Options.Create(xdOpts),
-                                loggerFactory.CreateLogger<XdReadAdapter>()
-                            );
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(
-                    "Falha ao resolver integração XD do estabelecimento {ClinicId}: {ErrorType}",
-                    context.ClinicId,
-                    ex.GetType().Name
-                );
-            }
-        }
-
-        return resolvedService = new UnavailableXdService();
+            ConnectionId = integration.Id.ToString(),
+            Host = config.Host,
+            Port = config.Port,
+            Database = config.Database,
+            User = config.User,
+            Password = config.Password,
+            CustomerEntityType = config.CustomerEntityType.ToString(),
+            ContactWriteEnabled = config.ContactWriteEnabled,
+        };
+        return resolvedService = new XdReadAdapter(
+            Options.Create(xdOpts),
+            loggerFactory.CreateLogger<XdReadAdapter>()
+        );
     }
+
+    private void LogResolutionFailure(Exception ex) =>
+        logger.LogWarning(
+            "Falha ao resolver integração XD do estabelecimento {ClinicId}: {ErrorType}",
+            context.ClinicId,
+            ex.GetType().Name
+        );
 
     public Guid ConnectionId => GetService().ConnectionId;
 
@@ -123,7 +125,23 @@ public sealed class EstablishmentXdService(
     public Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
         IReadOnlyCollection<string> customerKeys,
         CancellationToken ct
-    ) => GetService().GetCustomerBirthdaysAsync(customerKeys, ct);
+    )
+    {
+        ct.ThrowIfCancellationRequested();
+        IXdIntegrationService xd;
+        try
+        {
+            xd = ResolveService();
+        }
+        catch (Exception ex)
+        {
+            ct.ThrowIfCancellationRequested();
+            // The birthday worker must retry an unavailable configuration lookup.
+            LogResolutionFailure(ex);
+            throw new XdUnavailableException();
+        }
+        return xd.GetCustomerBirthdaysAsync(customerKeys, ct);
+    }
 
     public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
         GetService().GetDailyTotalsAsync(date, ct);

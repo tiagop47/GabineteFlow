@@ -1,3 +1,4 @@
+using System.Data.Common;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
@@ -22,12 +23,7 @@ public sealed class XdBirthdaySource(
         CancellationToken ct
     )
     {
-        var organization = await database
-            .ClinicOrganizations.Where(x => x.ClinicId == clinicId)
-            .Select(x => x.OrganizationId)
-            .SingleAsync(ct);
-        if (!await modules.HasModuleAsync(organization, "XdSync", ct))
-            throw new XdNotConfiguredException();
+        await RequireXdModuleAsync(clinicId, ct);
         var xd = new EstablishmentXdService(
             new ClinicContext(clinicId, "birthday-dispatcher"),
             scopes,
@@ -39,5 +35,32 @@ public sealed class XdBirthdaySource(
             xd.ConnectionId,
             dates.Select(x => new CustomerBirthday(x.CustomerKey, x.BirthDate)).ToArray()
         );
+    }
+
+    private async Task RequireXdModuleAsync(Guid clinicId, CancellationToken ct)
+    {
+        try
+        {
+            var organization = await database
+                .ClinicOrganizations.Where(x => x.ClinicId == clinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync(ct);
+            if (!await modules.HasModuleAsync(organization, "XdSync", ct))
+                throw new XdNotConfiguredException();
+        }
+        catch (Exception ex)
+            when (ex is DbException or TimeoutException
+                || ex.InnerException is DbException or TimeoutException
+            )
+        {
+            ct.ThrowIfCancellationRequested();
+            logs.CreateLogger<XdBirthdaySource>()
+                .LogWarning(
+                    "Falha ao ler a licença XD para aniversários do gabinete {ClinicId}: {ErrorType}",
+                    clinicId,
+                    ex.GetType().Name
+                );
+            throw new XdUnavailableException();
+        }
     }
 }

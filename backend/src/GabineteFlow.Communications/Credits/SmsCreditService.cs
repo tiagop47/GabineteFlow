@@ -1,5 +1,6 @@
 using System.Data;
 using GabineteFlow.Domain.Exceptions;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace GabineteFlow.Communications;
@@ -87,52 +88,70 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         );
     }
 
+    internal static IQueryable<OutboxMessage> PendingRefunds(DbContext db)
+    {
+        var ledger = db.Set<SmsLedgerEntry>();
+        // Failed SMS without acceptance evidence are terminal. The outstanding debit is the durable work item.
+        return db.Set<OutboxMessage>()
+            .Where(message =>
+                message.Channel == "sms"
+                && message.Status == OutboxMessageStatus.Failed
+                && message.AcceptedAt == null
+                && message.ExternalMessageId == null
+                && ledger.Any(entry =>
+                    entry.OrganizationId == message.OrganizationId
+                    && entry.MessageId == message.Id
+                    && entry.Kind == SmsLedgerKind.Reserve
+                )
+                && !ledger.Any(entry =>
+                    entry.OrganizationId == message.OrganizationId
+                    && entry.MessageId == message.Id
+                    && (entry.Kind == SmsLedgerKind.Refund || entry.Kind == SmsLedgerKind.Settle)
+                )
+            );
+    }
+
     public Task RefundAsync(Guid organizationId, Guid messageId, string reason, CancellationToken ct) =>
         InTransactionAsync(
             async (connection, tx) =>
-            {
-                if (await LockWalletAsync(connection, tx, organizationId, ct) is null)
-                    return (true, false);
-                var reserved = await ReservedAsync(connection, tx, organizationId, messageId, ct);
-                if (
-                    reserved is null
-                    || await HasEntryAsync(
-                        connection,
-                        tx,
-                        organizationId,
-                        messageId,
-                        SmsLedgerKind.Refund,
-                        ct
-                    )
-                    || await HasEntryAsync(
-                        connection,
-                        tx,
-                        organizationId,
-                        messageId,
-                        SmsLedgerKind.Settle,
-                        ct
-                    )
-                )
-                    return (true, false);
-                var after = await CreditAsync(connection, tx, organizationId, reserved.Value, ct);
-                return (
-                    true,
-                    await InsertEntryAsync(
-                        connection,
-                        tx,
-                        organizationId,
-                        reserved.Value,
-                        SmsLedgerKind.Refund,
-                        Reason(reason),
-                        messageId,
-                        SystemActor,
-                        after,
-                        ct
-                    )
-                );
-            },
+                (true, await RefundInTransactionAsync(connection, tx, organizationId, messageId, reason, ct)),
             ct
         );
+
+    // Dispatch calls this inside the transaction that marks a message Failed so a crash after commit never
+    // leaves reserved SMS credits un-refunded. Lock order: outbox -> quotas/reservations -> sms_wallets.
+    internal async Task<bool> RefundInTransactionAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction tx,
+        Guid organizationId,
+        Guid messageId,
+        string reason,
+        CancellationToken ct
+    )
+    {
+        if (await LockWalletAsync(connection, tx, organizationId, ct) is null)
+            return false;
+        var reserved = await ReservedAsync(connection, tx, organizationId, messageId, ct);
+        if (
+            reserved is null
+            || await HasEntryAsync(connection, tx, organizationId, messageId, SmsLedgerKind.Refund, ct)
+            || await HasEntryAsync(connection, tx, organizationId, messageId, SmsLedgerKind.Settle, ct)
+        )
+            return false;
+        var after = await CreditAsync(connection, tx, organizationId, reserved.Value, ct);
+        return await InsertEntryAsync(
+            connection,
+            tx,
+            organizationId,
+            reserved.Value,
+            SmsLedgerKind.Refund,
+            Reason(reason),
+            messageId,
+            SystemActor,
+            after,
+            ct
+        );
+    }
 
     public Task SettleAsync(Guid organizationId, Guid messageId, int? creditsSpent, CancellationToken ct) =>
         InTransactionAsync(

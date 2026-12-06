@@ -32,9 +32,11 @@ internal static class BirthdaySchedule
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
         var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
-        DateTimeOffset Utc(DateOnly date, TimeOnly time) =>
-            new(TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(time), zone), TimeSpan.Zero);
-        return (day, Utc(day, new(12, 0)), Utc(day.AddDays(1), TimeOnly.MinValue));
+        return (
+            day,
+            OutboxProcessor.LocalToUtc(day.ToDateTime(new(12, 0)), zone),
+            OutboxProcessor.LocalToUtc(day.AddDays(1).ToDateTime(TimeOnly.MinValue), zone)
+        );
     }
 
     /// <summary>First name and GSM-7 letters: "Maria da Conceição Simões" would make it two UCS-2 segments.</summary>
@@ -59,7 +61,7 @@ internal sealed class BirthdayDispatcher(
     ILogger<BirthdayDispatcher> logger
 ) : BackgroundService
 {
-    private sealed record BirthdayRecipient(
+    internal sealed record BirthdayRecipient(
         Guid Id,
         string Name,
         string? Phone,
@@ -68,13 +70,46 @@ internal sealed class BirthdayDispatcher(
         DateOnly? BirthDate
     );
 
-    private sealed record BirthdayLink(Guid ClinicId, Guid PatientId, Guid ConnectionId, string CustomerKey);
+    internal sealed record BirthdayLink(Guid ClinicId, Guid PatientId, Guid ConnectionId, string CustomerKey);
 
     private sealed record BirthdaySettings(bool SmsEnabled, bool BirthdaySmsEnabled);
 
     private sealed record BirthdayClinic(string Name, string TimeZone);
 
-    private sealed record BirthdayConsent(Guid PatientId, bool BirthdaySmsAllowed);
+    internal sealed record BirthdayConsent(Guid PatientId, bool BirthdaySmsAllowed);
+
+    internal sealed record ClinicPlanContext(
+        Guid ClinicId,
+        Guid OrganizationId,
+        string ClinicName,
+        (DateOnly Day, DateTimeOffset Noon, DateTimeOffset End) Window,
+        DateTimeOffset Now
+    );
+
+    internal sealed record BirthdayPageContext(
+        HashSet<Guid> LinkedPatientIds,
+        List<BirthdayLink> ClinicLinks,
+        BirthdaySourceSnapshot? XdSnapshot,
+        Dictionary<Guid, Guid> LastVisits,
+        HashSet<Guid> SendingClinics,
+        Dictionary<Guid, BirthdayConsent> Preferences,
+        HashSet<string> ExistingKeys
+    );
+
+    internal sealed record BirthdayCandidate(
+        Guid ClinicId,
+        Guid OrganizationId,
+        Guid PatientId,
+        string PatientName,
+        string Phone,
+        string Content,
+        string EventKey,
+        int Segments,
+        Guid? ConnectionId,
+        DateTimeOffset Noon,
+        DateTimeOffset End,
+        DateTimeOffset Now
+    );
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -137,30 +172,160 @@ internal sealed class BirthdayDispatcher(
             .SingleOrDefaultAsync(ct);
         if (settings is null)
             return 0;
+
         var now = clock.GetUtcNow();
-        async Task Report(string result) =>
-            await db.Set<CommunicationSettings>()
-                .Where(x => x.ClinicId == clinicId)
-                .ExecuteUpdateAsync(
-                    set =>
-                        set.SetProperty(x => x.BirthdayCheckedAt, now)
-                            .SetProperty(x => x.BirthdayLastResult, result),
-                    ct
-                );
         if (!settings.BirthdaySmsEnabled)
         {
-            await Report("Automação desligada.");
+            await ReportClinicResultAsync(db, clinicId, now, "Automação desligada.", ct);
             return 0;
         }
-        var accountSettings = services.GetService<ISmsAccountSource>() is { } accounts
-            ? await accounts.LoadAsync(organizationId, ct)
-            : null;
+
+        var (accountLoaded, accountSettings) = await TryLoadSmsAccountAsync(
+            services,
+            db,
+            clinicId,
+            organizationId,
+            now,
+            ct
+        );
+        if (!accountLoaded)
+            return 0;
         using var account = services.GetService<SmsAccountConfiguration>()?.Begin(accountSettings);
+        if (
+            !await CheckClinicChannelAndLicenceAsync(
+                services,
+                db,
+                clinicId,
+                organizationId,
+                settings,
+                now,
+                ct
+            )
+        )
+            return 0;
+
+        var clinic = await db.Set<Clinic>()
+            .AsNoTracking()
+            .Where(x => x.Id == clinicId)
+            .Select(x => new BirthdayClinic(x.Name, x.TimeZone))
+            .SingleAsync(ct);
+        var clinicContext = new ClinicPlanContext(
+            clinicId,
+            organizationId,
+            clinic.Name,
+            BirthdaySchedule.Window(now, clinic.TimeZone),
+            now
+        );
+        var source = services.GetService<IBirthdaySource>();
+        var counts = new Dictionary<string, int>();
+        var queued = await PlanAllPatientPagesAsync(db, source, clinicContext, counts, ct);
+
+        var summary =
+            counts.Count == 0
+                ? "Sem pacientes para verificar."
+                : string.Join("; ", counts.Select(x => $"{x.Key}: {x.Value}"));
+        await ReportClinicResultAsync(db, clinicId, now, summary, ct);
+        return queued;
+    }
+
+    private async Task<int> PlanAllPatientPagesAsync(
+        DbContext db,
+        IBirthdaySource? source,
+        ClinicPlanContext clinicContext,
+        Dictionary<string, int> counts,
+        CancellationToken ct
+    )
+    {
+        const int pageSize = 200;
+        var queued = 0;
+        Guid? afterId = null;
+        while (true)
+        {
+            var patients = await LoadPatientPageAsync(
+                db,
+                clinicContext.OrganizationId,
+                afterId,
+                pageSize,
+                ct
+            );
+            if (patients.Count == 0)
+                break;
+            var pageContext = await LoadPageContextAsync(db, source, clinicContext, patients, ct);
+            foreach (var patient in patients)
+            {
+                var (candidate, skipReason) = EvaluatePatientBirthday(clinicContext, pageContext, patient);
+                if (skipReason is not null)
+                {
+                    IncrementCount(counts, skipReason);
+                    continue;
+                }
+                if (await TryQueueBirthdayMessageAsync(db, candidate!, pageContext.ExistingKeys, counts, ct))
+                    queued++;
+            }
+            if (patients.Count < pageSize)
+                break;
+            // Keyset cursor on Id prevents concurrent inserts or deletes on earlier pages from skipping rows.
+            afterId = patients[^1].Id;
+        }
+        return queued;
+    }
+
+    private async Task<(bool Loaded, IReadOnlyDictionary<string, string?>? Settings)> TryLoadSmsAccountAsync(
+        IServiceProvider services,
+        DbContext db,
+        Guid clinicId,
+        Guid organizationId,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        if (services.GetService<ISmsAccountSource>() is not { } accounts)
+            return (true, null);
+        try
+        {
+            return (true, await accounts.LoadAsync(organizationId, ct));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
+            logger.LogWarning(
+                "Birthday SMS account unreadable for clinic {ClinicId} ({ErrorType}, {ErrorCode}).",
+                clinicId,
+                errorType,
+                errorCode
+            );
+            await ReportClinicResultAsync(
+                db,
+                clinicId,
+                now,
+                "Configuração SMS indisponível; nenhum aniversário agendado.",
+                ct
+            );
+            return (false, null);
+        }
+    }
+
+    private static async Task<bool> CheckClinicChannelAndLicenceAsync(
+        IServiceProvider services,
+        DbContext db,
+        Guid clinicId,
+        Guid organizationId,
+        BirthdaySettings settings,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
         var gate = services.GetRequiredService<IDeliveryGate>();
         if (!settings.SmsEnabled || !gate.ChannelReady("sms"))
         {
-            await Report("SMS por configurar ou desligado; nenhum aniversário agendado.");
-            return 0;
+            await ReportClinicResultAsync(
+                db,
+                clinicId,
+                now,
+                "SMS por configurar ou desligado; nenhum aniversário agendado.",
+                ct
+            );
+            return false;
         }
         var licensing = services.GetRequiredService<ICommunicationsLicensing>();
         if (
@@ -168,225 +333,324 @@ internal sealed class BirthdayDispatcher(
             || !await licensing.IsChannelLicensedAsync(organizationId, "sms", ct)
         )
         {
-            await Report("Comunicações indisponíveis na subscrição.");
-            return 0;
+            await ReportClinicResultAsync(db, clinicId, now, "Comunicações indisponíveis na subscrição.", ct);
+            return false;
         }
-        var source = services.GetService<IBirthdaySource>();
-        var clinic = await db.Set<Clinic>()
+        return true;
+    }
+
+    private static Task<List<BirthdayRecipient>> LoadPatientPageAsync(
+        DbContext db,
+        Guid organizationId,
+        Guid? afterId,
+        int pageSize,
+        CancellationToken ct
+    )
+    {
+        var query = db.Set<Patient>().AsNoTracking().Where(x => x.OrganizationId == organizationId);
+        if (afterId is { } lastId)
+            query = query.Where(x => x.Id.CompareTo(lastId) > 0);
+        return query
+            .OrderBy(x => x.Id)
+            .Take(pageSize)
+            .Select(x => new BirthdayRecipient(x.Id, x.Name, x.Phone, x.Active, x.IsAnonymized, x.BirthDate))
+            .ToListAsync(ct);
+    }
+
+    private async Task<BirthdayPageContext> LoadPageContextAsync(
+        DbContext db,
+        IBirthdaySource? source,
+        ClinicPlanContext clinicContext,
+        List<BirthdayRecipient> patients,
+        CancellationToken ct
+    )
+    {
+        var ids = patients.Select(x => x.Id).ToArray();
+        var activeIds = patients.Where(x => x.Active && !x.IsAnonymized).Select(x => x.Id).ToArray();
+        var pageLinks = await db.Set<ExternalCustomerReference>()
             .AsNoTracking()
-            .Where(x => x.Id == clinicId)
-            .Select(x => new BirthdayClinic(x.Name, x.TimeZone))
-            .SingleAsync(ct);
-        var window = BirthdaySchedule.Window(now, clinic.TimeZone);
-        var counts = new Dictionary<string, int>();
-        void Count(string reason) => counts[reason] = counts.GetValueOrDefault(reason) + 1;
-        var queued = 0;
-        for (var page = 0; ; page++)
-        {
-            var patients = await db.Set<Patient>()
-                .AsNoTracking()
-                .Where(x => x.OrganizationId == organizationId)
-                .OrderBy(x => x.Id)
-                .Skip(page * 200)
-                .Take(200)
-                .Select(x => new BirthdayRecipient(
-                    x.Id,
-                    x.Name,
-                    x.Phone,
-                    x.Active,
-                    x.IsAnonymized,
-                    x.BirthDate
-                ))
-                .ToListAsync(ct);
-            if (patients.Count == 0)
-                break;
-            var ids = patients.Select(x => x.Id).ToArray();
-            var activeIds = patients.Where(x => x.Active && !x.IsAnonymized).Select(x => x.Id).ToArray();
-            var pageLinks = await db.Set<ExternalCustomerReference>()
-                .AsNoTracking()
-                .Where(x => ids.Contains(x.PatientId))
-                .Select(x => new BirthdayLink(x.ClinicId, x.PatientId, x.ConnectionId, x.CustomerKey))
-                .ToListAsync(ct);
-            var linkedPatientIds = pageLinks.Select(x => x.PatientId).ToHashSet();
-            var links = pageLinks
-                .Where(x => x.ClinicId == clinicId && activeIds.Contains(x.PatientId))
-                .ToList();
-            BirthdaySourceSnapshot? snapshot = null;
-            try
-            {
-                if (source is not null && links.Count > 0)
-                    snapshot = await source.ReadAsync(
-                        clinicId,
-                        links.Select(x => x.CustomerKey).Distinct().ToArray(),
-                        ct
-                    );
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                logger.LogWarning(
-                    "Birthday XD read failed for clinic {ClinicId} ({ErrorType}).",
-                    clinicId,
-                    ex.GetType().Name
-                );
-            }
-            // A patient without an XD link signs with the clinic they last visited, not with whichever runs first,
-            // unless that clinic sends no birthdays: the message is mandatory, so another clinic still sends it.
-            var lastVisits = await db.Set<Appointment>()
+            .Where(x => ids.Contains(x.PatientId))
+            .Select(x => new BirthdayLink(x.ClinicId, x.PatientId, x.ConnectionId, x.CustomerKey))
+            .ToListAsync(ct);
+        var linkedPatientIds = pageLinks.Select(x => x.PatientId).ToHashSet();
+        var clinicLinks = pageLinks
+            .Where(x => x.ClinicId == clinicContext.ClinicId && activeIds.Contains(x.PatientId))
+            .ToList();
+        var snapshot = await ReadXdSnapshotAsync(source, clinicContext.ClinicId, clinicLinks, ct);
+
+        var (lastVisits, sendingClinics) = await LoadLastVisitClinicsAsync(
+            db,
+            clinicContext.OrganizationId,
+            ids,
+            ct
+        );
+        var preferences = await db.Set<CommunicationPreferences>()
+            .AsNoTracking()
+            .Where(x => x.OrganizationId == clinicContext.OrganizationId && ids.Contains(x.PatientId))
+            .Select(x => new BirthdayConsent(x.PatientId, x.BirthdaySmsAllowed))
+            .ToDictionaryAsync(x => x.PatientId, ct);
+        var keys = ids.Select(id =>
+                BirthdaySchedule.Key(clinicContext.OrganizationId, id, clinicContext.Window.Day.Year)
+            )
+            .ToArray();
+        var existingKeys = (
+            await db.Set<OutboxMessage>()
                 .AsNoTracking()
                 .Where(x =>
-                    x.OrganizationId == organizationId
-                    && ids.Contains(x.PatientId)
-                    && !x.PendingApproval
-                    && x.Status != AppointmentStatus.Cancelled
+                    x.OrganizationId == clinicContext.OrganizationId
+                    && x.Channel == "sms"
+                    && keys.Contains(x.EventKey)
                 )
-                .GroupBy(x => x.PatientId)
-                .Select(x => new
-                {
-                    PatientId = x.Key,
-                    ClinicId = x.OrderByDescending(a => a.StartsAt).Select(a => a.ClinicId).First(),
-                })
-                .ToDictionaryAsync(x => x.PatientId, x => x.ClinicId, ct);
-            var visitedClinics = lastVisits.Values.Distinct().ToArray();
-            var sendingClinics = (
-                await db.Set<CommunicationSettings>()
-                    .AsNoTracking()
-                    .Where(x => visitedClinics.Contains(x.ClinicId) && x.SmsEnabled && x.BirthdaySmsEnabled)
-                    .Select(x => x.ClinicId)
-                    .ToListAsync(ct)
-            ).ToHashSet();
-            var preferences = await db.Set<CommunicationPreferences>()
-                .AsNoTracking()
-                .Where(x => x.OrganizationId == organizationId && ids.Contains(x.PatientId))
-                .Select(x => new BirthdayConsent(x.PatientId, x.BirthdaySmsAllowed))
-                .ToDictionaryAsync(x => x.PatientId, ct);
-            var keys = ids.Select(id => BirthdaySchedule.Key(organizationId, id, window.Day.Year)).ToArray();
-            var existingKeys = (
-                await db.Set<OutboxMessage>()
-                    .AsNoTracking()
-                    .Where(x =>
-                        x.OrganizationId == organizationId && x.Channel == "sms" && keys.Contains(x.EventKey)
-                    )
-                    .Select(x => x.EventKey)
-                    .ToListAsync(ct)
-            ).ToHashSet(StringComparer.Ordinal);
-            foreach (var patient in patients)
-            {
-                if (!patient.Active)
-                {
-                    Count("Inativos");
-                    continue;
-                }
-                BirthdayLink? link = null;
-                DateOnly? birthday = patient.BirthDate;
-                if (linkedPatientIds.Contains(patient.Id))
-                {
-                    link = links.FirstOrDefault(x =>
-                        x.PatientId == patient.Id && x.ConnectionId == snapshot?.ConnectionId
-                    );
-                    if (link is null || snapshot is null || snapshot.ConnectionId == Guid.Empty)
-                    {
-                        Count("Ligação ou data XD indisponível neste gabinete");
-                        continue;
-                    }
-                    birthday = snapshot
-                        .Customers.FirstOrDefault(x =>
-                            string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
-                        )
-                        ?.BirthDate;
-                }
-                else if (
-                    lastVisits.TryGetValue(patient.Id, out var lastClinic)
-                    && lastClinic != clinicId
-                    && sendingClinics.Contains(lastClinic)
-                )
-                {
-                    Count("A cargo de outro gabinete");
-                    continue;
-                }
-                if (birthday is null || birthday > window.Day)
-                {
-                    Count(link is null ? "Sem data válida na ficha" : "Sem data XD válida");
-                    continue;
-                }
-                if (!BirthdaySchedule.Matches(birthday.Value, window.Day))
-                {
-                    Count("Aniversário noutro dia");
-                    continue;
-                }
-                if (preferences.TryGetValue(patient.Id, out var choice) && !choice.BirthdaySmsAllowed)
-                {
-                    Count("Recusas");
-                    continue;
-                }
-                var phone = AppointmentNotificationPlanner.InternationalPhone(patient.Phone);
-                try
-                {
-                    phone = RecipientGuard.NormalizeRecipient("sms", phone ?? "");
-                }
-                catch (ArgumentException)
-                {
-                    Count("Sem telemóvel válido");
-                    continue;
-                }
-                var key = BirthdaySchedule.Key(organizationId, patient.Id, window.Day.Year);
-                if (existingKeys.Contains(key))
-                {
-                    Count("Já agendados neste ano");
-                    continue;
-                }
-                var content = BirthdaySchedule.Content(patient.Name, clinic.Name);
-                SmsEstimate estimate;
-                try
-                {
-                    estimate = SmsSegmentEstimator.Estimate(content);
-                }
-                catch (DomainException)
-                {
-                    Count("Texto SMS incompatível");
-                    continue;
-                }
-                var message = OutboxMessage.Create(
-                    clinicId,
-                    organizationId,
-                    "sms",
-                    phone,
-                    patient.Name,
-                    null,
-                    content,
-                    key,
-                    BirthdaySchedule.MessageType,
-                    notBefore: window.Noon,
-                    purpose: "promotional",
-                    segments: estimate.Segments,
-                    birthdayPatientId: patient.Id,
-                    birthdayConnectionId: link?.ConnectionId,
-                    expiresAt: window.End,
-                    createdAt: now
-                );
-                db.Set<OutboxMessage>().Add(message);
-                try
-                {
-                    await db.SaveChangesAsync(ct);
-                    existingKeys.Add(key);
-                    queued++;
-                    Count("Agendados");
-                }
-                catch (DbUpdateException ex)
-                    when (ex.InnerException
-                            is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
-                    )
-                {
-                    db.Entry(message).State = EntityState.Detached;
-                    existingKeys.Add(key);
-                    Count("Já agendados neste ano");
-                }
-            }
-        }
-        await Report(
-            counts.Count == 0
-                ? "Sem pacientes para verificar."
-                : string.Join("; ", counts.Select(x => $"{x.Key}: {x.Value}"))
+                .Select(x => x.EventKey)
+                .ToListAsync(ct)
+        ).ToHashSet(StringComparer.Ordinal);
+
+        return new BirthdayPageContext(
+            linkedPatientIds,
+            clinicLinks,
+            snapshot,
+            lastVisits,
+            sendingClinics,
+            preferences,
+            existingKeys
         );
-        return queued;
     }
+
+    private static async Task<(
+        Dictionary<Guid, Guid> LastVisits,
+        HashSet<Guid> SendingClinics
+    )> LoadLastVisitClinicsAsync(DbContext db, Guid organizationId, Guid[] patientIds, CancellationToken ct)
+    {
+        // A patient without an XD link signs with the clinic they last visited, not with whichever runs first,
+        // unless that clinic sends no birthdays: the message is mandatory, so another clinic still sends it.
+        var lastVisits = await db.Set<Appointment>()
+            .AsNoTracking()
+            .Where(x =>
+                x.OrganizationId == organizationId
+                && patientIds.Contains(x.PatientId)
+                && !x.PendingApproval
+                && x.Status != AppointmentStatus.Cancelled
+            )
+            .GroupBy(x => x.PatientId)
+            .Select(x => new
+            {
+                PatientId = x.Key,
+                ClinicId = x.OrderByDescending(a => a.StartsAt).Select(a => a.ClinicId).First(),
+            })
+            .ToDictionaryAsync(x => x.PatientId, x => x.ClinicId, ct);
+        var visitedClinics = lastVisits.Values.Distinct().ToArray();
+        var sendingClinics = (
+            await db.Set<CommunicationSettings>()
+                .AsNoTracking()
+                .Where(x => visitedClinics.Contains(x.ClinicId) && x.SmsEnabled && x.BirthdaySmsEnabled)
+                .Select(x => x.ClinicId)
+                .ToListAsync(ct)
+        ).ToHashSet();
+        return (lastVisits, sendingClinics);
+    }
+
+    private async Task<BirthdaySourceSnapshot?> ReadXdSnapshotAsync(
+        IBirthdaySource? source,
+        Guid clinicId,
+        List<BirthdayLink> links,
+        CancellationToken ct
+    )
+    {
+        if (source is null || links.Count == 0)
+            return null;
+        try
+        {
+            return await source.ReadAsync(
+                clinicId,
+                links.Select(x => x.CustomerKey).Distinct().ToArray(),
+                ct
+            );
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "Birthday XD read failed for clinic {ClinicId} ({ErrorType}).",
+                clinicId,
+                ex.GetType().Name
+            );
+            return null;
+        }
+    }
+
+    internal static (BirthdayCandidate? Candidate, string? SkipReason) EvaluatePatientBirthday(
+        ClinicPlanContext clinicContext,
+        BirthdayPageContext pageContext,
+        BirthdayRecipient patient
+    )
+    {
+        if (!patient.Active || patient.IsAnonymized)
+            return (null, "Inativos");
+
+        var (birthDate, link, dateSkipReason) = ResolvePatientBirthDate(clinicContext, pageContext, patient);
+        if (dateSkipReason is not null)
+            return (null, dateSkipReason);
+        if (birthDate is null || birthDate > clinicContext.Window.Day)
+            return (null, link is null ? "Sem data válida na ficha" : "Sem data XD válida");
+        if (!BirthdaySchedule.Matches(birthDate.Value, clinicContext.Window.Day))
+            return (null, "Aniversário noutro dia");
+        if (pageContext.Preferences.TryGetValue(patient.Id, out var choice) && !choice.BirthdaySmsAllowed)
+            return (null, "Recusas");
+
+        var phone = TryNormalizeBirthdayPhone(patient.Phone);
+        if (phone is null)
+            return (null, "Sem telemóvel válido");
+
+        var key = BirthdaySchedule.Key(
+            clinicContext.OrganizationId,
+            patient.Id,
+            clinicContext.Window.Day.Year
+        );
+        if (pageContext.ExistingKeys.Contains(key))
+            return (null, "Já agendados neste ano");
+
+        var content = BirthdaySchedule.Content(patient.Name, clinicContext.ClinicName);
+        var estimate = TryEstimateSms(content);
+        if (estimate is null)
+            return (null, "Texto SMS incompatível");
+
+        var candidate = new BirthdayCandidate(
+            clinicContext.ClinicId,
+            clinicContext.OrganizationId,
+            patient.Id,
+            patient.Name,
+            phone,
+            content,
+            key,
+            estimate.Segments,
+            link?.ConnectionId,
+            clinicContext.Window.Noon,
+            clinicContext.Window.End,
+            clinicContext.Now
+        );
+        return (candidate, null);
+    }
+
+    private static (DateOnly? BirthDate, BirthdayLink? Link, string? SkipReason) ResolvePatientBirthDate(
+        ClinicPlanContext clinicContext,
+        BirthdayPageContext pageContext,
+        BirthdayRecipient patient
+    )
+    {
+        if (pageContext.LinkedPatientIds.Contains(patient.Id))
+        {
+            var link = pageContext.ClinicLinks.FirstOrDefault(x =>
+                x.PatientId == patient.Id && x.ConnectionId == pageContext.XdSnapshot?.ConnectionId
+            );
+            if (
+                link is null
+                || pageContext.XdSnapshot is null
+                || pageContext.XdSnapshot.ConnectionId == Guid.Empty
+            )
+                return (null, null, "Ligação ou data XD indisponível neste gabinete");
+
+            var xdBirthDate = pageContext
+                .XdSnapshot.Customers.FirstOrDefault(x =>
+                    string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
+                )
+                ?.BirthDate;
+            return (xdBirthDate, link, null);
+        }
+
+        if (
+            pageContext.LastVisits.TryGetValue(patient.Id, out var lastClinic)
+            && lastClinic != clinicContext.ClinicId
+            && pageContext.SendingClinics.Contains(lastClinic)
+        )
+            return (null, null, "A cargo de outro gabinete");
+
+        return (patient.BirthDate, null, null);
+    }
+
+    private static string? TryNormalizeBirthdayPhone(string? rawPhone)
+    {
+        var phone = AppointmentNotificationPlanner.InternationalPhone(rawPhone);
+        try
+        {
+            return RecipientGuard.NormalizeRecipient("sms", phone ?? "");
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static SmsEstimate? TryEstimateSms(string content)
+    {
+        try
+        {
+            return SmsSegmentEstimator.Estimate(content);
+        }
+        catch (DomainException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task<bool> TryQueueBirthdayMessageAsync(
+        DbContext db,
+        BirthdayCandidate candidate,
+        HashSet<string> existingKeys,
+        Dictionary<string, int> counts,
+        CancellationToken ct
+    )
+    {
+        var message = OutboxMessage.Create(
+            candidate.ClinicId,
+            candidate.OrganizationId,
+            "sms",
+            candidate.Phone,
+            candidate.PatientName,
+            null,
+            candidate.Content,
+            candidate.EventKey,
+            BirthdaySchedule.MessageType,
+            notBefore: candidate.Noon,
+            purpose: "promotional",
+            segments: candidate.Segments,
+            birthdayPatientId: candidate.PatientId,
+            birthdayConnectionId: candidate.ConnectionId,
+            expiresAt: candidate.End,
+            createdAt: candidate.Now
+        );
+        db.Set<OutboxMessage>().Add(message);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            existingKeys.Add(candidate.EventKey);
+            IncrementCount(counts, "Agendados");
+            return true;
+        }
+        catch (DbUpdateException ex)
+            when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            db.Entry(message).State = EntityState.Detached;
+            existingKeys.Add(candidate.EventKey);
+            IncrementCount(counts, "Já agendados neste ano");
+            return false;
+        }
+    }
+
+    private static Task ReportClinicResultAsync(
+        DbContext db,
+        Guid clinicId,
+        DateTimeOffset now,
+        string result,
+        CancellationToken ct
+    ) =>
+        db.Set<CommunicationSettings>()
+            .Where(x => x.ClinicId == clinicId)
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.BirthdayCheckedAt, now)
+                        .SetProperty(x => x.BirthdayLastResult, result),
+                ct
+            );
+
+    private static void IncrementCount(Dictionary<string, int> counts, string reason) =>
+        counts[reason] = counts.GetValueOrDefault(reason) + 1;
 }

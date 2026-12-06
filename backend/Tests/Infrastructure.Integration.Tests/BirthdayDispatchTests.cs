@@ -17,7 +17,7 @@ using Moq;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
-public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     private static int customerId = 10000;
 
@@ -104,30 +104,12 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class Source(Guid connectionId) : IBirthdaySource
-    {
-        public Guid ConnectionId { get; set; } = connectionId;
-        public bool Unavailable { get; set; }
-        public Dictionary<string, DateOnly?> Dates { get; } = [];
-
-        public Task<BirthdaySourceSnapshot> ReadAsync(
-            Guid clinic,
-            IReadOnlyCollection<string> keys,
-            CancellationToken ct
-        ) =>
-            Unavailable
-                ? throw new XdUnavailableException()
-                : Task.FromResult(
-                    new BirthdaySourceSnapshot(
-                        ConnectionId,
-                        keys.Where(Dates.ContainsKey).Select(x => new CustomerBirthday(x, Dates[x])).ToArray()
-                    )
-                );
-    }
-
     private sealed class Gate : IDeliveryGate
     {
         public bool SendingEnabled { get; set; } = true;
+        public bool Ready { get; set; } = true;
+
+        public bool ChannelReady(string channel) => SendingEnabled && Ready;
     }
 
     private sealed class Sms : ISmsGateway
@@ -866,5 +848,210 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
         var anonymous = await app.GetPatientAsync(fixture.ClinicId, patient.Id, default);
         Assert.True(anonymous.IsAnonymized);
         Assert.Null(anonymous.BirthDate);
+    }
+
+    [PostgresFact]
+    public async Task Unreadable_sms_account_records_clinic_status_and_returns_zero_without_throwing()
+    {
+        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        await using var baseFactory = scenario.Factory;
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ISmsAccountSource>();
+                services.AddSingleton<ISmsAccountSource>(new ThrowingSmsAccountSource());
+            })
+        );
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+
+        var queued = await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+
+        Assert.Equal(0, queued);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var settings = await scope
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Set<CommunicationSettings>()
+            .AsNoTracking()
+            .SingleAsync(x => x.ClinicId == fixture.ClinicId);
+        Assert.Equal(scenario.Clock.Now, settings.BirthdayCheckedAt);
+        Assert.Equal(
+            "Configuração SMS indisponível; nenhum aniversário agendado.",
+            settings.BirthdayLastResult
+        );
+    }
+
+    private sealed class ThrowingSmsAccountSource : ISmsAccountSource
+    {
+        public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
+            Guid organizationId,
+            CancellationToken ct
+        ) => throw new InvalidOperationException("Falha sintética ao ler conta SMS");
+    }
+
+    private sealed class CountingThrowingBirthdaySource : IBirthdaySource
+    {
+        public int Calls { get; private set; }
+
+        public Task<BirthdaySourceSnapshot> ReadAsync(
+            Guid clinicId,
+            IReadOnlyCollection<string> customerKeys,
+            CancellationToken ct
+        )
+        {
+            Calls++;
+            throw new InvalidOperationException("XD indisponível durante retry");
+        }
+    }
+
+    [PostgresFact]
+    public async Task Unreadable_sms_account_skips_xd_read_during_mandatory_birthday_retry()
+    {
+        var scenario = await SetupAsync(linked: true, birthDate: new(2000, 2, 29));
+        await using var baseFactory = scenario.Factory;
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        Assert.Equal(
+            1,
+            await baseFactory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default)
+        );
+
+        var xdSource = new CountingThrowingBirthdaySource();
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ISmsAccountSource>();
+                services.AddSingleton<ISmsAccountSource>(new ThrowingSmsAccountSource());
+                services.RemoveAll<IBirthdaySource>();
+                services.AddSingleton<IBirthdaySource>(xdSource);
+            })
+        );
+
+        Assert.Equal(
+            1,
+            await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default)
+        );
+
+        Assert.Equal(0, xdSource.Calls);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var message = await scope
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Set<OutboxMessage>()
+            .AsNoTracking()
+            .SingleAsync(x => x.BirthdayPatientId == scenario.Patient);
+        Assert.Equal(OutboxMessageStatus.Pending, message.Status);
+        Assert.Equal(1, message.AttemptCount);
+        Assert.Equal(6, message.MaxAttempts);
+        Assert.Contains("Conta SMS da organização ilegível", message.LastError);
+    }
+
+    [PostgresFact]
+    public async Task Birthday_keyset_pagination_never_skips_boundary_patient_when_earlier_page_shrinks()
+    {
+        var scenario = await SetupAsync(linked: true, birthDate: new(2000, 2, 29));
+        await using var baseFactory = scenario.Factory;
+        Guid? deletedOnFirstPage = null;
+        var expectedBirthdayPatients = new HashSet<Guid>();
+        await using (var seedScope = baseFactory.Services.CreateAsyncScope())
+        {
+            var db = seedScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            // Seed 204 extra patients so the run spans two 200-row pages; the linked patient triggers ReadAsync on page 1.
+            var extras = Enumerable
+                .Range(0, 204)
+                .Select(i => new Patient(
+                    scenario.Organization,
+                    $"Paginacao {i}",
+                    scenario.Clock.Now,
+                    phone: "+351912000491",
+                    birthDate: new(2000, 2, 29)
+                ))
+                .ToList();
+            db.Patients.AddRange(extras);
+            await db.SaveChangesAsync();
+
+            var extraIds = extras.Select(x => x.Id).ToHashSet();
+            var ordered = await db
+                .Patients.AsNoTracking()
+                .Where(x => x.OrganizationId == scenario.Organization)
+                .OrderBy(x => x.Id)
+                .Select(x => x.Id)
+                .ToListAsync();
+            // Link one active patient seeded by this test on page 1 so ReadAsync is guaranteed on page 1.
+            var extraOnPage1 = ordered.Take(200).Where(extraIds.Contains).ToList();
+            var linkedExtra = extraOnPage1[0];
+            var key = "PAGE1-" + Interlocked.Increment(ref customerId);
+            db.Set<ExternalCustomerReference>()
+                .Add(
+                    new ExternalCustomerReference(
+                        fixture.ClinicId,
+                        linkedExtra,
+                        fixture.Xd.ConnectionId,
+                        customerId,
+                        key,
+                        scenario.Clock.Now
+                    )
+                );
+            await db.SaveChangesAsync();
+            // Pick a different unlinked patient seeded by this test on page 1 to delete during page 1's XD read.
+            deletedOnFirstPage = extraOnPage1[1];
+            foreach (var id in extraIds)
+                if (id != linkedExtra && id != deletedOnFirstPage.Value)
+                    expectedBirthdayPatients.Add(id);
+        }
+
+        var shrunk = false;
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IBirthdaySource>();
+                services.AddSingleton<IBirthdaySource>(sp => new ShrinkingPageSource(
+                    fixture.Xd.ConnectionId,
+                    async ct =>
+                    {
+                        if (shrunk)
+                            return;
+                        shrunk = true;
+                        await using var scope = sp.GetRequiredService<IServiceScopeFactory>()
+                            .CreateAsyncScope();
+                        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                        await db
+                            .Patients.Where(x => x.Id == deletedOnFirstPage!.Value)
+                            .ExecuteDeleteAsync(ct);
+                    }
+                ));
+            })
+        );
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+
+        Assert.True(shrunk);
+        await using var verifyScope = factory.Services.CreateAsyncScope();
+        var queuedPatients = (
+            await verifyScope
+                .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+                .Set<OutboxMessage>()
+                .AsNoTracking()
+                .Where(x =>
+                    x.OrganizationId == scenario.Organization
+                    && x.MessageType == BirthdaySchedule.MessageType
+                    && x.BirthdayPatientId != null
+                )
+                .Select(x => x.BirthdayPatientId!.Value)
+                .ToListAsync()
+        ).ToHashSet();
+        Assert.All(expectedBirthdayPatients, id => Assert.Contains(id, queuedPatients));
+    }
+
+    private sealed class ShrinkingPageSource(Guid connectionId, Func<CancellationToken, Task> onFirstRead)
+        : IBirthdaySource
+    {
+        public async Task<BirthdaySourceSnapshot> ReadAsync(
+            Guid clinic,
+            IReadOnlyCollection<string> keys,
+            CancellationToken ct
+        )
+        {
+            await onFirstRead(ct);
+            return new BirthdaySourceSnapshot(connectionId, []);
+        }
     }
 }
