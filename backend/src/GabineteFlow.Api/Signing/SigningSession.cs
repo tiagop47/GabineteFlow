@@ -6,7 +6,7 @@ namespace GabineteFlow.Api.Signing;
 
 /// <summary>Isolated cookie of the tablet signing mode. It only authorizes /api/signing/session; team endpoints
 /// use the default (Identity) scheme and never read it, and the team cookie never authorizes these endpoints.
-/// No sliding expiration: the ticket ends with the request plus a short grace for the copy and the PIN exit.</summary>
+/// No sliding expiration: the opening endpoint sets the ticket lifetime from the team cookie options.</summary>
 public static class SigningSession
 {
     public const string Scheme = "SigningSession";
@@ -21,7 +21,6 @@ public static class SigningSession
         options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
         options.Cookie.SameSite = SameSiteMode.Strict;
         options.Cookie.Path = "/";
-        options.ExpireTimeSpan = TimeSpan.FromHours(1);
         options.SlidingExpiration = false;
         options.Events.OnRedirectToLogin = context =>
         {
