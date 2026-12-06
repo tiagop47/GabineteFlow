@@ -219,6 +219,46 @@ public sealed partial class CommunicationsDispatchTests
         }
 
         [PostgresFact]
+        public async Task Wallet_refunds_reconcile_even_when_the_delivery_gate_is_off()
+        {
+            var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000482");
+            await using var ownedFactory = factory;
+            var credits = factory.Services.GetRequiredService<ISmsCredits>();
+            var balance = await credits.BalanceAsync(organization, default);
+            using var worker = NewWorker(factory.Services, clock);
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+            Assert.True(await credits.BalanceAsync(organization, default) < balance);
+
+            await using (var cancelScope = factory.Services.CreateAsyncScope())
+            {
+                var cancelDb = cancelScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var appointment = await cancelDb.Appointments.SingleAsync(x => x.Id == reminder.AppointmentId);
+                appointment.Transition(AppointmentStatus.Cancelled, clock.Now);
+                await cancelDb.SaveChangesAsync();
+            }
+
+            var gateOff = new Mock<IDeliveryGate>();
+            gateOff.SetupGet(x => x.SendingEnabled).Returns(false);
+            var config = factory.Services.GetRequiredService<SmsAccountConfiguration>();
+            var legacyOff = new SmsAccountConfiguration(
+                config.Baseline,
+                storedAccounts: false,
+                singleAccount: false
+            );
+            using var offWorker = new OutboxProcessor(
+                factory.Services.GetRequiredService<IServiceScopeFactory>(),
+                gateOff.Object,
+                clock,
+                legacyOff,
+                NullLogger<OutboxProcessor>.Instance
+            );
+
+            Assert.Equal(0, await offWorker.ReconcileAsync(default));
+            Assert.Equal(balance, await credits.BalanceAsync(organization, default));
+        }
+
+        [PostgresFact]
         public async Task A_rejected_sms_billed_by_the_provider_does_not_refund_the_internal_wallet()
         {
             var credits = new Mock<ISmsCredits>();
