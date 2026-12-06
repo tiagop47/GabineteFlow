@@ -145,7 +145,11 @@ internal sealed partial class OutboxProcessor
             );
             // Mandatory SMS retry up to their deadline instead of burning the bounded 5-attempt budget.
             if (HasMandatorySmsDeadline(attempt.Message))
-                return new(true, null, "Conta SMS da organização ilegível; nova tentativa automática.");
+                return new(
+                    true,
+                    SmsAccountConfiguration.BlankCredentials,
+                    "Conta SMS da organização ilegível; nova tentativa automática."
+                );
 
             attempt.Message.MarkFailed(
                 "Conta SMS da organização ilegível; envio de SMS bloqueado.",
@@ -153,7 +157,7 @@ internal sealed partial class OutboxProcessor
             );
             if (attempt.Message.Status == OutboxMessageStatus.Failed)
                 attempt.SetSmsRefundReason("Conta SMS da organização ilegível");
-            return new(false, null);
+            return new(false, SmsAccountConfiguration.BlankCredentials);
         }
     }
 
