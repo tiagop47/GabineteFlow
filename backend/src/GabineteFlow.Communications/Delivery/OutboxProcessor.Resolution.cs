@@ -226,6 +226,7 @@ internal sealed partial class OutboxProcessor
             .Select(x => new
             {
                 x.Active,
+                x.IsAnonymized,
                 x.Phone,
                 x.Email,
             })
@@ -249,7 +250,7 @@ internal sealed partial class OutboxProcessor
             );
         // Notices about the patient's own appointment go unless refused; promotion always needs consent.
         var preferences = new RecipientPreferences(
-            !patient.Active,
+            !patient.Active || patient.IsAnonymized,
             new(granted?.TransactionalSmsAllowed ?? true, granted?.PromotionalSmsConsent ?? false),
             new(granted?.TransactionalEmailAllowed ?? true, granted?.PromotionalEmailConsent ?? false)
         );
@@ -333,7 +334,7 @@ internal sealed partial class OutboxProcessor
                 x => x.OrganizationId == message.OrganizationId && x.Id == birthdayPatient,
                 ct
             );
-        if (patient is null || !patient.Active)
+        if (patient is null || !patient.Active || patient.IsAnonymized)
             return ResolvedRecipient.Deny("paciente inexistente ou inativo");
 
         // When the SMS channel is unready no send will happen; skip the external XD read so retries
