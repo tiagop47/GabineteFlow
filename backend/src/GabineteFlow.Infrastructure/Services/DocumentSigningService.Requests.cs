@@ -26,14 +26,7 @@ public sealed partial class DocumentSigningService
         var (own, witness) = await ResolveWitnessAsync(tenant, request.WitnessStaffMemberId, ct);
         var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var now = clock.GetUtcNow();
-        await EnsureExitPinAvailableAsync(
-            tenant.OrganizationId,
-            tenant.EstablishmentId,
-            witness.Id,
-            own,
-            now,
-            ct
-        );
+        await EnsureExitPinAvailableAsync(tenant.OrganizationId, tenant.EstablishmentId, witness.Id, own, ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AvailabilityRepository.LockPatientAsync(db, tenant.EstablishmentId, request.PatientId, ct);
         await RequireSignablePatientAsync(tenant, request.PatientId, ct);

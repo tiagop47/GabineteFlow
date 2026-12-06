@@ -2617,6 +2617,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<Guid>("TemplateVersionId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("UnlockFailedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("UnlockLockedUntilUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<int>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("integer");
@@ -2702,12 +2708,6 @@ namespace GabineteFlow.Infrastructure.Migrations
                 {
                     b.Property<Guid>("StaffMemberId")
                         .HasColumnType("uuid");
-
-                    b.Property<int>("FailedCount")
-                        .HasColumnType("integer");
-
-                    b.Property<DateTimeOffset?>("LockedUntilUtc")
-                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
