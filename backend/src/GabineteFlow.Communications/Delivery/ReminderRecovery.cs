@@ -94,60 +94,86 @@ internal sealed class ReminderRecovery(
         var now = clock.GetUtcNow();
         var start = after?.StartsAt ?? now;
         var id = after?.Id ?? Guid.Empty;
-        return await db.Set<Appointment>()
-            .AsNoTracking()
-            .Where(appointment =>
-                appointment.StartsAt > now
-                && (
-                    appointment.StartsAt > start
-                    || appointment.StartsAt == start && appointment.Id.CompareTo(id) > 0
-                )
-                && (
-                    appointment.Status == AppointmentStatus.Scheduled
-                    || appointment.Status == AppointmentStatus.Confirmed
-                )
-                && !appointment.PendingApproval
-                && db.Set<CommunicationSettings>()
-                    .Any(settings =>
-                        settings.ClinicId == appointment.ClinicId
-                        && settings.ReminderTemplateId != null
-                        && db.Set<MessageTemplate>()
-                            .Any(template =>
-                                template.Id == settings.ReminderTemplateId
-                                && template.ClinicId == appointment.ClinicId
-                                && template.Active
-                                && (
-                                    (template.Channel == "sms" && settings.SmsEnabled)
-                                    || (template.Channel == "email" && settings.EmailEnabled)
-                                )
-                                && !db.Set<OutboxMessage>()
-                                    .Any(m =>
-                                        m.AppointmentId == appointment.Id
-                                        && m.MessageType == AppointmentNotificationPlanner.Reminder
-                                        && m.Channel == template.Channel
-                                        && m.Status != OutboxMessageStatus.Cancelled
-                                        && (
-                                            m.AppointmentStartsAt == null
-                                            || m.AppointmentStartsAt == appointment.StartsAt
-                                        )
-                                    )
-                            )
-                    )
-                // Only a recorded refusal excludes a patient; they would be skipped by the planner again.
-                && !db.Set<CommunicationPreferences>()
-                    .Any(p =>
-                        p.OrganizationId == appointment.OrganizationId
-                        && p.PatientId == appointment.PatientId
-                        && !p.TransactionalSmsAllowed
-                        && !p.TransactionalEmailAllowed
-                    )
-            )
+
+        var query = db.Set<Appointment>().AsNoTracking();
+        query = FilterUpcomingAfterCursor(query, now, start, id);
+        query = FilterMissingReminder(query, db);
+        query = FilterNotFullyRefused(query, db);
+
+        return await query
             .OrderBy(x => x.StartsAt)
             .ThenBy(x => x.Id)
             .Take(Batch)
             .Select(x => new Candidate(x.Id, x.OrganizationId, x.StartsAt))
             .ToListAsync(ct);
     }
+
+    private static IQueryable<Appointment> FilterUpcomingAfterCursor(
+        IQueryable<Appointment> query,
+        DateTimeOffset now,
+        DateTimeOffset start,
+        Guid id
+    ) =>
+        query.Where(appointment =>
+            appointment.StartsAt > now
+            && (
+                appointment.StartsAt > start
+                || appointment.StartsAt == start && appointment.Id.CompareTo(id) > 0
+            )
+            && (
+                appointment.Status == AppointmentStatus.Scheduled
+                || appointment.Status == AppointmentStatus.Confirmed
+            )
+            && !appointment.PendingApproval
+        );
+
+    private static IQueryable<MessageTemplate> ActiveReminderTemplates(DbContext db) =>
+        db.Set<MessageTemplate>()
+            .Where(template =>
+                template.Active
+                && db.Set<CommunicationSettings>()
+                    .Any(settings =>
+                        settings.ClinicId == template.ClinicId
+                        && settings.ReminderTemplateId == template.Id
+                        && (
+                            (template.Channel == "sms" && settings.SmsEnabled)
+                            || (template.Channel == "email" && settings.EmailEnabled)
+                        )
+                    )
+            );
+
+    private static IQueryable<Appointment> FilterMissingReminder(IQueryable<Appointment> query, DbContext db)
+    {
+        var activeTemplates = ActiveReminderTemplates(db);
+        return query.Where(appointment =>
+            activeTemplates.Any(template =>
+                template.ClinicId == appointment.ClinicId
+                && !db.Set<OutboxMessage>()
+                    .Any(m =>
+                        m.AppointmentId == appointment.Id
+                        && m.MessageType == AppointmentNotificationPlanner.Reminder
+                        && m.Channel == template.Channel
+                        && m.Status != OutboxMessageStatus.Cancelled
+                        && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt)
+                    )
+            )
+        );
+    }
+
+    private static IQueryable<Appointment> FilterNotFullyRefused(
+        IQueryable<Appointment> query,
+        DbContext db
+    ) =>
+        // Only a recorded refusal excludes a patient; they would be skipped by the planner again.
+        query.Where(appointment =>
+            !db.Set<CommunicationPreferences>()
+                .Any(p =>
+                    p.OrganizationId == appointment.OrganizationId
+                    && p.PatientId == appointment.PatientId
+                    && !p.TransactionalSmsAllowed
+                    && !p.TransactionalEmailAllowed
+                )
+        );
 
     private async Task<bool> PlanAsync(Candidate candidate, CancellationToken ct)
     {
@@ -158,51 +184,26 @@ internal sealed class ReminderRecovery(
         // Serialize concurrent recovery workers and appointment mutations for the same appointment,
         // so an intermediate Version increment (e.g. Confirmed) never produces two reminders for the same slot.
         await db.LockAppointmentNotificationsAsync(candidate.Id, ct);
+
         var appointment = await db.Set<Appointment>()
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == candidate.Id, ct);
-        if (
-            appointment is null
-            || appointment.StartsAt != candidate.StartsAt
-            || appointment.PendingApproval
-            || (
-                appointment.Status != AppointmentStatus.Scheduled
-                && appointment.Status != AppointmentStatus.Confirmed
-            )
-        )
+        if (!IsRecoverableAppointment(appointment, candidate.StartsAt))
             return false;
-        var reminderChannel = await (
-            from settings in db.Set<CommunicationSettings>().AsNoTracking()
-            where settings.ClinicId == appointment.ClinicId && settings.ReminderTemplateId != null
-            join template in db.Set<MessageTemplate>().AsNoTracking()
-                on new { settings.ClinicId, Id = settings.ReminderTemplateId!.Value } equals new
-                {
-                    template.ClinicId,
-                    template.Id,
-                }
-            where template.Active
-            select template.Channel
-        ).SingleOrDefaultAsync(ct);
+
+        var reminderChannel = await FindActiveReminderChannelAsync(db, appointment!.ClinicId, ct);
         if (reminderChannel is null)
             return false;
-        var alreadyPlanned = await db.Set<OutboxMessage>()
-            .AsNoTracking()
-            .AnyAsync(
-                m =>
-                    m.AppointmentId == appointment.Id
-                    && m.MessageType == AppointmentNotificationPlanner.Reminder
-                    && m.Channel == reminderChannel
-                    && m.Status != OutboxMessageStatus.Cancelled
-                    && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt),
-                ct
-            );
-        if (alreadyPlanned)
+
+        if (await HasExistingReminderAsync(db, appointment, reminderChannel, ct))
             return false;
+
         await services
             .GetRequiredService<AppointmentNotificationInterceptor>()
             .PlanAppointmentAsync(db, appointment, AppointmentEvent.ReminderMissing, clock.GetUtcNow(), ct);
         if (!db.ChangeTracker.Entries<OutboxMessage>().Any(x => x.State == EntityState.Added))
             return false;
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -215,4 +216,46 @@ internal sealed class ReminderRecovery(
             return false;
         }
     }
+
+    private static bool IsRecoverableAppointment(Appointment? appointment, DateTimeOffset expectedStart) =>
+        appointment is not null
+        && appointment.StartsAt == expectedStart
+        && !appointment.PendingApproval
+        && appointment.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed;
+
+    private static Task<string?> FindActiveReminderChannelAsync(
+        DbContext db,
+        Guid clinicId,
+        CancellationToken ct
+    ) =>
+        (
+            from settings in db.Set<CommunicationSettings>().AsNoTracking()
+            where settings.ClinicId == clinicId && settings.ReminderTemplateId != null
+            join template in db.Set<MessageTemplate>().AsNoTracking()
+                on new { settings.ClinicId, Id = settings.ReminderTemplateId!.Value } equals new
+                {
+                    template.ClinicId,
+                    template.Id,
+                }
+            where template.Active
+            select template.Channel
+        ).SingleOrDefaultAsync(ct);
+
+    private static Task<bool> HasExistingReminderAsync(
+        DbContext db,
+        Appointment appointment,
+        string reminderChannel,
+        CancellationToken ct
+    ) =>
+        db.Set<OutboxMessage>()
+            .AsNoTracking()
+            .AnyAsync(
+                m =>
+                    m.AppointmentId == appointment.Id
+                    && m.MessageType == AppointmentNotificationPlanner.Reminder
+                    && m.Channel == reminderChannel
+                    && m.Status != OutboxMessageStatus.Cancelled
+                    && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt),
+                ct
+            );
 }
