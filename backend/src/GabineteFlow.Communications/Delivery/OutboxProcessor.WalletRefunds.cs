@@ -5,6 +5,15 @@ namespace GabineteFlow.Communications;
 
 internal sealed partial class OutboxProcessor
 {
+    // Wallet refund reconciliation only corrects the internal ledger; it runs independently of the delivery gate.
+    public async Task ReconcileWalletRefundsAsync(CancellationToken ct)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
+        await ReconcileWalletRefundsAsync(services, db, ct);
+    }
+
     private async Task ReconcileWalletRefundsAsync(
         IServiceProvider services,
         DbContext db,
