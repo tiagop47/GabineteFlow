@@ -228,7 +228,11 @@ internal sealed partial class OutboxProcessor
         }
         if (context.Denied is { } denied)
         {
-            message.MarkRejected("Não enviado: " + denied, clock.GetUtcNow());
+            var error = "Não enviado: " + denied;
+            if (denied == XdBirthdayNotConfigured)
+                message.FailBeforeRetry(error, clock.GetUtcNow());
+            else
+                message.MarkRejected(error, clock.GetUtcNow());
             // A retry may hold the reservation of an earlier attempt that never reached the provider.
             attempt.SetSmsRefundReason("SMS não enviado: " + denied);
             return null;

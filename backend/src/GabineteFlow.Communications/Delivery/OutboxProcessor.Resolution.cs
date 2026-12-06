@@ -445,6 +445,8 @@ internal sealed partial class OutboxProcessor
         return (BirthdayDateError(patient.BirthDate, day), null);
     }
 
+    private const string XdBirthdayNotConfigured = "a ligação XD não está configurada.";
+
     private static async Task<(string? Error, string? RetryReason)> ValidateXdBirthdayAsync(
         IServiceProvider services,
         ExternalCustomerReference link,
@@ -458,6 +460,10 @@ internal sealed partial class OutboxProcessor
         try
         {
             snapshot = await birthdaySource.ReadAsync(link.ClinicId, [link.CustomerKey], ct);
+        }
+        catch (XdNotConfiguredException)
+        {
+            return (XdBirthdayNotConfigured, null);
         }
         catch (XdUnavailableException)
         {
