@@ -286,15 +286,7 @@ internal sealed class CommunicationsService(
                 errorCode
             );
             // Blank the platform credentials while preserving the independent email mode.
-            return (
-                new Dictionary<string, string?>
-                {
-                    ["USendit:Username"] = "",
-                    ["USendit:Password"] = "",
-                    ["USendit:Sender"] = "",
-                },
-                "Conta SMS guardada ilegível."
-            );
+            return (SmsAccountConfiguration.BlankCredentials, "Conta SMS guardada ilegível.");
         }
     }
 
