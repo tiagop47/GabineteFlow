@@ -229,7 +229,11 @@ internal sealed partial class OutboxProcessor
     {
         var appointment = await db.Set<Appointment>()
             .AsNoTracking()
-            .Where(x => x.Id == appointmentId && x.ClinicId == message.ClinicId)
+            .Where(x =>
+                x.Id == appointmentId
+                && x.ClinicId == message.ClinicId
+                && x.OrganizationId == message.OrganizationId
+            )
             .Select(x => new
             {
                 x.PatientId,
@@ -246,9 +250,20 @@ internal sealed partial class OutboxProcessor
         )
             return ResolvedRecipient.Deny(stateError);
 
+        var recipient = await ResolveAppointmentPatientAsync(db, message, appointment.PatientId, ct);
+        return recipient with { RetryDeadline = retryDeadline };
+    }
+
+    private static async Task<ResolvedRecipient> ResolveAppointmentPatientAsync(
+        DbContext db,
+        OutboxMessage message,
+        Guid patientId,
+        CancellationToken ct
+    )
+    {
         var patient = await db.Set<Patient>()
             .AsNoTracking()
-            .Where(x => x.OrganizationId == message.OrganizationId && x.Id == appointment.PatientId)
+            .Where(x => x.OrganizationId == message.OrganizationId && x.Id == patientId)
             .Select(x => new
             {
                 x.Active,
@@ -268,25 +283,14 @@ internal sealed partial class OutboxProcessor
         if (contactError is not null)
             return ResolvedRecipient.Deny(contactError);
 
-        var granted = await db.Set<CommunicationPreferences>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                x => x.OrganizationId == message.OrganizationId && x.PatientId == appointment.PatientId,
-                ct
-            );
+        var granted = await ReadRecipientPreferencesAsync(db, message.OrganizationId, patientId, ct);
         // Notices about the patient's own appointment go unless refused; promotion always needs consent.
         var preferences = new RecipientPreferences(
             !patient.Active || patient.IsAnonymized,
             new(granted?.TransactionalSmsAllowed ?? true, granted?.PromotionalSmsConsent ?? false),
             new(granted?.TransactionalEmailAllowed ?? true, granted?.PromotionalEmailConsent ?? false)
         );
-        return new ResolvedRecipient(
-            null,
-            preferences,
-            appointment.PatientId,
-            currentRecipient,
-            retryDeadline
-        );
+        return new ResolvedRecipient(null, preferences, patientId, currentRecipient);
     }
 
     private static string? ValidateAppointmentState(
@@ -375,31 +379,40 @@ internal sealed partial class OutboxProcessor
         if (birthDate.Error is not null)
             return ResolvedRecipient.Deny(birthDate.Error, birthDate.DenialKind);
 
+        var recipient = await ResolveBirthdayContactAsync(db, message, patient, ct);
+        return recipient with { RetryDeadline = end, RetryReason = birthDate.RetryReason };
+    }
+
+    private static async Task<ResolvedRecipient> ResolveBirthdayContactAsync(
+        DbContext db,
+        OutboxMessage message,
+        Patient patient,
+        CancellationToken ct
+    )
+    {
         var (contactError, currentRecipient) = ResolveBirthdayContact(message, patient.Phone);
         if (contactError is not null)
             return ResolvedRecipient.Deny(contactError);
 
-        var granted = await db.Set<CommunicationPreferences>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                x => x.OrganizationId == message.OrganizationId && x.PatientId == birthdayPatient,
-                ct
-            );
+        var granted = await ReadRecipientPreferencesAsync(db, message.OrganizationId, patient.Id, ct);
         // Its own choice, not the campaign consent: only a recorded birthday refusal stops it.
         var preferences = new RecipientPreferences(
             false,
             new(false, granted?.BirthdaySmsAllowed ?? true),
             new(false, false)
         );
-        return new ResolvedRecipient(
-            null,
-            preferences,
-            birthdayPatient,
-            currentRecipient,
-            end,
-            birthDate.RetryReason
-        );
+        return new ResolvedRecipient(null, preferences, patient.Id, currentRecipient);
     }
+
+    private static Task<CommunicationPreferences?> ReadRecipientPreferencesAsync(
+        DbContext db,
+        Guid organizationId,
+        Guid patientId,
+        CancellationToken ct
+    ) =>
+        db.Set<CommunicationPreferences>()
+            .AsNoTracking()
+            .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
 
     private static (string? Error, Guid PatientId, DateOnly Day, DateTimeOffset End) ValidateBirthdayWindow(
         OutboxMessage message,

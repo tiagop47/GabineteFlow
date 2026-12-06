@@ -7,7 +7,6 @@ using System.Text.Json;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -430,44 +429,6 @@ public sealed partial class CommunicationsDispatchTests
                     Errors.Add(formatter(state, exception));
                 }
             }
-        }
-
-        private async Task<(
-            WebApplicationFactory<Program> Factory,
-            FakeSms Sms,
-            RetryClock Clock,
-            Guid Organization,
-            OutboxMessage Reminder
-        )> ReminderDueAsync(
-            string phone,
-            Action<IServiceCollection>? configure = null,
-            IReadOnlyDictionary<string, string>? settings = null
-        )
-        {
-            var clock = new RetryClock();
-            var sms = new FakeSms();
-            var (factory, organization, appointment) = await bookings.BookedAsync(
-                sms,
-                phone,
-                services =>
-                {
-                    services.RemoveAll<TimeProvider>();
-                    services.AddSingleton<TimeProvider>(clock);
-                    configure?.Invoke(services);
-                },
-                settings: settings,
-                startsAt: clock.Now.AddDays(2),
-                onlyReminders: true
-            );
-            await using var scope = factory.Services.CreateAsyncScope();
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var reminder = await db.Set<OutboxMessage>()
-                .AsNoTracking()
-                .SingleAsync(x =>
-                    x.AppointmentId == appointment && x.MessageType == AppointmentNotificationPlanner.Reminder
-                );
-            clock.Now = reminder.NextAttemptAt;
-            return (factory, sms, clock, organization, reminder);
         }
 
         [PostgresFact]
