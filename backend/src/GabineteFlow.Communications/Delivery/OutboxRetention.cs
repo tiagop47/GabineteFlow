@@ -70,28 +70,8 @@ internal sealed class OutboxRetention(
         var cutoff = now.AddDays(-OutboxDays);
         var birthdayCutoff = now.AddDays(-370);
         var reservationCutoff = now.AddDays(-Math.Max(OutboxDays, 370));
-        var total = 0;
+        var total = await RemoveFinishedMessagesAsync(db, cutoff, birthdayCutoff, ct);
         int removed;
-        do
-        {
-            // Accepted, Delivered, Failed and Cancelled; never Pending, Processing or Unknown.
-            removed = await db.Set<OutboxMessage>()
-                .Where(m =>
-                    m.CreatedAt < cutoff
-                    && (
-                        m.Status == OutboxMessageStatus.Delivered
-                        || m.Status == OutboxMessageStatus.Failed
-                        || m.Status == OutboxMessageStatus.Accepted
-                        || m.Status == OutboxMessageStatus.Cancelled
-                    )
-                    && (m.MessageType != BirthdaySchedule.MessageType || m.CreatedAt < birthdayCutoff)
-                )
-                .OrderBy(m => m.CreatedAt)
-                .ThenBy(m => m.Id)
-                .Take(Batch)
-                .ExecuteDeleteAsync(ct);
-            total += removed;
-        } while (removed == Batch);
         // Daily limit counters only matter for their own day; a month is kept for analysis.
         var day = DateOnly.FromDateTime(now.UtcDateTime).AddDays(-35);
         await db.Set<SendQuotaUsage>().Where(x => x.Day < day).ExecuteDeleteAsync(ct);
@@ -126,6 +106,66 @@ internal sealed class OutboxRetention(
         } while (removed == Batch);
         return total;
     }
+
+    private static async Task<int> RemoveFinishedMessagesAsync(
+        DbContext db,
+        DateTimeOffset cutoff,
+        DateTimeOffset birthdayCutoff,
+        CancellationToken ct
+    )
+    {
+        var total = 0;
+        var pendingRefunds = SmsCreditService.PendingRefunds(db);
+        await RedactExpiredRefundsAsync(pendingRefunds, cutoff, birthdayCutoff, ct);
+        int removed;
+        do
+        {
+            // Accepted, Delivered, Failed and Cancelled; never Pending, Processing or Unknown.
+            removed = await db.Set<OutboxMessage>()
+                .Where(m =>
+                    m.CreatedAt < cutoff
+                    && (
+                        m.Status == OutboxMessageStatus.Delivered
+                        || m.Status == OutboxMessageStatus.Failed
+                        || m.Status == OutboxMessageStatus.Accepted
+                        || m.Status == OutboxMessageStatus.Cancelled
+                    )
+                    && (m.MessageType != BirthdaySchedule.MessageType || m.CreatedAt < birthdayCutoff)
+                    && !pendingRefunds.Any(refund =>
+                        refund.Id == m.Id && refund.OrganizationId == m.OrganizationId
+                    )
+                )
+                .OrderBy(m => m.CreatedAt)
+                .ThenBy(m => m.Id)
+                .Take(Batch)
+                .ExecuteDeleteAsync(ct);
+            total += removed;
+        } while (removed == Batch);
+        return total;
+    }
+
+    private static Task<int> RedactExpiredRefundsAsync(
+        IQueryable<OutboxMessage> pendingRefunds,
+        DateTimeOffset cutoff,
+        DateTimeOffset birthdayCutoff,
+        CancellationToken ct
+    ) =>
+        // Keep the terminal evidence for the wallet while applying the usual privacy deadline.
+        pendingRefunds
+            .Where(x =>
+                x.CreatedAt < cutoff
+                && (x.MessageType != BirthdaySchedule.MessageType || x.CreatedAt < birthdayCutoff)
+                && x.Recipient != ErasedRecipient.Prefix
+            )
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.Recipient, ErasedRecipient.Prefix)
+                        .SetProperty(x => x.RecipientName, (string?)null)
+                        .SetProperty(x => x.Subject, (string?)null)
+                        .SetProperty(x => x.Content, "")
+                        .SetProperty(x => x.LastError, (string?)null),
+                ct
+            );
 
     private int Days(string key, int fallback) =>
         int.TryParse(configuration[key], out var value) && value >= 0 ? value : fallback;
