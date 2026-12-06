@@ -125,9 +125,14 @@ public sealed class ExcecoesMiddleware(
                     "A sessão de segurança expirou. Tente novamente.",
                     "CsrfInvalid"
                 ),
-                SmartSchedulingAccessException { Message: "ModuleNotLicensed" } => (
+                SmartSchedulingAccessException { Message: "ModuleNotLicensed" }
+                or UnauthorizedAccessException { Message: "ModuleNotLicensed" } => (
                     "Este módulo não está ativo neste estabelecimento.",
                     "ModuleNotLicensed"
+                ),
+                UnauthorizedAccessException { Message: "SigningPinRoleRequired" } => (
+                    "Só o líder ou colaboradores com papel de administração ou receção podem ter PIN de assinatura.",
+                    "SigningPinRoleRequired"
                 ),
                 GabineteFlow.Application.Signing.SigningSessionException signing => (
                     signing.Status == 410

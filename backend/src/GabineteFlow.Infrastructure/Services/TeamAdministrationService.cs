@@ -140,6 +140,7 @@ public sealed partial class TeamAdministrationService(
                 est.Name,
                 access.Role,
                 access.Active,
+                EstablishmentActive = est.Active,
                 access.Version,
             }
         ).ToListAsync(ct);
@@ -148,15 +149,25 @@ public sealed partial class TeamAdministrationService(
             .Where(x => x.OrganizationId == org && staffIds.Contains(x.StaffMemberId))
             .ToListAsync(ct);
         var names = await db.Users.Where(x => userIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
-        var result = rows.Select(member => new TeamMemberView(
-                member.Id,
-                member.UserId,
-                member.Name,
-                names[member.UserId].UserName,
-                member.Active,
-                member.TransferBufferMinutes,
-                member.Version,
-                accesses
+        var leaders = (
+            await admin
+                .OrganizationLeaders.AsNoTracking()
+                .Where(x => x.OrganizationId == org && x.Active)
+                .Select(x => x.UserId)
+                .ToListAsync(ct)
+        ).ToHashSet();
+        // Same eligibility as the signing PIN endpoints: Admin/Reception in an active establishment.
+        var pinEligible = accesses
+            .Where(x =>
+                x.Active
+                && x.EstablishmentActive
+                && x.Role is EstablishmentRole.Admin or EstablishmentRole.Reception
+            )
+            .Select(x => x.UserId)
+            .ToHashSet();
+        var result = rows.Select(member =>
+            {
+                var assignments = accesses
                     .Where(x => x.UserId == member.UserId)
                     .Select(x => new TeamAssignmentView(
                         x.EstablishmentId,
@@ -170,11 +181,22 @@ public sealed partial class TeamAdministrationService(
                             ?.PractitionerId,
                         x.Version
                     ))
-                    .ToArray(),
-                names[member.UserId].Email,
-                names[member.UserId].EmailConfirmed,
-                member.Permissions
-            ))
+                    .ToArray();
+                return new TeamMemberView(
+                    member.Id,
+                    member.UserId,
+                    member.Name,
+                    names[member.UserId].UserName,
+                    member.Active,
+                    member.TransferBufferMinutes,
+                    member.Version,
+                    assignments,
+                    member.Active && (leaders.Contains(member.UserId) || pinEligible.Contains(member.UserId)),
+                    names[member.UserId].Email,
+                    names[member.UserId].EmailConfirmed,
+                    member.Permissions
+                );
+            })
             .ToArray();
         return new(result, page, pageSize, count);
     }
@@ -201,6 +223,7 @@ public sealed partial class TeamAdministrationService(
                 est.Name,
                 access.Role,
                 access.Active,
+                EstablishmentActive = est.Active,
                 access.Version,
             }
         ).ToListAsync(ct);
@@ -209,6 +232,21 @@ public sealed partial class TeamAdministrationService(
             .Where(x => x.OrganizationId == staff.OrganizationId && x.StaffMemberId == staff.Id)
             .ToListAsync(ct);
         var user = await db.Users.SingleAsync(x => x.Id == staff.UserId, ct);
+        var isLeader = await admin.OrganizationLeaders.AnyAsync(
+            x => x.OrganizationId == staff.OrganizationId && x.UserId == staff.UserId && x.Active,
+            ct
+        );
+        // Same eligibility as the signing PIN endpoints: Admin/Reception in an active establishment.
+        var canHoldPin =
+            staff.Active
+            && (
+                isLeader
+                || accesses.Any(x =>
+                    x.Active
+                    && x.EstablishmentActive
+                    && x.Role is EstablishmentRole.Admin or EstablishmentRole.Reception
+                )
+            );
         return new(
             staff.Id,
             staff.UserId,
@@ -227,6 +265,7 @@ public sealed partial class TeamAdministrationService(
                     x.Version
                 ))
                 .ToArray(),
+            canHoldPin,
             user.Email,
             user.EmailConfirmed,
             staff.Permissions

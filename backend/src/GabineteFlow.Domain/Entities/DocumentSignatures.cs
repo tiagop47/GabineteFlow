@@ -148,6 +148,10 @@ public sealed class SigningRequest : ClinicEntity
     /// <summary>Bound into the isolated cookie at redemption; ending it invalidates copied cookies.</summary>
     public Guid? SessionId { get; private set; }
     public DateTimeOffset? SessionEndedAtUtc { get; private set; }
+
+    /// <summary>Set only when the tablet itself leaves signing mode (PIN unlock or abandon). Remote endings
+    /// never touch it, so a cancelled session keeps the team API locked until a member exits on the device.</summary>
+    public DateTimeOffset? TabletExitedAtUtc { get; private set; }
     public Guid? SignedDocumentId { get; private set; }
     public DateTimeOffset? ClosedAtUtc { get; private set; }
     public string? ClosedByUserId { get; private set; }
@@ -170,6 +174,14 @@ public sealed class SigningRequest : ClinicEntity
     public void EndSession(DateTimeOffset now)
     {
         SessionEndedAtUtc ??= now.ToUniversalTime();
+        Version++;
+    }
+
+    public void ExitTablet(DateTimeOffset now)
+    {
+        if (TabletExitedAtUtc is not null)
+            return;
+        TabletExitedAtUtc = now.ToUniversalTime();
         Version++;
     }
 

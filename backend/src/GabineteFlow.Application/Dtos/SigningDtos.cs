@@ -114,12 +114,7 @@ public sealed record SetStaffPin(string? Pin);
 
 public sealed record OpenSigningSession(Guid RequestId, string? Secret);
 
-public sealed record SigningSessionTicket(
-    Guid RequestId,
-    Guid ClinicId,
-    Guid SessionId,
-    DateTimeOffset CookieExpiresAtUtc
-);
+public sealed record SigningSessionTicket(Guid RequestId, Guid ClinicId, Guid SessionId);
 
 /// <summary>Claims carried by the isolated cookie; every call re-reads the request.</summary>
 public sealed record SigningSessionClaims(Guid RequestId, Guid ClinicId, Guid SessionId);
