@@ -289,7 +289,7 @@ internal sealed class AppointmentNotificationInterceptor(
         var patient = await db.Set<Patient>()
             .AsNoTracking()
             .Where(x => x.OrganizationId == appointment.OrganizationId && x.Id == appointment.PatientId)
-            .Select(x => new PatientContactSnapshot(x.Name, x.Phone, x.Email, x.Active))
+            .Select(x => new PatientContactSnapshot(x.Name, x.Phone, x.Email, x.Active && !x.IsAnonymized))
             .SingleOrDefaultAsync(ct);
         var preferences = await db.Set<CommunicationPreferences>()
             .AsNoTracking()
