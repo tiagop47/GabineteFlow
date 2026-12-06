@@ -28,7 +28,7 @@ import { PatientPortalPreIntake } from './patient-portal-pre-intake-card';
 import { PortalRequestsState } from './patient-portal-requests';
 import { PatientPortalRequests } from './patient-portal-requests-card';
 import { PatientPortalSignIn, PortalAccessState } from './patient-portal-sign-in';
-import { clearAllBookingDrafts } from './public-booking';
+import { clearAllBookingDrafts } from './public-booking-draft';
 import { PublicHeader } from './public-chrome';
 import { PublicState } from './public-state';
 

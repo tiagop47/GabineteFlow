@@ -58,6 +58,10 @@ describe('Qualidade da página pública', () => {
 
     const ok = computePageQuality(baseInput({ tagline: 'a'.repeat(120) }));
     expect(item(ok, 'tagline').state).toBe('ok');
+
+    const tooLong = computePageQuality(baseInput({ tagline: 'a'.repeat(121) }));
+    expect(item(tooLong, 'tagline').state).toBe('missing');
+    expect(item(tooLong, 'tagline').detail).toContain('121');
   });
 
   it('pede morada completa e contacto alternativo', () => {
@@ -180,6 +184,11 @@ describe('Qualidade da página pública', () => {
 
     const hidden = computePageQuality(baseInput({ showTeam: false }));
     expect(item(hidden, 'team').applies).toBe(false);
+
+    const emptyTeam = computePageQuality(baseInput({ showTeam: true, team: [] }));
+    expect(item(emptyTeam, 'team').applies).toBe(false);
+    expect(item(emptyTeam, 'team').state).toBe('ok');
+    expect(item(emptyTeam, 'team').detail).toContain('Sem profissionais publicados');
 
     const loading = computePageQuality(baseInput({ team: 'loading' }));
     expect(item(loading, 'team').state).toBe('attention');

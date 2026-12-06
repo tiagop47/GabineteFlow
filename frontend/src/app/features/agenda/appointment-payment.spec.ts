@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { AppointmentDetail } from './appointment-detail';
@@ -267,6 +267,39 @@ describe('Recebimento da marcação', () => {
     component.startPayment();
     await component.submitPayment();
     expect(api.addCashMovement).toHaveBeenCalledTimes(1);
+  });
+
+  it('não marca como paga outra marcação aberta enquanto o pagamento anterior terminava', async () => {
+    const fixture = mount();
+    const component = fixture.componentInstance;
+    const pending = new Subject<typeof payment>();
+    api.addCashMovement.mockReturnValueOnce(pending);
+    const other = { ...details, appointment: { ...appointment, id: 'other', patientName: 'Rui' } };
+    api.appointment.mockReturnValue(of(other));
+    const changed = vi.fn();
+    component.changed.subscribe(changed);
+    component.startPayment();
+    const submitted = component.submitPayment();
+    const http = TestBed.inject(HttpTestingController);
+    const flushOpen = () => {
+      for (const request of http.match(() => true)) {
+        if (request.request.url.includes('/pre-intake'))
+          request.flush(null, { status: 204, statusText: 'No Content' });
+        else request.flush([]);
+      }
+    };
+    flushOpen();
+    fixture.componentRef.setInput('id', 'other');
+    fixture.detectChanges();
+    flushOpen();
+    pending.next(payment);
+    pending.complete();
+    await submitted;
+    fixture.detectChanges();
+    expect(component['data']()?.appointment.id).toBe('other');
+    expect(component['data']()?.appointment.paymentRecorded).toBeFalsy();
+    expect(component['data']()?.payment).toBeFalsy();
+    expect(changed).toHaveBeenCalled();
   });
 
   it('reapresenta o pagamento com a mesma chave após erro de rede e conclui com sucesso', async () => {

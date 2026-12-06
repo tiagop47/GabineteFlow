@@ -81,6 +81,19 @@ function definitivePaymentRejection(error: unknown): boolean {
   );
 }
 
+function isEligibleForWhatsAppConfirmation(
+  appointment: AppointmentDetails['appointment'],
+): boolean {
+  if (appointment.pendingApproval) return false;
+  if (['Cancelled', 'Completed', 'NoShow'].includes(appointment.status)) return false;
+  if (appointment.attendance === 'Arrived' || appointment.attendance === 'InService') return false;
+  const now = Date.now();
+  return (
+    Date.parse(appointment.endsAt ?? appointment.startsAt) > now &&
+    Date.parse(appointment.startsAt) > now
+  );
+}
+
 @Component({
   selector: 'gf-appointment-detail',
   imports: [
@@ -196,17 +209,13 @@ export class AppointmentDetail {
   protected readonly whatsappConfirmationUrl = computed<string | null>(() => {
     this.now();
     const details = this.data();
-    const a = details?.appointment;
-    const phone = details?.contact?.phone ?? a?.patientPhone;
-    if (!a || !phone || a.pendingApproval) return null;
-    if (['Cancelled', 'Completed', 'NoShow'].includes(a.status)) return null;
-    if (a.attendance === 'Arrived' || a.attendance === 'InService') return null;
-    if (!(Date.parse(a.endsAt ?? a.startsAt) > Date.now())) return null;
-    if (!(Date.parse(a.startsAt) > Date.now())) return null;
+    const appointment = details?.appointment;
+    const phone = details?.contact?.phone ?? appointment?.patientPhone;
+    if (!appointment || !phone || !isEligibleForWhatsAppConfirmation(appointment)) return null;
     return buildWhatsAppConfirmationUrl({
       phone,
-      patientName: a.patientName,
-      startsAt: a.startsAt,
+      patientName: appointment.patientName,
+      startsAt: appointment.startsAt,
       timeZone: this.session.timeZone(),
       clinicName: this.session.user()?.clinicName ?? null,
       kind: 'appointment',
@@ -470,49 +479,59 @@ export class AppointmentDetail {
     }
   }
   async reschedule(confirmConflict = false): Promise<void> {
-    const conflict = this.rescheduleConflict();
     const current = this.data()?.appointment;
     this.form.markAllAsTouched();
-    if (
-      !this.session.can('Appointments.Manage') ||
-      this.busy() ||
-      this.loading() ||
-      conflict === 'reload' ||
-      (conflict === 'confirm' && !confirmConflict) ||
-      current?.id !== this.id() ||
-      (current.status !== 'Scheduled' && current.status !== 'Confirmed')
-    )
-      return;
+    if (!this.canSubmitReschedule(current, confirmConflict)) return;
     if (this.form.invalid) {
       focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
       return;
     }
     this.error.set('');
     try {
-      const values = this.form.getRawValue();
       const start = resolveAppointmentStart(this.form.controls.startsAt, this.session.timeZone());
       if (!start) {
         focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
         return;
       }
       this.busy.set(true);
+      const { durationMinutes } = this.form.getRawValue();
       const appointment = await firstValueFrom(
-        this.api.reschedule(current, start, values.durationMinutes),
+        this.api.reschedule(current, start, durationMinutes),
       );
+      // The detail may have switched to another appointment while the request was in flight.
+      if (this.id() !== current.id) {
+        this.changed.emit();
+        return;
+      }
       this.data.update((data) => (data ? { ...data, appointment } : data));
       this.rescheduleConflict.set(null);
       this.rescheduling.set(false);
       this.changed.emit();
     } catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 412 && current.id === this.id()) {
-        this.rescheduleConflict.set('reload');
-        this.reload();
-      } else {
-        this.showError(errorMessage(error));
-      }
+      this.handleRescheduleError(error, current.id);
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private canSubmitReschedule(
+    current: AppointmentDetails['appointment'] | undefined,
+    confirmConflict: boolean,
+  ): current is AppointmentDetails['appointment'] {
+    if (!this.session.can('Appointments.Manage') || this.busy() || this.loading()) return false;
+    const conflict = this.rescheduleConflict();
+    if (conflict === 'reload' || (conflict === 'confirm' && !confirmConflict)) return false;
+    if (current?.id !== this.id()) return false;
+    return current.status === 'Scheduled' || current.status === 'Confirmed';
+  }
+
+  private handleRescheduleError(error: unknown, appointmentId: string): void {
+    if (error instanceof HttpErrorResponse && error.status === 412 && appointmentId === this.id()) {
+      this.rescheduleConflict.set('reload');
+      this.reload();
+      return;
+    }
+    this.showError(errorMessage(error));
   }
 
   startPayment(): void {
@@ -658,78 +677,109 @@ export class AppointmentDetail {
 
   async submitPayment(): Promise<void> {
     this.paymentForm.markAllAsTouched();
-    if (
-      !this.session.can('Finance.Read') ||
-      this.paymentBlockedByPack() ||
-      this.busy() ||
-      this.data()?.payment ||
-      this.data()?.appointment.paymentRecorded ||
-      !this.data()
-    )
-      return;
+    if (!this.canSubmitPayment()) return;
     if (this.paymentForm.invalid) {
       focusFirstInvalidField(this.validationForm()?.nativeElement, this.injector);
       return;
     }
-    const val = this.paymentForm.getRawValue();
-    const appt = this.data()!.appointment;
-    const body: CreateCashMovement = {
-      type: 'Income',
-      amount: val.amount,
-      method: val.method,
-      patientId: appt.patientId,
-      appointmentId: appt.id,
-      description: val.notes || `Marcação: ${appt.serviceName}`,
-    };
-    const previousAttempt = this.paymentAttempt();
-    const attempt = previousAttempt ?? { key: crypto.randomUUID(), body };
+    const appointment = this.data()!.appointment;
+    const { attempt, isRetry } = this.resolvePaymentAttempt(appointment);
     this.paymentAttempt.set(attempt);
     this.error.set('');
     this.busy.set(true);
     try {
       const payment = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
-      this.paymentAttempt.set(null);
-      this.data.update((data) =>
-        data
-          ? {
-              ...data,
-              appointment: { ...data.appointment, paymentRecorded: true },
-              payment,
-            }
-          : data,
-      );
-      this.showPaymentTicket(payment);
-      this.paying.set(false);
-      this.changed.emit();
-    } catch (error) {
-      const refused = definitivePaymentRejection(error);
-      const rejected = refused && !previousAttempt;
-      const conflict = rejected && error instanceof HttpErrorResponse && error.status === 409;
-      if (rejected) this.paymentAttempt.set(null);
-      if (conflict) this.paying.set(false);
-      this.error.set(
-        refused
-          ? errorMessage(error)
-          : 'O resultado do pagamento ficou por confirmar. Para verificar, use a mesma referência no registo de pagamento.',
-      );
-      // A lost response or a competing operator may already have committed the receipt.
-      try {
-        const data = await firstValueFrom(this.api.appointment(appt.id));
-        if (this.id() !== appt.id) return;
-        this.data.set(data);
-        if (data.payment || data.appointment.paymentRecorded) {
-          this.paymentAttempt.set(null);
-          this.error.set('');
-          this.paying.set(false);
-        } else if (data.appointment.status === 'Cancelled' && this.hasUncertainPayment()) {
-          this.closeCancelledPayment();
-        }
-      } catch {
-        if (conflict && this.id() === appt.id) this.data.set(null);
+      if (this.id() !== appointment.id) {
+        this.changed.emit();
+        return;
       }
-      if (this.error()) this.focusError();
+      this.applyPaymentSuccess(payment);
+    } catch (error) {
+      await this.handlePaymentFailure(error, appointment.id, isRetry);
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  private canSubmitPayment(): boolean {
+    const details = this.data();
+    if (!details || !this.session.can('Finance.Read')) return false;
+    if (this.paymentBlockedByPack() || this.busy()) return false;
+    return !details.payment && !details.appointment.paymentRecorded;
+  }
+
+  private resolvePaymentAttempt(appointment: AppointmentDetails['appointment']): {
+    attempt: { key: string; body: CreateCashMovement };
+    isRetry: boolean;
+  } {
+    const previousAttempt = this.paymentAttempt();
+    if (previousAttempt) return { attempt: previousAttempt, isRetry: true };
+    const value = this.paymentForm.getRawValue();
+    const body: CreateCashMovement = {
+      type: 'Income',
+      amount: value.amount,
+      method: value.method,
+      patientId: appointment.patientId,
+      appointmentId: appointment.id,
+      description: value.notes || `Marcação: ${appointment.serviceName}`,
+    };
+    return { attempt: { key: crypto.randomUUID(), body }, isRetry: false };
+  }
+
+  private applyPaymentSuccess(payment: CashMovement): void {
+    this.paymentAttempt.set(null);
+    this.data.update((data) =>
+      data
+        ? {
+            ...data,
+            appointment: { ...data.appointment, paymentRecorded: true },
+            payment,
+          }
+        : data,
+    );
+    this.showPaymentTicket(payment);
+    this.paying.set(false);
+    this.changed.emit();
+  }
+
+  private async handlePaymentFailure(
+    error: unknown,
+    appointmentId: string,
+    isRetry: boolean,
+  ): Promise<void> {
+    if (this.id() !== appointmentId) return;
+    const refused = definitivePaymentRejection(error);
+    const rejected = refused && !isRetry;
+    const conflict = rejected && error instanceof HttpErrorResponse && error.status === 409;
+    if (rejected) this.paymentAttempt.set(null);
+    if (conflict) this.paying.set(false);
+    this.error.set(
+      refused
+        ? errorMessage(error)
+        : 'O resultado do pagamento ficou por confirmar. Para verificar, use a mesma referência no registo de pagamento.',
+    );
+    await this.reconcilePaymentAfterFailure(appointmentId, conflict);
+    if (this.error()) this.focusError();
+  }
+
+  private async reconcilePaymentAfterFailure(
+    appointmentId: string,
+    conflict: boolean,
+  ): Promise<void> {
+    // A lost response or a competing operator may already have committed the receipt.
+    try {
+      const data = await firstValueFrom(this.api.appointment(appointmentId));
+      if (this.id() !== appointmentId) return;
+      this.data.set(data);
+      if (data.payment || data.appointment.paymentRecorded) {
+        this.paymentAttempt.set(null);
+        this.error.set('');
+        this.paying.set(false);
+      } else if (data.appointment.status === 'Cancelled' && this.hasUncertainPayment()) {
+        this.closeCancelledPayment();
+      }
+    } catch {
+      if (conflict && this.id() === appointmentId) this.data.set(null);
     }
   }
 

@@ -101,83 +101,102 @@ function capNames(names: string[], max = 3): string {
   return `${names.slice(0, max).join(', ')} e mais ${names.length - max}`;
 }
 
-export function computePageQuality(input: PageQualityInput): PageQualityResult {
-  const items: QualityItem[] = [];
-  const contactsVisible = input.showContacts;
+const STATE_ORDER: Record<QualityState, number> = { error: 0, missing: 1, attention: 2, ok: 3 };
 
-  const taglineLength = input.tagline.trim().length;
-  items.push({
+function evaluateCover(coverPresent: boolean | null): QualityItem {
+  if (coverPresent === null) {
+    return {
+      id: 'cover',
+      title: 'Imagem de capa',
+      essential: true,
+      applies: true,
+      state: 'attention',
+      pending: true,
+      detail: 'A verificar a imagem de capa…',
+      fix: { tab: 'pagina-publica', anchor: 'quality-cover' },
+    };
+  }
+  return {
     id: 'cover',
     title: 'Imagem de capa',
     essential: true,
     applies: true,
-    state: input.coverPresent === null ? 'attention' : input.coverPresent ? 'ok' : 'missing',
-    pending: input.coverPresent === null,
-    detail:
-      input.coverPresent === null
-        ? 'A verificar a imagem de capa…'
-        : input.coverPresent
-          ? 'Capa 16:9 definida.'
-          : 'Adicione uma imagem de capa 16:9, mínimo 1600×900 px.',
+    state: coverPresent ? 'ok' : 'missing',
+    pending: false,
+    detail: coverPresent
+      ? 'Capa 16:9 definida.'
+      : 'Adicione uma imagem de capa 16:9, mínimo 1600×900 px.',
     fix: { tab: 'pagina-publica', anchor: 'quality-cover' },
-  });
+  };
+}
 
-  items.push({
+function evaluateTagline(tagline: string): QualityItem {
+  const length = tagline.trim().length;
+  const valid = length >= TAGLINE_MIN && length <= TAGLINE_MAX;
+  const detail = valid
+    ? 'Frase de apresentação definida.'
+    : length === 0
+      ? `Adicione uma frase de ${TAGLINE_MIN} a ${TAGLINE_MAX} caracteres.`
+      : `Tem ${length} caracteres; use entre ${TAGLINE_MIN} e ${TAGLINE_MAX}.`;
+  return {
     id: 'tagline',
     title: 'Frase de apresentação',
     essential: true,
     applies: true,
-    state: taglineLength >= TAGLINE_MIN && taglineLength <= TAGLINE_MAX ? 'ok' : 'missing',
-    detail:
-      taglineLength >= TAGLINE_MIN && taglineLength <= TAGLINE_MAX
-        ? 'Frase de apresentação definida.'
-        : taglineLength === 0
-          ? `Adicione uma frase de ${TAGLINE_MIN} a ${TAGLINE_MAX} caracteres.`
-          : `Tem ${taglineLength} caracteres; use entre ${TAGLINE_MIN} e ${TAGLINE_MAX}.`,
+    state: valid ? 'ok' : 'missing',
+    detail,
     fix: { tab: 'pagina-publica', anchor: 'quality-tagline' },
-  });
+  };
+}
 
-  const addressParts: string[] = [];
-  if (!nonEmpty(input.addressLine)) addressParts.push('morada');
-  if (!nonEmpty(input.postalCode)) addressParts.push('código postal');
-  if (!nonEmpty(input.city)) addressParts.push('localidade');
-  items.push({
+function evaluateAddress(input: PageQualityInput): QualityItem {
+  const missing: string[] = [];
+  if (!nonEmpty(input.addressLine)) missing.push('morada');
+  if (!nonEmpty(input.postalCode)) missing.push('código postal');
+  if (!nonEmpty(input.city)) missing.push('localidade');
+  return {
     id: 'address',
     title: 'Morada completa',
     essential: true,
-    applies: contactsVisible,
-    state: addressParts.length === 0 ? 'ok' : 'missing',
+    applies: input.showContacts,
+    state: missing.length === 0 ? 'ok' : 'missing',
     detail:
-      addressParts.length === 0
+      missing.length === 0
         ? 'Morada, código postal e localidade definidos.'
-        : `Falta ${joinPt(addressParts)}.`,
+        : `Falta ${joinPt(missing)}.`,
     fix: { tab: 'pagina-publica', anchor: 'quality-address' },
-  });
+  };
+}
 
+function evaluateContact(input: PageQualityInput): QualityItem {
   const hasContact = nonEmpty(input.phone) || nonEmpty(input.email);
-  items.push({
+  return {
     id: 'contact',
     title: 'Telefone ou email público',
     essential: true,
-    applies: contactsVisible,
+    applies: input.showContacts,
     state: hasContact ? 'ok' : 'missing',
     detail: hasContact ? 'Contacto público definido.' : 'Indique um telefone ou um email público.',
     fix: { tab: 'pagina-publica', anchor: 'quality-phone' },
-  });
+  };
+}
 
+function evaluateOpeningHours(input: PageQualityInput): QualityItem {
   const hasHours = nonEmpty(input.openingHours);
-  items.push({
+  return {
     id: 'hours',
     title: 'Horário de funcionamento',
     essential: true,
-    applies: contactsVisible,
+    applies: input.showContacts,
     state: hasHours ? 'ok' : 'missing',
     detail: hasHours ? 'Horário de funcionamento definido.' : 'Indique o horário de funcionamento.',
     fix: { tab: 'pagina-publica', anchor: 'quality-opening-hours' },
-  });
+  };
+}
 
-  const hasNotice = nonEmpty(input.privacyNotice);
-  items.push({
+function evaluatePrivacyNotice(privacyNotice: string): QualityItem {
+  const hasNotice = nonEmpty(privacyNotice);
+  return {
     id: 'privacy',
     title: 'Aviso de privacidade',
     essential: true,
@@ -187,179 +206,182 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
       ? 'Aviso de privacidade preenchido.'
       : 'Preencha o aviso de privacidade em «Regras e privacidade».',
     fix: { tab: 'marcacao', anchor: 'quality-privacy' },
-  });
+  };
+}
 
-  const selected = input.services.filter((service) => input.selectedServiceIds.has(service.id));
+function evaluateServices(
+  services: readonly QualityService[],
+  selectedServiceIds: ReadonlySet<string>,
+): QualityItem {
+  const selected = services.filter((service) => selectedServiceIds.has(service.id));
   const described = selected.filter((service) => nonEmpty(service.description));
   const undescribed = selected.filter((service) => !nonEmpty(service.description));
-  let servicesDetail: string;
-  let servicesFix: QualityFix | undefined;
+
   if (selected.length === 0) {
-    servicesDetail = 'Selecione pelo menos um serviço online.';
-    servicesFix = { tab: 'servicos-equipa', anchor: 'quality-services' };
-  } else if (described.length === 0) {
-    servicesDetail = 'Nenhum serviço online tem descrição.';
-    servicesFix = { href: '/configuracao' };
-  } else {
-    servicesDetail = `${described.length} de ${selected.length} serviço(s) online com descrição.`;
-    servicesFix = { href: '/configuracao' };
-    if (undescribed.length > 0) {
-      servicesDetail += ` Sem descrição: ${capNames(undescribed.map((s) => s.name))}.`;
-    }
+    return {
+      id: 'services',
+      title: 'Serviço online com descrição',
+      essential: true,
+      applies: true,
+      state: 'missing',
+      detail: 'Selecione pelo menos um serviço online.',
+      fix: { tab: 'servicos-equipa', anchor: 'quality-services' },
+    };
   }
-  items.push({
+  if (described.length === 0) {
+    return {
+      id: 'services',
+      title: 'Serviço online com descrição',
+      essential: true,
+      applies: true,
+      state: 'missing',
+      detail: 'Nenhum serviço online tem descrição.',
+      fix: { href: '/configuracao' },
+    };
+  }
+  const missingSuffix =
+    undescribed.length > 0 ? ` Sem descrição: ${capNames(undescribed.map((s) => s.name))}.` : '';
+  return {
     id: 'services',
     title: 'Serviço online com descrição',
     essential: true,
     applies: true,
-    state:
-      selected.length === 0 || described.length === 0
-        ? 'missing'
-        : undescribed.length > 0
-          ? 'attention'
-          : 'ok',
-    detail: servicesDetail,
-    fix: servicesFix,
-  });
+    state: undescribed.length > 0 ? 'attention' : 'ok',
+    detail: `${described.length} de ${selected.length} serviço(s) online com descrição.${missingSuffix}`,
+    fix: { href: '/configuracao' },
+  };
+}
 
-  // Equipment is evaluated only over published machines; an empty list means the section adds nothing.
-  if (input.equipment === 'loading') {
-    items.push({
-      id: 'equipment',
-      title: 'Equipamentos com fotografia e descrição',
-      essential: true,
+// Equipment is evaluated only over published machines; an empty list means the section adds nothing.
+function evaluateEquipment(equipment: PageQualityInput['equipment']): QualityItem {
+  const base = {
+    id: 'equipment',
+    title: 'Equipamentos com fotografia e descrição',
+    essential: true,
+  };
+  if (equipment === 'loading') {
+    return {
+      ...base,
       applies: true,
       state: 'attention',
       pending: true,
       detail: 'A verificar os equipamentos…',
       fix: { href: '/equipamentos' },
-    });
-  } else if (input.equipment === 'error') {
-    items.push({
-      id: 'equipment',
-      title: 'Equipamentos com fotografia e descrição',
-      essential: true,
+    };
+  }
+  if (equipment === 'error') {
+    return {
+      ...base,
       applies: true,
       state: 'error',
       detail: 'Não foi possível verificar os equipamentos.',
       retry: 'equipment',
-    });
-  } else if (input.equipment.length === 0) {
-    items.push({
-      id: 'equipment',
-      title: 'Equipamentos com fotografia e descrição',
-      essential: true,
+    };
+  }
+  if (equipment.length === 0) {
+    return {
+      ...base,
       applies: false,
       state: 'ok',
       detail: 'Sem equipamentos publicados na página.',
       fix: { href: '/equipamentos' },
-    });
-  } else {
-    const gaps = input.equipment.map((item) => ({
-      ...item,
-      missingPhoto: !item.hasPhoto,
-      missingDescription: !item.hasDescription,
-    }));
-    const bare = gaps.every((item) => item.missingPhoto && item.missingDescription);
-    const photoGaps = gaps.filter((item) => item.missingPhoto).map((item) => item.name);
-    const descriptionGaps = gaps.filter((item) => item.missingDescription).map((item) => item.name);
-    const detailParts: string[] = [];
-    if (photoGaps.length) detailParts.push(`sem fotografia: ${capNames(photoGaps)}`);
-    if (descriptionGaps.length)
-      detailParts.push(`sem descrição pública: ${capNames(descriptionGaps)}`);
-    items.push({
-      id: 'equipment',
-      title: 'Equipamentos com fotografia e descrição',
-      essential: true,
-      applies: true,
-      state: bare ? 'missing' : photoGaps.length || descriptionGaps.length ? 'attention' : 'ok',
-      detail:
-        photoGaps.length === 0 && descriptionGaps.length === 0
-          ? 'Todos com fotografia e descrição pública.'
-          : `A rever — ${joinPt(detailParts)}.`,
-      fix: { href: '/equipamentos' },
-    });
+    };
   }
+  const bare = equipment.every((item) => !item.hasPhoto && !item.hasDescription);
+  const photoGaps = equipment.filter((item) => !item.hasPhoto).map((item) => item.name);
+  const descriptionGaps = equipment.filter((item) => !item.hasDescription).map((item) => item.name);
+  const detailParts: string[] = [];
+  if (photoGaps.length) detailParts.push(`sem fotografia: ${capNames(photoGaps)}`);
+  if (descriptionGaps.length)
+    detailParts.push(`sem descrição pública: ${capNames(descriptionGaps)}`);
+  const hasGaps = detailParts.length > 0;
+  return {
+    ...base,
+    applies: true,
+    state: bare ? 'missing' : hasGaps ? 'attention' : 'ok',
+    detail: hasGaps
+      ? `A rever — ${joinPt(detailParts)}.`
+      : 'Todos com fotografia e descrição pública.',
+    fix: { href: '/equipamentos' },
+  };
+}
 
-  if (!input.showTeam) {
-    items.push({
-      id: 'team',
-      title: 'Fotografia da equipa',
-      essential: false,
+function evaluateTeam(showTeam: boolean, team: PageQualityInput['team']): QualityItem {
+  const base = {
+    id: 'team',
+    title: 'Fotografia da equipa',
+    essential: false,
+  };
+  const fix: QualityFix = { tab: 'servicos-equipa', anchor: 'quality-team' };
+  if (!showTeam) {
+    return {
+      ...base,
       applies: false,
       state: 'ok',
       detail: 'Secção de equipa oculta na página.',
-      fix: { tab: 'servicos-equipa', anchor: 'quality-team' },
-    });
-  } else if (input.team === 'loading') {
-    items.push({
-      id: 'team',
-      title: 'Fotografia da equipa',
-      essential: false,
+      fix,
+    };
+  }
+  if (team === 'loading') {
+    return {
+      ...base,
       applies: true,
       state: 'attention',
       pending: true,
       detail: 'A verificar as fotografias…',
-      fix: { tab: 'servicos-equipa', anchor: 'quality-team' },
-    });
-  } else if (input.team === 'error') {
-    items.push({
-      id: 'team',
-      title: 'Fotografia da equipa',
-      essential: false,
+      fix,
+    };
+  }
+  if (team === 'error') {
+    return {
+      ...base,
       applies: true,
       state: 'error',
       detail: 'Não foi possível verificar a equipa.',
       retry: 'team',
-    });
-  } else if (input.team.length === 0) {
-    items.push({
-      id: 'team',
-      title: 'Fotografia da equipa',
-      essential: false,
+    };
+  }
+  if (team.length === 0) {
+    return {
+      ...base,
       applies: false,
       state: 'ok',
       detail: 'Sem profissionais publicados na página.',
-      fix: { tab: 'servicos-equipa', anchor: 'quality-team' },
-    });
-  } else {
-    const missing = input.team.filter((member) => !member.hasPhoto).map((member) => member.name);
-    items.push({
-      id: 'team',
-      title: 'Fotografia da equipa',
-      essential: false,
-      applies: true,
-      state: missing.length === 0 ? 'ok' : 'attention',
-      detail:
-        missing.length === 0
-          ? 'Todos os profissionais com fotografia.'
-          : `Sem fotografia: ${capNames(missing)}.`,
-      fix: { tab: 'servicos-equipa', anchor: 'quality-team' },
-    });
+      fix,
+    };
   }
+  const missing = team.filter((member) => !member.hasPhoto).map((member) => member.name);
+  return {
+    ...base,
+    applies: true,
+    state: missing.length === 0 ? 'ok' : 'attention',
+    detail:
+      missing.length === 0
+        ? 'Todos os profissionais com fotografia.'
+        : `Sem fotografia: ${capNames(missing)}.`,
+    fix,
+  };
+}
 
-  const highlightCount = input.highlights.length;
-  items.push({
+function evaluateHighlights(highlights: readonly string[]): QualityItem {
+  const count = highlights.length;
+  return {
     id: 'highlights',
     title: 'Destaques do gabinete',
     essential: false,
     applies: true,
-    state: highlightCount > 0 ? 'ok' : 'attention',
-    detail:
-      highlightCount > 0
-        ? `${highlightCount} de 6 destaques.`
-        : 'Adicione até 6 destaques à página.',
+    state: count > 0 ? 'ok' : 'attention',
+    detail: count > 0 ? `${count} de 6 destaques.` : 'Adicione até 6 destaques à página.',
     fix: { tab: 'pagina-publica', anchor: 'quality-highlights' },
-  });
+  };
+}
 
+function summarizePageQuality(items: QualityItem[]): PageQualityResult {
   // Checklist order: errors and missing items first, «não se aplica» last.
-  const STATE_ORDER: Record<QualityState, number> = { error: 0, missing: 1, attention: 2, ok: 3 };
   items.sort(
     (a, b) => (a.applies ? STATE_ORDER[a.state] : 3) - (b.applies ? STATE_ORDER[b.state] : 3),
   );
-
-  const applicable = items.filter((item) => item.applies);
-  const essentials = applicable.filter((item) => item.essential);
+  const essentials = items.filter((item) => item.applies && item.essential);
   // «Em falta» blocks readiness; «Recomendado» warns without blocking once data is loaded.
   const isDone = (item: QualityItem) =>
     item.state === 'ok' || (item.state === 'attention' && !item.pending);
@@ -372,4 +394,20 @@ export function computePageQuality(input: PageQualityInput): PageQualityResult {
     ready: essentials.length > 0 && essentialDone === essentials.length,
     missingEssential,
   };
+}
+
+export function computePageQuality(input: PageQualityInput): PageQualityResult {
+  const items: QualityItem[] = [
+    evaluateCover(input.coverPresent),
+    evaluateTagline(input.tagline),
+    evaluateAddress(input),
+    evaluateContact(input),
+    evaluateOpeningHours(input),
+    evaluatePrivacyNotice(input.privacyNotice),
+    evaluateServices(input.services, input.selectedServiceIds),
+    evaluateEquipment(input.equipment),
+    evaluateTeam(input.showTeam, input.team),
+    evaluateHighlights(input.highlights),
+  ];
+  return summarizePageQuality(items);
 }
