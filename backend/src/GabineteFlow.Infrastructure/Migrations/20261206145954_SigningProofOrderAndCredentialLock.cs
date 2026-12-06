@@ -40,6 +40,23 @@ namespace GabineteFlow.Infrastructure.Migrations
                 nullable: false,
                 defaultValue: 0L
             );
+
+            // Existing proofs get the same per-patient order new signs use, so old proofs never tie.
+            migrationBuilder.Sql(
+                """
+                UPDATE "SignedDocuments" AS d
+                SET "ProofSequence" = ordered."Sequence"
+                FROM (
+                    SELECT "Id",
+                        ROW_NUMBER() OVER (
+                            PARTITION BY "OrganizationId", "PatientId"
+                            ORDER BY "SignedAtUtc", "Id"
+                        ) AS "Sequence"
+                    FROM "SignedDocuments"
+                ) AS ordered
+                WHERE d."Id" = ordered."Id"
+                """
+            );
         }
 
         /// <inheritdoc />
