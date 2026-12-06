@@ -82,6 +82,57 @@ public sealed partial class CommunicationsDispatchTests
             Assert.Equal(2, sms.Sent.Count(x => x.MessageId == reminder.Id));
         }
 
+        [PostgresFact]
+        public async Task A_pre_deploy_reservation_with_a_random_id_is_released_on_retry()
+        {
+            const string phone = "+351912000483";
+            var failure = new QuotaReleaseFailure();
+            var (factory, sms, clock, _, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                    services.ConfigureDbContext<ApplicationDbContext>(options =>
+                        options.AddInterceptors(failure)
+                    )
+            );
+            await using var ownedFactory = factory;
+            failure.MessageId = reminder.Id;
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            using var worker = NewWorker(factory.Services, clock);
+
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+            var pending = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.Equal(OutboxMessageStatus.Pending, pending.Status);
+            Assert.Equal(1, pending.AttemptCount);
+
+            // Simulate a pre-deploy reservation row whose primary key was a random Guid rather than message.Id.
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var legacyId = Guid.NewGuid();
+                var updated = await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                    UPDATE communications.communication_reservations
+                    SET "Id" = {legacyId}
+                    WHERE "Id" = {reminder.Id}
+                    """
+                );
+                Assert.Equal(1, updated);
+            }
+
+            failure.MessageId = Guid.Empty;
+            clock.Now = pending.NextAttemptAt;
+            sms.Results.Enqueue(new(DeliveryOutcome.Accepted, "fixture-legacy-retry"));
+            using var restartedWorker = NewWorker(factory.Services, clock);
+
+            Assert.Equal(1, await restartedWorker.ProcessBatchAsync(default));
+            Assert.Equal(
+                OutboxMessageStatus.Accepted,
+                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
+            );
+            Assert.Equal(2, sms.Sent.Count(x => x.MessageId == reminder.Id));
+        }
+
         [PostgresTheory]
         [InlineData(false, "+351912000478")]
         [InlineData(true, "+351912000474")]
