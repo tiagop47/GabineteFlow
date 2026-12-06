@@ -17,7 +17,7 @@ public sealed record SessionView(
     IReadOnlyList<string>? Capabilities = null,
     bool StaffProfileRequired = false,
     bool MustChangePassword = false,
-    bool HasSigningPin = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasSigningPin = null,
     SupportContactView? SupportContact = null
 );
 
