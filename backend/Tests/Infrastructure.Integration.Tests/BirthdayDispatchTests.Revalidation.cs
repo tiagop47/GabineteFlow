@@ -1,0 +1,76 @@
+using GabineteFlow.Communications;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace GabineteFlow.Infrastructure.Integration.Tests;
+
+public sealed partial class BirthdayDispatchTests
+{
+    [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_unready_sms_channel_still_rejects_an_invalid_birthday(bool linked)
+    {
+        var scenario = await SetupAsync(linked: linked, birthDate: new(2000, 2, 29));
+        await using var factory = scenario.Factory;
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        var planned = Assert.Single(await MessagesAsync(scenario));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        if (linked)
+            await db.Set<ExternalCustomerReference>()
+                .Where(x => x.PatientId == scenario.Patient)
+                .ExecuteDeleteAsync();
+        else
+        {
+            var patient = await db.Set<Patient>().SingleAsync(x => x.Id == scenario.Patient);
+            patient.ChangeBirthDate(
+                new DateOnly(2000, 3, 1),
+                DateOnly.FromDateTime(scenario.Clock.Now.UtcDateTime)
+            );
+            await db.SaveChangesAsync();
+        }
+        scenario.Source.Unavailable = true;
+        scenario.Gate.Ready = false;
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+
+        var failed = Assert.Single(await MessagesAsync(scenario));
+        Assert.Equal(planned.Id, failed.Id);
+        Assert.Equal(OutboxMessageStatus.Failed, failed.Status);
+        Assert.Contains(linked ? "ligação XD alterada" : "sem aniversário válido", failed.LastError);
+        Assert.Empty(scenario.Sms.Sent);
+    }
+
+    [PostgresFact]
+    public async Task Transient_xd_failure_preserves_the_retry_budget_until_the_birthday_can_be_verified()
+    {
+        var scenario = await SetupAsync();
+        await using var factory = scenario.Factory;
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        var planned = Assert.Single(await MessagesAsync(scenario));
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        scenario.Source.Unavailable = true;
+
+        for (var attempt = 1; attempt <= planned.MaxAttempts + 1; attempt++)
+        {
+            await worker.ProcessBatchAsync(default);
+            var pending = Assert.Single(await MessagesAsync(scenario));
+            Assert.Equal(OutboxMessageStatus.Pending, pending.Status);
+            Assert.Equal(attempt, pending.AttemptCount);
+            Assert.Equal(planned.MaxAttempts + attempt, pending.MaxAttempts);
+            Assert.True(pending.NextAttemptAt < planned.ExpiresAt);
+            scenario.Clock.Now = pending.NextAttemptAt;
+        }
+        Assert.Empty(scenario.Sms.Sent);
+
+        scenario.Source.Unavailable = false;
+        await worker.ProcessBatchAsync(default);
+        Assert.Equal(OutboxMessageStatus.Accepted, Assert.Single(await MessagesAsync(scenario)).Status);
+        Assert.Single(scenario.Sms.Sent, x => x.MessageId == planned.Id);
+    }
+}
