@@ -1,22 +1,29 @@
+using System.Data.Common;
 using System.Diagnostics;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed partial class CommunicationsDispatchTests
 {
-    public sealed class RetryTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+    public sealed partial class RetryTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
     {
         // Keep fake-clock scenarios isolated from the real-clock dispatch cases.
         private readonly CommunicationsDispatchTests bookings = new(fixture);
@@ -585,6 +592,267 @@ public sealed partial class CommunicationsDispatchTests
                 OutboxMessageStatus.Accepted,
                 (await ReadSmsAsync(factory.Services, secondId)).Status
             );
+        }
+
+        [PostgresFact]
+        public async Task Stalled_worker_that_lost_claim_never_releases_cooldown_or_refunds_credits()
+        {
+            const string phone = "+351912000489";
+            LostClaimCooldown? cooldown = null;
+            var (factory, sms, _, organization, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                {
+                    services.RemoveAll<IRecipientCooldown>();
+                    services.AddSingleton<IRecipientCooldown>(sp =>
+                    {
+                        cooldown = new LostClaimCooldown(sp.GetRequiredService<IServiceScopeFactory>());
+                        return cooldown;
+                    });
+                }
+            );
+            await using var ownedFactory = factory;
+            var credits = factory.Services.GetRequiredService<ISmsCredits>();
+            var balanceBefore = await credits.BalanceAsync(organization, default);
+
+            var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+            Assert.Empty(sms.Sent);
+            Assert.NotNull(cooldown);
+            Assert.Equal(1, cooldown!.ReserveCalls);
+            // The claim was already overtaken before PrepareProviderRequestAsync: never release cooldown or refund.
+            Assert.Equal(0, cooldown.ReleaseCalls);
+            Assert.Equal(
+                OutboxMessageStatus.Unknown,
+                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
+            );
+            Assert.True(await credits.BalanceAsync(organization, default) < balanceBefore);
+        }
+
+        [PostgresFact]
+        public async Task Unreadable_sms_account_retries_mandatory_reminder_until_deadline_without_burning_budget()
+        {
+            const string phone = "+351912000490";
+            var accountSource = new FailingSmsAccountSource();
+            var (factory, sms, clock, _, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                {
+                    services.RemoveAll<ISmsAccountSource>();
+                    services.AddSingleton<ISmsAccountSource>(accountSource);
+                }
+            );
+            await using var ownedFactory = factory;
+            var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+            accountSource.Failing = true;
+
+            // Six consecutive account-read failures must not exhaust the 5-attempt budget for mandatory SMS.
+            for (var i = 1; i <= 6; i++)
+            {
+                Assert.Equal(1, await worker.ProcessBatchAsync(default));
+                Assert.Empty(sms.Sent);
+                var pending = await ReadSmsAsync(factory.Services, reminder.Id);
+                Assert.Equal(OutboxMessageStatus.Pending, pending.Status);
+                Assert.Equal(i, pending.AttemptCount);
+                Assert.Equal(5 + i, pending.MaxAttempts);
+                Assert.Contains("Conta SMS da organização ilegível", pending.LastError);
+                clock.Now = pending.NextAttemptAt;
+            }
+
+            accountSource.Failing = false;
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+            Assert.Equal(
+                OutboxMessageStatus.Accepted,
+                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
+            );
+            Assert.Single(sms.Sent);
+        }
+
+        private sealed class FailingSmsAccountSource : ISmsAccountSource
+        {
+            public bool Failing { get; set; }
+
+            public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
+                Guid organizationId,
+                CancellationToken ct
+            ) =>
+                Failing
+                    ? throw new InvalidOperationException("Chave de cifra SMS indisponível")
+                    : Task.FromResult<IReadOnlyDictionary<string, string?>?>(null);
+        }
+
+        private sealed class LostClaimCooldown(IServiceScopeFactory scopes) : IRecipientCooldown
+        {
+            public int ReserveCalls { get; private set; }
+            public int ReleaseCalls { get; private set; }
+
+            public async Task<RecipientReservation> ReserveAsync(
+                Guid organizationId,
+                string channel,
+                string recipient,
+                string eventKey,
+                string? clientId,
+                CancellationToken ct
+            )
+            {
+                ReserveCalls++;
+                // Simulate stale recovery overtaking the row after this worker reserved credits and cooldown.
+                await using var scope = scopes.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                await db.Set<OutboxMessage>()
+                    .Where(x => x.OrganizationId == organizationId && x.EventKey == eventKey)
+                    .ExecuteUpdateAsync(
+                        set => set.SetProperty(x => x.Status, OutboxMessageStatus.Unknown),
+                        ct
+                    );
+                return new RecipientReservation(true);
+            }
+
+            public Task ReleaseAsync(
+                Guid organizationId,
+                string channel,
+                string eventKey,
+                CancellationToken ct
+            )
+            {
+                ReleaseCalls++;
+                return Task.CompletedTask;
+            }
+        }
+
+        [PostgresFact]
+        public async Task Cooldown_release_commits_atomically_with_pending_transition()
+        {
+            const string phone = "+351912000488";
+            var observedPendingCommit = false;
+            var reservationsVisibleAtCommit = -1;
+            Guid targetMessageId = Guid.Empty;
+            Guid targetOrganizationId = Guid.Empty;
+            string? targetEventHash = null;
+            NpgsqlDataSource? observerDataSource = null;
+
+            var interceptor = new CommitObserverInterceptor(async ct =>
+            {
+                if (targetMessageId == Guid.Empty || targetEventHash is null || observerDataSource is null)
+                    return;
+                await using var statusCmd = observerDataSource.CreateCommand(
+                    """SELECT "Status" FROM communications.outbox_messages WHERE "Id" = $1"""
+                );
+                statusCmd.Parameters.Add(new() { Value = targetMessageId });
+                var status = await statusCmd.ExecuteScalarAsync(ct);
+                if (status is int s && s == (int)OutboxMessageStatus.Pending)
+                {
+                    observedPendingCommit = true;
+                    await using var countCmd = observerDataSource.CreateCommand(
+                        """
+                        SELECT COUNT(*) FROM communications.communication_reservations
+                        WHERE "OrganizationId" = $1 AND "Channel" = 'sms' AND "EventKey" = $2
+                        """
+                    );
+                    countCmd.Parameters.Add(new() { Value = targetOrganizationId });
+                    countCmd.Parameters.Add(new() { Value = targetEventHash });
+                    reservationsVisibleAtCommit = Convert.ToInt32(await countCmd.ExecuteScalarAsync(ct));
+                }
+            });
+
+            var (factory, sms, _, organization, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                {
+                    services.ConfigureDbContext<ApplicationDbContext>(options =>
+                        options.AddInterceptors(interceptor)
+                    );
+                }
+            );
+            await using var ownedFactory = factory;
+            var hashKey = factory.Services.GetRequiredService<IConfiguration>()[
+                "Communications:RecipientHashKey"
+            ]!;
+            targetOrganizationId = organization;
+            targetMessageId = reminder.Id;
+            targetEventHash = Convert.ToHexString(
+                HMACSHA256.HashData(
+                    Encoding.UTF8.GetBytes(hashKey),
+                    Encoding.UTF8.GetBytes($"{organization:N}:event:{reminder.EventKey.Trim()}")
+                )
+            );
+            observerDataSource = bookings.Ledger;
+
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_unreachable"));
+            var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+            Assert.True(observedPendingCommit);
+            Assert.Equal(0, reservationsVisibleAtCommit);
+        }
+
+        [PostgresFact]
+        public async Task Credit_refund_commits_atomically_with_failed_transition()
+        {
+            const string phone = "+351912000487";
+            var observedFailedCommit = false;
+            int? balanceVisibleAtCommit = null;
+            Guid targetMessageId = Guid.Empty;
+            Guid targetOrganizationId = Guid.Empty;
+            NpgsqlDataSource? observerDataSource = null;
+
+            var interceptor = new CommitObserverInterceptor(async ct =>
+            {
+                if (targetMessageId == Guid.Empty || observerDataSource is null)
+                    return;
+                await using var statusCmd = observerDataSource.CreateCommand(
+                    """SELECT "Status" FROM communications.outbox_messages WHERE "Id" = $1"""
+                );
+                statusCmd.Parameters.Add(new() { Value = targetMessageId });
+                var status = await statusCmd.ExecuteScalarAsync(ct);
+                if (status is int s && s == (int)OutboxMessageStatus.Failed)
+                {
+                    observedFailedCommit = true;
+                    await using var balCmd = observerDataSource.CreateCommand(
+                        """SELECT "Balance" FROM communications.sms_wallets WHERE "OrganizationId" = $1"""
+                    );
+                    balCmd.Parameters.Add(new() { Value = targetOrganizationId });
+                    balanceVisibleAtCommit = await balCmd.ExecuteScalarAsync(ct) as int?;
+                }
+            });
+
+            var (factory, sms, _, organization, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                {
+                    services.ConfigureDbContext<ApplicationDbContext>(options =>
+                        options.AddInterceptors(interceptor)
+                    );
+                }
+            );
+            await using var ownedFactory = factory;
+            var credits = factory.Services.GetRequiredService<ISmsCredits>();
+            var balanceBefore = await credits.BalanceAsync(organization, default);
+            targetOrganizationId = organization;
+            targetMessageId = reminder.Id;
+            observerDataSource = bookings.Ledger;
+
+            sms.Results.Enqueue(new(DeliveryOutcome.Rejected, ErrorCode: "usendit_http_400"));
+            var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+            Assert.True(observedFailedCommit);
+            Assert.Equal(balanceBefore, balanceVisibleAtCommit);
+        }
+
+        private sealed class CommitObserverInterceptor(Func<CancellationToken, Task> onCommitted)
+            : DbTransactionInterceptor
+        {
+            public override async Task TransactionCommittedAsync(
+                DbTransaction transaction,
+                TransactionEndEventData eventData,
+                CancellationToken cancellationToken = default
+            )
+            {
+                await onCommitted(cancellationToken);
+                await base.TransactionCommittedAsync(transaction, eventData, cancellationToken);
+            }
         }
 
         private static OutboxProcessor NewWorker(
