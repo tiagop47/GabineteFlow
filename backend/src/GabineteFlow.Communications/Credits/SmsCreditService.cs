@@ -91,11 +91,14 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
     internal static IQueryable<OutboxMessage> PendingRefunds(DbContext db)
     {
         var ledger = db.Set<SmsLedgerEntry>();
-        // Failed SMS without acceptance evidence are terminal. The outstanding debit is the durable work item.
+        // Failed or cancelled SMS without acceptance evidence are terminal; the outstanding debit is the durable work item.
         return db.Set<OutboxMessage>()
             .Where(message =>
                 message.Channel == "sms"
-                && message.Status == OutboxMessageStatus.Failed
+                && (
+                    message.Status == OutboxMessageStatus.Failed
+                    || message.Status == OutboxMessageStatus.Cancelled
+                )
                 && message.AcceptedAt == null
                 && message.ExternalMessageId == null
                 && ledger.Any(entry =>

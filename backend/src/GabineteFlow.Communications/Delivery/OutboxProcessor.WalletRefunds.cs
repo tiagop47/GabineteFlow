@@ -17,7 +17,7 @@ internal sealed partial class OutboxProcessor
         // An existing wallet debit can outlive a switch to billing by the provider.
         var pending = await SmsCreditService
             .PendingRefunds(db)
-            .OrderBy(x => x.FailedAt)
+            .OrderBy(x => x.FailedAt ?? x.CreatedAt)
             .ThenBy(x => x.Id)
             .Select(x => new { x.OrganizationId, x.Id })
             .Take(BatchSize)
