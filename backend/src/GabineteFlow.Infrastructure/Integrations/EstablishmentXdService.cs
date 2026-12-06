@@ -29,8 +29,9 @@ public sealed class EstablishmentXdService(
         }
         catch (Exception ex)
         {
+            // Do not cache transient resolution failures as unconfigured for the rest of the scope.
             LogResolutionFailure(ex);
-            return resolvedService = new UnavailableXdService();
+            return new UnavailableXdService();
         }
     }
 
