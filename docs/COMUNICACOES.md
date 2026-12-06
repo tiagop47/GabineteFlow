@@ -57,7 +57,9 @@ O email de acesso usa o mesmo transporte, destinatários autorizados e bloqueio 
 
 Reserva persiste dia UTC/unidades; só prova de não chegada ao fornecedor devolve unidades, atomicamente com estado. Nova tentativa revalida capacidade; Unknown conserva débito.
 
-Reservas pré-SmsQuotaAndRequestIdempotency: Units=NULL; custo/segmentos/saldo atuais não reconstituem débito. Conservar reserva; falha terminal pré-envio regista IDs mensagem/empresa para reconciliação com communications.send_quota_usage/dia original. Uso fica nesse dia, quota seguinte independente; retenção segue política.
+Se a libertação de quota falhar, uma nova tentativa só reutiliza a reserva se o dia UTC e as unidades coincidirem. Uma alteração do dia ou do custo substitui a reserva e acerta os dois contadores na mesma transação, se houver quota disponível.
+
+Reservas pré-SmsQuotaAndRequestIdempotency: Units=NULL; custo/segmentos/saldo atuais não reconstituem débito. Conservar a reserva e impedir nova tentativa com esse débito por confirmar. Uma falha terminal pré-envio regista IDs mensagem/empresa para reconciliação com communications.send_quota_usage/dia original. O uso fica nesse dia e a quota seguinte fica disponível para as restantes mensagens. A retenção segue a política existente.
 
 `RecipientGuard` reserva contacto e cliente por empresa/canal, com intervalo mínimo de 60 segundos medido pelo PostgreSQL. Contacto, cliente e evento são resolvidos pelo servidor e persistidos como HMAC. A reserva do evento impede a repetição mesmo que mudem o contacto e o cliente. Quando o bloqueio de um lembrete SMS ou aniversário resulta apenas de intervalos confirmados, o envio é adiado até ao fim do último intervalo e ajustado à janela e ao prazo útil, sem consumir uma tentativa. Uma falha ambígua conserva a reserva.
 
