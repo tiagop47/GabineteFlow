@@ -10,7 +10,7 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { firstValueFrom, map, timer } from 'rxjs';
+import { firstValueFrom, map, Observable, of, switchMap, timer } from 'rxjs';
 import { Session } from '../../core/auth';
 import { timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -21,9 +21,14 @@ export interface SmsBalanceView {
   smsBalanceCheckedAt: string | null;
   smsBalanceStatus: 'ok' | 'falhou' | 'desconhecido';
   smsBalanceMessage: string | null;
+  refreshDeferred?: boolean;
+  refreshInProgress?: boolean;
+  nextRefreshAt?: string | null;
 }
 
 const minimumRefreshMs = 2 * 60_000;
+const balanceEndpoint = '/api/communications/sms-balance';
+const maximumStatusChecks = 20;
 
 @Component({
   selector: 'gf-sms-balance',
@@ -52,6 +57,9 @@ const minimumRefreshMs = 2 * 60_000;
         Disponível quando o canal SMS estiver ativo.
       </p>
     }
+    @if (refreshLabel(); as label) {
+      <p role="status" class="m-0 mt-1 text-xs font-normal text-muted">{{ label }}</p>
+    }
     @if (error(); as message) {
       <gf-alert class="text-sm font-normal" tone="danger">{{ message }}</gf-alert>
     }
@@ -75,6 +83,13 @@ export class SmsBalance implements OnInit {
       this.requestError() ??
       (this.balance().smsBalanceStatus === 'falhou' ? this.balance().smsBalanceMessage : null),
   );
+  protected readonly refreshLabel = computed(() => {
+    const { refreshDeferred, refreshInProgress, nextRefreshAt, smsBalanceStatus } = this.balance();
+    if (refreshInProgress && this.loading()) return 'Leitura de saldo em curso.';
+    if (!refreshDeferred || !nextRefreshAt || refreshInProgress) return null;
+    const message = smsBalanceStatus === 'ok' ? 'Atualizado há pouco' : 'Tentativa recente';
+    return `${message}; pode atualizar às ${timeLabel(nextRefreshAt, this.session.timeZone())}.`;
+  });
   protected readonly readingLabel = computed(() => {
     const { smsBalanceReadAt: readAt, smsBalanceStatus: status } = this.balance();
     if (!readAt) return 'Saldo desconhecido';
@@ -85,26 +100,47 @@ export class SmsBalance implements OnInit {
   });
 
   ngOnInit(): void {
-    const checkedAt = this.initialBalance().smsBalanceCheckedAt;
-    if (!checkedAt || Date.now() - Date.parse(checkedAt) >= minimumRefreshMs) void this.refresh();
+    const initial = this.initialBalance();
+    if (initial.refreshInProgress && this.ready()) {
+      void this.updateBalance(of(initial));
+    } else if (
+      !initial.smsBalanceCheckedAt ||
+      Date.now() - Date.parse(initial.smsBalanceCheckedAt) >= minimumRefreshMs
+    ) {
+      void this.refresh();
+    }
   }
 
-  protected async refresh(): Promise<void> {
+  protected refresh(): void {
     if (!this.ready() || this.loading()) return;
+    void this.updateBalance(this.http.post<SmsBalanceView>(`${balanceEndpoint}/refresh`, null));
+  }
+
+  private async updateBalance(request: Observable<SmsBalanceView>): Promise<void> {
     this.loading.set(true);
     this.requestError.set(null);
     try {
-      const current = await firstValueFrom(
-        this.http
-          .post<SmsBalanceView>('/api/communications/sms-balance/refresh', null)
-          .pipe(takeUntilDestroyed(this.destroyRef)),
-      );
-      this.updated.set(current);
+      this.updated.set(await firstValueFrom(request.pipe(takeUntilDestroyed(this.destroyRef))));
+      if (this.balance().refreshInProgress) await this.followReading();
     } catch {
       if (!this.destroyRef.destroyed)
         this.requestError.set('Não foi possível atualizar o saldo de SMS. Tente novamente.');
     } finally {
       this.loading.set(false);
     }
+  }
+
+  private async followReading(): Promise<void> {
+    for (let check = 0; check < maximumStatusChecks && this.balance().refreshInProgress; check++) {
+      const current = await firstValueFrom(
+        timer(1_000).pipe(
+          switchMap(() => this.http.get<SmsBalanceView>(balanceEndpoint)),
+          takeUntilDestroyed(this.destroyRef),
+        ),
+      );
+      this.updated.set(current);
+    }
+    if (this.balance().refreshInProgress)
+      this.requestError.set('A leitura de saldo ainda está em curso. Tente novamente.');
   }
 }

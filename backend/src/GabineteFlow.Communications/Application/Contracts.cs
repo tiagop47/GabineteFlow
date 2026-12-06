@@ -32,6 +32,7 @@ public interface ICommunicationsService
 {
     Task<CommunicationsSummaryDto> GetSummaryAsync(Guid clinicId, CancellationToken ct);
     Task<SmsBalanceView> RefreshSmsBalanceAsync(Guid clinicId, CancellationToken ct);
+    Task<SmsBalanceView> GetSmsBalanceAsync(Guid clinicId, CancellationToken ct);
     Task<IReadOnlyList<CommunicationLogDto>> GetLogsAsync(Guid clinicId, CancellationToken ct);
     Task<CommunicationsHealthDto> GetHealthAsync(Guid clinicId, CancellationToken ct);
 }
@@ -177,7 +178,9 @@ public sealed record CommunicationsSummaryDto(
     DateTimeOffset? SmsBalanceReadAt = null,
     DateTimeOffset? SmsBalanceCheckedAt = null,
     string SmsBalanceStatus = "desconhecido",
-    string? SmsBalanceMessage = null
+    string? SmsBalanceMessage = null,
+    bool RefreshInProgress = false,
+    DateTimeOffset? NextRefreshAt = null
 );
 
 public sealed record SmsBalanceView(
@@ -185,7 +188,10 @@ public sealed record SmsBalanceView(
     DateTimeOffset? SmsBalanceReadAt,
     DateTimeOffset? SmsBalanceCheckedAt,
     string SmsBalanceStatus,
-    string? SmsBalanceMessage
+    string? SmsBalanceMessage,
+    bool RefreshDeferred = false,
+    bool RefreshInProgress = false,
+    DateTimeOffset? NextRefreshAt = null
 );
 
 /// <summary>What one channel still needs before it can send: names of settings to configure, never their values.</summary>
