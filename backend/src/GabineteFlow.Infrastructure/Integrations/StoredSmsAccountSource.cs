@@ -32,34 +32,40 @@ public sealed class StoredSmsAccountSource(
             )
             .OrderByDescending(x => x.CreatedAt)
             .ThenByDescending(x => x.Id)
-            .Select(x => x.EncryptedConfiguration)
+            .Select(x => new
+            {
+                x.Id,
+                x.Version,
+                x.EncryptedConfiguration,
+            })
             .FirstOrDefaultAsync(ct);
+        if (raw is null)
+            return null;
+
         var account = IntegrationConfigSerializer.DeserializeUSendit(
-            raw ?? "",
+            raw.EncryptedConfiguration,
             organizationId,
             secretProtection
         );
-        if (
-            account is null
-            || string.IsNullOrWhiteSpace(account.Username)
-            || string.IsNullOrWhiteSpace(account.Password)
-            || string.IsNullOrWhiteSpace(account.SenderName)
-            || !PositiveWholeCredits(account.PricePerSegmentPortugal)
-            || !PositiveWholeCredits(account.PricePerSegmentInternational)
-            || account.DailyLimitOrg <= 0
-            || account.DailyLimitPlatform <= 0
-        )
+        if (account is null || !HasRequiredParameters(account))
             return null;
 
+        var revision = $"{raw.Id:N}:{raw.Version.ToString(CultureInfo.InvariantCulture)}";
+        return BuildSettings(account, revision);
+    }
+
+    private static IReadOnlyDictionary<string, string?>? BuildSettings(
+        USenditConnectionConfig account,
+        string revision
+    )
+    {
         var mode = account.Mode?.Trim();
-        var endpoint = string.IsNullOrWhiteSpace(account.Endpoint)
-            ? string.Equals(mode, "Live", StringComparison.OrdinalIgnoreCase)
-                ? ProductionEndpoint
-                : SandboxEndpoint
-            : account.Endpoint.Trim();
         var expectedEndpoint = string.Equals(mode, "Live", StringComparison.OrdinalIgnoreCase)
             ? ProductionEndpoint
             : SandboxEndpoint;
+        var endpoint = string.IsNullOrWhiteSpace(account.Endpoint)
+            ? expectedEndpoint
+            : account.Endpoint.Trim();
         if (
             !new[] { "Off", "Sandbox", "Live" }.Contains(mode, StringComparer.OrdinalIgnoreCase)
             || !string.Equals(endpoint, expectedEndpoint, StringComparison.OrdinalIgnoreCase)
@@ -68,6 +74,7 @@ public sealed class StoredSmsAccountSource(
 
         return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
+            [ISmsAccountSource.AccountRevisionKey] = revision,
             ["USendit:Username"] = account.Username,
             ["USendit:Password"] = account.Password,
             ["USendit:Sender"] = account.SenderName,
@@ -89,6 +96,15 @@ public sealed class StoredSmsAccountSource(
             ),
         };
     }
+
+    private static bool HasRequiredParameters(USenditConnectionConfig account) =>
+        !string.IsNullOrWhiteSpace(account.Username)
+        && !string.IsNullOrWhiteSpace(account.Password)
+        && !string.IsNullOrWhiteSpace(account.SenderName)
+        && PositiveWholeCredits(account.PricePerSegmentPortugal)
+        && PositiveWholeCredits(account.PricePerSegmentInternational)
+        && account.DailyLimitOrg > 0
+        && account.DailyLimitPlatform > 0;
 
     private static bool PositiveWholeCredits(decimal value) =>
         value > 0 && value <= int.MaxValue && decimal.Truncate(value) == value;

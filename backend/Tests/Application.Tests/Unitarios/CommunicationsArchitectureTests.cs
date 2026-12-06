@@ -30,6 +30,7 @@ public sealed class CommunicationsArchitectureTests
         nameof(CommunicationsModule),
         nameof(CommunicationsPreviewContextDto),
         nameof(CommunicationsSummaryDto),
+        nameof(SmsBalanceView),
         nameof(ICommunicationSettingsService),
         nameof(ICommunicationPrivacyService),
         nameof(ICommunicationsDatabase),

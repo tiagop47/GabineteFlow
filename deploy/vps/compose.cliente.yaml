@@ -86,7 +86,8 @@ services:
       <<: *app-environment
       ConnectionStrings__Clinic: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_APP:?Defina DB_APP};Password=${APP_DB_PASSWORD:?Defina APP_DB_PASSWORD};Include Error Detail=false;Maximum Pool Size=${DB_POOL_APP:-8}
       ConnectionStrings__Entitlements: Host=gf-postgres;Database=${DB_NAME:?Defina DB_NAME};Username=${DB_ENT:?Defina DB_ENT};Password=${ENTITLEMENTS_DB_PASSWORD:?Defina ENTITLEMENTS_DB_PASSWORD};Include Error Detail=false;Maximum Pool Size=${DB_POOL_ENT:-4}
-      Communications__Delivery__Mode: ${GF_DELIVERY_OVERRIDE:-${Communications__Delivery__Mode:-Off}}
+      GF_DELIVERY_OVERRIDE: ${GF_DELIVERY_OVERRIDE:-}
+      Communications__Delivery__Mode: ${Communications__Delivery__Mode:-Off}
       Communications__RecipientHashKey: ${Communications__RecipientHashKey:?Defina Communications__RecipientHashKey}
       Communications__RestrictRecipients: ${Communications__RestrictRecipients:-true}
       Communications__AllowedRecipients__0: ${Communications__AllowedRecipients__0:-}

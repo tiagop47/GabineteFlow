@@ -159,9 +159,14 @@ public sealed class BackgroundWorkerTests
             ),
             "SmsBalanceMonitor" => new SmsBalanceMonitor(
                 scopes,
-                new SmsAccountConfiguration(settings, storedAccounts: false),
-                new DeliveryConfiguration(settings),
-                sms.Object,
+                new SmsBalanceRefresh(
+                    scopes,
+                    new SmsAccountConfiguration(settings, storedAccounts: false),
+                    new DeliveryConfiguration(settings),
+                    sms.Object,
+                    clock,
+                    NullLogger<SmsBalanceRefresh>.Instance
+                ),
                 clock,
                 new Capture<SmsBalanceMonitor>(logs)
             ),

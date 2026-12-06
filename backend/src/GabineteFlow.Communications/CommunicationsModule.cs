@@ -130,13 +130,15 @@ public static class CommunicationsModule
         services.AddExternalHttpSafety();
         // Bounded provider calls: a hung request ends as Unknown (reconciled, never resent) instead of holding the
         // batch for the default 100 s. No retry handler may ever be added here: a resend would be charged twice.
-        services.AddHttpClient(UsenditSmsGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30));
+        services
+            .AddHttpClient(UsenditSmsGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(CreateProviderPrimaryHandler);
         // Resend SDK client on the same guarded pipeline: the safety filter applies to every named client.
         // Redirects stay disabled: a 307/308 would replay the email POST (with the patient's link) to a
         // destination the safety filter never checked.
         services
             .AddHttpClient(ResendEmailGateway.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(30))
-            .ConfigurePrimaryHttpMessageHandler(CreateResendPrimaryHandler);
+            .ConfigurePrimaryHttpMessageHandler(CreateProviderPrimaryHandler);
         // Communications:Delivery:Mode and per-channel readiness decide every real delivery (Off by default).
         services.TryAddSingleton<IDeliveryGate>(sp => sp.GetRequiredService<DeliveryConfiguration>());
 
@@ -208,7 +210,8 @@ public static class CommunicationsModule
             sp.GetRequiredService<IDeliveryGate>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<SmsAccountConfiguration>(),
-            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OutboxProcessor>>()
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<OutboxProcessor>>(),
+            sp.GetRequiredService<SmsBalanceMonitor>()
         ));
         // The dispatcher runs only when delivery was deliberately configured (Sandbox or Live); it still checks each
         // channel's readiness before every message.
@@ -216,6 +219,7 @@ public static class CommunicationsModule
             services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
         services.AddSingleton<ReminderRecovery>();
         services.AddHostedService(sp => sp.GetRequiredService<ReminderRecovery>());
+        services.AddSingleton<SmsBalanceRefresh>();
         services.AddSingleton<SmsBalanceMonitor>();
         services.AddHostedService(sp => sp.GetRequiredService<SmsBalanceMonitor>());
         services.AddSingleton<BirthdayDispatcher>();
@@ -225,9 +229,8 @@ public static class CommunicationsModule
         return services;
     }
 
-    /// <summary>The primary handler of the Resend client: redirects are never followed, so a 307/308
-    /// cannot replay the email POST (patient link included) to an unchecked destination.</summary>
-    internal static HttpMessageHandler CreateResendPrimaryHandler() =>
+    /// <summary>A 307/308 cannot replay a provider POST to a destination the safety filter never checked.</summary>
+    internal static HttpMessageHandler CreateProviderPrimaryHandler() =>
         new SocketsHttpHandler { AllowAutoRedirect = false };
 
     /// <summary>Adds the module's tables to the application model.</summary>

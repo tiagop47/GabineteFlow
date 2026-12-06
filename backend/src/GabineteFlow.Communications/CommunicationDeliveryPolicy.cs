@@ -42,8 +42,7 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
                 : configuration;
             var hosts = new List<string>(2) { "api.resend.com" };
             if (
-                Uri.TryCreate(platform["Resend:BaseUrl"], UriKind.Absolute, out var uri)
-                && uri.Scheme == Uri.UriSchemeHttps
+                ResendEndpoint(platform["Resend:BaseUrl"]) is { } uri
                 && !hosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
             )
                 hosts.Add(uri.Host);
@@ -153,8 +152,8 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
             var baseUrl = configuration["Resend:BaseUrl"];
             Require(
                 missing,
-                string.IsNullOrWhiteSpace(baseUrl) || Https(baseUrl),
-                "Resend__BaseUrl tem de ser HTTPS (ex.: https://api.resend.com)"
+                string.IsNullOrWhiteSpace(baseUrl) || ResendEndpoint(baseUrl) is not null,
+                "Resend__BaseUrl tem de ser HTTPS na porta 443 (ex.: https://api.resend.com)"
             );
             Common(missing, "email");
             return Result(
@@ -165,14 +164,26 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
         }
     }
 
-    public static DeliveryMode ReadMode(IConfiguration configuration) =>
-        Enum.TryParse<DeliveryMode>(
-            configuration["Communications:Delivery:Mode"],
-            ignoreCase: true,
-            out var mode
-        ) && Enum.IsDefined(mode)
+    public static DeliveryMode ReadMode(IConfiguration configuration)
+    {
+        if (DeliveryPaused(configuration))
+            return DeliveryMode.Off;
+
+        return
+            Enum.TryParse<DeliveryMode>(
+                configuration["Communications:Delivery:Mode"],
+                ignoreCase: true,
+                out var mode
+            ) && Enum.IsDefined(mode)
             ? mode
             : DeliveryMode.Off;
+    }
+
+    internal static bool DeliveryPaused(IConfiguration configuration)
+    {
+        var host = configuration is SmsAccountConfiguration accounts ? accounts.Baseline : configuration;
+        return string.Equals(host["GF_DELIVERY_OVERRIDE"], "Off", StringComparison.OrdinalIgnoreCase);
+    }
 
     private void Common(List<string> missing, string channel)
     {
@@ -232,6 +243,11 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
 
     private static bool Https(string? url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+
+    private static Uri? ResendEndpoint(string? url) =>
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) && ExternalHttpSafety.IsProviderEndpoint(uri)
+            ? uri
+            : null;
 
     private static bool Same(string a, string b) =>
         string.Equals(a.Trim().TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
