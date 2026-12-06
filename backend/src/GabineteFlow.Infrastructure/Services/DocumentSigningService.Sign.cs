@@ -133,11 +133,19 @@ public sealed partial class DocumentSigningService
 
     private async Task EnsureWitnessActiveAsync(SigningRequest row, CancellationToken ct)
     {
+        var witness = await db
+            .StaffMembers.AsNoTracking()
+            .Where(x => x.OrganizationId == row.OrganizationId && x.Id == row.WitnessStaffMemberId)
+            .Select(x => new { x.Active, x.UserId })
+            .SingleOrDefaultAsync(ct);
+        if (witness is null || !witness.Active)
+            throw new ConflictException("A testemunha já não está ativa.", "WitnessInactive");
+        // Same revalidation as ResolveWitnessAsync: access to this workspace may have been revoked
+        // after the request was created.
+        var witnessAccess = await access.ResolveContextAsync(witness.UserId, row.ClinicId, ct);
         if (
-            !await db.StaffMembers.AnyAsync(
-                x => x.OrganizationId == row.OrganizationId && x.Id == row.WitnessStaffMemberId && x.Active,
-                ct
-            )
+            witnessAccess.Status != EstablishmentAccessStatus.Authorized
+            || witnessAccess.Context?.EstablishmentId != row.ClinicId
         )
             throw new ConflictException("A testemunha já não está ativa.", "WitnessInactive");
     }

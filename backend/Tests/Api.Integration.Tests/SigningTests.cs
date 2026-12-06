@@ -848,6 +848,67 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Signing_is_refused_when_the_witness_lost_access_to_the_workspace()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var reception = await Employee(world, leader, "Reception");
+        var patient = await Patient(leader);
+
+        // The leader keeps a usable exit PIN and asks the reception member to witness the request.
+        var me = await leader.GetFromJsonAsync<JsonElement>("/api/auth/me");
+        var leaderStaffId = me.GetProperty("staffMemberId").GetGuid();
+        if (!me.GetProperty("hasSigningPin").GetBoolean())
+        {
+            using var setPin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{leaderStaffId}/pin",
+                new { pin = "135790" }
+            );
+            Assert.Equal(HttpStatusCode.NoContent, setPin.StatusCode);
+        }
+        using var created = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/documents/signing-requests",
+            new { patientId = patient, witnessStaffMemberId = reception.Id }
+        );
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = body.GetProperty("requestId").GetGuid();
+        var secret = body.GetProperty("accessSecret").GetString()!;
+
+        var members = await leader.GetFromJsonAsync<PagedResult<TeamMemberView>>("/api/team/members");
+        var witnessUserId = members!.Items.Single(x => x.Id == reception.Id).UserId;
+        await using (
+            var admin = new AdminDbContext(
+                new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+            )
+        )
+        {
+            var accesses = await admin
+                .EstablishmentAccesses.Where(x =>
+                    x.EstablishmentId == world.Clinic && x.UserId == witnessUserId
+                )
+                .ToListAsync();
+            foreach (var access in accesses)
+                access.Revoke();
+            await admin.SaveChangesAsync();
+        }
+
+        using var tablet = await OpenedTablet(world, id, secret);
+        var hash = (await Preview(tablet, false, false)).GetProperty("renderedSha256").GetString()!;
+        using var signed = await SendSigning(
+            tablet,
+            "/api/signing/session/sign",
+            SignBody(false, false, hash)
+        );
+        Assert.Equal(HttpStatusCode.Conflict, signed.StatusCode);
+        Assert.Contains("WitnessInactive", await signed.Content.ReadAsStringAsync());
+    }
+
+    [PostgresFact]
     public async Task Leader_publishes_a_new_revision_and_signed_proofs_keep_the_exact_previous_text()
     {
         await using var world = await CreateWorld();
