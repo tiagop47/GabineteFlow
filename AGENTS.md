@@ -60,6 +60,7 @@ Lembrete 24 h antes e aniversário são entrega obrigatória. **Antes de tocar e
 - Autorização sempre repetida no backend; capacidades de `/api/auth/me` só controlam a UI. Novos endpoints para funcionários bloqueados por omissão (`EmployeeAccessFilter`).
 - HTTP: 400 inválido, 401 sem sessão, 403 sem capacidade, 404 inexistente ou fora do âmbito (gabinete/empresa), 409 conflito, 412 versão obsoleta. Pacientes partilhados pela empresa: não exigir que tudo pertença ao gabinete atual.
 - Testes verificam o caso de uso pelo resultado observável (resposta, estado gravado, pedido HTTP, DOM), nomeados pelo cenário. Sem `VerifyNoOtherCalls`, contagens de chamadas internas nem acesso a membros privados; `Times.Never` só na fronteira de escrita/envio em negações. Ao tocar num ficheiro com mais de ~800 linhas, extrair a responsabilidade alterada.
+- Código legível sem IA: métodos com complexidade ≤ 15 e ≲ 60 linhas, lidos de cima para baixo, com nomes do domínio (não `Handle`/`Process`/`Helper`) e sem flags booleanas que mudam o comportamento. Comentários só para o porquê (locks, regras, exceções). Sem interfaces, genéricos ou helpers para um único uso. No frontend, o ESLint `complexity` tem um teto de avisos em `package.json` (`--max-warnings`) que só desce.
 - Consultas com LINQ, navegações e `Select`, sem `Include`. SQL só para primitivas sem equivalente seguro em EF e no adaptador XD, preservando locks e atomicidade. Contrato: `docs/API-TIPOS-E-CONSULTAS.md`.
 
 ### Páginas públicas
