@@ -136,15 +136,14 @@ public sealed partial class SigningTests
         Assert.Equal("Cancelled", request.GetProperty("status").GetString());
         Assert.Equal("PinAttemptsExceeded", request.GetProperty("statusReason").GetString());
 
-        clock.Advance(TimeSpan.FromMinutes(16));
+        // Inside the same window the first session still refuses the right PIN…
         using (
-            var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
+            var stillLocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
         )
-            Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
-        using (var ended = await tablet.GetAsync("/api/signing/session"))
-            Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, stillLocked.StatusCode);
 
-        // The member's PIN is not blocked elsewhere: a new request opens and unlocks right away.
+        // …but the member's PIN is not blocked elsewhere: a new request opens and unlocks right away,
+        // well inside the fifteen minutes of the first request's lock.
         var otherPatient = await Patient(leader);
         var (otherId, otherSecret) = await CreateRequest(leader, otherPatient);
         using var otherTablet = await OpenedTablet(world, otherId, otherSecret);
@@ -156,5 +155,64 @@ public sealed partial class SigningTests
             )
         )
             Assert.Equal(HttpStatusCode.NoContent, otherUnlock.StatusCode);
+
+        clock.Advance(TimeSpan.FromMinutes(16));
+        using (
+            var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
+        )
+            Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        using (var ended = await tablet.GetAsync("/api/signing/session"))
+            Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Credential_unlock_failures_accumulate_across_requests_and_only_lock_the_pin_exit()
+    {
+        var clock = new MutableTimeProvider(DateTimeOffset.UtcNow);
+        await using var world = await CreateWorld(clock);
+        using var leader = await Login(world);
+
+        // Five wrong guesses per request: two locked requests reach the aggregate cap of ten.
+        for (var request = 0; request < 2; request++)
+        {
+            var (id, secret) = await CreateRequest(leader, await Patient(leader));
+            using var tablet = await OpenedTablet(world, id, secret);
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                using var wrong = await SendSigning(
+                    tablet,
+                    "/api/signing/session/unlock",
+                    new { pin = "0000" }
+                );
+                Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
+            }
+        }
+
+        // The credential itself is now locked: even the right PIN is refused on a fresh request,
+        // while the collaborator keeps logging in and creating requests outside the tablet.
+        var (thirdId, thirdSecret) = await CreateRequest(leader, await Patient(leader));
+        using var thirdTablet = await OpenedTablet(world, thirdId, thirdSecret);
+        using (
+            var refused = await SendSigning(
+                thirdTablet,
+                "/api/signing/session/unlock",
+                new { pin = "135790" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        using (var me = await leader.GetAsync("/api/auth/me"))
+            Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        var (fourthId, _) = await CreateRequest(leader, await Patient(leader));
+        Assert.NotEqual(Guid.Empty, fourthId);
+
+        clock.Advance(TimeSpan.FromMinutes(16));
+        using (
+            var unlocked = await SendSigning(
+                thirdTablet,
+                "/api/signing/session/unlock",
+                new { pin = "135790" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
     }
 }
