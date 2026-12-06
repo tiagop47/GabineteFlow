@@ -86,6 +86,9 @@ internal sealed class ReminderRecovery(
         }
     }
 
+    internal async Task<IReadOnlyList<Guid>> CandidateIdsAsync(CancellationToken ct) =>
+        (await CandidatesAsync(null, ct)).Select(x => x.Id).ToList();
+
     // System scope (no request): reads across organizations, in pages ordered by start.
     private async Task<IReadOnlyList<Candidate>> CandidatesAsync(Candidate? after, CancellationToken ct)
     {
@@ -97,8 +100,7 @@ internal sealed class ReminderRecovery(
 
         var query = db.Set<Appointment>().AsNoTracking();
         query = FilterUpcomingAfterCursor(query, now, start, id);
-        query = FilterMissingReminder(query, db);
-        query = FilterNotFullyRefused(query, db);
+        query = FilterEligibleForReminder(query, db, now);
 
         return await query
             .OrderBy(x => x.StartsAt)
@@ -127,51 +129,49 @@ internal sealed class ReminderRecovery(
             && !appointment.PendingApproval
         );
 
-    private static IQueryable<MessageTemplate> ActiveReminderTemplates(DbContext db) =>
-        db.Set<MessageTemplate>()
-            .Where(template =>
-                template.Active
-                && db.Set<CommunicationSettings>()
-                    .Any(settings =>
-                        settings.ClinicId == template.ClinicId
-                        && settings.ReminderTemplateId == template.Id
-                        && (
-                            (template.Channel == "sms" && settings.SmsEnabled)
-                            || (template.Channel == "email" && settings.EmailEnabled)
-                        )
-                    )
-            );
-
-    private static IQueryable<Appointment> FilterMissingReminder(IQueryable<Appointment> query, DbContext db)
-    {
-        var activeTemplates = ActiveReminderTemplates(db);
-        return query.Where(appointment =>
-            activeTemplates.Any(template =>
-                template.ClinicId == appointment.ClinicId
-                && !db.Set<OutboxMessage>()
-                    .Any(m =>
-                        m.AppointmentId == appointment.Id
-                        && m.MessageType == AppointmentNotificationPlanner.Reminder
-                        && m.Channel == template.Channel
-                        && m.Status != OutboxMessageStatus.Cancelled
-                        && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt)
-                    )
-            )
-        );
-    }
-
-    private static IQueryable<Appointment> FilterNotFullyRefused(
+    private static IQueryable<Appointment> FilterEligibleForReminder(
         IQueryable<Appointment> query,
-        DbContext db
+        DbContext db,
+        DateTimeOffset now
     ) =>
-        // Only a recorded refusal excludes a patient; they would be skipped by the planner again.
+        // Push the ReminderHoursBefore window and channel-specific refusal into SQL so un-planable
+        // appointments never re-enter the lock/decrypt loop every recovery cycle.
         query.Where(appointment =>
-            !db.Set<CommunicationPreferences>()
-                .Any(p =>
-                    p.OrganizationId == appointment.OrganizationId
-                    && p.PatientId == appointment.PatientId
-                    && !p.TransactionalSmsAllowed
-                    && !p.TransactionalEmailAllowed
+            db.Set<CommunicationSettings>()
+                .Any(settings =>
+                    settings.ClinicId == appointment.ClinicId
+                    && settings.ReminderTemplateId != null
+                    && appointment.StartsAt > now.AddHours(settings.ReminderHoursBefore)
+                    && db.Set<MessageTemplate>()
+                        .Any(template =>
+                            template.ClinicId == settings.ClinicId
+                            && template.Id == settings.ReminderTemplateId.Value
+                            && template.Active
+                            && (
+                                (template.Channel == "sms" && settings.SmsEnabled)
+                                || (template.Channel == "email" && settings.EmailEnabled)
+                            )
+                            && !db.Set<OutboxMessage>()
+                                .Any(m =>
+                                    m.AppointmentId == appointment.Id
+                                    && m.MessageType == AppointmentNotificationPlanner.Reminder
+                                    && m.Channel == template.Channel
+                                    && m.Status != OutboxMessageStatus.Cancelled
+                                    && (
+                                        m.AppointmentStartsAt == null
+                                        || m.AppointmentStartsAt == appointment.StartsAt
+                                    )
+                                )
+                            && !db.Set<CommunicationPreferences>()
+                                .Any(p =>
+                                    p.OrganizationId == appointment.OrganizationId
+                                    && p.PatientId == appointment.PatientId
+                                    && (
+                                        (template.Channel == "sms" && !p.TransactionalSmsAllowed)
+                                        || (template.Channel == "email" && !p.TransactionalEmailAllowed)
+                                    )
+                                )
+                        )
                 )
         );
 
@@ -223,7 +223,7 @@ internal sealed class ReminderRecovery(
         && !appointment.PendingApproval
         && appointment.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed;
 
-    private static Task<string?> FindActiveReminderChannelAsync(
+    internal static Task<string?> FindActiveReminderChannelAsync(
         DbContext db,
         Guid clinicId,
         CancellationToken ct
@@ -237,7 +237,12 @@ internal sealed class ReminderRecovery(
                     template.ClinicId,
                     template.Id,
                 }
-            where template.Active
+            where
+                template.Active
+                && (
+                    (template.Channel == "sms" && settings.SmsEnabled)
+                    || (template.Channel == "email" && settings.EmailEnabled)
+                )
             select template.Channel
         ).SingleOrDefaultAsync(ct);
 

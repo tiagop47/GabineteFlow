@@ -1014,6 +1014,90 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
     }
 
     [PostgresFact]
+    public async Task Recovery_candidates_exclude_appointments_inside_reminder_window_and_channel_refusals()
+    {
+        var (factory, _, booked) = await BookedAsync(new FakeSms(), "+351 912 000 451");
+        await using var _ = factory;
+        Guid insideWindowId;
+        Guid smsRefusedOnlyId;
+        Guid eligibleId;
+        Guid clinicId;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var template = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == booked);
+            clinicId = template.ClinicId;
+            var service = await db.Services.SingleAsync(x => x.Id == template.ServiceId);
+            var now = DateTimeOffset.UtcNow;
+
+            var pInside = new Patient(template.OrganizationId, "Dentro Janela", now, phone: "+351912000452");
+            var pSmsRefused = new Patient(template.OrganizationId, "Recusa Sms", now, phone: "+351912000453");
+            var pEligible = new Patient(template.OrganizationId, "Elegivel", now, phone: "+351912000454");
+            var practitioner = new Practitioner(clinicId, "Profissional Recuperacao");
+            db.AddRange(pInside, pSmsRefused, pEligible, practitioner);
+
+            // Refuses SMS (the clinic's reminder channel) while keeping email allowed.
+            var prefs = new CommunicationPreferences(template.OrganizationId, pSmsRefused.Id);
+            prefs.Change(false, true, false, false, true, true, now, "test");
+            db.Set<CommunicationPreferences>().Add(prefs);
+
+            var insideWindow = Appointment.Schedule(
+                clinicId,
+                pInside,
+                service,
+                practitioner,
+                now.AddHours(12),
+                null,
+                null,
+                null
+            );
+            var smsRefusedOnly = Appointment.Schedule(
+                clinicId,
+                pSmsRefused,
+                service,
+                practitioner,
+                now.AddHours(48),
+                null,
+                null,
+                null
+            );
+            var eligible = Appointment.Schedule(
+                clinicId,
+                pEligible,
+                service,
+                practitioner,
+                now.AddHours(52),
+                null,
+                null,
+                null
+            );
+            db.AddRange(insideWindow, smsRefusedOnly, eligible);
+            await db.SaveChangesAsync();
+
+            insideWindowId = insideWindow.Id;
+            smsRefusedOnlyId = smsRefusedOnly.Id;
+            eligibleId = eligible.Id;
+        }
+
+        var recovery = factory.Services.GetRequiredService<ReminderRecovery>();
+        var candidates = await recovery.CandidateIdsAsync(default);
+
+        Assert.Contains(eligibleId, candidates);
+        Assert.DoesNotContain(insideWindowId, candidates);
+        Assert.DoesNotContain(smsRefusedOnlyId, candidates);
+
+        // Disabling SMS on the clinic must also make FindActiveReminderChannelAsync return null.
+        await using (var disableScope = factory.Services.CreateAsyncScope())
+        {
+            var db = disableScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Set<CommunicationSettings>()
+                .Where(x => x.ClinicId == clinicId)
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.SmsEnabled, false));
+            Assert.Null(await ReminderRecovery.FindActiveReminderChannelAsync(db, clinicId, default));
+        }
+    }
+
+    [PostgresFact]
     public async Task A_refusal_recorded_after_booking_stops_the_pending_message_at_send_time()
     {
         var sms = new FakeSms();
