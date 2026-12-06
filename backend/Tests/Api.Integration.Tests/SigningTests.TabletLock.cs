@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GabineteFlow.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
@@ -161,6 +164,59 @@ public sealed partial class SigningTests
             Assert.Equal(HttpStatusCode.OK, back.StatusCode);
 
         await AssertStaleSigningCookieCleared(leader, patient, signingCookiePair);
+    }
+
+    [PostgresFact]
+    public async Task Tablet_exit_is_recorded_on_the_request_not_only_in_the_audit_log()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var leaderMember = await LeaderMember(leader);
+        using (
+            var pin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{leaderMember}/pin",
+                new { pin = "135790" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
+        var patient = await Patient(leader);
+        var (id, secret) = await CreateRequest(leader, patient);
+        using var tablet = await Login(world);
+        using (var opened = await Open(tablet, id, secret))
+            Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
+        Assert.Null(await TabletExitedAtUtc(world, id));
+
+        // A remote cancel ends document access but the tablet has not exited: still no exit recorded.
+        using (
+            var cancel = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
+        )
+            Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+        Assert.Null(await TabletExitedAtUtc(world, id));
+
+        using (
+            var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
+        )
+            Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        Assert.NotNull(await TabletExitedAtUtc(world, id));
+
+        // Abandon is the other tablet exit and records the same state.
+        var otherPatient = await Patient(leader);
+        var (otherId, otherSecret) = await CreateRequest(leader, otherPatient);
+        using var otherTablet = await Login(world);
+        using (var openedOther = await Open(otherTablet, otherId, otherSecret))
+            Assert.Equal(HttpStatusCode.NoContent, openedOther.StatusCode);
+        using (var abandoned = await SendSigning(otherTablet, "/api/signing/session/abandon", new { }))
+            Assert.Equal(HttpStatusCode.NoContent, abandoned.StatusCode);
+        Assert.NotNull(await TabletExitedAtUtc(world, otherId));
+    }
+
+    private static async Task<DateTimeOffset?> TabletExitedAtUtc(World world, Guid id)
+    {
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await db.SigningRequests.Where(x => x.Id == id).Select(x => x.TabletExitedAtUtc).SingleAsync();
     }
 
     private static string SigningCookie(HttpResponseMessage opened)
