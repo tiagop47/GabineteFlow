@@ -1,6 +1,8 @@
 using System.Data.Common;
 using System.Diagnostics;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
@@ -9,6 +11,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -726,11 +729,12 @@ public sealed partial class CommunicationsDispatchTests
             var reservationsVisibleAtCommit = -1;
             Guid targetMessageId = Guid.Empty;
             Guid targetOrganizationId = Guid.Empty;
+            string? targetEventHash = null;
             NpgsqlDataSource? observerDataSource = null;
 
             var interceptor = new CommitObserverInterceptor(async ct =>
             {
-                if (targetMessageId == Guid.Empty || observerDataSource is null)
+                if (targetMessageId == Guid.Empty || targetEventHash is null || observerDataSource is null)
                     return;
                 await using var statusCmd = observerDataSource.CreateCommand(
                     """SELECT "Status" FROM communications.outbox_messages WHERE "Id" = $1"""
@@ -741,9 +745,13 @@ public sealed partial class CommunicationsDispatchTests
                 {
                     observedPendingCommit = true;
                     await using var countCmd = observerDataSource.CreateCommand(
-                        """SELECT COUNT(*) FROM communications.communication_reservations WHERE "OrganizationId" = $1"""
+                        """
+                        SELECT COUNT(*) FROM communications.communication_reservations
+                        WHERE "OrganizationId" = $1 AND "Channel" = 'sms' AND "EventKey" = $2
+                        """
                     );
                     countCmd.Parameters.Add(new() { Value = targetOrganizationId });
+                    countCmd.Parameters.Add(new() { Value = targetEventHash });
                     reservationsVisibleAtCommit = Convert.ToInt32(await countCmd.ExecuteScalarAsync(ct));
                 }
             });
@@ -758,8 +766,17 @@ public sealed partial class CommunicationsDispatchTests
                 }
             );
             await using var ownedFactory = factory;
+            var hashKey = factory.Services.GetRequiredService<IConfiguration>()[
+                "Communications:RecipientHashKey"
+            ]!;
             targetOrganizationId = organization;
             targetMessageId = reminder.Id;
+            targetEventHash = Convert.ToHexString(
+                HMACSHA256.HashData(
+                    Encoding.UTF8.GetBytes(hashKey),
+                    Encoding.UTF8.GetBytes($"{organization:N}:event:{reminder.EventKey.Trim()}")
+                )
+            );
             observerDataSource = bookings.Ledger;
 
             sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_unreachable"));
