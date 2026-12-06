@@ -60,6 +60,7 @@ public sealed record TeamMemberView(
     int TransferBufferMinutes,
     int Version,
     IReadOnlyList<TeamAssignmentView> Assignments,
+    bool CanHoldSigningPin,
     string? Email = null,
     bool EmailConfirmed = false,
     IReadOnlyList<string>? Permissions = null
