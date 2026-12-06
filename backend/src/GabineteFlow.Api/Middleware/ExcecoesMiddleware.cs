@@ -125,7 +125,8 @@ public sealed class ExcecoesMiddleware(
                     "A sessão de segurança expirou. Tente novamente.",
                     "CsrfInvalid"
                 ),
-                SmartSchedulingAccessException { Message: "ModuleNotLicensed" } => (
+                SmartSchedulingAccessException { Message: "ModuleNotLicensed" }
+                or UnauthorizedAccessException { Message: "ModuleNotLicensed" } => (
                     "Este módulo não está ativo neste estabelecimento.",
                     "ModuleNotLicensed"
                 ),

@@ -822,6 +822,32 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Session_reads_answer_403_with_module_not_licensed_code_when_core_is_unlicensed()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var patient = await Patient(leader);
+        var (id, secret) = await CreateRequest(leader, patient);
+        using var tablet = await OpenedTablet(world, id, secret);
+
+        await using (
+            var admin = new AdminDbContext(
+                new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+            )
+        )
+        {
+            var core = await admin.SubscriptionModules.SingleAsync(x => x.ModuleCode == "Core");
+            core.Deactivate();
+            await admin.SaveChangesAsync();
+        }
+
+        using var session = await tablet.GetAsync("/api/signing/session");
+        Assert.Equal(HttpStatusCode.Forbidden, session.StatusCode);
+        var problem = await session.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ModuleNotLicensed", problem.GetProperty("code").GetString());
+    }
+
+    [PostgresFact]
     public async Task Leader_publishes_a_new_revision_and_signed_proofs_keep_the_exact_previous_text()
     {
         await using var world = await CreateWorld();
