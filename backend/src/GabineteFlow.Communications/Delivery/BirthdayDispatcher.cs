@@ -178,9 +178,16 @@ internal sealed class BirthdayDispatcher(
             return 0;
         }
 
-        var accountSettings = services.GetService<ISmsAccountSource>() is { } accounts
-            ? await accounts.LoadAsync(organizationId, ct)
-            : null;
+        var (accountLoaded, accountSettings) = await TryLoadSmsAccountAsync(
+            services,
+            db,
+            clinicId,
+            organizationId,
+            now,
+            ct
+        );
+        if (!accountLoaded)
+            return 0;
         using var account = services.GetService<SmsAccountConfiguration>()?.Begin(accountSettings);
         if (
             !await CheckClinicChannelAndLicenceAsync(
@@ -247,6 +254,41 @@ internal sealed class BirthdayDispatcher(
             }
         }
         return queued;
+    }
+
+    private async Task<(bool Loaded, IReadOnlyDictionary<string, string?>? Settings)> TryLoadSmsAccountAsync(
+        IServiceProvider services,
+        DbContext db,
+        Guid clinicId,
+        Guid organizationId,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        if (services.GetService<ISmsAccountSource>() is not { } accounts)
+            return (true, null);
+        try
+        {
+            return (true, await accounts.LoadAsync(organizationId, ct));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
+            logger.LogWarning(
+                "Birthday SMS account unreadable for clinic {ClinicId} ({ErrorType}, {ErrorCode}).",
+                clinicId,
+                errorType,
+                errorCode
+            );
+            await ReportClinicResultAsync(
+                db,
+                clinicId,
+                now,
+                "Configuração SMS indisponível; nenhum aniversário agendado.",
+                ct
+            );
+            return (false, null);
+        }
     }
 
     private static async Task<bool> CheckClinicChannelAndLicenceAsync(
