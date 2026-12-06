@@ -47,6 +47,7 @@ internal sealed partial class OutboxProcessor(
         {
             try
             {
+                await ReconcileWalletRefundsAsync(stoppingToken);
                 var processed = await ProcessBatchAsync(stoppingToken) + await ReconcileAsync(stoppingToken);
                 if (processed > 0)
                     continue;

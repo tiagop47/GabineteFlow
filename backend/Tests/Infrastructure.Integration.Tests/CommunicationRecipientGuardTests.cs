@@ -175,4 +175,75 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
         );
         Assert.True(await Guard().TryReserveAsync(org, "sms", "+351912345678", "event-2", "client", default));
     }
+
+    [PostgresFact]
+    public async Task Legacy_reservation_fallback_never_releases_another_messages_reservation_or_blocks_fresh_dedup()
+    {
+        var guard = Guard();
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.ApplicationDbContext>();
+        var org = await db.ClinicOrganizations.Select(x => x.OrganizationId).FirstAsync();
+
+        // A fresh message (AttemptCount == 0) must never release an existing random-Id reservation for the same event.
+        var eventKey = "legacy-event-" + Guid.NewGuid().ToString("N");
+        Assert.True(await guard.TryReserveAsync(org, "sms", "+351912345670", eventKey, "client-a", default));
+        var fresh = OutboxMessage.Create(
+            fixture.ClinicId,
+            org,
+            "sms",
+            "+351912345670",
+            null,
+            null,
+            "Teste",
+            eventKey
+        );
+        var freshResult = await guard.ReserveMessageAsync(fresh, "client-a", default);
+        Assert.False(freshResult.Acquired);
+
+        // A retry (AttemptCount > 0) must never release a reservation whose Id belongs to another outbox message.
+        var owner = OutboxMessage.Create(
+            fixture.ClinicId,
+            org,
+            "sms",
+            "+351912345671",
+            null,
+            null,
+            "Dono",
+            "owner-event-" + Guid.NewGuid().ToString("N")
+        );
+        db.Add(owner);
+        await db.SaveChangesAsync();
+
+        var stolenEvent = "shared-event-" + Guid.NewGuid().ToString("N");
+        Assert.True(
+            await guard.TryReserveAsync(org, "sms", "+351912345671", stolenEvent, "client-b", default)
+        );
+        var updated = await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            UPDATE communications.communication_reservations
+            SET "Id" = {owner.Id}
+            WHERE "OrganizationId" = {org}
+              AND "Id" = (
+                  SELECT "Id" FROM communications.communication_reservations
+                  WHERE "OrganizationId" = {org}
+                  ORDER BY "ReservedAt" DESC LIMIT 1
+              )
+            """
+        );
+        Assert.Equal(1, updated);
+
+        var intruder = OutboxMessage.Create(
+            fixture.ClinicId,
+            org,
+            "sms",
+            "+351912345671",
+            null,
+            null,
+            "Intruso",
+            stolenEvent
+        );
+        intruder.MarkFailed("retry", DateTimeOffset.UtcNow);
+        var intruderResult = await guard.ReserveMessageAsync(intruder, "client-b", default);
+        Assert.False(intruderResult.Acquired);
+    }
 }

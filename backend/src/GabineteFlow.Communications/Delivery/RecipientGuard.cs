@@ -45,7 +45,8 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
                 message.Recipient,
                 message.EventKey,
                 clientId,
-                message.Id
+                message.Id,
+                allowLegacyRelease: message.AttemptCount > 0
             ),
             ct
         );
@@ -56,7 +57,8 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         string RecipientKey,
         string? ClientKey,
         string EventKey,
-        Guid? MessageId
+        Guid? MessageId,
+        bool AllowLegacyRelease = false
     );
 
     private ReservationKeys CreateKeys(
@@ -65,7 +67,8 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         string recipient,
         string businessEventId,
         string? clientId,
-        Guid? messageId = null
+        Guid? messageId = null,
+        bool allowLegacyRelease = false
     )
     {
         if (
@@ -97,7 +100,8 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             Hash(channel, contact),
             clientId is null ? null : Hash("client", clientId.Trim()),
             Hash("event", businessEventId.Trim()),
-            messageId
+            messageId,
+            allowLegacyRelease
         );
     }
 
@@ -151,11 +155,19 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
     )
     {
         // Only a proven-safe outbox retry can claim this ID again. Recheck the interval for the current contact.
-        await using var command = new NpgsqlCommand(ReleaseReservationSql, connection, transaction);
+        await using var command = new NpgsqlCommand(ReleaseOwnedReservationSql, connection, transaction);
         command.Parameters.AddWithValue("messageId", messageId);
         command.Parameters.AddWithValue("organizationId", keys.OrganizationId);
         command.Parameters.AddWithValue("channel", keys.Channel);
         command.Parameters.AddWithValue("eventKey", keys.EventKey);
+        command.Parameters.AddWithValue("recipientKey", keys.RecipientKey);
+        command.Parameters.Add(
+            new NpgsqlParameter("clientKey", NpgsqlTypes.NpgsqlDbType.Text)
+            {
+                Value = (object?)keys.ClientKey ?? DBNull.Value,
+            }
+        );
+        command.Parameters.AddWithValue("allowLegacyRelease", keys.AllowLegacyRelease);
         await command.ExecuteNonQueryAsync(ct);
     }
 
@@ -248,6 +260,27 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             return interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1);
         return null;
     }
+
+    // Prefer exact Id ownership. For proven-safe retries carrying a pre-deploy random-Id reservation,
+    // allow an EventKey fallback only when recipient, client and non-ownership match this message.
+    private const string ReleaseOwnedReservationSql = $"""
+        DELETE FROM {CommunicationsSchema.Name}.communication_reservations AS r
+        WHERE r."OrganizationId" = @organizationId
+          AND r."Channel" = @channel
+          AND r."EventKey" = @eventKey
+          AND (
+              r."Id" = @messageId
+              OR (
+                  @allowLegacyRelease
+                  AND r."RecipientKey" = @recipientKey
+                  AND r."ClientKey" IS NOT DISTINCT FROM @clientKey
+                  AND NOT EXISTS (
+                      SELECT 1 FROM {CommunicationsSchema.Name}.outbox_messages AS m
+                      WHERE m."Id" = r."Id" AND m."Id" <> @messageId
+                  )
+              )
+          )
+        """;
 
     private const string ReleaseReservationSql = $"""
         DELETE FROM {CommunicationsSchema.Name}.communication_reservations

@@ -233,7 +233,7 @@ internal sealed partial class OutboxProcessor
         if (context.Denied is { } denied)
         {
             var error = "Não enviado: " + denied;
-            if (denied == XdBirthdayNotConfigured)
+            if (context.DenialKind == DispatchDenialKind.FailedBeforeRetry)
                 message.FailBeforeRetry(error, clock.GetUtcNow());
             else
                 message.MarkRejected(error, clock.GetUtcNow());
