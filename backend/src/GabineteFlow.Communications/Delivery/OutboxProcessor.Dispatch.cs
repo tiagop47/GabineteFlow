@@ -418,56 +418,6 @@ internal sealed partial class OutboxProcessor
         return true;
     }
 
-    private async Task<bool> PrepareProviderRequestAsync(
-        DbContext db,
-        Claimed item,
-        DispatchAttempt attempt,
-        DispatchContext context,
-        CancellationToken ct
-    )
-    {
-        var message = attempt.Message;
-        // Persist the destination for callback matching after erasure, only while this claim still owns the row.
-        var ready = await db.Set<OutboxMessage>()
-            .Where(x =>
-                x.Id == message.Id
-                && x.Status == OutboxMessageStatus.Processing
-                && x.NextAttemptAt == item.NextAttemptAt
-                && !x.Recipient.StartsWith(ErasedRecipient.Prefix)
-            )
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Recipient, message.Recipient), ct);
-        if (ready == 0)
-        {
-            message.MarkRejected(
-                "Não enviado: mensagem retirada antes do pedido ao fornecedor.",
-                clock.GetUtcNow()
-            );
-            // Deferred to CompleteDispatchAsync so a worker that lost its claim never releases or refunds.
-            attempt.ReleaseCooldownOnCommit = true;
-            attempt.SetSmsRefundReason("Mensagem retirada antes do pedido");
-            return false;
-        }
-        ct.ThrowIfCancellationRequested();
-        var sendAt = clock.GetUtcNow();
-        if (
-            (context.RetryDeadline ?? message.ExpiresAt) is { } cutoff
-            && (
-                sendAt >= cutoff
-                || (
-                    context.RetryDeadline is not null
-                    && message.AttemptCount > 0
-                    && WithinSendingWindow(sendAt, context.TimeZone) != sendAt
-                )
-            )
-        )
-        {
-            attempt.ReleaseCooldownOnCommit = true;
-            Postpone(attempt, context, sendAt);
-            return false;
-        }
-        return true;
-    }
-
     private static async Task<GatewayResult> SendToProviderAsync(
         IServiceProvider services,
         OutboxMessage message,
