@@ -205,14 +205,8 @@ public sealed partial class SigningTests
             Assert.Equal(HttpStatusCode.Created, revoked.StatusCode);
         var after = await Preferences(leader, patient);
         Assert.Equal(before.GetProperty("version").GetInt32(), after.GetProperty("version").GetInt32());
-        Assert.Equal(
-            before.GetProperty("updatedAt").GetString(),
-            after.GetProperty("updatedAt").GetString()
-        );
-        Assert.Equal(
-            before.GetProperty("updatedBy").GetString(),
-            after.GetProperty("updatedBy").GetString()
-        );
+        Assert.Equal(before.GetProperty("updatedAt").GetString(), after.GetProperty("updatedAt").GetString());
+        Assert.Equal(before.GetProperty("updatedBy").GetString(), after.GetProperty("updatedBy").GetString());
         Assert.True(after.GetProperty("promotionalSmsConsent").GetBoolean());
         Assert.True(after.GetProperty("promotionalEmailConsent").GetBoolean());
     }
@@ -238,9 +232,7 @@ public sealed partial class SigningTests
         )
         {
             Assert.Equal(HttpStatusCode.Created, first.StatusCode);
-            recorded = (await first.Content.ReadFromJsonAsync<JsonElement>())
-                .GetProperty("id")
-                .GetGuid();
+            recorded = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         }
 
         // Repeating the same recorded event replays it (200) instead of re-validating
@@ -257,9 +249,7 @@ public sealed partial class SigningTests
             Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
             Assert.Equal(
                 recorded,
-                (await replay.Content.ReadFromJsonAsync<JsonElement>())
-                    .GetProperty("id")
-                    .GetGuid()
+                (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid()
             );
         }
         var preferences = await Preferences(leader, patient);
