@@ -1,7 +1,9 @@
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 
 namespace GabineteFlow.Communications;
 
@@ -115,8 +117,12 @@ internal sealed partial class OutboxProcessor
         var message = attempt.Message;
         // The durable claim is fenced by its timestamp. If persistence fails, stale recovery can
         // only move Processing to Unknown. It must never turn that claim into a retry.
+        var releaseQuota =
+            (!attempted || attempt.ProviderNotReached) && message.Status != OutboxMessageStatus.Processing;
+        var releaseCooldownInTx = attempt.ReleaseCooldownOnCommit && attempt.Cooldown is RecipientGuard;
+        var refundInTx = attempt.RefundReason is not null && attempt.Credits is SmsCreditService;
         int affected;
-        if ((!attempted || attempt.ProviderNotReached) && message.Status != OutboxMessageStatus.Processing)
+        if (releaseQuota || releaseCooldownInTx || refundInTx)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(CancellationToken.None);
             affected = await PersistAsync(
@@ -127,21 +133,14 @@ internal sealed partial class OutboxProcessor
                 item.NextAttemptAt
             );
             if (affected == 1)
-            {
-                await SendSafeguards.ReleaseQuotaAsync(db, message, CancellationToken.None);
-                if (
-                    message.Status == OutboxMessageStatus.Failed
-                    && await db.Set<SendQuotaUsage>()
-                        .AnyAsync(x => x.MessageId == message.Id && x.Units == null, CancellationToken.None)
-                )
-                {
-                    logger.LogWarning(
-                        "Outbox: quota legada da mensagem {MessageId}, empresa {OrganizationId}, requer reconciliação.",
-                        message.Id,
-                        message.OrganizationId
-                    );
-                }
-            }
+                await ApplyInTransactionCompensationAsync(
+                    db,
+                    transaction,
+                    attempt,
+                    releaseQuota,
+                    releaseCooldownInTx,
+                    refundInTx
+                );
             await transaction.CommitAsync(CancellationToken.None);
         }
         else
@@ -154,7 +153,7 @@ internal sealed partial class OutboxProcessor
                 item.NextAttemptAt
             );
         }
-        // Durably record the state before releasing cooldown or refunding credits, and only for this claim.
+        // Any remaining compensation (e.g., non-PostgreSQL test doubles) runs only when this claim won.
         if (affected == 1)
             await ApplyFencedCompensationAsync(attempt);
         logger.LogInformation(
@@ -163,6 +162,60 @@ internal sealed partial class OutboxProcessor
             message.Channel,
             message.Status
         );
+    }
+
+    private async Task ApplyInTransactionCompensationAsync(
+        DbContext db,
+        IDbContextTransaction transaction,
+        DispatchAttempt attempt,
+        bool releaseQuota,
+        bool releaseCooldownInTx,
+        bool refundInTx
+    )
+    {
+        var message = attempt.Message;
+        if (releaseQuota)
+        {
+            await SendSafeguards.ReleaseQuotaAsync(db, message, CancellationToken.None);
+            if (
+                message.Status == OutboxMessageStatus.Failed
+                && await db.Set<SendQuotaUsage>()
+                    .AnyAsync(x => x.MessageId == message.Id && x.Units == null, CancellationToken.None)
+            )
+            {
+                logger.LogWarning(
+                    "Outbox: quota legada da mensagem {MessageId}, empresa {OrganizationId}, requer reconciliação.",
+                    message.Id,
+                    message.OrganizationId
+                );
+            }
+        }
+        if (releaseCooldownInTx)
+        {
+            await RecipientGuard.ReleaseReservationAsync(db, configuration, message, CancellationToken.None);
+            attempt.CooldownReserved = false;
+            attempt.ReleaseCooldownOnCommit = false;
+        }
+        if (
+            refundInTx
+            && attempt.Credits is SmsCreditService creditService
+            && db.Database.GetDbConnection() is NpgsqlConnection connection
+            && transaction.GetDbTransaction() is NpgsqlTransaction npgsqlTx
+        )
+        {
+            var reason = attempt.RefundReason!.Trim();
+            if (reason.Length > 200)
+                reason = reason[..200];
+            await creditService.RefundInTransactionAsync(
+                connection,
+                npgsqlTx,
+                message.OrganizationId,
+                message.Id,
+                reason,
+                CancellationToken.None
+            );
+            attempt.RefundReason = null;
+        }
     }
 
     private async Task ApplyFencedCompensationAsync(DispatchAttempt attempt)
