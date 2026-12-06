@@ -63,6 +63,61 @@ public sealed class SmsAccountConfigurationTests
         Assert.False(gate.SendingEnabled);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Stored_resend_account_without_webhook_secret_never_inherits_platform_secret_and_fails_closed(
+        string? accountSecret
+    )
+    {
+        var platformSecret = "whsec_" + Convert.ToBase64String(Enumerable.Repeat((byte)7, 32).ToArray());
+        var accountValidSecret = "whsec_" + Convert.ToBase64String(Enumerable.Repeat((byte)9, 32).ToArray());
+        var baseline = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Communications:Delivery:Mode"] = "Sandbox",
+                    ["Resend:ApiKey"] = "re_platform_key",
+                    ["Resend:FromEmail"] = "platform@example.test",
+                    ["Resend:WebhookSigningSecret"] = platformSecret,
+                    ["Communications:Limits:EmailsPerOrganizationPerDay"] = "50",
+                    ["Communications:Limits:EmailsPlatformPerDay"] = "200",
+                    ["Communications:RecipientHashKey"] = new string('a', 32),
+                    ["Communications:AllowedRecipients:0"] = "test@example.test",
+                }
+            )
+            .Build();
+        var runtime = new SmsAccountConfiguration(baseline, storedAccounts: true);
+        var gate = new DeliveryConfiguration(runtime);
+
+        // Without a stored account, the platform Resend configuration applies.
+        using (runtime.Begin(EmailAccountSettings.For(null, "Sandbox")))
+        {
+            Assert.True(gate.ChannelReady("email"), string.Join(";", gate.Email.Missing));
+            Assert.Equal(platformSecret, runtime["Resend:WebhookSigningSecret"]);
+        }
+
+        // A stored account missing a webhook secret must fail closed instead of inheriting the platform secret.
+        var incomplete = new EmailAccount("re_org_key", "org@example.test", null, null, null, accountSecret);
+        using (runtime.Begin(EmailAccountSettings.For(incomplete, "Sandbox")))
+        {
+            Assert.True(string.IsNullOrWhiteSpace(runtime["Resend:WebhookSigningSecret"]));
+            Assert.False(gate.ChannelReady("email"));
+        }
+
+        // A stored account with its own valid webhook secret is ready and uses its own secret.
+        var complete = incomplete with
+        {
+            WebhookSigningSecret = accountValidSecret,
+        };
+        using (runtime.Begin(EmailAccountSettings.For(complete, "Sandbox")))
+        {
+            Assert.Equal(accountValidSecret, runtime["Resend:WebhookSigningSecret"]);
+            Assert.True(gate.ChannelReady("email"), string.Join(";", gate.Email.Missing));
+        }
+    }
+
     [Fact]
     public async Task Gateway_uses_the_same_account_snapshot_and_no_account_makes_no_http_request()
     {
