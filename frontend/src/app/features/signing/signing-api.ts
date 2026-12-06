@@ -85,9 +85,8 @@ export interface SignedDocumentCopy {
 }
 
 export interface UnlockSessionRequest {
-  staffMemberId?: string | null;
   pin: string;
-  actor?: 'issuer' | 'witness' | null;
+  actor?: 'issuer' | null;
 }
 
 export interface CreateSigningRequestBody {
@@ -178,6 +177,14 @@ export class SigningApi {
 
   getSession(): Observable<SigningSessionState> {
     return this.http.get<SigningSessionState>('/api/signing/session', {
+      withCredentials: true,
+      context: this.isolatedContext(),
+    });
+  }
+
+  /** Exit options of the PIN dialog; answers even when the request already expired or was cancelled. */
+  getExitOptions(): Observable<{ hasDistinctIssuer: boolean }> {
+    return this.http.get<{ hasDistinctIssuer: boolean }>('/api/signing/session/exit-options', {
       withCredentials: true,
       context: this.isolatedContext(),
     });
