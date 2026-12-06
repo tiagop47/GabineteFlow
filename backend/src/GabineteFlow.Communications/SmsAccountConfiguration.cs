@@ -19,7 +19,7 @@ internal sealed class SmsAccountConfiguration(
     IConfiguration baseline,
     bool storedAccounts,
     bool singleAccount = false
-) : IConfiguration
+) : IConfiguration, IDisposable
 {
     internal static IReadOnlyDictionary<string, string?> BlankCredentials { get; } =
         new Dictionary<string, string?>
@@ -30,6 +30,13 @@ internal sealed class SmsAccountConfiguration(
         }.ToFrozenDictionary();
 
     private readonly AsyncLocal<IConfiguration?> current = new();
+    private readonly IConfigurationRoot? disabled = storedAccounts
+        ? new ConfigurationBuilder()
+            .AddConfiguration(baseline)
+            .AddInMemoryCollection(BlankCredentials)
+            .AddInMemoryCollection([new("Communications:Delivery:Mode", "Off")])
+            .Build()
+        : null;
     public IConfiguration Baseline => baseline;
     public bool StoredAccounts => storedAccounts;
 
@@ -37,28 +44,31 @@ internal sealed class SmsAccountConfiguration(
     /// is neither required nor charged. Only the shared platform account of the legacy path uses the wallet.</summary>
     public bool ProviderBalance => storedAccounts || singleAccount;
 
-    private IConfiguration Current => current.Value ?? (storedAccounts ? Disabled : baseline);
-    private IConfiguration Disabled =>
-        new ConfigurationBuilder()
-            .AddConfiguration(baseline)
-            .AddInMemoryCollection(BlankCredentials)
-            .AddInMemoryCollection([new("Communications:Delivery:Mode", "Off")])
-            .Build();
+    private IConfiguration Current => current.Value ?? disabled ?? baseline;
 
     public IDisposable Begin(IReadOnlyDictionary<string, string?>? settings)
     {
         var previous = current.Value;
-        var baseConfig = storedAccounts ? Disabled : baseline;
-        current.Value = settings is { Count: > 0 }
+        var baseConfig = disabled ?? baseline;
+        var overlay = settings is { Count: > 0 }
             ? new ConfigurationBuilder().AddConfiguration(baseConfig).AddInMemoryCollection(settings).Build()
-            : baseConfig;
-        return new Restore(() => current.Value = previous);
+            : null;
+        current.Value = overlay ?? baseConfig;
+        return new Restore(() =>
+        {
+            current.Value = previous;
+            (overlay as IDisposable)?.Dispose();
+        });
     }
 
     private sealed class Restore(Action restore) : IDisposable
     {
-        public void Dispose() => restore();
+        private Action? restoreScope = restore;
+
+        public void Dispose() => Interlocked.Exchange(ref restoreScope, null)?.Invoke();
     }
+
+    public void Dispose() => (disabled as IDisposable)?.Dispose();
 
     public string? this[string key]
     {
