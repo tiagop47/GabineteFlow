@@ -59,7 +59,7 @@ internal sealed class BirthdayDispatcher(
     ILogger<BirthdayDispatcher> logger
 ) : BackgroundService
 {
-    private sealed record BirthdayRecipient(
+    internal sealed record BirthdayRecipient(
         Guid Id,
         string Name,
         string? Phone,
@@ -68,15 +68,15 @@ internal sealed class BirthdayDispatcher(
         DateOnly? BirthDate
     );
 
-    private sealed record BirthdayLink(Guid ClinicId, Guid PatientId, Guid ConnectionId, string CustomerKey);
+    internal sealed record BirthdayLink(Guid ClinicId, Guid PatientId, Guid ConnectionId, string CustomerKey);
 
     private sealed record BirthdaySettings(bool SmsEnabled, bool BirthdaySmsEnabled);
 
     private sealed record BirthdayClinic(string Name, string TimeZone);
 
-    private sealed record BirthdayConsent(Guid PatientId, bool BirthdaySmsAllowed);
+    internal sealed record BirthdayConsent(Guid PatientId, bool BirthdaySmsAllowed);
 
-    private sealed record ClinicPlanContext(
+    internal sealed record ClinicPlanContext(
         Guid ClinicId,
         Guid OrganizationId,
         string ClinicName,
@@ -84,7 +84,7 @@ internal sealed class BirthdayDispatcher(
         DateTimeOffset Now
     );
 
-    private sealed record BirthdayPageContext(
+    internal sealed record BirthdayPageContext(
         HashSet<Guid> LinkedPatientIds,
         List<BirthdayLink> ClinicLinks,
         BirthdaySourceSnapshot? XdSnapshot,
@@ -94,7 +94,7 @@ internal sealed class BirthdayDispatcher(
         HashSet<string> ExistingKeys
     );
 
-    private sealed record BirthdayCandidate(
+    internal sealed record BirthdayCandidate(
         Guid ClinicId,
         Guid OrganizationId,
         Guid PatientId,
@@ -234,10 +234,18 @@ internal sealed class BirthdayDispatcher(
         CancellationToken ct
     )
     {
+        const int pageSize = 200;
         var queued = 0;
-        for (var page = 0; ; page++)
+        Guid? afterId = null;
+        while (true)
         {
-            var patients = await LoadPatientPageAsync(db, clinicContext.OrganizationId, page, ct);
+            var patients = await LoadPatientPageAsync(
+                db,
+                clinicContext.OrganizationId,
+                afterId,
+                pageSize,
+                ct
+            );
             if (patients.Count == 0)
                 break;
             var pageContext = await LoadPageContextAsync(db, source, clinicContext, patients, ct);
@@ -252,6 +260,10 @@ internal sealed class BirthdayDispatcher(
                 if (await TryQueueBirthdayMessageAsync(db, candidate!, pageContext.ExistingKeys, counts, ct))
                     queued++;
             }
+            if (patients.Count < pageSize)
+                break;
+            // Keyset cursor on Id prevents concurrent inserts or deletes on earlier pages from skipping rows.
+            afterId = patients[^1].Id;
         }
         return queued;
     }
@@ -328,17 +340,20 @@ internal sealed class BirthdayDispatcher(
     private static Task<List<BirthdayRecipient>> LoadPatientPageAsync(
         DbContext db,
         Guid organizationId,
-        int page,
+        Guid? afterId,
+        int pageSize,
         CancellationToken ct
-    ) =>
-        db.Set<Patient>()
-            .AsNoTracking()
-            .Where(x => x.OrganizationId == organizationId)
+    )
+    {
+        var query = db.Set<Patient>().AsNoTracking().Where(x => x.OrganizationId == organizationId);
+        if (afterId is { } lastId)
+            query = query.Where(x => x.Id.CompareTo(lastId) > 0);
+        return query
             .OrderBy(x => x.Id)
-            .Skip(page * 200)
-            .Take(200)
+            .Take(pageSize)
             .Select(x => new BirthdayRecipient(x.Id, x.Name, x.Phone, x.Active, x.IsAnonymized, x.BirthDate))
             .ToListAsync(ct);
+    }
 
     private async Task<BirthdayPageContext> LoadPageContextAsync(
         DbContext db,
@@ -460,13 +475,13 @@ internal sealed class BirthdayDispatcher(
         }
     }
 
-    private static (BirthdayCandidate? Candidate, string? SkipReason) EvaluatePatientBirthday(
+    internal static (BirthdayCandidate? Candidate, string? SkipReason) EvaluatePatientBirthday(
         ClinicPlanContext clinicContext,
         BirthdayPageContext pageContext,
         BirthdayRecipient patient
     )
     {
-        if (!patient.Active)
+        if (!patient.Active || patient.IsAnonymized)
             return (null, "Inativos");
 
         var (birthDate, link, dateSkipReason) = ResolvePatientBirthDate(clinicContext, pageContext, patient);

@@ -83,4 +83,35 @@ public sealed class BirthdayScheduleTests
             expected is null ? (DateOnly?)null : DateOnly.Parse(expected),
             XdReadAdapter.ParseBirthDate(value, new(2031, 2, 28))
         );
+
+    [Fact]
+    public void EvaluatePatientBirthday_rejects_anonymized_patient_even_when_active_is_true()
+    {
+        var now = new DateTimeOffset(2031, 2, 28, 13, 0, 0, TimeSpan.Zero);
+        var clinicContext = new BirthdayDispatcher.ClinicPlanContext(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Gabinete Teste",
+            BirthdaySchedule.Window(now, "Europe/Lisbon"),
+            now
+        );
+        var pageContext = new BirthdayDispatcher.BirthdayPageContext([], [], null, [], [], [], []);
+        var anonymizedButActive = new BirthdayDispatcher.BirthdayRecipient(
+            Guid.NewGuid(),
+            "Paciente Anonimizado",
+            "+351912000492",
+            Active: true,
+            IsAnonymized: true,
+            BirthDate: new(2000, 2, 29)
+        );
+
+        var (candidate, skipReason) = BirthdayDispatcher.EvaluatePatientBirthday(
+            clinicContext,
+            pageContext,
+            anonymizedButActive
+        );
+
+        Assert.Null(candidate);
+        Assert.Equal("Inativos", skipReason);
+    }
 }
