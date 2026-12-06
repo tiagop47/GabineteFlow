@@ -15,7 +15,8 @@ internal sealed class CommunicationsService(
     SmsAccountConfiguration? accountConfiguration = null,
     ISmsAccountSource? accountSource = null,
     IEmailAccountSource? emailAccountSource = null,
-    ILogger<CommunicationsService>? logger = null
+    ILogger<CommunicationsService>? logger = null,
+    SmsBalanceRefresh? balanceRefresh = null
 ) : ICommunicationsService
 {
     private DbContext Db => database.Context;
@@ -69,13 +70,26 @@ internal sealed class CommunicationsService(
             (delivery?.Mode ?? (sendingEnabled ? DeliveryMode.Live : DeliveryMode.Off)).ToString(),
             smsSentMonth,
             emailsSentMonth,
-            balance.Credits,
+            balance.SmsCreditsAvailable,
             // No verified provider plafond is available; zero would falsely claim a known value.
             SmsCreditsTotal: null,
             preview,
             delivery is null ? null : [Status(delivery.Sms, smsWarning), Status(delivery.Email)],
-            accountConfiguration is { ProviderBalance: true }
+            accountConfiguration is { ProviderBalance: true },
+            balance.SmsBalanceReadAt,
+            balance.SmsBalanceCheckedAt,
+            balance.SmsBalanceStatus,
+            balance.SmsBalanceMessage
         );
+    }
+
+    public async Task<SmsBalanceView> RefreshSmsBalanceAsync(Guid clinicId, CancellationToken ct)
+    {
+        var orgId = await OrganizationAsync(clinicId, ct);
+        if (balanceRefresh is null || accountConfiguration is not { ProviderBalance: true })
+            return await ReadSmsBalanceAsync(orgId, ct);
+        var (balance, _) = await balanceRefresh.RefreshAsync(orgId, ct);
+        return balance;
     }
 
     private async Task<CommunicationsPreviewContextDto> LoadPreviewAsync(
@@ -174,8 +188,8 @@ internal sealed class CommunicationsService(
         return new(
             (delivery?.Mode ?? DeliveryMode.Off).ToString(),
             gate.SendingEnabled,
-            balance.Credits,
-            balance.ReadAt,
+            balance.SmsCreditsAvailable,
+            balance.SmsBalanceReadAt,
             threshold,
             overdue,
             unknown,
@@ -227,39 +241,37 @@ internal sealed class CommunicationsService(
         return (overdue, unknown, failed, failures);
     }
 
-    private sealed record SmsBalance(int? Credits, DateTimeOffset? ReadAt);
-
-    private async Task<SmsBalance> ReadSmsBalanceAsync(Guid orgId, CancellationToken ct)
+    private async Task<SmsBalanceView> ReadSmsBalanceAsync(Guid orgId, CancellationToken ct)
     {
-        if (accountConfiguration is not { ProviderBalance: true })
-            return new(credits is null ? null : await credits.BalanceAsync(orgId, ct), null);
-        return await Db.Set<SmsBalanceReading>()
-                .AsNoTracking()
-                .Where(x => x.OrganizationId == orgId)
-                .Select(x => new SmsBalance(x.Credits, x.ReadAt))
-                .SingleOrDefaultAsync(ct)
-            ?? new(null, null);
+        if (accountConfiguration is { ProviderBalance: true })
+            return await SmsBalanceRefresh.CurrentAsync(Db, orgId, ct);
+        return SmsBalanceRefresh.View(
+            credits is null ? null : await credits.BalanceAsync(orgId, ct),
+            null,
+            null,
+            null
+        );
     }
 
     private void AddSmsBalanceWarnings(
         List<string> warnings,
-        SmsBalance balance,
+        SmsBalanceView balance,
         int threshold,
         DateTimeOffset now
     )
     {
         if (delivery?.Sms.Ready != true)
             return;
-        if (balance.Credits <= 0)
+        if (balance.SmsCreditsAvailable <= 0)
             warnings.Add("O saldo de SMS acabou: os lembretes e aniversários vão falhar até carregar.");
-        else if (balance.Credits <= threshold)
-            warnings.Add($"Saldo de SMS baixo: restam {balance.Credits} créditos.");
+        else if (balance.SmsCreditsAvailable <= threshold)
+            warnings.Add($"Saldo de SMS baixo: restam {balance.SmsCreditsAvailable} créditos.");
         if (
             accountConfiguration is { ProviderBalance: true }
-            && (balance.ReadAt is null || balance.ReadAt < now - StaleBalanceAfter)
+            && (balance.SmsBalanceReadAt is null || balance.SmsBalanceReadAt < now - StaleBalanceAfter)
         )
             warnings.Add(
-                balance.ReadAt is null
+                balance.SmsBalanceReadAt is null
                     ? "Ainda não foi possível ler o saldo de SMS na uSendit."
                     : "Não foi possível atualizar o saldo de SMS: o valor mostrado pode estar desatualizado."
             );
