@@ -278,7 +278,7 @@ describe('SigningSession', () => {
     http.expectOne('/api/signing/session/csrf').flush({ token: 'session-unlock-csrf' });
     const unlockReq = http.expectOne('/api/signing/session/unlock');
     expect(unlockReq.request.headers.get('X-CSRF-TOKEN')).toBe('session-unlock-csrf');
-    expect(unlockReq.request.body).toEqual({ staffMemberId: null, actor: null, pin: '123456' });
+    expect(unlockReq.request.body).toEqual({ actor: null, pin: '123456' });
     unlockReq.flush(null);
 
     await fixture.whenStable();
@@ -289,7 +289,7 @@ describe('SigningSession', () => {
     fixture.destroy();
   });
 
-  it('lets the operator pick who unlocks: the logged collaborator or the request witness', async () => {
+  it('never offers the logged collaborator: only the request witness or issuer can unlock', async () => {
     const session = TestBed.inject(Session);
     session.user.set({
       id: 'user-1',
@@ -315,15 +315,11 @@ describe('SigningSession', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Quem sai?');
-    const radios = Array.from(
-      el.querySelectorAll('input[name="unlock-actor"]') as NodeListOf<HTMLInputElement>,
-    );
-    expect(radios.length).toBe(2);
-    expect(el.textContent).toContain('Eu — Ana Receção');
-    expect(el.textContent).toContain('Testemunha do pedido');
-    // The logged collaborator is the default.
-    expect(radios[0].checked).toBe(true);
+    // Without a distinct issuer the dialog asks straight for the witness PIN: no staff picker at all.
+    expect(el.textContent).not.toContain('Quem sai?');
+    expect(el.textContent).not.toContain('Eu —');
+    expect(el.textContent).toContain('PIN da testemunha do pedido');
+    expect(el.querySelectorAll('input[name="unlock-actor"]').length).toBe(0);
 
     const pinInput = el.querySelector('input[type="password"]') as HTMLInputElement;
     pinInput.value = '1234';
@@ -333,9 +329,9 @@ describe('SigningSession', () => {
     (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
     fixture.detectChanges();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'unlock-csrf' });
-    const selfReq = http.expectOne('/api/signing/session/unlock');
-    expect(selfReq.request.body).toEqual({ staffMemberId: 'staff-9', actor: null, pin: '1234' });
-    selfReq.flush(null);
+    const unlockReq = http.expectOne('/api/signing/session/unlock');
+    expect(unlockReq.request.body).toEqual({ actor: null, pin: '1234' });
+    unlockReq.flush(null);
 
     await fixture.whenStable();
     await Promise.resolve();
@@ -347,7 +343,7 @@ describe('SigningSession', () => {
     navSpy.mockRestore();
   });
 
-  it('sends no staffMemberId for the witness and explains PIN failures', async () => {
+  it('sends the witness unlock and explains PIN failures', async () => {
     const session = TestBed.inject(Session);
     session.user.set({
       id: 'user-1',
@@ -373,12 +369,6 @@ describe('SigningSession', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    const radios = Array.from(
-      el.querySelectorAll('input[name="unlock-actor"]') as NodeListOf<HTMLInputElement>,
-    );
-    radios[1].click();
-    fixture.detectChanges();
-
     const pinInput = el.querySelector('input[type="password"]') as HTMLInputElement;
     pinInput.value = '9999';
     pinInput.dispatchEvent(new Event('input'));
@@ -387,9 +377,9 @@ describe('SigningSession', () => {
     (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
     fixture.detectChanges();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'unlock-csrf' });
-    const witnessReq = http.expectOne('/api/signing/session/unlock');
-    expect(witnessReq.request.body).toEqual({ staffMemberId: null, actor: null, pin: '9999' });
-    witnessReq.flush({ code: 'PinRefused' }, { status: 403, statusText: 'Forbidden' });
+    const unlockReq = http.expectOne('/api/signing/session/unlock');
+    expect(unlockReq.request.body).toEqual({ actor: null, pin: '9999' });
+    unlockReq.flush({ code: 'PinRefused' }, { status: 403, statusText: 'Forbidden' });
     await fixture.whenStable();
     fixture.detectChanges();
 
