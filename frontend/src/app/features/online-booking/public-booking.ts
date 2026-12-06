@@ -68,8 +68,6 @@ import {
   PublicBookingSlots,
 } from './public-booking-slots';
 
-export { clearAllBookingDrafts } from './public-booking-draft';
-
 type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'booking-unavailable';
 type ReferenceCopyState = 'idle' | 'copied' | 'failed';
 
