@@ -222,10 +222,12 @@ export class SigningSession implements OnInit, OnDestroy {
     this.wipeSignatureMemory();
     if (error instanceof HttpErrorResponse) {
       if (error.status === 410) {
+        void this.loadExitOptions();
         this.phase.set('expired');
         return;
       }
       if (error.status === 409) {
+        void this.loadExitOptions();
         this.phase.set('cancelled');
         return;
       }
@@ -235,6 +237,7 @@ export class SigningSession implements OnInit, OnDestroy {
         try {
           const { token } = await firstValueFrom(this.api.getSessionCsrf());
           this.csrfToken.set(token);
+          void this.loadExitOptions();
           this.phase.set('cancelled');
           return;
         } catch {
@@ -251,6 +254,17 @@ export class SigningSession implements OnInit, OnDestroy {
     this.loadError.set(details.message);
     this.loadErrorRef.set(details.reference);
     this.phase.set('error');
+  }
+
+  /** Closed requests answer 410/409 on GET /session, so the issuer/witness choice comes from the
+   * dedicated exit-options call; a failure keeps the previous value (witness only). */
+  private async loadExitOptions(): Promise<void> {
+    try {
+      const options = await firstValueFrom(this.api.getExitOptions());
+      this.hasDistinctIssuer.set(Boolean(options.hasDistinctIssuer));
+    } catch {
+      // The unlock dialog still works with the witness default.
+    }
   }
 
   protected selectOption(key: string, value: boolean): void {
