@@ -23,8 +23,11 @@ public sealed partial class DocumentSigningService
         // A session already ended elsewhere (cancelled, superseded, anonymized) still needs the PIN: its cookie keeps
         // the team API locked on this device until a team member clears it.
         var head = await SessionHeadAsync(session, ct);
-        var staff = await ResolveUnlockStaffAsync(head, request, ct);
+        var staffId = UnlockStaffId(head, request);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // PIN changes and unlock serialize on staff before taking any patient lock.
+        await StaffConcurrency.LockAsync(db, head.OrganizationId, staffId, ct);
+        var staff = await ResolveUnlockStaffAsync(head, staffId, ct);
         await AvailabilityRepository.LockPatientAsync(db, head.ClinicId, head.PatientId, ct);
         var row = await LockedSessionRowAsync(session, ct);
         var credential =
@@ -58,20 +61,21 @@ public sealed partial class DocumentSigningService
 
     /// <summary>The unlocking staff member: explicit choice, the issuer when asked, or the witness by default.
     /// Anyone without a PIN-capable exit role is refused before the PIN is even checked.</summary>
+    private static Guid UnlockStaffId(SigningRequest head, SigningUnlockRequest request) =>
+        request.StaffMemberId
+        ?? (
+            string.Equals(request.Actor, "issuer", StringComparison.OrdinalIgnoreCase)
+            && head.CreatedByStaffMemberId is { } issuerId
+                ? issuerId
+                : head.WitnessStaffMemberId
+        );
+
     private async Task<StaffRef> ResolveUnlockStaffAsync(
         SigningRequest head,
-        SigningUnlockRequest request,
+        Guid staffId,
         CancellationToken ct
     )
     {
-        var staffId =
-            request.StaffMemberId
-            ?? (
-                string.Equals(request.Actor, "issuer", StringComparison.OrdinalIgnoreCase)
-                && head.CreatedByStaffMemberId is { } issuerId
-                    ? issuerId
-                    : head.WitnessStaffMemberId
-            );
         var staff =
             await db
                 .StaffMembers.AsNoTracking()

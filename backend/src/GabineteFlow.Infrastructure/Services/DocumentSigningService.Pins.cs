@@ -17,14 +17,14 @@ public sealed partial class DocumentSigningService
         CancellationToken ct
     )
     {
+        if (!StaffPinCredential.IsValidFormat(request.Pin))
+            throw new DomainException("O PIN deve ter entre 4 e 8 algarismos.");
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // The staff lock also serializes with member deactivation, so the Active check cannot go stale.
         await StaffConcurrency.LockAsync(db, tenant.OrganizationId, staffMemberId, ct);
         var member = await RequirePinManagerAsync(tenant, staffMemberId, ct);
         if (!member.Active)
             throw new NotFoundException();
-        if (!StaffPinCredential.IsValidFormat(request.Pin))
-            throw new DomainException("O PIN deve ter entre 4 e 8 algarismos.");
         var now = clock.GetUtcNow();
         var credential = await db
             .StaffPinCredentials.Where(x =>
@@ -48,6 +48,8 @@ public sealed partial class DocumentSigningService
         CancellationToken ct
     )
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await StaffConcurrency.LockAsync(db, tenant.OrganizationId, staffMemberId, ct);
         await RequirePinManagerAsync(tenant, staffMemberId, ct);
         var credential = await db
             .StaffPinCredentials.Where(x =>
@@ -61,6 +63,7 @@ public sealed partial class DocumentSigningService
             new(tenant.EstablishmentId, tenant.UserId, "StaffPin.Removed", staffMemberId, clock.GetUtcNow())
         );
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>The leader manages every PIN of the organization; any other member only their own.</summary>
