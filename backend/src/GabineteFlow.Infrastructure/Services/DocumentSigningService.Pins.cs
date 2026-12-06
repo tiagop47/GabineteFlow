@@ -1,6 +1,7 @@
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
@@ -16,7 +17,12 @@ public sealed partial class DocumentSigningService
         CancellationToken ct
     )
     {
-        await RequirePinManagerAsync(tenant, staffMemberId, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // The staff lock also serializes with member deactivation, so the Active check cannot go stale.
+        await StaffConcurrency.LockAsync(db, tenant.OrganizationId, staffMemberId, ct);
+        var member = await RequirePinManagerAsync(tenant, staffMemberId, ct);
+        if (!member.Active)
+            throw new NotFoundException();
         if (!StaffPinCredential.IsValidFormat(request.Pin))
             throw new DomainException("O PIN deve ter entre 4 e 8 algarismos.");
         var now = clock.GetUtcNow();
@@ -33,6 +39,7 @@ public sealed partial class DocumentSigningService
         credential.Set(PinHasher.HashPassword(credential, request.Pin!), tenant.UserId, now);
         db.AuditEntries.Add(new(tenant.EstablishmentId, tenant.UserId, "StaffPin.Set", staffMemberId, now));
         await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     public async Task RemovePinAsync(
@@ -57,7 +64,7 @@ public sealed partial class DocumentSigningService
     }
 
     /// <summary>The leader manages every PIN of the organization; any other member only their own.</summary>
-    private async Task RequirePinManagerAsync(
+    private async Task<(string UserId, bool Active)> RequirePinManagerAsync(
         EstablishmentExecutionContext tenant,
         Guid staffMemberId,
         CancellationToken ct
@@ -67,10 +74,11 @@ public sealed partial class DocumentSigningService
             await db
                 .StaffMembers.AsNoTracking()
                 .Where(x => x.OrganizationId == tenant.OrganizationId && x.Id == staffMemberId)
-                .Select(x => new { x.UserId })
+                .Select(x => new { x.UserId, x.Active })
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         if (tenant.OrganizationRole != "Leader" && member.UserId != tenant.UserId)
             throw new UnauthorizedAccessException("Só o líder pode definir o PIN de outro colaborador.");
+        return (member.UserId, member.Active);
     }
 }
