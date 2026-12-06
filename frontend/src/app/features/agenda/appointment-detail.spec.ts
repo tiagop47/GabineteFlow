@@ -35,6 +35,7 @@ describe('Autorização clínica e recebimento integral', () => {
     attendance: vi.fn(),
     transition: vi.fn(),
     reschedule: vi.fn(),
+    workspace: () => of({ id: 'clinic', name: 'Gabinete', timeZone: 'UTC', ticketWidthMm: 80 }),
   };
   let http: HttpTestingController;
 
@@ -401,6 +402,54 @@ describe('Autorização clínica e recebimento integral', () => {
     ) as HTMLInputElement;
     expect(amount.value).toBe('35');
     expect(amount.readOnly).toBe(true);
+  });
+
+  it('cancela com a versão atualizada depois de registar o pagamento e fechar o talão', async () => {
+    const payment = {
+      id: 'receipt',
+      appointmentId: appointment.id,
+      patientId: appointment.patientId,
+      type: 'Income',
+      amount: 35,
+      method: 'Cash',
+      description: 'Recebimento da consulta',
+      createdAt: '2029-12-01T10:00:00Z',
+      createdBy: 'admin',
+    };
+    const paid = { ...appointment, paymentRecorded: true, version: 2 };
+    api.addCashMovement.mockReturnValue(of(payment));
+    api.transition.mockReturnValue(of({ ...paid, status: 'Cancelled', version: 3 }));
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    const clickButton = (label: string, container = root) => {
+      const button = Array.from(container.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === label,
+      )!;
+      button.click();
+      fixture.detectChanges();
+    };
+    api.appointment.mockReturnValue(of({ ...details, appointment: paid, payment }));
+
+    clickButton('Registar pagamento');
+    clickButton('Confirmar e emitir talão');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    clickButton('Fechar', root.querySelector<HTMLElement>('gf-thermal-ticket')!);
+
+    openMore(fixture);
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(
+        Array.from(root.querySelectorAll('button')).some(
+          (item) => item.textContent?.trim() === 'Cancelar marcação',
+        ),
+      ).toBe(true);
+    });
+    clickButton('Cancelar marcação');
+    clickButton('Confirmar cancelamento');
+    await fixture.whenStable();
+
+    expect(api.transition).toHaveBeenCalledWith(paid, 'cancel');
   });
 
   it('associa os erros de reagendamento aos campos e foca a data na submissão inválida', async () => {

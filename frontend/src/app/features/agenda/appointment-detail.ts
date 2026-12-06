@@ -694,6 +694,7 @@ export class AppointmentDetail {
         return;
       }
       this.applyPaymentSuccess(payment);
+      await this.refreshAppointmentAfterPayment(appointment.id, payment);
     } catch (error) {
       await this.handlePaymentFailure(error, appointment.id, isRetry);
     } finally {
@@ -740,6 +741,27 @@ export class AppointmentDetail {
     this.showPaymentTicket(payment);
     this.paying.set(false);
     this.changed.emit();
+  }
+
+  private async refreshAppointmentAfterPayment(
+    appointmentId: string,
+    payment: CashMovement,
+  ): Promise<void> {
+    // Cash payment increments the appointment version on the server; refresh quietly so
+    // subsequent modal actions do not fail with a stale 412 while keeping the open receipt.
+    try {
+      const fresh = await firstValueFrom(this.api.appointment(appointmentId));
+      if (this.id() !== appointmentId) return;
+      this.data.set({
+        ...fresh,
+        appointment: { ...fresh.appointment, paymentRecorded: true },
+        payment: fresh.payment
+          ? { ...fresh.payment, notice: fresh.payment.notice ?? payment.notice }
+          : payment,
+      });
+    } catch {
+      // Keep the optimistic payment state and ticket if the follow-up read fails.
+    }
   }
 
   private async handlePaymentFailure(
