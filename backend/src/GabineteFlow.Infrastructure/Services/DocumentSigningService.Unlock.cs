@@ -62,8 +62,16 @@ public sealed partial class DocumentSigningService
                     row.Cancel("PinAttemptsExceeded", null, now);
                 else
                     row.Expire(now);
+                // The PIN was never verified: the actor is the tablet session, not the member
+                // whose credential was tried. Only a verified exit attributes the member.
                 db.AuditEntries.Add(
-                    new(row.ClinicId, staff.UserId, "SigningSession.UnlockBlocked", row.Id, now)
+                    new(
+                        row.ClinicId,
+                        $"tablet:{session.SessionId:N}",
+                        "SigningSession.UnlockBlocked",
+                        row.Id,
+                        now
+                    )
                 );
             }
             await db.SaveChangesAsync(ct);
