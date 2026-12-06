@@ -386,6 +386,23 @@ internal sealed partial class OutboxProcessor
         return (null, birthdayPatient, window.Day, end);
     }
 
+    internal static IQueryable<ExternalCustomerReference> OrderAuthoritativeLinks(
+        IQueryable<ExternalCustomerReference> links,
+        Guid clinicId,
+        Guid patientId,
+        Guid? birthdayConnectionId
+    ) =>
+        // If multiple XD links ever exist for the same clinic and patient when BirthdayConnectionId is unset,
+        // pick deterministically the most recently verified link (with Id as a stable tie-breaker).
+        links
+            .Where(x =>
+                x.ClinicId == clinicId
+                && x.PatientId == patientId
+                && (birthdayConnectionId == null || x.ConnectionId == birthdayConnectionId)
+            )
+            .OrderByDescending(x => x.VerifiedAt)
+            .ThenByDescending(x => x.Id);
+
     private static async Task<(string? Error, DateOnly? BirthDate)> ResolveAuthoritativeBirthDateAsync(
         IServiceProvider services,
         DbContext db,
@@ -395,17 +412,13 @@ internal sealed partial class OutboxProcessor
         CancellationToken ct
     )
     {
-        var link = await db.Set<ExternalCustomerReference>()
-            .AsNoTracking()
-            .SingleOrDefaultAsync(
-                x =>
-                    x.ClinicId == message.ClinicId
-                    && x.PatientId == birthdayPatient
-                    && (
-                        message.BirthdayConnectionId == null || x.ConnectionId == message.BirthdayConnectionId
-                    ),
-                ct
-            );
+        var link = await OrderAuthoritativeLinks(
+                db.Set<ExternalCustomerReference>().AsNoTracking(),
+                message.ClinicId,
+                birthdayPatient,
+                message.BirthdayConnectionId
+            )
+            .FirstOrDefaultAsync(ct);
         if (link is not null)
         {
             if (services.GetService<IBirthdaySource>() is not { } birthdaySource)
