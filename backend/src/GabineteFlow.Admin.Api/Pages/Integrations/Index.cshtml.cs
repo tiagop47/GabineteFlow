@@ -102,8 +102,7 @@ public sealed class IndexModel(
     [BindProperty]
     public int USenditDailyLimitPlatform { get; set; } = 1000;
 
-    [BindProperty]
-    public string? USenditEndpoint { get; set; }
+    public string USenditOfficialEndpoint => IntegrationAdminService.CanonicalUSenditEndpoint(USenditMode);
 
     // --- Resend Properties ---
     [BindProperty]
@@ -146,6 +145,13 @@ public sealed class IndexModel(
     {
         ActiveTab = "xd";
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
+
+        if (ValidateXdModelState() is { } xdValidationError)
+        {
+            TempData["Error"] = xdValidationError;
+            await LoadDataAsync(ct);
+            return Page();
+        }
 
         try
         {
@@ -199,6 +205,12 @@ public sealed class IndexModel(
     public async Task<IActionResult> OnPostTestAsync(CancellationToken ct)
     {
         ActiveTab = "xd";
+        if (ValidateXdModelState() is { } xdValidationError)
+        {
+            TempData["Error"] = xdValidationError;
+            await LoadDataAsync(ct);
+            return Page();
+        }
         // A refused installation never contacts a provider.
         if (await ResolveInstallationCompanyAsync(ct) is null)
         {
@@ -231,6 +243,13 @@ public sealed class IndexModel(
         ActiveTab = "usendit";
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 
+        if (ValidateUSenditModelState() is { } uSenditValidationError)
+        {
+            TempData["Error"] = uSenditValidationError;
+            await LoadDataAsync(ct);
+            return Page();
+        }
+
         if (string.IsNullOrWhiteSpace(USenditUsername))
         {
             TempData["Error"] = "O utilizador da conta uSendit é obrigatório.";
@@ -257,8 +276,7 @@ public sealed class IndexModel(
                 USenditPricePortugal,
                 USenditPriceInternational,
                 USenditDailyLimitOrg,
-                USenditDailyLimitPlatform,
-                USenditEndpoint
+                USenditDailyLimitPlatform
             );
 
             await applicationService.ConfigureUSenditIntegrationAsync(
@@ -311,8 +329,7 @@ public sealed class IndexModel(
             USenditPricePortugal,
             USenditPriceInternational,
             USenditDailyLimitOrg,
-            USenditDailyLimitPlatform,
-            USenditEndpoint
+            USenditDailyLimitPlatform
         );
 
         var result = await applicationService.TestUSenditIntegrationAsync(req, ct);
@@ -395,6 +412,41 @@ public sealed class IndexModel(
         return RedirectToPage(new { tab = ActiveTab });
     }
 
+    private bool HasModelStateErrors(params string[] fields) =>
+        fields.Any(field => ModelState.TryGetValue(field, out var entry) && entry.Errors.Count > 0);
+
+    private string? ValidateUSenditModelState()
+    {
+        if (
+            HasModelStateErrors(
+                nameof(USenditPricePortugal),
+                nameof(USenditPriceInternational),
+                nameof(USenditDailyLimitOrg),
+                nameof(USenditDailyLimitPlatform)
+            )
+        )
+            return "As tarifas e os limites diários uSendit têm de ser números inteiros de créditos entre 1 e 2147483647.";
+
+        if (HasModelStateErrors(nameof(USenditIntegrationId)))
+            return "O identificador da ligação uSendit é inválido.";
+
+        return null;
+    }
+
+    private string? ValidateXdModelState()
+    {
+        if (HasModelStateErrors(nameof(Port)))
+            return "A porta do servidor XD tem de ser um número inteiro entre 1 e 65535.";
+
+        if (HasModelStateErrors(nameof(CustomerEntityType)))
+            return "O tipo de entidade de cliente XD tem de ser um número inteiro válido.";
+
+        if (HasModelStateErrors(nameof(IntegrationId), nameof(SelectedEstablishmentIds)))
+            return "Verifique os dados introduzidos na ligação XD.";
+
+        return null;
+    }
+
     private async Task<OrganizationView?> ResolveInstallationCompanyAsync(CancellationToken ct)
     {
         try
@@ -473,7 +525,6 @@ public sealed class IndexModel(
                     USenditPriceInternational = cfg.PricePerSegmentInternational;
                     USenditDailyLimitOrg = cfg.DailyLimitOrg;
                     USenditDailyLimitPlatform = cfg.DailyLimitPlatform;
-                    USenditEndpoint = cfg.Endpoint;
                 }
             }
         }

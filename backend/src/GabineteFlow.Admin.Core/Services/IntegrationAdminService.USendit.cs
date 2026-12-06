@@ -70,12 +70,16 @@ public sealed partial class IntegrationAdminService
         if (!string.IsNullOrEmpty(requestedPassword) || existing is null)
             return requestedPassword ?? "";
 
-        var prevConfig = IntegrationConfigSerializer.DeserializeUSendit(
-            existing.EncryptedConfiguration,
-            existing.OrganizationId,
-            secretProtection
-        );
-        return prevConfig?.Password ?? "";
+        var prevConfig =
+            IntegrationConfigSerializer.DeserializeUSendit(
+                existing.EncryptedConfiguration,
+                existing.OrganizationId,
+                secretProtection
+            )
+            ?? throw new AdminConflictException(
+                "Não foi possível ler a configuração uSendit guardada para preservar a palavra-passe. Volte a indicar a palavra-passe."
+            );
+        return prevConfig.Password;
     }
 
     private static void ValidateUSenditRequest(ConfigureUSenditIntegrationRequest request, string password)
@@ -117,30 +121,13 @@ public sealed partial class IntegrationAdminService
             request.PricePerSegmentInternational,
             request.DailyLimitOrg,
             request.DailyLimitPlatform,
-            NormalizeAndValidateUSenditEndpoint(request.Mode, request.Endpoint)
+            CanonicalUSenditEndpoint(request.Mode)
         );
 
-    private static string NormalizeAndValidateUSenditEndpoint(string mode, string? rawEndpoint)
-    {
-        var host = mode == "Live" ? "api.usendit.pt" : "apitest.usendit.pt";
-        var endpoint = string.IsNullOrWhiteSpace(rawEndpoint)
-            ? $"https://{host}/v2/remoteusendit.asmx"
-            : rawEndpoint.Trim().TrimEnd('/');
-        if (
-            !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
-            || uri.Scheme != "https"
-            || !uri.IsDefaultPort
-            || !string.IsNullOrEmpty(uri.UserInfo)
-            || !string.IsNullOrEmpty(uri.Query)
-            || !string.IsNullOrEmpty(uri.Fragment)
-            || !uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)
-            || uri.AbsolutePath != "/v2/remoteusendit.asmx"
-        )
-            throw new AdminConflictException(
-                "Use o endpoint oficial uSendit correspondente ao modo selecionado."
-            );
-        return $"https://{host}/v2/remoteusendit.asmx";
-    }
+    public static string CanonicalUSenditEndpoint(string mode) =>
+        mode == "Live"
+            ? "https://api.usendit.pt/v2/remoteusendit.asmx"
+            : "https://apitest.usendit.pt/v2/remoteusendit.asmx";
 
     public async Task<TestIntegrationResult> TestUSenditIntegrationAsync(
         ConfigureUSenditIntegrationRequest request,
@@ -157,15 +144,7 @@ public sealed partial class IntegrationAdminService
         if (request.Mode is not ("Live" or "Sandbox"))
             return new(false, "Escolha o modo Sandbox ou Live.", null);
 
-        string endpoint;
-        try
-        {
-            endpoint = NormalizeAndValidateUSenditEndpoint(request.Mode, request.Endpoint);
-        }
-        catch (AdminConflictException error)
-        {
-            return new(false, error.Message, null);
-        }
+        var endpoint = CanonicalUSenditEndpoint(request.Mode);
         if (httpClients is null)
             return new(false, "O serviço de teste de credenciais não está configurado.", null);
 

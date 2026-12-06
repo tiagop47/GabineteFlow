@@ -256,6 +256,29 @@ public sealed class DeliveryConfigurationTests
         Assert.Equal(1, probe.Calls);
     }
 
+    [Theory]
+    [InlineData("https://user:pass@api.resend.com/emails")]
+    [InlineData("https://api.resend.com:8443/emails")]
+    [InlineData("https://api.resend.com/emails?x=1")]
+    [InlineData("https://api.resend.com/emails#frag")]
+    [InlineData("https://apitest.usendit.pt:8443/v2/remoteusendit.asmx/SendMessage")]
+    [InlineData("https://user:pass@apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage")]
+    [InlineData("https://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage?x=1")]
+    [InlineData("https://apitest.usendit.pt/v2/remoteusendit.asmx/SendMessage#frag")]
+    public async Task External_http_safety_blocks_userinfo_query_fragment_and_non_default_port_on_allowed_hosts(
+        string blockedUrl
+    )
+    {
+        var probe = new Probe();
+        using var provider = Services(Config("Sandbox", SmsReady, EmailReady), probe);
+        var factory = provider.GetRequiredService<IHttpClientFactory>();
+
+        await Assert.ThrowsAsync<ExternalHttpSafety.BlockedRequestException>(() =>
+            factory.CreateClient().PostAsync(blockedUrl, new StringContent(""))
+        );
+        Assert.Equal(0, probe.Calls);
+    }
+
     [Fact]
     public async Task With_keys_in_place_the_real_gateway_sends_through_the_barrier()
     {
