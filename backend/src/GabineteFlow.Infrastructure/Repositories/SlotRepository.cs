@@ -317,7 +317,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         if (staff is { Active: false } || MachineUnavailable(search.Service))
             return new([], zone, false);
         var buffer = staff?.TransferBufferMinutes ?? 0;
-        var occupied = OccupiedByPractitioner(search, id, staff, buffer);
+        var occupied = OccupiedByPractitioner(search, id, staff);
         var found = new List<AvailableSlot>();
         var truncated = false;
         for (
@@ -348,8 +348,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
     private static IReadOnlyList<BusyAppointment> OccupiedByPractitioner(
         SlotSearchContext search,
         Guid practitionerId,
-        StaffMember? staff,
-        int buffer
+        StaffMember? staff
     ) =>
         search.Service.OccupiesPractitioner
             ? search

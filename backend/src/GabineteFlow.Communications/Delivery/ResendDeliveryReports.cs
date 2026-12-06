@@ -228,15 +228,7 @@ internal sealed class ResendDeliveryReports(
 
         await using var connection = await source.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
-        var receiptStatus = await RecordReceiptAsync(
-            connection,
-            transaction,
-            matched,
-            storedOrganizations,
-            svixId,
-            rawBody,
-            ct
-        );
+        var receiptStatus = await RecordReceiptAsync(connection, transaction, matched, svixId, rawBody, ct);
         if (receiptStatus is { } status)
             return status;
         await ApplyDeliveryAsync(connection, transaction, matched, storedOrganizations, delivery, ct);
@@ -325,7 +317,6 @@ internal sealed class ResendDeliveryReports(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         SigningCandidate matched,
-        HashSet<Guid> storedOrganizations,
         string svixId,
         byte[] rawBody,
         CancellationToken ct
