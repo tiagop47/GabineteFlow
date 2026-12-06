@@ -25,6 +25,7 @@ public sealed partial class DocumentSigningService
         var member = await RequirePinManagerAsync(tenant, staffMemberId, ct);
         if (!member.Active)
             throw new NotFoundException();
+        await RequirePinRoleAsync(tenant, member.UserId, ct);
         var now = clock.GetUtcNow();
         var credential = await db
             .StaffPinCredentials.Where(x =>
@@ -41,6 +42,34 @@ public sealed partial class DocumentSigningService
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    private async Task RequirePinRoleAsync(
+        EstablishmentExecutionContext tenant,
+        string userId,
+        CancellationToken ct
+    )
+    {
+        // PINs belong to the company, so a leader can manage someone with an exit role in another gabinete.
+        if (userId == tenant.UserId)
+        {
+            if (CanUsePin(tenant))
+                return;
+        }
+        else
+        {
+            var workspaces = await access.ResolveAllAsync(userId, ct);
+            if (
+                workspaces.Any(workspace =>
+                    workspace.OrganizationId == tenant.OrganizationId && CanUsePin(workspace)
+                )
+            )
+                return;
+        }
+        throw new UnauthorizedAccessException("SigningPinRoleRequired");
+    }
+
+    private static bool CanUsePin(EstablishmentExecutionContext context) =>
+        context.UserRole is "Admin" or "Reception" || context.OrganizationRole == "Leader";
 
     public async Task RemovePinAsync(
         EstablishmentExecutionContext tenant,

@@ -130,6 +130,10 @@ public sealed class ExcecoesMiddleware(
                     "Este módulo não está ativo neste estabelecimento.",
                     "ModuleNotLicensed"
                 ),
+                UnauthorizedAccessException { Message: "SigningPinRoleRequired" } => (
+                    "Só o líder ou colaboradores com papel de administração ou receção podem ter PIN de assinatura.",
+                    "SigningPinRoleRequired"
+                ),
                 GabineteFlow.Application.Signing.SigningSessionException signing => (
                     signing.Status == 410
                         ? "O pedido de assinatura expirou."

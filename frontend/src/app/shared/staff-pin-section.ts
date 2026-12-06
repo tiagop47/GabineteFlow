@@ -44,9 +44,11 @@ let nextInstanceId = 0;
           PIN do tablet de assinatura
         </h3>
       }
-      <p class="mt-1 mb-0 text-sm text-muted">
-        Defina um PIN de 4 a 8 algarismos para sair do modo assinatura.
-      </p>
+      @if (canSetPin()) {
+        <p class="mt-1 mb-0 text-sm text-muted">
+          Defina um PIN de 4 a 8 algarismos para sair do modo assinatura.
+        </p>
+      }
       @if (statusMessage(); as message) {
         <gf-alert tone="success" class="mt-3">{{ message }}</gf-alert>
       }
@@ -55,7 +57,7 @@ let nextInstanceId = 0;
           gfButton
           variant="secondary"
           type="button"
-          [disabled]="disabled() || busy()"
+          [disabled]="!canSetPin() || disabled() || busy()"
           (click)="openSetDialog()"
         >
           Definir / alterar PIN
@@ -154,7 +156,7 @@ let nextInstanceId = 0;
               gfButton
               variant="primary"
               type="submit"
-              [disabled]="busy()"
+              [disabled]="!canSetPin() || busy()"
               [attr.aria-busy]="busy() ? 'true' : null"
             >
               {{ busy() ? 'A guardar…' : 'Guardar PIN' }}
@@ -217,6 +219,7 @@ export class StaffPinSection {
   readonly staffMemberId = input.required<string>();
   readonly memberName = input<string | null>(null);
   readonly headingLevel = input<2 | 3>(3);
+  readonly canSetPin = input(true);
   readonly disabled = input(false);
   readonly pinChanged = output<boolean>();
 
@@ -254,7 +257,7 @@ export class StaffPinSection {
   }
 
   protected openSetDialog(): void {
-    if (this.disabled() || this.busy()) return;
+    if (!this.canSetPin() || this.disabled() || this.busy()) return;
     this.dialogError.set('');
     this.statusMessage.set('');
     this.form.reset({ pin: '', confirmation: '' });
@@ -299,7 +302,7 @@ export class StaffPinSection {
   }
 
   protected async submitPin(): Promise<void> {
-    if (this.busy()) return;
+    if (!this.canSetPin() || this.busy()) return;
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;

@@ -88,7 +88,7 @@ public sealed partial class DocumentSigningService
             staffAccess.Status != EstablishmentAccessStatus.Authorized
             || staffAccess.Context is not { } context
             || context.EstablishmentId != head.ClinicId
-            || (context.UserRole is not ("Admin" or "Reception") && context.OrganizationRole != "Leader")
+            || !CanUsePin(context)
         )
             throw PinRefused();
         return new(staff.Id, staff.UserId);
