@@ -79,7 +79,9 @@ internal sealed class CommunicationsService(
             balance.SmsBalanceReadAt,
             balance.SmsBalanceCheckedAt,
             balance.SmsBalanceStatus,
-            balance.SmsBalanceMessage
+            balance.SmsBalanceMessage,
+            balance.RefreshInProgress,
+            balance.NextRefreshAt
         );
     }
 
@@ -91,8 +93,15 @@ internal sealed class CommunicationsService(
             var (settings, _) = await LoadSmsAccountAsync(orgId, ct);
             return await ReadSmsBalanceAsync(orgId, settings, ct);
         }
-        var (balance, _) = await balanceRefresh.RefreshAsync(orgId, ct);
-        return balance;
+        var (balance, deferred) = await balanceRefresh.RefreshAsync(orgId, ct);
+        return balance with { RefreshDeferred = deferred };
+    }
+
+    public async Task<SmsBalanceView> GetSmsBalanceAsync(Guid clinicId, CancellationToken ct)
+    {
+        var orgId = await OrganizationAsync(clinicId, ct);
+        var (settings, _) = await LoadSmsAccountAsync(orgId, ct);
+        return await ReadSmsBalanceAsync(orgId, settings, ct);
     }
 
     private async Task<CommunicationsPreviewContextDto> LoadPreviewAsync(
@@ -251,12 +260,14 @@ internal sealed class CommunicationsService(
     )
     {
         if (accountConfiguration is { ProviderBalance: true })
-            return await SmsBalanceRefresh.CurrentAsync(
-                Db,
-                orgId,
-                accountSettings?.GetValueOrDefault(ISmsAccountSource.AccountRevisionKey),
-                ct
-            );
+            return balanceRefresh is null
+                ? SmsBalanceRefresh.View(null, null, null, null)
+                : await balanceRefresh.CurrentAsync(
+                    Db,
+                    orgId,
+                    accountSettings?.GetValueOrDefault(ISmsAccountSource.AccountRevisionKey),
+                    ct
+                );
         return SmsBalanceRefresh.View(
             credits is null ? null : await credits.BalanceAsync(orgId, ct),
             null,

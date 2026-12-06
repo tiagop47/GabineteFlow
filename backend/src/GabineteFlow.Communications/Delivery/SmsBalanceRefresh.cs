@@ -209,7 +209,7 @@ internal sealed class SmsBalanceRefresh(
             CancellationToken.None
         );
 
-    internal static async Task<SmsBalanceView> CurrentAsync(
+    internal async Task<SmsBalanceView> CurrentAsync(
         DbContext db,
         Guid organization,
         string? revision,
@@ -220,8 +220,18 @@ internal sealed class SmsBalanceRefresh(
             return View(null, null, null, null);
         var reading = await db.Set<SmsBalanceReading>()
             .AsNoTracking()
-            .SingleOrDefaultAsync(x => x.OrganizationId == organization && x.AccountRevision == revision, ct);
-        return View(reading?.Credits, reading?.ReadAt, reading?.CheckedAt, reading?.LastError);
+            .SingleOrDefaultAsync(x => x.OrganizationId == organization, ct);
+        var current = reading?.AccountRevision == revision ? reading : null;
+        var now = clock.GetUtcNow();
+        var expiresAt = reading?.InFlightUntil;
+        var inFlight = expiresAt > now ? expiresAt : null;
+        var cooldown = current?.CheckedAt + MinimumInterval;
+        var next = cooldown > now && (inFlight is null || cooldown > inFlight) ? cooldown : inFlight;
+        return View(current?.Credits, current?.ReadAt, current?.CheckedAt, current?.LastError) with
+        {
+            RefreshInProgress = inFlight is not null,
+            NextRefreshAt = next,
+        };
     }
 
     internal static SmsBalanceView View(
