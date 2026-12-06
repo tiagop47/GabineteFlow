@@ -918,7 +918,11 @@ public sealed partial class SigningTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    private static async Task<(Guid Id, string Secret)> CreateRequest(HttpClient client, Guid patient)
+    private static async Task<(Guid Id, string Secret)> CreateRequest(
+        HttpClient client,
+        Guid patient,
+        Guid? witnessStaffMemberId = null
+    )
     {
         var me = await client.GetFromJsonAsync<JsonElement>("/api/auth/me");
         if (
@@ -939,7 +943,7 @@ public sealed partial class SigningTests : IAsyncLifetime
             client,
             HttpMethod.Post,
             "/api/documents/signing-requests",
-            new { patientId = patient }
+            new { patientId = patient, witnessStaffMemberId }
         );
         Assert.True(created.StatusCode == HttpStatusCode.Created, await created.Content.ReadAsStringAsync());
         var body = await created.Content.ReadFromJsonAsync<JsonElement>();
