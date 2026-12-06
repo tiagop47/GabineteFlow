@@ -431,8 +431,9 @@ internal sealed class ResendDeliveryReports(
         await using var update = new NpgsqlCommand(
             $"""
             UPDATE communications.outbox_messages SET "Status" = $2,
-            "DeliveredAt" = $3, "LastError" = $4, "AcceptedAt" = COALESCE("AcceptedAt", $5)
-            WHERE "Id" = $1 AND {ScopePredicate(matched, 6)}
+            "DeliveredAt" = $3, "LastError" = $4, "AcceptedAt" = COALESCE("AcceptedAt", $5),
+            "FailedAt" = CASE WHEN $6 THEN $5 ELSE "FailedAt" END
+            WHERE "Id" = $1 AND {ScopePredicate(matched, 7)}
             """,
             connection,
             transaction
@@ -450,6 +451,7 @@ internal sealed class ResendDeliveryReports(
             delivery.TerminalFailure ? FailureCode(delivery.Type) : DBNull.Value
         );
         update.Parameters.AddWithValue(delivery.At);
+        update.Parameters.AddWithValue(delivery.TerminalFailure);
         update.Parameters.AddWithValue(scopeParameter);
         await update.ExecuteNonQueryAsync(ct);
     }

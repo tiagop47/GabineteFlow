@@ -19,7 +19,7 @@ internal interface ISendSafeguards
     Task<DateTimeOffset?> BlockedUntilAsync(string channel, CancellationToken ct);
 
     /// <summary>Counts the message in today's limits of its organization and of the platform, all or nothing.
-    /// True also when this message was already counted (a retry).</summary>
+    /// A retry reuses only a reservation for the same day and number of units.</summary>
     Task<bool> TryConsumeQuotaAsync(
         Guid organizationId,
         Guid messageId,
@@ -121,19 +121,19 @@ internal sealed class SendSafeguards(
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
 
-        await using (
-            var counted = new NpgsqlCommand(
-                $"""INSERT INTO {Usage} ("MessageId", "Day", "Units") VALUES ($1, $2, $3) ON CONFLICT DO NOTHING""",
-                connection,
-                transaction
-            )
-        )
+        while (!await InsertQuotaReservationAsync(transaction, messageId, day, units, ct))
         {
-            counted.Parameters.Add(new() { Value = messageId });
-            counted.Parameters.Add(new() { Value = day });
-            counted.Parameters.Add(new() { Value = units });
-            if (await counted.ExecuteNonQueryAsync(ct) == 0)
-                return true; // already counted by an earlier attempt of this message
+            var previous = await LockQuotaReservationAsync(transaction, messageId, ct);
+            if (previous is null)
+                continue; // A concurrent release removed the conflicting row.
+            if (previous.Value.Units is null)
+                return false; // The original debit of a legacy reservation cannot be reconstructed.
+            if (previous.Value == (day, units))
+                return true;
+
+            await using var release = new NpgsqlCommand(ReleaseQuotaSql, connection, transaction);
+            release.Parameters.AddRange(ReleaseParameters(organizationId, messageId, channel));
+            await release.ExecuteNonQueryAsync(ct);
         }
 
         if (
@@ -149,12 +149,48 @@ internal sealed class SendSafeguards(
             ) || !await AddAsync(connection, transaction, Guid.Empty, channel, day, units, platformLimit, ct)
         )
         {
-            await transaction.RollbackAsync(ct);
             return false;
         }
 
         await transaction.CommitAsync(ct);
         return true;
+    }
+
+    private static async Task<bool> InsertQuotaReservationAsync(
+        NpgsqlTransaction transaction,
+        Guid messageId,
+        DateOnly day,
+        int units,
+        CancellationToken ct
+    )
+    {
+        await using var command = new NpgsqlCommand(
+            $"""INSERT INTO {Usage} ("MessageId", "Day", "Units") VALUES ($1, $2, $3) ON CONFLICT DO NOTHING""",
+            transaction.Connection,
+            transaction
+        );
+        command.Parameters.Add(new() { Value = messageId });
+        command.Parameters.Add(new() { Value = day });
+        command.Parameters.Add(new() { Value = units });
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    private static async Task<(DateOnly Day, int? Units)?> LockQuotaReservationAsync(
+        NpgsqlTransaction transaction,
+        Guid messageId,
+        CancellationToken ct
+    )
+    {
+        await using var command = new NpgsqlCommand(
+            $"""SELECT "Day", "Units" FROM {Usage} WHERE "MessageId" = $1 FOR UPDATE""",
+            transaction.Connection,
+            transaction
+        );
+        command.Parameters.Add(new() { Value = messageId });
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct))
+            return null;
+        return (reader.GetFieldValue<DateOnly>(0), reader.IsDBNull(1) ? null : reader.GetInt32(1));
     }
 
     // Keep the organization-to-platform lock order used by TryConsumeQuotaAsync.

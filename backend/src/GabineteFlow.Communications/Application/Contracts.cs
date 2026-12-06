@@ -31,6 +31,8 @@ public enum CommunicationsHost
 public interface ICommunicationsService
 {
     Task<CommunicationsSummaryDto> GetSummaryAsync(Guid clinicId, CancellationToken ct);
+    Task<SmsBalanceView> RefreshSmsBalanceAsync(Guid clinicId, CancellationToken ct);
+    Task<SmsBalanceView> GetSmsBalanceAsync(Guid clinicId, CancellationToken ct);
     Task<IReadOnlyList<CommunicationLogDto>> GetLogsAsync(Guid clinicId, CancellationToken ct);
     Task<CommunicationsHealthDto> GetHealthAsync(Guid clinicId, CancellationToken ct);
 }
@@ -172,7 +174,24 @@ public sealed record CommunicationsSummaryDto(
     CommunicationsPreviewContextDto PreviewContext,
     IReadOnlyList<DeliveryChannelStatus>? Channels = null,
     /// <summary>The credit figure is the provider's own balance (uSendit), not the platform wallet.</summary>
-    bool SmsCreditsFromProvider = false
+    bool SmsCreditsFromProvider = false,
+    DateTimeOffset? SmsBalanceReadAt = null,
+    DateTimeOffset? SmsBalanceCheckedAt = null,
+    string SmsBalanceStatus = "desconhecido",
+    string? SmsBalanceMessage = null,
+    bool RefreshInProgress = false,
+    DateTimeOffset? NextRefreshAt = null
+);
+
+public sealed record SmsBalanceView(
+    int? SmsCreditsAvailable,
+    DateTimeOffset? SmsBalanceReadAt,
+    DateTimeOffset? SmsBalanceCheckedAt,
+    string SmsBalanceStatus,
+    string? SmsBalanceMessage,
+    bool RefreshDeferred = false,
+    bool RefreshInProgress = false,
+    DateTimeOffset? NextRefreshAt = null
 );
 
 /// <summary>What one channel still needs before it can send: names of settings to configure, never their values.</summary>

@@ -17,6 +17,47 @@ public sealed partial class CommunicationsDispatchTests
     public sealed partial class RetryTests
     {
         [PostgresFact]
+        public async Task Retry_after_failed_quota_release_checks_the_current_international_cost()
+        {
+            const string international = "+34612000479";
+            var failure = new QuotaReleaseFailure();
+            var (factory, sms, clock, _, reminder) = await ReminderDueAsync(
+                "+351912000469",
+                services =>
+                {
+                    services.UseSingleSmsAccount();
+                    services.ConfigureDbContext<ApplicationDbContext>(options =>
+                        options.AddInterceptors(failure)
+                    );
+                },
+                new Dictionary<string, string>
+                {
+                    ["Communications:AllowedRecipients:1"] = international,
+                    ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "1",
+                }
+            );
+            await using var ownedFactory = factory;
+            failure.MessageId = reminder.Id;
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            using var worker = NewWorker(factory.Services, clock);
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+            var pending = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.Equal(OutboxMessageStatus.Pending, pending.Status);
+            Assert.Single(sms.Sent, x => x.MessageId == reminder.Id);
+
+            failure.MessageId = Guid.Empty;
+            await bookings.ChangePhoneAsync(factory, reminder.AppointmentId!.Value, international);
+            clock.Now = pending.NextAttemptAt;
+            using var restartedWorker = NewWorker(factory.Services, clock);
+
+            Assert.Equal(1, await restartedWorker.ProcessBatchAsync(default));
+
+            Assert.Single(sms.Sent, x => x.MessageId == reminder.Id);
+            var limited = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.True(limited.NextAttemptAt > clock.Now || limited.Status == OutboxMessageStatus.Failed);
+        }
+
+        [PostgresFact]
         public async Task Failed_compensation_preserves_a_proven_retry_and_dispatch_continues()
         {
             const string phone = "+351912000479";
