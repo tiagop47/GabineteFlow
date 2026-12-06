@@ -173,6 +173,21 @@ public sealed class DeliveryConfigurationTests
     }
 
     [Fact]
+    public void Email_preflight_blocks_a_provider_on_a_nonstandard_https_port()
+    {
+        var settings = new Dictionary<string, string?>(EmailReady)
+        {
+            ["Resend:BaseUrl"] = "https://email.eu.example.invalid:8443",
+        };
+        var configuration = Config("Sandbox", SmsReady, settings);
+        using var output = new StringWriter();
+
+        Assert.False(new DeliveryConfiguration(configuration).ChannelReady("email"));
+        Assert.Equal(2, CommunicationsModule.CheckDeliveryConfiguration(configuration, output, "email"));
+        Assert.Contains("Resend__BaseUrl", output.ToString());
+    }
+
+    [Fact]
     public async Task Http_barrier_lets_through_only_https_to_the_provider_of_a_ready_channel()
     {
         var probe = new Probe();
