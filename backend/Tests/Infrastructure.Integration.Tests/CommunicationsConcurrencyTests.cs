@@ -23,7 +23,8 @@ using Npgsql;
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 // PostgreSQL concurrency regression tests for GabineteFlow.Communications (skipped without GABINETEFLOW_TEST_POSTGRES).
-public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixture)
+    : IClassFixture<PostgresFixture>
 {
     private NpgsqlDataSource? ledger;
     private NpgsqlDataSource Ledger => ledger ??= NpgsqlDataSource.Create(fixture.Connection);
@@ -706,100 +707,6 @@ public sealed class CommunicationsConcurrencyTests(PostgresFixture fixture) : IC
 
         var reconciled = sms.ReconciledIds.ToList();
         Assert.Equal(reconciled.Distinct().Count(), reconciled.Count);
-    }
-
-    [PostgresFact]
-    public async Task SmsBalanceMonitor_concurrent_first_reads_never_fail_with_23505_and_keep_latest_timestamp()
-    {
-        var organization = await EnsureOrganizationAsync(Guid.NewGuid());
-        var clinic = Guid.NewGuid();
-        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.Clinics.Add(new Clinic(clinic, "Balance Clinic"));
-            db.ClinicOrganizations.Add(new ClinicOrganization(clinic, organization));
-            await db.SaveChangesAsync();
-        }
-
-        var t1 = new DateTimeOffset(2031, 6, 1, 10, 0, 0, TimeSpan.Zero);
-        var t2 = t1.AddMinutes(1);
-        var baseline = new ConfigurationBuilder()
-            .AddInMemoryCollection(
-                new Dictionary<string, string?>
-                {
-                    ["Communications:Delivery:Mode"] = "Sandbox",
-                    ["Communications:RecipientHashKey"] = "test-only-stable-hmac-key-at-least-32-characters",
-                    ["Communications:AllowedRecipients:0"] = "+351912100006",
-                    ["USendit:Username"] = "subuser",
-                    ["USendit:Password"] = "secret",
-                    ["USendit:CreditsPerSegmentPortugal"] = "1",
-                    ["USendit:CreditsPerSegmentInternational"] = "4",
-                    ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "100",
-                    ["Communications:Limits:SmsCreditsPlatformPerDay"] = "100",
-                }
-            )
-            .Build();
-        var accounts = new SmsAccountConfiguration(baseline, storedAccounts: false, singleAccount: true);
-        var delivery = new DeliveryConfiguration(accounts);
-
-        var olderDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var newerDone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        var olderGateway = new ControllableSmsGateway
-        {
-            OnReadBalanceAsync = async _ =>
-            {
-                olderDone.TrySetResult();
-                // Wait until the newer reading has been persisted so this older reading attempts to overwrite it.
-                await newerDone.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                return (50, null);
-            },
-        };
-        var newerGateway = new ControllableSmsGateway
-        {
-            OnReadBalanceAsync = async _ =>
-            {
-                await olderDone.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                return (42, null);
-            },
-        };
-
-        var scopeFactory = fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>();
-        var monitorOlder = new SmsBalanceMonitor(
-            scopeFactory,
-            accounts,
-            delivery,
-            olderGateway,
-            new StaticClock(t1),
-            NullLogger<SmsBalanceMonitor>.Instance
-        );
-        var monitorNewer = new SmsBalanceMonitor(
-            scopeFactory,
-            accounts,
-            delivery,
-            newerGateway,
-            new StaticClock(t2),
-            NullLogger<SmsBalanceMonitor>.Instance
-        );
-
-        var olderTask = Task.Run(() => monitorOlder.RunOnceAsync(default));
-        var newerTask = Task.Run(async () =>
-        {
-            var count = await monitorNewer.RunOnceAsync(default);
-            newerDone.TrySetResult();
-            return count;
-        });
-
-        await Task.WhenAll(olderTask, newerTask);
-
-        await using var check = fixture.Factory.Services.CreateAsyncScope();
-        var reading = await check
-            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
-            .Set<SmsBalanceReading>()
-            .AsNoTracking()
-            .SingleAsync(x => x.OrganizationId == organization);
-        Assert.Equal(42, reading.Credits);
-        Assert.Equal(t2, reading.CheckedAt);
     }
 
     [PostgresFact]

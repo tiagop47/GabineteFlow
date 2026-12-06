@@ -10,7 +10,12 @@ namespace GabineteFlow.Communications;
 /// atomic quota/credit/cooldown reservations, and the single provider call.</summary>
 internal sealed partial class OutboxProcessor
 {
-    private async Task DispatchAsync(IServiceProvider services, Claimed item, CancellationToken ct)
+    private async Task DispatchAsync(
+        IServiceProvider services,
+        Claimed item,
+        HashSet<Guid> acceptedSms,
+        CancellationToken ct
+    )
     {
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var attempt = await LoadDispatchAttemptAsync(services, db, item);
@@ -44,6 +49,12 @@ internal sealed partial class OutboxProcessor
             // From here the request may have arrived, even when the call throws.
             attempted = true;
             var result = await SendToProviderAsync(services, message, context, sms);
+            if (
+                sms
+                && result.Outcome == DeliveryOutcome.Accepted
+                && configuration is SmsAccountConfiguration { StoredAccounts: true }
+            )
+                acceptedSms.Add(message.OrganizationId);
             await ApplyOutcomeAsync(attempt, context, result, sms, reserved.Value);
         }
         catch (Exception ex) when (!attempted)

@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Threading.Channels;
 using GabineteFlow.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,52 +11,81 @@ namespace GabineteFlow.Communications;
 /// <summary>Reads the balance a provider holds for the account, without sending anything.</summary>
 internal interface ISmsBalanceReader
 {
-    /// <returns>The credits, or the reason they could not be read. Never a guess.</returns>
     Task<(int? Credits, string? Error)> ReadBalanceAsync(CancellationToken ct);
 }
 
-/// <summary>
-/// Keeps the last known provider balance per organization, so that screens never call the provider and a
-/// failed reading keeps the last value with its date instead of showing a false zero.
-/// </summary>
 internal sealed class SmsBalanceMonitor(
     IServiceScopeFactory scopes,
-    SmsAccountConfiguration accounts,
-    DeliveryConfiguration delivery,
-    ISmsGateway gateway,
+    SmsBalanceRefresh refresh,
     TimeProvider clock,
     ILogger<SmsBalanceMonitor> logger
 ) : BackgroundService
 {
     private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
+    private readonly ConcurrentDictionary<Guid, byte> pending = new();
+    private readonly Channel<bool> scheduled = Channel.CreateBounded<bool>(1);
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    public void Schedule(Guid organization)
+    {
+        if (pending.TryAdd(organization, 0))
+            scheduled.Writer.TryWrite(true);
+    }
+
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(MonitorBalancesAsync(stoppingToken), RefreshAfterSendingAsync(stoppingToken));
+
+    private async Task MonitorBalancesAsync(CancellationToken ct)
     {
         try
         {
-            await Task.Delay(TimeSpan.FromMinutes(2), clock, stoppingToken);
-            while (!stoppingToken.IsCancellationRequested)
+            await Task.Delay(TimeSpan.FromMinutes(2), clock, ct);
+            while (!ct.IsCancellationRequested)
             {
                 try
                 {
-                    await RunOnceAsync(stoppingToken);
+                    await RunOnceAsync(ct);
                 }
                 catch (Exception ex)
-                    when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                    when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     logger.LogError("SMS balance check failed ({ErrorType}).", ex.GetType().Name);
                 }
-                await Task.Delay(Interval, clock, stoppingToken);
+                await Task.Delay(Interval, clock, ct);
             }
         }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
-    /// <returns>How many organizations got a new reading.</returns>
-    public async Task<int> RunOnceAsync(CancellationToken ct)
+    private async Task RefreshAfterSendingAsync(CancellationToken ct)
     {
-        if (gateway is not ISmsBalanceReader reader)
-            return 0;
+        try
+        {
+            while (await scheduled.Reader.WaitToReadAsync(ct))
+            {
+                scheduled.Reader.TryRead(out _);
+                while (!pending.IsEmpty)
+                {
+                    await RefreshScheduledAsync(ct);
+                    if (!pending.IsEmpty)
+                        await Task.Delay(SmsBalanceRefresh.MinimumInterval, clock, ct);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    internal async Task RefreshScheduledAsync(CancellationToken ct)
+    {
+        foreach (var organization in pending.Keys)
+        {
+            // A batch that finishes during a reading leaves its own request pending.
+            if (pending.TryRemove(organization, out _) && await RefreshOrganizationAsync(organization, ct))
+                pending.TryAdd(organization, 0);
+        }
+    }
+
+    private async Task RunOnceAsync(CancellationToken ct)
+    {
         List<Guid> organizations;
         await using (var scope = scopes.CreateAsyncScope())
             organizations = await scope
@@ -65,76 +96,26 @@ internal sealed class SmsBalanceMonitor(
                 .Distinct()
                 .ToListAsync(ct);
 
-        var read = 0;
         foreach (var organization in organizations)
-        {
-            try
-            {
-                if (await CheckAsync(reader, organization, ct))
-                    read++;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                logger.LogWarning(
-                    "SMS balance check failed for one organization ({ErrorType}).",
-                    ex.GetType().Name
-                );
-            }
-        }
-        return read;
+            await RefreshOrganizationAsync(organization, ct);
     }
 
-    private async Task<bool> CheckAsync(ISmsBalanceReader reader, Guid organization, CancellationToken ct)
+    /// <returns>Whether a queued balance check should be retried on the next tick.</returns>
+    private async Task<bool> RefreshOrganizationAsync(Guid organization, CancellationToken ct)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var services = scope.ServiceProvider;
-        var settings = await (
-            services.GetService<ISmsAccountSource>()?.LoadAsync(organization, ct)
-            ?? Task.FromResult<IReadOnlyDictionary<string, string?>?>(null)
-        );
-        using var account = accounts.Begin(settings);
-        // Only a real provider account has a balance to read; internal credits are already known.
-        if (!accounts.ProviderBalance || !delivery.Sms.Ready)
-            return false;
-
-        var (credits, error) = await reader.ReadBalanceAsync(ct);
-        var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
-        var now = clock.GetUtcNow();
-        // Conditional upsert prevents 23505 on first reading across instances and never overwrites a newer reading.
-        if (credits is int value)
+        try
         {
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                INSERT INTO communications.sms_balance_readings
-                    ("OrganizationId", "Credits", "ReadAt", "CheckedAt", "LastError")
-                VALUES ({organization}, {value}, {now}, {now}, NULL)
-                ON CONFLICT ("OrganizationId") DO UPDATE SET
-                    "Credits" = EXCLUDED."Credits",
-                    "ReadAt" = EXCLUDED."ReadAt",
-                    "CheckedAt" = EXCLUDED."CheckedAt",
-                    "LastError" = NULL
-                WHERE communications.sms_balance_readings."CheckedAt" < EXCLUDED."CheckedAt"
-                """,
-                ct
+            var (_, deferred) = await refresh.RefreshAsync(organization, ct);
+            return deferred;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning(
+                "SMS balance check failed for {OrganizationId} ({ErrorType}).",
+                organization,
+                ex.GetType().Name
             );
             return true;
         }
-
-        var failure = error ?? "unknown";
-        if (failure.Length > 200)
-            failure = failure[..200];
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO communications.sms_balance_readings
-                ("OrganizationId", "Credits", "ReadAt", "CheckedAt", "LastError")
-            VALUES ({organization}, NULL, NULL, {now}, {failure})
-            ON CONFLICT ("OrganizationId") DO UPDATE SET
-                "CheckedAt" = EXCLUDED."CheckedAt",
-                "LastError" = EXCLUDED."LastError"
-            WHERE communications.sms_balance_readings."CheckedAt" < EXCLUDED."CheckedAt"
-            """,
-            ct
-        );
-        return false;
     }
 }
