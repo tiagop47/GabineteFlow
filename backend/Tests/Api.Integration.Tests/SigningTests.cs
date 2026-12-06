@@ -9,15 +9,18 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
 // Tablet signatures, slice A (RGPD/marketing consent). Synthetic people only; no SMS or XD involved.
-public sealed class SigningTests : IAsyncLifetime
+public sealed partial class SigningTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
@@ -552,113 +555,6 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
-    public async Task Same_tablet_team_cookie_is_locked_while_signing_and_only_the_pin_exit_gives_it_back()
-    {
-        await using var world = await CreateWorld();
-        using var leader = await Login(world);
-        var leaderMember = await LeaderMember(leader);
-        using (
-            var pin = await Send(
-                leader,
-                HttpMethod.Put,
-                $"/api/team/members/{leaderMember}/pin",
-                new { pin = "135790" }
-            )
-        )
-            Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
-        var patient = await Patient(leader);
-        var (id, secret) = await CreateRequest(leader, patient);
-
-        // Same browser: the team cookie is still there when the client takes the tablet.
-        using (var opened = await Open(leader, id, secret))
-            Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
-        foreach (
-            var path in new[]
-            {
-                $"/api/patients/{patient}",
-                "/api/auth/me",
-                $"/api/documents/signing-requests?patientId={patient}",
-            }
-        )
-        {
-            using var locked = await leader.GetAsync(path);
-            Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
-            Assert.Contains("SigningModeActive", await locked.Content.ReadAsStringAsync());
-        }
-        using (
-            var write = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
-        )
-            Assert.Equal(HttpStatusCode.Locked, write.StatusCode);
-        using (var signing = await leader.GetAsync("/api/signing/session"))
-            Assert.Equal(HttpStatusCode.OK, signing.StatusCode);
-
-        using (var wrong = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "0000" }))
-            Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
-        using (var still = await leader.GetAsync($"/api/patients/{patient}"))
-            Assert.Equal(HttpStatusCode.Locked, still.StatusCode);
-
-        using (
-            var unlocked = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "135790" })
-        )
-            Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
-        using (var back = await leader.GetAsync($"/api/patients/{patient}"))
-            Assert.Equal(HttpStatusCode.OK, back.StatusCode);
-        using (var ended = await leader.GetAsync("/api/signing/session"))
-            Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
-
-        // An invalid/expired signing cookie is removed by the middleware and does not lock the team API.
-        using var stale = new HttpRequestMessage(HttpMethod.Get, $"/api/patients/{patient}");
-        stale.Headers.Add("Cookie", "__Host-GabineteFlow-Signing=tampered-or-expired-value");
-        using var recovered = await leader.SendAsync(stale);
-        Assert.Equal(HttpStatusCode.OK, recovered.StatusCode);
-        Assert.Contains(
-            recovered.Headers.GetValues("Set-Cookie"),
-            c => c.StartsWith("__Host-GabineteFlow-Signing=;", StringComparison.Ordinal)
-        );
-    }
-
-    [PostgresFact]
-    public async Task A_session_closed_from_another_device_keeps_the_tablet_locked_until_the_pin_exit()
-    {
-        await using var world = await CreateWorld();
-        using var leader = await Login(world);
-        var leaderMember = await LeaderMember(leader);
-        using (
-            var pin = await Send(
-                leader,
-                HttpMethod.Put,
-                $"/api/team/members/{leaderMember}/pin",
-                new { pin = "135790" }
-            )
-        )
-            Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
-        var patient = await Patient(leader);
-        var (id, secret) = await CreateRequest(leader, patient);
-        using var tablet = await Login(world);
-        using (var opened = await Open(tablet, id, secret))
-            Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
-
-        using (
-            var cancel = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
-        )
-            Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
-        using (var gone = await tablet.GetAsync("/api/signing/session"))
-            Assert.Equal(HttpStatusCode.Unauthorized, gone.StatusCode);
-        using (var locked = await tablet.GetAsync($"/api/patients/{patient}"))
-            Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
-
-        using (
-            var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
-        )
-            Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
-        using (var back = await tablet.GetAsync($"/api/patients/{patient}"))
-            Assert.Equal(HttpStatusCode.OK, back.StatusCode);
-        var request = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/signing-requests/{id}");
-        Assert.Equal("Cancelled", request.GetProperty("status").GetString());
-        Assert.Equal("Cancelled", request.GetProperty("statusReason").GetString());
-    }
-
-    [PostgresFact]
     public async Task Revocation_is_a_new_event_that_updates_consent_and_keeps_the_proof_and_export_includes_it()
     {
         await using var world = await CreateWorld();
@@ -798,6 +694,114 @@ public sealed class SigningTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.Conflict, copy.StatusCode);
         using (var session = await signedTablet.GetAsync("/api/signing/session"))
             Assert.Equal(HttpStatusCode.Conflict, session.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task An_identical_replay_after_signing_still_revalidates_patient_and_module()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var patient = await Patient(leader);
+        var (id, secret) = await CreateRequest(leader, patient);
+        using var tablet = await OpenedTablet(world, id, secret);
+        var hash = (await Preview(tablet, false, false)).GetProperty("renderedSha256").GetString()!;
+        var body = SignBody(false, false, hash);
+        using (var signed = await SendSigning(tablet, "/api/signing/session/sign", body))
+            Assert.Equal(HttpStatusCode.Created, signed.StatusCode);
+
+        await Archive(leader, patient);
+
+        // The replay is a session call like any other: archived patient answers 409, not the stored receipt.
+        using var replay = await SendSigning(tablet, "/api/signing/session/sign", body);
+        Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+        Assert.Contains("PatientInactive", await replay.Content.ReadAsStringAsync());
+    }
+
+    [PostgresFact]
+    public async Task Session_reads_answer_403_with_module_not_licensed_code_when_core_is_unlicensed()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var patient = await Patient(leader);
+        var (id, secret) = await CreateRequest(leader, patient);
+        using var tablet = await OpenedTablet(world, id, secret);
+
+        await using (
+            var admin = new AdminDbContext(
+                new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+            )
+        )
+        {
+            var core = await admin.SubscriptionModules.SingleAsync(x => x.ModuleCode == "Core");
+            core.Deactivate();
+            await admin.SaveChangesAsync();
+        }
+
+        using var session = await tablet.GetAsync("/api/signing/session");
+        Assert.Equal(HttpStatusCode.Forbidden, session.StatusCode);
+        var problem = await session.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ModuleNotLicensed", problem.GetProperty("code").GetString());
+    }
+
+    [PostgresFact]
+    public async Task Signing_is_refused_when_the_witness_lost_access_to_the_workspace()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var reception = await Employee(world, leader, "Reception");
+        var patient = await Patient(leader);
+
+        // The leader keeps a usable exit PIN and asks the reception member to witness the request.
+        var me = await leader.GetFromJsonAsync<JsonElement>("/api/auth/me");
+        var leaderStaffId = me.GetProperty("staffMemberId").GetGuid();
+        if (!me.GetProperty("hasSigningPin").GetBoolean())
+        {
+            using var setPin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{leaderStaffId}/pin",
+                new { pin = "135790" }
+            );
+            Assert.Equal(HttpStatusCode.NoContent, setPin.StatusCode);
+        }
+        using var created = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/documents/signing-requests",
+            new { patientId = patient, witnessStaffMemberId = reception.Id }
+        );
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var body = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = body.GetProperty("requestId").GetGuid();
+        var secret = body.GetProperty("accessSecret").GetString()!;
+
+        var members = await leader.GetFromJsonAsync<PagedResult<TeamMemberView>>("/api/team/members");
+        var witnessUserId = members!.Items.Single(x => x.Id == reception.Id).UserId;
+        await using (
+            var admin = new AdminDbContext(
+                new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+            )
+        )
+        {
+            var accesses = await admin
+                .EstablishmentAccesses.Where(x =>
+                    x.EstablishmentId == world.Clinic && x.UserId == witnessUserId
+                )
+                .ToListAsync();
+            foreach (var access in accesses)
+                access.Revoke();
+            await admin.SaveChangesAsync();
+        }
+
+        using var tablet = await OpenedTablet(world, id, secret);
+        var hash = (await Preview(tablet, false, false)).GetProperty("renderedSha256").GetString()!;
+        using var signed = await SendSigning(
+            tablet,
+            "/api/signing/session/sign",
+            SignBody(false, false, hash)
+        );
+        Assert.Equal(HttpStatusCode.Conflict, signed.StatusCode);
+        Assert.Contains("WitnessInactive", await signed.Content.ReadAsStringAsync());
     }
 
     [PostgresFact]
@@ -950,6 +954,59 @@ public sealed class SigningTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Setting_a_pin_on_an_inactive_collaborator_is_refused()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var reception = await Employee(world, leader, "Reception");
+        var members = await leader.GetFromJsonAsync<PagedResult<TeamMemberView>>("/api/team/members");
+        var member = members!.Items.Single(x => x.Id == reception.Id);
+        using (
+            var deactivate = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{reception.Id}",
+                new UpdateTeamMember(member.Name, false, member.TransferBufferMinutes, member.Version)
+            )
+        )
+            Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+
+        using (
+            var pin = await Send(
+                leader,
+                HttpMethod.Put,
+                $"/api/team/members/{reception.Id}/pin",
+                new { pin = "2468" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.NotFound, pin.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Concurrent_first_time_pin_sets_do_not_conflict()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var reception = await Employee(world, leader, "Reception");
+
+        var responses = await Task.WhenAll(
+            Enumerable
+                .Range(0, 6)
+                .Select(i =>
+                    Send(
+                        leader,
+                        HttpMethod.Put,
+                        $"/api/team/members/{reception.Id}/pin",
+                        new { pin = $"1234{i}" }
+                    )
+                )
+        );
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode));
+        foreach (var response in responses)
+            response.Dispose();
+    }
+
+    [PostgresFact]
     public async Task Creating_or_opening_without_a_usable_exit_pin_is_refused_and_abandon_logs_out_both_sessions()
     {
         await using var world = await CreateWorld();
@@ -1093,7 +1150,17 @@ public sealed class SigningTests : IAsyncLifetime
         return (member.Id, username);
     }
 
-    private sealed class TenantFactory(string connection) : WebApplicationFactory<Program>
+    private sealed class MutableTimeProvider(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset current = start;
+
+        public override DateTimeOffset GetUtcNow() => current;
+
+        public void Advance(TimeSpan delta) => current = current.Add(delta);
+    }
+
+    private sealed class TenantFactory(string connection, TimeProvider? clock = null)
+        : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -1106,6 +1173,17 @@ public sealed class SigningTests : IAsyncLifetime
                 "DataProtection:Path",
                 Path.Combine(Path.GetTempPath(), "gabineteflow-test-keys")
             );
+            if (clock is not null)
+            {
+                builder.ConfigureServices(services =>
+                {
+                    services.RemoveAll<TimeProvider>();
+                    services.AddSingleton(clock);
+                    services.PostConfigureAll<CookieAuthenticationOptions>(o => o.TimeProvider = clock);
+                    services.ConfigureApplicationCookie(o => o.ExpireTimeSpan = TimeSpan.FromHours(10));
+                    services.Configure<SecurityStampValidatorOptions>(o => o.TimeProvider = clock);
+                });
+            }
         }
     }
 
@@ -1118,9 +1196,9 @@ public sealed class SigningTests : IAsyncLifetime
         public ValueTask DisposeAsync() => Factory.DisposeAsync();
     }
 
-    private async Task<World> CreateWorld()
+    private async Task<World> CreateWorld(TimeProvider? clock = null)
     {
-        var now = DateTimeOffset.UtcNow;
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
         var org = new Organization(Guid.NewGuid(), "Signing organization", null, null, now);
         var clinic = Guid.NewGuid();
         var secondClinic = Guid.NewGuid();
@@ -1155,7 +1233,7 @@ public sealed class SigningTests : IAsyncLifetime
             new OrganizationLeader(org.Id, adminId)
         );
         await admin.SaveChangesAsync();
-        return new(new TenantFactory(fixture.Connection), clinic, secondClinic);
+        return new(new TenantFactory(fixture.Connection, clock), clinic, secondClinic);
     }
 
     private static async Task<HttpResponseMessage> Send(

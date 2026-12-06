@@ -106,5 +106,5 @@ public interface IDocumentSigningService
 
     /// <summary>True while the cookie still names the session of an existing request; the team API stays locked
     /// on that device until the PIN exit removes the cookie.</summary>
-    Task<bool> IsSessionCookieCurrentAsync(SigningSessionClaims session, CancellationToken ct);
+    Task<bool> IsTabletLockedAsync(SigningSessionClaims session, CancellationToken ct);
 }
