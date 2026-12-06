@@ -13,6 +13,31 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 public sealed partial class CommunicationsConcurrencyTests
 {
     [PostgresFact]
+    public async Task Outbox_restore_override_keeps_live_sms_pending_without_contacting_provider()
+    {
+        var (_, _, _, id, _) = await SeedAppointmentWithReminderAsync("+351912100006", dueNow: true);
+        var now = new DateTimeOffset(DateTime.UtcNow.Date.AddDays(1).AddHours(12), TimeSpan.Zero);
+        var sent = new List<Guid>();
+        var sms = new ControllableSmsGateway
+        {
+            OnSendAsync = (message, _) =>
+            {
+                sent.Add(message.MessageId);
+                return Task.FromResult(new GatewayResult(DeliveryOutcome.Accepted, "synthetic"));
+            },
+        };
+        await using var host = CreateBalanceHost(sms, new StaticClock(now), mode: "Live", deliveryOverride: "Off");
+
+        Assert.Equal(0, await host.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default));
+        Assert.Empty(sent);
+        await using var scope = host.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var message = await db.Set<OutboxMessage>().SingleAsync(x => x.Id == id);
+        Assert.Equal(OutboxMessageStatus.Pending, message.Status);
+        Assert.Equal(0, message.AttemptCount);
+    }
+
+    [PostgresFact]
     public async Task SmsBalance_allows_one_first_read_across_hosts_and_enforces_cooldown_from_persisted_check()
     {
         var company = Guid.NewGuid();
@@ -171,7 +196,8 @@ public sealed partial class CommunicationsConcurrencyTests
         ControllableSmsGateway sms,
         TimeProvider clock,
         bool stored = true,
-        string? mode = "Sandbox"
+        string? mode = "Sandbox",
+        string? deliveryOverride = null
     ) =>
         fixture.Factory.WithWebHostBuilder(builder =>
         {
@@ -183,6 +209,7 @@ public sealed partial class CommunicationsConcurrencyTests
                         new Dictionary<string, string?>(new SavedBalanceAccount("Sandbox").Settings)
                         {
                             ["USendit:Username"] = "platform-user",
+                            ["GF_DELIVERY_OVERRIDE"] = deliveryOverride,
                             ["Communications:RecipientHashKey"] =
                                 "test-only-stable-hmac-key-at-least-32-characters",
                             ["Communications:AllowedRecipients:0"] = "+351912100006",
@@ -211,6 +238,7 @@ public sealed partial class CommunicationsConcurrencyTests
                 ["USendit:Username"] = "company-user",
                 ["USendit:Password"] = "test-password",
                 ["USendit:Sender"] = "Gabinete",
+                ["USendit:Endpoint"] = mode == "Live" ? DeliveryConfiguration.UsenditProductionEndpoint : null,
                 ["USendit:CreditsPerSegmentPortugal"] = "1",
                 ["USendit:CreditsPerSegmentInternational"] = "4",
                 ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "100",

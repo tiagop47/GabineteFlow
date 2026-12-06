@@ -80,6 +80,8 @@ internal sealed partial class OutboxProcessor(
 
     public async Task<int> ProcessBatchAsync(CancellationToken ct)
     {
+        if (DeliveryConfiguration.DeliveryPaused(configuration))
+            return 0;
         if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
             return 0;
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -167,6 +169,8 @@ internal sealed partial class OutboxProcessor(
 
     public async Task<int> ReconcileAsync(CancellationToken ct)
     {
+        if (DeliveryConfiguration.DeliveryPaused(configuration))
+            return 0;
         if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
             return 0;
         await using var scope = scopeFactory.CreateAsyncScope();
