@@ -2,9 +2,12 @@ using GabineteFlow.Api.Signing;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace GabineteFlow.Api.Controllers;
 
@@ -14,7 +17,11 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/signing/session")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class SigningSessionOpenController(IDocumentSigningService signing) : ControllerBase
+public sealed class SigningSessionOpenController(
+    IDocumentSigningService signing,
+    IOptionsMonitor<CookieAuthenticationOptions> cookieOptions,
+    TimeProvider clock
+) : ControllerBase
 {
     // The one-use secret travels in the body only.
     [HttpPost("open")]
@@ -30,7 +37,9 @@ public sealed class SigningSessionOpenController(IDocumentSigningService signing
             {
                 IsPersistent = false,
                 AllowRefresh = false,
-                ExpiresUtc = ticket.CookieExpiresAtUtc,
+                // The tablet lock must outlive the team ticket, even after the signing request expires.
+                ExpiresUtc =
+                    clock.GetUtcNow() + cookieOptions.Get(IdentityConstants.ApplicationScheme).ExpireTimeSpan,
             }
         );
         return NoContent();
