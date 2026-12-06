@@ -165,6 +165,20 @@ public sealed partial class DocumentSigningService
         );
     }
 
+    /// <summary>Minimal metadata for the PIN exit of a request that may already be closed: the session GET
+    /// answers 410/409 there, but the tablet still has to offer the witness and the issuer.</summary>
+    public async Task<SigningSessionExitOptions> GetExitOptionsAsync(
+        SigningSessionClaims session,
+        CancellationToken ct
+    )
+    {
+        var head = await SessionHeadAsync(session, ct);
+        return new(
+            head.CreatedByStaffMemberId.HasValue
+                && head.CreatedByStaffMemberId.Value != head.WitnessStaffMemberId
+        );
+    }
+
     public async Task<SigningPreview> PreviewAsync(
         SigningSessionClaims session,
         SigningPreviewRequest request,

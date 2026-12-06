@@ -98,6 +98,9 @@ public interface IDocumentSigningService
 
     Task<SignedDocumentCopy> GetSessionCopyAsync(SigningSessionClaims session, CancellationToken ct);
 
+    /// <summary>Exit options for the PIN dialog; works on closed requests, unlike <see cref="GetSessionAsync"/>.</summary>
+    Task<SigningSessionExitOptions> GetExitOptionsAsync(SigningSessionClaims session, CancellationToken ct);
+
     /// <summary>Accepts a session whose request was closed elsewhere too: only the PIN clears its cookie.</summary>
     Task UnlockAsync(SigningSessionClaims session, SigningUnlockRequest request, CancellationToken ct);
 

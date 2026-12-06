@@ -235,6 +235,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await expiredFixture.whenStable();
     expiredFixture.detectChanges();
     expect(expiredFixture.nativeElement.textContent).toContain('expirou');
@@ -244,6 +246,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningRequestCancelled' }, { status: 409, statusText: 'Conflict' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await cancelledFixture.whenStable();
     cancelledFixture.detectChanges();
     expect(cancelledFixture.nativeElement.textContent).toContain('cancelado');
@@ -258,6 +262,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -308,6 +314,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -362,6 +370,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -395,12 +405,62 @@ describe('SigningSession', () => {
       .flush({ code: 'SigningSessionInvalid' }, { status: 401, statusText: 'Unauthorized' });
     await Promise.resolve();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'still-locked-csrf' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('cancelado');
     expect(fixture.nativeElement.textContent).toContain('Sair com PIN de funcionário');
     fixture.destroy();
+  });
+
+  it('offers the issuer exit after a reload on an expired request when exit-options says so', async () => {
+    const restoreSpy = vi.spyOn(auth, 'restore').mockResolvedValue(false);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Emissor do pedido');
+    expect(el.textContent).toContain('Testemunha do pedido');
+
+    const issuerRadio = el.querySelector<HTMLInputElement>('input[name="unlock-actor"]')!;
+    issuerRadio.click();
+    fixture.detectChanges();
+
+    const pinInput = el.querySelector('input[type="password"]') as HTMLInputElement;
+    pinInput.value = '135790';
+    pinInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    http.expectOne('/api/signing/session/csrf').flush({ token: 'issuer-csrf' });
+    const unlockReq = http.expectOne('/api/signing/session/unlock');
+    expect(unlockReq.request.body).toEqual({ actor: 'issuer', pin: '135790' });
+    unlockReq.flush(null);
+
+    await fixture.whenStable();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+    fixture.destroy();
+    restoreSpy.mockRestore();
+    navSpy.mockRestore();
   });
 
   it('offers issuer vs witness after reload when hasDistinctIssuer is true and supports abandon to /entrar', async () => {

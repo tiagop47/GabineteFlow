@@ -150,3 +150,7 @@ public sealed record SignDocumentRequest(
 public sealed record SigningReceipt(Guid SignedDocumentId, string DocumentSha256, DateTimeOffset SignedAtUtc);
 
 public sealed record SigningUnlockRequest(Guid? StaffMemberId, string? Pin, string? Actor = null);
+
+/// <summary>Who may leave the tablet on a closed request: minimal metadata for the PIN exit dialog,
+/// available even after the request expired or was cancelled.</summary>
+public sealed record SigningSessionExitOptions(bool HasDistinctIssuer);

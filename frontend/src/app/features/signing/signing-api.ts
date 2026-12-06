@@ -182,6 +182,14 @@ export class SigningApi {
     });
   }
 
+  /** Exit options of the PIN dialog; answers even when the request already expired or was cancelled. */
+  getExitOptions(): Observable<{ hasDistinctIssuer: boolean }> {
+    return this.http.get<{ hasDistinctIssuer: boolean }>('/api/signing/session/exit-options', {
+      withCredentials: true,
+      context: this.isolatedContext(),
+    });
+  }
+
   getSessionCsrf(): Observable<{ token: string }> {
     return this.http.get<{ token: string }>('/api/signing/session/csrf', {
       withCredentials: true,
