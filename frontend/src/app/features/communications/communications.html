@@ -120,10 +120,11 @@
     <div gfCard class="p-4">
       <dt class="text-xs text-muted">Créditos SMS</dt>
       <dd class="m-0 mt-1 text-xl font-semibold">
-        {{ s.smsCreditsAvailable ?? '—' }}
-        <span class="block text-xs font-normal text-muted"
-          >{{ s.smsCreditsFromProvider ? 'saldo na uSendit' : 'atribuídos pela plataforma' }}</span
-        >
+        @if (s.smsCreditsFromProvider) {
+        <gf-sms-balance [initialBalance]="s" [ready]="smsChannelReady()" />
+        } @else { {{ s.smsCreditsAvailable ?? '—' }}
+        <span class="block text-xs font-normal text-muted">atribuídos pela plataforma</span>
+        }
       </dd>
     </div>
   </dl>

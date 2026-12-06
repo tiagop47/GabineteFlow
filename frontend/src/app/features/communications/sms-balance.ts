@@ -1,0 +1,110 @@
+import { HttpClient } from '@angular/common/http';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DestroyRef,
+  inject,
+  input,
+  OnInit,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { firstValueFrom, map, timer } from 'rxjs';
+import { Session } from '../../core/auth';
+import { timeLabel } from '../../core/clinic-time';
+import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+
+export interface SmsBalanceView {
+  smsCreditsAvailable: number | null;
+  smsBalanceReadAt: string | null;
+  smsBalanceCheckedAt: string | null;
+  smsBalanceStatus: 'ok' | 'falhou' | 'desconhecido';
+  smsBalanceMessage: string | null;
+}
+
+const minimumRefreshMs = 2 * 60_000;
+
+@Component({
+  selector: 'gf-sms-balance',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [...UI_PRIMITIVES],
+  template: `
+    @let current = balance();
+    <div role="status">
+      @if (current.smsCreditsAvailable !== null) {
+        <span>{{ current.smsCreditsAvailable }}</span>
+      }
+      <span class="block text-xs font-normal text-muted">{{ readingLabel() }}</span>
+    </div>
+    @if (ready()) {
+      <button
+        gfButton
+        variant="quiet"
+        class="mt-1 text-sm"
+        [disabled]="loading()"
+        (click)="refresh()"
+      >
+        {{ loading() ? 'A atualizar…' : 'Atualizar saldo' }}
+      </button>
+    } @else {
+      <p class="m-0 mt-1 text-xs font-normal text-muted">
+        Disponível quando o canal SMS estiver ativo.
+      </p>
+    }
+    @if (error(); as message) {
+      <gf-alert class="text-sm font-normal" tone="danger">{{ message }}</gf-alert>
+    }
+  `,
+})
+export class SmsBalance implements OnInit {
+  readonly initialBalance = input.required<SmsBalanceView>();
+  readonly ready = input.required<boolean>();
+  private readonly http = inject(HttpClient);
+  private readonly session = inject(Session);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly updated = signal<SmsBalanceView | null>(null);
+  private readonly requestError = signal<string | null>(null);
+  private readonly now = toSignal(timer(0, 60_000).pipe(map(() => Date.now())), {
+    initialValue: Date.now(),
+  });
+  protected readonly loading = signal(false);
+  protected readonly balance = computed(() => this.updated() ?? this.initialBalance());
+  protected readonly error = computed(
+    () =>
+      this.requestError() ??
+      (this.balance().smsBalanceStatus === 'falhou' ? this.balance().smsBalanceMessage : null),
+  );
+  protected readonly readingLabel = computed(() => {
+    const { smsBalanceReadAt: readAt, smsBalanceStatus: status } = this.balance();
+    if (!readAt) return 'Saldo desconhecido';
+    const time = timeLabel(readAt, this.session.timeZone());
+    if (status !== 'ok') return `Saldo desconhecido · última leitura às ${time}`;
+    const minutes = Math.max(0, Math.floor((this.now() - Date.parse(readAt)) / 60_000));
+    return `Lido há ${minutes} min`;
+  });
+
+  ngOnInit(): void {
+    const checkedAt = this.initialBalance().smsBalanceCheckedAt;
+    if (!checkedAt || Date.now() - Date.parse(checkedAt) >= minimumRefreshMs) void this.refresh();
+  }
+
+  protected async refresh(): Promise<void> {
+    if (!this.ready() || this.loading()) return;
+    this.loading.set(true);
+    this.requestError.set(null);
+    try {
+      const current = await firstValueFrom(
+        this.http
+          .post<SmsBalanceView>('/api/communications/sms-balance/refresh', null)
+          .pipe(takeUntilDestroyed(this.destroyRef)),
+      );
+      this.updated.set(current);
+    } catch {
+      if (!this.destroyRef.destroyed)
+        this.requestError.set('Não foi possível atualizar o saldo de SMS. Tente novamente.');
+    } finally {
+      this.loading.set(false);
+    }
+  }
+}
