@@ -391,25 +391,25 @@
                             </div>
                             <div>
                                 <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Custo / Segmento PT (créditos) *</label>
-                                <input asp-for="USenditPricePortugal" type="number" step="0.01" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
+                                <input asp-for="USenditPricePortugal" type="number" step="1" min="1" max="2147483647" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
                             </div>
                             <div>
                                 <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Custo / Segmento Int. (créditos) *</label>
-                                <input asp-for="USenditPriceInternational" type="number" step="0.01" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
+                                <input asp-for="USenditPriceInternational" type="number" step="1" min="1" max="2147483647" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
                             </div>
                             <div>
                                 <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Limite Diário / Organização *</label>
-                                <input asp-for="USenditDailyLimitOrg" type="number" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
+                                <input asp-for="USenditDailyLimitOrg" type="number" step="1" min="1" max="2147483647" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
                             </div>
                         </div>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
                             <div>
                                 <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Limite Diário Plataforma *</label>
-                                <input asp-for="USenditDailyLimitPlatform" type="number" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
+                                <input asp-for="USenditDailyLimitPlatform" type="number" step="1" min="1" max="2147483647" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" required />
                             </div>
                             <div>
-                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Endpoint Personalizado (Opcional)</label>
+                                <label class="block text-[10px] uppercase font-bold text-zinc-600 mb-1">Endpoint oficial uSendit (opcional)</label>
                                 <input asp-for="USenditEndpoint" class="w-full px-3 py-2 border border-zinc-300 text-xs font-mono focus:outline-none focus:border-black focus:ring-1 focus:ring-black" placeholder="Vazio para usar o endpoint oficial do modo escolhido" />
                             </div>
                         </div>
