@@ -357,6 +357,8 @@ public sealed partial class TeamAdministrationService
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
+        // Preserve global lock order: Subscriptions -> Staff.
+        await LockOrganizationAsync(admin, ct);
         await StaffConcurrency.LockAsync(db, Workspace.OrganizationId, id, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
