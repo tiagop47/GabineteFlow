@@ -199,6 +199,7 @@ internal sealed class SmsBalanceReadingConfiguration : IEntityTypeConfiguration<
         builder.ToTable("sms_balance_readings", CommunicationsSchema.Name);
         builder.HasKey(x => x.OrganizationId);
         builder.Property(x => x.OrganizationId).ValueGeneratedNever();
+        builder.Property(x => x.AccountRevision).HasMaxLength(64);
         builder.Property(x => x.LastError).HasMaxLength(200);
     }
 }
