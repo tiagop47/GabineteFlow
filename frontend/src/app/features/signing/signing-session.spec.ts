@@ -235,6 +235,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await expiredFixture.whenStable();
     expiredFixture.detectChanges();
     expect(expiredFixture.nativeElement.textContent).toContain('expirou');
@@ -244,6 +246,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningRequestCancelled' }, { status: 409, statusText: 'Conflict' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await cancelledFixture.whenStable();
     cancelledFixture.detectChanges();
     expect(cancelledFixture.nativeElement.textContent).toContain('cancelado');
@@ -258,6 +262,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -278,7 +284,7 @@ describe('SigningSession', () => {
     http.expectOne('/api/signing/session/csrf').flush({ token: 'session-unlock-csrf' });
     const unlockReq = http.expectOne('/api/signing/session/unlock');
     expect(unlockReq.request.headers.get('X-CSRF-TOKEN')).toBe('session-unlock-csrf');
-    expect(unlockReq.request.body).toEqual({ staffMemberId: null, actor: null, pin: '123456' });
+    expect(unlockReq.request.body).toEqual({ actor: null, pin: '123456' });
     unlockReq.flush(null);
 
     await fixture.whenStable();
@@ -289,7 +295,7 @@ describe('SigningSession', () => {
     fixture.destroy();
   });
 
-  it('lets the operator pick who unlocks: the logged collaborator or the request witness', async () => {
+  it('never offers the logged collaborator: only the request witness or issuer can unlock', async () => {
     const session = TestBed.inject(Session);
     session.user.set({
       id: 'user-1',
@@ -308,6 +314,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -315,15 +323,11 @@ describe('SigningSession', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.textContent).toContain('Quem sai?');
-    const radios = Array.from(
-      el.querySelectorAll('input[name="unlock-actor"]') as NodeListOf<HTMLInputElement>,
-    );
-    expect(radios.length).toBe(2);
-    expect(el.textContent).toContain('Eu — Ana Receção');
-    expect(el.textContent).toContain('Testemunha do pedido');
-    // The logged collaborator is the default.
-    expect(radios[0].checked).toBe(true);
+    // Without a distinct issuer the dialog asks straight for the witness PIN: no staff picker at all.
+    expect(el.textContent).not.toContain('Quem sai?');
+    expect(el.textContent).not.toContain('Eu —');
+    expect(el.textContent).toContain('PIN da testemunha do pedido');
+    expect(el.querySelectorAll('input[name="unlock-actor"]').length).toBe(0);
 
     const pinInput = el.querySelector('input[type="password"]') as HTMLInputElement;
     pinInput.value = '1234';
@@ -333,9 +337,9 @@ describe('SigningSession', () => {
     (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
     fixture.detectChanges();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'unlock-csrf' });
-    const selfReq = http.expectOne('/api/signing/session/unlock');
-    expect(selfReq.request.body).toEqual({ staffMemberId: 'staff-9', actor: null, pin: '1234' });
-    selfReq.flush(null);
+    const unlockReq = http.expectOne('/api/signing/session/unlock');
+    expect(unlockReq.request.body).toEqual({ actor: null, pin: '1234' });
+    unlockReq.flush(null);
 
     await fixture.whenStable();
     await Promise.resolve();
@@ -347,7 +351,7 @@ describe('SigningSession', () => {
     navSpy.mockRestore();
   });
 
-  it('sends no staffMemberId for the witness and explains PIN failures', async () => {
+  it('sends the witness unlock and explains PIN failures', async () => {
     const session = TestBed.inject(Session);
     session.user.set({
       id: 'user-1',
@@ -366,6 +370,8 @@ describe('SigningSession', () => {
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -373,12 +379,6 @@ describe('SigningSession', () => {
     fixture.detectChanges();
 
     const el = fixture.nativeElement as HTMLElement;
-    const radios = Array.from(
-      el.querySelectorAll('input[name="unlock-actor"]') as NodeListOf<HTMLInputElement>,
-    );
-    radios[1].click();
-    fixture.detectChanges();
-
     const pinInput = el.querySelector('input[type="password"]') as HTMLInputElement;
     pinInput.value = '9999';
     pinInput.dispatchEvent(new Event('input'));
@@ -387,9 +387,9 @@ describe('SigningSession', () => {
     (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
     fixture.detectChanges();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'unlock-csrf' });
-    const witnessReq = http.expectOne('/api/signing/session/unlock');
-    expect(witnessReq.request.body).toEqual({ staffMemberId: null, actor: null, pin: '9999' });
-    witnessReq.flush({ code: 'PinRefused' }, { status: 403, statusText: 'Forbidden' });
+    const unlockReq = http.expectOne('/api/signing/session/unlock');
+    expect(unlockReq.request.body).toEqual({ actor: null, pin: '9999' });
+    unlockReq.flush({ code: 'PinRefused' }, { status: 403, statusText: 'Forbidden' });
     await fixture.whenStable();
     fixture.detectChanges();
 
@@ -405,12 +405,62 @@ describe('SigningSession', () => {
       .flush({ code: 'SigningSessionInvalid' }, { status: 401, statusText: 'Unauthorized' });
     await Promise.resolve();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'still-locked-csrf' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
     await fixture.whenStable();
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('cancelado');
     expect(fixture.nativeElement.textContent).toContain('Sair com PIN de funcionário');
     fixture.destroy();
+  });
+
+  it('offers the issuer exit after a reload on an expired request when exit-options says so', async () => {
+    const restoreSpy = vi.spyOn(auth, 'restore').mockResolvedValue(false);
+    const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http
+      .expectOne('/api/signing/session')
+      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
+    await Promise.resolve();
+    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.textContent).toContain('Emissor do pedido');
+    expect(el.textContent).toContain('Testemunha do pedido');
+
+    const issuerRadio = el.querySelector<HTMLInputElement>('input[name="unlock-actor"]')!;
+    issuerRadio.click();
+    fixture.detectChanges();
+
+    const pinInput = el.querySelector('input[type="password"]') as HTMLInputElement;
+    pinInput.value = '135790';
+    pinInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (el.querySelector('form') as HTMLFormElement).dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    http.expectOne('/api/signing/session/csrf').flush({ token: 'issuer-csrf' });
+    const unlockReq = http.expectOne('/api/signing/session/unlock');
+    expect(unlockReq.request.body).toEqual({ actor: 'issuer', pin: '135790' });
+    unlockReq.flush(null);
+
+    await fixture.whenStable();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+    fixture.destroy();
+    restoreSpy.mockRestore();
+    navSpy.mockRestore();
   });
 
   it('offers issuer vs witness after reload when hasDistinctIssuer is true and supports abandon to /entrar', async () => {

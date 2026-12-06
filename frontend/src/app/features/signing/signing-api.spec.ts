@@ -110,7 +110,7 @@ describe('SigningApi', () => {
   });
 
   it('fetches CSRF from /api/signing/session/csrf when unlocking without an existing session token', () => {
-    api.unlock({ staffMemberId: null, pin: '123456' }).subscribe();
+    api.unlock({ pin: '123456' }).subscribe();
 
     const csrfReq = http.expectOne('/api/signing/session/csrf');
     expect(csrfReq.request.withCredentials).toBe(true);
@@ -124,7 +124,7 @@ describe('SigningApi', () => {
     expect(unlockReq.request.context.get(PUBLIC_ANONYMOUS)).toBe(true);
     expect(unlockReq.request.headers.get('X-CSRF-TOKEN')).toBe('session-csrf-unlock');
     expect(unlockReq.request.headers.has('X-Establishment-Id')).toBe(false);
-    expect(unlockReq.request.body).toEqual({ staffMemberId: null, pin: '123456' });
+    expect(unlockReq.request.body).toEqual({ pin: '123456' });
     unlockReq.flush(null);
   });
 });
