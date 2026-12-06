@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -240,6 +241,38 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         using var opened = await PostAsync(client, Event(ignored, "email.opened"));
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
         Assert.Equal(OutboxMessageStatus.Accepted, await StatusAsync(ignored));
+    }
+
+    [PostgresFact]
+    public async Task A_signed_bounce_is_counted_once_in_communications_health()
+    {
+        await using var host = fixture.Factory.WithWebHostBuilder(b =>
+            b.UseSetting("Resend:WebhookSigningSecret", Secret)
+        );
+        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
+        using var login = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+        {
+            Content = JsonContent.Create(new { username = "admin", password = fixture.Password }),
+        };
+        login.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+        using var session = await client.SendAsync(login);
+        Assert.Equal(HttpStatusCode.NoContent, session.StatusCode);
+
+        const string healthUrl = "/api/communications/health";
+        var before = await client.GetFromJsonAsync<CommunicationsHealthDto>(healthUrl);
+        var id = await CreateAsync(OutboxMessageStatus.Accepted);
+        var body = Event(id, "email.bounced");
+        var callback = "msg_" + Guid.NewGuid().ToString("N");
+        using var posted = await PostAsync(client, body, svixId: callback);
+        using var replayed = await PostAsync(client, body, svixId: callback);
+        Assert.Equal(HttpStatusCode.OK, posted.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, replayed.StatusCode);
+        Assert.Equal(OutboxMessageStatus.Failed, await StatusAsync(id));
+
+        var after = await client.GetFromJsonAsync<CommunicationsHealthDto>(healthUrl);
+        Assert.Equal(before!.FailedLast24Hours + 1, after!.FailedLast24Hours);
+        Assert.Contains(after.RecentFailures, failure => failure.Reason == "resend_email_bounced");
     }
 
     [PostgresFact]
