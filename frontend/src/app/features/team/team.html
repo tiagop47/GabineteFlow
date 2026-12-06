@@ -576,7 +576,7 @@
   <gf-staff-pin-section
     [staffMemberId]="member.id"
     [memberName]="member.name"
-    [canSetPin]="member.active"
+    [canSetPin]="member.canHoldSigningPin === true"
     [disabled]="busy()"
   />
   } @if (!isLeaderSelf(member) || member.userId !== session.user()?.id) {

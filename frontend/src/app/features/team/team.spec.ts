@@ -1509,6 +1509,7 @@ describe('Equipa e Gabinetes da organização', () => {
       transferBufferMinutes: 0,
       version: 1,
       assignments: [],
+      canHoldSigningPin: true,
     };
     mockTeamApi.list.mockReturnValue(
       of({ items: [member], page: 1, pageSize: 20, totalCount: 1, totalPages: 1 }),
