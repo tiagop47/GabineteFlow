@@ -175,7 +175,8 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         Guid serviceId,
         Guid practitionerId,
         DateTimeOffset slot,
-        string tag
+        string tag,
+        string? portalOwnerId = null
     )
     {
         var context = new ClinicContext(fixture.ClinicId, OnlineBookingService.Actor);
@@ -192,7 +193,8 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
             new ScheduleAppointment(unverified.Id, serviceId, practitionerId, slot.ToString("O")),
             $"seed-{tag}-{Guid.NewGuid():N}",
             default,
-            onlineRequest: true
+            onlineRequest: true,
+            portalOwnerId: portalOwnerId
         );
         return (created.Appointment.Id, unverified.Id);
     }

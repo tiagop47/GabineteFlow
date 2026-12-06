@@ -2,6 +2,7 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -11,16 +12,22 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed partial class SchedulingConcurrencyTests
 {
-    [PostgresFact]
-    public async Task Appointment_update_waits_for_the_patient_linked_by_concurrent_approval()
+    [PostgresTheory]
+    [InlineData("update")]
+    [InlineData("propose")]
+    [InlineData("accept")]
+    [InlineData("decline")]
+    public async Task Appointment_action_waits_for_the_patient_linked_by_concurrent_approval(string action)
     {
-        var seed = await SeedBookableSetupAsync("update-patient-lock");
+        const string owner = "portal-patient-lock";
+        var seed = await SeedBookableSetupAsync($"{action}-patient-lock");
         var (appointmentId, _) = await SeedPendingRequestAsync(
             seed.OrganizationId,
             seed.ServiceId,
             seed.PractitionerId,
             seed.Slot,
-            "update-patient-lock"
+            $"{action}-patient-lock",
+            owner
         );
         var patient = new Patient(seed.OrganizationId, "Cliente da atualização", DateTimeOffset.UtcNow);
         await using var monitor = Database();
@@ -53,14 +60,27 @@ public sealed partial class SchedulingConcurrencyTests
         {
             await pause.Reached.Task.WaitAsync(ct);
             var patientLock = patientDb.Database.AdvisoryLockAsync($"schedule-patient:{patient.Id}", ct);
-            var update = new ClinicRepository(updateDb, TimeProvider.System).UpdateAppointmentAsync(
-                context,
-                appointmentId,
-                2,
-                appointment => appointment.Transition(AppointmentStatus.Confirmed, DateTimeOffset.UtcNow),
-                "Appointment.Confirmed",
-                ct
-            );
+            var update =
+                action == "update"
+                    ? new ClinicRepository(updateDb, TimeProvider.System).UpdateAppointmentAsync(
+                        context,
+                        appointmentId,
+                        2,
+                        appointment =>
+                            appointment.Transition(AppointmentStatus.Confirmed, DateTimeOffset.UtcNow),
+                        "Appointment.Confirmed",
+                        ct
+                    )
+                    : AttemptProposalActionAsync(
+                        action,
+                        updateDb,
+                        context,
+                        appointmentId,
+                        owner,
+                        seed.OrganizationId,
+                        seed.Slot,
+                        ct
+                    );
             await WaitForBlockingBackendAsync(monitor, patientPid, approvalPid, patientLock, ct);
             await WaitForBlockingBackendAsync(monitor, updatePid, approvalPid, update, ct);
             pause.Continue.TrySetResult();
@@ -73,13 +93,67 @@ public sealed partial class SchedulingConcurrencyTests
             Assert.Equal(patient.Id, saved.PatientId);
 
             await patientTransaction.CommitAsync(ct);
-            var updated = await update;
-            Assert.Equal(AppointmentStatus.Confirmed, updated.Status);
-            Assert.Equal(patient.Id, updated.PatientId);
+            await update;
+            var final = await monitor.Appointments.AsNoTracking().SingleAsync(x => x.Id == appointmentId, ct);
+            Assert.Equal(
+                action == "update" ? AppointmentStatus.Confirmed : AppointmentStatus.Scheduled,
+                final.Status
+            );
+            Assert.Equal(patient.Id, final.PatientId);
         }
         finally
         {
             pause.Continue.TrySetResult();
+        }
+    }
+
+    private static async Task AttemptProposalActionAsync(
+        string action,
+        ApplicationDbContext db,
+        ClinicContext context,
+        Guid appointmentId,
+        string owner,
+        Guid organization,
+        DateTimeOffset slot,
+        CancellationToken ct
+    )
+    {
+        var repository = new OnlineBookingRepository(db);
+        var target = new PublicBookingTarget(context.ClinicId, organization);
+        var now = DateTimeOffset.UtcNow;
+        switch (action)
+        {
+            case "propose":
+                await Assert.ThrowsAsync<ConflictException>(() =>
+                    repository.ProposeAsync(context, appointmentId, 2, slot.AddHours(1), now, ct)
+                );
+                break;
+            case "accept":
+                await Assert.ThrowsAsync<NotFoundException>(() =>
+                    repository.AcceptProposalAsync(
+                        target,
+                        owner,
+                        appointmentId,
+                        1,
+                        now,
+                        _ => Task.FromResult(false),
+                        ct
+                    )
+                );
+                break;
+            case "decline":
+                await Assert.ThrowsAsync<NotFoundException>(() =>
+                    repository.DeclineProposalAsync(
+                        target,
+                        owner,
+                        appointmentId,
+                        1,
+                        now,
+                        _ => Task.FromResult(false),
+                        ct
+                    )
+                );
+                break;
         }
     }
 
