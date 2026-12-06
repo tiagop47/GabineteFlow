@@ -230,11 +230,13 @@ internal sealed partial class OutboxProcessor
                 attempt.RefundReason = "SMS não enviado: " + denied;
             return null;
         }
-        if (!channelReady)
+        if (!channelReady || context.RetryReason is not null)
         {
             MarkNotAttempted(
                 message,
-                unreadyReason ?? "Canal por configurar; ver o estado dos envios em Comunicações.",
+                context.RetryReason
+                    ?? unreadyReason
+                    ?? "Canal por configurar; ver o estado dos envios em Comunicações.",
                 clock.GetUtcNow(),
                 context.RetryDeadline,
                 context.TimeZone

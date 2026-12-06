@@ -17,7 +17,7 @@ using Moq;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
-public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     private static int customerId = 10000;
 
@@ -128,6 +128,9 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
     private sealed class Gate : IDeliveryGate
     {
         public bool SendingEnabled { get; set; } = true;
+        public bool Ready { get; set; } = true;
+
+        public bool ChannelReady(string channel) => SendingEnabled && Ready;
     }
 
     private sealed class Sms : ISmsGateway

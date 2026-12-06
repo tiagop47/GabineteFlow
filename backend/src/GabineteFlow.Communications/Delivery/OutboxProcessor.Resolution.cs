@@ -1,5 +1,6 @@
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -18,7 +19,8 @@ internal sealed partial class OutboxProcessor
         Guid? PatientId = null,
         string? CurrentRecipient = null,
         string? TimeZone = null,
-        DateTimeOffset? RetryDeadline = null
+        DateTimeOffset? RetryDeadline = null,
+        string? RetryReason = null
     );
 
     private sealed record ResolvedRecipient(
@@ -26,7 +28,8 @@ internal sealed partial class OutboxProcessor
         RecipientPreferences Preferences,
         Guid? PatientId = null,
         string? CurrentRecipient = null,
-        DateTimeOffset? RetryDeadline = null
+        DateTimeOffset? RetryDeadline = null,
+        string? RetryReason = null
     )
     {
         public static ResolvedRecipient Deny(string reason) =>
@@ -100,7 +103,8 @@ internal sealed partial class OutboxProcessor
                 recipient.PatientId,
                 recipient.CurrentRecipient,
                 clinic.TimeZone,
-                recipient.RetryDeadline
+                recipient.RetryDeadline,
+                recipient.RetryReason
             )
             : Deny(decision.Code);
     }
@@ -337,23 +341,17 @@ internal sealed partial class OutboxProcessor
         if (patient is null || !patient.Active || patient.IsAnonymized)
             return ResolvedRecipient.Deny("paciente inexistente ou inativo");
 
-        // When the SMS channel is unready no send will happen; skip the external XD read so retries
-        // wait until RetryDeadline without hitting XD or burning the 5-attempt budget on XD errors.
-        if (channelReady)
-        {
-            var (birthDateError, birthDate) = await ResolveAuthoritativeBirthDateAsync(
-                services,
-                db,
-                message,
-                birthdayPatient,
-                patient.BirthDate,
-                ct
-            );
-            if (birthDateError is not null)
-                return ResolvedRecipient.Deny(birthDateError);
-            if (birthDate is null || !BirthdaySchedule.Matches(birthDate.Value, day))
-                return ResolvedRecipient.Deny("sem aniversário válido confirmado na origem da ficha");
-        }
+        var (birthDateError, retryReason) = await ValidateBirthdayDateAsync(
+            services,
+            db,
+            message,
+            patient,
+            day,
+            channelReady,
+            ct
+        );
+        if (birthDateError is not null)
+            return ResolvedRecipient.Deny(birthDateError);
 
         var (contactError, currentRecipient) = ResolveBirthdayContact(message, patient.Phone);
         if (contactError is not null)
@@ -371,7 +369,7 @@ internal sealed partial class OutboxProcessor
             new(false, granted?.BirthdaySmsAllowed ?? true),
             new(false, false)
         );
-        return new ResolvedRecipient(null, preferences, birthdayPatient, currentRecipient, end);
+        return new ResolvedRecipient(null, preferences, birthdayPatient, currentRecipient, end, retryReason);
     }
 
     private static (string? Error, Guid PatientId, DateOnly Day, DateTimeOffset End) ValidateBirthdayWindow(
@@ -413,45 +411,72 @@ internal sealed partial class OutboxProcessor
             .OrderByDescending(x => x.VerifiedAt)
             .ThenByDescending(x => x.Id);
 
-    private static async Task<(string? Error, DateOnly? BirthDate)> ResolveAuthoritativeBirthDateAsync(
+    private static async Task<(string? Error, string? RetryReason)> ValidateBirthdayDateAsync(
         IServiceProvider services,
         DbContext db,
         OutboxMessage message,
-        Guid birthdayPatient,
-        DateOnly? localBirthDate,
+        Patient patient,
+        DateOnly day,
+        bool channelReady,
         CancellationToken ct
     )
     {
         var link = await OrderAuthoritativeLinks(
                 db.Set<ExternalCustomerReference>().AsNoTracking(),
                 message.ClinicId,
-                birthdayPatient,
+                patient.Id,
                 message.BirthdayConnectionId
             )
             .FirstOrDefaultAsync(ct);
         if (link is not null)
         {
-            if (services.GetService<IBirthdaySource>() is not { } birthdaySource)
-                return ("fonte XD indisponível", null);
-            var snapshot = await birthdaySource.ReadAsync(message.ClinicId, [link.CustomerKey], ct);
-            if (snapshot.ConnectionId != link.ConnectionId)
-                return ("sem ligação XD atual", null);
-            var xdBirthDate = snapshot
-                .Customers.FirstOrDefault(x =>
-                    string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
-                )
-                ?.BirthDate;
-            return (null, xdBirthDate);
+            // While the SMS channel is down only the external read can wait.
+            if (!channelReady)
+                return (null, null);
+            return await ValidateXdBirthdayAsync(services, link, day, ct);
         }
 
         if (
             message.BirthdayConnectionId is not null
-            || await db.Set<ExternalCustomerReference>().AnyAsync(x => x.PatientId == birthdayPatient, ct)
+            || await db.Set<ExternalCustomerReference>().AnyAsync(x => x.PatientId == patient.Id, ct)
         )
             return ("ligação XD alterada ou noutro gabinete", null);
 
-        return (null, localBirthDate);
+        return (BirthdayDateError(patient.BirthDate, day), null);
     }
+
+    private static async Task<(string? Error, string? RetryReason)> ValidateXdBirthdayAsync(
+        IServiceProvider services,
+        ExternalCustomerReference link,
+        DateOnly day,
+        CancellationToken ct
+    )
+    {
+        if (services.GetService<IBirthdaySource>() is not { } birthdaySource)
+            return ("fonte XD indisponível", null);
+        BirthdaySourceSnapshot snapshot;
+        try
+        {
+            snapshot = await birthdaySource.ReadAsync(link.ClinicId, [link.CustomerKey], ct);
+        }
+        catch (XdUnavailableException)
+        {
+            return (null, "Não foi possível confirmar o aniversário no XD; nova tentativa automática.");
+        }
+        if (snapshot.ConnectionId != link.ConnectionId)
+            return ("sem ligação XD atual", null);
+        var birthDate = snapshot
+            .Customers.FirstOrDefault(x =>
+                string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
+            )
+            ?.BirthDate;
+        return (BirthdayDateError(birthDate, day), null);
+    }
+
+    private static string? BirthdayDateError(DateOnly? birthDate, DateOnly day) =>
+        birthDate is { } date && BirthdaySchedule.Matches(date, day)
+            ? null
+            : "sem aniversário válido confirmado na origem da ficha";
 
     private static (string? Error, string? CurrentRecipient) ResolveBirthdayContact(
         OutboxMessage message,
