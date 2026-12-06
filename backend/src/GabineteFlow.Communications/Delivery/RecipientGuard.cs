@@ -155,11 +155,18 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
     )
     {
         // Only a proven-safe outbox retry can claim this ID again. Recheck the interval for the current contact.
-        await using var command = new NpgsqlCommand(ReleaseReservationSql, connection, transaction);
+        await using var command = new NpgsqlCommand(ReleaseOwnedReservationSql, connection, transaction);
         command.Parameters.AddWithValue("messageId", messageId);
         command.Parameters.AddWithValue("organizationId", keys.OrganizationId);
         command.Parameters.AddWithValue("channel", keys.Channel);
         command.Parameters.AddWithValue("eventKey", keys.EventKey);
+        command.Parameters.AddWithValue("recipientKey", keys.RecipientKey);
+        command.Parameters.Add(
+            new NpgsqlParameter("clientKey", NpgsqlTypes.NpgsqlDbType.Text)
+            {
+                Value = (object?)keys.ClientKey ?? DBNull.Value,
+            }
+        );
         command.Parameters.AddWithValue("allowLegacyRelease", keys.AllowLegacyRelease);
         await command.ExecuteNonQueryAsync(ct);
     }
@@ -255,8 +262,8 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
     }
 
     // Prefer exact Id ownership. For proven-safe retries carrying a pre-deploy random-Id reservation,
-    // allow an EventKey fallback only when no other outbox message owns that reservation Id.
-    private const string ReleaseReservationSql = $"""
+    // allow an EventKey fallback only when recipient, client and non-ownership match this message.
+    private const string ReleaseOwnedReservationSql = $"""
         DELETE FROM {CommunicationsSchema.Name}.communication_reservations AS r
         WHERE r."OrganizationId" = @organizationId
           AND r."Channel" = @channel
@@ -265,12 +272,20 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
               r."Id" = @messageId
               OR (
                   @allowLegacyRelease
+                  AND r."RecipientKey" = @recipientKey
+                  AND r."ClientKey" IS NOT DISTINCT FROM @clientKey
                   AND NOT EXISTS (
                       SELECT 1 FROM {CommunicationsSchema.Name}.outbox_messages AS m
                       WHERE m."Id" = r."Id" AND m."Id" <> @messageId
                   )
               )
           )
+        """;
+
+    private const string ReleaseReservationSql = $"""
+        DELETE FROM {CommunicationsSchema.Name}.communication_reservations
+        WHERE "Id" = @messageId AND "OrganizationId" = @organizationId
+          AND "Channel" = @channel AND "EventKey" = @eventKey
         """;
 
     private static string EventHash(IConfiguration configuration, Guid organizationId, string eventKey)
@@ -322,7 +337,6 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
                 new NpgsqlParameter("organizationId", message.OrganizationId),
                 new NpgsqlParameter("channel", message.Channel.Trim().ToLowerInvariant()),
                 new NpgsqlParameter("eventKey", hash),
-                new NpgsqlParameter("allowLegacyRelease", message.AttemptCount > 0),
             ],
             ct
         );
