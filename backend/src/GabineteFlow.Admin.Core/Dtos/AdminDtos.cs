@@ -103,8 +103,7 @@ public sealed record ConfigureUSenditIntegrationRequest(
     decimal PricePerSegmentPortugal,
     decimal PricePerSegmentInternational,
     int DailyLimitOrg,
-    int DailyLimitPlatform,
-    string? Endpoint = null
+    int DailyLimitPlatform
 );
 
 public sealed record ConfigureResendIntegrationRequest(

@@ -219,6 +219,105 @@ public sealed class USenditCompanySelectionTests
         Assert.Empty(page.Integrations);
     }
 
+    [Fact]
+    public async Task Switching_saved_sandbox_account_to_live_saves_with_official_live_endpoint()
+    {
+        var repository = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Empresa GoLive", null, null, DateTimeOffset.UtcNow);
+        repository.Organizations.Add(org);
+        var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var integrations = new IntegrationAdminService(
+            repository,
+            TimeProvider.System,
+            secretProtection: protection
+        );
+        await integrations.ConfigureUSenditIntegrationAsync(
+            "actor",
+            org.Id,
+            null,
+            new("Gateway SMS", "subuser", "palavra-passe-ficticia", "Clinica", "Sandbox", 1, 4, 200, 1000),
+            default
+        );
+
+        var application = new AdminApplicationService(
+            repository,
+            TimeProvider.System,
+            new SubscriptionAdminService(repository, TimeProvider.System),
+            integrations
+        );
+        using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
+        var context = new DefaultHttpContext { RequestServices = services };
+        var page = new IndexModel(repository, application, protection)
+        {
+            PageContext = new PageContext { HttpContext = context },
+            TempData = new TempDataDictionary(context, Mock.Of<ITempDataProvider>()),
+        };
+
+        await page.OnGetAsync("usendit", default);
+        page.USenditMode = "Live";
+
+        var result = await page.OnPostSaveUSenditAsync(default);
+
+        Assert.IsType<RedirectToPageResult>(result);
+        Assert.Null(page.TempData["Error"]);
+        var stored = Assert.Single(repository.IntegrationConnections);
+        var saved = IntegrationConfigSerializer.DeserializeUSendit(
+            stored.EncryptedConfiguration,
+            org.Id,
+            protection
+        );
+        Assert.NotNull(saved);
+        Assert.Equal("Live", saved.Mode);
+        Assert.Equal("https://api.usendit.pt/v2/remoteusendit.asmx", saved.Endpoint);
+    }
+
+    [Theory]
+    [InlineData(nameof(IndexModel.USenditPricePortugal))]
+    [InlineData(nameof(IndexModel.USenditPriceInternational))]
+    [InlineData(nameof(IndexModel.USenditDailyLimitOrg))]
+    [InlineData(nameof(IndexModel.USenditDailyLimitPlatform))]
+    public async Task USendit_save_rejects_model_binding_errors_instead_of_saving_defaults(string field)
+    {
+        var repository = new InMemoryAdminRepository();
+        repository.Organizations.Add(
+            new Organization(Guid.NewGuid(), "Empresa", null, null, DateTimeOffset.UtcNow)
+        );
+        var page = CreatePage(repository);
+        page.USenditUsername = "utilizador-de-teste";
+        page.USenditPassword = "palavra-passe-ficticia";
+        page.USenditSenderName = "Clinica";
+        page.ModelState.AddModelError(field, "The value '3000000000' is not valid.");
+
+        var result = await page.OnPostSaveUSenditAsync(default);
+
+        Assert.IsType<PageResult>(result);
+        Assert.NotNull(page.TempData["Error"]);
+        Assert.Null(page.TempData["Success"]);
+        Assert.Empty(repository.IntegrationConnections);
+    }
+
+    [Theory]
+    [InlineData(nameof(IndexModel.Port))]
+    [InlineData(nameof(IndexModel.CustomerEntityType))]
+    public async Task Xd_save_rejects_model_binding_errors_instead_of_saving_defaults(string field)
+    {
+        var repository = new InMemoryAdminRepository();
+        repository.Organizations.Add(
+            new Organization(Guid.NewGuid(), "Empresa", null, null, DateTimeOffset.UtcNow)
+        );
+        var page = CreatePage(repository);
+        page.DbUser = "xd_integracao";
+        page.Password = "palavra-passe-ficticia";
+        page.ModelState.AddModelError(field, "The value '9999999999' is not valid.");
+
+        var result = await page.OnPostSaveAsync(default);
+
+        Assert.IsType<PageResult>(result);
+        Assert.NotNull(page.TempData["Error"]);
+        Assert.Null(page.TempData["Success"]);
+        Assert.Empty(repository.IntegrationConnections);
+    }
+
     private static IndexModel CreatePage(InMemoryAdminRepository repository)
     {
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());

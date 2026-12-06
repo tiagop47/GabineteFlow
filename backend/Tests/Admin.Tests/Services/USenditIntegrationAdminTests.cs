@@ -23,22 +23,9 @@ public sealed class USenditIntegrationAdminTests
         );
 
     [Theory]
-    [InlineData("Sandbox", null, "https://apitest.usendit.pt/v2/remoteusendit.asmx")]
-    [InlineData(
-        "Live",
-        " https://API.usendit.pt:443/v2/remoteusendit.asmx/ ",
-        "https://api.usendit.pt/v2/remoteusendit.asmx"
-    )]
-    [InlineData(
-        "Sandbox",
-        "https://apitest.usendit.pt/v2/remoteusendit.asmx/",
-        "https://apitest.usendit.pt/v2/remoteusendit.asmx"
-    )]
-    public async Task Saves_canonical_endpoint_for_selected_mode(
-        string mode,
-        string? endpoint,
-        string expected
-    )
+    [InlineData("Sandbox", "https://apitest.usendit.pt/v2/remoteusendit.asmx")]
+    [InlineData("Live", "https://api.usendit.pt/v2/remoteusendit.asmx")]
+    public async Task Saves_canonical_endpoint_for_selected_mode(string mode, string expected)
     {
         var repository = new InMemoryAdminRepository();
         var org = new Organization(Guid.NewGuid(), "Synthetic", null, null, DateTimeOffset.UtcNow);
@@ -57,8 +44,7 @@ public sealed class USenditIntegrationAdminTests
                     1,
                     4,
                     200,
-                    1000,
-                    endpoint
+                    1000
                 ),
                 default
             );
@@ -72,18 +58,10 @@ public sealed class USenditIntegrationAdminTests
     }
 
     [Theory]
-    [InlineData("Sandbox", "https://api.usendit.pt/v2/remoteusendit.asmx")]
-    [InlineData("Live", "https://apitest.usendit.pt/v2/remoteusendit.asmx")]
-    [InlineData("Live", "https://custom.usendit.api")]
-    [InlineData("Live", "http://api.usendit.pt/v2/remoteusendit.asmx")]
-    [InlineData("Live", "https://api.usendit.pt:8443/v2/remoteusendit.asmx")]
-    [InlineData("Live", "https://user@api.usendit.pt/v2/remoteusendit.asmx")]
-    [InlineData("Live", "https://api.usendit.pt/v2/remoteusendit.asmx?x=1")]
-    [InlineData("Live", "https://api.usendit.pt/v2/remoteusendit.asmx#fragment")]
-    public async Task Save_and_credential_test_reject_endpoint_outside_selected_mode(
-        string mode,
-        string endpoint
-    )
+    [InlineData("")]
+    [InlineData("Staging")]
+    [InlineData("live")]
+    public async Task Save_and_credential_test_reject_unsupported_mode(string mode)
     {
         var repository = new InMemoryAdminRepository();
         var org = new Organization(Guid.NewGuid(), "Synthetic", null, null, DateTimeOffset.UtcNow);
@@ -97,13 +75,12 @@ public sealed class USenditIntegrationAdminTests
             1,
             4,
             200,
-            1000,
-            endpoint
+            1000
         );
         var service = Service(repository);
         var result = await service.TestUSenditIntegrationAsync(request, default);
         Assert.False(result.Success);
-        Assert.Contains("endpoint oficial", result.Message);
+        Assert.Contains("Sandbox ou Live", result.Message);
         var error = await Assert.ThrowsAsync<AdminConflictException>(() =>
             service.ConfigureUSenditIntegrationAsync("actor", org.Id, null, request, default)
         );
@@ -139,8 +116,7 @@ public sealed class USenditIntegrationAdminTests
             1,
             4,
             200,
-            1000,
-            null
+            1000
         );
         var created = await service.ConfigureUSenditIntegrationAsync("actor", org.Id, null, request, default);
         var stored = Assert.Single(repository.IntegrationConnections);
@@ -184,8 +160,7 @@ public sealed class USenditIntegrationAdminTests
             1.0m,
             4.0m,
             250,
-            1500,
-            null
+            1500
         );
 
         var created = await service.ConfigureUSenditIntegrationAsync(
@@ -230,8 +205,7 @@ public sealed class USenditIntegrationAdminTests
             2m,
             5m,
             500,
-            2000,
-            "https://api.usendit.pt/v2/remoteusendit.asmx/"
+            2000
         );
 
         var updated = await service.ConfigureUSenditIntegrationAsync(
@@ -287,18 +261,7 @@ public sealed class USenditIntegrationAdminTests
 
         var service = Service(repository);
 
-        var req = new ConfigureUSenditIntegrationRequest(
-            "Hack",
-            "user",
-            "pw",
-            "Hacker",
-            "Live",
-            1,
-            1,
-            1,
-            1,
-            null
-        );
+        var req = new ConfigureUSenditIntegrationRequest("Hack", "user", "pw", "Hacker", "Live", 1, 1, 1, 1);
 
         await Assert.ThrowsAsync<AdminConflictException>(() =>
             service.ConfigureUSenditIntegrationAsync("actor", orgA.Id, connection.Id, req, default)
@@ -312,7 +275,7 @@ public sealed class USenditIntegrationAdminTests
         var service = Service(repository);
 
         var result = await service.TestUSenditIntegrationAsync(
-            new ConfigureUSenditIntegrationRequest("", "", "", "", "Sandbox", 1, 4, 100, 1000, null),
+            new ConfigureUSenditIntegrationRequest("", "", "", "", "Sandbox", 1, 4, 100, 1000),
             default
         );
 
@@ -343,8 +306,7 @@ public sealed class USenditIntegrationAdminTests
                     1,
                     4,
                     100,
-                    1000,
-                    null
+                    1000
                 ),
                 default
             )
@@ -363,8 +325,7 @@ public sealed class USenditIntegrationAdminTests
                     1,
                     4,
                     100,
-                    1000,
-                    null
+                    1000
                 ),
                 default
             )
@@ -374,18 +335,7 @@ public sealed class USenditIntegrationAdminTests
             "admin",
             org.Id,
             null,
-            new ConfigureUSenditIntegrationRequest(
-                "U",
-                "user",
-                "pw",
-                "Clinica",
-                "Sandbox",
-                1,
-                4,
-                200,
-                1000,
-                null
-            ),
+            new ConfigureUSenditIntegrationRequest("U", "user", "pw", "Clinica", "Sandbox", 1, 4, 200, 1000),
             default
         );
         var stored = repository.IntegrationConnections.Single(x => x.Id == created.Id);
@@ -414,8 +364,7 @@ public sealed class USenditIntegrationAdminTests
                     1,
                     4,
                     100,
-                    1000,
-                    null
+                    1000
                 ),
                 default
             )
@@ -445,12 +394,61 @@ public sealed class USenditIntegrationAdminTests
                     1,
                     4,
                     100,
-                    1000,
-                    null
+                    1000
                 ),
                 default
             )
         );
         Assert.Contains("uSendit", wrongProvider.Message);
+    }
+
+    [Fact]
+    public async Task Unreadable_configuration_reports_decryption_failure_instead_of_missing_password()
+    {
+        var repository = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Clínica SMS", null, null, DateTimeOffset.UtcNow);
+        repository.Organizations.Add(org);
+        var otherProtection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var encrypted = otherProtection.Protect(
+            org.Id,
+            IntegrationConfigSerializer.SerializeUSendit(
+                new USenditConnectionConfig("user", "original-pw", "Clinica", "Sandbox", 1, 4, 200, 1000)
+            )
+        );
+        var stored = new IntegrationConnection(
+            Guid.NewGuid(),
+            org.Id,
+            "Original",
+            IntegrationProvider.USendit,
+            encrypted,
+            DateTimeOffset.UtcNow
+        );
+        repository.IntegrationConnections.Add(stored);
+
+        var error = await Assert.ThrowsAsync<AdminConflictException>(() =>
+            Service(repository)
+                .ConfigureUSenditIntegrationAsync(
+                    "actor",
+                    org.Id,
+                    stored.Id,
+                    new ConfigureUSenditIntegrationRequest(
+                        "Alterado",
+                        "user",
+                        "",
+                        "Clinica",
+                        "Sandbox",
+                        1,
+                        4,
+                        200,
+                        1000
+                    ),
+                    default
+                )
+        );
+
+        Assert.Contains("não foi possível", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(encrypted, stored.EncryptedConfiguration);
+        Assert.Equal("Original", stored.Name);
+        Assert.Empty(repository.CommercialAuditEntries);
     }
 }
