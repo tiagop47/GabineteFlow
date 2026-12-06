@@ -164,14 +164,26 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
         }
     }
 
-    public static DeliveryMode ReadMode(IConfiguration configuration) =>
-        Enum.TryParse<DeliveryMode>(
-            configuration["Communications:Delivery:Mode"],
-            ignoreCase: true,
-            out var mode
-        ) && Enum.IsDefined(mode)
+    public static DeliveryMode ReadMode(IConfiguration configuration)
+    {
+        if (DeliveryPaused(configuration))
+            return DeliveryMode.Off;
+
+        return
+            Enum.TryParse<DeliveryMode>(
+                configuration["Communications:Delivery:Mode"],
+                ignoreCase: true,
+                out var mode
+            ) && Enum.IsDefined(mode)
             ? mode
             : DeliveryMode.Off;
+    }
+
+    internal static bool DeliveryPaused(IConfiguration configuration)
+    {
+        var host = configuration is SmsAccountConfiguration accounts ? accounts.Baseline : configuration;
+        return string.Equals(host["GF_DELIVERY_OVERRIDE"], "Off", StringComparison.OrdinalIgnoreCase);
+    }
 
     private void Common(List<string> missing, string channel)
     {
