@@ -13,5 +13,5 @@
 
 ## Reservas e pedidos
 
-### 2026-12-05 — Claude Code — Dívida técnica em 3 lotes (em curso)
-Refatoração sem mudança de comportamento, revisão cruzada antes da integração. Codex: `ClinicRepository.Cash.cs`, `ClinicRepository.Appointments.cs`, `OnlineBookingRepository.Proposals.cs` (worktree `gf-wt/divida-agendamento`). Neon: `TeamAdministrationService.cs`, `IntegrationAdminService.cs` (`gf-wt/divida-equipa`). Neon: `public-booking.ts`, `page-quality.ts`, `appointment-detail.ts` (`gf-wt/divida-marcacao`). Outros agentes: não editar estes ficheiros até ao fecho.
+### 2026-12-06 — Claude Code — Dívida técnica, 2.ª vaga (em curso)
+Refatoração sem mudança de comportamento, revisão Argon antes da integração. Neon: núcleo SMS (`OutboxProcessor.cs`, `BirthdayDispatcher.cs`, `AppointmentNotificationInterceptor.cs`, `ReminderRecovery.cs`). Devin: `DocumentSigningService.cs`. Devin: `SlotRepository.cs`, `SmartSchedulingService.cs`, `ResendDeliveryReports.cs`. Outros agentes: não editar estes ficheiros até ao fecho.
