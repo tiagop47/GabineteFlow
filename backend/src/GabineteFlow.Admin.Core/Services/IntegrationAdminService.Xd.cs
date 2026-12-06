@@ -19,103 +19,41 @@ public sealed partial class IntegrationAdminService
         return await repository.ExecuteInTransactionAsync(
             async () =>
             {
-                var org =
-                    await repository.GetOrganizationAsync(organizationId, ct)
-                    ?? throw new AdminNotFoundException("Organização não encontrada.");
-                // Serialize all integration changes for this organization across Admin processes.
-                await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
+                var existing = await LoadEditableIntegrationAsync(
+                    organizationId,
+                    integrationId,
+                    IntegrationProvider.Xd,
+                    "A integração não é uma ligação XD.",
+                    ct
+                );
+
+                var estIds = await ResolveValidatedXdEstablishmentsAsync(
+                    organizationId,
+                    assignedEstablishmentIds,
+                    ct
+                );
+                var rawConfig = ProtectXdConfig(organizationId, existing, request);
 
                 var now = clock.GetUtcNow();
-                var id = integrationId ?? Guid.NewGuid();
-                var existing = integrationId.HasValue
-                    ? await repository.GetIntegrationAsync(integrationId.Value, ct)
-                    : null;
-
-                if (integrationId.HasValue && existing is null)
-                    throw new AdminNotFoundException("Integração não encontrada.");
-                if (existing?.Status == "Archived")
-                    throw new AdminConflictException("A integração está arquivada; crie uma nova ligação.");
-                if (existing is not null && existing.OrganizationId != organizationId)
-                    throw new AdminConflictException("A integração não pertence à organização.");
-                if (existing is not null && existing.Provider != IntegrationProvider.Xd)
-                    throw new AdminConflictException("A integração não é uma ligação XD.");
-
-                var estIds = assignedEstablishmentIds.Distinct().ToList();
-                var owners = await repository.ListEstablishmentOwnersAsync(estIds, ct);
-                if (owners.Count != estIds.Count)
-                    throw new AdminNotFoundException("Estabelecimento não encontrado.");
-                if (owners.Any(x => x.OrganizationId != organizationId))
-                    throw new AdminConflictException("O estabelecimento não pertence à organização.");
-
-                var password = request.Password;
-                if (string.IsNullOrEmpty(password) && existing is not null)
-                {
-                    var prevConfig =
-                        IntegrationConfigSerializer.DeserializeXd(
-                            existing.EncryptedConfiguration,
-                            organizationId,
-                            secretProtection
-                        )
-                        ?? throw new AdminConflictException(
-                            "Não foi possível ler a configuração XD existente. Verifique as chaves antes de guardar."
-                        );
-                    password = prevConfig.Password ?? "";
-                }
-
-                var config = new XdConnectionConfig(
-                    request.Host.Trim(),
-                    request.Port > 0 ? request.Port : 3308,
-                    string.IsNullOrWhiteSpace(request.Database) ? "xd" : request.Database.Trim(),
-                    request.User.Trim(),
-                    password ?? "",
-                    request.CustomerEntityType,
-                    request.ContactWriteEnabled
-                );
-
-                var protection = RequireSecretProtection();
-                var rawConfig = protection.Protect(
+                var connection = await SaveIntegrationConnectionAsync(
+                    existing,
                     organizationId,
-                    IntegrationConfigSerializer.Serialize(config),
-                    IntegrationProvider.Xd
+                    request.Name.Trim(),
+                    IntegrationProvider.Xd,
+                    rawConfig,
+                    now,
+                    ct
                 );
-                if (rawConfig.Length > 4000)
-                    throw new AdminDomainException(
-                        "A configuração XD excede o tamanho permitido após cifragem."
-                    );
-
-                IntegrationConnection connection;
-                if (existing is not null)
-                {
-                    existing.Reconfigure(request.Name.Trim(), rawConfig);
-                    connection = existing;
-                    await repository.UpdateIntegrationConnectionAsync(connection, ct);
-                }
-                else
-                {
-                    connection = new IntegrationConnection(
-                        id,
-                        organizationId,
-                        request.Name.Trim(),
-                        IntegrationProvider.Xd,
-                        rawConfig,
-                        now
-                    );
-                    await repository.AddIntegrationConnectionAsync(connection, ct);
-                }
 
                 await AuditPriorIntegrationAssignmentsAsync(actorId, connection.Id, estIds, now, ct);
                 await repository.SetEstablishmentIntegrationsAsync(connection.Id, estIds, ct);
 
-                await repository.AddAuditEntryAsync(
-                    new(
-                        Guid.NewGuid(),
-                        actorId,
-                        existing is not null ? "Integration.Updated" : "Integration.Created",
-                        "IntegrationConnection",
-                        connection.Id,
-                        $"Name={connection.Name},Provider={connection.Provider}",
-                        now
-                    ),
+                await AddIntegrationAuditAsync(
+                    actorId,
+                    existing is not null ? "Integration.Updated" : "Integration.Created",
+                    connection.Id,
+                    $"Name={connection.Name},Provider={connection.Provider}",
+                    now,
                     ct
                 );
 
@@ -123,6 +61,66 @@ public sealed partial class IntegrationAdminService
             },
             ct
         );
+    }
+
+    private async Task<List<Guid>> ResolveValidatedXdEstablishmentsAsync(
+        Guid organizationId,
+        IEnumerable<Guid> assignedEstablishmentIds,
+        CancellationToken ct
+    )
+    {
+        var estIds = assignedEstablishmentIds.Distinct().ToList();
+        var owners = await repository.ListEstablishmentOwnersAsync(estIds, ct);
+        if (owners.Count != estIds.Count)
+            throw new AdminNotFoundException("Estabelecimento não encontrado.");
+        if (owners.Any(x => x.OrganizationId != organizationId))
+            throw new AdminConflictException("O estabelecimento não pertence à organização.");
+        return estIds;
+    }
+
+    private string ProtectXdConfig(
+        Guid organizationId,
+        IntegrationConnection? existing,
+        ConfigureXdIntegrationRequest request
+    )
+    {
+        var password = ResolveXdPassword(organizationId, existing, request.Password);
+        var config = new XdConnectionConfig(
+            request.Host.Trim(),
+            request.Port > 0 ? request.Port : 3308,
+            string.IsNullOrWhiteSpace(request.Database) ? "xd" : request.Database.Trim(),
+            request.User.Trim(),
+            password,
+            request.CustomerEntityType,
+            request.ContactWriteEnabled
+        );
+
+        var rawConfig = RequireSecretProtection()
+            .Protect(organizationId, IntegrationConfigSerializer.Serialize(config), IntegrationProvider.Xd);
+        if (rawConfig.Length > 4000)
+            throw new AdminDomainException("A configuração XD excede o tamanho permitido após cifragem.");
+        return rawConfig;
+    }
+
+    private string ResolveXdPassword(
+        Guid organizationId,
+        IntegrationConnection? existing,
+        string? requestedPassword
+    )
+    {
+        if (!string.IsNullOrEmpty(requestedPassword) || existing is null)
+            return requestedPassword ?? "";
+
+        var prevConfig =
+            IntegrationConfigSerializer.DeserializeXd(
+                existing.EncryptedConfiguration,
+                organizationId,
+                secretProtection
+            )
+            ?? throw new AdminConflictException(
+                "Não foi possível ler a configuração XD existente. Verifique as chaves antes de guardar."
+            );
+        return prevConfig.Password ?? "";
     }
 
     public async Task<TestIntegrationResult> TestXdIntegrationAsync(
