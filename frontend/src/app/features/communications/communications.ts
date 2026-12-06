@@ -31,6 +31,7 @@ import { Dialog } from '../../shared/dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { estimateSms } from './sms-segments';
+import { SmsBalance, SmsBalanceView } from './sms-balance';
 
 /** Stored in the database (MessageTemplates); the page never holds templates of its own. */
 export interface MessageTemplate {
@@ -54,7 +55,7 @@ export interface CommunicationLog {
   status: 'Pending' | 'Processing' | 'Delivered' | 'Failed' | 'Accepted' | 'Unknown' | 'Cancelled';
 }
 
-export interface CommunicationsSummary {
+export interface CommunicationsSummary extends SmsBalanceView {
   clinicName: string;
   totalPatients: number;
   patientsWithPhone: number;
@@ -68,8 +69,6 @@ export interface CommunicationsSummary {
   channels?: { channel: 'sms' | 'email'; ready: boolean; missing: string[] }[] | null;
   smsSentMonth: number;
   emailsSentMonth: number;
-  /** Internal SMS credits assigned by the platform; null while the organization has none. */
-  smsCreditsAvailable: number | null;
   /** The credits figure is the provider's own balance (uSendit), not the platform wallet. */
   smsCreditsFromProvider?: boolean;
   /** Real records of this clinic; null when there is none (never sample values). */
@@ -172,7 +171,15 @@ function nonBlank(control: AbstractControl): ValidationErrors | null {
 
 @Component({
   selector: 'gf-communications',
-  imports: [DecimalPipe, ReactiveFormsModule, ListPages, PageHeader, Dialog, ...UI_PRIMITIVES],
+  imports: [
+    DecimalPipe,
+    ReactiveFormsModule,
+    ListPages,
+    PageHeader,
+    Dialog,
+    SmsBalance,
+    ...UI_PRIMITIVES,
+  ],
   templateUrl: './communications.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -221,6 +228,11 @@ export class Communications implements OnInit {
       this.saving() || this.pendingReads().has('settings') || this.pendingReads().has('templates'),
   );
   protected readonly summary = signal<CommunicationsSummary | null>(null);
+  protected readonly smsChannelReady = computed(
+    () =>
+      this.summary()?.channels?.some((channel) => channel.channel === 'sms' && channel.ready) ??
+      false,
+  );
   protected readonly templates = signal<MessageTemplate[]>([]);
   protected readonly logs = signal<CommunicationLog[]>([]);
   protected readonly logPages = paged(() => this.logs());
