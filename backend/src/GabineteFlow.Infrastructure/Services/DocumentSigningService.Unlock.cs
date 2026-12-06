@@ -54,6 +54,7 @@ public sealed partial class DocumentSigningService
         }
         credential.Succeeded();
         EndSessionIfOpen(row, now, "Unlocked", staff.UserId);
+        row.ExitTablet(now);
         db.AuditEntries.Add(new(row.ClinicId, staff.UserId, SessionUnlocked, row.Id, now));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

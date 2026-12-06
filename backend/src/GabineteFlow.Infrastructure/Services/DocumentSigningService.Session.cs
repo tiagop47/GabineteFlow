@@ -207,29 +207,21 @@ public sealed partial class DocumentSigningService
         var row = await LockedSessionRowAsync(session, ct);
         var now = clock.GetUtcNow();
         EndSessionIfOpen(row, now, "Abandoned", row.CreatedByUserId);
+        row.ExitTablet(now);
         db.AuditEntries.Add(new(row.ClinicId, row.CreatedByUserId, SessionAbandoned, row.Id, now));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
 
-    // Remote cancellation ends document access immediately. The exit event records when the tablet itself exits.
+    // Remote cancellation ends document access immediately. The tablet stays locked until the device
+    // itself exits, recorded on the request — never derived from the append-only audit log.
     public Task<bool> IsTabletLockedAsync(SigningSessionClaims session, CancellationToken ct) =>
         db.SigningRequests.AnyAsync(
             x =>
                 x.ClinicId == session.ClinicId
                 && x.Id == session.RequestId
                 && x.SessionId == session.SessionId
-                && (
-                    x.SessionEndedAtUtc == null
-                    || (
-                        x.Status == SigningRequestStatus.Cancelled
-                        && !db.AuditEntries.Any(a =>
-                            a.ClinicId == x.ClinicId
-                            && a.ResourceId == x.Id
-                            && (a.Action == SessionUnlocked || a.Action == SessionAbandoned)
-                        )
-                    )
-                ),
+                && x.TabletExitedAtUtc == null,
             ct
         );
 
