@@ -192,8 +192,151 @@ public sealed class SmartSchedulingService(
     )
     {
         var clinic = vacancy.ClinicId;
-        var candidates = await (
-            from entry in db.WaitlistEntries.AsNoTracking()
+        var candidates = await BookableCandidatesAsync(vacancy, clinic, ct);
+        var matches = matcher.FindMatches(
+            new(
+                vacancy.OrganizationId,
+                new HashSet<Guid> { clinic },
+                new HashSet<string> { SmartSchedulingModule.Code }
+            ),
+            vacancy,
+            candidates.Select(c => new WaitlistCandidate(
+                c.EntryId,
+                c.OrganizationId,
+                c.PatientId,
+                c.ServiceId,
+                c.DurationMinutes,
+                new HashSet<Guid> { clinic },
+                c.PreferredPractitionerId,
+                [new(c.EarliestStart, c.LatestEnd)],
+                c.RequestedAt
+            )),
+            clock.GetUtcNow()
+        );
+        var result = new List<WaitlistSuggestion>();
+        foreach (var match in matches)
+        {
+            var candidate = candidates.Single(c => c.EntryId == match.EntryId);
+            result.Add(
+                new(
+                    match.EntryId,
+                    candidate.Version,
+                    candidate.Name,
+                    candidate.Phone,
+                    match.StartsAt,
+                    match.EndsAt,
+                    vacancy.ServiceId,
+                    vacancy.PractitionerId,
+                    candidate.ServiceEquipmentId
+                )
+            );
+        }
+        return result;
+    }
+
+    // Waiting entries that fit the vacancy window and collide with no booked appointment.
+    private async Task<List<WaitlistCandidateRow>> BookableCandidatesAsync(
+        AppointmentVacancy vacancy,
+        Guid clinic,
+        CancellationToken ct
+    )
+    {
+        var eligible = await EligibleCandidates(vacancy, clinic).ToListAsync(ct);
+        if (eligible.Count == 0)
+        {
+            return [];
+        }
+        var conflicts = await BookingConflictsAsync(eligible, vacancy, clinic, ct);
+        return eligible
+            .Where(c => !ConflictsWithBooking(c, conflicts, vacancy))
+            .OrderBy(c => c.RequestedAt)
+            .ThenBy(c => c.EntryId)
+            .Take(200)
+            .ToList();
+    }
+
+    // Booked appointments that can overlap a proposed session of any candidate.
+    private async Task<IReadOnlyList<BookingConflict>> BookingConflictsAsync(
+        IReadOnlyList<WaitlistCandidateRow> candidates,
+        AppointmentVacancy vacancy,
+        Guid clinic,
+        CancellationToken ct
+    )
+    {
+        var patientIds = candidates.Select(c => c.PatientId).Distinct().ToArray();
+        var equipmentIds = candidates.Select(c => c.ServiceEquipmentId).OfType<Guid>().Distinct().ToArray();
+        var windowEnd = vacancy.EndsAt.AddMinutes(
+            GabineteFlow.Domain.Rules.MaxDurationMinutes + Equipment.MaxCleanupMinutes
+        );
+        return await db
+            .Appointments.AsNoTracking()
+            .Where(a =>
+                a.Status != AppointmentStatus.Cancelled
+                && a.Status != AppointmentStatus.NoShow
+                && a.EndsAt > vacancy.StartsAt
+                && a.StartsAt < windowEnd
+                && (
+                    (a.OrganizationId == vacancy.OrganizationId && patientIds.Contains(a.PatientId))
+                    || (
+                        equipmentIds.Length > 0
+                        && a.ClinicId == clinic
+                        && a.EquipmentId.HasValue
+                        && equipmentIds.Contains(a.EquipmentId.Value)
+                    )
+                )
+            )
+            .Select(a => new BookingConflict(
+                a.OrganizationId,
+                a.PatientId,
+                a.ClinicId,
+                a.EquipmentId,
+                a.PendingApproval,
+                a.StartsAt,
+                a.EndsAt,
+                a.EquipmentBusyUntilUtc
+            ))
+            .ToListAsync(ct);
+    }
+
+    // The patient may not already occupy the proposed interval; the machine stays busy through its cleanup.
+    private static bool ConflictsWithBooking(
+        WaitlistCandidateRow candidate,
+        IReadOnlyList<BookingConflict> conflicts,
+        AppointmentVacancy vacancy
+    )
+    {
+        var patientBusy = conflicts.Any(a =>
+            a.OrganizationId == vacancy.OrganizationId
+            && a.PatientId == candidate.PatientId
+            && a.StartsAt < candidate.End
+            && a.EndsAt > candidate.Start
+        );
+        var machineBusy =
+            candidate.ServiceEquipmentId is { } equipment
+            && conflicts.Any(a =>
+                a.ClinicId == vacancy.ClinicId
+                && a.EquipmentId == equipment
+                && !a.PendingApproval
+                && a.StartsAt < candidate.End.AddMinutes(candidate.CleanupMinutes ?? 0)
+                && a.EquipmentBusyUntilUtc > candidate.Start
+            );
+        return patientBusy || machineBusy;
+    }
+
+    private sealed record BookingConflict(
+        Guid OrganizationId,
+        Guid PatientId,
+        Guid ClinicId,
+        Guid? EquipmentId,
+        bool PendingApproval,
+        DateTimeOffset StartsAt,
+        DateTimeOffset EndsAt,
+        DateTimeOffset? EquipmentBusyUntilUtc
+    );
+
+    private IQueryable<WaitlistCandidateRow> EligibleCandidates(AppointmentVacancy vacancy, Guid clinic)
+    {
+        return from entry in db.WaitlistEntries.AsNoTracking()
             join service in db.Services
                 on new { entry.ClinicId, Id = entry.ServiceId } equals new { service.ClinicId, service.Id }
             join patient in db.Patients
@@ -220,78 +363,44 @@ public sealed class SmartSchedulingService(
                 && (service.EquipmentId == null || cleanup != null)
                 && entry.EarliestStart < vacancy.EndsAt
                 && entry.LatestEnd > vacancy.StartsAt
-                && (
-                    entry.PreferredPractitionerId == null
-                    || entry.PreferredPractitionerId == vacancy.PractitionerId
-                )
-                && !db.Appointments.Any(a =>
-                    a.Status != AppointmentStatus.Cancelled
-                    && a.Status != AppointmentStatus.NoShow
-                    && (
-                        a.OrganizationId == vacancy.OrganizationId
-                            && a.PatientId == entry.PatientId
-                            && a.StartsAt < end
-                            && a.EndsAt > start
-                        || service.EquipmentId != null
-                            && a.ClinicId == clinic
-                            && a.EquipmentId == service.EquipmentId
-                            && !a.PendingApproval
-                            && a.StartsAt < end.AddMinutes(cleanup ?? 0)
-                            && a.EquipmentBusyUntilUtc > start
-                    )
-                )
-            orderby entry.RequestedAt, entry.Id
-            select new
-            {
-                Entry = entry,
+            select new WaitlistCandidateRow(
+                entry.Id,
+                entry.OrganizationId,
+                entry.PatientId,
+                entry.ServiceId,
+                entry.PreferredPractitionerId,
+                entry.EarliestStart,
+                entry.LatestEnd,
+                entry.RequestedAt,
+                entry.Version,
                 service.DurationMinutes,
                 service.EquipmentId,
                 patient.Name,
                 patient.Phone,
-            }
-        )
-            .Take(200)
-            .ToListAsync(ct);
-        var matches = matcher.FindMatches(
-            new(
-                vacancy.OrganizationId,
-                new HashSet<Guid> { clinic },
-                new HashSet<string> { SmartSchedulingModule.Code }
-            ),
-            vacancy,
-            candidates.Select(c => new WaitlistCandidate(
-                c.Entry.Id,
-                c.Entry.OrganizationId,
-                c.Entry.PatientId,
-                c.Entry.ServiceId,
-                c.DurationMinutes,
-                new HashSet<Guid> { clinic },
-                c.Entry.PreferredPractitionerId,
-                [new(c.Entry.EarliestStart, c.Entry.LatestEnd)],
-                c.Entry.RequestedAt
-            )),
-            clock.GetUtcNow()
-        );
-        var result = new List<WaitlistSuggestion>();
-        foreach (var match in matches)
-        {
-            var candidate = candidates.Single(c => c.Entry.Id == match.EntryId);
-            result.Add(
-                new(
-                    match.EntryId,
-                    candidate.Entry.Version,
-                    candidate.Name,
-                    candidate.Phone,
-                    match.StartsAt,
-                    match.EndsAt,
-                    vacancy.ServiceId,
-                    vacancy.PractitionerId,
-                    candidate.EquipmentId
-                )
+                start,
+                end,
+                cleanup
             );
-        }
-        return result;
     }
+
+    private sealed record WaitlistCandidateRow(
+        Guid EntryId,
+        Guid OrganizationId,
+        Guid PatientId,
+        Guid ServiceId,
+        Guid? PreferredPractitionerId,
+        DateTimeOffset EarliestStart,
+        DateTimeOffset LatestEnd,
+        DateTimeOffset RequestedAt,
+        int Version,
+        int DurationMinutes,
+        Guid? ServiceEquipmentId,
+        string Name,
+        string? Phone,
+        DateTimeOffset Start,
+        DateTimeOffset End,
+        int? CleanupMinutes
+    );
 
     public async Task<CreatedAppointment> ApproveAsync(
         ClinicContext context,
@@ -407,6 +516,12 @@ public sealed class SmartSchedulingService(
                     ct
                 )
             ?? throw new NotFoundException();
+        await EnsureVacancyBookableAsync(clinic, a, ct);
+        return new(a.OrganizationId, clinic, a.ServiceId, a.PractitionerId, a.StartsAt, a.EndsAt);
+    }
+
+    private async Task EnsureVacancyBookableAsync(Guid clinic, Appointment a, CancellationToken ct)
+    {
         if (
             a.StartsAt < clock.GetUtcNow()
             || !(await repository.ListPractitionersAsync(clinic, ct)).Any(p =>
@@ -414,46 +529,54 @@ public sealed class SmartSchedulingService(
             )
         )
             throw new ConflictException("O horário ou o profissional já não está disponível.");
-        if (
-            await db.Services.AnyAsync(
-                s => s.ClinicId == clinic && s.Id == a.ServiceId && s.OccupiesPractitioner,
-                ct
-            )
-            && await db.Appointments.AnyAsync(
-                other =>
-                    other.ClinicId == clinic
-                    && other.BlocksPractitioner
-                    && other.PractitionerId == a.PractitionerId
-                    && other.Status != AppointmentStatus.Cancelled
-                    && other.Status != AppointmentStatus.NoShow
-                    && other.StartsAt < a.EndsAt
-                    && other.EndsAt > a.StartsAt,
-                ct
-            )
-        )
+        if (await PractitionerSlotTakenAsync(clinic, a, ct))
             throw new ConflictException("Esta vaga já foi ocupada.");
         if (a.EquipmentId is Guid equipmentId)
-        {
-            var cleanup = await db
-                .Equipment.AsNoTracking()
-                .Where(e => e.ClinicId == clinic && e.Id == equipmentId && e.Active && !e.InMaintenance)
-                .Select(e => (int?)e.CleanupMinutes)
-                .SingleOrDefaultAsync(ct);
-            if (cleanup is null)
-                throw new ConflictException("A máquina desta vaga já não está disponível.");
-            if (
-                await MachineBookings(clinic)
-                    .AnyAsync(
-                        other =>
-                            other.EquipmentId == equipmentId
-                            && other.StartsAt < a.EndsAt.AddMinutes(cleanup.Value)
-                            && other.EquipmentBusyUntilUtc > a.StartsAt,
-                        ct
-                    )
-            )
-                throw new ConflictException("Esta vaga já foi ocupada.");
-        }
-        return new(a.OrganizationId, clinic, a.ServiceId, a.PractitionerId, a.StartsAt, a.EndsAt);
+            await EnsureMachineFreeAsync(clinic, a, equipmentId, ct);
+    }
+
+    private async Task<bool> PractitionerSlotTakenAsync(Guid clinic, Appointment a, CancellationToken ct) =>
+        await db.Services.AnyAsync(
+            s => s.ClinicId == clinic && s.Id == a.ServiceId && s.OccupiesPractitioner,
+            ct
+        )
+        && await db.Appointments.AnyAsync(
+            other =>
+                other.ClinicId == clinic
+                && other.BlocksPractitioner
+                && other.PractitionerId == a.PractitionerId
+                && other.Status != AppointmentStatus.Cancelled
+                && other.Status != AppointmentStatus.NoShow
+                && other.StartsAt < a.EndsAt
+                && other.EndsAt > a.StartsAt,
+            ct
+        );
+
+    private async Task EnsureMachineFreeAsync(
+        Guid clinic,
+        Appointment a,
+        Guid equipmentId,
+        CancellationToken ct
+    )
+    {
+        var cleanup = await db
+            .Equipment.AsNoTracking()
+            .Where(e => e.ClinicId == clinic && e.Id == equipmentId && e.Active && !e.InMaintenance)
+            .Select(e => (int?)e.CleanupMinutes)
+            .SingleOrDefaultAsync(ct);
+        if (cleanup is null)
+            throw new ConflictException("A máquina desta vaga já não está disponível.");
+        if (
+            await MachineBookings(clinic)
+                .AnyAsync(
+                    other =>
+                        other.EquipmentId == equipmentId
+                        && other.StartsAt < a.EndsAt.AddMinutes(cleanup.Value)
+                        && other.EquipmentBusyUntilUtc > a.StartsAt,
+                    ct
+                )
+        )
+            throw new ConflictException("Esta vaga já foi ocupada.");
     }
 
     private IQueryable<Appointment> MachineBookings(Guid clinic) =>
