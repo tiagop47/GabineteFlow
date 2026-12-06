@@ -44,7 +44,7 @@
 
 ## Outras pendências
 
-- **Caixa, suspensão, lembretes e backups.** Falta aceitação na instalação, SMS em número de teste autorizado, restauro real e medição de ligações com carga (`pg_stat_activity`) antes do segundo cliente na VPS. Testar suspensão simultânea com aceitação de propostas e pré-ficha. Na carteira SMS legada, retirar mensagem pendente não devolve créditos reservados; a API atual usa saldo do fornecedor.
+- **Caixa, suspensão, lembretes e backups.** Falta aceitação na instalação, SMS em número de teste autorizado, restauro real e medição de ligações com carga (`pg_stat_activity`) antes do segundo cliente na VPS. Testar suspensão simultânea com aceitação de propostas e pré-ficha. A carteira SMS legada devolve agora os créditos de mensagens canceladas (reconciliação idempotente); a API atual usa saldo do fornecedor.
 - **Auditorias:** Agenda e RGPD sem resultados válidos. Confirmar duplicação de cliente após resposta perdida, dados do gabinete anterior após troca e 412 em Registar chegada. Erros frontend só na consola; gate sem Playwright/axe.
 
 - **[Métricas](METRICAS-PRODUTO.md):** aprovar contrato (26 eventos, funil, tempos, semáforo 7d, privacidade/DPA, fases).
@@ -53,6 +53,8 @@
 - **[Fitness](MARCACAO-ONLINE.md#utilização-de-máquinas-na-área-de-cliente-fitness):** aceitar percurso na instalação; incluir análise interna de utilização no aviso de privacidade.
 - **[Homepage/novidades](MARCACAO-ONLINE.md#entrada-do-cliente-e-novidades):** aceitação por domínio, browser e telemóvel (incluindo histórico autenticado com pedidos em pausa).
 
+- **Assinaturas, decisões de 06/12/2026.** (1) Desbloqueio do tablet aceita qualquer receção/administração/líder do gabinete e 5 PIN errados bloqueiam essa pessoa em todos os tablets: restringir à testemunha/emissor e contar falhas por pedido? (2) Revogar uma prova antiga retira o consentimento de marketing mesmo havendo prova mais recente. (3) O bloqueio do tablet depende de dois cookies; alternativa robusta: terminar a sessão da equipa ao abrir o modo de assinatura.
+- **Dívida técnica restante (06/12/2026).** `SmartSchedulingService.MatchAsync`/`VacanciesAsync` (complexidade 31/26; a decomposição foi revertida após regressões), `PublicPhotoPng.Normalize`, `XdArticleCatalogMapper.Map`, `XdArticleImportRepository.ImportAsync`, `AuthenticationService.GetSessionAsync`, `FiscalProcessor.ReconcileOrphansAsync` e `settings.html`. Frontend: 29 funções acima de 15, com teto no lint.
 - **Decisões pendentes do utilizador.** «Os meus avisos» foi retirado da navegação (vazio permanente), mas a rota e `features/personal/` continuam: retirar ou repor. POS sem saída self-service quando a venda é provadamente inexistente (hoje encaminha para suporte, por contrato).
 - **Perfil:** homepage pode manter-se publicada com pedidos suspensos; logótipo/galeria adiados. Capa segue [contrato atual](MARCACAO-ONLINE.md#imagem-de-capa-da-homepage).
 - **Ficha no portal:** completar dados próprios, ligação por convite individual/receção, histórico próprio sem notas clínicas/administrativas. Provar repetição/concorrência sem duplicar ficha/ligação; duas contas, associação pendente/revogada e acesso à equipa autorizados. Teclado/telemóvel completos.

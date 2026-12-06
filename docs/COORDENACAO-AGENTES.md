@@ -12,6 +12,3 @@
 8. Entradas até cerca de oito linhas. Logs em `.local/`, detalhes no Git. Retirar entradas fechadas após registar provas e pendências na fonte respetiva.
 
 ## Reservas e pedidos
-
-### 2026-12-06 — Claude Code — Dívida técnica, 2.ª vaga (em curso)
-Refatoração sem mudança de comportamento, revisão Argon antes da integração. Neon: núcleo SMS (`OutboxProcessor.cs`, `BirthdayDispatcher.cs`, `AppointmentNotificationInterceptor.cs`, `ReminderRecovery.cs`). Devin: `DocumentSigningService.cs`. Devin: `SlotRepository.cs`, `SmartSchedulingService.cs`, `ResendDeliveryReports.cs`. Outros agentes: não editar estes ficheiros até ao fecho.
