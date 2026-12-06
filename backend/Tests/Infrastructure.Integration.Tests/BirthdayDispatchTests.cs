@@ -867,4 +867,42 @@ public sealed class BirthdayDispatchTests(PostgresFixture fixture) : IClassFixtu
         Assert.True(anonymous.IsAnonymized);
         Assert.Null(anonymous.BirthDate);
     }
+
+    [PostgresFact]
+    public async Task Unreadable_sms_account_records_clinic_status_and_returns_zero_without_throwing()
+    {
+        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        await using var baseFactory = scenario.Factory;
+        await using var factory = baseFactory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ISmsAccountSource>();
+                services.AddSingleton<ISmsAccountSource>(new ThrowingSmsAccountSource());
+            })
+        );
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+
+        var queued = await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+
+        Assert.Equal(0, queued);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var settings = await scope
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Set<CommunicationSettings>()
+            .AsNoTracking()
+            .SingleAsync(x => x.ClinicId == fixture.ClinicId);
+        Assert.Equal(scenario.Clock.Now, settings.BirthdayCheckedAt);
+        Assert.Equal(
+            "Configuração SMS indisponível; nenhum aniversário agendado.",
+            settings.BirthdayLastResult
+        );
+    }
+
+    private sealed class ThrowingSmsAccountSource : ISmsAccountSource
+    {
+        public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
+            Guid organizationId,
+            CancellationToken ct
+        ) => throw new InvalidOperationException("Falha sintética ao ler conta SMS");
+    }
 }
