@@ -1,5 +1,7 @@
 using System.Data.Common;
 using GabineteFlow.Communications;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -80,6 +82,57 @@ public sealed partial class CommunicationsDispatchTests
             Assert.Equal(2, sms.Sent.Count(x => x.MessageId == reminder.Id));
         }
 
+        [PostgresFact]
+        public async Task A_pre_deploy_reservation_with_a_random_id_is_released_on_retry()
+        {
+            const string phone = "+351912000483";
+            var failure = new QuotaReleaseFailure();
+            var (factory, sms, clock, _, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                    services.ConfigureDbContext<ApplicationDbContext>(options =>
+                        options.AddInterceptors(failure)
+                    )
+            );
+            await using var ownedFactory = factory;
+            failure.MessageId = reminder.Id;
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            using var worker = NewWorker(factory.Services, clock);
+
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+
+            var pending = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.Equal(OutboxMessageStatus.Pending, pending.Status);
+            Assert.Equal(1, pending.AttemptCount);
+
+            // Simulate a pre-deploy reservation row whose primary key was a random Guid rather than message.Id.
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var legacyId = Guid.NewGuid();
+                var updated = await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                    UPDATE communications.communication_reservations
+                    SET "Id" = {legacyId}
+                    WHERE "Id" = {reminder.Id}
+                    """
+                );
+                Assert.Equal(1, updated);
+            }
+
+            failure.MessageId = Guid.Empty;
+            clock.Now = pending.NextAttemptAt;
+            sms.Results.Enqueue(new(DeliveryOutcome.Accepted, "fixture-legacy-retry"));
+            using var restartedWorker = NewWorker(factory.Services, clock);
+
+            Assert.Equal(1, await restartedWorker.ProcessBatchAsync(default));
+            Assert.Equal(
+                OutboxMessageStatus.Accepted,
+                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
+            );
+            Assert.Equal(2, sms.Sent.Count(x => x.MessageId == reminder.Id));
+        }
+
         [PostgresTheory]
         [InlineData(false, "+351912000478")]
         [InlineData(true, "+351912000474")]
@@ -98,8 +151,9 @@ public sealed partial class CommunicationsDispatchTests
             );
             await using var ownedFactory = factory;
             var credits = factory.Services.GetRequiredService<ISmsCredits>();
-            var balance = await credits.BalanceAsync(organization, default);
             using var worker = NewWorker(factory.Services, clock);
+            await worker.ReconcileWalletRefundsAsync(default);
+            var balance = await credits.BalanceAsync(organization, default);
             sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             Assert.True(await credits.BalanceAsync(organization, default) < balance);
@@ -157,6 +211,110 @@ public sealed partial class CommunicationsDispatchTests
             Assert.Single(refunds);
             await retention.RunOnceAsync(default);
             Assert.False(await db.Set<OutboxMessage>().AnyAsync(x => x.Id == reminder.Id));
+        }
+
+        [PostgresFact]
+        public async Task A_cancelled_sms_with_a_reserved_wallet_debit_is_retained_until_reconciled_and_refunded_once()
+        {
+            var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000481");
+            await using var ownedFactory = factory;
+            var credits = factory.Services.GetRequiredService<ISmsCredits>();
+            using var worker = NewWorker(factory.Services, clock);
+            await worker.ReconcileWalletRefundsAsync(default);
+            var balance = await credits.BalanceAsync(organization, default);
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+            Assert.True(await credits.BalanceAsync(organization, default) < balance);
+
+            await using (var cancelScope = factory.Services.CreateAsyncScope())
+            {
+                var cancelDb = cancelScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var appointment = await cancelDb.Appointments.SingleAsync(x =>
+                    x.Id == reminder.AppointmentId
+                );
+                appointment.Transition(AppointmentStatus.Cancelled, clock.Now);
+                await cancelDb.SaveChangesAsync();
+            }
+
+            Assert.Equal(
+                OutboxMessageStatus.Cancelled,
+                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
+            );
+
+            clock.Now = clock.Now.AddDays(181);
+            var retention = new OutboxRetention(
+                factory.Services.GetRequiredService<IServiceScopeFactory>(),
+                factory.Services.GetRequiredService<SmsAccountConfiguration>(),
+                clock,
+                NullLogger<OutboxRetention>.Instance
+            );
+            await retention.RunOnceAsync(default);
+            var retained = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.Equal(OutboxMessageStatus.Cancelled, retained.Status);
+            Assert.Equal(ErasedRecipient.Prefix, retained.Recipient);
+            Assert.Empty(retained.Content);
+            Assert.Null(retained.LastError);
+
+            await worker.ReconcileAsync(default);
+            await worker.ReconcileAsync(default);
+            Assert.Equal(balance, await credits.BalanceAsync(organization, default));
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var refunds = await db.Set<SmsLedgerEntry>()
+                .Where(x =>
+                    x.MessageId == reminder.Id
+                    && x.OrganizationId == organization
+                    && x.Kind == SmsLedgerKind.Refund
+                )
+                .ToListAsync();
+            Assert.Single(refunds);
+            await retention.RunOnceAsync(default);
+            Assert.False(await db.Set<OutboxMessage>().AnyAsync(x => x.Id == reminder.Id));
+        }
+
+        [PostgresFact]
+        public async Task Wallet_refunds_reconcile_even_when_the_delivery_gate_is_off()
+        {
+            var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000482");
+            await using var ownedFactory = factory;
+            var credits = factory.Services.GetRequiredService<ISmsCredits>();
+            using var worker = NewWorker(factory.Services, clock);
+            await worker.ReconcileWalletRefundsAsync(default);
+            var balance = await credits.BalanceAsync(organization, default);
+            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+            Assert.True(await credits.BalanceAsync(organization, default) < balance);
+
+            await using (var cancelScope = factory.Services.CreateAsyncScope())
+            {
+                var cancelDb = cancelScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var appointment = await cancelDb.Appointments.SingleAsync(x =>
+                    x.Id == reminder.AppointmentId
+                );
+                appointment.Transition(AppointmentStatus.Cancelled, clock.Now);
+                await cancelDb.SaveChangesAsync();
+            }
+
+            var gateOff = new Mock<IDeliveryGate>();
+            gateOff.SetupGet(x => x.SendingEnabled).Returns(false);
+            var config = factory.Services.GetRequiredService<SmsAccountConfiguration>();
+            var legacyOff = new SmsAccountConfiguration(
+                config.Baseline,
+                storedAccounts: false,
+                singleAccount: false
+            );
+            using var offWorker = new OutboxProcessor(
+                factory.Services.GetRequiredService<IServiceScopeFactory>(),
+                gateOff.Object,
+                clock,
+                legacyOff,
+                NullLogger<OutboxProcessor>.Instance
+            );
+
+            Assert.Equal(0, await offWorker.ReconcileAsync(default));
+            await offWorker.ReconcileWalletRefundsAsync(default);
+            Assert.Equal(balance, await credits.BalanceAsync(organization, default));
         }
 
         [PostgresFact]

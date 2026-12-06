@@ -50,6 +50,25 @@ public sealed partial class BirthdayDispatchTests
         );
     }
 
+    [Fact]
+    public async Task Transient_Xd_resolution_failure_is_not_cached_as_unconfigured()
+    {
+        var scopes = new Mock<IServiceScopeFactory>();
+        scopes.Setup(x => x.CreateScope()).Throws(new InvalidOperationException("Synthetic storage failure"));
+        var xd = new EstablishmentXdService(
+            new ClinicContext(fixture.ClinicId, "birthday-test"),
+            scopes.Object,
+            NullLoggerFactory.Instance,
+            NullLogger<EstablishmentXdService>.Instance
+        );
+
+        Assert.False(xd.Capabilities.Configured);
+
+        await Assert.ThrowsAsync<XdUnavailableException>(async () =>
+            await xd.GetCustomerBirthdaysAsync(["synthetic-key"], default)
+        );
+    }
+
     [PostgresFact]
     public async Task Unavailable_Xd_license_storage_remains_retryable_when_the_database_error_is_wrapped()
     {
