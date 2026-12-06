@@ -346,7 +346,11 @@ describe('A minha conta', () => {
   });
 
   it('mostra a secção de PIN na própria conta quando existe staffMemberId e a mudança não é forçada', async () => {
-    TestBed.inject(Session).user.set({ ...user, staffMemberId: 'staff-self-1' });
+    TestBed.inject(Session).user.set({
+      ...user,
+      roles: ['Admin'],
+      staffMemberId: 'staff-self-1',
+    });
     const fixture = TestBed.createComponent(Account);
     fixture.detectChanges();
     const host = fixture.nativeElement as HTMLElement;
@@ -381,16 +385,44 @@ describe('A minha conta', () => {
 
   it('oculta a secção de PIN sem staffMemberId ou durante mudança forçada de palavra-passe', () => {
     const session = TestBed.inject(Session);
-    session.user.set({ ...user, staffMemberId: null });
+    session.user.set({ ...user, roles: ['Admin'], staffMemberId: null });
     const fixture = TestBed.createComponent(Account);
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
       'PIN do tablet de assinatura',
     );
 
-    session.user.set({ ...user, staffMemberId: 'staff-self-1', mustChangePassword: true });
+    session.user.set({
+      ...user,
+      roles: ['Admin'],
+      staffMemberId: 'staff-self-1',
+      mustChangePassword: true,
+    });
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+      'PIN do tablet de assinatura',
+    );
+  });
+
+  it('oculta a secção de PIN a profissionais, que recebem sempre 403 nos endpoints de PIN', () => {
+    const session = TestBed.inject(Session);
+    session.user.set({ ...user, staffMemberId: 'staff-self-1' });
+    const fixture = TestBed.createComponent(Account);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+      'PIN do tablet de assinatura',
+    );
+  });
+
+  it('mostra a secção de PIN ao líder da organização', () => {
+    TestBed.inject(Session).user.set({
+      ...user,
+      organizationRole: 'Leader',
+      staffMemberId: 'staff-self-1',
+    });
+    const fixture = TestBed.createComponent(Account);
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain(
       'PIN do tablet de assinatura',
     );
   });

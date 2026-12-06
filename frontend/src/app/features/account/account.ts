@@ -39,7 +39,17 @@ export class Account {
   private readonly route = inject(ActivatedRoute);
   protected readonly session = inject(Session);
   protected readonly forced = computed(() => this.session.user()?.mustChangePassword === true);
-  protected readonly staffMemberId = computed(() => this.session.user()?.staffMemberId ?? null);
+  // Only Admin/Reception staff and the organization leader can hold a signing PIN; the PIN endpoints
+  // refuse everyone else, so the section stays hidden for practitioners.
+  protected readonly signingPinMemberId = computed(() => {
+    const user = this.session.user();
+    if (!user?.staffMemberId) return null;
+    const pinCapable =
+      user.roles.includes('Admin') ||
+      user.roles.includes('Reception') ||
+      user.organizationRole === 'Leader';
+    return pinCapable ? user.staffMemberId : null;
+  });
   protected readonly form = inject(FormBuilder).nonNullable.group(
     {
       currentPassword: ['', [Validators.required, Validators.maxLength(512)]],
