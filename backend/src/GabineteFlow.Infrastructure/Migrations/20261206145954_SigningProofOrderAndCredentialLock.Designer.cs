@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace GabineteFlow.Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261206141339_SigningUnlockFailuresPerRequest")]
-    partial class SigningUnlockFailuresPerRequest
+    [Migration("20261206145954_SigningProofOrderAndCredentialLock")]
+    partial class SigningProofOrderAndCredentialLock
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -2483,6 +2483,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<int>("PointCount")
                         .HasColumnType("integer");
 
+                    b.Property<long>("ProofSequence")
+                        .HasColumnType("bigint");
+
                     b.Property<int>("RendererVersion")
                         .HasColumnType("integer");
 
@@ -2711,6 +2714,15 @@ namespace GabineteFlow.Infrastructure.Migrations
                 {
                     b.Property<Guid>("StaffMemberId")
                         .HasColumnType("uuid");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("FailureWindowStartedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("LockedUntilUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
