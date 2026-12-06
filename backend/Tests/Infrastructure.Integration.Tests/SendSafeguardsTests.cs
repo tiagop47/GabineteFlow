@@ -112,7 +112,8 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
         );
         makeLegacy.Parameters.Add(new() { Value = legacy });
         Assert.Equal(1, await makeLegacy.ExecuteNonQueryAsync());
-        Assert.True(await guard.TryConsumeQuotaAsync(organization, known, "sms", 8, default));
+        Assert.False(await guard.TryConsumeQuotaAsync(organization, known, "sms", 8, default));
+        Assert.False(await guard.TryConsumeQuotaAsync(organization, legacy, "sms", 7, default));
 
         await Task.WhenAll(
             guard.ReleaseAsync(organization, known, "sms", default),
@@ -128,6 +129,41 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
         usage.Parameters.Add(new() { Value = known });
         usage.Parameters.Add(new() { Value = legacy });
         Assert.Equal(legacy, await usage.ExecuteScalarAsync());
+    }
+
+    [PostgresFact]
+    public async Task A_new_utc_day_rebooks_the_retry_and_releases_the_old_day()
+    {
+        var first = Guid.NewGuid();
+        var message = Guid.NewGuid();
+        await using var db = NpgsqlDataSource.Create(fixture.Connection);
+        var limits = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "5",
+                    ["Communications:Limits:SmsCreditsPlatformPerDay"] = "5",
+                }
+            )
+            .Build();
+        var clock = new QuotaClock { Now = new DateTimeOffset(2032, 1, 1, 23, 59, 0, TimeSpan.Zero) };
+        var guard = new SendSafeguards(db, limits, clock);
+        Assert.True(await guard.TryConsumeQuotaAsync(first, message, "sms", 1, default));
+        clock.Now = clock.Now.AddMinutes(2);
+
+        Assert.True(await guard.TryConsumeQuotaAsync(first, message, "sms", 4, default));
+        Assert.False(await guard.TryConsumeQuotaAsync(first, Guid.NewGuid(), "sms", 2, default));
+        Assert.False(await guard.TryConsumeQuotaAsync(Guid.NewGuid(), Guid.NewGuid(), "sms", 2, default));
+
+        clock.Now = clock.Now.AddMinutes(-2);
+        Assert.True(await guard.TryConsumeQuotaAsync(first, Guid.NewGuid(), "sms", 5, default));
+    }
+
+    private sealed class QuotaClock : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; }
+
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     [PostgresFact]
