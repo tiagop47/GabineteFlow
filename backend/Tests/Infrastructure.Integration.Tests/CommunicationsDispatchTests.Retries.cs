@@ -623,6 +623,58 @@ public sealed partial class CommunicationsDispatchTests
             Assert.True(await credits.BalanceAsync(organization, default) < balanceBefore);
         }
 
+        [PostgresFact]
+        public async Task Unreadable_sms_account_retries_mandatory_reminder_until_deadline_without_burning_budget()
+        {
+            const string phone = "+351912000490";
+            var accountSource = new FailingSmsAccountSource();
+            var (factory, sms, clock, _, reminder) = await ReminderDueAsync(
+                phone,
+                services =>
+                {
+                    services.RemoveAll<ISmsAccountSource>();
+                    services.AddSingleton<ISmsAccountSource>(accountSource);
+                }
+            );
+            await using var ownedFactory = factory;
+            var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+            accountSource.Failing = true;
+
+            // Six consecutive account-read failures must not exhaust the 5-attempt budget for mandatory SMS.
+            for (var i = 1; i <= 6; i++)
+            {
+                Assert.Equal(1, await worker.ProcessBatchAsync(default));
+                Assert.Empty(sms.Sent);
+                var pending = await ReadSmsAsync(factory.Services, reminder.Id);
+                Assert.Equal(OutboxMessageStatus.Pending, pending.Status);
+                Assert.Equal(i, pending.AttemptCount);
+                Assert.Equal(5 + i, pending.MaxAttempts);
+                Assert.Contains("Conta SMS da organização ilegível", pending.LastError);
+                clock.Now = pending.NextAttemptAt;
+            }
+
+            accountSource.Failing = false;
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+            Assert.Equal(
+                OutboxMessageStatus.Accepted,
+                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
+            );
+            Assert.Single(sms.Sent);
+        }
+
+        private sealed class FailingSmsAccountSource : ISmsAccountSource
+        {
+            public bool Failing { get; set; }
+
+            public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
+                Guid organizationId,
+                CancellationToken ct
+            ) =>
+                Failing
+                    ? throw new InvalidOperationException("Chave de cifra SMS indisponível")
+                    : Task.FromResult<IReadOnlyDictionary<string, string?>?>(null);
+        }
+
         private sealed class LostClaimCooldown(IServiceScopeFactory scopes) : IRecipientCooldown
         {
             public int ReserveCalls { get; private set; }
