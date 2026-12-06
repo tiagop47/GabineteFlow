@@ -2,6 +2,7 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Communications;
 
@@ -30,14 +31,14 @@ internal sealed partial class OutboxProcessor
         try
         {
             ct.ThrowIfCancellationRequested();
-            var (loaded, overlay) = await LoadAccountOverlayAsync(services, item, message, ct);
-            if (!loaded)
+            var accountLoad = await LoadAccountOverlayAsync(services, item, attempt, ct);
+            if (!accountLoad.Loaded)
                 return;
-            using var account = (configuration as SmsAccountConfiguration)?.Begin(overlay);
+            using var account = (configuration as SmsAccountConfiguration)?.Begin(accountLoad.Overlay);
 
             if (RejectExpiredMessage(attempt))
                 return;
-            var channelReady = gate.ChannelReady(message.Channel);
+            var channelReady = accountLoad.UnreadyReason is null && gate.ChannelReady(message.Channel);
             var mandatorySms = HasMandatorySmsDeadline(message);
             var context = await ResolveSendContextAsync(
                 services,
@@ -45,6 +46,7 @@ internal sealed partial class OutboxProcessor
                 attempt,
                 channelReady,
                 mandatorySms,
+                accountLoad.UnreadyReason,
                 ct
             );
             if (context is null)
@@ -97,23 +99,70 @@ internal sealed partial class OutboxProcessor
         public string? RefundReason { get; set; }
     }
 
-    private async Task<(bool Loaded, IReadOnlyDictionary<string, string?>? Overlay)> LoadAccountOverlayAsync(
+    private sealed record AccountLoadResult(
+        bool Loaded,
+        IReadOnlyDictionary<string, string?>? Overlay,
+        string? UnreadyReason = null
+    );
+
+    private Task<AccountLoadResult> LoadAccountOverlayAsync(
+        IServiceProvider services,
+        Claimed item,
+        DispatchAttempt attempt,
+        CancellationToken ct
+    ) =>
+        // Resolve only the account for this channel. SMS mode must never affect queued email.
+        attempt.Message.Channel == "sms"
+            ? LoadSmsAccountOverlayAsync(services, item, attempt, ct)
+            : LoadEmailAccountOverlayAsync(services, item, attempt.Message, ct);
+
+    private async Task<AccountLoadResult> LoadSmsAccountOverlayAsync(
+        IServiceProvider services,
+        Claimed item,
+        DispatchAttempt attempt,
+        CancellationToken ct
+    )
+    {
+        if (services.GetService<ISmsAccountSource>() is not { } accountSource)
+            return new(true, null);
+        try
+        {
+            return new(true, await accountSource.LoadAsync(item.OrganizationId, ct));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            var (errorType, errorCode) = DescribeFailure(ex);
+            logger.LogError(
+                "Outbox: conta SMS ilegível para mensagem {Id} ({ErrorType}, {ErrorCode}).",
+                attempt.Message.Id,
+                errorType,
+                errorCode
+            );
+            // Mandatory SMS retry up to their deadline instead of burning the bounded 5-attempt budget.
+            if (HasMandatorySmsDeadline(attempt.Message))
+                return new(true, null, "Conta SMS da organização ilegível; nova tentativa automática.");
+
+            attempt.Message.MarkFailed(
+                "Conta SMS da organização ilegível; envio de SMS bloqueado.",
+                clock.GetUtcNow()
+            );
+            if (attempt.Message.Status == OutboxMessageStatus.Failed)
+                attempt.RefundReason = "Conta SMS da organização ilegível";
+            return new(false, null);
+        }
+    }
+
+    private async Task<AccountLoadResult> LoadEmailAccountOverlayAsync(
         IServiceProvider services,
         Claimed item,
         OutboxMessage message,
         CancellationToken ct
     )
     {
-        // Resolve only the account for this channel. SMS mode must never affect queued email.
-        var smsAccount =
-            message.Channel == "sms" && services.GetService<ISmsAccountSource>() is { } accountSource
-                ? await accountSource.LoadAsync(item.OrganizationId, ct)
-                : null;
         // Without a stored email account, only pin the mode and keep the platform Resend settings.
         EmailAccount? emailAccount = null;
         if (
-            message.Channel == "email"
-            && services.GetService<IEmailAccountSource>() is { } emailAccountSource
+            services.GetService<IEmailAccountSource>() is { } emailAccountSource
             && item.OrganizationId != Guid.Empty
         )
         {
@@ -127,15 +176,13 @@ internal sealed partial class OutboxProcessor
                     "Conta Resend da organização ilegível; envio de email bloqueado.",
                     clock.GetUtcNow()
                 );
-                return (false, null);
+                return new(false, null);
             }
         }
         var platformMode = (configuration as SmsAccountConfiguration)?.Baseline[
             "Communications:Delivery:Mode"
         ];
-        var overlay =
-            message.Channel == "sms" ? smsAccount : EmailAccountSettings.For(emailAccount, platformMode);
-        return (true, overlay);
+        return new(true, EmailAccountSettings.For(emailAccount, platformMode));
     }
 
     private bool RejectExpiredMessage(DispatchAttempt attempt)
@@ -156,6 +203,7 @@ internal sealed partial class OutboxProcessor
         DispatchAttempt attempt,
         bool channelReady,
         bool mandatorySms,
+        string? unreadyReason,
         CancellationToken ct
     )
     {
@@ -186,7 +234,7 @@ internal sealed partial class OutboxProcessor
         {
             MarkNotAttempted(
                 message,
-                "Canal por configurar; ver o estado dos envios em Comunicações.",
+                unreadyReason ?? "Canal por configurar; ver o estado dos envios em Comunicações.",
                 clock.GetUtcNow(),
                 context.RetryDeadline,
                 context.TimeZone
