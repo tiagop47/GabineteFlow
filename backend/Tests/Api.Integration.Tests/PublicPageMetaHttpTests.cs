@@ -3,11 +3,13 @@ using GabineteFlow.Api.Public;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.FileProviders;
 using Moq;
 using Npgsql;
 
@@ -717,6 +719,11 @@ public sealed class PublicPageMetaHttpTests
                 services.AddSingleton(booking.Object);
                 services.RemoveAll<IOrganizationModules>();
                 services.AddSingleton(modules.Object);
+                // The SPA fallback must serve this test's index.html, never a stale local build in wwwroot.
+                if (webRoot is not null)
+                    services.Configure<StaticFileOptions>(options =>
+                        options.FileProvider = new PhysicalFileProvider(webRoot)
+                    );
                 if (template is not null)
                 {
                     services.RemoveAll<IPublicPageTemplate>();
