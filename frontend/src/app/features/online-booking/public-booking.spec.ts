@@ -30,7 +30,9 @@ describe('Marcação online para o cliente', () => {
   const buttons = () =>
     Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('button'));
   const click = (label: string) => {
-    const button = buttons().find((b) => b.textContent?.includes(label));
+    const button =
+      buttons().find((b) => b.textContent?.trim() === label) ??
+      buttons().find((b) => b.textContent?.includes(label));
     expect(button, label).toBeDefined();
     button!.click();
     fixture.detectChanges();
@@ -73,6 +75,7 @@ describe('Marcação online para o cliente', () => {
     click('Avaliação');
     await settle();
     click('09:00');
+    click('Continuar');
     await settle();
     const http = TestBed.inject(HttpTestingController);
     const req = http.expectOne('/api/patient-portal/session/gabinete');
@@ -148,7 +151,8 @@ describe('Marcação online para o cliente', () => {
     expect(request.request.body).not.toHaveProperty('ownerId');
     request.flush(receipt);
     await settle();
-    expect(text()).toContain('Os meus pedidos');
+    const history = fixture.nativeElement.querySelector('a[href="/marcar/gabinete/conta"]');
+    expect(history?.textContent?.trim()).toBe('Ver os meus pedidos');
     expect(api.request).not.toHaveBeenCalled();
     http.verify();
   });
@@ -299,6 +303,7 @@ describe('Marcação online para o cliente', () => {
     click('Avaliação');
     await settle();
     click('09:00');
+    click('Continuar');
     await settle();
     const checkbox = fixture.nativeElement.querySelector(
       'input[type="checkbox"]',
@@ -340,6 +345,11 @@ describe('Marcação online para o cliente', () => {
     choices[1].click();
     fixture.detectChanges();
     await settle();
+    expect(choices[1].getAttribute('aria-pressed')).toBe('true');
+    expect(choices[0].getAttribute('aria-pressed')).toBe('false');
+    TestBed.inject(HttpTestingController).expectNone('/api/patient-portal/session/gabinete');
+    click('Continuar');
+    await settle();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/patient-portal/session/gabinete')
       .flush({ token: 'portal-csrf' });
@@ -359,6 +369,8 @@ describe('Marcação online para o cliente', () => {
     expect(fixture.nativeElement.querySelector('gf-public-availability')).toBeNull();
     expect(api.slots).toHaveBeenCalledTimes(1);
     slotButtons.find((b) => b.textContent?.includes('09:00'))!.click();
+    await settle();
+    click('Continuar');
     await settle();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/patient-portal/session/gabinete')
@@ -475,27 +487,216 @@ describe('Marcação online para o cliente', () => {
     expect(text()).toContain('Demasiadas tentativas');
     expect(text()).not.toContain('Sem horários livres neste dia');
   });
-  it('mantém dados e chave depois de resposta incerta, sem repetir automaticamente', async () => {
+  it.each([0, 504, 201])(
+    'recupera o mesmo pedido quando falta um comprovativo válido (%s)',
+    async (status) => {
+      await review();
+      const http = TestBed.inject(HttpTestingController);
+      submitBooking();
+      http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+      await settle();
+      const first = http.expectOne('/api/patient-portal/session/gabinete/requests');
+      const consent = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      )!;
+      expect(consent.disabled).toBe(true);
+      consent.click();
+      expect(consent.checked).toBe(true);
+      if (status === 0) first.error(new ProgressEvent('error'));
+      else if (status === 504) first.flush(null, { status, statusText: 'Gateway Timeout' });
+      else first.flush({ reference: 'incompleta' }, { status, statusText: 'Created' });
+      await settle();
+      http.verify();
+      expect(text()).toContain('O gabinete pode ter recebido o pedido');
+      expect(document.activeElement).toBe(
+        fixture.nativeElement.querySelector('#booking-recovery-title'),
+      );
+      expect(
+        fixture.nativeElement.querySelector('nav[aria-label="Etapas da marcação"]'),
+      ).toBeNull();
+      expect(
+        fixture.nativeElement.querySelector('a[href="/marcar/gabinete/conta"]'),
+      ).not.toBeNull();
+
+      click('Tentar o mesmo pedido');
+      http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+      await settle();
+      const second = http.expectOne('/api/patient-portal/session/gabinete/requests');
+      expect(second.request.headers.get('Idempotency-Key')).toBe(
+        first.request.headers.get('Idempotency-Key'),
+      );
+      expect(second.request.body).toEqual(first.request.body);
+      second.flush(receipt);
+      await settle();
+      expect(text()).toContain(receipt.reference);
+    },
+  );
+
+  it.each([409, 429])('mantém a recuperação após a tentativa receber %s', async (status) => {
     await review();
     const http = TestBed.inject(HttpTestingController);
     submitBooking();
-    http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+    http.expectOne(portalSession).flush({ token: 'portal-csrf' });
     await settle();
-    const first = http.expectOne('/api/patient-portal/session/gabinete/requests');
-    first.error(new ProgressEvent('error'), { status: 0, statusText: 'Unknown Error' });
+    const first = http.expectOne(portalSession + '/requests');
+    first.flush(null, { status: 504, statusText: 'Gateway Timeout' });
     await settle();
-    http.verify();
-    expect(text()).toContain('Verifique a ligação');
 
-    submitBooking();
-    http.expectOne('/api/patient-portal/session/gabinete').flush({ token: 'portal-csrf' });
+    click('Tentar o mesmo pedido');
+    http.expectOne(portalSession).flush({ token: 'portal-csrf' });
     await settle();
-    const second = http.expectOne('/api/patient-portal/session/gabinete/requests');
-    expect(second.request.headers.get('Idempotency-Key')).toBe(
+    const retry = http.expectOne(portalSession + '/requests');
+    expect(retry.request.headers.get('Idempotency-Key')).toBe(
       first.request.headers.get('Idempotency-Key'),
     );
-    second.flush(receipt);
+    retry.flush(
+      { code: 'DomainRule', title: 'Esse horário acabou de ser ocupado.' },
+      { status, statusText: status === 409 ? 'Conflict' : 'Too Many Requests' },
+    );
     await settle();
+    expect(document.activeElement?.textContent).toContain(
+      status === 409 ? 'Esse horário acabou de ser ocupado.' : 'Aguarde antes de tentar novamente',
+    );
+    expect(buttons().some((button) => button.textContent?.includes('Tentar o mesmo pedido'))).toBe(
+      status === 429,
+    );
+
+    if (status === 409) {
+      const anotherSlot = {
+        ...slot,
+        startsAt: '2026-11-01T10:00:00Z',
+        endsAt: '2026-11-01T10:30:00Z',
+      };
+      api.slots.mockReturnValueOnce(of([anotherSlot]));
+      click('Escolher outro horário');
+      await settle();
+      expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Horário');
+      expect(fixture.nativeElement.querySelector('.booking-slot[aria-pressed="true"]')).toBeNull();
+      click('10:00');
+      click('Continuar');
+      await settle();
+      const consent = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      )!;
+      expect(consent.checked).toBe(false);
+      submitBooking();
+      http.expectNone(portalSession + '/requests');
+      consent.click();
+      fixture.detectChanges();
+      submitBooking();
+      http.expectOne(portalSession).flush({ token: 'portal-csrf' });
+      await settle();
+      const newRequest = http.expectOne(portalSession + '/requests');
+      expect(newRequest.request.headers.get('Idempotency-Key')).not.toBe(
+        first.request.headers.get('Idempotency-Key'),
+      );
+      newRequest.flush({ ...receipt, ...anotherSlot });
+      await settle();
+    }
+    http.verify();
+  });
+
+  it.each(['gabinete', 'GABINETE'])(
+    'reabre a recuperação em %s quando a página é destruída antes de o POST responder',
+    async (slug) => {
+      await review();
+      const http = TestBed.inject(HttpTestingController);
+      submitBooking();
+      http.expectOne(portalSession).flush({ token: 'portal-csrf' });
+      await settle();
+      http.expectOne(portalSession + '/requests');
+      fixture.destroy();
+
+      api.page.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 404 })));
+      fixture = TestBed.createComponent(PublicBooking);
+      fixture.componentRef.setInput('slug', slug);
+      fixture.detectChanges();
+      await settle();
+
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelector('#booking-recovery-title')?.textContent?.trim()).toBe(
+        'Falta verificar o pedido',
+      );
+      expect(root.querySelector('form')).toBeNull();
+      expect(root.querySelector(`a[href="/marcar/${slug}/conta"]`)).not.toBeNull();
+      http.expectNone(portalSession + '/requests');
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: 'gabineteflow.patient-portal-session-event',
+          newValue: JSON.stringify({
+            id: crypto.randomUUID(),
+            senderId: 'other-tab',
+            type: 'logout',
+          }),
+        }),
+      );
+      await settle();
+      expect(root.querySelector('#booking-recovery-title')?.textContent?.trim()).toBe(
+        'A sessão mudou',
+      );
+      expect(root.querySelector(`a[href="/marcar/${slug}/conta"]`)).not.toBeNull();
+      click('Iniciar um pedido novo');
+      await settle();
+      expect(text()).toContain('Página não encontrada');
+    },
+  );
+
+  it('um catálogo atrasado ao iniciar outro pedido não volta a abrir o passo inicial de outro gabinete', async () => {
+    await review();
+    const http = TestBed.inject(HttpTestingController);
+    submitBooking();
+    http.expectOne(portalSession).flush({ token: 'portal-csrf' });
+    await settle();
+    http.expectOne(portalSession + '/requests');
+    fixture.destroy();
+
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.detectChanges();
+    await settle();
+
+    const catalog = api.page.mock.results[0].value;
+    const delayed = new Subject();
+    api.page.mockReturnValueOnce(delayed).mockReturnValueOnce(catalog);
+    click('Iniciar um pedido novo');
+    fixture.componentRef.setInput('slug', 'outro');
+    fixture.componentRef.setInput('servico', 'service');
+    fixture.detectChanges();
+    await settle();
+    expect(text()).toContain('Com quem prefere marcar?');
+
+    catalog.subscribe((value: unknown) => delayed.next(value));
+    await settle();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent?.trim()).toBe('Horário');
+  });
+
+  it('encaminha para os pedidos quando a sessão muda durante o envio', async () => {
+    await review();
+    const http = TestBed.inject(HttpTestingController);
+    submitBooking();
+    http.expectOne(portalSession).flush({ token: 'portal-csrf' });
+    await settle();
+    const pending = http.expectOne(portalSession + '/requests');
+
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.patient-portal-session-event',
+        newValue: JSON.stringify({
+          id: crypto.randomUUID(),
+          senderId: 'other-tab',
+          type: 'changed',
+        }),
+      }),
+    );
+    await settle();
+    pending.flush(receipt);
+    await settle();
+
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('#booking-recovery-title')?.textContent).toContain('A sessão mudou');
+    expect(root.textContent).not.toContain(receipt.reference);
+    expect(root.querySelector('a[href="/marcar/gabinete/conta"]')).not.toBeNull();
+    expect(root.querySelector('form')).toBeNull();
   });
   it.each([true, false])(
     'repete uma única vez com o token renovado após CsrfInvalid (segunda tentativa aceite: %s)',
@@ -532,7 +733,7 @@ describe('Marcação online para o cliente', () => {
   );
   it.each([
     [400, 'Verifique os dados do pedido'],
-    [503, 'O serviço está temporariamente indisponível'],
+    [429, 'Demasiadas tentativas'],
   ])('apresenta e foca o erro HTTP %s sem repetir o envio', async (status, message) => {
     await review();
     const http = TestBed.inject(HttpTestingController);
@@ -577,6 +778,7 @@ describe('Marcação online para o cliente', () => {
     expect(text()).toContain('Esse horário acabou de ser ocupado');
     expect(fixture.nativeElement.querySelector('aside').textContent).not.toContain('Com Ana');
     click('09:00');
+    click('Continuar');
     await settle();
     expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain(
       'Rever pedido',
@@ -787,6 +989,7 @@ describe('Marcação online para o cliente', () => {
     click('Avaliação');
     await settle();
     click('09:00');
+    click('Continuar');
     await settle();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/patient-portal/session/gabinete')
@@ -814,6 +1017,7 @@ describe('Marcação online para o cliente', () => {
     click('Avaliação');
     await settle();
     click('09:00');
+    click('Continuar');
     await settle();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/patient-portal/session/gabinete')
@@ -956,6 +1160,7 @@ describe('Marcação online para o cliente', () => {
     await settle();
     expect(summary()).not.toBeNull();
     click('09:00');
+    click('Continuar');
     await settle();
     expect(summary()).not.toBeNull();
     TestBed.inject(HttpTestingController)
@@ -984,6 +1189,7 @@ describe('Marcação online para o cliente', () => {
     click('Avaliação');
     await settle();
     click('09:00');
+    click('Continuar');
     await settle();
     TestBed.inject(HttpTestingController)
       .expectOne('/api/patient-portal/session/gabinete')
