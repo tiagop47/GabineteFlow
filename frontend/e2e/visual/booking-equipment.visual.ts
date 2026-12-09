@@ -86,9 +86,11 @@ for (const viewport of VISUAL_VIEWPORTS) {
     await expect(slotButton).toHaveCount(1);
     await expect(slotButton).toContainText('Dra. Ana Marques');
     const summary = page.getByRole('complementary', { name: 'Resumo da marcação' });
-    await expect(summary).toContainText('Fisioterapia Motora');
-    await expect(summary).toContainText('45 minutos');
-    await expect(summary).toContainText(equipment.name);
+    const serviceSummary =
+      viewport.width < 1024 ? page.getByRole('group', { name: 'Serviço selecionado' }) : summary;
+    await expect(serviceSummary).toContainText('Fisioterapia Motora');
+    await expect(serviceSummary).toContainText('45 minutos');
+    await expect(serviceSummary).toContainText(equipment.name);
 
     for (const name of ['Outra data', 'Atualizar horários']) {
       const button = page.getByRole('button', { name, exact: true });
@@ -116,6 +118,16 @@ for (const viewport of VISUAL_VIEWPORTS) {
     });
 
     await slotButton.focus();
+    await page.keyboard.press('Enter');
+    await expect(slotButton).toBeFocused();
+    await expect(slotButton).toHaveAttribute('aria-pressed', 'true');
+    const continueButton = page.getByRole('button', { name: 'Continuar', exact: true });
+    await expect(continueButton).toBeInViewport();
+    await expect(continueButton.locator('..')).toContainText('14:00–14:45');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Ir para Continuar' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(continueButton).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('heading', { name: 'Os seus dados', exact: true })).toBeFocused();
     await expect(summary).toContainText('14:00–14:45');
@@ -160,13 +172,119 @@ test('marcar-publico: catálogo abre no telemóvel e a barra escolhe a primeira 
   await page.getByRole('button', { name: /Fisioterapia Motora/ }).click();
   await page.getByRole('button', { name: 'Outra data', exact: true }).click();
   expect((await page.getByLabel('Escolher dia').boundingBox())?.width).toBeGreaterThan(200);
-  const book = page.getByRole('button', { name: 'Marcar', exact: true });
+  const book = page.getByRole('button', { name: 'Escolher', exact: true });
   await expect(book).toBeInViewport();
   expect((await book.boundingBox())?.height).toBeGreaterThanOrEqual(44);
   await book.click();
+  await expect(page.getByRole('heading', { name: 'Horário', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Continuar', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Os seus dados', exact: true })).toBeFocused();
   await expect(page.getByRole('complementary', { name: 'Resumo da marcação' })).toContainText(
     '14:00–14:45',
   );
   api.assertClean();
+});
+
+test.describe('horários em ecrã tátil', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('uma atualização substituída pela mudança de dia não altera a pesquisa atual', async ({
+    page,
+  }) => {
+    const api = await installMockApi(page, { role: 'anonymous' });
+    let firstDayReads = 0;
+    let releaseRefresh!: () => void;
+    let refreshStarted!: () => void;
+    const refreshBarrier = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    const observedRefresh = new Promise<void>((resolve) => {
+      refreshStarted = resolve;
+    });
+    await page.route(`**${bookingApi}/slots?*`, async (route) => {
+      const date = new URL(route.request().url()).searchParams.get('date');
+      if (date === '2026-10-15') {
+        if (++firstDayReads > 1) {
+          refreshStarted();
+          await refreshBarrier;
+        }
+        await route.fulfill({ json: PUBLIC_SLOTS_FIXTURE }).catch(() => undefined);
+        return;
+      }
+      await route.fulfill({
+        json: PUBLIC_SLOTS_FIXTURE.map((slot) => ({
+          ...slot,
+          startsAt: slot.startsAt.replace('2026-10-15', '2026-10-16'),
+          endsAt: slot.endsAt.replace('2026-10-15', '2026-10-16'),
+        })),
+      });
+    });
+
+    await page.goto('/marcar/clinica-tejo');
+    await page.getByRole('button', { name: /Fisioterapia Motora/ }).tap();
+    await page
+      .getByRole('button', { name: /14:00–14:45/ })
+      .first()
+      .tap();
+    await page.getByRole('button', { name: 'Atualizar horários' }).tap();
+    await observedRefresh;
+    try {
+      const days = page.getByRole('group', { name: 'Dias disponíveis para pesquisa' });
+      await days.getByRole('button').nth(1).tap();
+      await expect(page.getByRole('heading', { name: /16 de outubro/ })).toBeVisible();
+    } finally {
+      releaseRefresh();
+    }
+    await expect(
+      page.getByText('O horário que tinha escolhido já não está disponível.'),
+    ).toHaveCount(0);
+    await expect(page.getByText(/horário anterior deixou de estar selecionado/)).toBeVisible();
+    await expect(page.getByRole('button', { name: /14:00–14:45/ }).first()).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    await page
+      .getByRole('group', { name: 'Dias disponíveis para pesquisa' })
+      .getByRole('button')
+      .first()
+      .tap();
+    await expect(page.getByRole('button', { name: /14:00–14:45/ }).first()).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    api.assertClean();
+  });
+
+  test('remover a seleção ao mudar de dia, recuperar um erro e distinguir um dia sem vagas', async ({
+    page,
+  }) => {
+    const api = await installMockApi(page, { role: 'anonymous' });
+    let failed = false;
+    await page.route(`**${bookingApi}/slots?*`, (route) => {
+      const date = new URL(route.request().url()).searchParams.get('date');
+      if (date === '2026-10-15') return route.fulfill({ json: PUBLIC_SLOTS_FIXTURE });
+      if (failed) return route.fulfill({ json: [] });
+      failed = true;
+      return route.fulfill({ status: 503, json: {} });
+    });
+
+    await page.goto('/marcar/clinica-tejo');
+    await page.getByRole('button', { name: /Avaliação Funcional Inicial/ }).tap();
+    const slot = page.getByRole('button', { name: /14:00–14:45/ }).first();
+    await slot.tap();
+    await expect(slot).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Continuar', exact: true })).toBeInViewport();
+
+    const days = page.getByRole('group', { name: 'Dias disponíveis para pesquisa' });
+    await days.getByRole('button').nth(1).tap();
+    await expect(
+      page.getByText('o horário anterior deixou de estar selecionado', { exact: false }),
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Continuar', exact: true })).toHaveCount(0);
+    await expect(page.getByText('Sem horários livres neste dia')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Tentar carregar horários novamente' }).tap();
+    await expect(page.getByText('Sem horários livres neste dia')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Escolher', exact: true })).toHaveCount(0);
+    api.assertClean();
+  });
 });

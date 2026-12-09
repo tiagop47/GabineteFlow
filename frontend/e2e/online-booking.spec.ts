@@ -160,6 +160,7 @@ test('cliente anónimo escolhe serviço e profissional e é direcionado para a �
       .getByRole('button', { name: /09:00–09:30/ })
       .first()
       .click();
+    await page.getByRole('button', { name: 'Continuar', exact: true }).click();
     await expect(
       page.getByRole('heading', { name: 'Entre na sua Área de cliente para concluir o pedido' }),
     ).toBeVisible();

@@ -30,6 +30,11 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { capitalizeLabel, PublicAvatar, PublicHeader, publicTimeZoneNote } from './public-chrome';
 import { PublicState } from './public-state';
 import { BookingPrivacy } from './booking-privacy';
+import { BookingReceipt } from './booking-receipt';
+import {
+  BookingSubmissionRecovery,
+  type BookingSubmissionRecoveryState,
+} from './booking-submission-recovery';
 import { COUNTRY_DIAL_CODES, formatInternationalPhone } from '../../core/phone';
 import { decodeBookingResume, encodeBookingResume, type BookingResume } from './booking-resume';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
@@ -42,7 +47,6 @@ import {
 import {
   buildBookingRequestBody,
   createBookingContactForm,
-  downloadBookingReceiptFile,
   formatTimeZoneLabel,
   isBookingContactComplete,
   normalizeBookingContactForm,
@@ -52,11 +56,17 @@ import {
   BookingDraft,
   clearAllBookingDrafts,
   clearBookingDraft,
+  hasUnresolvedBookingSubmission,
   readBookingDraft,
+  setUnresolvedBookingSubmission,
   validateDraftAgainstPage,
   writeBookingDraft,
 } from './public-booking-draft';
-import { BookingSessionTransientError, PublicBookingSession } from './public-booking-session';
+import {
+  BookingSessionTransientError,
+  BookingSubmissionUnknownError,
+  PublicBookingSession,
+} from './public-booking-session';
 import {
   computeDayWindow,
   computeLastWindowStart,
@@ -69,7 +79,6 @@ import {
 } from './public-booking-slots';
 
 type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'booking-unavailable';
-type ReferenceCopyState = 'idle' | 'copied' | 'failed';
 
 @Component({
   selector: 'gf-public-booking',
@@ -81,6 +90,8 @@ type ReferenceCopyState = 'idle' | 'copied' | 'failed';
     PublicHeader,
     PublicState,
     BookingPrivacy,
+    BookingReceipt,
+    BookingSubmissionRecovery,
     Icon,
     ...UI_PRIMITIVES,
   ],
@@ -108,7 +119,6 @@ export class PublicBooking implements OnInit, OnChanges {
   private readonly title = inject(Title);
 
   private pageRevision = 0;
-  private copyRevision = 0;
   private pendingResume: BookingResume | null = null;
   private resumeConsumed = false;
 
@@ -130,14 +140,15 @@ export class PublicBooking implements OnInit, OnChanges {
   protected readonly slotError = this.slotSearch.error;
   protected readonly searchNotice = this.slotSearch.searchNotice;
   protected readonly searchProgress = this.slotSearch.searchProgress;
+  protected readonly slotSelectionCleared = signal(false);
 
   protected readonly heading = viewChild<ElementRef<HTMLElement>>('stepHeading');
   private readonly submissionAlert = viewChild('submissionAlert', {
     read: ElementRef<HTMLElement>,
   });
   private readonly slotResults = viewChild<ElementRef<HTMLElement>>('slotResults');
+  protected readonly continueButton = viewChild<ElementRef<HTMLButtonElement>>('continueButton');
   private readonly contactForm = viewChild<ElementRef<HTMLFormElement>>('contactForm');
-  private readonly receiptHeading = viewChild<ElementRef<HTMLHeadingElement>>('receiptHeading');
 
   protected readonly labels = ['Serviço', 'Horário', 'Os seus dados', 'Rever pedido'];
   protected readonly step = signal(0);
@@ -190,9 +201,9 @@ export class PublicBooking implements OnInit, OnChanges {
     return (this.page()?.equipment ?? []).find((item) => item.id === id) ?? null;
   });
   protected readonly sending = signal(false);
+  protected readonly submissionRecovery = signal<BookingSubmissionRecoveryState | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly receipt = signal<OnlineBookingReceipt | null>(null);
-  protected readonly referenceCopyState = signal<ReferenceCopyState>('idle');
   protected readonly portalBooking = computed(() => this.conta() === '1');
 
   private readonly syncDayWindow = effect(() => {
@@ -230,19 +241,24 @@ export class PublicBooking implements OnInit, OnChanges {
   protected readonly nextSlot = computed(() =>
     this.loadingSlots() || this.slotError() ? null : earliestSlot(this.slots()),
   );
+  protected readonly selectedSlot = computed(() => {
+    const chosen = this.chosen();
+    return chosen && !this.loadingSlots() && !this.slotError()
+      ? findExactSlot(this.slots(), chosen)
+      : null;
+  });
 
   async ngOnInit(): Promise<void> {
     this.crash.reset();
     const unsubscribePortalSync = this.portalSync.onEvent((event) => {
       if (event.type === 'logout') {
-        this.clearIdentification('anonymous');
+        this.applyPortalSessionChange('anonymous');
         clearAllBookingDrafts();
         return;
       }
       if (event.type === 'changed') {
         // The portal cookie is shared by every public booking route.
-        this.clearIdentification('unknown');
-        if (this.step() === 2) void this.enterIdentificationStep(true);
+        this.applyPortalSessionChange('unknown');
       }
     });
     this.destroy.onDestroy(() => unsubscribePortalSync());
@@ -272,7 +288,6 @@ export class PublicBooking implements OnInit, OnChanges {
   /** The router reuses this component across clinics: drop every trace of the previous one. */
   private resetBookingState(): void {
     this.pageRevision++;
-    this.copyRevision++;
     this.slotSearch.reset();
     this.pendingResume = null;
     this.resumeConsumed = false;
@@ -282,9 +297,9 @@ export class PublicBooking implements OnInit, OnChanges {
     this.serviceId.set(null);
     this.practitionerId.set(null);
     this.sending.set(false);
+    this.submissionRecovery.set(null);
     this.error.set(null);
     this.receipt.set(null);
-    this.referenceCopyState.set('idle');
     this.step.set(0);
     this.clearIdentification('unknown');
   }
@@ -298,8 +313,22 @@ export class PublicBooking implements OnInit, OnChanges {
     if (this.step() === 3) this.move(2);
   }
 
+  private applyPortalSessionChange(state: 'anonymous' | 'unknown'): void {
+    const needsRecovery = this.sending() || this.submissionRecovery() || this.receipt();
+    this.clearIdentification(state);
+    if (needsRecovery) {
+      this.submissionRecovery.set('interrupted');
+    } else if (state === 'unknown' && this.step() === 2) {
+      void this.enterIdentificationStep(true);
+    }
+  }
+
   protected async loadPage(): Promise<void> {
     const revision = this.beginPageLoad();
+    if (hasUnresolvedBookingSubmission(this.slug())) {
+      this.submissionRecovery.set('restored');
+      return;
+    }
     try {
       const page = await firstValueFrom(
         this.api.page(this.slug()).pipe(takeUntilDestroyed(this.destroy)),
@@ -322,9 +351,8 @@ export class PublicBooking implements OnInit, OnChanges {
     this.serviceId.set(null);
     this.practitionerId.set(null);
     this.chosen.set(null);
+    this.slotSelectionCleared.set(false);
     this.receipt.set(null);
-    this.copyRevision++;
-    this.referenceCopyState.set('idle');
     this.step.set(0);
     return revision;
   }
@@ -573,7 +601,8 @@ export class PublicBooking implements OnInit, OnChanges {
   }
 
   protected go(step: number): void {
-    if (this.sending() || this.loggingOut() || step > this.step()) return;
+    if (this.sending() || this.loggingOut() || this.submissionRecovery() || step > this.step())
+      return;
     this.move(step);
   }
 
@@ -615,6 +644,7 @@ export class PublicBooking implements OnInit, OnChanges {
 
   protected chooseService(id: string): void {
     if (this.sending()) return;
+    this.slotSelectionCleared.set(false);
     this.serviceId.set(id);
     this.error.set(null);
     this.move(1);
@@ -627,6 +657,7 @@ export class PublicBooking implements OnInit, OnChanges {
   }
 
   protected choosePractitioner(id: string): void {
+    if (this.chosen()) this.slotSelectionCleared.set(true);
     this.practitionerId.set(id || null);
     this.persistDraft();
     void this.loadSlots();
@@ -635,6 +666,7 @@ export class PublicBooking implements OnInit, OnChanges {
   protected chooseDate(value: string): void {
     if (!value || value === this.date() || value < this.firstDay() || value > this.lastDay())
       return;
+    if (this.chosen()) this.slotSelectionCleared.set(true);
     this.date.set(value);
     this.showOtherDate.set(false);
     void this.loadSlots();
@@ -651,6 +683,7 @@ export class PublicBooking implements OnInit, OnChanges {
     if (!paged) return;
     this.windowStart.set(paged.windowStart);
     if (paged.date !== this.date()) {
+      if (this.chosen()) this.slotSelectionCleared.set(true);
       this.date.set(paged.date);
       void this.loadSlots();
     }
@@ -677,8 +710,14 @@ export class PublicBooking implements OnInit, OnChanges {
 
   protected selectSlot(slot: PublicSlot): void {
     if (this.pendingResume) this.clearResumeUrl();
+    this.slotSelectionCleared.set(false);
     this.chosen.set(slot);
     this.error.set(null);
+    this.persistDraft();
+  }
+
+  protected continueWithSlot(): void {
+    if (!this.selectedSlot() || this.step() !== 1) return;
     this.move(2);
     void this.enterIdentificationStep();
   }
@@ -718,17 +757,24 @@ export class PublicBooking implements OnInit, OnChanges {
       return;
     }
     const pending = this.chosen();
-    await this.loadSlots();
-    if (this.destroy.destroyed || this.slotError() || !pending) return;
+    const loading = this.loadSlots(false, true);
+    const revision = this.slotSearch.currentRevision();
+    await loading;
+    if (
+      this.destroy.destroyed ||
+      this.slotSearch.currentRevision() !== revision ||
+      this.step() !== 1
+    )
+      return;
+    if (this.slotError() || !pending) return;
     const match = findExactSlot(this.slots(), pending);
+    this.chosen.set(match);
+    this.persistDraft();
     if (!match) {
       this.searchNotice.set(
         'O horário que tinha escolhido já não está disponível. Escolha outro horário.',
       );
-      return;
     }
-    this.chosen.set(match);
-    this.persistDraft();
   }
 
   private loadSlots(findNext = false, resuming = false): Promise<void> {
@@ -781,21 +827,28 @@ export class PublicBooking implements OnInit, OnChanges {
       !this.sending() &&
       !this.loggingOut() &&
       this.step() === 3 &&
+      (!this.submissionRecovery() || this.submissionRecovery() === 'retry') &&
       !this.receipt()
     );
   }
 
   private applySubmissionSuccess(receipt: OnlineBookingReceipt): void {
-    this.copyRevision++;
-    this.referenceCopyState.set('idle');
+    setUnresolvedBookingSubmission(this.slug(), false);
+    this.submissionRecovery.set(null);
     this.receipt.set(receipt);
     clearBookingDraft(this.slug());
-    afterNextRender(() => this.receiptHeading()?.nativeElement.focus(), {
-      injector: this.injector,
-    });
   }
 
   private async handleSubmissionError(error: unknown): Promise<void> {
+    if (this.submissionRecovery() === 'retry') {
+      this.handleVerificationError(error);
+      return;
+    }
+    if (error instanceof BookingSubmissionUnknownError) {
+      this.submissionRecovery.set('retry');
+      return;
+    }
+    setUnresolvedBookingSubmission(this.slug(), false);
     if (error instanceof HttpErrorResponse && error.status === 401) {
       this.clearIdentification('anonymous');
       this.showSubmissionError(
@@ -818,6 +871,47 @@ export class PublicBooking implements OnInit, OnChanges {
     this.showSubmissionError(errorMessage(error));
   }
 
+  private handleVerificationError(error: unknown): void {
+    if (error instanceof HttpErrorResponse) {
+      switch (error.status) {
+        case 401:
+          this.applyPortalSessionChange('anonymous');
+          return;
+        case 409:
+          this.error.set(errorMessage(error));
+          this.submissionRecovery.set('conflict');
+          return;
+        case 429:
+          this.error.set('Aguarde antes de tentar novamente ou consulte os seus pedidos.');
+          return;
+      }
+    }
+    this.error.set('Ainda não foi possível verificar o pedido.');
+  }
+
+  protected async startAnotherRequest(): Promise<void> {
+    const recovery = this.submissionRecovery();
+    if (!recovery || recovery === 'retry' || this.sending()) return;
+    setUnresolvedBookingSubmission(this.slug(), false);
+    this.submissionRecovery.set(null);
+    this.error.set(null);
+    if (recovery === 'conflict') {
+      this.form.controls.consent.reset(false);
+      this.move(1);
+      await this.loadSlots();
+      return;
+    }
+    if (this.pendingResume) this.clearResumeUrl();
+    if (!this.page()) {
+      clearBookingDraft(this.slug());
+      const loading = this.loadPage();
+      const revision = this.pageRevision;
+      await loading;
+      if (this.isStalePage(revision) || this.pageState() !== 'ready') return;
+    }
+    this.startOver();
+  }
+
   private showSubmissionError(message: string): void {
     this.error.set(message);
     afterNextRender(() => this.submissionAlert()?.nativeElement.focus(), {
@@ -838,35 +932,5 @@ export class PublicBooking implements OnInit, OnChanges {
     afterNextRender(() => this.heading()?.nativeElement.focus(), {
       injector: this.injector,
     });
-  }
-
-  protected async copyReference(): Promise<void> {
-    const reference = this.receipt()?.reference.trim();
-    if (!reference) return;
-    const revision = ++this.copyRevision;
-    const clipboard = typeof navigator !== 'undefined' ? navigator.clipboard : undefined;
-    if (typeof clipboard?.writeText !== 'function') {
-      this.referenceCopyState.set('failed');
-      return;
-    }
-    try {
-      await clipboard.writeText(reference);
-      if (revision !== this.copyRevision || this.destroy.destroyed) return;
-      this.referenceCopyState.set('copied');
-    } catch {
-      if (revision !== this.copyRevision || this.destroy.destroyed) return;
-      this.referenceCopyState.set('failed');
-    }
-  }
-
-  protected downloadReceipt(): void {
-    const r = this.receipt();
-    if (!r) return;
-    downloadBookingReceiptFile(
-      this.page()!.clinicName,
-      r,
-      `${this.longDate(r.startsAt)}, ${this.time(r.startsAt)}–${this.time(r.endsAt)}`,
-      this.timeZoneLabel(),
-    );
   }
 }

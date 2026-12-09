@@ -5,6 +5,15 @@
   [clinicName]="page()?.clinicName ?? null"
   (retry)="reloadPage()"
 />
+} @else if (submissionRecovery() && !page()) {
+<main
+  id="main"
+  tabindex="-1"
+  class="mx-auto flex max-w-2xl flex-col gap-6 px-4 py-8 sm:px-6 md:py-12"
+>
+  <h1 class="m-0 text-public-display font-semibold">Marcação online</h1>
+  <ng-container [ngTemplateOutlet]="recoveryPanel" />
+</main>
 } @else if (pageState() === 'not-found') {
 <gf-public-state kind="not-found" [slug]="slug()" />
 } @else if (pageState() === 'server-error') {
@@ -60,10 +69,16 @@
   <header class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
     <div class="min-w-0">
       <h1 class="m-0 text-public-display font-semibold">Marcação online</h1>
-      <p class="m-0 mt-3 max-w-xl text-base leading-relaxed wrap-anywhere text-muted">
+      @if (!submissionRecovery() && !receipt() && step() !== 3) {
+      <p
+        class="m-0 mt-3 max-w-xl text-base leading-relaxed wrap-anywhere text-muted"
+        [class.max-sm:hidden]="step() === 1"
+      >
         {{ p.intro || 'Escolha o serviço e a hora que lhe dão mais jeito.' }}
       </p>
+      }
     </div>
+    @if (!submissionRecovery() && !receipt() && step() !== 3) {
     <a
       gfButton
       variant="quiet"
@@ -73,98 +88,18 @@
     >
       {{ portalBooking() ? 'Os meus pedidos' : 'Área de cliente' }}
     </a>
+    }
   </header>
   @if (receipt(); as r) {
-  <section
-    gfCard
-    class="mx-auto flex w-full max-w-2xl flex-col items-start gap-5 rounded-2xl! p-5 shadow-card sm:p-8"
-    aria-labelledby="receipt-title"
-  >
-    <gf-badge tone="warning">Aguarda confirmação</gf-badge>
-    <h2 #receiptHeading id="receipt-title" tabindex="-1" class="m-0 text-2xl font-semibold">
-      O seu pedido foi recebido
-    </h2>
-    <p class="m-0">
-      Guarde a referência <strong>{{ r.reference }}</strong>. Receberá um contacto por telefone para
-      confirmar o pedido.
-    </p>
-    <p class="m-0">
-      Acompanhe o estado em
-      <a
-        class="font-semibold text-brand-700 underline underline-offset-2"
-        [routerLink]="['/marcar', slug(), 'conta']"
-      >
-        Os meus pedidos</a
-      >.
-    </p>
-    <dl class="m-0 grid w-full gap-4 rounded-xl bg-subtle p-5 sm:grid-cols-2">
-      <div>
-        <dt class="text-sm text-muted">Serviço</dt>
-        <dd class="m-0 font-semibold">{{ r.serviceName }}</dd>
-      </div>
-      <div>
-        <dt class="text-sm text-muted">Profissional</dt>
-        <dd class="m-0 font-semibold">{{ r.practitionerName }}</dd>
-      </div>
-      <div>
-        <dt class="text-sm text-muted">Dia</dt>
-        <dd class="m-0 font-semibold">{{ longDate(r.startsAt) }}</dd>
-      </div>
-      <div>
-        <dt class="text-sm text-muted">Horário</dt>
-        <dd class="m-0 font-semibold tabular-nums">{{ time(r.startsAt) }}–{{ time(r.endsAt) }}</dd>
-      </div>
-    </dl>
-    <gf-alert tone="info"
-      >O horário fica reservado após aprovação. O pedido expira em 24 horas. Não precisa de repetir
-      o pedido.</gf-alert
-    >
-    <div>
-      <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-        <button
-          gfButton
-          class="min-h-11 rounded-full!"
-          variant="primary"
-          (click)="downloadReceipt()"
-        >
-          Guardar comprovativo do pedido
-        </button>
-        <button
-          gfButton
-          class="min-h-11 rounded-full!"
-          variant="secondary"
-          type="button"
-          (click)="copyReference()"
-        >
-          Copiar referência
-        </button>
-        <button
-          gfButton
-          class="min-h-11 rounded-full!"
-          variant="secondary"
-          type="button"
-          (click)="startOver()"
-        >
-          Fazer outra marcação
-        </button>
-      </div>
-      <div role="status" aria-live="polite" aria-atomic="true">
-        @if (referenceCopyState() === 'copied') {
-        <p class="mt-3 mb-0 text-sm font-medium text-success">
-          Referência {{ r.reference }} copiada.
-        </p>
-        } @else if (referenceCopyState() === 'failed') {
-        <p class="mt-3 mb-0 text-sm font-medium text-danger">
-          Não foi possível copiar a referência automaticamente. Copie
-          <strong>{{ r.reference }}</strong> manualmente.
-        </p>
-        }
-      </div>
-    </div>
-    <p class="m-0 text-sm text-muted">
-      O comprovativo é guardado neste dispositivo. Não foi enviado qualquer email ou SMS.
-    </p>
-  </section>
+  <gf-booking-receipt
+    [receipt]="r"
+    [slug]="slug()"
+    [clinicName]="p.clinicName"
+    [timeZone]="p.timeZone"
+    (startOver)="startOver()"
+  />
+  } @else if (submissionRecovery()) {
+  <ng-container [ngTemplateOutlet]="recoveryPanel" />
   } @else {
   <nav class="rounded-2xl bg-subtle p-2" aria-label="Etapas da marcação">
     <p class="m-0 px-3 pt-1 pb-2 text-sm font-medium text-ink sm:hidden">
@@ -198,8 +133,10 @@
   >
     <section
       gfCard
-      class="flex flex-col gap-6 rounded-2xl! p-4 shadow-card sm:p-7"
-      [class]="step() === 3 ? '' : 'lg:col-span-2'"
+      class="flex flex-col rounded-2xl! p-4 shadow-card sm:gap-6 sm:p-7"
+      [class.gap-4]="step() === 1 || step() === 3"
+      [class.gap-6]="step() !== 1 && step() !== 3"
+      [class.lg:col-span-2]="step() !== 3"
       aria-labelledby="step-title"
       [attr.aria-busy]="sending()"
     >
@@ -305,10 +242,17 @@
       } @if (searchNotice()) {
       <p class="m-0 text-sm text-brand-700" role="status">{{ searchNotice() }}</p>
       } } @case (1) { @if (service(); as selectedService) {
-      <div class="flex flex-wrap items-center gap-x-3 rounded-xl bg-subtle px-4 py-1 lg:hidden">
+      <div
+        class="flex flex-wrap items-center gap-x-3 rounded-xl bg-subtle px-4 py-2 lg:hidden"
+        role="group"
+        aria-label="Serviço selecionado"
+      >
         <p class="m-0 min-w-0 flex-1 text-sm wrap-anywhere text-muted">
           Serviço
           <strong class="block font-semibold text-ink">{{ selectedService.name }}</strong>
+          {{ selectedService.durationMinutes }} minutos @if (selectedEquipment(); as equipment) {
+          <span class="block">{{ equipment.name }}</span>
+          }
         </p>
         <button gfButton class="min-h-11 rounded-full!" variant="quiet" (click)="go(0)">
           Alterar serviço
@@ -432,19 +376,40 @@
           <h4 class="m-0 text-sm font-medium text-muted">{{ period.name }}</h4>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
             @for (option of period.slots; track option.slot.practitionerId + option.slot.startsAt) {
-            <button
-              gfButton
-              class="min-h-11"
-              [class.rounded-xl!]="!practitionerId()"
-              [class.rounded-full!]="!!practitionerId()"
-              [layout]="practitionerId() ? 'inline' : 'stack'"
-              (click)="selectSlot(option.slot)"
-            >
-              <span class="text-base tabular-nums">{{ option.timeRange }}</span>
-              <span class="text-sm font-normal wrap-anywhere" [class.sr-only]="!!practitionerId()"
-                >{{ option.slot.practitionerName }}</span
+            <div class="relative grid">
+              <button
+                gfButton
+                class="booking-slot min-h-11"
+                [class.rounded-xl!]="!practitionerId()"
+                [class.rounded-full!]="!!practitionerId()"
+                [layout]="practitionerId() ? 'inline' : 'stack'"
+                [attr.aria-pressed]="selectedSlot() === option.slot"
+                (click)="selectSlot(option.slot)"
               >
-            </button>
+                <span
+                  class="flex flex-wrap items-center gap-x-1.5 text-sm tabular-nums sm:text-base"
+                >
+                  <span class="whitespace-nowrap">{{ option.timeRange }}</span>
+                  @if (selectedSlot() === option.slot) {
+                  <gf-icon name="check" class="shrink-0" />
+                  }
+                </span>
+                <span class="text-sm font-normal wrap-anywhere" [class.sr-only]="!!practitionerId()"
+                  >{{ option.slot.practitionerName }}</span
+                >
+              </button>
+              @if (selectedSlot() === option.slot) {
+              <button
+                gfButton
+                variant="secondary"
+                type="button"
+                class="absolute inset-x-0 top-full z-10 not-focus:sr-only"
+                (click)="continueButton()?.nativeElement?.focus()"
+              >
+                Ir para Continuar
+              </button>
+              }
+            </div>
             }
           </div>
         </div>
@@ -483,23 +448,38 @@
         </button>
         }
       </p>
-      @if (nextSlot(); as next) {
+      <p role="status" [class]="slotSelectionCleared() ? 'm-0 text-sm text-muted' : 'sr-only'">
+        @if (slotSelectionCleared()) { A pesquisa mudou e o horário anterior deixou de estar
+        selecionado. }
+      </p>
+      <p class="sr-only" role="status" aria-atomic="true">
+        @if (selectedSlot(); as selected) { Horário escolhido: {{ shortDay(date()) }}, {{
+        time(selected.startsAt) }}–{{ time(selected.endsAt) }}, {{ selected.practitionerName }}. }
+      </p>
+      @let selected = selectedSlot(); @if (selected ?? nextSlot(); as next) {
       <div
-        class="booking-next-slot fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 pt-3 shadow-card backdrop-blur-md sm:hidden"
+        class="booking-next-slot fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-3 border-t border-line bg-surface/95 px-4 pt-3 shadow-card backdrop-blur-md sm:sticky sm:bottom-4 sm:rounded-xl sm:border sm:p-4"
+        [class.sm:hidden]="!selected"
       >
         <div class="min-w-0">
-          <p class="m-0 text-xs text-muted">Próxima vaga</p>
-          <p class="m-0 text-sm font-semibold tabular-nums">
-            {{ shortDay(date()) }} · {{ time(next.startsAt) }}
+          <p class="m-0 text-xs text-muted">
+            {{ selected ? 'Horário escolhido' : 'Próxima vaga' }}
           </p>
+          <p class="m-0 text-sm font-semibold tabular-nums">
+            {{ shortDay(date()) }} · {{ time(next.startsAt) }}–{{ time(next.endsAt) }}
+          </p>
+          @if (selected) {
+          <p class="m-0 text-xs wrap-anywhere text-muted">{{ next.practitionerName }}</p>
+          }
         </div>
         <button
+          #continueButton
           gfButton
           variant="primary"
-          (click)="selectSlot(next)"
+          (click)="selected ? continueWithSlot() : selectSlot(next)"
           class="min-h-11 shrink-0 rounded-full! px-6"
         >
-          Marcar
+          {{ selected ? 'Continuar' : 'Escolher' }}
         </button>
       </div>
       } } @case (2) { @if (sessionState() === 'authenticated') {
@@ -672,12 +652,12 @@
       } } } @case (3) {
       <form class="contents" novalidate [formGroup]="form" (ngSubmit)="submit()">
         @if (chosen(); as slot) {
-        <div class="flex flex-col gap-3 rounded-xl bg-subtle p-5">
-          <div class="flex flex-wrap items-center justify-between gap-x-3">
-            <p class="m-0 font-semibold wrap-anywhere">{{ service()?.name }}</p>
+        <div class="flex flex-col rounded-xl bg-subtle px-4 py-2 sm:px-5">
+          <div class="flex items-center justify-between gap-x-3">
+            <p class="m-0 min-w-0 flex-1 font-semibold wrap-anywhere">{{ service()?.name }}</p>
             <button
               gfButton
-              class="min-h-11 rounded-full!"
+              class="min-h-11 shrink-0 rounded-full!"
               variant="quiet"
               [disabled]="sending() || loggingOut()"
               (click)="go(0)"
@@ -685,10 +665,8 @@
               Alterar serviço
             </button>
           </div>
-          <div
-            class="flex flex-wrap items-center justify-between gap-x-3 border-t border-line pt-3"
-          >
-            <div class="min-w-0">
+          <div class="flex items-center justify-between gap-x-3 border-t border-line py-2">
+            <div class="min-w-0 flex-1">
               <p class="m-0">{{ longDate(slot.startsAt) }}</p>
               <p class="m-0 tabular-nums">
                 {{ time(slot.startsAt) }}–{{ time(slot.endsAt) }} · {{ timeZoneLabel() }}
@@ -697,7 +675,7 @@
             </div>
             <button
               gfButton
-              class="min-h-11 rounded-full!"
+              class="min-h-11 shrink-0 rounded-full!"
               variant="quiet"
               [disabled]="sending() || loggingOut()"
               (click)="go(1)"
@@ -708,24 +686,36 @@
         </div>
         }
         <ng-container [ngTemplateOutlet]="bookingIdentity" />
-        <dl class="m-0 grid gap-3 rounded-xl border border-line p-5 sm:grid-cols-2">
-          @if (!usingSavedContact()) {
-          <div>
-            <dt class="text-sm text-muted">Nome</dt>
-            <dd class="m-0 wrap-anywhere">{{ form.controls.name.value }}</dd>
-          </div>
-          }
-          <div>
-            <dt class="text-sm text-muted">Telemóvel para confirmação</dt>
-            <dd class="m-0">{{ formattedPhone() }}</dd>
-          </div>
-          @if (form.controls.email.value) {
-          <div>
-            <dt class="text-sm text-muted">Email</dt>
-            <dd class="m-0 wrap-anywhere">{{ form.controls.email.value }}</dd>
-          </div>
-          }
-        </dl>
+        <div class="rounded-xl border border-line px-4 pt-3 pb-2 sm:px-5">
+          <dl class="m-0 grid gap-3 sm:grid-cols-2">
+            @if (!usingSavedContact()) {
+            <div>
+              <dt class="text-sm text-muted">Nome</dt>
+              <dd class="m-0 wrap-anywhere">{{ form.controls.name.value }}</dd>
+            </div>
+            }
+            <div>
+              <dt class="text-sm text-muted">Telemóvel para confirmação</dt>
+              <dd class="m-0">{{ formattedPhone() }}</dd>
+            </div>
+            @if (form.controls.email.value) {
+            <div>
+              <dt class="text-sm text-muted">Email</dt>
+              <dd class="m-0 wrap-anywhere">{{ form.controls.email.value }}</dd>
+            </div>
+            }
+          </dl>
+          <button
+            gfButton
+            class="min-h-11 rounded-full!"
+            variant="quiet"
+            type="button"
+            [disabled]="sending() || loggingOut()"
+            (click)="editContact()"
+          >
+            {{ usingSavedContact() ? 'Alterar dados' : 'Corrigir os meus dados' }}
+          </button>
+        </div>
         <gf-alert tone="info"
           >Pedido sujeito a confirmação. Receberá um contacto por telefone. Pode enviar o pedido sem
           pagar online.</gf-alert
@@ -739,6 +729,7 @@
             [formControl]="form.controls.consent"
             class="mt-1 size-4 shrink-0 accent-brand-700"
             required
+            [attr.disabled]="sending() ? '' : null"
             [attr.aria-describedby]="form.controls.consent.invalid ? 'booking-review-consent-help' : null"
           />
           <span
@@ -761,16 +752,6 @@
         >
           {{ sending() ? 'A enviar pedido…' : 'Enviar pedido de marcação' }}
         </button>
-        <button
-          gfButton
-          class="min-h-11 rounded-full!"
-          variant="quiet"
-          type="button"
-          [disabled]="sending() || loggingOut()"
-          (click)="editContact()"
-        >
-          {{ usingSavedContact() ? 'Alterar dados' : 'Corrigir os meus dados' }}
-        </button>
       </form>
       } }
     </section>
@@ -778,7 +759,7 @@
     <aside
       gfCard
       class="flex flex-col gap-4 rounded-2xl! bg-subtle! p-5 sm:p-6"
-      [class.max-lg:hidden]="step() === 0"
+      [class.max-lg:hidden]="step() < 2"
       aria-label="Resumo da marcação"
     >
       <h2 class="m-0 text-lg font-semibold">O seu pedido</h2>
@@ -827,6 +808,19 @@
   } }
 </main>
 }
+
+<ng-template #recoveryPanel>
+  @if (submissionRecovery(); as recovery) {
+  <gf-booking-submission-recovery
+    [slug]="slug()"
+    [state]="recovery"
+    [sending]="sending()"
+    [error]="error()"
+    (retry)="submit()"
+    (startAnother)="startAnotherRequest()"
+  />
+  }
+</ng-template>
 
 <ng-template #bookingIdentity>
   @if (sessionContact()?.name || sessionContact()?.email; as identity) {

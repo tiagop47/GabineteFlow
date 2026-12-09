@@ -12,3 +12,15 @@
 8. Entradas até cerca de oito linhas. Logs em `.local/`, detalhes no Git. Retirar entradas fechadas após registar provas e pendências na fonte respetiva.
 
 ## Reservas e pedidos
+
+### 2026-12-09 — Codex — Recuperação de envio, foco e pesquisa de vagas (concluído)
+
+Âmbito libertado: recuperação, teclado e pesquisas Angular. Opus 5.5 colaborou na solução; novas sessões Codex e Opus fizeram revisão cruzada. Codex revalidou os ajustes finais sobre `4cd2e89` e alterações locais: 76 testes Angular, nove cenários Edge com API simulada e build Angular de produção. Gate integral e aceitação em telemóvel físico pendentes.
+
+### 2026-12-09 — Codex — Percurso móvel da marcação pública (concluído)
+
+Âmbito libertado: seleção de horário, revisão, comprovativo Angular e quatro referências móveis. Opus 5.5 reviu o percurso; Codex validou sobre `4cd2e89` com as alterações locais: 70 testes Angular, 15 cenários Edge com API simulada e build Angular de produção. Gate completo e aceitação em telemóvel físico pendentes.
+
+### 2026-12-09 — Codex — Recuperação da marcação pública e foco da gaveta (concluído)
+
+Âmbito libertado: marcação pública, shell Angular e regressões. Codex validou sobre `4cd2e89` com as alterações locais: 93 testes Angular dirigidos e 29 cenários Edge com API simulada, incluindo 390/1440 px na recuperação. Gate completo e aceitação em telemóvel físico pendentes.

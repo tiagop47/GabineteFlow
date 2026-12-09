@@ -22,6 +22,29 @@ export type ValidatedBookingDraft =
     };
 
 const BOOKING_DRAFT_PREFIX = 'gabineteflow.booking-draft.';
+const BOOKING_SUBMISSION_PREFIX = 'gabineteflow.booking-submission.';
+
+function bookingSubmissionKey(slug: string): string {
+  return BOOKING_SUBMISSION_PREFIX + slug.trim().toLowerCase();
+}
+
+export function hasUnresolvedBookingSubmission(slug: string): boolean {
+  try {
+    return sessionStorage.getItem(bookingSubmissionKey(slug)) === 'pending';
+  } catch {
+    return false;
+  }
+}
+
+export function setUnresolvedBookingSubmission(slug: string, pending: boolean): void {
+  try {
+    const key = bookingSubmissionKey(slug);
+    if (pending) sessionStorage.setItem(key, 'pending');
+    else sessionStorage.removeItem(key);
+  } catch {
+    /* Storage may be unavailable in restricted contexts. */
+  }
+}
 
 export function bookingDraftKey(slug: string): string {
   return `${BOOKING_DRAFT_PREFIX}${slug}`;

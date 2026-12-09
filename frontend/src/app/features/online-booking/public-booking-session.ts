@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 import { OnlineBookingApi, OnlineBookingReceipt } from './online-booking-api';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
-import { clearAllBookingDrafts } from './public-booking-draft';
+import { clearAllBookingDrafts, setUnresolvedBookingSubmission } from './public-booking-draft';
 
 export interface BookingSessionContact {
   name: string | null;
@@ -21,12 +21,31 @@ export class BookingSessionTransientError extends Error {
   }
 }
 
+export class BookingSubmissionUnknownError extends Error {
+  constructor(cause?: HttpErrorResponse) {
+    super('Unknown booking submission result', { cause });
+  }
+}
+
 interface PortalSessionResponse {
   token: string;
   contact?: BookingSessionContact | null;
 }
 
 export type BookingRequestBody = Parameters<OnlineBookingApi['request']>[1];
+
+function isBookingReceipt(value: OnlineBookingReceipt | null): value is OnlineBookingReceipt {
+  if (!value) return false;
+  const { reference, serviceName, practitionerName, startsAt, endsAt } = value;
+  return (
+    [reference, serviceName, practitionerName].every(
+      (field) => typeof field === 'string' && field.trim() !== '',
+    ) &&
+    typeof startsAt === 'string' &&
+    typeof endsAt === 'string' &&
+    Date.parse(startsAt) < Date.parse(endsAt)
+  );
+}
 
 @Injectable()
 export class PublicBookingSession {
@@ -185,20 +204,34 @@ export class PublicBookingSession {
     return token;
   }
 
-  private postBookingRequest(
+  private async postBookingRequest(
     slug: string,
     body: BookingRequestBody,
     token: string,
     requestKey: string,
   ): Promise<OnlineBookingReceipt> {
     const endpoint = `${this.sessionEndpoint(slug)}/requests`;
-    return firstValueFrom(
-      this.portalHttp
-        .post<OnlineBookingReceipt>(endpoint, body, {
-          headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': requestKey },
-        })
-        .pipe(takeUntilDestroyed(this.destroy)),
-    );
+    // A navigation can cancel the response after the server has committed the POST.
+    setUnresolvedBookingSubmission(slug, true);
+    try {
+      const receipt = await firstValueFrom(
+        this.portalHttp
+          .post<OnlineBookingReceipt>(endpoint, body, {
+            headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': requestKey },
+          })
+          .pipe(takeUntilDestroyed(this.destroy)),
+      );
+      if (!isBookingReceipt(receipt)) throw new BookingSubmissionUnknownError();
+      return receipt;
+    } catch (error) {
+      if (error instanceof HttpErrorResponse) {
+        const { status } = error;
+        if (status === 0 || status === 408 || status >= 500 || (status >= 200 && status < 300)) {
+          throw new BookingSubmissionUnknownError(error);
+        }
+      }
+      throw error;
+    }
   }
 
   private isRetryableAuthError(error: unknown, requestKey: string): boolean {

@@ -1,4 +1,5 @@
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -259,6 +260,14 @@ export class Shell implements OnInit {
   protected readonly currentUrl = signal(this.router.url);
 
   constructor() {
+    afterRenderEffect(() => {
+      if (!this.drawerModal()) return;
+      const sidebar = this.sidebar()?.nativeElement;
+      if (!sidebar || sidebar.contains(sidebar.ownerDocument.activeElement)) return;
+      const links = this.navigation()?.nativeElement.querySelectorAll<HTMLAnchorElement>('a[href]');
+      const firstLink = links && Array.from(links).find((link) => !link.closest('[hidden]'));
+      (firstLink ?? this.navCloseButton()?.nativeElement)?.focus();
+    });
     effect((onCleanup) => {
       if (!this.modalNavOpen()) return;
       const release = acquireBodyScrollLock();
@@ -344,13 +353,6 @@ export class Shell implements OnInit {
     if (!this.compact() || this.navOpen()) return;
     this.cancelNavSwipe();
     this.navOpen.set(true);
-    // Collapsed groups can contain every link available to this user.
-    setTimeout(() => {
-      if (!this.modalNavOpen()) return;
-      const links = this.navigation()?.nativeElement.querySelectorAll<HTMLAnchorElement>('a[href]');
-      const firstLink = links && Array.from(links).find((link) => !link.closest('[hidden]'));
-      (firstLink ?? this.navCloseButton()?.nativeElement)?.focus();
-    });
   }
 
   closeNav(): void {
