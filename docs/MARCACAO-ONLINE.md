@@ -69,16 +69,16 @@ Filtro Zona por nomes, inicial «Todas as zonas», sincronizado em `?zona=<slug>
 ## Experiência do cliente
 
 1. Serviço e duração do catálogo público, pesquisáveis por nome sem acentos quando há mais de cinco serviços.
-2. Profissional ou toda a equipa e seleção de dia e hora no fuso do gabinete. Pessoas diferentes podem ter vagas à mesma hora.
+2. Profissional ou toda a equipa e seleção de dia e hora no fuso do gabinete. Pessoas diferentes podem ter vagas à mesma hora. A vaga selecionada tem visto e estado acessível. «Continuar» abre a identificação com o dia, a hora e o profissional escolhidos. Mudar dia ou profissional limpa a seleção e mostra um aviso.
 3. Identificação na Área de cliente por link de email. A sessão preenche os contactos disponíveis e, quando são suficientes, abre a revisão com «A marcar como», o nome do cliente e o ícone «Terminar sessão». «Alterar dados» edita os contactos deste pedido. Sem sessão, os campos ficam visíveis e a ligação à Área de cliente preserva o serviço e horário em `retomar`. Se a sessão terminar durante a marcação, os contactos e o consentimento são retirados e a seleção mantém-se. Os contactos ficam apenas em memória. O envio exige nome, telemóvel, consentimento e sessão confirmada e fica associado à conta autenticada.
-4. Revisão dos dados atuais de serviço, horário e contacto, com possibilidade de voltar e corrigir.
-5. Comprovativo «Aguarda confirmação» com referência, exportável como texto sem contactos.
+4. Revisão dos dados atuais de serviço, horário e contacto, com as ações de alteração junto dos dados e o consentimento junto do envio.
+5. Comprovativo «Aguarda confirmação» com referência, ligação principal para «Ver os meus pedidos», cópia da referência e exportação como texto sem contactos.
 
 O resumo acompanha o percurso. Na fila existente, a receção aprova e confirma por telefone. Só a aprovação ocupa a vaga. Sem confirmação automática ou promessa de entrega de SMS/email.
 
-Abaixo de 640 px, o catálogo mostra os três primeiros serviços e permite expandir a lista em «Ver todos». A pesquisa mostra todos os resultados. No passo «Horário», a barra «Próxima vaga» usa o primeiro horário da pesquisa atual por ordem cronológica. «Marcar» seleciona esse horário e abre o passo de identificação.
+Abaixo de 640 px, o catálogo mostra os três primeiros serviços e permite expandir a lista em «Ver todos». A pesquisa mostra todos os resultados. No passo «Horário», «Escolher» seleciona a primeira vaga por ordem cronológica. A barra fixa passa a mostrar a seleção e a ação «Continuar».
 
-A barra de etapas permite voltar às anteriores. Após o envio, o foco passa para o título do comprovativo. «Copiar referência» copia apenas a referência do pedido e dá indicação de cópia manual se a área de transferência estiver indisponível.
+A barra de etapas permite voltar às anteriores. Após escolher uma vaga com o teclado, a ação «Ir para Continuar» é a próxima paragem de Tab. Após o envio, o foco passa para o título do comprovativo. «Copiar referência» copia apenas a referência do pedido e dá indicação de cópia manual se a área de transferência estiver indisponível.
 
 Na Área de cliente, o estado de cada pedido aparece na linha do serviço, antes das ações. «Atualizar pedidos» consulta a página atual. Se a atualização falhar, a lista identifica a última leitura da mesma página e permite repetir. Ao mudar de página ou perder a sessão, os dados anteriores são retirados. O foco regressa ao título da lista antes da leitura. Uma falha temporária ao verificar a sessão permite repetir essa verificação. Se a sessão estiver inválida ou tiver terminado, a Área de cliente apresenta o pedido de um novo link. «Privacidade e cookies» abre no próprio ecrã.
 
@@ -154,7 +154,9 @@ Um estabelecimento suspenso (`admin.establishments.Active = false`, pela equipa 
 
 Ao mudar dia/profissional/serviço, a pesquisa anterior é cancelada e respostas antigas não substituem a escolha atual. Destruir o componente cancela as subscrições. A validação definitiva de concorrência continua no servidor.
 
-Duplo clique é bloqueado durante o envio. Uma repetição manual do mesmo corpo conserva a chave `Idempotency-Key`; alterações ao corpo geram outra chave. Não há repetição automática de escritas. Em 409, recarregam-se os horários e conserva-se o contacto para escolher novamente; o erro fica visível. A chave do cliente não substitui a autoridade transacional do servidor nem garante recuperação automática após recarregar/fechar o browser. Não se guardam contactos em localStorage.
+Duplo clique é bloqueado durante o envio. Se a resposta for incerta, a página oferece repetir manualmente o mesmo pedido, com o mesmo corpo e a mesma chave `Idempotency-Key`, ou consultar «Os meus pedidos». Um 429 na repetição mantém este estado. Um 409 na repetição mostra o conflito e dá acesso aos pedidos e à escolha explícita de outro horário. Um 409 no primeiro envio recarrega os horários e conserva o contacto.
+
+Antes do POST, o separador guarda um marcador técnico por gabinete, sem contactos, identificadores da conta ou chave de idempotência. Com armazenamento disponível, recarregar ou voltar à página no mesmo separador mostra primeiro a recuperação e os pedidos. Um novo pedido exige uma ação explícita. Os contactos ficam em memória. Se a sessão mudar durante o envio, a recuperação ou o comprovativo, a página limpa os dados da sessão anterior e encaminha para a conta usada no envio.
 
 As fronteiras do dia são calculadas no fuso do gabinete e convertidas para UTC antes de chegar às queries PostgreSQL, incluindo dias com horário de verão.
 

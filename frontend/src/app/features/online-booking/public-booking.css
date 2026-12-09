@@ -7,7 +7,8 @@
 }
 
 .booking-step[aria-current='step'],
-.booking-day[aria-pressed='true'] {
+.booking-day[aria-pressed='true'],
+.booking-slot[aria-pressed='true'] {
   background: var(--color-brand-100);
   color: var(--color-brand-900);
 }

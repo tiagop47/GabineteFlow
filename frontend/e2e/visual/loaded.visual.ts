@@ -361,9 +361,11 @@ const LOADED_CASES: LoadedScreenCase[] = [
         .poll(() => photo.evaluate((img) => (img as HTMLImageElement).naturalWidth))
         .toBeGreaterThan(0);
       await expect(page.getByRole('button', { name: /14:00–14:45/ })).toBeVisible();
-      await expect(
-        page.getByRole('complementary', { name: 'Resumo da marcação' }),
-      ).not.toContainText('Dra. Ana Marques');
+      const summary =
+        (page.viewportSize()?.width ?? 0) < 1024
+          ? page.getByRole('group', { name: 'Serviço selecionado' })
+          : page.getByRole('complementary', { name: 'Resumo da marcação' });
+      await expect(summary).not.toContainText('Dra. Ana Marques');
       await expect(page.getByRole('button', { name: 'Alterar serviço', exact: true })).toHaveCount(
         1,
       );

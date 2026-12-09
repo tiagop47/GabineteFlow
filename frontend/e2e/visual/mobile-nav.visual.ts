@@ -109,6 +109,26 @@ test('a gaveta móvel distingue gestos horizontais de scroll', async ({ page }) 
   api.assertClean();
 });
 
+test('a gaveta recupera o foco ao regressar ao modo compacto', async ({ page }) => {
+  const api = await installMockApi(page, { role: 'leader' });
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.goto('/hoje');
+  const sidebar = page.locator('#main-navigation');
+  const pos = sidebar.getByRole('link', { name: 'POS', exact: true });
+  await page.getByRole('button', { name: 'Abrir menu' }).click();
+  await expect(pos).toBeFocused();
+
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect(sidebar).not.toHaveAttribute('aria-modal', 'true');
+  await page.locator('#main').focus();
+  await expect(page.locator('#main')).toBeFocused();
+
+  await page.setViewportSize({ width: 768, height: 900 });
+  await expect(sidebar).toHaveAttribute('aria-modal', 'true');
+  await expect(pos).toBeFocused();
+  api.assertClean();
+});
+
 test('o menu e a barra de ações do POS respondem ao toque', async ({ page }) => {
   const api = await installMockApi(page, { role: 'leader' });
   await page.route('**/api/session-packs/templates', (route) => route.fulfill({ json: [] }));
