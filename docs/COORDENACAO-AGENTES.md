@@ -18,6 +18,14 @@
 Âmbito libertado: referências NuGet do backend, pesquisa de pacientes, atividade e atribuições da equipa, atualização de marcações e `AppointmentPreIntakeAsync`. O executor deixou `PUT /api/workspace` para alteração conjunta com o formulário «Gabinete».
 Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria NuGet.org sem resultados, 42 testes da aplicação + 2 do modelo + 40 da API passaram. A regressão unitária da pré-ficha falhou antes e passou depois. Ficaram por executar 17 casos PostgreSQL, incluindo as regressões de pesquisa e agenda. O orquestrador valida o conjunto no gate integral e acompanha as pendências de runtime e configuração em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
 
+### 2026-12-11 — Neon (4 executores, via Claude) — Ronda 3 e revisão independente (concluído; gate no push)
+
+- **API/UX:** aviso de notificação no cancelamento/reagendamento (UX-AGENDA-1), papel ao criar funcionário (UX-LID-1), reagendar visível e com troca de profissional (UX-AGENDA-7).
+- **Qualidade:** colunas próprias para os totais da liquidação de packs (migration `SessionPackLedgerSettlementSnapshot`), Máquinas só em `/equipamentos` (UX-LID-6), «Vender pack» na ficha (UX-PAT-5), avisos de complexidade 29 → 5.
+- **Revisão de `dcaa9d5`:** bloqueador corrigido (trocar o modelo de lembrete já não mata os lembretes planeados); cerca de envio revalida SMS/aniversários e modelo ativo; XdSync central; anonimização dos pagamentos de marcações; logout com confirmação; navegação com alterações por guardar; NIF na pesquisa.
+- **Angular 22.3** (TypeScript 6.0); override `beasties` retirado.
+- **Por fazer:** membro removido e ficha criada online dependem de auditoria apagável pela retenção (precisa de coluna própria); papel Receção de quem já tem perfil de agenda continua marcável (decisão de produto); pesquisa por telemóvel sem índice.
+
 ### 2026-12-10 — Codex (2 executores, via Claude) — Ronda 2 da análise de 10/12 (concluído)
 
 - **Backend:** «Não enviar» revalida a automação antes do envio; `SCHEDULE_OK` sem estado e estados desconhecidos ficam `Unknown` com código fixo; custo SMS em `long` e quota sem transbordo; duplicado online com dependências fica ativo; repetição de venda resolve a chave sob o bloqueio do dia; repetição de liquidação de pack valida o pack e devolve os totais originais; anonimização limpa notas administrativas, descrições de caixa manuais e motivo de anulação; purga limpa o tracker por lote.

@@ -1,6 +1,6 @@
 # GabineteFlow
 
-Plataforma para clínicas com agenda, pacientes, equipa, POS/caixa, marcação online e comunicações. Cada [instalação](docs/INSTALACAO-EMPRESA-UNICA.md) tem uma empresa e vários gabinetes. A [VPS partilhada](docs/PLATAFORMA-MULTI-INSTANCIA.md) aguarda aceitação numa VPS de teste. ASP.NET Core 10, EF Core, PostgreSQL 18 e Angular 21. O [XD](docs/XD-VALIDACAO.md) é opcional; a emissão pelo módulo [Invoicing/Moloni](docs/FATURACAO-MOLONI.md) está em implementação.
+Plataforma para clínicas com agenda, pacientes, equipa, POS/caixa, marcação online e comunicações. Cada [instalação](docs/INSTALACAO-EMPRESA-UNICA.md) tem uma empresa e vários gabinetes. A [VPS partilhada](docs/PLATAFORMA-MULTI-INSTANCIA.md) aguarda aceitação numa VPS de teste. ASP.NET Core 10, EF Core, PostgreSQL 18 e Angular 22. O [XD](docs/XD-VALIDACAO.md) é opcional; a emissão pelo módulo [Invoicing/Moloni](docs/FATURACAO-MOLONI.md) está em implementação.
 
 **[Documentação por área](docs/README.md)** · **[Estado e aceitação de produção](docs/ESTADO-PRODUTO.md)** · **[Regras do repositório](AGENTS.md)**
 
