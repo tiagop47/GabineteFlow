@@ -105,23 +105,73 @@
   gap: 0.5rem;
 }
 
+.sales-chips-wrap {
+  position: relative;
+}
+
+.sales-chips-wrap::before,
+.sales-chips-wrap::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0.5rem;
+  width: 2.25rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--duration-micro) var(--ease-motion);
+}
+
+.sales-chips-wrap::before {
+  left: 0;
+  background: linear-gradient(to right, var(--color-surface), transparent);
+}
+
+.sales-chips-wrap::after {
+  right: 0;
+  background: linear-gradient(to left, var(--color-surface), transparent);
+}
+
+.sales-chips-wrap.sales-chips-overflow-start::before {
+  opacity: 1;
+}
+
+.sales-chips-wrap.sales-chips-overflow-end::after {
+  opacity: 1;
+}
+
 .sales-chips {
   display: flex;
   flex-wrap: nowrap;
   gap: 0.5rem;
   overflow-x: auto;
-  padding: 0.25rem;
-  scrollbar-width: none;
+  padding: 0.25rem 0.25rem 0.5rem;
+  scroll-padding-inline: 2.5rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
   -webkit-overflow-scrolling: touch;
 }
 
 .sales-chips::-webkit-scrollbar {
-  display: none;
+  height: 0.375rem;
+}
+
+.sales-chips::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sales-chips::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--color-line-strong);
 }
 
 .sales-subchips {
   padding-top: 0.5rem;
   border-top: 1px solid var(--color-line);
+}
+
+.sales-subchips::before,
+.sales-subchips::after {
+  top: 0.5rem;
 }
 
 .sales-chip {
@@ -463,9 +513,15 @@
     display: none;
   }
 
+  .sales-chips-wrap::before,
+  .sales-chips-wrap::after {
+    display: none;
+  }
+
   .sales-chips {
     flex-wrap: wrap;
     overflow-x: visible;
+    padding-bottom: 0.25rem;
   }
 }
 
@@ -484,6 +540,11 @@
     bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));
   }
 
+  /* Clears the always-visible basket bar (~4.9rem plus offset) on keyboard focus; recheck if the bar grows. */
+  .sales-tile {
+    scroll-margin-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
   .sales-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -499,6 +560,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sales-chip,
+  .sales-chips-wrap::before,
+  .sales-chips-wrap::after,
   .sales-tile {
     transition: none;
   }

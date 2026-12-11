@@ -22,6 +22,7 @@ import type {
   Sale,
   Service,
   TeamAgenda,
+  TodayAppointment,
   TodayView,
   User,
   Workspace,
@@ -284,7 +285,8 @@ export const PATIENTS_FIXTURE: Patient[] = [
   },
 ];
 
-export const APPOINTMENTS_FIXTURE: Appointment[] = [
+// Today requires attendance; Agenda accepts it as optional.
+export const APPOINTMENTS_FIXTURE: (Appointment & Pick<TodayAppointment, 'attendance'>)[] = [
   {
     id: 'apt-1',
     patientId: 'pat-1',
@@ -298,6 +300,7 @@ export const APPOINTMENTS_FIXTURE: Appointment[] = [
     endsAt: '2026-10-15T08:45:00.000Z', // 09:45 local
     expectedPrice: 45,
     status: 'Completed',
+    attendance: 'Expected',
     version: 2,
     paymentRecorded: true,
   },
@@ -346,6 +349,7 @@ export const APPOINTMENTS_FIXTURE: Appointment[] = [
     endsAt: '2026-10-15T13:45:00.000Z', // 14:45 local
     expectedPrice: 45,
     status: 'Scheduled',
+    attendance: 'Expected',
     version: 1,
   },
 ];

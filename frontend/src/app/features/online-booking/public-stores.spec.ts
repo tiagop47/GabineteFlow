@@ -186,6 +186,55 @@ describe('Página pública da empresa (/lojas)', () => {
     expect(root().querySelectorAll('#contactos article')).toHaveLength(2);
   });
 
+  it('mostra todos os filtros de zona em várias linhas, sem deslocação lateral escondida', () => {
+    load();
+    const group = root().querySelector('[aria-label="Filtrar por zona"]')!;
+    expect(group.classList.contains('flex-wrap')).toBe(true);
+    expect(group.classList.contains('min-w-0')).toBe(true);
+    expect(group.classList.contains('overflow-x-auto')).toBe(false);
+  });
+
+  it('shows header section navigation only from the lg breakpoint to avoid truncating the company name at 768 px', () => {
+    load();
+    const nav = root().querySelector<HTMLElement>('nav[aria-label="Secções da página"]')!;
+    expect(nav).not.toBeNull();
+    expect(nav.classList.contains('lg:flex')).toBe(true);
+    expect(nav.classList.contains('md:flex')).toBe(false);
+  });
+
+  it('wraps a 100-character unbroken establishment name inside zone filter buttons in unselected and selected states', () => {
+    const longName = 'A'.repeat(100);
+    load([{ ...zones[0], clinicName: longName }, zones[1]]);
+
+    const group = root().querySelector<HTMLElement>('[aria-label="Filtrar por zona"]')!;
+    expect(group.classList.contains('min-w-0')).toBe(true);
+    expect(group.classList.contains('flex-wrap')).toBe(true);
+
+    const button = Array.from(group.querySelectorAll<HTMLButtonElement>('button')).find(
+      (b) => b.textContent?.trim() === longName,
+    )!;
+    expect(button).not.toBeNull();
+    expect(button.getAttribute('aria-pressed')).toBe('false');
+    expect(button.classList.contains('max-w-full')).toBe(true);
+    expect(button.classList.contains('whitespace-normal')).toBe(true);
+    expect(button.classList.contains('wrap-anywhere')).toBe(true);
+
+    button.click();
+    params.next(convertToParamMap({ zona: 'norte' }));
+    fixture.detectChanges();
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(button.classList.contains('max-w-full')).toBe(true);
+    expect(button.classList.contains('whitespace-normal')).toBe(true);
+    expect(button.classList.contains('wrap-anywhere')).toBe(true);
+
+    // The selected-zone pill in the hero must wrap too, or the page scrolls sideways.
+    const pillText = Array.from(
+      root().querySelectorAll<HTMLElement>('main span.rounded-full span'),
+    ).find((item) => item.textContent?.trim() === longName)!;
+    expect(pillText.classList.contains('wrap-anywhere')).toBe(true);
+    expect(pillText.parentElement!.classList.contains('max-w-full')).toBe(true);
+  });
+
   it('mantém a ligação discreta Área da equipa', () => {
     load();
     expect(root().querySelector('footer a[href="/entrar"]')?.textContent?.trim()).toBe(
