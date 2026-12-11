@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
@@ -61,6 +62,16 @@ public sealed class EstablishmentXdService(
             ).FirstOrDefault();
 
         if (integration is null)
+            return resolvedService = new UnavailableXdService();
+
+        var modules = scope.ServiceProvider.GetService<IOrganizationModules>();
+        if (
+            modules is null
+            || !modules
+                .HasModuleAsync(integration.OrganizationId, ModuleCatalog.XdSync, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult()
+        )
             return resolvedService = new UnavailableXdService();
 
         var config =
