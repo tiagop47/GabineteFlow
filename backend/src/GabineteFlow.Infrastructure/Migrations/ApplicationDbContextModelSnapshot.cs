@@ -1766,6 +1766,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool>("CreatedOnline")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("Email")
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
@@ -2565,6 +2568,9 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.HasIndex("OrganizationId", "TemplateVersionId");
 
+                    b.HasIndex("OrganizationId", "PatientId", "ProofSequence")
+                        .IsUnique();
+
                     b.HasIndex("OrganizationId", "PatientId", "SignedAtUtc");
 
                     b.ToTable("SignedDocuments", (string)null);
@@ -2705,6 +2711,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("text[]")
                         .HasDefaultValueSql("'{}'::text[]");
+
+                    b.Property<DateTimeOffset?>("RemovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("TransferBufferMinutes")
                         .HasColumnType("integer");

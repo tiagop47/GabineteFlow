@@ -662,10 +662,7 @@ public sealed partial class ClinicRepository
             x => x.OrganizationId == appointment.OrganizationId && x.Id == originalPatientId,
             ct
         );
-        if (
-            duplicate is not { Active: true, IsAnonymized: false }
-            || !await CanRetireOnlineDuplicateAsync(appointment.OrganizationId, originalPatientId, ct)
-        )
+        if (duplicate is null || !await CanRetireOnlineDuplicateAsync(duplicate, ct))
             return;
 
         duplicate.Deactivate();
@@ -673,23 +670,14 @@ public sealed partial class ClinicRepository
         await Save(ct);
     }
 
-    private async Task<bool> CanRetireOnlineDuplicateAsync(
-        Guid organization,
-        Guid patient,
-        CancellationToken ct
-    )
+    private async Task<bool> CanRetireOnlineDuplicateAsync(Patient duplicate, CancellationToken ct)
     {
-        var clinics = db
-            .ClinicOrganizations.Where(x => x.OrganizationId == organization)
-            .Select(x => x.ClinicId);
-        return await db.AuditEntries.AnyAsync(
-                x =>
-                    clinics.Contains(x.ClinicId)
-                    && x.ResourceId == patient
-                    && x.Action == "Patient.CreatedOnline",
-                ct
-            )
-            && !await db.Appointments.AnyAsync(
+        if (duplicate is not { Active: true, IsAnonymized: false, CreatedOnline: true })
+            return false;
+
+        var organization = duplicate.OrganizationId;
+        var patient = duplicate.Id;
+        return !await db.Appointments.AnyAsync(
                 x => x.OrganizationId == organization && x.PatientId == patient,
                 ct
             )

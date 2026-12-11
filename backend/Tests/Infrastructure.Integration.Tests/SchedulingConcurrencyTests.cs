@@ -170,51 +170,11 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         return (orgId, service.Id, practitionerId, staffId, slot);
     }
 
-    private async Task<(Guid AppointmentId, Guid UnverifiedPatientId)> SeedPendingRequestAsync(
-        Guid organizationId,
-        Guid serviceId,
-        Guid practitionerId,
-        DateTimeOffset slot,
-        string tag,
-        string? portalOwnerId = null
-    )
-    {
-        var context = new ClinicContext(fixture.ClinicId, OnlineBookingService.Actor);
-        await using var db = Database();
-        var unverified = new Patient(organizationId, $"Online {tag}", DateTimeOffset.UtcNow);
-        db.Patients.Add(unverified);
-        // Mirrors the public portal, which records the provisional patient it creates.
-        db.AuditEntries.Add(
-            new(
-                fixture.ClinicId,
-                OnlineBookingService.Actor,
-                "Patient.CreatedOnline",
-                unverified.Id,
-                DateTimeOffset.UtcNow
-            )
-        );
-        await db.SaveChangesAsync();
-        var app = new AppointmentApplication(
-            new ClinicRepository(db, TimeProvider.System),
-            TimeProvider.System
-        );
-        var created = await app.ScheduleAsync(
-            context,
-            new ScheduleAppointment(unverified.Id, serviceId, practitionerId, slot.ToString("O")),
-            $"seed-{tag}-{Guid.NewGuid():N}",
-            default,
-            onlineRequest: true,
-            portalOwnerId: portalOwnerId
-        );
-        return (created.Appointment.Id, unverified.Id);
-    }
-
     [PostgresFact]
     public async Task Online_approval_with_existing_patient_rejects_concurrently_anonymized_patient()
     {
         var seed = await SeedBookableSetupAsync("f1-anon");
         var (appointmentId, unverifiedId) = await SeedPendingRequestAsync(
-            seed.OrganizationId,
             seed.ServiceId,
             seed.PractitionerId,
             seed.Slot,
@@ -280,7 +240,6 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
     {
         var seed = await SeedBookableSetupAsync("f1-retire");
         var (appointmentId, unverifiedId) = await SeedPendingRequestAsync(
-            seed.OrganizationId,
             seed.ServiceId,
             seed.PractitionerId,
             seed.Slot,
@@ -353,7 +312,6 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
     {
         var seed = await SeedBookableSetupAsync("f1-rollback");
         var (appointmentId, unverifiedId) = await SeedPendingRequestAsync(
-            seed.OrganizationId,
             seed.ServiceId,
             seed.PractitionerId,
             seed.Slot,
@@ -399,14 +357,12 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
     {
         var seed = await SeedBookableSetupAsync("f1-status");
         var (approvedId, _) = await SeedPendingRequestAsync(
-            seed.OrganizationId,
             seed.ServiceId,
             seed.PractitionerId,
             seed.Slot,
             "f1-approved"
         );
         var (expiredId, _) = await SeedPendingRequestAsync(
-            seed.OrganizationId,
             seed.ServiceId,
             seed.PractitionerId,
             seed.Slot.AddHours(1),
