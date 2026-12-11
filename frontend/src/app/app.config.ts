@@ -18,7 +18,12 @@ import {
 import { BrandedTitleStrategy, loadBranding } from './core/branding';
 import { registerLocaleData } from '@angular/common';
 import localePt from '@angular/common/locales/pt-PT';
-import { provideHttpClient, withInterceptors, withNoXsrfProtection } from '@angular/common/http';
+import {
+  provideHttpClient,
+  withInterceptors,
+  withNoXsrfProtection,
+  withXhr,
+} from '@angular/common/http';
 import { routes } from './app.routes';
 import { Auth, apiInterceptor } from './core/auth';
 import { httpReadTimeoutInterceptor } from './core/http-timeout';
@@ -63,6 +68,7 @@ export const appConfig: ApplicationConfig = {
       inject(Auth);
     }),
     provideHttpClient(
+      withXhr(),
       withNoXsrfProtection(),
       withInterceptors([updateProtectionInterceptor, apiInterceptor, httpReadTimeoutInterceptor]),
     ),
