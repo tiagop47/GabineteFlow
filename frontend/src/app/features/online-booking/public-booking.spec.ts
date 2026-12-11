@@ -1496,6 +1496,28 @@ describe('Marcação online para o cliente', () => {
     expect(document.activeElement).toBe(heading);
   });
 
+  it('renders seven equal-column day chips across at most two mobile rows and one desktop row without stretching the last chip', async () => {
+    api.slots.mockReturnValue(of([]));
+    click('Avaliação');
+    await settle();
+    const strip = (fixture.nativeElement as HTMLElement).querySelector('.booking-day-strip')!;
+    expect(strip.classList.contains('grid')).toBe(true);
+    expect(strip.classList.contains('grid-cols-4')).toBe(true);
+    expect(strip.classList.contains('md:grid-cols-7')).toBe(true);
+    expect(strip.classList.contains('overflow-x-auto')).toBe(false);
+
+    const dayButtons = Array.from(strip.querySelectorAll<HTMLButtonElement>('.booking-day'));
+    expect(dayButtons).toHaveLength(7);
+    for (const chip of dayButtons) {
+      expect(chip.classList.contains('grow')).toBe(false);
+      expect(chip.classList.contains('min-h-11')).toBe(true);
+      expect(chip.hasAttribute('aria-pressed')).toBe(true);
+    }
+    expect(dayButtons.filter((chip) => chip.getAttribute('aria-pressed') === 'true')).toHaveLength(
+      1,
+    );
+  });
+
   it('pagina a janela de sete dias a partir do início visível, mesmo com um dia escolhido a meio', async () => {
     api.slots.mockReturnValue(of([]));
     click('Avaliação');

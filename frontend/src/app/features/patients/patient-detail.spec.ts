@@ -335,6 +335,34 @@ describe('Ficha do paciente', () => {
     fixture.destroy();
   });
 
+  it('gives tel and mailto contact links at least 44x44 px touch targets and constrains email width', async () => {
+    const { fixture } = setup(['Reception'], () =>
+      of({
+        id: 'patient',
+        name: 'Ana',
+        active: true,
+        phone: '112',
+        email: 'ana@exemplo.pt',
+        taxNumber: null,
+      }),
+    );
+    await settle(fixture);
+    const list = (fixture.nativeElement as HTMLElement).querySelector('dl.contact-list')!;
+    const phoneLink = list.querySelector<HTMLAnchorElement>('a[href="tel:112"]');
+    const emailLink = list.querySelector<HTMLAnchorElement>('a[href="mailto:ana@exemplo.pt"]');
+
+    for (const link of [phoneLink, emailLink]) {
+      expect(link).not.toBeNull();
+      expect(link!.classList.contains('min-h-11')).toBe(true);
+      expect(link!.classList.contains('min-w-11')).toBe(true);
+      expect(link!.classList.contains('inline-flex')).toBe(true);
+      expect(link!.classList.contains('items-center')).toBe(true);
+    }
+    expect(emailLink!.classList.contains('max-w-full')).toBe(true);
+    expect(emailLink!.classList.contains('wrap-anywhere')).toBe(true);
+    fixture.destroy();
+  });
+
   it('retira o prontuário quando a sessão perde o papel clínico', async () => {
     const { fixture, clinicalTimeline, session } = setup(['Practitioner']);
     await settle(fixture);
