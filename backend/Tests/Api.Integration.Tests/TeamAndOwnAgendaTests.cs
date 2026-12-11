@@ -2552,6 +2552,160 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Changing_time_zone_is_refused_with_409_when_clinic_has_schedules_or_future_appointments_and_allowed_when_empty()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        using var secondClient = await Login(world, clinic: world.SecondClinic);
+
+        // Empty clinic allows time-zone change via both endpoints.
+        using var emptyEstablishmentChange = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/organization/establishments/{world.SecondClinic}",
+            new UpdateOrganizationEstablishment(
+                "Unit B",
+                "Atlantic/Azores",
+                true,
+                "Unit B",
+                "Europe/Lisbon",
+                true
+            )
+        );
+        Assert.Equal(HttpStatusCode.OK, emptyEstablishmentChange.StatusCode);
+
+        var secondWorkspace = (await secondClient.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!;
+        using var emptyWorkspaceChange = await Send(
+            secondClient,
+            HttpMethod.Put,
+            "/api/workspace",
+            new UpdateWorkspace(
+                secondWorkspace.Name,
+                "Europe/Lisbon",
+                secondWorkspace.Name,
+                secondWorkspace.TimeZone,
+                Version: secondWorkspace.Version
+            )
+        );
+        Assert.Equal(HttpStatusCode.OK, emptyWorkspaceChange.StatusCode);
+
+        // Configure a practitioner availability schedule on Unit A -> both endpoints must refuse zone change with 409.
+        var scheduledPerson = await Employee(world, leader);
+        using var savedSchedule = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/practitioners/{scheduledPerson.Practitioner}/availability",
+            new GabineteFlow.Scheduling.Availability.AvailabilityDefinition(true, [new(1, 540, 1020)], [], 0)
+        );
+        Assert.Equal(HttpStatusCode.OK, savedSchedule.StatusCode);
+
+        using var establishmentBlockedBySchedule = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/organization/establishments/{world.Clinic}",
+            new UpdateOrganizationEstablishment(
+                "Unit A",
+                "Atlantic/Madeira",
+                true,
+                "Unit A",
+                "Europe/Lisbon",
+                true
+            )
+        );
+        Assert.Equal(HttpStatusCode.Conflict, establishmentBlockedBySchedule.StatusCode);
+        var scheduleProblem = await establishmentBlockedBySchedule.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("DomainRule", scheduleProblem.GetProperty("code").GetString());
+        Assert.Contains(
+            "suporte",
+            scheduleProblem.GetProperty("title").GetString(),
+            StringComparison.OrdinalIgnoreCase
+        );
+
+        var firstWorkspace = (await leader.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!;
+        using var workspaceBlockedBySchedule = await Send(
+            leader,
+            HttpMethod.Put,
+            "/api/workspace",
+            new UpdateWorkspace(
+                firstWorkspace.Name,
+                "Atlantic/Madeira",
+                firstWorkspace.Name,
+                firstWorkspace.TimeZone,
+                Version: firstWorkspace.Version
+            )
+        );
+        Assert.Equal(HttpStatusCode.Conflict, workspaceBlockedBySchedule.StatusCode);
+
+        // Renaming without changing time zone remains allowed even when schedules exist.
+        using var renameAllowed = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/organization/establishments/{world.Clinic}",
+            new UpdateOrganizationEstablishment(
+                "Unit A Renomeada",
+                "Europe/Lisbon",
+                true,
+                "Unit A",
+                "Europe/Lisbon",
+                true
+            )
+        );
+        Assert.Equal(HttpStatusCode.OK, renameAllowed.StatusCode);
+
+        // Add a future appointment on Unit B (which has no schedules) -> both endpoints must refuse zone change with 409.
+        var secondResources = await Resources(world.SecondClinic);
+        using var createdPractitioner = await Send(
+            secondClient,
+            HttpMethod.Post,
+            "/api/practitioners",
+            new { name = "Profissional B" }
+        );
+        Assert.Equal(HttpStatusCode.Created, createdPractitioner.StatusCode);
+        var secondPractitioner = (await createdPractitioner.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id")
+            .GetGuid();
+        var futureStart = DateTimeOffset.UtcNow.AddDays(5).ToString("O");
+        using var booked = await Send(
+            secondClient,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(secondResources, secondPractitioner, futureStart),
+            Guid.NewGuid().ToString()
+        );
+        Assert.Equal(HttpStatusCode.Created, booked.StatusCode);
+
+        using var establishmentBlockedByAppointment = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/organization/establishments/{world.SecondClinic}",
+            new UpdateOrganizationEstablishment(
+                "Unit B",
+                "Atlantic/Madeira",
+                true,
+                "Unit B",
+                "Atlantic/Azores",
+                true
+            )
+        );
+        Assert.Equal(HttpStatusCode.Conflict, establishmentBlockedByAppointment.StatusCode);
+
+        var updatedSecondWorkspace = (await secondClient.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!;
+        using var workspaceBlockedByAppointment = await Send(
+            secondClient,
+            HttpMethod.Put,
+            "/api/workspace",
+            new UpdateWorkspace(
+                updatedSecondWorkspace.Name,
+                "Atlantic/Madeira",
+                updatedSecondWorkspace.Name,
+                updatedSecondWorkspace.TimeZone,
+                Version: updatedSecondWorkspace.Version
+            )
+        );
+        Assert.Equal(HttpStatusCode.Conflict, workspaceBlockedByAppointment.StatusCode);
+    }
+
+    [PostgresFact]
     public async Task Employee_reads_only_own_agenda_and_hours_and_cannot_reach_other_data_or_mutations()
     {
         await using var world = await CreateWorld();

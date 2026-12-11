@@ -613,4 +613,139 @@ public sealed class XdCustomerImportTests
         Assert.Empty(linked);
         NoWrites();
     }
+
+    [Fact]
+    public async Task Colliding_or_already_linked_xd_keys_are_skipped_for_review_instead_of_fabricating_keys()
+    {
+        store
+            .Setup(x =>
+                x.GetLinkedCustomerKeysAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "EXISTING-KEY" });
+
+        var result = await Import(
+            [],
+            new XdCustomer(10, "DUP-KEY", "Cliente A", null, null, null, false),
+            new XdCustomer(11, "dup-key", "Cliente B", null, null, null, false),
+            new XdCustomer(12, "existing-key", "Cliente C", null, null, null, false),
+            new XdCustomer(13, "   ", "Cliente Sem Chave", null, null, null, false),
+            new XdCustomer(14, "UNIQUE-KEY", "Cliente Válido", null, null, null, false)
+        );
+
+        var imported = Assert.Single(created);
+        Assert.Equal(14, imported.reference.CustomerId);
+        Assert.Equal("UNIQUE-KEY", imported.reference.CustomerKey);
+        Assert.Empty(linked);
+        Assert.Equal((1, 0, 4), (result.Imported, result.Linked, result.NeedsReview));
+    }
+
+    [Fact]
+    public async Task Duplicate_xd_customer_ids_in_snapshot_do_not_crash_and_are_skipped_for_review()
+    {
+        var result = await Import(
+            [],
+            new XdCustomer(20, "K20", "Cliente Duplicado 1", null, null, null, false),
+            new XdCustomer(20, "K20", "Cliente Duplicado 2", null, null, null, false),
+            new XdCustomer(21, "K21", "Cliente Único", null, null, null, false)
+        );
+
+        Assert.Equal(21, Assert.Single(created).reference.CustomerId);
+        Assert.Equal((1, 0, 1), (result.Imported, result.Linked, result.NeedsReview));
+    }
+
+    [Fact]
+    public async Task Manual_import_and_link_reject_already_linked_customer_id_or_key_with_conflict()
+    {
+        store
+            .Setup(x =>
+                x.GetLinkedCustomerIdsAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(new HashSet<int> { 50 });
+        store
+            .Setup(x =>
+                x.GetLinkedCustomerKeysAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "CLI-50" });
+
+        xd.Setup(x => x.GetCustomerAsync(50, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new XdCustomer(50, "CLI-50", "Cliente Já Ligado", null, null, null, false));
+        xd.Setup(x => x.GetCustomerAsync(51, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new XdCustomer(51, "cli-50", "Cliente Chave Colidente", null, null, null, false));
+
+        var otherPatient = new Patient(Guid.NewGuid(), "Outra Ficha", DateTimeOffset.UtcNow);
+        store
+            .Setup(x => x.GetPatientAsync(context.ClinicId, otherPatient.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(otherPatient);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.ImportPatientAsync(context, 50, CancellationToken.None)
+        );
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.ImportPatientAsync(context, 51, CancellationToken.None)
+        );
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.LinkPatientAsync(context, otherPatient.Id, 50, CancellationToken.None)
+        );
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.LinkPatientAsync(context, otherPatient.Id, 51, CancellationToken.None)
+        );
+        store.Verify(
+            x =>
+                x.AddPatientAsync(
+                    It.IsAny<Patient>(),
+                    It.IsAny<ExternalCustomerReference?>(),
+                    It.IsAny<ClinicContext>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+        store.Verify(
+            x =>
+                x.LinkCustomerAsync(
+                    It.IsAny<ExternalCustomerReference>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Manual_link_is_idempotent_for_the_same_patient_and_xd_reference_ignoring_key_case()
+    {
+        var patient = new Patient(Guid.NewGuid(), "Ficha Existente", DateTimeOffset.UtcNow);
+        var existingRef = new ExternalCustomerReference(
+            context.ClinicId,
+            patient.Id,
+            Connection,
+            60,
+            "CLI-60",
+            DateTimeOffset.UtcNow
+        );
+        store
+            .Setup(x => x.GetPatientAsync(context.ClinicId, patient.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(patient);
+        store
+            .Setup(x => x.GetReferenceAsync(context.ClinicId, patient.Id, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(existingRef);
+        xd.Setup(x => x.GetCustomerAsync(60, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new XdCustomer(60, "cli-60", "Cliente 60", null, null, null, false));
+        xd.Setup(x => x.GetCustomerAsync(61, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new XdCustomer(61, "CLI-61", "Outro Cliente", null, null, null, false));
+
+        await service.LinkPatientAsync(context, patient.Id, 60, CancellationToken.None);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            service.LinkPatientAsync(context, patient.Id, 61, CancellationToken.None)
+        );
+        store.Verify(
+            x =>
+                x.LinkCustomerAsync(
+                    It.IsAny<ExternalCustomerReference>(),
+                    It.IsAny<string>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
 }
