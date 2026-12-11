@@ -199,6 +199,11 @@ internal sealed partial class FiscalProcessor
                     Next(doc, attempt, FiscalState.Review, "DraftMismatch");
                     return;
                 }
+                if (!await HasValidCreditLineCorrespondenceAsync(doc, ct))
+                {
+                    Next(doc, attempt, FiscalState.Review, "CreditReferenceMismatch");
+                    return;
+                }
 
                 doc.CloseStartedAt = attempt.CloseSendStartedAt = Now;
                 FiscalPlanner.Transition(Db, doc, FiscalState.Closing, "CloseStarted", Now);
@@ -345,10 +350,51 @@ internal sealed partial class FiscalProcessor
                     "IssueConfirmed"
                 );
                 if (locked.VoidRequested && !locked.DuplicateDetected)
-                    FiscalPlanner.AddCredit(Db, locked, Now, Actor);
+                    FiscalPlanner.AddCredit(Db, locked, lines, Now, Actor);
             },
             ct
         );
+    }
+
+    private async Task<bool> HasValidCreditLineCorrespondenceAsync(FiscalDocument doc, CancellationToken ct)
+    {
+        if (doc.DocumentType != FiscalDocumentType.CreditNote)
+            return true;
+        if (!doc.HasValidCreditPayload() || doc.RelatedDocumentId is not Guid relatedId)
+            return false;
+
+        var original = await Db.Set<FiscalDocument>()
+            .AsNoTracking()
+            .Where(x => x.OrganizationId == doc.OrganizationId && x.Id == relatedId)
+            .Select(x => new { x.ProviderDocumentId })
+            .SingleOrDefaultAsync(ct);
+        var payload = doc.Payload;
+        if (
+            original is not { ProviderDocumentId: > 0 }
+            || original.ProviderDocumentId != payload.RelatedProviderDocumentId
+        )
+            return false;
+
+        var originalLines = await Db.Set<FiscalDocumentLine>()
+            .AsNoTracking()
+            .Where(x => x.FiscalDocumentId == relatedId)
+            .OrderBy(x => x.Position)
+            .ToListAsync(ct);
+        if (originalLines.Count != payload.Lines.Length)
+            return false;
+
+        for (var i = 0; i < payload.Lines.Length; i++)
+        {
+            var stored = originalLines[i];
+            var line = payload.Lines[i];
+            if (
+                stored.Position != i + 1
+                || stored.ProviderDocumentProductId != line.RelatedProviderDocumentProductId
+                || !FiscalDocument.MatchesLine(line, stored)
+            )
+                return false;
+        }
+        return true;
     }
 
     private Task<Work?> DeferCloseAsync(Work work, bool review, string code, CancellationToken ct) =>

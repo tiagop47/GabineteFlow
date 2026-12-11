@@ -2,9 +2,9 @@
 
 A ficha de paciente é partilhada pelos gabinetes da empresa. Consultas, caixa, registos clínicos e referências XD conservam o gabinete de origem. Ver [âmbito e conservação](INSTALACAO-EMPRESA-UNICA.md).
 
-- `GET /api/patients`, `/api/patients/page` e `/api/patients/{id}` leem a ficha da empresa com `organizationId`. `POST /api/patients` permite também a criação por Practitioner. `PUT /api/patients/{id}` recebe nome, contactos, NIF, data de nascimento opcional e versão. Versão obsoleta devolve 409.
+- `POST /api/patients/search` recebe `{ query, page, pageSize, archived? }` no corpo JSON (evitando nomes, telefones ou NIF em logs de URL/proxy) e devolve `PagedResult<PatientView>` com a mesma autorização e regras de `EmployeeAccessFilter` de `/api/patients/page`. `GET /api/patients/page` e `GET /api/patients` mantêm-se por compatibilidade, mas estão desaconselhados para pesquisas com dados pessoais. `GET /api/patients/{id}` lê a ficha da empresa com `organizationId`. `POST /api/patients` permite também a criação por Practitioner. `PUT /api/patients/{id}` recebe nome, contactos, NIF, data de nascimento opcional e versão. Versão obsoleta devolve 409.
 - Nome/contactos e data de nascimento opcional são dados pessoais. A data local é usada sem XD; numa ficha ligada, a origem/data XD prevalece e não é editada como alternativa local.
-- A pesquisa por telefone em `GET /api/patients` e `GET /api/patients/page` compara os dígitos, ignorando separadores e os prefixos portugueses `+351` e `00351`. O PostgreSQL normaliza os telefones guardados à leitura no âmbito da empresa. O índice trigram atual continua disponível para comparações diretas à coluna. A comparação normalizada precisaria de um índice sobre a mesma expressão para beneficiar de trigramas.
+- A pesquisa por telefone em `POST /api/patients/search` (e nos aliases desaconselhados `GET /api/patients` e `GET /api/patients/page`) compara os dígitos, ignorando separadores e os prefixos portugueses `+351` e `00351`. O PostgreSQL normaliza os telefones guardados à leitura no âmbito da empresa. O índice trigram atual continua disponível para comparações diretas à coluna. A comparação normalizada precisaria de um índice sobre a mesma expressão para beneficiar de trigramas.
 - NIF opcional, normalizado e único por empresa quando preenchido. Não fundir fichas automaticamente; primeira ligação/sugestões XD conforme [XD-VALIDACAO.md](XD-VALIDACAO.md).
 - Funcionários não recebem o catálogo global: a seleção e os percursos próprios têm projeções e autorização específicas. Recursos fora do âmbito devolvem 404.
 - `GET /api/patients/{id}/appointments?page=1&pageSize=20` devolve histórico paginado com gabinete/nome e consulta, apenas nos gabinetes autorizados. Não usar a agenda operacional para agregar todos os gabinetes.
@@ -13,7 +13,7 @@ A ficha de paciente é partilhada pelos gabinetes da empresa. Consultas, caixa, 
 
 ### Arquivo manual de clientes
 
-O líder arquiva ou reativa a ficha da empresa com `PUT /api/patients/{id}/active` e `{ active, version }`. Uma versão obsoleta devolve 412. Fichas anonimizadas ou inativas por mecanismos anteriores ficam fora do arquivo manual e não podem ser reativadas por este percurso. `GET /api/patients/page?archived=true` é reservado ao líder e lista apenas fichas arquivadas manualmente.
+O líder arquiva ou reativa a ficha da empresa com `PUT /api/patients/{id}/active` e `{ active, version }`. Uma versão obsoleta devolve 412. Fichas anonimizadas ou inativas por mecanismos anteriores ficam fora do arquivo manual e não podem ser reativadas por este percurso. `POST /api/patients/search` com `archived: true` (e o alias `GET /api/patients/page?archived=true`) é reservado ao líder e lista apenas fichas arquivadas manualmente.
 
 O arquivo conserva o histórico, as consultas existentes e as autorizações da Área de cliente. Bloqueia novas marcações associadas à ficha, novos registos clínicos e avisos automáticos enquanto a ficha estiver inativa. A reativação permite voltar a usar a ficha para novas operações. Confirmar a corrida entre arquivar e marcar em PostgreSQL antes de aceitar a versão.
 

@@ -118,6 +118,28 @@ public sealed class FiscalDocument : IFiscalHistory
             && payload.Lines.SequenceEqual(remote.Lines);
     }
 
+    internal bool HasValidCreditPayload()
+    {
+        if (DocumentType != FiscalDocumentType.CreditNote)
+            return true;
+        var payload = Payload;
+        return payload.Type == FiscalDocumentType.CreditNote
+            && payload.PaymentMethod is null
+            && payload.RelatedProviderDocumentId is > 0
+            && payload.Lines.Length > 0
+            && payload.Lines.All(x => x.RelatedProviderDocumentProductId is > 0)
+            && payload.Lines.Select(x => x.RelatedProviderDocumentProductId!.Value).Distinct().Count()
+                == payload.Lines.Length;
+    }
+
+    internal static bool MatchesLine(FiscalPayloadLine payloadLine, FiscalDocumentLine storedLine) =>
+        payloadLine.Designation == storedLine.Designation
+        && payloadLine.Quantity == storedLine.Quantity
+        && payloadLine.NetPrice == storedLine.NetPrice
+        && payloadLine.TaxRate == storedLine.TaxRate
+        && payloadLine.ExemptionReason == storedLine.ExemptionReason
+        && payloadLine.Total == storedLine.Total;
+
     internal FiscalState RequestVoid()
     {
         VoidRequested = true;
@@ -183,5 +205,6 @@ public sealed record FiscalPayloadLine(
     decimal NetPrice,
     decimal? TaxRate,
     string? ExemptionReason,
-    decimal Total
+    decimal Total,
+    long? RelatedProviderDocumentProductId = null
 );

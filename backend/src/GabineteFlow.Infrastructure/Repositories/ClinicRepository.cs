@@ -202,31 +202,43 @@ public sealed partial class ClinicRepository(
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var query = db.Clinics.Where(c => c.Id == context.ClinicId);
-        if (request.Version.HasValue)
-        {
-            var expectedVersion = request.Version.Value;
-            query = query.Where(c => c.Version == expectedVersion);
-        }
-        else
-        {
-            query = query.Where(c =>
-                c.Name == request.OriginalName
-                && c.TimeZone == request.OriginalTimeZone
+        var current =
+            await db
+                .Clinics.AsNoTracking()
+                .Where(c => c.Id == context.ClinicId)
+                .ForUpdate()
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        var matches = request.Version.HasValue
+            ? current.Version == request.Version.Value
+            : current.Name == request.OriginalName
+                && current.TimeZone == request.OriginalTimeZone
                 && (
                     !request.OriginalTicketWidthMm.HasValue
-                    || c.TicketWidthMm == request.OriginalTicketWidthMm.Value
-                )
-            );
-        }
-        var updated = await query.ExecuteUpdateAsync(
-            set =>
-                set.SetProperty(c => c.Name, request.Name)
-                    .SetProperty(c => c.TimeZone, request.TimeZone)
-                    .SetProperty(c => c.TicketWidthMm, c => request.TicketWidthMm ?? c.TicketWidthMm)
-                    .SetProperty(c => c.Version, c => c.Version + 1),
+                    || current.TicketWidthMm == request.OriginalTicketWidthMm.Value
+                );
+        if (!matches)
+            throw new StaleVersionException();
+
+        await Services.ClinicTimeZoneChangeGuard.EnsureCanChangeAsync(
+            db,
+            context.ClinicId,
+            current.TimeZone,
+            request.TimeZone,
+            clock.GetUtcNow(),
             ct
         );
+
+        var updated = await db
+            .Clinics.Where(c => c.Id == context.ClinicId && c.Version == current.Version)
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(c => c.Name, request.Name)
+                        .SetProperty(c => c.TimeZone, request.TimeZone)
+                        .SetProperty(c => c.TicketWidthMm, c => request.TicketWidthMm ?? c.TicketWidthMm)
+                        .SetProperty(c => c.Version, c => c.Version + 1),
+                ct
+            );
         if (updated != 1)
             throw new StaleVersionException();
         Audit(context.ClinicId, context.ActorId, "Workspace.Updated", context.ClinicId);

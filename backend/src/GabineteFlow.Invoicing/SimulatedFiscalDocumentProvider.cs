@@ -40,6 +40,8 @@ public sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
             FiscalProviderOperation.Insert,
             () =>
             {
+                if (!HasValidCreditReferences(scope, payload))
+                    return new(FiscalProviderOutcome.ValidationRejected);
                 var id = Interlocked.Increment(ref nextId);
                 documents[id] = new(id, scope, reference, payload, ProviderDocumentStatus.Draft, date);
                 return FiscalProviderResult<long>.Success(id);
@@ -70,7 +72,10 @@ public sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
             () =>
             {
                 var draft = Find(scope, authorizedDraftId);
-                if (draft is not { Status: ProviderDocumentStatus.Draft })
+                if (
+                    draft is not { Status: ProviderDocumentStatus.Draft }
+                    || !HasValidCreditReferences(scope, payload)
+                )
                     return new(FiscalProviderOutcome.ValidationRejected);
 
                 var issued = draft with
@@ -146,6 +151,36 @@ public sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
             },
             ct
         );
+
+    private bool HasValidCreditReferences(FiscalProviderScope scope, FiscalPayload payload)
+    {
+        if (payload.Type != FiscalDocumentType.CreditNote)
+            return true;
+        if (
+            payload.PaymentMethod is not null
+            || payload.RelatedProviderDocumentId is not long originalId
+            || Find(scope, originalId)
+                is not {
+                    Status: ProviderDocumentStatus.Issued,
+                    Payload.Type: FiscalDocumentType.InvoiceReceipt,
+                    ProductIds: { Count: > 0 } originalProductIds
+                }
+            || payload.Lines.Length != originalProductIds.Count
+        )
+            return false;
+
+        var seen = new HashSet<long>();
+        for (var i = 0; i < payload.Lines.Length; i++)
+        {
+            if (
+                payload.Lines[i].RelatedProviderDocumentProductId is not long relatedId
+                || relatedId != originalProductIds[i]
+                || !seen.Add(relatedId)
+            )
+                return false;
+        }
+        return true;
+    }
 
     private ProviderDocument? Find(FiscalProviderScope scope, long id) =>
         documents.TryGetValue(id, out var document) && document.Scope == scope ? document : null;

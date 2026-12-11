@@ -141,7 +141,7 @@ A anulação de uma venda grava `VoidRequested` na mesma transação, com o reem
 | `Review` | Fica para resolução manual, com a anulação indicada; nunca fecha. Se o documento for um rascunho sem `CloseUncertain`, a ação «Apagar rascunho» apaga-o e passa a `Cancelled`. |
 | `Issued` | Cria logo a intenção `Credit`. |
 
-A anulação com FR emitida pede o método e a referência do reembolso (por exemplo, o comprovativo do terminal) ou a indicação de que o cliente foi informado; ficam ligados à nota de crédito como prova para a regularização do IVA, que o contabilista decide. A nota de crédito usa `associated_documents` com o `document_id` da FR e `products[].related_id` com o `document_product_id` de cada linha. Mesmo motor, verificação, fecho e reconciliação. `documentCancel` só por ação manual para duplicados comprovados ou erro formal.
+A anulação com FR emitida pede o método e a referência do reembolso (por exemplo, o comprovativo do terminal) ou a indicação de que o cliente foi informado; ficam ligados à nota de crédito como prova para a regularização do IVA, que o contabilista decide. A nota de crédito usa `associated_documents` com o `document_id` da FR e `products[].related_id` com o `document_product_id` de cada linha, copiado de `FiscalDocumentLine.ProviderDocumentProductId` para cada linha do payload imutável (`FiscalPayloadLine.RelatedProviderDocumentProductId`) aquando do planeamento da nota de crédito; antes de fechar o rascunho da nota de crédito, o processador valida a correspondência linha-a-linha com a FR emitida e encaminha qualquer divergência para `Review` sem fechar. Mesmo motor, verificação, fecho e reconciliação. `documentCancel` só por ação manual para duplicados comprovados ou erro formal.
 
 ## Talões e documentos ao cliente
 

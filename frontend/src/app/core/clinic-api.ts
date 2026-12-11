@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { map } from 'rxjs';
 import { longReadContext } from './http-timeout';
 import {
   CatalogType,
@@ -148,9 +149,10 @@ export class ClinicApi {
     });
   }
   patientsPage(query: string, page: number, pageSize: number, archived = false) {
-    return this.http.get<PagedResult<Patient>>('/api/patients/page', {
-      params: archived ? { query, page, pageSize, archived: true } : { query, page, pageSize },
-    });
+    return this.http.post<PagedResult<Patient>>(
+      '/api/patients/search',
+      archived ? { query, page, pageSize, archived: true } : { query, page, pageSize },
+    );
   }
   servicesPage(
     query: string,
@@ -183,10 +185,12 @@ export class ClinicApi {
     });
   }
   patients(query = '', page = 1) {
-    return this.http.get<Patient[]>('/api/patients', { params: { query, page } });
+    return this.http
+      .post<PagedResult<Patient>>('/api/patients/search', { query, page, pageSize: 30 })
+      .pipe(map((result) => result.items));
   }
   bookingPatients(query: string) {
-    return this.http.get<Patient[]>('/api/appointments/patient-options', { params: { query } });
+    return this.http.post<Patient[]>('/api/appointments/patient-options/search', { query });
   }
   patient(id: string) {
     return this.http.get<Patient>(`/api/patients/${id}`);

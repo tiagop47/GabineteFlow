@@ -19,6 +19,9 @@ public enum EmployeeOperation
 
     /// <summary>Create a patient record (e.g. from the shared booking editor modal).</summary>
     CreatePatient,
+
+    /// <summary>Search minimal active patient options for booking via POST so search terms stay out of URLs.</summary>
+    SearchPatientOptions,
 }
 
 // Method-only metadata: a new action never inherits access from its controller.
