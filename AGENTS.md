@@ -28,7 +28,7 @@ Regras partilhadas por Codex, Claude Code, Gemini/Antigravity e OpenCode. Árvor
 
 ## O produto
 
-Dados de saúde sujeitos ao RGPD. ASP.NET Core 10 (SDK em `backend/global.json`), EF Core 10, PostgreSQL 18, Angular 21 e Caddy/Docker.
+Dados de saúde sujeitos ao RGPD. ASP.NET Core 10 (SDK em `backend/global.json`), EF Core 10, PostgreSQL 18, Angular 22 e Caddy/Docker.
 
 [Arquitetura](docs/ARQUITETURA.md). API/Angular: `https://localhost:7240`. Admin: `https://localhost:7241`. VPS em `deploy/vps/`, stack equivalente em `deploy/local/`.
 
