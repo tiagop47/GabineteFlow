@@ -35,6 +35,7 @@ x-application: &application
     Proxy__KnownProxies__0: 172.30.74.2
     # Email settings are read from .env. SMS accounts and XD connections belong to each company, in the Admin panel.
     Communications__Delivery__Mode: ${Communications__Delivery__Mode:-Off}
+    GF_DELIVERY_OVERRIDE: ${GF_DELIVERY_OVERRIDE:-}
     Communications__RecipientHashKey: ${Communications__RecipientHashKey:-}
     Communications__RestrictRecipients: ${Communications__RestrictRecipients:-true}
     Communications__AllowedRecipients__0: ${Communications__AllowedRecipients__0:-}

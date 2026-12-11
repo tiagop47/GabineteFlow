@@ -82,6 +82,14 @@ case "$*" in
     'ps -q postgres') printf 'cid-postgres\n' ;;
     'ps -q proxy') printf 'cid-proxy\n' ;;
     *--hash-admin-password) read -r password; [[ ${#password} -ge 15 ]]; printf 'ExampleHash=\n' ;;
+    *'run --rm -T --no-deps migrate --quarantine-restored-sms --check-migrations')
+        [[ ${GF_DELIVERY_OVERRIDE:-} == Off ]]
+        case $(cat "$root/failure" 2>/dev/null || :) in
+            quarantine) exit 1 ;;
+            old-quarantine-revision) printf 'Database schema is current.\n' ;;
+            *) printf 'quarantine %s\n' "$project" >> "$root/operations"
+               printf 'SMS restaurados em quarentena: 2\n' ;;
+        esac ;;
     *'run --rm -T --no-deps migrate --check-migrations')
         target=${GF_MIGRATE_DB:-}
         printf 'check-migrations %s rev=%s db=%s\n' "$project" "$DEPLOY_REVISION" "$target" >> "$root/operations"
@@ -281,6 +289,13 @@ grep -q 'reverse_proxy app-beta' "$state/sites/beta.caddy"
 # Put beta into suspended + delivery-off and fail health while delivery=Off -> rolls back safely in phase=quiesce.
 run suspender beta
 touch "$state/clientes/beta/delivery-off"
+for quarantine_failure in quarantine old-quarantine-revision; do
+    printf '%s\n' "$quarantine_failure" > "$failure"
+    : > "$log"
+    must_fail retomar beta --confirmar-envios
+    [[ -f $state/clientes/beta/suspended && -f $state/clientes/beta/delivery-off ]]
+    if grep -Fq 'delivery=active' "$log"; then exit 1; fi
+done
 printf 'health-off:beta.example.test:%040d\n' 1 > "$failure"
 : > "$log"
 must_fail retomar beta --confirmar-envios
@@ -296,9 +311,13 @@ grep -q 'respond 503' "$state/sites/beta.caddy"
 grep -Fq 'Revisão verificada; reabertura incompleta.' "$fixture/stderr"
 # Manual operator reconciliation clears operation, then retomar --confirmar-envios succeeds.
 rm -- "$failure" "$state/clientes/beta/operation"
+: > "$log"
 run retomar beta --confirmar-envios
 [[ ! -e $state/clientes/beta/delivery-off && ! -e $state/clientes/beta/suspended && ! -e $state/clientes/beta/operation ]]
 grep -q 'reverse_proxy app-beta' "$state/sites/beta.caddy"
+awk '/^quarantine gf-cliente-beta$/ { quarantined = 1 }
+     /app-start gf-cliente-beta.*delivery=active/ { active = 1; if (!quarantined) exit 1 }
+     END { if (!active || !quarantined) exit 1 }' "$log"
 printf 'OK    retomar --confirmar-envios valida em Off e protege reconciliação em phase=verified\n'
 
 # 5. Update: --check-migrations downgrade block, rollback on migrate/health, phase=verified protection, batch stop.
@@ -377,6 +396,7 @@ chmod 600 "$state/clientes/alfa/data-protection.pfx"
 : > "$log"
 : > "$chown_log"
 run restaurar alfa --confirmar alfa < "$fixture/alfa.tar.gz"
+grep -q '^quarantine gf-cliente-alfa$' "$log"
 [[ -f $state/clientes/alfa/delivery-off && -f $state/gf_beta ]]
 grep -Fq "chown 0:1654 $state/clientes/alfa/data-protection.pfx" "$chown_log"
 if [[ $(uname -s) == Linux ]]; then
