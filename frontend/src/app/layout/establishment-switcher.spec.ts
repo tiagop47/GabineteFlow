@@ -160,6 +160,32 @@ describe('Seletor de gabinete', () => {
     expect(auth.selectEstablishment).toHaveBeenCalledExactlyOnceWith('clinic-b');
   });
 
+  it('recusa mudar de gabinete quando há formulário por guardar mesmo se a página reportar sem rascunho próprio', async () => {
+    const outlet = fixture.debugElement
+      .query(By.directive(RouterOutlet))
+      .injector.get(RouterOutlet);
+    vi.spyOn(outlet, 'isActivated', 'get').mockReturnValue(true);
+    vi.spyOn(outlet, 'component', 'get').mockReturnValue({
+      hasUnsavedChanges: () => false,
+      requestLeaveConfirmation: () => of(true),
+    });
+    const form = document.createElement('form');
+    form.className = 'ng-dirty';
+    document.body.appendChild(form);
+    try {
+      await open();
+      await fixture.componentInstance.switchEstablishment('clinic-b');
+      await settle();
+
+      expect(auth.selectEstablishment).not.toHaveBeenCalled();
+      expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain(
+        'Guarde ou descarte as alterações antes de mudar de gabinete.',
+      );
+    } finally {
+      form.remove();
+    }
+  });
+
   it('usa um grupo de botões sem listbox nem controlos aninhados', async () => {
     await open();
     const root = panel()!;

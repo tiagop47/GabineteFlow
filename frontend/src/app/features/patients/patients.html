@@ -206,8 +206,9 @@
 
 @if (editor()) {
 <gf-patient-editor
-  [initialName]="creationPhone() ? '' : creationQuery()"
+  [initialName]="creationName()"
   [initialPhone]="creationPhone()"
+  [initialTaxNumber]="creationTaxNumber()"
   (closed)="editor.set(false)"
   (saved)="created($event)"
 />

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Services;
 using Microsoft.AspNetCore.Hosting;
@@ -488,6 +489,25 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             Guid.NewGuid().ToString()
         );
         Assert.Equal(HttpStatusCode.Created, booked.StatusCode);
+        var appointmentId = (await booked.Content.ReadFromJsonAsync<JsonElement>())
+            .GetProperty("id")
+            .GetGuid();
+        var appointmentPaymentId = await Created(
+            await Send(
+                client,
+                HttpMethod.Post,
+                "/api/cash-register/movements",
+                new
+                {
+                    appointmentId,
+                    type = "Income",
+                    method = "Card",
+                    amount = 30m,
+                    description = $"Nota pagamento {name}",
+                },
+                Guid.NewGuid().ToString("N")
+            )
+        );
         using var upcoming = await Send(
             client,
             HttpMethod.Post,
@@ -532,12 +552,62 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             ("Descrição anonimizada", 5m, patient),
             (manual.Description, manual.Amount, manual.PatientId)
         );
+        var appointmentPayment = await db.CashMovements.SingleAsync(x => x.Id == appointmentPaymentId);
+        Assert.Equal(
+            ("Descrição anonimizada", 30m, appointmentId, CashMovementType.Income),
+            (
+                appointmentPayment.Description,
+                appointmentPayment.Amount,
+                appointmentPayment.AppointmentId,
+                appointmentPayment.Type
+            )
+        );
         var sale = await db.Sales.SingleAsync(x => x.Id == saleId);
         Assert.Equal("Motivo anonimizado", sale.VoidReason);
         Assert.Equal(20m, sale.Total);
         Assert.NotNull(sale.VoidedAt);
         Assert.Equal(2, await db.CashMovements.CountAsync(x => x.SaleId == saleId));
         Assert.Equal(1, await Audits("Patient.Anonymized", patient));
+
+        // New movements for an anonymized patient (direct or via an appointment) are rejected.
+        using var blockedAppointmentMovement = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/cash-register/movements",
+            new
+            {
+                appointmentId,
+                type = "Expense",
+                method = "Card",
+                amount = 5m,
+                description = "Texto novo após anonimização",
+            },
+            Guid.NewGuid().ToString("N")
+        );
+        Assert.Equal(HttpStatusCode.Conflict, blockedAppointmentMovement.StatusCode);
+        Assert.Contains(
+            "Esta ficha foi anonimizada.",
+            await blockedAppointmentMovement.Content.ReadAsStringAsync()
+        );
+        using var blockedManualMovement = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/cash-register/movements",
+            new
+            {
+                patientId = patient,
+                type = "Income",
+                method = "Card",
+                amount = 5m,
+                description = "Texto manual após anonimização",
+            },
+            Guid.NewGuid().ToString("N")
+        );
+        Assert.Equal(HttpStatusCode.Conflict, blockedManualMovement.StatusCode);
+        Assert.Contains(
+            "Esta ficha foi anonimizada.",
+            await blockedManualMovement.Content.ReadAsStringAsync()
+        );
         // Repeating the request is harmless.
         using var again = await Send(
             client,

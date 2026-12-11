@@ -46,6 +46,24 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
         );
     }
 
+    [Fact]
+    public void ExceedsDailyLimit_flags_single_message_above_org_or_platform_limit()
+    {
+        var guard = Safeguards(
+            ("Communications:Limits:SmsCreditsPerOrganizationPerDay", "5"),
+            ("Communications:Limits:SmsCreditsPlatformPerDay", "10")
+        );
+        Assert.False(guard.ExceedsDailyLimit("sms", 5));
+        Assert.True(guard.ExceedsDailyLimit("sms", 6));
+
+        var platformCapped = Safeguards(
+            ("Communications:Limits:SmsCreditsPerOrganizationPerDay", "10"),
+            ("Communications:Limits:SmsCreditsPlatformPerDay", "4")
+        );
+        Assert.False(platformCapped.ExceedsDailyLimit("sms", 4));
+        Assert.True(platformCapped.ExceedsDailyLimit("sms", 5));
+    }
+
     [PostgresFact]
     public async Task Quota_refuses_a_reservation_that_would_overflow_the_daily_total()
     {

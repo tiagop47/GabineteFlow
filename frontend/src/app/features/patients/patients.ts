@@ -64,9 +64,25 @@ export class Patients {
     initialValue: this.list.query.value,
   });
   protected readonly creationQuery = signal('');
+  private readonly isNumericCreationQuery = computed(() =>
+    /^\+?\d[\d ().-]*$/.test(this.creationQuery().trim()),
+  );
+  protected readonly creationName = computed(() =>
+    this.isNumericCreationQuery() ? '' : this.creationQuery().trim(),
+  );
   protected readonly creationPhone = computed(() => {
-    const query = this.creationQuery();
-    return /^\+?\d[\d ().-]*$/.test(query) ? query : '';
+    const query = this.creationQuery().trim();
+    if (!this.isNumericCreationQuery()) return '';
+    if (query.startsWith('+') || query.startsWith('00')) return query;
+    const digits = query.replace(/\D/g, '');
+    return /^9\d{8}$/.test(digits) ? query : '';
+  });
+  protected readonly creationTaxNumber = computed(() => {
+    const query = this.creationQuery().trim();
+    if (!this.isNumericCreationQuery() || query.startsWith('+') || query.startsWith('00'))
+      return '';
+    const digits = query.replace(/\D/g, '');
+    return /^[123568]\d{8}$/.test(digits) ? digits : '';
   });
   protected readonly updatingResults = computed(
     () => this.list.loading() || this.searchQuery() !== this.requestedQuery(),
