@@ -276,6 +276,7 @@ public interface IAdminRepository
         CancellationToken ct
     );
     Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct);
+    Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct);
     Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
         Guid establishmentId,
         CancellationToken ct

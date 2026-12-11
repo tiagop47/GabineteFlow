@@ -208,6 +208,8 @@ public sealed partial class IntegrationAdminService(
                     ?? throw new AdminNotFoundException("Integração não encontrada.");
                 if (conn.Status == "Archived")
                     return;
+                if (conn.Provider == IntegrationProvider.USendit)
+                    await EnsureSmsAccountCanChangeAsync(conn.OrganizationId, ct);
                 foreach (
                     var establishmentId in await repository.ListEstablishmentIdsForIntegrationAsync(
                         integrationId,
