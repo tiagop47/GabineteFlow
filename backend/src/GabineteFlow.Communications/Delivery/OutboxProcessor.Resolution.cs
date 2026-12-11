@@ -178,7 +178,7 @@ internal sealed partial class OutboxProcessor
             ? accountConfiguration["USendit:Sender"]
             : settings?.SmsSender;
 
-    private const string AutomationSelectionChanged = "automation_template_changed";
+    private const string AutomationDisabledReason = "automação desligada";
 
     private static bool UsesAutomationTemplate(OutboxMessage message) =>
         message.MessageType
@@ -187,7 +187,7 @@ internal sealed partial class OutboxProcessor
                 or AppointmentNotificationPlanner.Reschedule
                 or AppointmentNotificationPlanner.Cancellation;
 
-    private static bool HasCurrentAutomationTemplate(OutboxMessage message, CommunicationSettings settings)
+    private static bool HasAutomationEnabled(OutboxMessage message, CommunicationSettings settings)
     {
         var selected = message.MessageType switch
         {
@@ -197,7 +197,7 @@ internal sealed partial class OutboxProcessor
             AppointmentNotificationPlanner.Cancellation => settings.CancellationTemplateId,
             _ => null,
         };
-        return selected is not null && selected == message.TemplateId;
+        return selected is not null;
     }
 
     private static async Task<string?> ValidateChannelConfigurationAsync(
@@ -225,8 +225,8 @@ internal sealed partial class OutboxProcessor
                 )
         )
             return "modelo removido ou desativado";
-        if (UsesAutomationTemplate(message) && !HasCurrentAutomationTemplate(message, settings))
-            return AutomationSelectionChanged;
+        if (UsesAutomationTemplate(message) && !HasAutomationEnabled(message, settings))
+            return AutomationDisabledReason;
         if (channelReady && channel == CommunicationChannel.Sms && string.IsNullOrWhiteSpace(sender))
             return "remetente SMS não configurado";
         return null;

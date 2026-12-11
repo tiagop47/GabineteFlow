@@ -319,14 +319,27 @@
     <gf-toast-outlet />
     <footer class="app-footer">{{ branding.name() }}</footer>
   </div>
-  @if (confirmLock()) {
-  <gf-dialog title="Bloquear ecrã?" (closed)="confirmLock.set(false)">
-    <p class="m-0">Tem trabalho por guardar. Se bloquear o ecrã, pode perder essas alterações.</p>
+  @if (confirmAccountAction(); as action) {
+  <gf-dialog
+    [title]="action === 'logout' ? 'Terminar sessão?' : 'Bloquear ecrã?'"
+    (closed)="confirmAccountAction.set(null)"
+  >
+    <p class="m-0">
+      {{ action === 'logout' ? 'Tem trabalho por guardar. Se terminar a sessão, pode perder essas
+      alterações.' : 'Tem trabalho por guardar. Se bloquear o ecrã, pode perder essas alterações.'
+      }}
+    </p>
     <div class="mt-6 flex flex-wrap justify-end gap-2">
-      <button gfButton variant="secondary" (click)="confirmLock.set(false)">
+      <button gfButton variant="secondary" (click)="confirmAccountAction.set(null)">
         Continuar a trabalhar
       </button>
-      <button gfButton variant="danger" (click)="lockWorkspace()">Bloquear mesmo assim</button>
+      <button
+        gfButton
+        variant="danger"
+        (click)="action === 'logout' ? performLogout() : lockWorkspace()"
+      >
+        {{ action === 'logout' ? 'Terminar sessão mesmo assim' : 'Bloquear mesmo assim' }}
+      </button>
     </div>
   </gf-dialog>
   } @if (supportOpen() && supportContact(); as contact) {

@@ -48,6 +48,7 @@ export class PatientEditor implements OnInit {
   readonly patient = input<Patient | null>(null);
   readonly initialName = input('');
   readonly initialPhone = input('');
+  readonly initialTaxNumber = input('');
   readonly cancelLabel = input('Cancelar');
   readonly contextMessage = input('');
   readonly closed = output<void>();
@@ -144,7 +145,11 @@ export class PatientEditor implements OnInit {
     } else {
       this.form.controls.name.setValue(this.initialName());
       const { code, number } = splitPhone(this.initialPhone());
-      this.form.patchValue({ countryCode: code, phone: number });
+      this.form.patchValue({
+        countryCode: code,
+        phone: number,
+        taxNumber: this.initialTaxNumber(),
+      });
     }
   }
   private reconcileContacts(initial: Patient, current: Patient): void {

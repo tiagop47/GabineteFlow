@@ -17,6 +17,7 @@ public sealed partial class CommunicationsDispatchTests
         [InlineData("reschedule", "+351912000474")]
         [InlineData("contact", "+351912000478")]
         [InlineData("automation", "+351912000473")]
+        [InlineData("template-deactivated", "+351912000476")]
         public async Task Reminder_respects_changes_committed_while_reserving_credits(
             string change,
             string phone
@@ -56,36 +57,99 @@ public sealed partial class CommunicationsDispatchTests
             var dispatch = worker.ProcessBatchAsync(default);
             try
             {
-                await reserving.Task.WaitAsync(TimeSpan.FromSeconds(20));
-                using var client = await bookings.LoginAsync(factory);
-                await ChangePatientOrAppointmentAsync(client, reminder, change);
+                try
+                {
+                    await reserving.Task.WaitAsync(TimeSpan.FromSeconds(20));
+                    using var client = await bookings.LoginAsync(factory);
+                    await ChangePatientOrAppointmentAsync(client, reminder, change);
+                }
+                finally
+                {
+                    resume.TrySetResult();
+                    await dispatch;
+                }
+
+                var stored = await ReadSmsAsync(factory.Services, reminder.Id);
+                if (change == "contact")
+                {
+                    if (stored.Status == OutboxMessageStatus.Pending)
+                    {
+                        clock.Now = stored.NextAttemptAt;
+                        await worker.ProcessBatchAsync(default);
+                    }
+                    Assert.Equal(
+                        "+351912000477",
+                        Assert.Single(sms.Sent, x => x.MessageId == reminder.Id).Recipient
+                    );
+                    return;
+                }
+                Assert.DoesNotContain(sms.Sent, x => x.MessageId == reminder.Id);
+                Assert.Equal(OutboxMessageStatus.Failed, stored.Status);
+                if (change == "automation")
+                    Assert.Contains("automação desligada", stored.LastError);
+                if (change == "template-deactivated")
+                    Assert.Contains("modelo removido ou desativado", stored.LastError);
             }
             finally
             {
-                resume.TrySetResult();
-                await dispatch;
+                // The clinic settings and templates are shared by the other reminder tests in this fixture.
+                if (change == "automation")
+                    await RestoreSettingsAsync(factory.Services, originalSettings);
+                if (change == "template-deactivated" && reminder.TemplateId is { } templateId)
+                    await RestoreTemplateActiveAsync(factory.Services, reminder.ClinicId, templateId);
             }
+        }
 
-            var stored = await ReadSmsAsync(factory.Services, reminder.Id);
-            if (change == "contact")
+        [PostgresFact]
+        public async Task Switching_reminder_template_keeps_sending_already_planned_reminder()
+        {
+            var (factory, sms, clock, _, reminder) = await ReminderDueAsync("+351912000479", smsChoice: null);
+            await using var ownedFactory = factory;
+            var originalSettings = await ReadSettingsAsync(factory.Services, reminder.ClinicId);
+            try
             {
-                if (stored.Status == OutboxMessageStatus.Pending)
-                {
-                    clock.Now = stored.NextAttemptAt;
-                    await worker.ProcessBatchAsync(default);
-                }
-                Assert.Equal(
-                    "+351912000477",
-                    Assert.Single(sms.Sent, x => x.MessageId == reminder.Id).Recipient
+                using var client = await bookings.LoginAsync(factory);
+                var replacement = await CreatedAsync(
+                    await SendAsync(
+                        client,
+                        HttpMethod.Post,
+                        "/api/communications/templates",
+                        new
+                        {
+                            name = "Lembrete substituto " + Guid.NewGuid().ToString("N")[..6],
+                            channel = "sms",
+                            body = "Lembrete novo {{data_consulta}} {{hora_consulta}}",
+                            active = true,
+                        }
+                    )
                 );
-                return;
+                var currentSettings = await client.GetFromJsonAsync<JsonElement>(
+                    "/api/communications/settings"
+                );
+                using var switched = await SendAsync(
+                    client,
+                    HttpMethod.Put,
+                    "/api/communications/settings",
+                    new
+                    {
+                        smsEnabled = true,
+                        birthdaySmsEnabled = true,
+                        smsSender = "Gabinete",
+                        reminderTemplateId = replacement,
+                        reminderHoursBefore = 24,
+                        version = currentSettings.GetProperty("version").GetInt32(),
+                    }
+                );
+                Assert.True(switched.IsSuccessStatusCode, await switched.Content.ReadAsStringAsync());
+
+                using var worker = NewWorker(factory.Services, clock);
+                await worker.ProcessBatchAsync(default);
+                var stored = await ReadSmsAsync(factory.Services, reminder.Id);
+                Assert.Equal(OutboxMessageStatus.Accepted, stored.Status);
+                Assert.Single(sms.Sent, x => x.MessageId == reminder.Id);
             }
-            Assert.DoesNotContain(sms.Sent, x => x.MessageId == reminder.Id);
-            Assert.Equal(OutboxMessageStatus.Failed, stored.Status);
-            if (change == "automation")
+            finally
             {
-                Assert.Contains("automation_template_changed", stored.LastError);
-                // The clinic settings are shared by the other reminder tests in this fixture.
                 await RestoreSettingsAsync(factory.Services, originalSettings);
             }
         }
@@ -115,12 +179,52 @@ public sealed partial class CommunicationsDispatchTests
             await db.SaveChangesAsync();
         }
 
+        private static async Task RestoreTemplateActiveAsync(
+            IServiceProvider services,
+            Guid clinicId,
+            Guid templateId
+        )
+        {
+            await using var scope = services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var template = await db.Set<MessageTemplate>()
+                .SingleAsync(x => x.ClinicId == clinicId && x.Id == templateId);
+            template.SetActive(true);
+            await db.SaveChangesAsync();
+        }
+
         private static async Task ChangePatientOrAppointmentAsync(
             HttpClient client,
             OutboxMessage reminder,
             string change
         )
         {
+            if (change == "template-deactivated")
+            {
+                var templates = await client.GetFromJsonAsync<JsonElement>("/api/communications/templates");
+                var currentTemplate = templates
+                    .EnumerateArray()
+                    .Single(x => x.GetProperty("id").GetGuid() == reminder.TemplateId);
+                using var deactivated = await SendAsync(
+                    client,
+                    HttpMethod.Put,
+                    $"/api/communications/templates/{reminder.TemplateId}",
+                    new
+                    {
+                        name = currentTemplate.GetProperty("name").GetString(),
+                        channel = currentTemplate.GetProperty("channel").GetString(),
+                        subject = currentTemplate.TryGetProperty("subject", out var subject)
+                        && subject.ValueKind == JsonValueKind.String
+                            ? subject.GetString()
+                            : null,
+                        body = currentTemplate.GetProperty("body").GetString(),
+                        active = false,
+                        version = currentTemplate.GetProperty("version").GetInt32(),
+                    }
+                );
+                Assert.True(deactivated.IsSuccessStatusCode, await deactivated.Content.ReadAsStringAsync());
+                return;
+            }
             if (change == "automation")
             {
                 var settings = await client.GetFromJsonAsync<JsonElement>("/api/communications/settings");

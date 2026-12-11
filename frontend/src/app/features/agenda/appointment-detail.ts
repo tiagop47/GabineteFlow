@@ -22,6 +22,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { firstValueFrom, interval, of } from 'rxjs';
 import { DraftDeparture } from '../../core/pos-draft.guard';
+import { ToastService } from '../../shared/ui/toast';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import {
@@ -225,6 +226,7 @@ export class AppointmentDetail {
   }
   protected readonly confirmDiscard = signal(false);
   private readonly departure = new DraftDeparture();
+  private readonly toast = inject(ToastService);
   private patientAfterDiscard: string | null = null;
   /** The payment attempt in flight: one idempotency key per attempt, kept for retries. */
   private readonly paymentAttempt = signal<{ key: string; body: CreateCashMovement } | null>(null);
@@ -755,10 +757,13 @@ export class AppointmentDetail {
   }
 
   requestLeaveConfirmation() {
-    if (this.busy()) return of(false);
+    if (this.busy()) {
+      this.toast.show('Aguarde o fim da gravação', { duration: 4000 });
+      return of(false);
+    }
     this.patientAfterDiscard = null;
     this.confirmDiscard.set(true);
-    return this.departure.request();
+    return this.departure.request(() => this.confirmDiscard.set(false));
   }
 
   protected requestClose(patientId: string | null = null): void {

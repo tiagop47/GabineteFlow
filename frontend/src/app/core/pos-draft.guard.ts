@@ -1,6 +1,6 @@
 import { computed, inject, signal } from '@angular/core';
 import { CanDeactivateFn } from '@angular/router';
-import { Observable, ReplaySubject } from 'rxjs';
+import { Observable, ReplaySubject, finalize } from 'rxjs';
 import { Session } from './auth';
 
 export interface PosDraft {
@@ -34,10 +34,15 @@ export class DraftDeparture {
   private readonly decision = signal<ReplaySubject<boolean> | null>(null);
   readonly pending = computed(() => this.decision() !== null);
 
-  request(): Observable<boolean> {
+  request(onTeardown?: () => void): Observable<boolean> {
     const decision = this.decision() ?? new ReplaySubject<boolean>(1);
     this.decision.set(decision);
-    return decision;
+    return decision.asObservable().pipe(
+      finalize(() => {
+        if (this.decision() === decision) this.decision.set(null);
+        onTeardown?.();
+      }),
+    );
   }
 
   answer(leave: boolean): void {
