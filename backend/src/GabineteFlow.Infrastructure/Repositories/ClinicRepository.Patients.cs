@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
@@ -34,19 +35,9 @@ public sealed partial class ClinicRepository
         int page,
         CancellationToken ct
     ) =>
-        await OrganizationPatients(clinic)
-            .AsNoTracking()
-            .Where(x =>
-                x.ArchivedUtc == null
-                && (
-                    query == ""
-                    || EF.Functions.ILike(
-                        ApplicationDbContext.Unaccent(x.Name),
-                        ApplicationDbContext.Unaccent($"%{query}%")
-                    )
-                    || (x.TaxNumber != null && x.TaxNumber.Contains(TaxSearch(query)))
-                    || (x.Phone != null && x.Phone.Contains(query))
-                )
+        await MatchingPatients(
+                OrganizationPatients(clinic).AsNoTracking().Where(x => x.ArchivedUtc == null),
+                query
             )
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Id)
@@ -54,6 +45,36 @@ public sealed partial class ClinicRepository
             .Skip((page - 1) * 30)
             .Take(30)
             .ToListAsync(ct);
+
+    private static IQueryable<Patient> MatchingPatients(IQueryable<Patient> patients, string query)
+    {
+        if (query == "")
+            return patients;
+
+        const string phoneNormalization = @"^\s*(?:\+\s*3\s*5\s*1|0\s*0\s*3\s*5\s*1)|[^0-9]+";
+        var digits = Regex.IsMatch(query, @"^[0-9+().\s-]+$")
+            ? Regex.Replace(query, phoneNormalization, "")
+            : "";
+        var taxNumber = TaxSearch(query);
+        var namePattern = $"%{query}%";
+        return patients.Where(x =>
+            EF.Functions.ILike(
+                ApplicationDbContext.Unaccent(x.Name),
+                ApplicationDbContext.Unaccent(namePattern)
+            )
+            || (x.TaxNumber != null && x.TaxNumber.Contains(taxNumber))
+            || (
+                x.Phone != null
+                && (
+                    digits == ""
+                        ? x.Phone.Contains(query)
+                        : ApplicationDbContext
+                            .RegexpReplace(x.Phone, phoneNormalization, "", "g")
+                            .Contains(digits)
+                )
+            )
+        );
+    }
 
     public Task<ExternalCustomerReference?> GetReferenceAsync(
         Guid clinic,

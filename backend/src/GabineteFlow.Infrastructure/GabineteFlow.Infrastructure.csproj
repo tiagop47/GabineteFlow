@@ -10,10 +10,10 @@
         <ProjectReference Include="../GabineteFlow.Invoicing/GabineteFlow.Invoicing.csproj" />
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
-        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.9" />
+        <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
         <PackageReference
             Include="Microsoft.EntityFrameworkCore.Design"
-            Version="10.0.9"
+            Version="10.0.16"
             PrivateAssets="all"
         />
         <PackageReference Include="MySqlConnector" Version="2.6.1" />

@@ -6,6 +6,7 @@ import {
   inject,
   OnDestroy,
   OnInit,
+  linkedSignal,
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
@@ -135,6 +136,10 @@ export class SigningSession implements OnInit, OnDestroy {
     const items = this.missingRequirements();
     if (items.length === 0) return '';
     return `Para confirmar, falta: ${items.join('; ')}.`;
+  });
+  protected readonly blockedConfirmation = linkedSignal({
+    source: this.missingExplanation,
+    computation: () => '',
   });
 
   ngOnInit(): void {
@@ -356,7 +361,10 @@ export class SigningSession implements OnInit, OnDestroy {
   }
 
   protected async confirmSignature(): Promise<void> {
-    if (!this.canConfirm()) return;
+    if (!this.canConfirm()) {
+      if (!this.submitting()) this.blockedConfirmation.set(this.missingExplanation());
+      return;
+    }
     const token = this.csrfToken();
     if (!token) {
       this.submitError.set(

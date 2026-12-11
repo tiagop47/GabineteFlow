@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom, of } from 'rxjs';
+import { finalize, firstValueFrom, of } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -378,6 +378,7 @@ export class Settings {
     }
   }
   protected readonly equipment = signal<Equipment[]>([]);
+  protected readonly equipmentLoading = signal(true);
   protected readonly equipmentError = signal('');
   protected readonly equipmentErrorRef = signal<string | null>(null);
   protected readonly editingEquipment = signal<Equipment | null>(null);
@@ -395,11 +396,15 @@ export class Settings {
     ],
   });
   protected loadEquipment(): void {
+    this.equipmentLoading.set(true);
     this.equipmentError.set('');
     this.equipmentErrorRef.set(null);
     this.api
       .equipment()
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.equipmentLoading.set(false)),
+      )
       .subscribe({
         next: (items) => {
           this.equipment.set(items);
@@ -581,13 +586,6 @@ export class Settings {
       }
     } finally {
       this.savingQuickType.set(false);
-    }
-  }
-
-  protected onServiceTypeSelect(value: string): void {
-    if (value === '__NEW__') {
-      this.serviceForm.controls.typeId.setValue('');
-      this.showQuickServiceType.set(true);
     }
   }
 

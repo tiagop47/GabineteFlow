@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, ElementRef, input, viewChild } from
 import { RouterLink } from '@angular/router';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { BookingContactLine } from './booking-contact-line';
 import { BookingProposal } from './booking-proposal';
 import type { PortalContext } from './patient-portal-context';
 import { appointmentRange, displayStartsAt } from './patient-portal-helpers';
@@ -13,7 +14,7 @@ import type { PortalRequestsState } from './patient-portal-requests';
   // Attribute selector: the card's own <section> is the host, so it stays a direct child of <main>.
   // eslint-disable-next-line @angular-eslint/component-selector
   selector: 'section[gfPortalRequests]',
-  imports: [RouterLink, BookingProposal, Icon, ...UI_PRIMITIVES],
+  imports: [RouterLink, BookingContactLine, BookingProposal, Icon, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @let state = requests();
@@ -213,7 +214,10 @@ import type { PortalRequestsState } from './patient-portal-requests';
                   }
                 }
               </ul>
+              <gf-booking-contact-line [slug]="ctx().slug()" [clinicName]="ctx().clinicName()" />
             </section>
+          } @else {
+            <gf-empty-state title="Sem pedidos próximos" />
           }
         } @else if (state.requestedPage() === 1) {
           <gf-empty-state

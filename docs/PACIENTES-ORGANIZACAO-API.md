@@ -4,11 +4,12 @@ A ficha de paciente é partilhada pelos gabinetes da empresa. Consultas, caixa, 
 
 - `GET /api/patients`, `/api/patients/page` e `/api/patients/{id}` leem a ficha da empresa com `organizationId`. `POST /api/patients` permite também a criação por Practitioner. `PUT /api/patients/{id}` recebe nome, contactos, NIF, data de nascimento opcional e versão. Versão obsoleta devolve 409.
 - Nome/contactos e data de nascimento opcional são dados pessoais. A data local é usada sem XD; numa ficha ligada, a origem/data XD prevalece e não é editada como alternativa local.
+- A pesquisa por telefone em `GET /api/patients` e `GET /api/patients/page` compara os dígitos, ignorando separadores e os prefixos portugueses `+351` e `00351`. O PostgreSQL normaliza os telefones guardados à leitura no âmbito da empresa. O índice trigram atual continua disponível para comparações diretas à coluna. A comparação normalizada precisaria de um índice sobre a mesma expressão para beneficiar de trigramas.
 - NIF opcional, normalizado e único por empresa quando preenchido. Não fundir fichas automaticamente; primeira ligação/sugestões XD conforme [XD-VALIDACAO.md](XD-VALIDACAO.md).
 - Funcionários não recebem o catálogo global: a seleção e os percursos próprios têm projeções e autorização específicas. Recursos fora do âmbito devolvem 404.
 - `GET /api/patients/{id}/appointments?page=1&pageSize=20` devolve histórico paginado com gabinete/nome e consulta, apenas nos gabinetes autorizados. Não usar a agenda operacional para agregar todos os gabinetes.
 - A timeline clínica agrega os gabinetes autorizados para os perfis com acesso global. Para Practitioner limita-se ao gabinete atual, exige uma consulta com `ClinicalAccessAuthorized` e oculta notas confidenciais de colegas. Sem acesso clínico devolve 403. Alterações conservam o gabinete de origem.
-- Exportação RGPD inclui dados próprios, compras e estados de contactos XD. Anonimização remove identidade/contactos e vínculos identificadores, revoga preferências e impede reimportação através do registo de supressão XD. Preserva histórico operacional. Limites da supressão em [XD-VALIDACAO.md](XD-VALIDACAO.md#anonimização-e-exportação).
+- Exportação RGPD inclui dados próprios, compras (todas, sem teto) e estados de contactos XD dos gabinetes a que o utilizador tem acesso, tal como os packs. Anonimização remove identidade/contactos e vínculos identificadores, revoga preferências e impede reimportação através do registo de supressão XD. Preserva histórico operacional. Limites da supressão em [XD-VALIDACAO.md](XD-VALIDACAO.md#anonimização-e-exportação).
 
 ### Arquivo manual de clientes
 
@@ -32,10 +33,14 @@ A «Área de cliente» está em `/marcar/:slug/conta`. O cliente introduz o emai
 
 O portal agrupa as páginas já lidas em «Próximas» (pendentes ou aceites por ordem crescente de início) e «Anteriores» (início passado ou estado terminal, por ordem decrescente).
 
+No backoffice, uma marcação inexistente ou fora do âmbito do profissional devolve 404 na leitura da pré-ficha clínica.
+
 ### Alcance da anonimização
 
 `POST /api/patients/{id}/anonymize` recebe `{ confirmName, version }`, devolve 412 se a versão estiver obsoleta e 409 se houver consultas futuras. Retira também nome, contacto, assunto, conteúdo e erro livre das mensagens ligadas às consultas ou aniversários desse paciente e remove a ligação dos pedidos dessa ficha à conta do portal, em todos os gabinetes da empresa, na mesma transação da ficha e das preferências. Não procura por telefone/email: pessoas diferentes podem partilhar um contacto. Repetir o pedido de uma ficha já anonimizada remove cópias que tenham ficado de versões anteriores, sem voltar a identificá-la.
 
 Estados de envio, datas, chaves de evento e identificadores do fornecedor são conservados para auditoria e reconciliação; um envio desconhecido não é apagado nem repetido. Mensagens pendentes sem tentativas ou reserva de créditos são canceladas; as restantes conservam o percurso de reconciliação/devolução, sem recuperar dados identificadores. No email, guarda-se apenas uma impressão HMAC por mensagem para validar o destinatário dos relatórios assinados, usando a chave estável `Communications:RecipientHashKey`. Sem essa chave, a remoção de mensagens de email é recusada e a transação não altera a ficha nem as preferências. O histórico de comunicações apresenta «Paciente anonimizado», sem contacto ou impressão HMAC.
 
-Um planeamento atrasado não pode voltar a gravar contactos do paciente anonimizado e um worker antigo não pode repô-los ao guardar o resultado. Uma chamada já efetuada ao fornecedor não pode ser retirada pela anonimização. Notas clínicas/administrativas, documentos financeiros e arquivos de backup anteriores podem conter dados pessoais escritos livremente: não são reescritos nem apagados automaticamente. A conservação e eventual remoção desses elementos exige revisão autorizada; retirar os campos identificadores da ficha não garante anonimato de todo o histórico.
+Um planeamento atrasado não pode voltar a gravar contactos do paciente anonimizado e um worker antigo não pode repô-los ao guardar o resultado. Uma chamada já efetuada ao fornecedor não pode ser retirada pela anonimização. A mesma transação limpa as observações administrativas das marcações e substitui descrições de movimentos manuais ligados à ficha e motivos de anulação de vendas. Preserva montantes, identificadores, estados e documentos fiscais. Uma repetição com a descrição original de um movimento apagado pode devolver 409, pois o texto deixou de estar disponível para validar a intenção.
+
+Notas clínicas, documentos financeiros e arquivos de backup anteriores podem conter dados pessoais escritos livremente. A conservação e eventual remoção desses elementos exige revisão autorizada.

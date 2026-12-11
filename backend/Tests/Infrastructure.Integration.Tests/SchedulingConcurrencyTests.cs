@@ -183,6 +183,16 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         await using var db = Database();
         var unverified = new Patient(organizationId, $"Online {tag}", DateTimeOffset.UtcNow);
         db.Patients.Add(unverified);
+        // Mirrors the public portal, which records the provisional patient it creates.
+        db.AuditEntries.Add(
+            new(
+                fixture.ClinicId,
+                OnlineBookingService.Actor,
+                "Patient.CreatedOnline",
+                unverified.Id,
+                DateTimeOffset.UtcNow
+            )
+        );
         await db.SaveChangesAsync();
         var app = new AppointmentApplication(
             new ClinicRepository(db, TimeProvider.System),

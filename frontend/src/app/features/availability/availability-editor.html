@@ -1,6 +1,6 @@
 <section class="availability" aria-labelledby="availability-heading">
   <div class="heading">
-    <h3 id="availability-heading">Horário de {{ practitioner().name }}</h3>
+    <h3 #heading id="availability-heading" tabindex="-1">Horário de {{ practitioner().name }}</h3>
     <button type="button" gfButton variant="secondary" [disabled]="saving()" (click)="close()">
       Fechar horário
     </button>
@@ -170,6 +170,7 @@
           >Fim (HH:mm)<input
             gfField
             type="text"
+            inputmode="numeric"
             pattern="([01][0-9]|2[0-3]):[0-5][0-9]|24:00"
             placeholder="18:00 ou 24:00"
             required
@@ -179,6 +180,7 @@
             [attr.aria-describedby]="rowError(i)?.end ? 'end-error-' + i : null"
             [(ngModel)]="row.end"
             (ngModelChange)="onRowTimeChange(i)"
+            (blur)="normalizeEndTime(i)"
           />
           @if (rowError(i)?.end; as err) {
           <span [id]="'end-error-' + i" class="text-xs text-danger" role="alert">{{ err }}</span>

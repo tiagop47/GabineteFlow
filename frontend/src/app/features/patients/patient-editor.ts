@@ -24,6 +24,7 @@ import {
   COUNTRY_DIAL_CODES,
   DEFAULT_COUNTRY_CODE,
   formatInternationalPhone,
+  isValidNationalPhone,
   splitPhone,
 } from '../../core/phone';
 let nextEditorId = 0;
@@ -46,6 +47,7 @@ type ReconciledField = ContactField | 'birthDate';
 export class PatientEditor implements OnInit {
   readonly patient = input<Patient | null>(null);
   readonly initialName = input('');
+  readonly initialPhone = input('');
   readonly cancelLabel = input('Cancelar');
   readonly contextMessage = input('');
   readonly closed = output<void>();
@@ -101,6 +103,15 @@ export class PatientEditor implements OnInit {
     const code = this.form.controls.countryCode.value;
     return COUNTRY_DIAL_CODES.find((c) => c.code === code)?.placeholder || 'Número de telefone';
   }
+  protected invalidPhone(): boolean {
+    const { countryCode, phone } = this.form.controls;
+    const value = phone.value.trim();
+    if (!value) return false;
+    const { code, number } = /^(\+|00)/.test(value)
+      ? splitPhone(formatInternationalPhone(countryCode.value, value))
+      : { code: countryCode.value, number: value };
+    return !isValidNationalPhone(code, number);
+  }
   async ngOnInit(): Promise<void> {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
@@ -132,7 +143,8 @@ export class PatientEditor implements OnInit {
       }
     } else {
       this.form.controls.name.setValue(this.initialName());
-      this.form.controls.countryCode.setValue(DEFAULT_COUNTRY_CODE);
+      const { code, number } = splitPhone(this.initialPhone());
+      this.form.patchValue({ countryCode: code, phone: number });
     }
   }
   private reconcileContacts(initial: Patient, current: Patient): void {

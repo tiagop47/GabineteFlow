@@ -1,6 +1,6 @@
 using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -11,13 +11,14 @@ namespace GabineteFlow.Infrastructure.Services;
 /// <summary>
 /// Team board for employees granted <c>StaffPermissions.TeamAgendaBilled</c>: every appointment of their own,
 /// and a colleague's only when the patient's XD customer has a sales invoice on that local day. XD does not
-/// link invoices to appointments, so customer and day are the match. Fails closed: if XD cannot answer,
-/// colleagues' appointments are hidden.
+/// link invoices to appointments, so customer and day are the match. Fails closed: if XD cannot answer or the
+/// company's XD licence is revoked, colleagues' appointments are hidden.
 /// </summary>
 public sealed class BilledTeamAgendaFilter(
     ApplicationDbContext db,
     IXdIntegrationService xd,
     AgendaAccessContext scope,
+    IOrganizationModules modules,
     ILogger<BilledTeamAgendaFilter> logger
 ) : IBilledTeamAgendaFilter
 {
@@ -55,6 +56,13 @@ public sealed class BilledTeamAgendaFilter(
         CancellationToken ct
     )
     {
+        var organization = await db
+            .ClinicOrganizations.Where(x => x.ClinicId == clinic)
+            .Select(x => (Guid?)x.OrganizationId)
+            .SingleOrDefaultAsync(ct);
+        if (organization is not { } id || !await modules.HasModuleAsync(id, ModuleCatalog.XdSync, ct))
+            return [];
+
         var connection = xd.ConnectionId;
         var patients = colleagues.Select(x => x.PatientId).Distinct().ToList();
         var references = await db

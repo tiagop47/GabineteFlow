@@ -19,6 +19,12 @@ import { ClinicApi } from '../../core/clinic-api';
 import { euros } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import {
+  DEFAULT_COUNTRY_CODE,
+  formatInternationalPhone,
+  isValidNationalPhone,
+  splitPhone,
+} from '../../core/phone';
+import {
   Article,
   ArticleFamily,
   ArticleKind,
@@ -576,6 +582,13 @@ export class Sales implements OnInit, PosDraft {
     this.newPatient.update((current) => ({ ...current, [field]: value }));
   }
 
+  protected readonly invalidNewPatientPhone = computed(() => {
+    const phone = this.newPatient().phone.trim();
+    if (!phone) return false;
+    const { code, number } = splitPhone(formatInternationalPhone(DEFAULT_COUNTRY_CODE, phone));
+    return !isValidNationalPhone(code, number);
+  });
+
   protected async createPatient(): Promise<void> {
     const { name, phone, taxNumber } = this.newPatient();
     if (this.busy() || !name.trim()) return;
@@ -587,7 +600,7 @@ export class Sales implements OnInit, PosDraft {
           this.api.createPatient({
             name: name.trim(),
             email: null,
-            phone: phone.trim() || null,
+            phone: formatInternationalPhone(DEFAULT_COUNTRY_CODE, phone),
             taxNumber: taxNumber.trim() || null,
             birthDate: null,
           }),
@@ -652,6 +665,10 @@ export class Sales implements OnInit, PosDraft {
 
   protected openPayment(): void {
     this.paymentError.set('');
+    if (this.needsPatientForPack()) {
+      this.openPatientDialog();
+      return;
+    }
     this.paying.set(true);
   }
 
@@ -748,14 +765,19 @@ export class Sales implements OnInit, PosDraft {
       return;
     }
     if (error instanceof HttpErrorResponse && error.status === 409) {
-      await this.verify(error);
+      const message = errorMessage(error);
+      await this.verify(
+        cashDayClosed ? message : `Não foi possível confirmar o registo da venda. ${message}`,
+      );
       return;
     }
-    this.paymentError.set('O resultado ficou por confirmar. Verifique antes de repetir.');
+    this.paymentError.set(
+      'Não foi possível confirmar o registo da venda. Verifique antes de repetir.',
+    );
     await this.verify();
   }
 
-  private async verify(conflictError?: HttpErrorResponse): Promise<void> {
+  private async verify(conflictMessage?: string): Promise<void> {
     const key = this.pending()?.key ?? this.unreadableRecoveryKey();
     if (!key) return;
     if (!this.isCurrentRecoveryContext()) {
@@ -767,9 +789,7 @@ export class Sales implements OnInit, PosDraft {
       this.confirm(sale, key);
     } catch (error) {
       if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
-      if (conflictError) {
-        this.paymentError.set(errorMessage(conflictError));
-      }
+      if (conflictMessage) this.paymentError.set(conflictMessage);
       this.showLookupResult(error);
     }
   }

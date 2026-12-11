@@ -67,6 +67,11 @@ const isConflict = (e: unknown) => e instanceof HttpErrorResponse && e.status ==
 })
 export class Team {
   protected readonly skeletonRows = [1, 2, 3];
+  protected readonly timeZoneLabels: Readonly<Record<string, string>> = {
+    'Europe/Lisbon': 'Portugal Continental',
+    'Atlantic/Madeira': 'Madeira',
+    'Atlantic/Azores': 'Açores',
+  };
   private readonly api = inject(TeamApi);
   private readonly auth = inject(Auth);
   protected readonly session = inject(Session);
@@ -284,9 +289,9 @@ export class Team {
       );
       this.establishments.update((items) => items.map((e) => (e.id === updated.id ? updated : e)));
       this.editingEstablishment.set(null);
-      if (updated.id === this.session.user()?.clinicId)
-        await this.auth.selectEstablishment(updated.id);
       this.toast.show('Gabinete atualizado.', { tone: 'success' });
+      if (updated.id === this.session.user()?.clinicId)
+        await this.refreshSavedEstablishment(updated.id);
       return true;
     } catch (e) {
       if (isConflict(e)) await this.reloadEstablishment(establishment);
@@ -296,6 +301,16 @@ export class Team {
       return false;
     } finally {
       this.busy.set(false);
+    }
+  }
+  private async refreshSavedEstablishment(id: string): Promise<void> {
+    try {
+      await this.auth.selectEstablishment(id);
+    } catch {
+      this.toast.show(
+        'Não foi possível atualizar a sessão. Atualize a página para ver os dados do gabinete no cabeçalho.',
+        { tone: 'warning' },
+      );
     }
   }
   /** Reloads the list after a 412 and refreshes the open editors without touching the draft. */
@@ -360,6 +375,7 @@ export class Team {
     }
   }
   protected select(member: TeamMember): void {
+    this.permissionError.set('');
     const changed = this.selected()?.id !== member.id;
     this.revoking.set(null);
     this.selected.set(member);
@@ -418,6 +434,7 @@ export class Team {
       practitionerId: '',
     });
   }
+  protected readonly permissionError = signal('');
   protected readonly permissionOptions = STAFF_PERMISSIONS;
   protected readonly canManageTeam = computed(
     () =>
@@ -434,19 +451,26 @@ export class Team {
     return (member.permissions ?? []).includes(code);
   }
   /** Saves at once: the employee gains or loses the access on their next request. */
-  protected async togglePermission(code: string, granted: boolean): Promise<void> {
+  protected async togglePermission(code: string, box: HTMLInputElement): Promise<void> {
     const member = this.selected();
     if (!member || this.busy()) return;
     const next = new Set(member.permissions ?? []);
-    if (granted) next.add(code);
+    if (box.checked) next.add(code);
     else next.delete(code);
+    this.permissionError.set('');
     this.busy.set(true);
     try {
-      this.replace(await firstValueFrom(this.api.setPermissions(member, [...next].sort())));
+      const updated = await firstValueFrom(this.api.setPermissions(member, [...next].sort()));
+      this.members.update((items) =>
+        items.map((item) => (item.id === updated.id ? updated : item)),
+      );
+      if (this.selected()?.id === updated.id) this.selected.set(updated);
       this.toast.show(`Permissões de ${member.name} atualizadas.`, { tone: 'success' });
-    } catch (e) {
-      this.toast.show(errorMessage(e), { tone: 'danger' });
-      this.select(member);
+    } catch (error) {
+      box.checked = this.hasPermission(member, code);
+      if (this.selected()?.id === member.id) {
+        this.permissionError.set(`Não foi possível guardar a permissão. ${errorMessage(error)}`);
+      }
     } finally {
       this.busy.set(false);
     }

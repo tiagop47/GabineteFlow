@@ -13,6 +13,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Practitioner } from '../../core/models';
 import { errorMessage } from '../../core/errors';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { Dialog } from '../../shared/dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UiAlert, UiButton, UiCard, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
@@ -95,17 +96,23 @@ import { AvailabilityEditor } from './availability-editor';
         <gf-availability-editor [practitioner]="person" (closed)="selected.set(null)" />
       </section>
     }
-    @if (pendingPerson(); as person) {
-      <gf-dialog title="Descartar alterações?" (closed)="pendingPerson.set(null)">
+    @if (pendingPerson() || departure.pending()) {
+      <gf-dialog title="Descartar alterações?" (closed)="keepEditing()">
         <p class="m-0">
-          O horário de {{ selected()?.name }} tem alterações que ainda não foram guardadas. Ao
-          escolher {{ person.name }}, o que introduziu é perdido.
+          O horário de {{ selected()?.name }} tem alterações que ainda não foram guardadas.
+          @if (pendingPerson(); as person) {
+            Ao escolher {{ person.name }}, o que introduziu é perdido.
+          } @else {
+            Se sair dos horários, o que introduziu é perdido.
+          }
         </p>
         <div class="mt-6 flex flex-wrap justify-end gap-2">
-          <button #keepEditingBtn gfButton variant="secondary" (click)="pendingPerson.set(null)">
+          <button #keepEditingBtn gfButton variant="secondary" (click)="keepEditing()">
             Continuar a editar
           </button>
-          <button gfButton variant="danger" (click)="confirmPerson()">Descartar e trocar</button>
+          <button gfButton variant="danger" (click)="discardChanges()">
+            {{ departure.pending() ? 'Descartar e sair' : 'Descartar e trocar' }}
+          </button>
         </div>
       </gf-dialog>
     }
@@ -139,6 +146,7 @@ export class Schedules {
   protected readonly loading = signal(true);
   protected readonly error = signal('');
   protected readonly pendingPerson = signal<Practitioner | null>(null);
+  protected readonly departure = new DraftDeparture();
   private readonly api = inject(ClinicApi);
   private readonly injector = inject(Injector);
   private readonly editor = viewChild(AvailabilityEditor);
@@ -151,21 +159,44 @@ export class Schedules {
   /** Replacing the practitioner would destroy the editor, so unsaved work asks first. */
   protected choose(person: Practitioner): void {
     if (this.selected()?.id === person.id) return;
-    if (this.editor()?.hasUnsavedChanges()) {
+    if (this.hasUnsavedChanges()) {
       this.pendingPerson.set(person);
       afterNextRender(() => this.keepEditingBtn()?.nativeElement.focus(), {
         injector: this.injector,
       });
       return;
     }
-    this.selected.set(person);
+    this.openEditor(person);
   }
 
-  protected confirmPerson(): void {
+  hasUnsavedChanges(): boolean {
+    return this.editor()?.hasUnsavedChanges() ?? false;
+  }
+
+  requestLeaveConfirmation() {
+    this.pendingPerson.set(null);
+    return this.departure.request();
+  }
+
+  protected keepEditing(): void {
+    this.pendingPerson.set(null);
+    this.departure.answer(false);
+  }
+
+  protected discardChanges(): void {
+    if (this.departure.pending()) {
+      this.departure.answer(true);
+      return;
+    }
     const person = this.pendingPerson();
     if (!person) return;
     this.pendingPerson.set(null);
+    this.openEditor(person);
+  }
+
+  private openEditor(person: Practitioner): void {
     this.selected.set(person);
+    afterNextRender(() => this.editor()?.focusHeading(), { injector: this.injector });
   }
 
   /** A failed read must be retryable and must never look like an empty clinic. */

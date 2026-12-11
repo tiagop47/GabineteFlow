@@ -158,6 +158,37 @@ describe('Hoje', () => {
     vi.restoreAllMocks();
   });
 
+  it('volta a ler A seguir após alterações no detalhe durante uma atualização', async () => {
+    api.appointment.mockReturnValue(new Subject());
+    const fixture = await start(reception);
+    const refreshing = new Subject<TodayView>();
+    api.today.mockReturnValueOnce(refreshing).mockReturnValueOnce(
+      of({
+        ...day,
+        agenda: { ...day.agenda, appointments: day.agenda.appointments.slice(1) },
+      }),
+    );
+    const root = fixture.nativeElement as HTMLElement;
+    Array.from(root.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Atualizar')!
+      .click();
+    root.querySelector<HTMLButtonElement>('ol button')!.click();
+    fixture.detectChanges();
+    const detail = fixture.debugElement.query(By.directive(AppointmentDetail))
+      .componentInstance as AppointmentDetail;
+    detail.changed.emit();
+    detail.changed.emit();
+    detail.closed.emit();
+    fixture.detectChanges();
+    expect(root.querySelector('ol')?.textContent).toContain('Maria Silva');
+
+    refreshing.next(day);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.querySelector('ol')?.textContent).toContain('João Costa');
+    expect(root.querySelector('ol')?.textContent).not.toContain('Maria Silva');
+  });
+
   it('resume o dia e leva cada aviso ao ecrã que o resolve', async () => {
     const fixture = await start(reception);
     const html = fixture.nativeElement as HTMLElement;

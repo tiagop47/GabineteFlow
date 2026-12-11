@@ -1,21 +1,37 @@
-import { computed, DestroyRef, effect, inject, signal } from '@angular/core';
+import {
+  computed,
+  DestroyRef,
+  effect,
+  inject,
+  Signal,
+  signal,
+  untracked,
+  WritableSignal,
+} from '@angular/core';
 import { FormControl } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { debounceTime, distinctUntilChanged, Observable } from 'rxjs';
+import { debounceTime, filter, map, Observable } from 'rxjs';
 import { errorMessage } from './errors';
 import { PagedResult } from './models';
 
+interface PagedListState {
+  context: Signal<unknown>;
+  request: WritableSignal<{ query: string; page: number }>;
+}
+
+const emptyResult: PagedResult<never> = {
+  items: [],
+  page: 1,
+  pageSize: 10,
+  totalCount: 0,
+  totalPages: 1,
+};
+
 export class PagedList<T> {
-  readonly query = new FormControl('', { nonNullable: true });
-  private readonly request = signal({ query: '', page: 1 });
+  readonly query: FormControl<string>;
+  private readonly request;
   private readonly refresh = signal(0);
-  private readonly result = signal<PagedResult<T>>({
-    items: [],
-    page: 1,
-    pageSize: 10,
-    totalCount: 0,
-    totalPages: 1,
-  });
+  private readonly result = signal<PagedResult<T>>(emptyResult);
   readonly items = computed(() => this.result().items);
   readonly page = computed(() => this.result().page);
   readonly totalCount = computed(() => this.result().totalCount);
@@ -24,16 +40,35 @@ export class PagedList<T> {
   readonly error = signal('');
   readonly pageSize = 10;
 
-  constructor(load: (query: string, page: number, pageSize: number) => Observable<PagedResult<T>>) {
+  constructor(
+    load: (query: string, page: number, pageSize: number) => Observable<PagedResult<T>>,
+    state?: PagedListState,
+  ) {
+    this.request = state?.request ?? signal({ query: '', page: 1 });
+    this.query = new FormControl(this.request().query, { nonNullable: true });
     this.query.valueChanges
-      .pipe(debounceTime(250), distinctUntilChanged(), takeUntilDestroyed(inject(DestroyRef)))
-      .subscribe((query) => this.request.set({ query, page: 1 }));
+      .pipe(
+        map((query) => ({ query, context: state?.context() })),
+        debounceTime(250),
+        filter((edit) => edit.context === state?.context()),
+        takeUntilDestroyed(inject(DestroyRef)),
+      )
+      .subscribe(({ query }) => {
+        if (query !== this.request().query) this.request.set({ query, page: 1 });
+      });
+    let context = state?.context();
     effect((onCleanup) => {
-      const request = this.request();
+      const { query, page } = this.request();
+      const activeContext = state?.context();
+      if (activeContext !== context) {
+        context = activeContext;
+        untracked(() => this.query.setValue(query));
+        this.result.set(emptyResult);
+      }
       this.refresh();
       this.loading.set(true);
       this.error.set('');
-      const subscription = load(request.query, request.page, this.pageSize).subscribe({
+      const subscription = load(query, page, this.pageSize).subscribe({
         next: (result) => {
           this.result.set(result);
           this.loading.set(false);

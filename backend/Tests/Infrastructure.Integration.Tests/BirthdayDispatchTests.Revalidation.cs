@@ -3,6 +3,7 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
@@ -72,5 +73,61 @@ public sealed partial class BirthdayDispatchTests
         await worker.ProcessBatchAsync(default);
         Assert.Equal(OutboxMessageStatus.Accepted, Assert.Single(await MessagesAsync(scenario)).Status);
         Assert.Single(scenario.Sms.Sent, x => x.MessageId == planned.Id);
+    }
+
+    [PostgresTheory]
+    [InlineData(true, null)]
+    [InlineData(false, null)]
+    [InlineData(false, 1996)]
+    public async Task A_birthday_source_changed_while_credits_are_reserved_is_never_sent(
+        bool linked,
+        int? replacementYear
+    )
+    {
+        var scenario = await SetupAsync(linked: linked, birthDate: new(2000, 2, 29));
+        await using var factory = scenario.Factory;
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        var planned = Assert.Single(await MessagesAsync(scenario));
+        // Credits are reserved after the date was confirmed and before the worker takes the patient lock.
+        scenario
+            .Credits.Setup(x =>
+                x.TryReserveAsync(
+                    scenario.Organization,
+                    planned.Id,
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns(async () =>
+            {
+                await ChangeBirthdaySourceAsync(scenario, linked, replacementYear);
+                return true;
+            });
+
+        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+
+        var failed = Assert.Single(await MessagesAsync(scenario));
+        Assert.Equal(planned.Id, failed.Id);
+        Assert.Equal(OutboxMessageStatus.Failed, failed.Status);
+        Assert.Contains(linked ? "ligação XD alterada" : "sem aniversário válido", failed.LastError);
+        Assert.DoesNotContain(scenario.Sms.Sent, x => x.MessageId == planned.Id);
+    }
+
+    private static async Task ChangeBirthdaySourceAsync(Scenario scenario, bool linked, int? replacementYear)
+    {
+        await using var scope = scenario.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        if (linked)
+        {
+            await db.Set<ExternalCustomerReference>()
+                .Where(x => x.PatientId == scenario.Patient)
+                .ExecuteDeleteAsync();
+            return;
+        }
+        var patient = await db.Set<Patient>().SingleAsync(x => x.Id == scenario.Patient);
+        var newDate = replacementYear is { } year ? new DateOnly(year, 2, 29) : (DateOnly?)null;
+        patient.ChangeBirthDate(newDate, DateOnly.FromDateTime(scenario.Clock.Now.UtcDateTime));
+        await db.SaveChangesAsync();
     }
 }

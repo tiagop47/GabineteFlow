@@ -423,7 +423,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             var access = scope.ServiceProvider.GetRequiredService<AgendaAccessContext>();
             access.OwnAgendaOnly = true;
             access.PractitionerId = Guid.NewGuid();
-            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            await Assert.ThrowsAsync<NotFoundException>(() =>
                 privacy.AppointmentPreIntakeAsync(context, appointmentId, admin: false, default)
             );
         }

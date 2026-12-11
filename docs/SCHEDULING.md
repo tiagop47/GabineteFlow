@@ -96,3 +96,5 @@ Horário e marcação manual podem ambos gravar; lock ordena e avaliação de ho
 Verificar intervalo UTC completo (pausas, meia-noite, hora repetida de Lisboa); editor trata horas locais inexistentes/ambíguas, API exige offset explícito.
 
 Além do lock de profissional por gabinete, paciente/colaborador coordenados na empresa. Conta↔colaborador e StaffConcurrency preservam agenda pessoal e deslocações entre gabinetes. Horas extra não ultrapassam conflitos reais.
+
+Alterar o tempo de deslocação verifica as marcações ativas aceites que ocupam o profissional. Os pedidos pendentes e as sessões que ocupam apenas a máquina continuam a contar para impedir a desativação quando há marcações futuras. Atribuir um perfil mantém a associação dos pedidos pendentes ao colaborador e reserva a verificação de disponibilidade para a aceitação. Uma atualização que conserva o intervalo, como chegada, confirmação ou liquidação gratuita, pode ser registada por um utilizador autorizado mesmo quando o colaborador da marcação está inativo.

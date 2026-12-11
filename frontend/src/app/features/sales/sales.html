@@ -60,9 +60,7 @@
   </div>
 </div>
 } @if (!paying() && paymentError(); as failure) {
-<gf-alert tone="danger" class="mb-4"
-  >Não foi possível confirmar o registo da venda. {{ failure }}</gf-alert
->
+<gf-alert tone="danger" class="mb-4">{{ failure }}</gf-alert>
 } @if (loading()) {
 <p class="sr-only" role="status">A carregar artigos.</p>
 <div class="sales-layout" aria-hidden="true">
@@ -431,11 +429,17 @@
         gfField
         type="tel"
         name="newPatientPhone"
-        maxlength="30"
+        maxlength="20"
+        [attr.aria-describedby]="invalidNewPatientPhone() ? 'new-patient-phone-warning' : null"
         [ngModel]="newPatient().phone"
         (ngModelChange)="changeNewPatient('phone', $event)"
       />
     </label>
+    @if (invalidNewPatientPhone()) {
+    <p class="m-0 text-xs text-warning" id="new-patient-phone-warning">
+      Este número não parece um telemóvel válido; os lembretes SMS podem falhar.
+    </p>
+    }
     <label>
       NIF
       <input
@@ -598,9 +602,7 @@
     </fieldset>
     <p class="sales-note">O talão não serve de fatura. A fatura é emitida à parte.</p>
     @if (paymentError()) {
-    <gf-alert id="sale-payment-error" tone="danger">
-      Não foi possível confirmar o registo da venda. {{ paymentError() }}
-    </gf-alert>
+    <gf-alert id="sale-payment-error" tone="danger"> {{ paymentError() }} </gf-alert>
     }
     <div
       class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"

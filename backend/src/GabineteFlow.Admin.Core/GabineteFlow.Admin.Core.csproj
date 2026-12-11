@@ -4,9 +4,10 @@
         <ProjectReference Include="../GabineteFlow.Application/GabineteFlow.Application.csproj" />
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
         <PackageReference
             Include="Microsoft.EntityFrameworkCore.Design"
-            Version="10.0.4"
+            Version="10.0.16"
             PrivateAssets="all"
         />
         <PackageReference Include="MySqlConnector" Version="2.6.1" />

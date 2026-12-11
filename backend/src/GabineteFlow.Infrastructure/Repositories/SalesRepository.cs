@@ -1,6 +1,7 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -243,6 +244,14 @@ public sealed class SalesRepository(
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var movementDay = await ClinicDayAsync(context.ClinicId, movement.CreatedAt, day, ct);
+        await CashDayLock.AcquireAsync(db, context.ClinicId, movementDay, ct);
+        if (
+            await db.Sales.AnyAsync(
+                x => x.ClinicId == context.ClinicId && x.IdempotencyKey == sale.IdempotencyKey,
+                ct
+            )
+        )
+            return false; // The service reloads the winner and validates the original intent.
         await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
         movement.AssignCashDate(movementDay);
         // The sale, its money, its packs and its audit entry commit together or not at all.
@@ -301,6 +310,18 @@ public sealed class SalesRepository(
         CancellationToken ct
     ) => QuerySalesAsync(clinic, db.Sales.Where(x => x.PatientId == patient), MaxListedSales, ct);
 
+    public Task<IReadOnlyList<SaleView>> ExportPatientSalesAsync(
+        IReadOnlyCollection<Guid> clinicIds,
+        Guid patient,
+        CancellationToken ct
+    ) =>
+        ProjectSalesAsync(
+            db.Sales.Where(x => clinicIds.Contains(x.ClinicId) && x.PatientId == patient)
+                .OrderByDescending(x => x.CreatedAt)
+                .ThenBy(x => x.Id),
+            ct
+        );
+
     public async Task VoidSaleAsync(
         ClinicContext context,
         Guid id,
@@ -312,10 +333,27 @@ public sealed class SalesRepository(
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var movementDay = await ClinicDayAsync(context.ClinicId, at, day, ct);
+        await CashDayLock.AcquireAsync(db, context.ClinicId, movementDay, ct);
         await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
         var sale =
             await db.Sales.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
+        if (sale.PatientId is { } patientId)
+        {
+            await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
+            if (
+                await db.Patients.AnyAsync(
+                    x =>
+                        x.Id == patientId
+                        && x.IsAnonymized
+                        && db.ClinicOrganizations.Any(c =>
+                            c.ClinicId == context.ClinicId && c.OrganizationId == x.OrganizationId
+                        ),
+                    ct
+                )
+            )
+                reason = PrivacySafeVoidReason(reason);
+        }
         var packs = await db
             .PatientSessionPacks.Where(x => x.ClinicId == context.ClinicId && x.SaleId == id)
             .ToListAsync(ct);
@@ -401,6 +439,10 @@ public sealed class SalesRepository(
             throw new DomainException(
                 "A venda inclui um pack de sessões e tem de estar associada a um cliente."
             );
+        // Same patient lock as anonymization and pack adjustments, held until commit, so a pack is never
+        // granted to a patient whose anonymization already checked the balances. Lock order: the cash-day
+        // lock (EnsureDayOpenAsync) before the patient lock; no path takes them in the opposite order.
+        await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
         var organization = await OrganizationAsync(context.ClinicId, ct);
         var patient =
             await db.Patients.SingleOrDefaultAsync(
@@ -440,18 +482,24 @@ public sealed class SalesRepository(
         return true;
     }
 
-    private async Task<IReadOnlyList<SaleView>> QuerySalesAsync(
+    private Task<IReadOnlyList<SaleView>> QuerySalesAsync(
         Guid clinic,
         IQueryable<Sale> sales,
         int limit,
+        CancellationToken ct
+    ) =>
+        ProjectSalesAsync(
+            sales.Where(x => x.ClinicId == clinic).OrderByDescending(x => x.CreatedAt).Take(limit),
+            ct
+        );
+
+    private async Task<IReadOnlyList<SaleView>> ProjectSalesAsync(
+        IQueryable<Sale> sales,
         CancellationToken ct
     )
     {
         var rows = await sales
             .AsNoTracking()
-            .Where(x => x.ClinicId == clinic)
-            .OrderByDescending(x => x.CreatedAt)
-            .Take(limit)
             .Select(x => new
             {
                 x.Id,
@@ -509,10 +557,15 @@ public sealed class SalesRepository(
             : CashRegisterCalculator.LocalDate(instant, TimeZoneInfo.FindSystemTimeZoneById(timeZoneId));
     }
 
-    // Serialised with the close of the same day, so no sale can land after the day was closed.
+    private static string PrivacySafeVoidReason(string reason)
+    {
+        Rules.Text(reason, Sale.MaxVoidReasonLength, "Motivo");
+        return "Motivo anonimizado";
+    }
+
+    // The caller holds the cash-day lock shared with the close.
     private async Task EnsureDayOpenAsync(Guid clinic, DateOnly day, CancellationToken ct)
     {
-        await CashDayLock.AcquireAsync(db, clinic, day, ct);
         if (
             await db.CashClosures.AnyAsync(
                 x => x.ClinicId == clinic && x.Date == day && x.ReopenedAt == null,

@@ -14,7 +14,7 @@ public sealed partial class CommunicationsDispatchTests
     {
         [PostgresTheory]
         [InlineData(true, PostgresErrorCodes.DeadlockDetected, "+351912000476")]
-        [InlineData(false, PostgresErrorCodes.SerializationFailure, "+351912000477")]
+        [InlineData(false, PostgresErrorCodes.SerializationFailure, "+351912000501")]
         public async Task Transaction_conflict_preserves_the_proven_retry_without_resubmitting(
             bool duringUpdate,
             string sqlState,

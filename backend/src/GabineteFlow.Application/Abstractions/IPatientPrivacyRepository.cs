@@ -12,7 +12,11 @@ public interface IPatientPrivacyRepository
         Guid patientId,
         CancellationToken ct
     );
-    Task<IReadOnlyList<XdContactExport>> XdContactsAsync(Guid clinicId, Guid patientId, CancellationToken ct);
+    Task<IReadOnlyList<XdContactExport>> XdContactsAsync(
+        IReadOnlyCollection<Guid> clinicIds,
+        Guid patientId,
+        CancellationToken ct
+    );
 
     /// <summary>Appointment access facts plus the submitted pre-intake (if any) for the clinical read endpoint.</summary>
     Task<PreIntakeAppointmentSnapshot?> GetPreIntakeSnapshotAsync(

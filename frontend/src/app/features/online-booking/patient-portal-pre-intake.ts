@@ -31,6 +31,10 @@ export class PortalPreIntakeState {
   readonly preIntakeLoadFailed = signal(false);
   readonly preIntakeNotice = signal('');
   readonly preIntakeConfirmRevoke = signal(false);
+  readonly confirmDiscard = signal(false);
+  readonly expiredDraft = signal(false);
+  private expiringWithDraft = false;
+  private afterDiscard?: () => void;
   readonly preIntakeMainReason = new FormControl('', {
     nonNullable: true,
     validators: [Validators.required, nonBlankText, Validators.maxLength(1000)],
@@ -73,12 +77,18 @@ export class PortalPreIntakeState {
     private readonly requests: PortalRequestsState,
     private readonly hooks: PortalPreIntakeHooks,
   ) {
-    ctx.onClear(() => this.closePreIntake());
+    ctx.onClear(() => {
+      if (!this.expiringWithDraft) this.closePreIntake();
+    });
   }
 
   async openPreIntake(item: PortalRequestItem): Promise<void> {
     const ctx = this.ctx;
-    if (ctx.busy() || this.preIntakeBusy()) return;
+    if (ctx.busy() || this.preIntakeBusy() || this.preIntakeFor() === item.id) return;
+    if (this.hasDraft()) {
+      this.requestClose(() => void this.openPreIntake(item));
+      return;
+    }
     const slug = ctx.slug();
     const generation = ctx.generation;
     this.preIntakeFor.set(item.id);
@@ -100,8 +110,7 @@ export class PortalPreIntakeState {
     } catch (error) {
       if (!ctx.isCurrentSession(generation, slug)) return;
       if (error instanceof HttpErrorResponse && error.status === 401) {
-        ctx.expireSession();
-        this.closePreIntake();
+        this.expirePreIntakeSession();
       } else {
         this.preIntakeError.set('Não foi possível carregar a pré-ficha. Tente novamente.');
         this.preIntakeLoadFailed.set(true);
@@ -114,7 +123,60 @@ export class PortalPreIntakeState {
     }
   }
 
+  requestClose(afterClose?: () => void): void {
+    if (this.preIntakeBusy()) return;
+    if (this.hasDraft()) {
+      this.afterDiscard = afterClose;
+      this.confirmDiscard.set(true);
+      return;
+    }
+    this.closePreIntake();
+    afterClose?.();
+  }
+
+  cancelDiscard(): void {
+    this.afterDiscard = undefined;
+    this.confirmDiscard.set(false);
+  }
+
+  discardAndClose(): void {
+    const next = this.afterDiscard;
+    this.closePreIntake();
+    next?.();
+  }
+
+  private hasDraft(): boolean {
+    return [
+      this.preIntakeMainReason,
+      this.preIntakeAllergies,
+      this.preIntakeMedication,
+      this.preIntakeNotes,
+      this.preIntakeConsent,
+    ].some((control) => control.dirty);
+  }
+
+  private expirePreIntakeSession(): void {
+    this.expiringWithDraft = this.hasDraft();
+    try {
+      this.ctx.expireSession();
+    } finally {
+      this.expiringWithDraft = false;
+    }
+    if (!this.preIntakeFor()) return;
+    this.preIntake.set(null);
+    this.preIntakeError.set('');
+    this.preIntakeStale.set(false);
+    this.preIntakeLoading.set(false);
+    this.preIntakeBusy.set(false);
+    this.preIntakeLoadFailed.set(false);
+    this.preIntakeConfirmRevoke.set(false);
+    this.expiredDraft.set(true);
+    this.focusPreIntakeHeading();
+  }
+
   closePreIntake(): void {
+    this.expiredDraft.set(false);
+    this.cancelDiscard();
     this.preIntakeFor.set(null);
     this.preIntake.set(null);
     this.preIntakeError.set('');
@@ -189,7 +251,7 @@ export class PortalPreIntakeState {
       this.preIntake.set(view);
       this.preIntakeNotice.set('Pré-ficha guardada.');
       this.requests.updatePreIntakeStatus(appointmentId, 'Submitted');
-      this.preIntakeConsent.setValue(true);
+      this.fillForm(view);
     } catch (error) {
       if (!ctx.isCurrentSession(generation, slug)) return;
       this.handleMutationError(
@@ -271,8 +333,7 @@ export class PortalPreIntakeState {
     } catch (error) {
       if (!ctx.isCurrentSession(generation, slug)) return;
       if (error instanceof HttpErrorResponse && error.status === 401) {
-        ctx.expireSession();
-        this.closePreIntake();
+        this.expirePreIntakeSession();
       } else {
         this.preIntakeError.set('Não foi possível carregar a pré-ficha. Tente novamente.');
         this.preIntakeLoadFailed.set(true);
@@ -288,8 +349,7 @@ export class PortalPreIntakeState {
     if (!(error instanceof HttpErrorResponse)) {
       this.preIntakeError.set(fallback);
     } else if (error.status === 401) {
-      this.ctx.expireSession();
-      this.closePreIntake();
+      this.expirePreIntakeSession();
     } else if (error.status === 409) {
       this.preIntakeError.set(conflictMessage);
     } else if (error.status === 412) {
@@ -308,6 +368,7 @@ export class PortalPreIntakeState {
     this.preIntakeMedication.setValue(view.currentMedicationOrConditions ?? '');
     this.preIntakeNotes.setValue(view.additionalNotes ?? '');
     this.preIntakeConsent.setValue(true);
+    this.markFormPristine();
   }
 
   private focusPreIntakeHeading(): void {
@@ -325,6 +386,10 @@ export class PortalPreIntakeState {
     this.preIntakeMedication.setValue('');
     this.preIntakeNotes.setValue('');
     this.preIntakeConsent.setValue(false);
+    this.markFormPristine();
+  }
+
+  private markFormPristine(): void {
     this.preIntakeMainReason.markAsPristine();
     this.preIntakeAllergies.markAsPristine();
     this.preIntakeMedication.markAsPristine();

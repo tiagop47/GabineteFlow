@@ -147,6 +147,42 @@ describe('Segurança HTTP', () => {
     expect(session.reauthenticationRequired()).toBe(false);
     expect(router.navigate).not.toHaveBeenCalled();
   });
+  it('bloqueia o ecrã e avisa quando a saída falha por o servidor estar indisponível', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const navigateByUrl = vi.fn().mockResolvedValue(true);
+    Object.assign(router, { navigateByUrl });
+    session.user.set({
+      id: 'u',
+      name: 'Receção Fictícia',
+      roles: ['Reception'],
+      clinicId: 'c',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    session.selectEstablishment('c');
+
+    const pending = auth.logout();
+    const outcome = pending.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    requests.expectOne('/api/auth/csrf').flush({ token: 't' });
+    requests.expectOne('/api/auth/logout').flush({}, { status: 503, statusText: 'Unavailable' });
+    // The background retry of the lock also fails; it must not restore anything.
+    const retryCsrf = await vi.waitFor(() => requests.expectOne('/api/auth/csrf'));
+    retryCsrf.flush({ token: 't2' });
+    const retry = await vi.waitFor(() => requests.expectOne('/api/auth/logout'));
+    retry.flush({}, { status: 503, statusText: 'Unavailable' });
+
+    expect(await outcome).toMatchObject({ status: 503 });
+    expect(session.user()).toBeNull();
+    expect(session.establishmentId()).toBeNull();
+    expect(navigateByUrl).toHaveBeenCalledWith('/bloqueado', { replaceUrl: true });
+    const locked = JSON.parse(sessionStorage.getItem('gabineteflow.screen-lock') ?? 'null');
+    expect(locked).toMatchObject({ username: 'Receção Fictícia', establishmentId: 'c' });
+    expect(locked.notice).toContain('a sessão pode continuar aberta');
+  });
   it('encerra o cookie criado no servidor se /api/auth/me falhar durante a reautenticação', async () => {
     const auth = TestBed.inject(Auth);
     const session = TestBed.inject(Session);

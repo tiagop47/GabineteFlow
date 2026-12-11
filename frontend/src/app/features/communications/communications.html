@@ -700,7 +700,18 @@
     <div class="mt-3"><gf-skeleton width="half" /></div>
     <div class="mt-3"><gf-skeleton width="three-quarters" /></div>
   </div>
-  } @else {
+  } @else { @if (recentFailures().length) {
+  <section gfCard class="mb-4 p-4" aria-labelledby="recent-failures-title">
+    <h2 id="recent-failures-title" class="m-0 text-base font-semibold">
+      Falhas nas últimas 24 horas
+    </h2>
+    <ul class="mt-2 mb-0 pl-5 text-sm">
+      @for (failure of recentFailures(); track failure.reason) {
+      <li class="wrap-anywhere">{{ failure.reason }} · {{ failure.count | number }}</li>
+      }
+    </ul>
+  </section>
+  }
   <div gfCard #logsPanel tabindex="-1" class="overflow-x-auto">
     @if (logs().length) {
     <table gfTable class="table-cards">

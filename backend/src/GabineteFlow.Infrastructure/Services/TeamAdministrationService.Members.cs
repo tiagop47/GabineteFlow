@@ -173,12 +173,16 @@ public sealed partial class TeamAdministrationService
             ) ?? throw new NotFoundException();
         if (member.Version != request.Version)
             throw new StaleVersionException();
+        if (!member.Active && request.Active && await WasMemberRemovedAsync(member.Id, ct))
+            throw new ConflictException(
+                "Este colaborador foi removido e não pode ser reativado. A remoção mantém o histórico."
+            );
         if (!request.Active && await IsActiveOrganizationLeaderAsync(admin, member.UserId, ct))
             throw new ConflictException(
                 "A liderança tem de ser revogada na administração da plataforma antes de desativar este colaborador."
             );
 
-        await ValidateMemberBookingsForUpdateAsync(id, request, ct);
+        await ValidateMemberBookingsForUpdateAsync(member, request, ct);
         var wasActive = member.Active;
         member.Change(request.Name, request.Active, request.TransferBufferMinutes);
         await SyncLinkedPractitionerNamesAsync(id, member.Name, ct);
@@ -192,18 +196,33 @@ public sealed partial class TeamAdministrationService
         return view;
     }
 
+    private Task<bool> WasMemberRemovedAsync(Guid memberId, CancellationToken ct) =>
+        db.AuditEntries.AnyAsync(
+            x =>
+                x.ResourceId == memberId
+                && x.Action == "Team.MemberDeleted"
+                && db.ClinicOrganizations.Any(c =>
+                    c.ClinicId == x.ClinicId && c.OrganizationId == Workspace.OrganizationId
+                ),
+            ct
+        );
+
     private async Task ValidateMemberBookingsForUpdateAsync(
-        Guid memberId,
+        StaffMember member,
         UpdateTeamMember request,
         CancellationToken ct
     )
     {
+        var transferChanged = member.TransferBufferMinutes != request.TransferBufferMinutes;
+        if (request.Active && !transferChanged)
+            return;
+
         var now = clock.GetUtcNow();
         var bookings = await db
             .Appointments.AsNoTracking()
             .Where(x =>
                 x.StaffOrganizationId == Workspace.OrganizationId
-                && x.StaffMemberId == memberId
+                && x.StaffMemberId == member.Id
                 && x.EndsAt > now
                 && x.StartsAt > now.AddMinutes(-Rules.MaxDurationMinutes)
                 && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed)
@@ -214,12 +233,13 @@ public sealed partial class TeamAdministrationService
             throw new ConflictException(
                 "Existem marcações futuras deste colaborador. Resolva-as antes de desativar; pode revogar os acessos de imediato."
             );
-        for (var index = 1; index < bookings.Count; index++)
+        var blocking = bookings.Where(x => x.BlocksPractitioner && !x.PendingApproval).ToArray();
+        for (var index = 1; index < blocking.Length; index++)
         {
             if (
-                bookings[index - 1].ClinicId != bookings[index].ClinicId
-                && bookings[index - 1].EndsAt.AddMinutes(request.TransferBufferMinutes)
-                    > bookings[index].StartsAt
+                blocking[index - 1].ClinicId != blocking[index].ClinicId
+                && blocking[index - 1].EndsAt.AddMinutes(request.TransferBufferMinutes)
+                    > blocking[index].StartsAt
             )
                 throw new ConflictException("O tempo de deslocação colide com marcações existentes.");
         }

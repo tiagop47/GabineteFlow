@@ -27,18 +27,25 @@
     </div>
   </div>
   } @else if (data(); as details) {
+  <p class="sr-only" role="status">{{ announcement() }}</p>
   <div
     class="detail-title flex items-start justify-between gap-3.75 [&_a]:text-sm [&_h3]:mb-2.5 [&_h3]:text-xl [&_h3]:font-medium"
   >
     <div>
-      <h3>{{ details.appointment.serviceName }}</h3>
+      <h3 #detailHeading tabindex="-1">{{ details.appointment.serviceName }}</h3>
       @if (session.can('Patients.Manage') && !hasUncertainPayment()) {<a
         [href]="patientHref()"
         (click)="openPatient($event, details.appointment.patientId)"
         >{{ details.appointment.patientName }}</a
       >} @else {<span>{{ details.appointment.patientName }}</span>}
     </div>
-    <gf-status [status]="details.appointment.status" />
+    <div class="flex flex-wrap justify-end gap-2">
+      <gf-status [status]="details.appointment.status" />
+      @if (details.appointment.status === 'Scheduled' || details.appointment.status === 'Confirmed')
+      { @switch (details.appointment.attendance) { @case ('Arrived') {
+      <gf-badge tone="info">Na receção · Chegou</gf-badge> } @case ('InService') {
+      <gf-badge tone="success">Em atendimento</gf-badge> } } }
+    </div>
   </div>
   @if (session.can('Appointments.Manage')) { @if (canSettleWithPack() && (!paying() ||
   paymentBlockedByPack())) { @switch (packStatus()) { @case ('failed') {

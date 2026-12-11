@@ -138,6 +138,7 @@ public sealed class DataRetentionService(
             foreach (var preIntake in batch)
                 preIntake.Purge(now);
             await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
             total += batch.Count;
             if (batch.Count < Batch)
                 break;

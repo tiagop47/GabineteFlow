@@ -133,3 +133,8 @@ gf-agenda .resource-heading[data-state='inactive'] .resource-avatar {
 gf-agenda .slot-closed {
   background: repeating-linear-gradient(135deg, transparent 0 6px, var(--color-subtle) 6px 7px);
 }
+@media (hover: none) {
+  gf-agenda .slot-button:not(:focus-visible) {
+    color: var(--color-muted);
+  }
+}

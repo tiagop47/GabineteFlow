@@ -43,7 +43,7 @@ const maxTimerDelay = 2_147_483_647;
 
 export interface PortalRequestsHooks {
   focusHeading(): void;
-  closePreIntake(): void;
+  closePreIntake(afterClose: () => void): void;
 }
 
 /** «Os meus pedidos»: paging, refresh, proposal answers and calendar export. */
@@ -164,9 +164,10 @@ export class PortalRequestsState {
 
   selectRequestsPage(page: number): void {
     if (this.loadingRequests()) return;
-    this.hooks.focusHeading();
-    this.hooks.closePreIntake();
-    void this.loadRequests(page);
+    this.hooks.closePreIntake(() => {
+      this.hooks.focusHeading();
+      void this.loadRequests(page);
+    });
   }
 
   refreshRequests(): void {

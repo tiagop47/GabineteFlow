@@ -6,6 +6,7 @@ using GabineteFlow.Api.Controllers;
 using GabineteFlow.Api.Team;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -515,6 +516,80 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
             sale.GetProperty("id").GetGuid(),
             Assert.Single(export.GetProperty("sales").EnumerateArray()).GetProperty("id").GetGuid()
         );
+    }
+
+    // Lisbon is UTC+1 in summer: the history of a summer day used to send a +01:00 bound that Npgsql
+    // refuses for timestamptz. Sales minutes away from local midnight must land on their local day.
+    [PostgresFact]
+    public async Task Sales_near_local_midnight_are_listed_on_their_lisbon_day_in_summer_and_on_dst_days()
+    {
+        var clock = new Clock { Now = new(2031, 7, 14, 20, 0, 0, TimeSpan.Zero) };
+        await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
+        );
+        Guid article;
+        using (var client = await LoginAt(factory, clock, clock.Now))
+            article = await Article(client, 4m);
+        // 00:30 and 23:30 on 15 July (WEST), then 00:10 on 16 July.
+        var summerFirst = await SaleAt(factory, clock, new(2031, 7, 14, 23, 30, 0, TimeSpan.Zero), article);
+        var summerLast = await SaleAt(factory, clock, new(2031, 7, 15, 22, 30, 0, TimeSpan.Zero), article);
+        var summerNext = await SaleAt(factory, clock, new(2031, 7, 15, 23, 10, 0, TimeSpan.Zero), article);
+        // Spring forward on 30 March 2031: 23:30 WET on the 29th, 00:30 WET and 23:30 WEST on the 30th.
+        var springBefore = await SaleAt(factory, clock, new(2031, 3, 29, 23, 30, 0, TimeSpan.Zero), article);
+        var springFirst = await SaleAt(factory, clock, new(2031, 3, 30, 0, 30, 0, TimeSpan.Zero), article);
+        var springLast = await SaleAt(factory, clock, new(2031, 3, 30, 22, 30, 0, TimeSpan.Zero), article);
+
+        using var reader = await LoginAt(factory, clock, new(2031, 7, 16, 9, 0, 0, TimeSpan.Zero));
+        var summer = await SaleIdsOn(reader, "2031-07-15");
+        Assert.Contains(summerFirst, summer);
+        Assert.Contains(summerLast, summer);
+        Assert.DoesNotContain(summerNext, summer);
+        Assert.Contains(summerNext, await SaleIdsOn(reader, "2031-07-16"));
+        var spring = await SaleIdsOn(reader, "2031-03-30");
+        Assert.Contains(springFirst, spring);
+        Assert.Contains(springLast, spring);
+        Assert.DoesNotContain(springBefore, spring);
+        Assert.Contains(springBefore, await SaleIdsOn(reader, "2031-03-29"));
+    }
+
+    private static async Task<HashSet<Guid>> SaleIdsOn(HttpClient client, string day)
+    {
+        using var response = await client.GetAsync($"/api/sales?date={day}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var sales = await response.Content.ReadFromJsonAsync<JsonElement[]>();
+        return sales!.Select(x => x.GetProperty("id").GetGuid()).ToHashSet();
+    }
+
+    // Sessions last 8 hours on the test clock, so each instant gets its own login.
+    private async Task<Guid> SaleAt(
+        WebApplicationFactory<Program> factory,
+        Clock clock,
+        DateTimeOffset at,
+        Guid article
+    )
+    {
+        using var client = await LoginAt(factory, clock, at);
+        return await SaleId(client, "Card", article);
+    }
+
+    private async Task<HttpClient> LoginAt(
+        WebApplicationFactory<Program> factory,
+        Clock clock,
+        DateTimeOffset at
+    )
+    {
+        clock.Now = at;
+        var client = factory.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        using var login = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/auth/login",
+            new { username = "admin", password = fixture.Password }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        return client;
     }
 
     private static string Unique(string name) => $"{name} {Guid.NewGuid():N}"[..20];

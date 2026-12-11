@@ -154,7 +154,7 @@ describe('Ficha do paciente', () => {
     const root = fixture.nativeElement as HTMLElement;
 
     openMoreActions(root, () => fixture.detectChanges());
-    const link = root.querySelector('#patient-more-actions a[href="/comunicacoes"]');
+    const link = root.querySelector('#patient-more-actions a[href^="/comunicacoes"]');
     expect(link).not.toBeNull();
     expect(document.activeElement).toBe(link);
   });
@@ -261,9 +261,10 @@ describe('Ficha do paciente', () => {
     await settle(withAccess.fixture);
     openMoreActions(withAccess.fixture.nativeElement, () => withAccess.fixture.detectChanges());
     const link = (withAccess.fixture.nativeElement as HTMLElement).querySelector<HTMLAnchorElement>(
-      'a[href="/comunicacoes"]',
+      'a[href^="/comunicacoes"]',
     );
     expect(link?.textContent).toContain('Comunicações');
+    expect(link?.getAttribute('href')).toBe('/comunicacoes?tab=logs');
     withAccess.fixture.destroy();
 
     TestBed.resetTestingModule();
@@ -273,7 +274,7 @@ describe('Ficha do paciente', () => {
     });
     await settle(withoutCap.fixture);
     expect(
-      (withoutCap.fixture.nativeElement as HTMLElement).querySelector('a[href="/comunicacoes"]'),
+      (withoutCap.fixture.nativeElement as HTMLElement).querySelector('a[href^="/comunicacoes"]'),
     ).toBeNull();
     withoutCap.fixture.destroy();
 
@@ -287,7 +288,9 @@ describe('Ficha do paciente', () => {
       withoutModule.fixture.detectChanges(),
     );
     expect(
-      (withoutModule.fixture.nativeElement as HTMLElement).querySelector('a[href="/comunicacoes"]'),
+      (withoutModule.fixture.nativeElement as HTMLElement).querySelector(
+        'a[href^="/comunicacoes"]',
+      ),
     ).toBeNull();
     withoutModule.fixture.destroy();
   });

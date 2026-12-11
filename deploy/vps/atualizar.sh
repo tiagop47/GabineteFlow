@@ -40,6 +40,10 @@ else
     exit 1
 fi
 [[ $DEPLOY_REVISION =~ ^[0-9a-f]{40}$ ]] || { echo 'DEPLOY_REVISION inválida.' >&2; exit 1; }
+# Engines before 28 let hosts on the same L2 segment reach ports published on 127.0.0.1 (Admin, PostgreSQL).
+docker_version=$(docker version --format '{{.Server.Version}}')
+[[ $docker_version =~ ^([0-9]+)\. && ${BASH_REMATCH[1]} -ge 28 ]] ||
+    { echo "É necessário Docker Engine 28 ou posterior (instalado: ${docker_version:-desconhecido})." >&2; exit 1; }
 compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.env" -f "$directory/compose.yaml")
 "${compose[@]}" config --quiet
 app_id=$("${compose[@]}" ps -q app)

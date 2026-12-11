@@ -69,6 +69,10 @@ public static class XdContactRules
             ? IsEmail(value) && value!.Trim().Length <= MaxXdEmailLength
             : IsMobile(value) && value!.Trim().Length <= MaxXdPhoneLength;
 
+    // Preserve values owned by XD, such as a landline or a list of addresses.
+    public static bool Overwritable(XdContactField field, string? target) =>
+        Clean(target) is null || (field == XdContactField.Email ? IsEmail(target) : IsMobile(target));
+
     private static bool IsForeignNumber(string? value)
     {
         var text = value?.Trim();

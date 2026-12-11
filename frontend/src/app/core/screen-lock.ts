@@ -8,6 +8,8 @@ export interface LockedAccount {
   username: string;
   returnUrl: string;
   establishmentId: string;
+  /** Shown on the lock screen, e.g. when a failed logout left the server session open. */
+  notice?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -34,13 +36,14 @@ export class ScreenLock {
     sessionStorage.removeItem(storageKey);
   }
 
-  async lock(): Promise<void> {
+  async lock(notice?: string): Promise<void> {
     const user = this.session.user();
     if (!user) return;
     const account: LockedAccount = {
       username: user.name,
       returnUrl: this.router.url,
       establishmentId: user.clinicId,
+      ...(notice ? { notice } : {}),
     };
     // Hide the workspace even when the server cannot be reached: persist the return context, drop the
     // in-memory session and open the lock before waiting for any network response.

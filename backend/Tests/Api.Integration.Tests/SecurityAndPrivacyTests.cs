@@ -483,6 +483,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
                 serviceId = service,
                 practitionerId = practitioner,
                 startsAt = "2031-06-02T10:00:00Z",
+                administrativeNotes = name,
             },
             Guid.NewGuid().ToString()
         );
@@ -495,6 +496,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         );
         Assert.Equal(HttpStatusCode.Conflict, upcoming.StatusCode);
         await Sql($"UPDATE \"Appointments\" SET \"Status\" = 'Cancelled' WHERE \"PatientId\" = '{patient}'");
+        var (manualId, saleId) = await RecordOperationalTextAsync(client, patient, name);
 
         using var wrongName = await Send(
             client,
@@ -519,6 +521,22 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             (stored.Name, stored.Email, stored.Phone, stored.TaxNumber, stored.Active)
         );
         Assert.Equal(1, await db.ClinicalRecords.CountAsync(x => x.PatientId == patient));
+        Assert.Null(
+            await db
+                .Appointments.Where(x => x.PatientId == patient)
+                .Select(x => x.AdministrativeNotes)
+                .SingleAsync()
+        );
+        var manual = await db.CashMovements.SingleAsync(x => x.Id == manualId);
+        Assert.Equal(
+            ("Descrição anonimizada", 5m, patient),
+            (manual.Description, manual.Amount, manual.PatientId)
+        );
+        var sale = await db.Sales.SingleAsync(x => x.Id == saleId);
+        Assert.Equal("Motivo anonimizado", sale.VoidReason);
+        Assert.Equal(20m, sale.Total);
+        Assert.NotNull(sale.VoidedAt);
+        Assert.Equal(2, await db.CashMovements.CountAsync(x => x.SaleId == saleId));
         Assert.Equal(1, await Audits("Patient.Anonymized", patient));
         // Repeating the request is harmless.
         using var again = await Send(
@@ -528,6 +546,66 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             new { confirmName = "x", version }
         );
         Assert.Equal(HttpStatusCode.NoContent, again.StatusCode);
+    }
+
+    private static async Task<(Guid Manual, Guid Sale)> RecordOperationalTextAsync(
+        HttpClient client,
+        Guid patient,
+        string name
+    )
+    {
+        var manual = await Created(
+            await Send(
+                client,
+                HttpMethod.Post,
+                "/api/cash-register/movements",
+                new
+                {
+                    patientId = patient,
+                    type = "Income",
+                    method = "Card",
+                    amount = 5m,
+                    description = name,
+                },
+                Guid.NewGuid().ToString("N")
+            )
+        );
+        var article = await Created(
+            await Send(
+                client,
+                HttpMethod.Post,
+                "/api/articles",
+                new
+                {
+                    name = $"Privacidade {Guid.NewGuid():N}",
+                    price = 20m,
+                    taxRate = 23m,
+                    kind = "Product",
+                }
+            )
+        );
+        var sale = await Created(
+            await Send(
+                client,
+                HttpMethod.Post,
+                "/api/sales",
+                new
+                {
+                    patientId = patient,
+                    method = "Card",
+                    items = new[] { new { articleId = article, quantity = 1 } },
+                },
+                Guid.NewGuid().ToString("N")
+            )
+        );
+        using var voided = await Send(
+            client,
+            HttpMethod.Post,
+            $"/api/sales/{sale}/void",
+            new { reason = name }
+        );
+        Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        return (manual, sale);
     }
 
     [PostgresFact]

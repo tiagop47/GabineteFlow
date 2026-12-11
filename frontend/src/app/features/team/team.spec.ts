@@ -66,6 +66,7 @@ describe('Equipa e Gabinetes da organização', () => {
 
   const mockAuth = {
     establishments: vi.fn(),
+    selectEstablishment: vi.fn(),
   };
 
   const mockSession = {
@@ -504,6 +505,92 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(mockTeamApi.assign).not.toHaveBeenCalled();
   });
 
+  it('mostra os fusos em português e mantém UTC apenas ao editar um gabinete com UTC', async () => {
+    mockTeamApi.establishments.mockReturnValue(
+      of([
+        {
+          id: 'est-1',
+          organizationId: 'org-1',
+          name: 'Sede',
+          timeZone: 'Europe/Lisbon',
+          active: true,
+        },
+        {
+          id: 'est-2',
+          organizationId: 'org-1',
+          name: 'Gabinete UTC',
+          timeZone: 'UTC',
+          active: true,
+        },
+      ]),
+    );
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('.establishment-chip')?.textContent).toContain(
+      'Portugal Continental',
+    );
+    expect(root.textContent).not.toContain('Europe/Lisbon');
+    Array.from(root.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Novo gabinete'))!
+      .click();
+    fixture.detectChanges();
+    const creation = root.querySelector<HTMLSelectElement>(
+      '#new-establishment-form select[formcontrolname="timeZone"]',
+    )!;
+    expect(Array.from(creation.options, (option) => option.textContent?.trim())).toEqual([
+      'Portugal Continental',
+      'Madeira',
+      'Açores',
+    ]);
+
+    const edit = (index: number) => {
+      root.querySelectorAll<HTMLButtonElement>('.establishment-chip button')[index].click();
+      fixture.detectChanges();
+      return root.querySelector<HTMLSelectElement>(
+        '.establishment-edit select[formcontrolname="timeZone"]',
+      )!;
+    };
+    expect(edit(0).querySelector('option[value="UTC"]')).toBeNull();
+    expect(edit(1).selectedOptions[0]?.textContent?.trim()).toBe('UTC');
+  });
+
+  it('confirma o gabinete guardado mesmo quando a atualização da sessão falha', async () => {
+    const renamed = {
+      id: 'est-1',
+      organizationId: 'org-1',
+      name: 'Gabinete renovado',
+      timeZone: 'Europe/Lisbon',
+      active: true,
+    };
+    mockTeamApi.updateEstablishment.mockReturnValue(of(renamed));
+    mockAuth.selectEstablishment.mockRejectedValue(new HttpErrorResponse({ status: 503 }));
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.establishment-chip button')!.click();
+    fixture.detectChanges();
+    const form = root.querySelector<HTMLFormElement>('.establishment-edit')!;
+    const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+    name.value = renamed.name;
+    name.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root.querySelector('.establishment-chip')?.textContent).toContain(renamed.name);
+    expect(root.querySelector('.establishment-edit')).toBeNull();
+    expect(toast.toasts()).toEqual([
+      expect.objectContaining({ tone: 'success', message: 'Gabinete atualizado.' }),
+      expect.objectContaining({
+        tone: 'warning',
+        message: expect.stringContaining('Não foi possível atualizar a sessão.'),
+      }),
+    ]);
+  });
+
   it('mostra gabinete suspenso e permite reativação', async () => {
     const suspended = {
       id: 'est-2',
@@ -662,6 +749,51 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(mockTeamApi.setPermissions).toHaveBeenCalledWith(employee, ['Agenda.Team']);
     expect(toastMessages()).toContain('Permissões de Marta Lopes atualizadas.');
     expect(compiled.querySelectorAll<HTMLInputElement>('.permissions input')[1].checked).toBe(true);
+  });
+
+  it('repõe a caixa e mantém a edição do funcionário quando guardar a permissão falha', async () => {
+    const employee: TeamMember = {
+      id: 'emp-1',
+      userId: 'usr-employee',
+      name: 'Funcionária fictícia',
+      username: 'funcionaria',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 3,
+      assignments: [],
+      permissions: [],
+    };
+    mockTeamApi.list.mockReturnValue(
+      of({ items: [employee], page: 1, pageSize: 20, totalCount: 1, totalPages: 1 }),
+    );
+    mockTeamApi.setPermissions.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 500 })),
+    );
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const memberButton = await vi.waitFor(() => {
+      fixture.detectChanges();
+      const button = root.querySelector<HTMLButtonElement>('.member-row');
+      expect(button?.textContent).toContain(employee.name);
+      return button!;
+    });
+    memberButton.click();
+    fixture.detectChanges();
+    const name = root.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
+    name.value = 'Rascunho fictício';
+    name.dispatchEvent(new Event('input'));
+    const box = root.querySelectorAll<HTMLInputElement>('.permissions input')[1];
+    box.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(box.checked).toBe(false);
+    expect(name.value).toBe('Rascunho fictício');
+    expect(root.querySelector('details.advanced gf-alert [role="alert"]')?.textContent).toContain(
+      'Não foi possível guardar a permissão',
+    );
   });
 
   it('oferece a agenda da equipa só com marcações faturadas no XD e mantém as outras escolhas', async () => {
@@ -973,6 +1105,25 @@ describe('Equipa e Gabinetes da organização', () => {
       active: false,
     });
     expect(instance['suspending']()).toBeNull();
+  });
+
+  it('mostra carga e erro dos gabinetes sem anunciar uma lista vazia', async () => {
+    const pending = new Subject<TeamMember[]>();
+    mockTeamApi.establishments.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    const list = (fixture.nativeElement as HTMLElement).querySelector('.establishments-list')!;
+    expect(list.querySelector('[role="status"]')?.textContent).toContain('A carregar os gabinetes');
+    expect(list.querySelector('gf-skeleton')).not.toBeNull();
+    expect(list.textContent).not.toContain('Todos os gabinetes (0)');
+    expect(list.textContent).not.toContain('Nenhum gabinete registado');
+
+    pending.error(new Error('Rede indisponível'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(list.querySelector('gf-skeleton')).toBeNull();
+    expect(list.textContent).not.toContain('Nenhum gabinete registado');
+    expect(list.textContent).not.toContain('Todos os gabinetes (0)');
   });
 
   it('mostra erro com nova tentativa quando a carga de gabinetes falha', async () => {

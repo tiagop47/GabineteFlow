@@ -2,8 +2,10 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Observable, of, throwError } from 'rxjs';
+import { Observable, of, Subject, throwError } from 'rxjs';
+import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
+import { User } from '../../core/models';
 import { AvailabilityApi } from '../availability/availability-api';
 import { OnlineBookingApi, PublicProfile } from './online-booking-api';
 import { onlineBookingLeaveGuard } from './online-booking-leave.guard';
@@ -33,6 +35,18 @@ describe('Contrato HTTP da imagem de capa', () => {
     http.verify();
   });
 });
+
+const administrator: User = {
+  id: 'admin-ficticio',
+  name: 'Administrador Fictício',
+  roles: ['Admin'],
+  clinicId: 'clinic-a',
+  clinicName: 'Gabinete A',
+  timeZone: 'Europe/Lisbon',
+  organizationId: 'org-a',
+  organizationRole: 'Leader',
+  capabilities: [],
+};
 
 describe('Preparar a marcação online', () => {
   const readiness = vi.fn();
@@ -330,7 +344,64 @@ describe('Preparar a marcação online', () => {
     fixture.destroy();
   });
 
-  it('guarda o aviso público e retira o aviso de configuração em falta após sucesso', async () => {
+  it('mantém a gravação ativa ao carregar a equipa e oferece nova tentativa quando falha', async () => {
+    const pending = new Subject<never>();
+    readiness.mockReturnValueOnce(pending).mockReturnValue(
+      of({
+        bookablePractitioners: [{ id: 'ana', name: 'Ana' }],
+        unavailablePractitioners: [],
+      }),
+    );
+    saveSettings.mockReturnValue(of({ slug: 'teste', enabled: true, version: 2 }));
+    const fixture = await openSettings();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(root.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === label && !item.closest('[hidden]'),
+      )!;
+    const save = () => root.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(save().disabled).toBe(false);
+    expect(root.textContent).toContain('A carregar a equipa e os horários.');
+    expect(root.textContent).not.toContain('Não foi possível verificar a equipa');
+    expect(root.textContent).not.toContain('Para ativar a marcação online, configure primeiro');
+
+    pending.error(new Error('Rede indisponível'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(save().disabled).toBe(false);
+    expect(root.textContent).toContain('Não foi possível verificar a equipa');
+    save().click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(saveSettings).toHaveBeenCalledWith(expect.objectContaining({ enabled: true }));
+
+    root.querySelector<HTMLButtonElement>('#online-booking-tab-servicos-equipa')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    button('Tentar novamente').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('1 profissional(is)');
+    fixture.destroy();
+  });
+
+  it('explica a confirmação do email e indica Serviços e equipa nas regras', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const fixture = await openSettings();
+    const rules = (fixture.nativeElement as HTMLElement).querySelector(
+      'gf-online-booking-rules-tab',
+    )!;
+    expect(rules.textContent).toMatch(
+      /confirma o email através de um link de acesso antes de enviar o pedido/,
+    );
+    expect(rules.textContent).toContain('O pedido não gera SMS.');
+    expect(rules.textContent).toContain('«Serviços e equipa»');
+    fixture.destroy();
+  });
+
+  it('guarda o aviso público sem mostrar alerta de pré-ficha quando está desligada', async () => {
     readiness.mockReturnValue(
       of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
     );
@@ -341,7 +412,7 @@ describe('Preparar a marcação online', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
     const root = fixture.nativeElement as HTMLElement;
-    expect(root.textContent).toContain(
+    expect(root.textContent).not.toContain(
       'A pré-ficha clínica só pode ser ativada com um aviso de privacidade',
     );
     const field = root.querySelector(
@@ -400,7 +471,7 @@ describe('Preparar a marcação online', () => {
       'input[formcontrolname="preIntakeEnabled"]',
     )!;
     expect(checkbox.disabled).toBe(true);
-    expect(root.textContent).toContain(
+    expect(root.textContent).not.toContain(
       'A pré-ficha clínica só pode ser ativada com um aviso de privacidade',
     );
 
@@ -1310,6 +1381,7 @@ describe('Preparar a marcação online', () => {
   });
 
   async function openSettings() {
+    TestBed.inject(Session).user.set(administrator);
     const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
     fixture.detectChanges();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1317,8 +1389,33 @@ describe('Preparar a marcação online', () => {
     return fixture;
   }
 
-  const leave = (component: OnlineBookingSettingsPage) =>
-    onlineBookingLeaveGuard(component, {} as never, {} as never, {} as never);
+  const leave = (component: OnlineBookingSettingsPage, url = '/hoje') =>
+    TestBed.runInInjectionContext(() =>
+      onlineBookingLeaveGuard(component, {} as never, {} as never, { url } as never),
+    );
+
+  it('bloquear o ecrã, terminar sessão ou perder a sessão não espera pela confirmação do rascunho', async () => {
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    const root = fixture.nativeElement as HTMLElement;
+    try {
+      component['form'].controls.intro.setValue('rascunho por guardar');
+      component['form'].markAsDirty();
+      fixture.detectChanges();
+      expect(component.hasUnsavedChanges()).toBe(true);
+
+      expect(leave(component, '/bloqueado?returnUrl=%2Fmarcacao-online')).toBe(true);
+      expect(leave(component, '/entrar')).toBe(true);
+      expect(leave(component, '/assinar/pedido-ficticio')).toBe(true);
+      expect(leave(component, '/estabelecimentos')).toBe(true);
+      TestBed.inject(Session).user.set(null);
+      expect(leave(component, '/hoje')).toBe(true);
+      fixture.detectChanges();
+      expect(root.textContent).not.toContain('Sair sem guardar');
+    } finally {
+      fixture.destroy();
+    }
+  });
 
   it('o guard de saída deixa passar sem alterações e pede confirmação com o rascunho sujo', async () => {
     const fixture = await openSettings();

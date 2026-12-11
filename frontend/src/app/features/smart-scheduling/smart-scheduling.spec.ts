@@ -71,7 +71,46 @@ describe('Agenda Inteligente com aprovação humana', () => {
       ],
     });
   });
-  it('selecionar vaga e cliente não cria marcação; aprovação impede duplo clique', async () => {
+  it('mostra erro no campo de pesquisa e seleciona automaticamente o único cliente da nova pesquisa', async () => {
+    clinicApi.bookingPatients
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValueOnce(of([{ id: 'client', name: 'Ana Teste' }]));
+    const fixture = TestBed.createComponent(SmartScheduling);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    Array.from(root.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Adicionar à lista'))!
+      .click();
+    fixture.detectChanges();
+    const input = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const select = root.querySelector<HTMLSelectElement>('#waitlist-patient')!;
+    const search = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+    };
+
+    search('Maria');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(input.getAttribute('aria-describedby')).toContain('patient-search-error');
+      expect(
+        input
+          .closest('div')
+          ?.querySelector('#patient-search-error[role="alert"]')
+          ?.textContent?.trim(),
+      ).toBeTruthy();
+    });
+
+    search('Ana');
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(select.value).toBe('client');
+    });
+    expect(input.getAttribute('aria-describedby')).toBe('patient-search-help');
+    expect(root.querySelector('#patient-search-error')).toBeNull();
+  });
+
+  it('aprova uma só vez e liga à data da marcação no fuso do gabinete', async () => {
     const fixture = TestBed.createComponent(SmartScheduling);
     await fixture.whenStable();
     await fixture.componentInstance['chooseVacancy'](vacancy);
@@ -82,10 +121,13 @@ describe('Agenda Inteligente com aprovação humana', () => {
     const approved = fixture.componentInstance['approve']();
     await fixture.componentInstance['approve']();
     expect(api.approve).toHaveBeenCalledOnce();
-    response.next({ id: 'appointment' } as Appointment);
+    response.next({ id: 'appointment', startsAt: '2030-07-07T23:30:00Z' } as Appointment);
     await approved;
     expect(fixture.componentInstance['selectedSuggestion']()).toBeNull();
-    expect(fixture.componentInstance['bookedId']()).toBe('appointment');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('a[href^="/agenda"]')?.getAttribute('href')).toBe(
+      '/agenda?date=2030-07-08',
+    );
   });
   it('não aceita uma resposta antiga quando o utilizador muda de vaga', async () => {
     const old = new Subject<Suggestion[]>();
@@ -112,7 +154,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
     fixture.detectChanges();
     expect(api.approve).toHaveBeenCalledOnce();
     expect(fixture.componentInstance['selectedSuggestion']()).toBeNull();
-    expect(fixture.componentInstance['bookedId']()).toBeNull();
+    expect(fixture.nativeElement.querySelector('a[href^="/agenda"]')).toBeNull();
     expect(fixture.componentInstance['busy']()).toBe(false);
     expect(api.suggestions).toHaveBeenCalledTimes(2);
     expect(element.textContent).toContain('Reveja as sugestões atualizadas');

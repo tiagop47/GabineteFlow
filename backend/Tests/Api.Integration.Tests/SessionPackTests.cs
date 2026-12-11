@@ -191,6 +191,18 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
             early,
             (await settledThird.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("packId").GetGuid()
         );
+        using var historical = await SettlePack(client, first, firstKey);
+        Assert.Equal(HttpStatusCode.OK, historical.StatusCode);
+        var replayed = await historical.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(1, replayed.GetProperty("remainingSessions").GetInt32());
+        Assert.Equal(1, replayed.GetProperty("consumedSessions").GetInt32());
+        Assert.Equal(2, replayed.GetProperty("grantedSessions").GetInt32());
+
+        var late = packs.Single(x => x.GetProperty("id").GetGuid() != early).GetProperty("id").GetGuid();
+        using var changedPack = await SettlePack(client, first, firstKey, late);
+        Assert.Equal(HttpStatusCode.Conflict, changedPack.StatusCode);
+        using var changedChoice = await SettlePack(client, first, firstKey, early);
+        Assert.Equal(HttpStatusCode.Conflict, changedChoice.StatusCode);
 
         var after = await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}");
         var consumed = after!
@@ -781,14 +793,12 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private Task<HttpResponseMessage> SettlePack(HttpClient client, Guid appointment, string key) =>
-        Send(
-            client,
-            HttpMethod.Post,
-            $"/api/appointments/{appointment}/settle-pack",
-            new { packId = (Guid?)null },
-            key
-        );
+    private Task<HttpResponseMessage> SettlePack(
+        HttpClient client,
+        Guid appointment,
+        string key,
+        Guid? packId = null
+    ) => Send(client, HttpMethod.Post, $"/api/appointments/{appointment}/settle-pack", new { packId }, key);
 
     private async Task<int> AppointmentVersion(HttpClient client, Guid appointment) =>
         (await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}"))

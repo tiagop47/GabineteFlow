@@ -197,11 +197,18 @@ export class OnlineBookingSettingsPage implements OnInit {
   );
   protected readonly activationBlocked = computed(() => {
     this.formTick();
-    return this.form.controls.enabled.value && !this.readiness()?.bookablePractitioners?.length;
+    return (
+      this.form.controls.enabled.value &&
+      this.readinessState() === 'loaded' &&
+      !this.readiness()?.bookablePractitioners.length
+    );
   });
   protected readonly preIntakeBlocked = computed(() => {
     this.formTick();
-    return this.form.controls.privacyNotice.value.trim().length === 0;
+    return (
+      this.form.controls.preIntakeEnabled.value &&
+      this.form.controls.privacyNotice.value.trim().length === 0
+    );
   });
   protected readonly settingsSaveDisabled = computed(
     () =>
@@ -836,13 +843,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected save(): void {
-    if (
-      !this.settingsLoaded() ||
-      this.form.invalid ||
-      this.saving() ||
-      (this.form.controls.enabled.value && !this.readiness()?.bookablePractitioners.length)
-    )
-      return;
+    if (this.settingsSaveDisabled()) return;
     if (this.needsPublishConfirm('settings')) {
       this.qualityConfirm.set('settings');
       return;

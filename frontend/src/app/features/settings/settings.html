@@ -157,6 +157,80 @@
             class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
             [disabled]="savingService()"
           >
+            <label class="col-span-full"
+              >Nome do serviço<input
+                gfField
+                formControlName="name"
+                required
+                maxlength="100"
+                placeholder="Nome do serviço"
+                [attr.aria-invalid]="
+                  serviceForm.controls.name.touched && serviceForm.controls.name.invalid
+                    ? 'true'
+                    : null
+                "
+                [attr.aria-describedby]="
+                  serviceForm.controls.name.touched && serviceForm.controls.name.invalid
+                    ? 'service-name-error'
+                    : null
+                "
+              />@if (serviceForm.controls.name.touched && serviceForm.controls.name.invalid) {
+              <span class="text-xs text-danger" id="service-name-error" role="alert">
+                Indique o nome do serviço (até 100 caracteres).
+              </span>
+              }</label
+            >
+            <label
+              >Duração (minutos)<input
+                gfField
+                type="number"
+                formControlName="durationMinutes"
+                required
+                min="5"
+                max="480"
+                [attr.aria-invalid]="
+                  serviceForm.controls.durationMinutes.touched &&
+                  serviceForm.controls.durationMinutes.invalid
+                    ? 'true'
+                    : null
+                "
+                [attr.aria-describedby]="
+                  serviceForm.controls.durationMinutes.touched &&
+                  serviceForm.controls.durationMinutes.invalid
+                    ? 'service-duration-error'
+                    : null
+                "
+              />@if (serviceForm.controls.durationMinutes.touched &&
+              serviceForm.controls.durationMinutes.invalid) {
+              <span class="text-xs text-danger" id="service-duration-error" role="alert">
+                Indique uma duração entre 5 e 480 minutos.
+              </span>
+              }</label
+            ><label
+              >Valor padrão (€)<input
+                gfField
+                type="number"
+                formControlName="price"
+                required
+                min="0"
+                max="999999.99"
+                step="0.01"
+                [attr.aria-invalid]="
+                  serviceForm.controls.price.touched && serviceForm.controls.price.invalid
+                    ? 'true'
+                    : null
+                "
+                [attr.aria-describedby]="
+                  serviceForm.controls.price.touched && serviceForm.controls.price.invalid
+                    ? 'service-price-error'
+                    : null
+                "
+              />@if (serviceForm.controls.price.touched && serviceForm.controls.price.invalid) {
+              <span class="text-xs text-danger" id="service-price-error" role="alert">
+                Indique um valor igual ou superior a 0 €.
+              </span>
+              }</label
+            >
             <div class="field-with-action col-span-full">
               <div class="field-header">
                 <label for="service-type-select">Tipo de serviço</label>
@@ -169,19 +243,13 @@
                   {{ showQuickServiceType() ? 'Fechar' : 'Criar novo tipo' }}
                 </button>
               </div>
-              <select
-                gfField
-                id="service-type-select"
-                formControlName="typeId"
-                (change)="onServiceTypeSelect($any($event.target).value)"
-              >
+              <select gfField id="service-type-select" formControlName="typeId">
                 <option value="">Sem tipo</option>
                 @for (t of typesFor('Service', editingService()?.typeId); track t.id) {
                 <option [value]="t.id">
                   {{ t.active === false ? t.name + ' (arquivado)' : t.name }}
                 </option>
                 }
-                <option value="__NEW__">+ Criar novo tipo...</option>
               </select>
 
               @if (showQuickServiceType()) {
@@ -238,28 +306,6 @@
             </label>
             }
             <label class="col-span-full"
-              >Nome do serviço<input
-                gfField
-                formControlName="name"
-                required
-                maxlength="100"
-                placeholder="Nome do serviço"
-                [attr.aria-invalid]="
-                  serviceForm.controls.name.touched && serviceForm.controls.name.invalid
-                    ? 'true'
-                    : null
-                "
-                [attr.aria-describedby]="
-                  serviceForm.controls.name.touched && serviceForm.controls.name.invalid
-                    ? 'service-name-error'
-                    : null
-                "
-              />@if (serviceForm.controls.name.touched && serviceForm.controls.name.invalid) {
-              <span class="text-xs text-danger" id="service-name-error" role="alert">
-                Indique o nome do serviço (até 100 caracteres).
-              </span>
-              }</label
-            ><label class="col-span-full"
               >Descrição (opcional)<textarea
                 gfField
                 rows="3"
@@ -285,56 +331,6 @@
                 A descrição não pode exceder 500 caracteres.
               </span>
               }</label
-            ><label
-              >Duração (minutos)<input
-                gfField
-                type="number"
-                formControlName="durationMinutes"
-                required
-                min="5"
-                max="480"
-                [attr.aria-invalid]="
-                  serviceForm.controls.durationMinutes.touched &&
-                  serviceForm.controls.durationMinutes.invalid
-                    ? 'true'
-                    : null
-                "
-                [attr.aria-describedby]="
-                  serviceForm.controls.durationMinutes.touched &&
-                  serviceForm.controls.durationMinutes.invalid
-                    ? 'service-duration-error'
-                    : null
-                "
-              />@if (serviceForm.controls.durationMinutes.touched &&
-              serviceForm.controls.durationMinutes.invalid) {
-              <span class="text-xs text-danger" id="service-duration-error" role="alert">
-                Indique uma duração entre 5 e 480 minutos.
-              </span>
-              }</label
-            ><label
-              >Valor padrão (€)<input
-                gfField
-                type="number"
-                formControlName="price"
-                required
-                min="0"
-                max="999999.99"
-                step="0.01"
-                [attr.aria-invalid]="
-                  serviceForm.controls.price.touched && serviceForm.controls.price.invalid
-                    ? 'true'
-                    : null
-                "
-                [attr.aria-describedby]="
-                  serviceForm.controls.price.touched && serviceForm.controls.price.invalid
-                    ? 'service-price-error'
-                    : null
-                "
-              />@if (serviceForm.controls.price.touched && serviceForm.controls.price.invalid) {
-              <span class="text-xs text-danger" id="service-price-error" role="alert">
-                Indique um valor igual ou superior a 0 €.
-              </span>
-              }</label
             >
           </fieldset>
           <div
@@ -349,8 +345,8 @@
               Cancelar
             </button>
             <button gfButton variant="primary" type="submit" [disabled]="savingService()">
-              <gf-icon name="plus" />{{ savingService() ? 'A guardar…' : (editingService() ?
-              'Guardar serviço' : 'Adicionar serviço') }}
+              @if (!editingService()) { <gf-icon name="plus" /> } {{ savingService() ? 'A guardar…'
+              : (editingService() ? 'Guardar serviço' : 'Adicionar serviço') }}
             </button>
           </div>
         </form>
@@ -672,7 +668,10 @@
         }
       </div>
       <div>
-        @for (m of equipment(); track m.id) {
+        @if (equipmentLoading()) {
+        <p class="sr-only" role="status">A carregar as máquinas.</p>
+        <gf-skeleton shape="block" />
+        } @else { @for (m of equipment(); track m.id) {
         <div
           class="flex flex-wrap items-center justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
         >
@@ -715,7 +714,7 @@
             Nova máquina
           </button>
         </gf-empty-state>
-        } }
+        } } }
       </div>
     </section>
   </div>

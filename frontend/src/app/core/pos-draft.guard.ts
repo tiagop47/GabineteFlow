@@ -1,5 +1,6 @@
-import { inject } from '@angular/core';
+import { computed, inject, signal } from '@angular/core';
 import { CanDeactivateFn } from '@angular/router';
+import { Observable, ReplaySubject } from 'rxjs';
 import { Session } from './auth';
 
 export interface PosDraft {
@@ -8,13 +9,41 @@ export interface PosDraft {
 }
 
 export const confirmPosDeparture: CanDeactivateFn<PosDraft> = (pos, _route, _current, next) => {
-  if (
-    !inject(Session).user() ||
-    ['/entrar', '/bloqueado', '/assinar', '/estabelecimentos'].some((path) =>
-      next.url.startsWith(path),
-    )
-  ) {
-    return true;
-  }
-  return pos?.confirmLeaving() ?? true;
+  return departureExempt(next.url) ? true : (pos?.confirmLeaving() ?? true);
 };
+
+function departureExempt(url: string): boolean {
+  return (
+    !inject(Session).user() ||
+    ['/entrar', '/bloqueado', '/assinar', '/estabelecimentos'].some((path) => url.startsWith(path))
+  );
+}
+
+interface DraftPage {
+  hasUnsavedChanges(): boolean;
+  requestLeaveConfirmation(): Observable<boolean>;
+}
+
+export const confirmDraftDeparture: CanDeactivateFn<DraftPage> = (page, _route, current, next) => {
+  if (departureExempt(next.url)) return true;
+  if (current.url.split(/[?#]/, 1)[0] === next.url.split(/[?#]/, 1)[0]) return true;
+  return page.hasUnsavedChanges() ? page.requestLeaveConfirmation() : true;
+};
+
+export class DraftDeparture {
+  private readonly decision = signal<ReplaySubject<boolean> | null>(null);
+  readonly pending = computed(() => this.decision() !== null);
+
+  request(): Observable<boolean> {
+    const decision = this.decision() ?? new ReplaySubject<boolean>(1);
+    this.decision.set(decision);
+    return decision;
+  }
+
+  answer(leave: boolean): void {
+    const decision = this.decision();
+    this.decision.set(null);
+    decision?.next(leave);
+    decision?.complete();
+  }
+}

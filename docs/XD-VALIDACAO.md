@@ -6,6 +6,8 @@ XD é opcional; a aplicação funciona sem ele. A faturação pertence ao XD. A 
 
 O Admin gere as ligações. API e Admin usam [chaves de integração partilhadas](USENDIT-SUBUTILIZADORES.md#configuração-no-admin-e-isolamento). Os timeouts de ligação e de comando do adaptador são de 3 segundos.
 
+Uma ligação arquivada deixa de disponibilizar capacidades, leituras e escritas, mesmo quando conserva a associação ao gabinete. Importar ou associar pacientes pelo XD exige a licença `XdSync`. Se a licença for revogada, o detalhe da consulta pedido com `enrichXd=true` devolve o estado XD `NotAvailable`.
+
 `SslMode=Preferred` é o default de compatibilidade local/LAN decidido pelo utilizador. Não garante cifra nem autentica o servidor. Antes de VPS → XD, configurar uma rota privada e provar o transporte: `Required` exige cifra; `VerifyFull` exige também confiança no certificado e nome correspondente. O certificado HTTPS do Caddy/Admin não configura MariaDB. A escolha de SslMode por ligação no painel e a aceitação remota continuam pendentes.
 
 Uma VPS não acede ao `localhost` do computador da clínica. Usar ligação privada/túnel e nunca publicar MariaDB na Internet. A leitura usa conta dedicada; escrita, quando autorizada, exige a conta limitada descrita abaixo, nunca root.
@@ -23,7 +25,7 @@ Uma VPS não acede ao `localhost` do computador da clínica. Usar ligação priv
 
 Na sincronização manual, a pré-visualização calcula as alterações previstas de contactos em cada direção, sem gravar na aplicação nem no XD. A confirmação envia o identificador opaco do plano. O servidor volta a calcular o plano sob o lease de sincronização e devolve `409 XdSyncPlanChanged` se a previsão mudar, mesmo quando as contagens coincidem. A interface apresenta o plano atualizado para nova confirmação. O resultado indica as alterações efetivamente aplicadas. A sincronização periódica segue as regras de reconciliação da ligação.
 
-A escrita está desligada por omissão e tem de voltar a ser marcada quando se guarda a ligação. Só altera `MobilePhone1` ou `ContactEmail`, mais `SyncStamp`, se o XD ainda tiver o valor lido. A conta precisa de SELECT em `xd.entities` e UPDATE apenas nessas três colunas. Telemóvel tem de ser móvel e caber em 20 caracteres; email em 254. Não cortar valores nem apagar um fixo já existente em MobilePhone1: avisar a receção.
+A escrita está desligada por omissão e tem de voltar a ser marcada quando se guarda a ligação. Só altera `MobilePhone1` ou `ContactEmail`, mais `SyncStamp`, se o XD ainda tiver o valor lido. A conta precisa de SELECT em `xd.entities` e UPDATE apenas nessas três colunas. Telemóvel tem de ser móvel e caber em 20 caracteres; email em 254. Um fixo em `MobilePhone1` e um valor preenchido em `ContactEmail` que não seja um único endereço válido são preservados. A receção pode rever esses casos.
 
 A intenção é persistida antes do contacto XD. Depois de timeout, o ciclo seguinte lê o XD antes de decidir, sem reenvio cego. Auditoria regista campo/ficha, nunca o valor. Ao ligar escrita pela primeira vez, contactos locais com campo XD vazio podem ser escritos no ciclo seguinte; rever a pré-visualização antes.
 

@@ -136,6 +136,13 @@ fi
 systemctl enable --now docker
 systemctl enable --now cron
 
+# Engines before 28 let hosts on the same L2 segment reach ports published on 127.0.0.1 (Admin, PostgreSQL).
+docker_version=$(docker version --format '{{.Server.Version}}')
+if [[ ! $docker_version =~ ^([0-9]+)\. || ${BASH_REMATCH[1]} -lt 28 ]]; then
+    echo "É necessário Docker Engine 28 ou posterior (instalado: ${docker_version:-desconhecido}) para publicar o Admin em loopback." >&2
+    exit 1
+fi
+
 if [[ ! -f .env ]]; then
     cat > .env <<EOF
 DOMAIN=$domain

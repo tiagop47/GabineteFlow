@@ -225,5 +225,9 @@
 } @if (session.ownAgendaOnly()) {
 <p class="mt-4 text-sm text-muted">Está a ver apenas a sua agenda.</p>
 } } } @if (selectedAppointment(); as id) {
-<gf-appointment-detail [id]="id" (closed)="selectedAppointment.set(null)" (changed)="load()" />
+<gf-appointment-detail
+  [id]="id"
+  (closed)="selectedAppointment.set(null)"
+  (changed)="reloadAfterAppointmentChange()"
+/>
 }

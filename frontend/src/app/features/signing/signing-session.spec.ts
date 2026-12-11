@@ -96,7 +96,7 @@ describe('SigningSession', () => {
     return fixture;
   }
 
-  it('does not pre-select options, disables confirm with missing explanation, and submits once complete', async () => {
+  it('mantém as opções por escolher, anuncia o que falta só ao confirmar e envia quando completo', async () => {
     const fixture = await bootstrapPendingSession();
     const el = fixture.nativeElement as HTMLElement;
 
@@ -109,10 +109,12 @@ describe('SigningSession', () => {
     const confirmBtn = Array.from(
       el.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
     ).find((b) => b.textContent?.includes('Confirmar assinatura'))!;
-    expect(confirmBtn.disabled).toBe(true);
-    expect(el.querySelector('[data-testid="missing-requirements"]')?.textContent).toContain(
-      'Para confirmar, falta:',
-    );
+    expect(confirmBtn.disabled).toBe(false);
+    const hint = el.querySelector('#missing-requirements')!;
+    const hintText = hint.textContent;
+    expect(confirmBtn.getAttribute('aria-describedby')).toBe(hint.id);
+    expect(hint.closest('[role="status"], [role="alert"], [aria-live]')).toBeNull();
+    expect(el.textContent).not.toContain('Para confirmar, falta');
 
     // Select SMS = Sim -> triggers preview.
     radios[0].click();
@@ -139,8 +141,14 @@ describe('SigningSession', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    // Still disabled: missing signer name and strokes.
-    expect(confirmBtn.disabled).toBe(true);
+    expect(hint.textContent).toBe(hintText);
+    expect(el.textContent).not.toContain('Para confirmar, falta');
+    confirmBtn.click();
+    fixture.detectChanges();
+    expect(el.querySelector('gf-alert[tone="danger"]')?.textContent).toContain(
+      'indicar o nome completo de quem assina',
+    );
+    http.expectNone('/api/signing/session/sign');
 
     // Fill signer name and provide a stroke.
     const nameInput = el.querySelector('input[type="text"]') as HTMLInputElement;
@@ -157,6 +165,7 @@ describe('SigningSession', () => {
     fixture.detectChanges();
 
     expect(confirmBtn.disabled).toBe(false);
+    expect(el.textContent).not.toContain('Para confirmar, falta');
 
     // Network error preserves strokes, choices, and signer name!
     confirmBtn.click();

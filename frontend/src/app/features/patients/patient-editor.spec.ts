@@ -101,6 +101,34 @@ it('CX-105 recarrega a versão após 412, conserva os campos editados e reconcil
   );
 });
 
+it('avisa junto ao telefone inválido e permite criar o cliente', async () => {
+  const { fixture, api } = await setup();
+  const host = fixture.nativeElement as HTMLElement;
+  edit(host, 'name', 'Cliente fictício');
+  edit(host, 'phone', '123');
+  fixture.detectChanges();
+  const phone = host.querySelector<HTMLInputElement>('[formcontrolname="phone"]')!;
+  expect(host.querySelector('#' + phone.getAttribute('aria-describedby'))?.textContent).toContain(
+    'os lembretes SMS podem falhar',
+  );
+  expect(phone.getAttribute('aria-invalid')).toBeNull();
+  host
+    .querySelector('form')!
+    .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await fixture.whenStable();
+  expect(api.createPatient).toHaveBeenCalledWith(expect.objectContaining({ phone: '+351123' }));
+});
+
+it('confirma o descarte das alterações de uma ficha com uma ação de perigo', async () => {
+  const { fixture } = await setup(record);
+  const host = fixture.nativeElement as HTMLElement;
+  edit(host, 'name', 'Rascunho fictício');
+  backdropClick(host.querySelector('dialog')!);
+  fixture.detectChanges();
+  expect(host.textContent).toContain('Descartar alterações?');
+  expect(buttonByText(host, 'Descartar e fechar').getAttribute('variant')).toBe('danger');
+});
+
 describe('Data de nascimento na ficha', () => {
   it('permite criar um cliente sem XD com data opcional', async () => {
     const { component, api } = await setup();

@@ -33,7 +33,8 @@ export class PortalAccessState {
     nonNullable: true,
     validators: [Validators.required, Validators.email, Validators.maxLength(254)],
   });
-  readonly requested = signal(false);
+  readonly requestedEmail = signal<string | null>(null);
+  readonly requested = computed(() => this.requestedEmail() !== null);
   readonly resendSeconds = signal(0);
   linkToken: string | null = null;
   readonly pendingResume = signal<string | null>(null);
@@ -68,7 +69,9 @@ export class PortalAccessState {
   constructor(
     private readonly ctx: PortalContext,
     private readonly hooks: PortalAccessHooks,
-  ) {}
+  ) {
+    ctx.onClear(() => this.requestedEmail.set(null));
+  }
 
   /** Reads the one-time link and booking resume from the URL fragment, then removes them. */
   readLinkFromUrl(): void {
@@ -108,19 +111,24 @@ export class PortalAccessState {
       return;
     }
     ctx.busy.set(true);
-    this.requested.set(false);
+    this.requestedEmail.set(null);
+    const email = this.email.value;
+    const generation = ctx.generation;
+    const slug = ctx.slug();
+    const endpoint = ctx.endpoint();
     try {
       const headers = await this.anonymousHeaders();
+      if (!ctx.isCurrentSession(generation, slug)) return;
       const bookingResume = this.pendingResume();
       await firstValueFrom(
         ctx.http.post<void>(
-          ctx.endpoint() + '/link',
-          bookingResume ? { email: this.email.value, bookingResume } : { email: this.email.value },
+          endpoint + '/link',
+          bookingResume ? { email, bookingResume } : { email },
           { headers },
         ),
       );
-      if (ctx.destroy.destroyed) return;
-      this.requested.set(true);
+      if (!ctx.isCurrentSession(generation, slug)) return;
+      this.requestedEmail.set(email);
       this.resendSeconds.set(60);
       const resendAt = Date.now() + 60_000;
       timer(1000, 1000)
@@ -131,6 +139,7 @@ export class PortalAccessState {
         )
         .subscribe((seconds) => this.resendSeconds.set(seconds));
     } catch (error) {
+      if (!ctx.isCurrentSession(generation, slug)) return;
       ctx.error.set(
         error instanceof HttpErrorResponse && error.status === 429
           ? 'Fez vários pedidos. Aguarde um minuto e volte a tentar.'
@@ -285,7 +294,12 @@ export class PortalAccessState {
     } @else {
       @if (access().requested()) {
         <div role="status" class="rounded-md bg-brand-50 p-4 text-sm">
-          <p class="m-0 font-semibold">Consulte o seu email</p>
+          <p class="m-0 font-semibold wrap-anywhere">
+            Consulte o email {{ access().requestedEmail() }}
+          </p>
+          <p class="m-0 mt-1 text-muted">
+            Se o endereço estiver errado, corrija-o no campo abaixo e peça outro link.
+          </p>
           <p class="m-0 mt-1 text-muted">
             Abra o link de acesso. Se não chegar, verifique o spam ou peça outro link após um
             minuto.

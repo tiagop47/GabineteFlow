@@ -68,6 +68,40 @@ describe('Horário do profissional', () => {
     for (const field of fields) expect(field.classList).toContain('text-base');
   });
 
+  it.each([
+    ['18', '18:00', 1080],
+    ['1800', '18:00', 1080],
+    ['24', '24:00', 1440],
+  ])(
+    'normaliza o fim %s ao sair do campo e guarda os minutos',
+    async (typed, formatted, minutes) => {
+      api.get.mockReturnValue(
+        of({ ...initial, windows: [{ dayOfWeek: 1, startMinute: 540, endMinute: 780 }] }),
+      );
+      api.update.mockReturnValue(of({ ...initial, version: 1 }));
+      const fixture = await open();
+      const root = fixture.nativeElement as HTMLElement;
+      const end = root.querySelector<HTMLInputElement>('#end-0')!;
+      expect(end.inputMode).toBe('numeric');
+      end.value = typed;
+      end.dispatchEvent(new Event('input'));
+      end.dispatchEvent(new Event('blur'));
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(end.value).toBe(formatted);
+
+      root
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      expect(api.update).toHaveBeenCalledWith(
+        'professional-a',
+        expect.objectContaining({
+          windows: [{ dayOfWeek: 1, startMinute: 540, endMinute: minutes }],
+        }),
+      );
+    },
+  );
+
   it('grava intervalos semanais com a versão lida e bloqueia novas gravações enquanto aguarda', async () => {
     const response = new Subject<Availability>();
     api.update.mockReturnValue(response);

@@ -138,9 +138,10 @@ public sealed class PatientPrivacyService(
         {
             if (!access.OwnAgendaOnly || access.PractitionerId is not { } practitioner)
                 throw new UnauthorizedAccessException();
+            if (snapshot.PractitionerId != practitioner)
+                throw new NotFoundException();
             if (
-                snapshot.PractitionerId != practitioner
-                || snapshot.PendingApproval
+                snapshot.PendingApproval
                 || snapshot.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled
                 || !snapshot.ClinicalAccessAuthorized
             )
@@ -170,10 +171,11 @@ public sealed class PatientPrivacyService(
         var records = await clinic.GetPatientClinicalTimelineAsync(context, patientId, ct);
         await store.AuditAsync(context, "Patient.Exported", patientId, ct);
         var authorizations = await preferences.GetAsync(patient.OrganizationId, patientId, ct);
-        var purchases = await sales.ListPatientSalesAsync(context.ClinicId, patientId, ct);
-        var xdContacts = await store.XdContactsAsync(context.ClinicId, patientId, ct);
-        var preIntakes = await clinic.ListPatientPreIntakesAsync(context.ClinicId, patientId, ct);
+        // Purchases, XD contact state and packs cover every clinic the user may read, like the history.
         var clinicIds = await clinic.AuthorizedHistoryClinicsAsync(context.ClinicId, ct);
+        var purchases = await sales.ExportPatientSalesAsync(clinicIds, patientId, ct);
+        var xdContacts = await store.XdContactsAsync(clinicIds, patientId, ct);
+        var preIntakes = await clinic.ListPatientPreIntakesAsync(context.ClinicId, patientId, ct);
         var sessionPacks = await packs.ListPatientPacksForClinicsAsync(clinicIds, patientId, ct);
         return new(
             clock.GetUtcNow(),

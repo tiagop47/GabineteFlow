@@ -131,6 +131,7 @@
         variant="quiet"
         class="w-full justify-start"
         routerLink="/comunicacoes"
+        [queryParams]="{ tab: 'logs' }"
         (click)="moreOpen.set(false)"
       >
         <gf-icon name="message" />Comunicações

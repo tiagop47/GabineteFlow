@@ -1,6 +1,6 @@
 <gf-page-header title="Clientes" description="Fichas, contactos e marcações de cada cliente.">
   <div actions>
-    <button gfButton variant="primary" type="button" (click)="editor.set(true)">
+    <button gfButton variant="primary" type="button" (click)="openEditor(searchQuery().trim())">
       <gf-icon name="plus" />Novo cliente
     </button>
   </div>
@@ -147,11 +147,23 @@
       </tbody>
     </table>
   </div>
-  } @else if (list.query.value) {
+  } @else if (searchQuery().trim()) {
   <gf-empty-state
     title="Não encontrámos esse cliente."
     description="Experimente outro nome, telemóvel ou NIF."
-  />
+  >
+    @if (!updatingResults() && !archivedOnly()) {
+    <button
+      gfButton
+      variant="primary"
+      type="button"
+      class="mt-4 whitespace-normal"
+      (click)="openEditor(searchQuery().trim())"
+    >
+      Criar cliente com «{{ searchQuery().trim() }}»
+    </button>
+    }
+  </gf-empty-state>
   } @else if (archivedOnly()) {
   <gf-empty-state
     title="Sem clientes arquivados."
@@ -171,12 +183,12 @@
       <button gfButton variant="primary" type="button" (click)="syncing.set(true)">
         <gf-icon name="link" />Importar clientes do XD
       </button>
-      <button gfButton variant="secondary" type="button" (click)="editor.set(true)">
+      <button gfButton variant="secondary" type="button" (click)="openEditor()">
         Criar novo cliente local
       </button>
     </div>
     } @else {
-    <button gfButton variant="primary" type="button" class="mt-4" (click)="editor.set(true)">
+    <button gfButton variant="primary" type="button" class="mt-4" (click)="openEditor()">
       Criar cliente
     </button>
     }
@@ -193,7 +205,12 @@
 </section>
 
 @if (editor()) {
-<gf-patient-editor (closed)="editor.set(false)" (saved)="created($event)" />
+<gf-patient-editor
+  [initialName]="creationPhone() ? '' : creationQuery()"
+  [initialPhone]="creationPhone()"
+  (closed)="editor.set(false)"
+  (saved)="created($event)"
+/>
 } @if (importing()) {
 <gf-xd-import (closed)="importing.set(false)" (saved)="created($event)" />
 } @if (syncing()) {

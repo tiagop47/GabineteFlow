@@ -238,6 +238,25 @@ public sealed class CommunicationsModuleTests
         Assert.Equal(DeliveryOutcome.Unknown, Map("").Outcome);
     }
 
+    [Theory]
+    [InlineData("ScheduleStatus=SCHEDULE_OK")]
+    [InlineData("ScheduleStatus=unexpected+synthetic+contact")]
+    [InlineData("ScheduleStatus=SCHEDULE_OK&ScheduleMessageStatus=unexpected+synthetic+contact")]
+    [InlineData("ScheduleStatus=SCHEDULE_OK_WARNING&ScheduleMessageStatus=SCHEDULED")]
+    public void SendMessage_without_explicit_acceptance_stays_unknown_with_a_fixed_code(string body)
+    {
+        var result = UsenditSmsGateway.Interpret(UsenditSmsGateway.ParseQueryStringResult(body));
+        Assert.Equal(DeliveryOutcome.Unknown, result.Outcome);
+        Assert.Equal("usendit_unknown_status", result.ErrorCode);
+    }
+
+    [Fact]
+    public void Sms_price_for_a_legacy_large_tariff_retains_the_full_cost()
+    {
+        var pricing = new SmsPricing(CreditsPerSegmentPortugal: 1_431_655_766);
+        Assert.Equal(4_294_967_298L, pricing.Credits("351912000000", 3));
+    }
+
     [Fact]
     public async Task Gateway_sends_the_documented_form_and_classifies_transport_failures()
     {

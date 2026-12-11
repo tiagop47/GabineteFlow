@@ -425,7 +425,7 @@ public sealed class IndexModel(
                 nameof(USenditDailyLimitPlatform)
             )
         )
-            return "As tarifas e os limites diários uSendit têm de ser números inteiros de créditos entre 1 e 2147483647.";
+            return "As tarifas uSendit têm de ser números inteiros de créditos entre 1 e 1000, e os limites diários entre 1 e 2147483647.";
 
         if (HasModelStateErrors(nameof(USenditIntegrationId)))
             return "O identificador da ligação uSendit é inválido.";

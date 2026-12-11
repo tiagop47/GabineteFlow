@@ -1,5 +1,5 @@
 import { ToastService } from '../shared/ui/toast';
-import { DestroyRef, computed, inject, Injectable, signal } from '@angular/core';
+import { DestroyRef, computed, inject, Injectable, Injector, signal } from '@angular/core';
 import {
   HttpBackend,
   HttpClient,
@@ -20,7 +20,11 @@ import {
 } from 'rxjs';
 import { User } from './models';
 import { isPublicPageRoute } from './public-route';
+import { ScreenLock } from './screen-lock';
 import { SessionSync, SessionSyncEvent } from './session-sync';
+
+const LOGOUT_FAILED_NOTICE =
+  'Não foi possível terminar a sessão no servidor. Os dados foram ocultados, mas a sessão pode continuar aberta: desbloqueie e volte a sair quando houver ligação.';
 
 const QUIET_AUTH = new HttpContextToken(() => false);
 const CANDIDATE_ESTABLISHMENT = new HttpContextToken<string | null>(() => null);
@@ -173,6 +177,7 @@ export class Auth {
   private readonly router = inject(Router);
   private readonly sessionSync = inject(SessionSync);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private selectionRevision = 0;
 
   constructor() {
@@ -443,10 +448,22 @@ export class Auth {
     try {
       await this.postLogout(true);
     } catch (error) {
-      if (!(error instanceof HttpErrorResponse && error.status === 401)) throw error;
+      if (!(error instanceof HttpErrorResponse && error.status === 401)) {
+        await this.lockAfterFailedLogout();
+        throw error;
+      }
     }
     this.clearContext();
     this.sessionSync.broadcastLogout();
+  }
+  /**
+   * Offline, 5xx or timeout: the server session may still be open, so never leave patient data on a
+   * shared reception screen. Resolved lazily because ScreenLock itself depends on Auth.
+   */
+  private async lockAfterFailedLogout(): Promise<void> {
+    await this.injector.get(ScreenLock).lock(LOGOUT_FAILED_NOTICE);
+    // Without a user there is nothing to lock, but the context must still go.
+    this.clearContext();
   }
 }
 export const apiInterceptor: HttpInterceptorFn = (request, next) => {

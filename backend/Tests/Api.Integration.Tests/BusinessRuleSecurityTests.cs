@@ -18,7 +18,7 @@ using Npgsql;
 namespace GabineteFlow.Api.Integration.Tests;
 
 // A practitioner reads and writes clinical records only of patients they treat; others' confidential notes stay hidden.
-public sealed class BusinessRuleSecurityTests : IAsyncLifetime
+public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 

@@ -14,13 +14,14 @@ import {
 import { RouterLink } from '@angular/router';
 import { instantDateLabel, timeLabel } from '../../core/clinic-time';
 import { UiBadge, UiButton, UiCard } from '../../shared/ui/primitives';
+import { BookingContactLine } from './booking-contact-line';
 import type { OnlineBookingReceipt } from './online-booking-api';
 import { downloadBookingReceiptFile, formatTimeZoneLabel } from './public-booking-contact';
 import { capitalizeLabel } from './public-chrome';
 
 @Component({
   selector: 'gf-booking-receipt',
-  imports: [RouterLink, UiBadge, UiButton, UiCard],
+  imports: [RouterLink, UiBadge, UiButton, UiCard, BookingContactLine],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
@@ -33,7 +34,7 @@ import { capitalizeLabel } from './public-chrome';
         <h2 #heading id="receipt-title" tabindex="-1" class="m-0 text-2xl font-semibold">
           O seu pedido foi recebido
         </h2>
-        <p class="m-0">O gabinete vai contactar por telefone para confirmar o pedido.</p>
+        <p class="m-0">{{ clinicName() }} vai contactar por telefone para confirmar o pedido.</p>
       </header>
       <dl class="m-0 grid gap-3 rounded-xl bg-subtle p-4 sm:grid-cols-2 sm:p-5">
         <div class="sm:col-span-2">
@@ -57,6 +58,7 @@ import { capitalizeLabel } from './public-chrome';
         O horário fica reservado após aprovação. O pedido expira ao fim de 24 horas ou à hora
         escolhida, se esta chegar primeiro.
       </p>
+      <gf-booking-contact-line [slug]="slug()" [clinicName]="clinicName()" />
       <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
         <a gfButton variant="primary" [routerLink]="['/marcar', slug(), 'conta']">
           Ver os meus pedidos

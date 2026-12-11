@@ -158,6 +158,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     /// <summary>Translated to gf_unaccent: names are found with or without accents.</summary>
     public static string Unaccent(string value) => throw new NotSupportedException();
 
+    internal static string RegexpReplace(string value, string pattern, string replacement, string flags) =>
+        throw new NotSupportedException();
+
     protected override void OnConfiguring(DbContextOptionsBuilder options) => options.AddRowLocking();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -166,6 +169,11 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
             .HasDbFunction(typeof(ApplicationDbContext).GetMethod(nameof(Unaccent))!)
             .HasName("gf_unaccent")
             .HasSchema("public");
+        // The global flag is needed where a stored phone has several groups of separators.
+        model
+            .HasDbFunction(() => RegexpReplace(null!, null!, null!, null!))
+            .HasName("regexp_replace")
+            .IsBuiltIn();
         base.OnModelCreating(model);
         model.HasPostgresExtension("btree_gist");
         // Substring search of patients ("%ana%") by name, phone and NIF.

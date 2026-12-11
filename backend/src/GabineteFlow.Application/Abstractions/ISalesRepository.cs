@@ -58,6 +58,13 @@ public interface ISalesRepository
         CancellationToken ct
     );
     Task<IReadOnlyList<SaleView>> ListPatientSalesAsync(Guid clinic, Guid patient, CancellationToken ct);
+
+    /// <summary>Every sale of one patient in the given clinics, without a row cap (GDPR export).</summary>
+    Task<IReadOnlyList<SaleView>> ExportPatientSalesAsync(
+        IReadOnlyCollection<Guid> clinicIds,
+        Guid patient,
+        CancellationToken ct
+    );
     Task VoidSaleAsync(
         ClinicContext context,
         Guid id,

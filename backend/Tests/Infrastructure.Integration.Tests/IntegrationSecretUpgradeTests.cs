@@ -3,8 +3,9 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
-using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -87,6 +88,65 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         }
         Assert.True(Configured(protection));
         Assert.False(Configured(Protection()));
+    }
+
+    [PostgresFact]
+    public async Task Archived_xd_connection_still_mapped_to_establishment_is_not_used_for_reads_or_writes()
+    {
+        await using var database = Database();
+        var organization = Organization();
+        var establishment = new Establishment(
+            Guid.NewGuid(),
+            organization.Id,
+            "XD archived test",
+            "Europe/Lisbon",
+            DateTimeOffset.UtcNow
+        );
+        var connection = new IntegrationConnection(
+            Guid.NewGuid(),
+            organization.Id,
+            "XD archived",
+            IntegrationProvider.Xd,
+            IntegrationConfigSerializer.Serialize(
+                new("xd.invalid", 3308, "xd", "test-user", "xd-test-secret", 1, ContactWriteEnabled: true)
+            ),
+            DateTimeOffset.UtcNow
+        );
+        connection.MarkVerified(new DateTimeOffset(2026, 10, 1, 10, 0, 0, TimeSpan.Zero));
+        database.Organizations.Add(organization);
+        database.Establishments.Add(establishment);
+        database.IntegrationConnections.Add(connection);
+        database.EstablishmentIntegrations.Add(new(establishment.Id, connection.Id));
+        await database.SaveChangesAsync();
+        using var provider = new ServiceCollection()
+            .AddScoped(_ => Database())
+            .AddSingleton(Protection())
+            .BuildServiceProvider();
+        EstablishmentXdService ResolveXd() =>
+            new(
+                new ClinicContext(establishment.Id, "test"),
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                NullLoggerFactory.Instance,
+                NullLogger<EstablishmentXdService>.Instance
+            );
+        var active = ResolveXd();
+        Assert.True(active.Capabilities.CustomerRead);
+        Assert.True(active.Capabilities.CustomerWrite);
+        Assert.Equal(connection.Id, active.ConnectionId);
+
+        // Admin archive keeps the establishment mapping.
+        connection.Archive();
+        await database.SaveChangesAsync();
+
+        var xd = ResolveXd();
+        Assert.False(xd.Capabilities.Configured);
+        Assert.False(xd.Capabilities.CustomerRead);
+        Assert.False(xd.Capabilities.CustomerWrite);
+        Assert.Equal(Guid.Empty, xd.ConnectionId);
+        await Assert.ThrowsAsync<XdNotConfiguredException>(() => xd.SearchCustomersAsync("Ana", 0, default));
+        await Assert.ThrowsAsync<XdNotConfiguredException>(() =>
+            xd.WriteCustomerContactAsync(7, "C7", XdContactField.Email, null, "ana@exemplo.pt", default)
+        );
     }
 
     [PostgresFact]

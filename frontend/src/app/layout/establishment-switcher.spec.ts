@@ -8,6 +8,7 @@ import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 import { User } from '../core/models';
 import { ToastService } from '../shared/ui/toast';
+import { Observable, of } from 'rxjs';
 import { Shell } from './shell';
 
 const leader: User = {
@@ -113,6 +114,47 @@ describe('Seletor de gabinete', () => {
     await open();
     await fixture.componentInstance.switchEstablishment('clinic-b');
     expect(confirmEstablishmentSwitch).toHaveBeenCalledOnce();
+    expect(auth.selectEstablishment).not.toHaveBeenCalled();
+    await fixture.componentInstance.switchEstablishment('clinic-b');
+    expect(auth.selectEstablishment).toHaveBeenCalledExactlyOnceWith('clinic-b');
+  });
+
+  it('recusa mudar de gabinete com um formulário por guardar e explica como continuar', async () => {
+    const form = document.createElement('form');
+    form.className = 'ng-dirty';
+    document.body.appendChild(form);
+    try {
+      await open();
+      options()
+        .find((option) => option.dataset['establishmentId'] === 'clinic-b')!
+        .click();
+      await settle();
+
+      expect(auth.selectEstablishment).not.toHaveBeenCalled();
+      expect(TestBed.inject(Session).user()?.clinicId).toBe('clinic-a');
+      expect(panel()?.querySelector('[role="alert"]')?.textContent).toContain(
+        'Guarde ou descarte as alterações antes de mudar de gabinete.',
+      );
+    } finally {
+      form.remove();
+    }
+  });
+
+  it('pede à página com rascunho confirmação antes de mudar de gabinete', async () => {
+    const outlet = fixture.debugElement
+      .query(By.directive(RouterOutlet))
+      .injector.get(RouterOutlet);
+    const requestLeaveConfirmation = vi
+      .fn<() => Observable<boolean>>()
+      .mockReturnValueOnce(of(false))
+      .mockReturnValueOnce(of(true));
+    vi.spyOn(outlet, 'isActivated', 'get').mockReturnValue(true);
+    vi.spyOn(outlet, 'component', 'get').mockReturnValue({
+      hasUnsavedChanges: () => true,
+      requestLeaveConfirmation,
+    });
+    await open();
+    await fixture.componentInstance.switchEstablishment('clinic-b');
     expect(auth.selectEstablishment).not.toHaveBeenCalled();
     await fixture.componentInstance.switchEstablishment('clinic-b');
     expect(auth.selectEstablishment).toHaveBeenCalledExactlyOnceWith('clinic-b');

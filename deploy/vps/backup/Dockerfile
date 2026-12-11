@@ -1,5 +1,5 @@
 # Backup agent: PostgreSQL client tools matching the server major version, OpenSSH (sftp) and age.
-FROM postgres:18.6
+FROM postgres:18.7
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssh-client age ca-certificates \
     && rm -rf /var/lib/apt/lists/*

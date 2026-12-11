@@ -63,21 +63,21 @@ public sealed partial class XdReadAdapter
             }
 
             string? current;
-            string? mobile1;
+            string? target;
             await using (var select = Command(SelectContactForUpdate))
             await using (var reader = await select.ExecuteReaderAsync(ct))
             {
                 if (!await reader.ReadAsync(ct))
                     return new(XdContactWriteOutcome.Changed);
-                mobile1 = OptionalText(reader, "MobilePhone1");
+                target = OptionalText(
+                    reader,
+                    field == XdContactField.Email ? "ContactEmail" : "MobilePhone1"
+                );
                 current =
                     field == XdContactField.Email
-                        ? XdContactRules.FirstEmail(
-                            OptionalText(reader, "ContactEmail"),
-                            OptionalText(reader, "Email1")
-                        )
+                        ? XdContactRules.FirstEmail(target, OptionalText(reader, "Email1"))
                         : XdContactRules.FirstMobile(
-                            mobile1,
+                            target,
                             OptionalText(reader, "MobilePhone2"),
                             OptionalText(reader, "Phone1"),
                             OptionalText(reader, "Phone2")
@@ -86,12 +86,7 @@ public sealed partial class XdReadAdapter
 
             if (!XdContactRules.Same(field, current, expected))
                 return new(XdContactWriteOutcome.Changed);
-            // Something that is not a mobile in that field (say, a landline) is not ours to overwrite.
-            if (
-                field == XdContactField.Phone
-                && XdContactRules.Clean(mobile1) is not null
-                && !XdContactRules.IsMobile(mobile1)
-            )
+            if (!XdContactRules.Overwritable(field, target))
                 return new(XdContactWriteOutcome.NotWritable);
 
             await using (var update = Command(field == XdContactField.Phone ? UpdateMobile : UpdateEmail))

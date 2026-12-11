@@ -213,7 +213,8 @@ public sealed partial class TeamAdministrationService
         foreach (var booking in future)
         {
             booking.AssignStaff(member.OrganizationId, member.Id);
-            await StaffConcurrency.EnsureAvailableAsync(db, booking, member, ct);
+            if (!booking.PendingApproval)
+                await StaffConcurrency.EnsureAvailableAsync(db, booking, member, ct);
         }
     }
 
