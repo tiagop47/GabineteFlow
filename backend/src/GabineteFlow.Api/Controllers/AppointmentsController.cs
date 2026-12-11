@@ -23,10 +23,23 @@ public sealed class AppointmentsController(
     AppointmentNotificationOutcome? notificationOutcome = null
 ) : ControllerBase
 {
+    // Deprecated for queries carrying personal data in URLs; kept for compatibility.
     [HttpGet("patient-options")]
     [EmployeeAccess(EmployeeOperation.Read)]
-    public async Task<ActionResult<IReadOnlyList<PatientOptionView>>> PatientOptions(
+    public Task<ActionResult<IReadOnlyList<PatientOptionView>>> PatientOptions(
         [FromQuery] string? query,
+        CancellationToken ct
+    ) => BuildPatientOptionsAsync(query, ct);
+
+    [HttpPost("patient-options/search")]
+    [EmployeeAccess(EmployeeOperation.SearchPatientOptions)]
+    public Task<ActionResult<IReadOnlyList<PatientOptionView>>> SearchPatientOptions(
+        [FromBody] SearchPatientOptionsRequest request,
+        CancellationToken ct
+    ) => BuildPatientOptionsAsync(request.Query, ct);
+
+    private async Task<ActionResult<IReadOnlyList<PatientOptionView>>> BuildPatientOptionsAsync(
+        string? query,
         CancellationToken ct
     )
     {
