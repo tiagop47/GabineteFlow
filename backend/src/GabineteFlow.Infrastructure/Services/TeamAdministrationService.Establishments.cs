@@ -110,8 +110,24 @@ public sealed partial class TeamAdministrationService
         )
             throw new ConflictException("A associação operacional do gabinete à empresa não é válida.");
         var clinic =
-            await db.Clinics.SingleOrDefaultAsync(x => x.Id == id, ct) ?? throw new NotFoundException();
+            await db.Clinics.Where(x => x.Id == id).ForUpdate().SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        var previousEstablishmentTimeZone = establishment.TimeZone;
         establishment.UpdateDetails(request.Name, request.TimeZone);
+        var effectiveCurrentZone = ClinicTimeZoneChangeGuard.IsTimeZoneChanging(
+            clinic.TimeZone,
+            establishment.TimeZone
+        )
+            ? clinic.TimeZone
+            : previousEstablishmentTimeZone;
+        await ClinicTimeZoneChangeGuard.EnsureCanChangeAsync(
+            db,
+            id,
+            effectiveCurrentZone,
+            establishment.TimeZone,
+            clock.GetUtcNow(),
+            ct
+        );
         if (request.Active)
             establishment.Activate();
         else
