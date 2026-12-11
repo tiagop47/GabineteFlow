@@ -189,6 +189,9 @@ public sealed class AdminConcurrencyUnitTests
             CancellationToken ct
         ) => inner.ListIntegrationsByOrganizationAsync(organizationId, ct);
 
+        public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct) =>
+            inner.HasUnresolvedSmsSubmissionsAsync(organizationId, ct);
+
         public Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct) =>
             inner.GetIntegrationAsync(id, ct);
 

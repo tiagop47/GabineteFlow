@@ -382,6 +382,11 @@ public sealed class InMemoryAdminRepository : IAdminRepository
         return Task.FromResult<IReadOnlyList<IntegrationConnection>>(list);
     }
 
+    public HashSet<Guid> OrganizationsWithUnresolvedSms { get; } = [];
+
+    public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct) =>
+        Task.FromResult(OrganizationsWithUnresolvedSms.Contains(organizationId));
+
     public Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(IntegrationConnections.FirstOrDefault(i => i.Id == id));
 

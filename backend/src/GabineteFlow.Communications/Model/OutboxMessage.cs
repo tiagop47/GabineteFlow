@@ -53,6 +53,7 @@ internal sealed class OutboxMessage : ClinicEntity
     /// reserving credits, so a stale value is never billed.</summary>
     public int Segments { get; private set; }
     public OutboxMessageStatus Status { get; private set; }
+    public bool? SubmissionStarted { get; private set; }
     public int AttemptCount { get; private set; }
     public int MaxAttempts { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }

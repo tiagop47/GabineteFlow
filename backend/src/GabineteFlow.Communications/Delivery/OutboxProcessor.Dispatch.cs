@@ -38,12 +38,8 @@ internal sealed partial class OutboxProcessor
                 return;
 
             var sms = message.Channel == "sms";
-            var reserved = await ReserveQuotaAndCreditsAsync(attempt, context, sms, ct);
+            var reserved = await ReserveForSubmissionAsync(db, item, attempt, context, ct);
             if (reserved is null)
-                return;
-            if (!await ReserveCooldownAsync(attempt, context, ct))
-                return;
-            if (!await PrepareProviderRequestAsync(db, item, attempt, context, ct))
                 return;
 
             // From here the request may have arrived, even when the call throws.
