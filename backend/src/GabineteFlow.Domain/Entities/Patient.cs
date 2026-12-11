@@ -29,6 +29,14 @@ public sealed class Patient
     public Guid Id { get; private set; } = Guid.NewGuid();
     public Guid OrganizationId { get; private set; }
 
+    public static Patient CreateOnline(
+        Guid organizationId,
+        string name,
+        DateTimeOffset createdAt,
+        string? email,
+        string phone
+    ) => new(organizationId, name, createdAt, email, phone) { CreatedOnline = true };
+
     public static string? NormalizeTaxNumber(string? value)
     {
         var text = Rules.Optional(value, 30, "NIF");
@@ -49,6 +57,7 @@ public sealed class Patient
     public DateTimeOffset? ArchivedUtc { get; private set; }
     public bool IsArchived => !Active && !IsAnonymized && ArchivedUtc.HasValue;
     public DateTimeOffset CreatedAt { get; private set; }
+    public bool CreatedOnline { get; private set; }
 
     public void Update(string name, string? email, string? phone, string? taxNumber)
     {

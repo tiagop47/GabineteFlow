@@ -183,12 +183,9 @@ public sealed partial class TeamAdministrationService
                 x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
+        EnsureMemberWasNotRemoved(member);
         if (member.Version != request.Version)
             throw new StaleVersionException();
-        if (!member.Active && request.Active && await WasMemberRemovedAsync(member.Id, ct))
-            throw new ConflictException(
-                "Este colaborador foi removido e não pode ser reativado. A remoção mantém o histórico."
-            );
         if (!request.Active && await IsActiveOrganizationLeaderAsync(admin, member.UserId, ct))
             throw new ConflictException(
                 "A liderança tem de ser revogada na administração da plataforma antes de desativar este colaborador."
@@ -208,16 +205,13 @@ public sealed partial class TeamAdministrationService
         return view;
     }
 
-    private Task<bool> WasMemberRemovedAsync(Guid memberId, CancellationToken ct) =>
-        db.AuditEntries.AnyAsync(
-            x =>
-                x.ResourceId == memberId
-                && x.Action == "Team.MemberDeleted"
-                && db.ClinicOrganizations.Any(c =>
-                    c.ClinicId == x.ClinicId && c.OrganizationId == Workspace.OrganizationId
-                ),
-            ct
-        );
+    private static void EnsureMemberWasNotRemoved(StaffMember member)
+    {
+        if (member.RemovedAtUtc.HasValue)
+            throw new ConflictException(
+                "Este colaborador foi removido e não pode ser alterado. A remoção mantém o histórico."
+            );
+    }
 
     private async Task ValidateMemberBookingsForUpdateAsync(
         StaffMember member,
@@ -312,6 +306,7 @@ public sealed partial class TeamAdministrationService
                 x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
+        EnsureMemberWasNotRemoved(member);
         if (member.Version != request.Version)
             throw new StaleVersionException();
         if (await IsActiveOrganizationLeaderAsync(admin, member.UserId, ct))
@@ -341,6 +336,8 @@ public sealed partial class TeamAdministrationService
             || await IsActiveOrganizationLeaderAsync(admin, member.UserId, ct)
         )
             throw new ConflictException("Não é possível remover o líder da organização.");
+        if (member.RemovedAtUtc.HasValue)
+            return;
 
         var hasFutureBookings = await db.Appointments.AnyAsync(
             x =>
@@ -355,7 +352,7 @@ public sealed partial class TeamAdministrationService
                 "Existem marcações futuras deste colaborador. Cancele ou transfira as marcações antes de remover o funcionário."
             );
 
-        member.Change(member.Name, false, member.TransferBufferMinutes);
+        member.Remove(clock.GetUtcNow());
         await RevokeActiveAccessesAsync(admin, member.UserId, ct);
 
         var linkedIds = await db
