@@ -146,7 +146,14 @@ for _ in {1..100}; do [[ ! -e $BACKUP_DIR/.work.stale123 && -s $root/dropped-dbs
 [[ ! -e $BACKUP_DIR/gabineteflow-20260101T000000Z.tar.gz.age.partial ]] || { kill -TERM "$startup_pid" 2>/dev/null || true; fail 'o arranque nao removeu *.partial orfao'; }
 [[ ! -e $BACKUP_STATE_DIR/known.stale1 && ! -e $BACKUP_STATE_DIR/batch.stale1 && ! -e $BACKUP_STATE_DIR/sftp.stale1 && ! -e $BACKUP_STATE_DIR/.probe ]] || { kill -TERM "$startup_pid" 2>/dev/null || true; fail 'o arranque nao removeu temporarios SFTP orfaos'; }
 [[ $(cat "$root/dropped-dbs.log") == gabineteflow_restore_check_20260101000000 ]] || { kill -TERM "$startup_pid" 2>/dev/null || true; fail "dropdb inesperado no arranque: $(cat "$root/dropped-dbs.log")"; }
-kill -TERM "$startup_pid"
+# A SIGTERM that lands while bash parses a startup command substitution can be lost; resend it so the test
+# never hangs, and fail if the agent outlives the retries.
+for _ in {1..20}; do
+    kill -0 "$startup_pid" 2>/dev/null || break
+    kill -TERM "$startup_pid" 2>/dev/null || true
+    sleep 0.5
+done
+! kill -0 "$startup_pid" 2>/dev/null || { kill -KILL "$startup_pid" 2>/dev/null || true; fail 'o agente nao terminou com SIGTERM'; }
 wait "$startup_pid" 2>/dev/null || true
 
 # SIGTERM during upload cleans known.*/batch.*/sftp.* and terminates the sftp process group.
