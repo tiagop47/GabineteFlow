@@ -37,7 +37,9 @@ A autorização do pedido fica fixada quando o worker confirma a reclamação de
 
 Ausência em GetPartnerEvents não prova não envio. Conservar proteção nas mensagens por reconciliar; falha individual não bloqueia restantes.
 
-Persistir Processing antes do HTTP; falha ao gravar resultado só permite recuperar para Unknown. Falha de saúde do fornecedor preserva resultado conhecido. Workers registam tipo de erro e retomam intervalo normal. Retention:IntervalHours inválido usa 6h com aviso; permitido 1–1193h (limite de timers).
+Ao reclamar a mensagem, o worker grava `Processing` com `SubmissionStarted = false`. A última transação antes do HTTP grava `true`. Após 15 minutos, só as reclamações interrompidas com `false` regressam a `Pending`, libertando a quota e a reserva do destinatário na mesma transação. A carteira legada conserva o débito da mensagem para a próxima tentativa segura. Com `true` ou `NULL` (registos legados), o estado passa a `Unknown`. Falha de saúde do fornecedor preserva resultado conhecido. Workers registam tipo de erro e retomam intervalo normal. Retention:IntervalHours inválido usa 6h com aviso; permitido 1–1193h (limite de timers).
+
+Após restauro, os SMS pendentes, em processamento e os aniversários falhados que poderiam ser reagendados passam a `Unknown`. A reconciliação consulta a referência persistente. Uma pesquisa sem resultados deixa a mensagem em quarentena.
 
 Falha ao ler conta SMS interrompe planeamento desse evento, preservando alteração/retirada de avisos na transação. Recuperação periódica procura lembrete do horário atual enquanto cumprir 24h.
 
@@ -102,6 +104,8 @@ SMS tem reconciliação de aceitação; a entrega final via DR Forwarder não es
 ## Aniversários
 
 Sem XD, o aniversário dá preferência ao gabinete da marcação não pendente e não cancelada com início mais recente, se tiver SMS e aniversários ativos. Caso contrário, pode ser planeado por outro gabinete elegível. A regra de produto das 12:00 no fuso do gabinete mantém-se; o silêncio para campanhas (`QuietHours`) não se aplica ao aniversário.
+
+Se a data corrigida corresponder a um dia posterior e a mensagem anterior já tiver falhado antes do pedido ao fornecedor (`SubmissionStarted = false`), o planeador pode reagendar a mesma linha anual depois de expirar a janela original. Volta a verificar a ficha, o gabinete e as preferências. Mensagens aceites, incertas ou sem prova persistida mantêm a proteção anual. Um débito na carteira legada mantém também essa proteção, pois o movimento é único por mensagem.
 
 ## Retenção e verificação
 

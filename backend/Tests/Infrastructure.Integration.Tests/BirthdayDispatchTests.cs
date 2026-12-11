@@ -116,15 +116,19 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     {
         public List<SmsSubmission> Sent { get; } = [];
         public GatewayResult Result { get; set; } = new(DeliveryOutcome.Accepted, "fake-birthday");
+        public GatewayResult ReconciliationResult { get; set; } = new(DeliveryOutcome.Unknown);
+        public Func<SmsSubmission, Task>? ObserveSubmission { get; set; }
 
-        public Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct)
+        public async Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct)
         {
             Sent.Add(message);
-            return Task.FromResult(Result);
+            if (ObserveSubmission is { } observe)
+                await observe(message);
+            return Result;
         }
 
         public Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct) =>
-            Task.FromResult(new GatewayResult(DeliveryOutcome.Unknown));
+            Task.FromResult(ReconciliationResult);
     }
 
     private sealed record Scenario(

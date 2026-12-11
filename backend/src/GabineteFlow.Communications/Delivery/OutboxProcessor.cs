@@ -29,7 +29,7 @@ internal sealed partial class OutboxProcessor(
     private static readonly TimeSpan StaleProcessing = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ReconcileEvery = TimeSpan.FromMinutes(5);
 
-    private sealed record Claimed(Guid Id, Guid OrganizationId, DateTimeOffset NextAttemptAt);
+    private sealed record Claimed(Guid Id, Guid OrganizationId, DateTimeOffset NextAttemptAt, string Channel);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -87,18 +87,7 @@ internal sealed partial class OutboxProcessor(
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
-        var now = clock.GetUtcNow();
-
-        // A crash between claim and result leaves "Processing": its outcome cannot be known, so it is reconciled.
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            UPDATE communications.outbox_messages SET "Status" = {(int)OutboxMessageStatus.Unknown},
-                "LastError" = 'Processamento interrompido; resultado por confirmar com o fornecedor.'
-            WHERE "Status" = {(int)OutboxMessageStatus.Processing} AND "NextAttemptAt" < {now
-                - StaleProcessing}
-            """,
-            ct
-        );
+        await RecoverInterruptedClaimsAsync(db, clock.GetUtcNow() - StaleProcessing, ct);
 
         // Claim one row at a time so slow items (e.g. external XD birthday reads) or shutdowns never strand
         // unclaimed batch neighbours in Processing until StaleProcessing expires.
@@ -125,22 +114,27 @@ internal sealed partial class OutboxProcessor(
 
     private async Task<Claimed?> ClaimNextAsync(DbContext db, CancellationToken ct)
     {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var claimNow = clock.GetUtcNow();
         var claimed = await db
             .Database.SqlQuery<Claimed>(
                 $"""
                     UPDATE communications.outbox_messages SET "Status" = {(int)
-                        OutboxMessageStatus.Processing}, "NextAttemptAt" = {claimNow}
+                        OutboxMessageStatus.Processing}, "NextAttemptAt" = {claimNow}, "SubmissionStarted" = FALSE
                     WHERE "Id" IN (
                         SELECT "Id" FROM communications.outbox_messages
                         WHERE "Status" = {(int)OutboxMessageStatus.Pending} AND "NextAttemptAt" <= {claimNow}
                         ORDER BY "NextAttemptAt" LIMIT 1
                         FOR UPDATE SKIP LOCKED)
-                    RETURNING "Id", "OrganizationId", "NextAttemptAt"
+                    RETURNING "Id", "OrganizationId", "NextAttemptAt", "Channel"
                     """
             )
             .ToListAsync(ct);
-        return claimed.SingleOrDefault();
+        var item = claimed.SingleOrDefault();
+        if (item is { Channel: "sms" })
+            await SmsAccountChangeGuard.LockAsync(db, item.OrganizationId, ct);
+        await transaction.CommitAsync(ct);
+        return item;
     }
 
     private async Task DispatchClaimAsync(
@@ -191,7 +185,7 @@ internal sealed partial class OutboxProcessor(
                       AND "NextAttemptAt" <= {now - ReconcileEvery}
                     ORDER BY "NextAttemptAt" LIMIT {BatchSize}
                     FOR UPDATE SKIP LOCKED)
-                RETURNING "Id", "OrganizationId", "NextAttemptAt"
+                RETURNING "Id", "OrganizationId", "NextAttemptAt", "Channel"
                 """
             )
             .ToListAsync(ct);

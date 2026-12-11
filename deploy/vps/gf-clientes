@@ -385,6 +385,14 @@ migrate() {
         client run --rm -T --no-deps admin-migrate >/dev/null &&
         grant_runtime "$db"
 }
+quarantine_restored_sms() {
+    local result
+    # Older revisions exit via --check-migrations without supporting the quarantine command.
+    result=$(client run --rm -T --no-deps migrate --quarantine-restored-sms --check-migrations) &&
+        grep -Eq '^SMS restaurados em quarentena: [0-9]+$' <<< "$result" ||
+        fail 'Falhou a quarentena de SMS restaurados. Mantenha os envios em pausa e verifique a revisão e a base.'
+    grep -E '^SMS restaurados em quarentena: [0-9]+$' <<< "$result"
+}
 swap_databases() {
     # Both renames commit together. If an unexpected session still uses either base, neither rename takes effect.
     sql postgres -c "BEGIN; ALTER DATABASE \"$db\" RENAME TO \"$2\"; ALTER DATABASE \"$1\" RENAME TO \"$db\"; COMMIT;"
@@ -638,6 +646,7 @@ restore_client() {
     fi
     touch "$client_dir/delivery-off"
     migrate
+    quarantine_restored_sms
     sql "$db" <<'SQL'
 DO $$
 BEGIN
@@ -708,6 +717,9 @@ resume_client() {
     clean_client
     lock_admin
     prepare_change retomar
+    if $confirm_deliveries && $had_delivery_hold; then
+        quarantine_restored_sms
+    fi
     # Verify app startup and proxy path with deliveries off before enabling sends.
     start_app
     write_site maintenance
