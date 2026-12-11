@@ -193,8 +193,11 @@ function charCountBits(version: number): number {
   return version < 10 ? 8 : 16;
 }
 
-function buildDataCodewords(version: number, data: Uint8Array, needsEci: boolean): number[] {
-  const blocks = getRsBlocks(version);
+function encodePayloadBytes(
+  version: number,
+  data: Uint8Array,
+  needsEci: boolean,
+): readonly number[] {
   const buffer = new BitBuffer();
   if (needsEci) {
     buffer.put(MODE_ECI, 4);
@@ -217,6 +220,35 @@ function buildDataCodewords(version: number, data: Uint8Array, needsEci: boolean
     if (buffer.getLengthInBits() >= totalBits) break;
     buffer.putByte(PAD1);
   }
+  return raw;
+}
+
+function computeBlockErrorCorrection(dataCodewords: number[], ecCount: number): number[] {
+  const rsPoly = errorCorrectPolynomial(ecCount);
+  // Shift the data by the generator degree before computing the remainder.
+  const rawPoly: Poly = [...dataCodewords, ...new Array<number>(rsPoly.length - 1).fill(0)];
+  const remainder = polyMod(rawPoly, rsPoly);
+  const ec = new Array<number>(ecCount).fill(0);
+  const shift = ec.length - remainder.length;
+  for (let i = 0; i < remainder.length; i++) {
+    ec[shift + i] = remainder[i];
+  }
+  return ec;
+}
+
+function interleaveGroups(groups: number[][], maxLength: number): number[] {
+  const output: number[] = [];
+  for (let i = 0; i < maxLength; i++) {
+    for (const group of groups) {
+      if (i < group.length) output.push(group[i]);
+    }
+  }
+  return output;
+}
+
+function buildDataCodewords(version: number, data: Uint8Array, needsEci: boolean): number[] {
+  const blocks = getRsBlocks(version);
+  const raw = encodePayloadBytes(version, data, needsEci);
 
   const dcData: number[][] = [];
   const ecData: number[][] = [];
@@ -230,31 +262,10 @@ function buildDataCodewords(version: number, data: Uint8Array, needsEci: boolean
     const dataCodewords = raw.slice(offset, offset + block.dataCount);
     offset += block.dataCount;
     dcData.push([...dataCodewords]);
-
-    const rsPoly = errorCorrectPolynomial(ecCount);
-    // Shift the data by the generator degree before computing the remainder.
-    const rawPoly: Poly = [...dataCodewords, ...new Array<number>(rsPoly.length - 1).fill(0)];
-    const remainder = polyMod(rawPoly, rsPoly);
-    const ec = new Array<number>(ecCount).fill(0);
-    const shift = ec.length - remainder.length;
-    for (let i = 0; i < remainder.length; i++) {
-      ec[shift + i] = remainder[i];
-    }
-    ecData.push(ec);
+    ecData.push(computeBlockErrorCorrection(dataCodewords, ecCount));
   }
 
-  const result: number[] = [];
-  for (let i = 0; i < maxDc; i++) {
-    for (let r = 0; r < blocks.length; r++) {
-      if (i < dcData[r].length) result.push(dcData[r][i]);
-    }
-  }
-  for (let i = 0; i < maxEc; i++) {
-    for (let r = 0; r < blocks.length; r++) {
-      if (i < ecData[r].length) result.push(ecData[r][i]);
-    }
-  }
-  return result;
+  return [...interleaveGroups(dcData, maxDc), ...interleaveGroups(ecData, maxEc)];
 }
 
 type MaskFunction = (row: number, col: number) => boolean;
@@ -285,14 +296,13 @@ function maskFunction(mask: number): MaskFunction {
 function setupFinderPattern(modules: (boolean | null)[][], row: number, col: number): void {
   const size = modules.length;
   for (let r = -1; r <= 7; r++) {
-    if (row + r <= -1 || size <= row + r) continue;
+    const targetRow = row + r;
+    if (targetRow < 0 || targetRow >= size) continue;
     for (let c = -1; c <= 7; c++) {
-      if (col + c <= -1 || size <= col + c) continue;
-      const dark =
-        (0 <= r && r <= 6 && (c === 0 || c === 6)) ||
-        (0 <= c && c <= 6 && (r === 0 || r === 6)) ||
-        (2 <= r && r <= 4 && 2 <= c && c <= 4);
-      modules[row + r][col + c] = dark;
+      const targetCol = col + c;
+      if (targetCol < 0 || targetCol >= size) continue;
+      const ring = Math.max(Math.abs(r - 3), Math.abs(c - 3));
+      modules[targetRow][targetCol] = ring <= 1 || ring === 3;
     }
   }
 }

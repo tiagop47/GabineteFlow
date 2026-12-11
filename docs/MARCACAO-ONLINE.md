@@ -22,7 +22,7 @@ Separadores «Regras e privacidade», «Serviços e equipa», «Página pública
 
 Texto simples opcional: `tagline` 120, `about` 2000, `addressLine` 200, `postalCode` 20, `city` 100, `phone` 30, `email` 200, `openingHours` 500 caracteres. Telefone com ≥1 algarismo, espaços/`+ ( ) -`; validar email. `highlights`: ≤6 textos de 1–80 caracteres. Gravação/versão próprias.
 
-Configuração → Máquinas: `published` desligado por omissão; `publicDescription` ≤300. Homepage só mostra máquinas próprias ativas/publicadas com secção ligada (nome, descrição, foto publicada). [Vaga estimada](#próxima-vaga-estimada-por-máquina).
+Máquinas (`/equipamentos`): `published` desligado por omissão; `publicDescription` ≤300. Homepage só mostra máquinas próprias ativas/publicadas com secção ligada (nome, descrição, foto publicada). [Vaga estimada](#próxima-vaga-estimada-por-máquina).
 
 ### Qualidade da página pública
 

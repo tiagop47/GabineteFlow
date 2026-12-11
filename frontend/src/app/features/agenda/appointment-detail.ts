@@ -24,24 +24,27 @@ import { firstValueFrom, interval, of } from 'rxjs';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { AppointmentDetails } from '../../core/models';
+import {
+  AppointmentDetails,
+  AppointmentNotice,
+  CashMovement,
+  CreateCashMovement,
+  PaymentMethod,
+  PAYMENT_METHOD_OPTIONS,
+  Practitioner,
+} from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { dateLabel, euros, localDate, localInput, timeLabel } from '../../core/clinic-time';
 import { Dialog } from '../../shared/dialog';
 import { StatusBadge } from '../../shared/status-badge';
 import { ThermalTicket } from '../../shared/thermal-ticket';
-import {
-  CashMovement,
-  CreateCashMovement,
-  PaymentMethod,
-  PAYMENT_METHOD_OPTIONS,
-} from '../../core/models';
 import { OwnClinicalRecords } from './own-clinical-records';
 import { AppointmentPreIntake } from './appointment-pre-intake';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Icon } from '../../shared/icon';
 import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 import { focusFirstInvalidField, resolveAppointmentStart } from './appointment-form-validation';
+import { formatAppointmentNotice, resolveNoticeContactLinks } from './appointment-notice';
 
 type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
 
@@ -157,6 +160,30 @@ export class AppointmentDetail {
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  protected readonly notice = signal<AppointmentNotice | null>(null);
+  protected readonly noticeText = computed(() => {
+    const current = this.notice();
+    return current ? formatAppointmentNotice(current) : '';
+  });
+  protected readonly noticeLinks = computed(() => {
+    const details = this.data();
+    return resolveNoticeContactLinks(details?.contact, details?.appointment.patientPhone);
+  });
+  protected readonly practitioners = signal<Practitioner[]>([]);
+  protected readonly practitionersLoading = signal(false);
+  protected readonly practitionersError = signal('');
+  private practitionersLoaded = false;
+  private practitionersRequest = 0;
+  protected readonly canChoosePractitioner = computed(() => !this.session.ownAgendaOnly());
+  protected readonly practitionerOptions = computed(() => {
+    const current = this.data()?.appointment;
+    const active = this.practitioners().filter((item) => item.active);
+    if (!current || active.some((item) => item.id === current.practitionerId)) return active;
+    return [
+      { id: current.practitionerId, name: current.practitionerName, active: true },
+      ...active,
+    ];
+  });
   protected readonly rescheduleConflict = signal<'reload' | 'confirm' | null>(null);
   protected readonly refresh = signal(0);
   private readonly now = signal(Date.now());
@@ -314,6 +341,7 @@ export class AppointmentDetail {
   protected readonly form = inject(FormBuilder).nonNullable.group({
     startsAt: ['', Validators.required],
     durationMinutes: [45, [Validators.required, Validators.min(5), Validators.max(480)]],
+    practitionerId: [''],
   });
   protected readonly paymentForm = inject(FormBuilder).nonNullable.group({
     amount: [0, [Validators.required, Validators.min(0.01)]],
@@ -356,6 +384,7 @@ export class AppointmentDetail {
         this.paying.set(false);
         this.settlePackResult.set(null);
         this.settlePackAttempt = null;
+        this.notice.set(null);
         this.lastAppointmentId = id;
       }
       const subscription = this.api.appointment(id).subscribe({
@@ -378,6 +407,7 @@ export class AppointmentDetail {
                 (Date.parse(data.appointment.endsAt) - Date.parse(data.appointment.startsAt)) /
                   60000,
               ),
+              practitionerId: data.appointment.practitionerId,
             });
           this.loading.set(false);
         },
@@ -461,10 +491,43 @@ export class AppointmentDetail {
       injector: this.injector,
     });
   }
+  protected startReschedule(): void {
+    if (this.busy()) return;
+    this.rescheduling.set(true);
+    if (this.canChoosePractitioner() && !this.practitionersLoaded) {
+      void this.loadPractitioners();
+    }
+  }
+
+  protected retryPractitioners(): void {
+    if (this.practitionersLoading()) return;
+    void this.loadPractitioners();
+  }
+
+  private async loadPractitioners(): Promise<void> {
+    if (!this.api.practitioners) return;
+    const request = ++this.practitionersRequest;
+    this.practitionersLoading.set(true);
+    this.practitionersError.set('');
+    try {
+      const items = await firstValueFrom(this.api.practitioners());
+      if (request !== this.practitionersRequest) return;
+      this.practitioners.set(items);
+      this.practitionersLoaded = true;
+    } catch (error) {
+      if (request === this.practitionersRequest) {
+        this.practitionersError.set(errorMessage(error));
+      }
+    } finally {
+      if (request === this.practitionersRequest) this.practitionersLoading.set(false);
+    }
+  }
+
   async recordAttendance(state: 'Expected' | 'Arrived' | 'InService'): Promise<void> {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
     this.busy.set(true);
     this.error.set('');
+    this.notice.set(null);
     this.announcement.set('');
     try {
       const appointment = await firstValueFrom(
@@ -483,13 +546,17 @@ export class AppointmentDetail {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
     this.busy.set(true);
     this.error.set('');
+    this.notice.set(null);
     this.announcement.set('');
     try {
       const appointment = await firstValueFrom(
         this.api.transition(this.data()!.appointment, action),
       );
       this.data.update((data) => (data ? { ...data, appointment } : data));
-      if (action === 'cancel') this.settlePackResult.set(null);
+      if (action === 'cancel') {
+        this.settlePackResult.set(null);
+        this.notice.set(appointment.notice ?? null);
+      }
       this.confirming.set(null);
       this.announceChange(actionAnnouncements[action]);
       this.changed.emit();
@@ -513,6 +580,7 @@ export class AppointmentDetail {
       return;
     }
     this.error.set('');
+    this.notice.set(null);
     try {
       const start = resolveAppointmentStart(this.form.controls.startsAt, this.session.timeZone());
       if (!start) {
@@ -520,9 +588,15 @@ export class AppointmentDetail {
         return;
       }
       this.busy.set(true);
-      const { durationMinutes } = this.form.getRawValue();
+      const { durationMinutes, practitionerId } = this.form.getRawValue();
+      const targetPractitioner =
+        this.canChoosePractitioner() && practitionerId && practitionerId !== current.practitionerId
+          ? practitionerId
+          : undefined;
       const appointment = await firstValueFrom(
-        this.api.reschedule(current, start, durationMinutes),
+        targetPractitioner
+          ? this.api.reschedule(current, start, durationMinutes, targetPractitioner)
+          : this.api.reschedule(current, start, durationMinutes),
       );
       // The detail may have switched to another appointment while the request was in flight.
       if (this.id() !== current.id) {
@@ -530,8 +604,10 @@ export class AppointmentDetail {
         return;
       }
       this.data.update((data) => (data ? { ...data, appointment } : data));
+      this.notice.set(appointment.notice ?? null);
       this.rescheduleConflict.set(null);
       this.rescheduling.set(false);
+      this.announceChange('Marcação reagendada.');
       this.changed.emit();
     } catch (error) {
       this.handleRescheduleError(error, current.id);

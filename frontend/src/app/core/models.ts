@@ -173,6 +173,11 @@ export const STATUS_LABELS: Record<Status, string> = {
   Cancelled: 'Cancelada',
   NoShow: 'Falta',
 };
+export interface AppointmentNotice {
+  channel: 'sms' | 'email' | null;
+  status: 'scheduled' | 'none';
+  reason?: string | null;
+}
 export interface Appointment {
   id: string;
   patientId: string;
@@ -195,6 +200,8 @@ export interface Appointment {
   pendingApproval?: boolean;
   clinicalAccessAuthorized?: boolean;
   paymentRecorded?: boolean;
+  /** Automatic notification outcome returned by cancel and reschedule operations. */
+  notice?: AppointmentNotice | null;
 }
 export interface TeamAgenda {
   resources: Practitioner[];

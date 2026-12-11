@@ -203,48 +203,54 @@ export class ClinicalRecordEditor implements OnInit {
     this.error.set('');
 
     try {
-      if (existing) {
-        const result = await firstValueFrom(
-          this.api.updateClinicalRecord(this.patientId(), existing.id, {
-            version: this.latestVersion() ?? existing.version,
-            type: draft.type,
-            title: draft.title.trim(),
-            notes: draft.notes.trim(),
-            diagnosis: draft.diagnosis.trim() || null,
-            prescription: draft.prescription.trim() || null,
-            isConfidential: draft.isConfidential,
-          }),
-        );
-        this.saved.emit(result);
-      } else {
-        const record: CreateClinicalRecord = {
-          practitionerId: this.form.controls.practitionerId.value,
-          type: draft.type,
-          title: draft.title.trim(),
-          notes: draft.notes.trim(),
-          diagnosis: draft.diagnosis.trim() || null,
-          prescription: draft.prescription.trim() || null,
-          isConfidential: draft.isConfidential,
-        };
-        const attempt = {
-          key: crypto.randomUUID(),
-          record,
-          patientId: this.patientId(),
-          actorId: this.session.user()?.id,
-          clinicId: this.clinicId(),
-        };
-        this.createAttempt = attempt;
-        const result = await firstValueFrom(
-          this.api.addClinicalRecord(attempt.patientId, attempt.record, attempt.key),
-        );
-        this.createAttempt = null;
-        this.saved.emit(result);
-      }
+      const result = existing
+        ? await this.updateExistingRecord(existing, draft)
+        : await this.createNewRecord(draft);
+      this.saved.emit(result);
     } catch (err) {
       await this.handleFailure(err, existing, draft);
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private updateExistingRecord(existing: ClinicalRecord, draft: RecordDraft) {
+    return firstValueFrom(
+      this.api.updateClinicalRecord(this.patientId(), existing.id, {
+        version: this.latestVersion() ?? existing.version,
+        type: draft.type,
+        title: draft.title.trim(),
+        notes: draft.notes.trim(),
+        diagnosis: draft.diagnosis.trim() || null,
+        prescription: draft.prescription.trim() || null,
+        isConfidential: draft.isConfidential,
+      }),
+    );
+  }
+
+  private async createNewRecord(draft: RecordDraft) {
+    const record: CreateClinicalRecord = {
+      practitionerId: this.form.controls.practitionerId.value,
+      type: draft.type,
+      title: draft.title.trim(),
+      notes: draft.notes.trim(),
+      diagnosis: draft.diagnosis.trim() || null,
+      prescription: draft.prescription.trim() || null,
+      isConfidential: draft.isConfidential,
+    };
+    const attempt = {
+      key: crypto.randomUUID(),
+      record,
+      patientId: this.patientId(),
+      actorId: this.session.user()?.id,
+      clinicId: this.clinicId(),
+    };
+    this.createAttempt = attempt;
+    const result = await firstValueFrom(
+      this.api.addClinicalRecord(attempt.patientId, attempt.record, attempt.key),
+    );
+    this.createAttempt = null;
+    return result;
   }
 
   private async handleFailure(

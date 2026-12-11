@@ -11,7 +11,7 @@ export interface SmsEstimate {
   unsupported: boolean;
 }
 
-export function estimateSms(text: string): SmsEstimate {
+function scanSmsCharacters(text: string) {
   let units = 0;
   let gsm = true;
   let unsupported = false;
@@ -21,22 +21,31 @@ export function estimateSms(text: string): SmsEstimate {
     else if (EXTENDED.includes(character)) units += 2;
     else gsm = false;
   }
-  if (!gsm) units = text.length;
+  return { units: gsm ? units : text.length, gsm, unsupported };
+}
+
+function countGsmMultipartSegments(text: string, limit: number): number {
+  // An extension character (escape + character) never splits across two SMS.
+  let segments = 1;
+  let used = 0;
+  for (const character of text) {
+    const size = EXTENDED.includes(character) ? 2 : 1;
+    if (used + size > limit) {
+      segments++;
+      used = 0;
+    }
+    used += size;
+  }
+  return segments;
+}
+
+export function estimateSms(text: string): SmsEstimate {
+  const { units, gsm, unsupported } = scanSmsCharacters(text);
   const single = gsm ? 160 : 70;
   const multi = gsm ? 153 : 67;
-  let segments = units === 0 ? 0 : units <= single ? 1 : Math.ceil(units / multi);
-  if (gsm && units > single) {
-    // An extension character (escape + character) never splits across two SMS.
-    segments = 1;
-    let used = 0;
-    for (const character of text) {
-      const size = EXTENDED.includes(character) ? 2 : 1;
-      if (used + size > multi) {
-        segments++;
-        used = 0;
-      }
-      used += size;
-    }
-  }
+  let segments: number;
+  if (units === 0) segments = 0;
+  else if (units <= single) segments = 1;
+  else segments = gsm ? countGsmMultipartSegments(text, multi) : Math.ceil(units / multi);
   return { encoding: gsm ? 'GSM-7' : 'UCS-2', segments, unsupported };
 }

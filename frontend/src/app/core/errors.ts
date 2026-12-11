@@ -91,27 +91,32 @@ export function errorReference(error: unknown): string | null {
   return [error.headers.get('X-Correlation-Id'), traceId].find(isTechnicalId) ?? null;
 }
 
+function domainRuleMessage(error: HttpErrorResponse): string | undefined {
+  const { code, title } = error.error ?? {};
+  if (code !== 'DomainRule' || error.status < 400 || error.status >= 500) return undefined;
+  return typeof title === 'string' && title.trim().length > 0 ? title.trim() : undefined;
+}
+
+function httpErrorMessage(error: HttpErrorResponse): string {
+  const { code, reason } = error.error ?? {};
+  if (code === 'SubscriptionRestricted') {
+    const detail =
+      subscriptionReasons.get(reason) ??
+      'A subscrição da organização não permite o acesso neste momento.';
+    return `${detail} Contacte a administração da plataforma.`;
+  }
+  return (
+    domainRuleMessage(error) ??
+    messagesByCode.get(code) ??
+    messagesByStatus.get(error.status) ??
+    (error.status >= 500 ? unavailable : fallback)
+  );
+}
+
 export function errorMessage(error: unknown, options?: ErrorMessageOptions): string {
   const includeReference = options?.reference ?? true;
   if (error instanceof HttpErrorResponse) {
-    const { code, reason, title } = error.error ?? {};
-    const domainRuleMessage =
-      code === 'DomainRule' &&
-      error.status >= 400 &&
-      error.status < 500 &&
-      typeof title === 'string' &&
-      title.trim().length > 0
-        ? title.trim()
-        : undefined;
-    const message =
-      code === 'SubscriptionRestricted'
-        ? (subscriptionReasons.get(reason) ??
-            'A subscrição da organização não permite o acesso neste momento.') +
-          ' Contacte a administração da plataforma.'
-        : (domainRuleMessage ??
-          messagesByCode.get(code) ??
-          messagesByStatus.get(error.status) ??
-          (error.status >= 500 ? unavailable : fallback));
+    const message = httpErrorMessage(error);
     if (!includeReference) return message;
     // Keep the inline reference by default for screens without <gf-error-reference>.
     const reference = errorReference(error);

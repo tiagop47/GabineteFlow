@@ -149,35 +149,44 @@ export class PatientEditor implements OnInit {
   }
   private reconcileContacts(initial: Patient, current: Patient): void {
     const fields: ReconciledField[] = [];
-    const controls = this.form.controls;
     for (const field of Object.keys(contactLabels) as ContactField[]) {
-      if ((initial[field] ?? '') === (current[field] ?? '')) continue;
-      const edited = controls[field].dirty || (field === 'phone' && controls.countryCode.dirty);
-      const draft =
-        field === 'phone'
-          ? formatInternationalPhone(controls.countryCode.value, controls.phone.value)
-          : controls[field].value.trim();
-      if (
-        edited &&
-        (draft ?? '') !== (initial[field] ?? '') &&
-        (draft ?? '') !== (current[field] ?? '')
-      )
-        fields.push(field);
-      else this.applyContact(field, current);
+      if (this.reconcileContactField(field, initial, current)) fields.push(field);
     }
-    const birthDate = controls.birthDate;
+    if (this.reconcileBirthDate(initial, current)) fields.push('birthDate');
+    if (fields.length) this.contactConflict.set({ patient: current, fields });
+    else this.latestPatient = current;
+  }
+
+  private reconcileContactField(field: ContactField, initial: Patient, current: Patient): boolean {
+    if ((initial[field] ?? '') === (current[field] ?? '')) return false;
+    const controls = this.form.controls;
+    const edited = controls[field].dirty || (field === 'phone' && controls.countryCode.dirty);
+    const draft =
+      field === 'phone'
+        ? formatInternationalPhone(controls.countryCode.value, controls.phone.value)
+        : controls[field].value.trim();
+    const hasConflict =
+      edited &&
+      (draft ?? '') !== (initial[field] ?? '') &&
+      (draft ?? '') !== (current[field] ?? '');
+    if (!hasConflict) this.applyContact(field, current);
+    return hasConflict;
+  }
+
+  private reconcileBirthDate(initial: Patient, current: Patient): boolean {
+    const birthDate = this.form.controls.birthDate;
     const serverBirthDate = current.birthDate ?? '';
     const originalBirthDate = initial.birthDate ?? '';
-    const birthDateEdited = birthDate.dirty && birthDate.value !== originalBirthDate;
+    const edited = birthDate.dirty && birthDate.value !== originalBirthDate;
     this.birthDateUnavailable.set(false);
     this.birthDateReadOnly.set(current.birthDateReadOnly ?? false);
     if (this.birthDateReadOnly()) birthDate.disable();
     else birthDate.enable();
-    if (this.birthDateReadOnly() || !birthDateEdited) birthDate.setValue(serverBirthDate);
-    else if (serverBirthDate !== originalBirthDate && birthDate.value !== serverBirthDate)
-      fields.push('birthDate');
-    if (fields.length) this.contactConflict.set({ patient: current, fields });
-    else this.latestPatient = current;
+    if (this.birthDateReadOnly() || !edited) {
+      birthDate.setValue(serverBirthDate);
+      return false;
+    }
+    return serverBirthDate !== originalBirthDate && birthDate.value !== serverBirthDate;
   }
 
   private applyContact(field: ReconciledField, patient: Patient): void {
@@ -244,17 +253,7 @@ export class PatientEditor implements OnInit {
     this.refreshNotice.set('');
     const patient = this.latestPatient ?? this.patient();
     try {
-      const v = this.form.getRawValue();
-      const phone = formatInternationalPhone(v.countryCode, v.phone);
-      const value = {
-        name: v.name.trim(),
-        email: v.email.trim() || null,
-        phone,
-        taxNumber: v.taxNumber.trim() || null,
-        ...(!this.birthDateReadOnly() && (v.birthDate || patient)
-          ? { birthDate: v.birthDate || null }
-          : {}),
-      };
+      const value = this.buildPatientPayload(patient);
       this.saved.emit(
         await firstValueFrom(
           patient ? this.api.updatePatient(patient, value) : this.api.createPatient(value),
@@ -270,6 +269,19 @@ export class PatientEditor implements OnInit {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private buildPatientPayload(patient: Patient | null) {
+    const v = this.form.getRawValue();
+    return {
+      name: v.name.trim(),
+      email: v.email.trim() || null,
+      phone: formatInternationalPhone(v.countryCode, v.phone),
+      taxNumber: v.taxNumber.trim() || null,
+      ...(!this.birthDateReadOnly() && (v.birthDate || patient)
+        ? { birthDate: v.birthDate || null }
+        : {}),
+    };
   }
 
   protected async retryPatientRefresh(): Promise<void> {

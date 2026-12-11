@@ -300,8 +300,8 @@
     }
     <div id="create-employee-body" [hidden]="!showCreateForm()">
       <p class="subtle text-sm/copy text-muted">
-        Cria uma conta real com perfil de Funcionário, acesso à própria agenda e ao gabinete
-        escolhido.
+        Cria uma conta real com o papel e gabinete escolhidos. Apenas o papel Funcionário cria um
+        perfil de agenda automaticamente.
       </p>
       <form [formGroup]="createForm" (ngSubmit)="create()">
         <fieldset class="m-0 grid min-w-0 gap-4 border-0 p-0" [disabled]="busy()">
@@ -410,6 +410,33 @@
             @if (createFieldInvalid('establishmentId')) {
             <p class="m-0 text-xs/copy text-danger" id="create-establishment-error" role="alert">
               {{ createFieldError('establishmentId') }}
+            </p>
+            }
+          </div>
+          <div class="grid gap-1.5">
+            <label for="create-role">Papel</label>
+            <select
+              id="create-role"
+              gfField
+              formControlName="role"
+              required
+              [attr.aria-invalid]="createFieldInvalid('role') ? 'true' : null"
+              [attr.aria-describedby]="
+                'create-role-help' + (createFieldInvalid('role') ? ' create-role-error' : '')
+              "
+            >
+              <option value="Practitioner">Funcionário</option>
+              <option value="Reception">Receção</option>
+              <option value="Admin">Responsável do gabinete</option>
+            </select>
+            <small id="create-role-help">
+              @if (createRoleChoice() === 'Practitioner') { Cria automaticamente um perfil de agenda
+              neste gabinete. } @else { Não cria perfil de agenda automaticamente. Se também atender
+              clientes, pode associar a agenda depois. }
+            </small>
+            @if (createFieldInvalid('role')) {
+            <p class="m-0 text-xs/copy text-danger" id="create-role-error" role="alert">
+              {{ createFieldError('role') }}
             </p>
             }
           </div>

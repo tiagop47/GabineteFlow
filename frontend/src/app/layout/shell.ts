@@ -201,7 +201,7 @@ export class Shell implements OnInit {
         },
         {
           path: '/equipamentos',
-          label: 'Máquinas e equipamentos',
+          label: 'Máquinas',
           icon: 'tag',
           visible: () => this.session.isAdmin(),
         },
@@ -408,34 +408,28 @@ export class Shell implements OnInit {
   /** Keeps Tab / Shift+Tab inside the mobile drawer so keyboard focus never leaves the modal. */
   @HostListener('document:keydown', ['$event'])
   onDocumentKeydown(event: KeyboardEvent): void {
-    if (
-      !this.modalNavOpen() ||
-      event.key !== 'Tab' ||
-      document.querySelector('dialog[open]') ||
-      this.session.reauthenticationRequired() ||
-      this.internalCrash.crashed()
-    )
-      return;
+    if (!this.shouldTrapDrawerTab(event)) return;
     const sidebar = this.sidebar()?.nativeElement;
     if (!sidebar) return;
-    const focusable = Array.from(
-      sidebar.querySelectorAll<HTMLElement>(
-        'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
-      ),
-    ).filter((el) => !el.closest('[hidden]'));
+    const focusable = visibleFocusableElements(sidebar);
     if (focusable.length === 0) return;
-    const first = focusable[0];
-    const last = focusable[focusable.length - 1];
+    const edge = event.shiftKey ? focusable[0] : focusable[focusable.length - 1];
+    const target = event.shiftKey ? focusable[focusable.length - 1] : focusable[0];
     const active = document.activeElement as HTMLElement | null;
-    if (event.shiftKey) {
-      if (!active || active === first || !sidebar.contains(active)) {
-        event.preventDefault();
-        last.focus();
-      }
-    } else if (!active || active === last || !sidebar.contains(active)) {
+    if (!active || active === edge || !sidebar.contains(active)) {
       event.preventDefault();
-      first.focus();
+      target.focus();
     }
+  }
+
+  private shouldTrapDrawerTab(event: KeyboardEvent): boolean {
+    return (
+      this.modalNavOpen() &&
+      event.key === 'Tab' &&
+      !document.querySelector('dialog[open]') &&
+      !this.session.reauthenticationRequired() &&
+      !this.internalCrash.crashed()
+    );
   }
 
   async ngOnInit(): Promise<void> {
@@ -697,4 +691,13 @@ export class Shell implements OnInit {
       this.busyAction.set(null);
     }
   }
+}
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
+function visibleFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.closest('[hidden]'),
+  );
 }
