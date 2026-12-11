@@ -135,9 +135,16 @@ export class BookingEditor implements OnInit {
     );
   }
   requestLeaveConfirmation() {
-    if (this.busy() || this.pendingBooking()) return of(false);
+    if (this.busy()) {
+      this.toast.show('Aguarde o fim da gravação', { duration: 4000 });
+      return of(false);
+    }
+    if (this.pendingBooking()) {
+      this.toast.show('Confirme ou feche a marcação pendente antes de sair', { duration: 4000 });
+      return of(false);
+    }
     this.showDiscardConfirmation();
-    return this.departure.request();
+    return this.departure.request(() => this.confirmDiscard.set(false));
   }
   protected requestClose(): void {
     if (this.busy() || this.pendingBooking()) return;
