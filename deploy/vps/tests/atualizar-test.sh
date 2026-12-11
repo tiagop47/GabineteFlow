@@ -76,6 +76,7 @@ case "$action" in
         echo migrate >> "$TEST_LOG"
         printf 'new-schema\n' > "$TEST_DIRECTORY/schema"
         [[ ${FAIL_MIGRATION:-0} != 1 ]]
+        if [[ ${SIGNAL_TERM_ON_MIGRATE:-0} == 1 ]]; then kill -TERM "$PPID"; fi
         ;;
     stop)
         [[ $* == '--timeout 45 app admin backup' ]] || exit 92
@@ -136,9 +137,15 @@ run_case() {
     cat > "$TEST_DIRECTORY/deploy/vps/backup.sh" <<'BACKUP'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+count_file="$TEST_DIRECTORY/backup.count"
+count=0
+[[ ! -f $count_file ]] || count=$(cat "$count_file")
+count=$((count + 1))
+printf '%s' "$count" > "$count_file"
 echo backup >> "$TEST_LOG"
 [[ ${FAIL_BACKUP:-0} != 1 ]]
 if [[ ${FAIL_FINAL_BACKUP:-0} == 1 ]] && grep -q '^stop-app$' "$TEST_LOG"; then exit 1; fi
+if [[ ${SIGNAL_TERM_ON_BACKUP:-0} == 1 && $count == 2 ]]; then kill -TERM "$PPID"; fi
 BACKUP
     printf '#!/usr/bin/env bash\necho permissions >> "$TEST_LOG"\n' > "$TEST_DIRECTORY/deploy/vps/permissoes-runtime.sh"
     : > "$TEST_LOG"
@@ -206,6 +213,21 @@ run_case verify failure FAIL_VERIFY=1
 grep -q '^rollback$' "$TEST_LOG"
 run_case rollout-after-migration failure SCHEMA_STATUS=2 FAIL_ROLLOUT=1
 ! grep -q '^rollback$' "$TEST_LOG"
+
+# Signals take the same per-phase recovery as errors: SIGTERM during the quiescent backup restarts
+# the previous containers; SIGTERM once migrations started keeps the installation down for resume.
+run_case signal-term failure SCHEMA_STATUS=2 SIGNAL_TERM_ON_BACKUP=1
+grep -q '^stop-app$' "$TEST_LOG"
+grep -q '^start-existing$' "$TEST_LOG"
+! grep -q '^migrate$' "$TEST_LOG"
+grep -q '^stage=resumed$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
+grep -q '^migration_started=false$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
+
+run_case signal-term-migration failure SCHEMA_STATUS=2 SIGNAL_TERM_ON_MIGRATE=1
+grep -q '^migrate$' "$TEST_LOG"
+! grep -Eq '^(start-existing|start-backup|rollback|up-app|admin-migrate)$' "$TEST_LOG"
+grep -q '^migration_started=true$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
+grep -q 'Retome com: sudo bash' "$TEST_DIRECTORY/output"
 run_case locked failure
 [[ ! -s $TEST_LOG ]]
 run_case failed-prune success FAIL_PRUNE=1
@@ -219,4 +241,4 @@ run_case local-images success LOCAL_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
 run_case unlabeled-images success UNLABELED_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
-echo 'Atualizador: 17 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
+echo 'Atualizador: 19 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
