@@ -356,11 +356,16 @@ internal sealed partial class OutboxProcessor
             : 0;
         if (sms && cost is < 1 or > int.MaxValue)
         {
-            RejectBeforeProvider(attempt, "sms_cost_out_of_range");
+            RejectBeforeProvider(attempt, "custo do SMS fora do intervalo");
             return null;
         }
         var reserved = (int)cost;
         var quotaUnits = sms ? reserved : 1;
+        if (sms && attempt.Safeguards.ExceedsDailyLimit(message.Channel, quotaUnits))
+        {
+            RejectBeforeProvider(attempt, "custo do SMS acima do limite diário");
+            return null;
+        }
         if (
             !await attempt.Safeguards.TryConsumeQuotaAsync(
                 message.OrganizationId,

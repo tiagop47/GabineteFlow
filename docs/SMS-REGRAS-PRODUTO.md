@@ -11,7 +11,7 @@ Decisões vigentes do utilizador. Configuração e prova de entrega em [SMS-ATIV
 - Os dados inseridos num SMS (nome, gabinete, profissional, serviço) perdem os acentos fora do GSM-7 (ã, ç, õ, á…) para não passar a mensagem a UCS-2, que custa o dobro; o texto escrito no modelo fica como o gabinete o escreveu. O aniversário usa o primeiro nome.
 - Limite diário atingido adia a mensagem para o dia UTC seguinte, nunca fora das 08:00–21:00 locais do gabinete. Resposta HTTP 429/401/403 do fornecedor não é falha definitiva (nada foi agendado; nova tentativa com intervalo crescente); 408 e 5xx ficam por reconciliar, sem reenvio.
 - Revalidar o contacto atual, horário/estado da consulta, preferências, atividade, licença e configuração antes de enviar. Reagendamentos/cancelamentos retiram mensagens antigas que ainda possam ser impedidas.
-- Escolher «Não enviar» ou trocar o modelo de uma automação de consultas impede o envio de mensagens pendentes do modelo anterior que ainda não tenham chegado ao ponto de submissão. A opção de aniversário é independente.
+- Escolher «Não enviar» numa automação de consultas impede o envio de mensagens pendentes que ainda não tenham chegado ao ponto de submissão; trocar para outro modelo mantém o envio dos lembretes já planeados enquanto o modelo anterior permanecer ativo. A opção de aniversário é independente.
 - A automação de aniversário aparece ativa por defeito; isso não configura o gateway nem autoriza testes em pacientes reais.
 
 ## Conta, saldo e segurança

@@ -9,6 +9,7 @@ import { Session } from '../../core/auth';
 import { ActivityReport, DailySummaryReport } from '../../core/models';
 import { buildDailySummaryCsv, Reports } from './reports';
 import { ReloadProtection } from '../../core/app-update';
+import { ToastService } from '../../shared/ui/toast';
 
 registerLocaleData(localePt);
 
@@ -922,10 +923,12 @@ describe('Estados de leitura dos relatórios', () => {
       enterValue(page.querySelector('input[maxlength="500"]')!, 'Reconferir caixa');
       fixture.detectChanges();
       expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+      const show = vi.spyOn(TestBed.inject(ToastService), 'show');
       button(page, 'Reabrir fecho').click();
       expect(await firstValueFrom(fixture.componentInstance.requestLeaveConfirmation())).toBe(
         false,
       );
+      expect(show).toHaveBeenCalledWith('Aguarde o fim da gravação', { duration: 4000 });
       reopen.error(new HttpErrorResponse({ status: 0 }));
       await fixture.whenStable();
       fixture.detectChanges();

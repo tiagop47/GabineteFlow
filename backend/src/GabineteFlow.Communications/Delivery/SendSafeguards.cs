@@ -18,6 +18,9 @@ internal interface ISendSafeguards
     /// <summary>When the provider of this channel may be tried again; null when it is not blocked.</summary>
     Task<DateTimeOffset?> BlockedUntilAsync(string channel, CancellationToken ct);
 
+    /// <summary>True when a single message's units can never fit in the configured daily limit.</summary>
+    bool ExceedsDailyLimit(string channel, int units) => false;
+
     /// <summary>Counts the message in today's limits of its organization and of the platform, all or nothing.
     /// A retry reuses only a reservation for the same day and number of units.</summary>
     Task<bool> TryConsumeQuotaAsync(
@@ -106,6 +109,12 @@ internal sealed class SendSafeguards(
             ? new DateTimeOffset(value, TimeSpan.Zero)
             : (DateTimeOffset?)null;
         return until > clock.GetUtcNow() ? until : null;
+    }
+
+    public bool ExceedsDailyLimit(string channel, int units)
+    {
+        var (organizationLimit, platformLimit) = limits.For(channel);
+        return units > organizationLimit || units > platformLimit;
     }
 
     public async Task<bool> TryConsumeQuotaAsync(

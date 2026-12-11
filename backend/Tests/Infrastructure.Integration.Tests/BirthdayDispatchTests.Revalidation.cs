@@ -114,6 +114,84 @@ public sealed partial class BirthdayDispatchTests
         Assert.DoesNotContain(scenario.Sms.Sent, x => x.MessageId == planned.Id);
     }
 
+    [PostgresTheory]
+    [InlineData(false, true, "canal desativado")]
+    [InlineData(true, false, "aniversário desligado")]
+    public async Task Disabling_sms_or_birthday_while_credits_are_reserved_stops_the_birthday_send(
+        bool smsEnabled,
+        bool birthdaySmsEnabled,
+        string expectedError
+    )
+    {
+        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        await using var factory = scenario.Factory;
+        scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
+        await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
+        var planned = Assert.Single(await MessagesAsync(scenario));
+
+        CommunicationSettings originalSettings;
+        await using (var readScope = factory.Services.CreateAsyncScope())
+        {
+            var db = readScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            originalSettings = await db.Set<CommunicationSettings>()
+                .AsNoTracking()
+                .SingleAsync(x => x.ClinicId == fixture.ClinicId);
+        }
+
+        scenario
+            .Credits.Setup(x =>
+                x.TryReserveAsync(
+                    scenario.Organization,
+                    planned.Id,
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Returns(async () =>
+            {
+                await using var scope = factory.Services.CreateAsyncScope();
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var current = await db.Set<CommunicationSettings>()
+                    .SingleAsync(x => x.ClinicId == fixture.ClinicId);
+                current.Change(
+                    smsEnabled,
+                    current.EmailEnabled,
+                    current.SmsSender,
+                    current.ConfirmationTemplateId,
+                    current.ReminderTemplateId,
+                    current.ReminderHoursBefore,
+                    current.RescheduleTemplateId,
+                    current.CancellationTemplateId,
+                    current.QuietHoursStart,
+                    current.QuietHoursEnd,
+                    scenario.Clock.Now,
+                    birthdaySmsEnabled
+                );
+                await db.SaveChangesAsync();
+                return true;
+            });
+
+        try
+        {
+            await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+            var failed = Assert.Single(await MessagesAsync(scenario));
+            Assert.Equal(planned.Id, failed.Id);
+            Assert.Equal(OutboxMessageStatus.Failed, failed.Status);
+            Assert.Contains(expectedError, failed.LastError);
+            Assert.DoesNotContain(scenario.Sms.Sent, x => x.MessageId == planned.Id);
+        }
+        finally
+        {
+            // The clinic settings are shared by the other birthday tests in this fixture.
+            await using var restoreScope = factory.Services.CreateAsyncScope();
+            var db = restoreScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var current = await db.Set<CommunicationSettings>()
+                .SingleAsync(x => x.ClinicId == fixture.ClinicId);
+            db.Entry(current).CurrentValues.SetValues(originalSettings);
+            await db.SaveChangesAsync();
+        }
+    }
+
     private static async Task ChangeBirthdaySourceAsync(Scenario scenario, bool linked, int? replacementYear)
     {
         await using var scope = scenario.Factory.Services.CreateAsyncScope();

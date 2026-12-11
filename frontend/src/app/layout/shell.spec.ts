@@ -455,6 +455,66 @@ describe('Shell — ações da conta', () => {
     },
   );
 
+  it.each(['formulário', 'cesto do POS'])(
+    'pede confirmação antes de terminar a sessão com %s por guardar',
+    async (draft) => {
+      const logout = vi.fn().mockResolvedValue(undefined);
+      TestBed.configureTestingModule({
+        imports: [Shell],
+        providers: [
+          provideRouter([]),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: Auth, useValue: { logout } },
+          { provide: Branding, useValue: { custom: () => false, name: () => 'GabineteFlow' } },
+          { provide: ClinicApi, useValue: { communicationsHealth: () => of({ warnings: [] }) } },
+        ],
+      });
+      TestBed.inject(Session).user.set({
+        id: 'user',
+        name: 'Ana',
+        roles: ['Admin'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+      });
+      const router = TestBed.inject(Router);
+      const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const fixture = TestBed.createComponent(Shell);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      if (draft === 'formulário') {
+        const form = document.createElement('form');
+        form.className = 'ng-dirty';
+        root.querySelector('main')!.append(form);
+      } else {
+        vi.spyOn(TestBed.inject(ReloadProtection), 'blocked').mockReturnValue(true);
+      }
+      const logoutButton = root.querySelector<HTMLButtonElement>('[aria-label="Terminar sessão"]')!;
+      const dialogButton = (label: string) =>
+        Array.from(root.querySelectorAll<HTMLButtonElement>('dialog button')).find(
+          (button) => button.textContent?.trim() === label,
+        )!;
+      logoutButton.click();
+      fixture.detectChanges();
+      expect(root.querySelector('dialog')?.textContent).toContain('Terminar sessão?');
+      expect(root.querySelector('dialog')?.textContent).toContain('Tem trabalho por guardar');
+      expect(logout).not.toHaveBeenCalled();
+
+      dialogButton('Continuar a trabalhar').click();
+      fixture.detectChanges();
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(logout).not.toHaveBeenCalled();
+
+      logoutButton.click();
+      fixture.detectChanges();
+      dialogButton('Terminar sessão mesmo assim').click();
+      await fixture.whenStable();
+      expect(logout).toHaveBeenCalledOnce();
+      expect(navigate).toHaveBeenCalledWith(['/entrar']);
+    },
+  );
+
   it('mostra rótulos A bloquear… e A terminar… enquanto as ações do rodapé decorrem', async () => {
     let resolveLock!: () => void;
     let resolveLogout!: () => void;

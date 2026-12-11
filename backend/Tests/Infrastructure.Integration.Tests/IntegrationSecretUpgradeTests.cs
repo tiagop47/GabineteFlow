@@ -3,8 +3,12 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure.Integrations;
 using Microsoft.AspNetCore.DataProtection;
@@ -12,6 +16,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
@@ -76,6 +81,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         {
             using var provider = new ServiceCollection()
                 .AddScoped(_ => Database())
+                .AddSingleton<IOrganizationModules>(new FixedXdModules(organization.Id, licensed: true))
                 .AddSingleton(keys)
                 .BuildServiceProvider();
             var reader = new EstablishmentXdService(
@@ -120,6 +126,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         await database.SaveChangesAsync();
         using var provider = new ServiceCollection()
             .AddScoped(_ => Database())
+            .AddSingleton<IOrganizationModules>(new FixedXdModules(organization.Id, licensed: true))
             .AddSingleton(Protection())
             .BuildServiceProvider();
         EstablishmentXdService ResolveXd() =>
@@ -147,6 +154,112 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         await Assert.ThrowsAsync<XdNotConfiguredException>(() =>
             xd.WriteCustomerContactAsync(7, "C7", XdContactField.Email, null, "ana@exemplo.pt", default)
         );
+    }
+
+    [PostgresFact]
+    public async Task Revoked_xd_module_disables_establishment_xd_and_cash_reconciliation()
+    {
+        await using var database = Database();
+        var organization = Organization();
+        var establishment = new Establishment(
+            Guid.NewGuid(),
+            organization.Id,
+            "XD licence test",
+            "Europe/Lisbon",
+            DateTimeOffset.UtcNow
+        );
+        var connection = new IntegrationConnection(
+            Guid.NewGuid(),
+            organization.Id,
+            "XD licence",
+            IntegrationProvider.Xd,
+            IntegrationConfigSerializer.Serialize(
+                new("xd.invalid", 3308, "xd", "test-user", "xd-test-secret", 1, ContactWriteEnabled: true)
+            ),
+            DateTimeOffset.UtcNow
+        );
+        connection.MarkVerified(new DateTimeOffset(2026, 10, 1, 10, 0, 0, TimeSpan.Zero));
+        database.Organizations.Add(organization);
+        database.Establishments.Add(establishment);
+        database.IntegrationConnections.Add(connection);
+        database.EstablishmentIntegrations.Add(new(establishment.Id, connection.Id));
+        await database.SaveChangesAsync();
+
+        var licensed = new FixedXdModules(organization.Id, licensed: true);
+        using var provider = new ServiceCollection()
+            .AddScoped(_ => Database())
+            .AddSingleton<IOrganizationModules>(licensed)
+            .AddSingleton(Protection())
+            .BuildServiceProvider();
+        EstablishmentXdService ResolveXd() =>
+            new(
+                new ClinicContext(establishment.Id, "test"),
+                provider.GetRequiredService<IServiceScopeFactory>(),
+                NullLoggerFactory.Instance,
+                NullLogger<EstablishmentXdService>.Instance
+            );
+
+        var active = ResolveXd();
+        Assert.True(active.Capabilities.Configured);
+        Assert.True(active.Capabilities.Documents);
+        Assert.Equal(connection.Id, active.ConnectionId);
+
+        // Revoking XdSync turns the establishment XD service unavailable even while the connection stays active.
+        licensed.Licensed = false;
+        var revoked = ResolveXd();
+        Assert.False(revoked.Capabilities.Configured);
+        Assert.False(revoked.Capabilities.Documents);
+        Assert.Equal(Guid.Empty, revoked.ConnectionId);
+        await Assert.ThrowsAsync<XdNotConfiguredException>(() =>
+            revoked.GetDailyTotalsAsync(new DateOnly(2026, 10, 22), default)
+        );
+
+        var store = new Mock<IClinicRepository>();
+        store
+            .Setup(x => x.GetWorkspaceAsync(establishment.Id, default))
+            .ReturnsAsync(new WorkspaceView(establishment.Id, "XD licence test", "Europe/Lisbon"));
+        store
+            .Setup(x =>
+                x.ListCashMovementsAsync(
+                    establishment.Id,
+                    new DateOnly(2026, 10, 22),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    default
+                )
+            )
+            .ReturnsAsync([
+                new CashMovementView(
+                    Guid.NewGuid(),
+                    null,
+                    null,
+                    null,
+                    CashMovementType.Income,
+                    PaymentMethod.Card,
+                    45m,
+                    "Pagamento sintético",
+                    new DateTimeOffset(2026, 10, 22, 12, 0, 0, TimeSpan.Zero),
+                    "test"
+                ),
+            ]);
+
+        var reconciliation = await new CashRegisterApplicationService(
+            store.Object,
+            revoked,
+            TimeProvider.System
+        ).GetCashReconciliationAsync(establishment.Id, "2026-10-22", default);
+        Assert.False(reconciliation.XdConnected);
+        Assert.Equal(0m, reconciliation.XdTotal);
+        Assert.Empty(reconciliation.XdTotalsByMethod);
+        Assert.Empty(reconciliation.XdTotalsByEmployee!);
+    }
+
+    private sealed class FixedXdModules(Guid organizationId, bool licensed) : IOrganizationModules
+    {
+        public bool Licensed { get; set; } = licensed;
+
+        public Task<bool> HasModuleAsync(Guid orgId, string module, CancellationToken ct) =>
+            Task.FromResult(orgId == organizationId && module == ModuleCatalog.XdSync && Licensed);
     }
 
     [PostgresFact]

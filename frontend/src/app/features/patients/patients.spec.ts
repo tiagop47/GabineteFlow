@@ -225,6 +225,43 @@ describe('Lista de clientes', () => {
     ).toBe('');
   });
 
+  it.each([
+    ['912 345 678', '+351', '912345678', ''],
+    ['00351 912345678', '+351', '912345678', ''],
+    ['212345678', '+351', '', '212345678'],
+    ['501 234 567', '+351', '', '501234567'],
+    ['12345', '+351', '', ''],
+    ['712345678', '+351', '', ''],
+  ])(
+    'classifica a pesquisa numérica «%s» em telemóvel, NIF ou vazio sem confundir NIF com telemóvel',
+    (query, expectedCode, expectedPhone, expectedTaxNumber) => {
+      const { fixture, element } = setup(() => of(empty));
+      const input = element.querySelector<HTMLInputElement>('input[type="search"]')!;
+      input.value = query;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      const create = Array.from(element.querySelectorAll('button')).find((button) =>
+        button.textContent?.includes('Novo cliente'),
+      )!;
+      create.click();
+      fixture.detectChanges();
+      expect(
+        element.querySelector<HTMLInputElement>('dialog input[formcontrolname="name"]')?.value,
+      ).toBe('');
+      expect(
+        element.querySelector<HTMLSelectElement>('dialog select[formcontrolname="countryCode"]')
+          ?.value,
+      ).toBe(expectedCode);
+      expect(
+        element.querySelector<HTMLInputElement>('dialog input[formcontrolname="phone"]')?.value,
+      ).toBe(expectedPhone);
+      expect(
+        element.querySelector<HTMLInputElement>('dialog input[formcontrolname="taxNumber"]')?.value,
+      ).toBe(expectedTaxNumber);
+      fixture.destroy();
+    },
+  );
+
   it('recupera pesquisa e página ao voltar da ficha, sem as guardar no URL', async () => {
     const { harness, load } = await openSecondPageOfSearch();
     const router = TestBed.inject(Router);

@@ -104,7 +104,7 @@ export class Shell implements OnInit {
   protected readonly accountActionError = signal('');
   protected readonly switcherError = signal('');
   protected readonly busyAction = signal<'lock' | 'logout' | null>(null);
-  protected readonly confirmLock = signal(false);
+  protected readonly confirmAccountAction = signal<'lock' | 'logout' | null>(null);
   protected readonly busy = computed(() => this.busyAction() !== null);
   protected readonly routeAnnouncement = signal('');
   protected readonly isSwitcherOpen = signal(false);
@@ -263,7 +263,7 @@ export class Shell implements OnInit {
   protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
   /** One modal at a time: while the support dialog is open, the drawer stays visible but stops being one. */
   protected readonly drawerModal = computed(
-    () => this.modalNavOpen() && !this.supportOpen() && !this.confirmLock(),
+    () => this.modalNavOpen() && !this.supportOpen() && !this.confirmAccountAction(),
   );
 
   protected readonly currentUrl = signal(this.router.url);
@@ -631,17 +631,18 @@ export class Shell implements OnInit {
     page: SwitchablePage | null,
     change: () => Promise<void>,
   ): Promise<void> {
-    if (page?.hasUnsavedChanges && page.requestLeaveConfirmation) {
-      if (!page.hasUnsavedChanges()) return change();
+    if (page?.hasUnsavedChanges?.() && page.requestLeaveConfirmation) {
       this.closeSwitcher();
       const leave = await firstValueFrom(page.requestLeaveConfirmation(), { defaultValue: false });
-      if (leave) return change();
-      this.keepEstablishment();
-    } else if (this.reloadProtection.blocked() || document.querySelector('form.ng-dirty')) {
-      this.switcherError.set('Guarde ou descarte as alterações antes de mudar de gabinete.');
-    } else {
-      await change();
+      if (leave) await change();
+      else this.keepEstablishment();
+      return;
     }
+    if (this.reloadProtection.blocked() || document.querySelector('form.ng-dirty')) {
+      this.switcherError.set('Guarde ou descarte as alterações antes de mudar de gabinete.');
+      return;
+    }
+    await change();
   }
 
   private keepEstablishment(): void {
@@ -649,8 +650,28 @@ export class Shell implements OnInit {
     setTimeout(() => this.switcherButton()?.nativeElement.focus());
   }
 
+  private hasUnsavedWork(): boolean {
+    const outlet = this.outlet();
+    const page = outlet?.isActivated ? (outlet.component as SwitchablePage) : null;
+    return Boolean(
+      this.reloadProtection.blocked() ||
+      document.querySelector('form.ng-dirty') ||
+      page?.hasUnsavedChanges?.(),
+    );
+  }
+
   async logout(): Promise<void> {
+    if (this.busy() || this.confirmAccountAction()) return;
+    if (this.hasUnsavedWork()) {
+      this.confirmAccountAction.set('logout');
+      return;
+    }
+    await this.performLogout();
+  }
+
+  protected async performLogout(): Promise<void> {
     if (this.busy()) return;
+    this.confirmAccountAction.set(null);
     this.busyAction.set('logout');
     this.accountActionError.set('');
     try {
@@ -664,15 +685,9 @@ export class Shell implements OnInit {
   }
 
   async lockScreen(): Promise<void> {
-    if (this.busy() || this.confirmLock()) return;
-    const outlet = this.outlet();
-    const page = outlet?.isActivated ? (outlet.component as SwitchablePage) : null;
-    if (
-      this.reloadProtection.blocked() ||
-      document.querySelector('form.ng-dirty') ||
-      page?.hasUnsavedChanges?.()
-    ) {
-      this.confirmLock.set(true);
+    if (this.busy() || this.confirmAccountAction()) return;
+    if (this.hasUnsavedWork()) {
+      this.confirmAccountAction.set('lock');
       return;
     }
     await this.lockWorkspace();
@@ -680,7 +695,7 @@ export class Shell implements OnInit {
 
   protected async lockWorkspace(): Promise<void> {
     if (this.busy()) return;
-    this.confirmLock.set(false);
+    this.confirmAccountAction.set(null);
     this.busyAction.set('lock');
     this.accountActionError.set('');
     try {

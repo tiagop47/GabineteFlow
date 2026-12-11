@@ -708,4 +708,41 @@ describe('Criar cliente durante uma marcação', () => {
     fill('serviceId', 'service');
     expect(input('practitionerId').value).toBe('p2');
   });
+
+  it('mostra aviso ao recusar sair com gravação ou marcação pendente e fecha o diálogo se a navegação cancelar', async () => {
+    mount(patient);
+    const toast = TestBed.inject(ToastService);
+    const show = vi.spyOn(toast, 'show');
+
+    // Navigation cancelled while discard dialog is open closes the dialog cleanly.
+    const sub = fixture.componentInstance.requestLeaveConfirmation().subscribe();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Descartar a marcação?');
+    sub.unsubscribe();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Descartar a marcação?');
+
+    // Busy refusal shows a short toast instead of failing silently.
+    const pendingBook = new Subject<unknown>();
+    api.book.mockReturnValueOnce(pendingBook);
+    fill('serviceId', 'service');
+    fill('practitionerId', 'practitioner');
+    const submitting = fixture.componentInstance.submit();
+    fixture.detectChanges();
+    let allowed: boolean | undefined;
+    fixture.componentInstance.requestLeaveConfirmation().subscribe((v) => (allowed = v));
+    expect(allowed).toBe(false);
+    expect(show).toHaveBeenCalledWith('Aguarde o fim da gravação', { duration: 4000 });
+
+    // Uncertain pendingBooking also shows a toast instead of failing silently.
+    show.mockClear();
+    pendingBook.error(new HttpErrorResponse({ status: 0 }));
+    await submitting;
+    fixture.detectChanges();
+    fixture.componentInstance.requestLeaveConfirmation().subscribe((v) => (allowed = v));
+    expect(allowed).toBe(false);
+    expect(show).toHaveBeenCalledWith('Confirme ou feche a marcação pendente antes de sair', {
+      duration: 4000,
+    });
+  });
 });
