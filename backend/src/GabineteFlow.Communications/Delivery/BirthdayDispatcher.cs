@@ -93,7 +93,8 @@ internal sealed class BirthdayDispatcher(
         Dictionary<Guid, Guid> LastVisits,
         HashSet<Guid> SendingClinics,
         Dictionary<Guid, BirthdayConsent> Preferences,
-        HashSet<string> ExistingKeys
+        HashSet<string> ExistingKeys,
+        HashSet<string> ReplannableKeys
     );
 
     internal sealed record BirthdayCandidate(
@@ -259,7 +260,7 @@ internal sealed class BirthdayDispatcher(
                     IncrementCount(counts, skipReason);
                     continue;
                 }
-                if (await TryQueueBirthdayMessageAsync(db, candidate!, pageContext.ExistingKeys, counts, ct))
+                if (await TryQueueBirthdayMessageAsync(db, candidate!, pageContext, counts, ct))
                     queued++;
             }
             if (patients.Count < pageSize)
@@ -393,17 +394,18 @@ internal sealed class BirthdayDispatcher(
                 BirthdaySchedule.Key(clinicContext.OrganizationId, id, clinicContext.Window.Day.Year)
             )
             .ToArray();
-        var existingKeys = (
-            await db.Set<OutboxMessage>()
-                .AsNoTracking()
-                .Where(x =>
-                    x.OrganizationId == clinicContext.OrganizationId
-                    && x.Channel == "sms"
-                    && keys.Contains(x.EventKey)
-                )
-                .Select(x => x.EventKey)
-                .ToListAsync(ct)
-        ).ToHashSet(StringComparer.Ordinal);
+        var replannable = BirthdayReplanning
+            .EligibleRows(db, clinicContext.OrganizationId)
+            .Where(x => x.ExpiresAt <= clinicContext.Window.Noon);
+        var existing = await db.Set<OutboxMessage>()
+            .AsNoTracking()
+            .Where(x =>
+                x.OrganizationId == clinicContext.OrganizationId
+                && x.Channel == "sms"
+                && keys.Contains(x.EventKey)
+            )
+            .Select(x => new { x.EventKey, CanReplan = replannable.Any(row => row.Id == x.Id) })
+            .ToListAsync(ct);
 
         return new BirthdayPageContext(
             linkedPatientIds,
@@ -412,7 +414,8 @@ internal sealed class BirthdayDispatcher(
             lastVisits,
             sendingClinics,
             preferences,
-            existingKeys
+            existing.Where(x => !x.CanReplan).Select(x => x.EventKey).ToHashSet(StringComparer.Ordinal),
+            existing.Where(x => x.CanReplan).Select(x => x.EventKey).ToHashSet(StringComparer.Ordinal)
         );
     }
 
@@ -594,7 +597,7 @@ internal sealed class BirthdayDispatcher(
     private static async Task<bool> TryQueueBirthdayMessageAsync(
         DbContext db,
         BirthdayCandidate candidate,
-        HashSet<string> existingKeys,
+        BirthdayPageContext pageContext,
         Dictionary<string, int> counts,
         CancellationToken ct
     )
@@ -617,11 +620,19 @@ internal sealed class BirthdayDispatcher(
             expiresAt: candidate.End,
             createdAt: candidate.Now
         );
+        if (pageContext.ReplannableKeys.Contains(candidate.EventKey))
+        {
+            var replanned = await BirthdayReplanning.TryRescheduleAsync(db, message, ct);
+            pageContext.ExistingKeys.Add(candidate.EventKey);
+            IncrementCount(counts, replanned ? "Reagendados" : "Já agendados neste ano");
+            return replanned;
+        }
+
         db.Set<OutboxMessage>().Add(message);
         try
         {
             await db.SaveChangesAsync(ct);
-            existingKeys.Add(candidate.EventKey);
+            pageContext.ExistingKeys.Add(candidate.EventKey);
             IncrementCount(counts, "Agendados");
             return true;
         }
@@ -629,7 +640,7 @@ internal sealed class BirthdayDispatcher(
             when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
             db.Entry(message).State = EntityState.Detached;
-            existingKeys.Add(candidate.EventKey);
+            pageContext.ExistingKeys.Add(candidate.EventKey);
             IncrementCount(counts, "Já agendados neste ano");
             return false;
         }
