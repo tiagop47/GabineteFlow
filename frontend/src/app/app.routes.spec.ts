@@ -1,10 +1,33 @@
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, UrlTree } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { Subject } from 'rxjs';
 import { administrator, Session } from './core/auth';
 import { ToastService } from './shared/ui/toast';
 import { routes } from './app.routes';
 import { PublicHome } from './features/online-booking/public-home';
 import { EquipmentPage } from './features/equipment/equipment';
+
+@Component({ template: 'Página com rascunho', changeDetection: ChangeDetectionStrategy.OnPush })
+class DraftTestPage {
+  readonly pending = signal(false);
+  private readonly answer = new Subject<boolean>();
+  hasUnsavedChanges() {
+    return true;
+  }
+  requestLeaveConfirmation() {
+    this.pending.set(true);
+    return this.answer;
+  }
+  chooseLeave(leave: boolean) {
+    this.pending.set(false);
+    this.answer.next(leave);
+  }
+}
+
+@Component({ template: 'Outra página', changeDetection: ChangeDetectionStrategy.OnPush })
+class DestinationTestPage {}
 
 describe('Rotas públicas da aplicação', () => {
   it('expõe g/:slug de forma anónima, fora do shell autenticado e com carregamento lazy', async () => {
@@ -49,4 +72,84 @@ describe('Rotas públicas da aplicação', () => {
     const component = await route!.loadComponent!();
     expect(component).toBe(EquipmentPage);
   });
+
+  it('volta a verificar o acesso de todas as páginas protegidas depois de mudar de gabinete', () => {
+    const shell = routes.find((r) => r.path === '' && r.loadComponent);
+    const guarded = shell?.children?.filter((r) => r.canActivate?.length) ?? [];
+    expect(guarded.map((r) => r.path)).toEqual(
+      expect.arrayContaining(['vendas', 'vendas/historico', 'artigos', 'marcacao-online']),
+    );
+    const stale = guarded.filter((r) => r.runGuardsAndResolvers !== 'always').map((r) => r.path);
+    expect(stale).toEqual([]);
+  });
+});
+
+describe('Saída das páginas com rascunhos', () => {
+  function configure(path: string) {
+    const shell = routes.find((route) => route.path === '' && route.loadComponent);
+    const guarded = shell?.children?.find((route) => route.path === path);
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          {
+            path,
+            component: DraftTestPage,
+            canDeactivate: guarded?.canDeactivate,
+            runGuardsAndResolvers: 'always',
+          },
+          ...['hoje', 'bloqueado', 'entrar', 'assinar', 'estabelecimentos'].map((destination) => ({
+            path: destination,
+            component: DestinationTestPage,
+          })),
+        ]),
+      ],
+    });
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'employee',
+      name: 'Receção',
+      roles: ['Reception'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    return session;
+  }
+
+  it.each(['agenda', 'horarios', 'relatorios'])(
+    'mantém /%s ao rejeitar a saída e navega quando o utilizador confirma',
+    async (path) => {
+      configure(path);
+      const harness = await RouterTestingHarness.create();
+      const page = await harness.navigateByUrl('/' + path, DraftTestPage);
+      const router = TestBed.inject(Router);
+
+      await router.navigateByUrl('/' + path + '?date=2030-01-07');
+      expect(page.pending()).toBe(false);
+
+      const denied = router.navigateByUrl('/hoje');
+      await vi.waitFor(() => expect(page.pending()).toBe(true));
+      page.chooseLeave(false);
+      expect(await denied).toBe(false);
+      expect(router.url).toBe('/' + path + '?date=2030-01-07');
+
+      const allowed = router.navigateByUrl('/hoje');
+      await vi.waitFor(() => expect(page.pending()).toBe(true));
+      page.chooseLeave(true);
+      expect(await allowed).toBe(true);
+      expect(router.url).toBe('/hoje');
+    },
+  );
+
+  it.each(['bloqueado', 'entrar', 'assinar', 'estabelecimentos', 'hoje'])(
+    'deixa passar /%s diretamente em bloqueio, saída, assinatura, seleção de gabinete ou sem sessão',
+    async (destination) => {
+      const session = configure('agenda');
+      const harness = await RouterTestingHarness.create();
+      const page = await harness.navigateByUrl('/agenda', DraftTestPage);
+      if (destination === 'hoje') session.user.set(null);
+      await harness.navigateByUrl('/' + destination, DestinationTestPage);
+      expect(page.pending()).toBe(false);
+    },
+  );
 });

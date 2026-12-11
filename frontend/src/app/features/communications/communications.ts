@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
@@ -25,6 +26,8 @@ import {
 } from '@angular/forms';
 import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
 import { Session } from '../../core/auth';
+import { ClinicApi } from '../../core/clinic-api';
+import { CommunicationsHealth } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { ListPages, paged } from '../../shared/paged';
 import { Dialog } from '../../shared/dialog';
@@ -234,6 +237,9 @@ export class Communications implements OnInit {
       false,
   );
   protected readonly templates = signal<MessageTemplate[]>([]);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly clinicApi = inject(ClinicApi);
+  protected readonly recentFailures = signal<CommunicationsHealth['recentFailures']>([]);
   protected readonly logs = signal<CommunicationLog[]>([]);
   protected readonly logPages = paged(() => this.logs());
   protected readonly settings = signal<CommunicationSettings | null>(null);
@@ -384,7 +390,16 @@ export class Communications implements OnInit {
   }
 
   protected loadLogs(): Promise<void> {
-    return this.read<CommunicationLog[]>('logs', this.logsRead, (logs) => this.logs.set(logs));
+    return this.read<CommunicationLog[]>('logs', this.logsRead, (logs) => {
+      this.logs.set(logs);
+      this.clinicApi
+        .communicationsHealth()
+        .pipe(takeUntilDestroyed(this.destroyRef))
+        .subscribe({
+          next: (health) => this.recentFailures.set(health.recentFailures ?? []),
+          error: () => this.recentFailures.set([]),
+        });
+    });
   }
 
   /** In-flight reads, so a waiting save can await a load already started by ngOnInit. */

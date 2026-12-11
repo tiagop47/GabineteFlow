@@ -3,7 +3,7 @@ import { registerLocaleData } from '@angular/common';
 import localePt from '@angular/common/locales/pt-PT';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
-import { of, Subject, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { ActivityReport, DailySummaryReport } from '../../core/models';
@@ -375,8 +375,14 @@ describe('Operador na conferência de caixa', () => {
     const submit = page.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 
     expect(fields.map((input) => input.value)).toEqual(['', '', '']);
-    expect(submit.disabled).toBe(true);
-    await fixture.componentInstance.submitBlindClose();
+    expect(submit.disabled).toBe(false);
+    submit.click();
+    fixture.detectChanges();
+    expect(fields.map((field) => field.getAttribute('aria-invalid'))).toEqual([
+      'true',
+      'true',
+      'true',
+    ]);
     expect(api.blindCashClose).not.toHaveBeenCalled();
 
     for (const input of fields) {
@@ -712,6 +718,103 @@ describe('Estados de leitura dos relatórios', () => {
     });
   });
 
+  it('pede confirmação para sair com uma contagem de outro dia e conserva o rascunho', async () => {
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const date = page.querySelector<HTMLInputElement>('input[type="date"]')!;
+    const originalDate = date.value;
+    const cash = page.querySelector<HTMLInputElement>('[formcontrolname="countedCash"]')!;
+    enterValue(cash, '12.50');
+    enterValue(date, '2026-10-18', 'change');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(cash.value).toBe('');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    const keep = firstValueFrom(fixture.componentInstance.requestLeaveConfirmation());
+    fixture.detectChanges();
+    expect(page.querySelector('dialog')?.textContent).toContain(
+      'Descartar alterações do fecho de caixa',
+    );
+    button(page, 'Continuar nos relatórios').click();
+    expect(await keep).toBe(false);
+    enterValue(date, originalDate, 'change');
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(cash.value).toBe('12.5');
+
+    const discard = firstValueFrom(fixture.componentInstance.requestLeaveConfirmation());
+    fixture.detectChanges();
+    button(page, 'Descartar e sair').click();
+    expect(await discard).toBe(true);
+  });
+
+  it('mostra erros nos três valores em falta ao tentar fechar a caixa', async () => {
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const submit = button(page, 'Conferir e gerar relatório de fecho');
+    expect(submit.disabled).toBe(false);
+    submit.click();
+    fixture.detectChanges();
+    const fields = Array.from(page.querySelectorAll<HTMLInputElement>('form input[type="number"]'));
+    expect(fields).toHaveLength(3);
+    for (const field of fields) {
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(
+        page.querySelector('#' + field.getAttribute('aria-describedby'))?.textContent,
+      ).toContain('Indique');
+    }
+    expect(api.blindCashClose).not.toHaveBeenCalled();
+  });
+
+  it('conserva o formulário e os valores quando o fecho é recusado com 400', async () => {
+    api.blindCashClose.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 400 })));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const fields = Array.from(page.querySelectorAll<HTMLInputElement>('form input[type="number"]'));
+    fields.forEach((field) => enterValue(field, '12.50'));
+    fixture.detectChanges();
+    button(page, 'Conferir e gerar relatório de fecho').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.querySelector('form')?.hidden).toBe(false);
+    expect(fields.map((field) => field.value)).toEqual(['12.50', '12.50', '12.50']);
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('Verifique os dados');
+    expect(page.textContent).not.toContain('Consulte o fecho guardado para confirmar');
+  });
+
+  it('mostra a data e hora do fecho no fuso do gabinete mesmo quando muda o dia UTC', async () => {
+    TestBed.inject(Session).user.update((user) => ({ ...user!, timeZone: 'Atlantic/Azores' }));
+    api.cashClosure.mockReturnValue(of({ ...savedClose, closedAt: '2026-11-18T00:52:00Z' }));
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('17/11/2026 23:52');
+  });
+
+  it('abre o teclado decimal nos três campos da contagem', async () => {
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(
+      Array.from(page.querySelectorAll<HTMLInputElement>('form input[type="number"]')).map(
+        (input) => input.inputMode,
+      ),
+    ).toEqual(['decimal', 'decimal', 'decimal']);
+  });
+
   it('só mostra o formulário de fecho depois de a API confirmar a ausência de fecho', async () => {
     const pending = new Subject<unknown>();
     api.cashClosure.mockReturnValue(pending);
@@ -806,8 +909,9 @@ describe('Estados de leitura dos relatórios', () => {
 
   it('protege a reabertura e as duas impressões durante a recuperação após falha', async () => {
     const verify = new Subject<unknown>();
+    const reopen = new Subject<unknown>();
     api.cashClosure.mockReturnValueOnce(of(savedClose)).mockReturnValueOnce(verify);
-    api.reopenCashClosure.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    api.reopenCashClosure.mockReturnValue(reopen);
     const fixture = TestBed.createComponent(Reports);
     fixture.detectChanges();
     await fixture.whenStable();
@@ -817,7 +921,12 @@ describe('Estados de leitura dos relatórios', () => {
     try {
       enterValue(page.querySelector('input[maxlength="500"]')!, 'Reconferir caixa');
       fixture.detectChanges();
+      expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
       button(page, 'Reabrir fecho').click();
+      expect(await firstValueFrom(fixture.componentInstance.requestLeaveConfirmation())).toBe(
+        false,
+      );
+      reopen.error(new HttpErrorResponse({ status: 0 }));
       await fixture.whenStable();
       fixture.detectChanges();
       expect(page.querySelector('gf-alert')?.textContent).toContain('Consulte o fecho guardado');
@@ -849,6 +958,7 @@ describe('Estados de leitura dos relatórios', () => {
 
   it.each([
     [0, savedClose],
+    [503, savedClose],
     [409, null],
   ] as const)(
     'confirma o estado persistido após falha de gravação HTTP %s',
@@ -883,7 +993,13 @@ describe('Estados de leitura dos relatórios', () => {
       await fixture.whenStable();
       fixture.detectChanges();
       expect(form.hidden).toBe(true);
-      expect(page.querySelector('gf-alert')?.textContent).toContain('Consulte o fecho guardado');
+      const message = page.querySelector('gf-alert')?.textContent;
+      if (status === 409) {
+        expect(message).toContain('A operação entrou em conflito');
+        expect(message).not.toContain('Consulte o fecho guardado');
+      } else {
+        expect(message).toContain('Consulte o fecho guardado');
+      }
       await fixture.componentInstance.submitBlindClose();
       button(page, 'Tentar novamente').click();
       fixture.detectChanges();

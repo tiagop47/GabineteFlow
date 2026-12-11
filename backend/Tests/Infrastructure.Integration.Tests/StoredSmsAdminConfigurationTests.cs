@@ -49,7 +49,7 @@ public sealed class StoredSmsAdminConfigurationTests(PostgresFixture fixture) : 
                         "TEST",
                         mode,
                         1,
-                        int.MaxValue,
+                        1000,
                         1,
                         int.MaxValue
                     ),
@@ -70,7 +70,7 @@ public sealed class StoredSmsAdminConfigurationTests(PostgresFixture fixture) : 
             Assert.Equal(endpoint, account["USendit:Endpoint"]);
             Assert.Equal(mode, account["Communications:Delivery:Mode"]);
             Assert.Equal("1", account["USendit:CreditsPerSegmentPortugal"]);
-            Assert.Equal("2147483647", account["USendit:CreditsPerSegmentInternational"]);
+            Assert.Equal("1000", account["USendit:CreditsPerSegmentInternational"]);
             Assert.Equal("1", account["Communications:Limits:SmsCreditsPerOrganizationPerDay"]);
             Assert.Equal("2147483647", account["Communications:Limits:SmsCreditsPlatformPerDay"]);
         }

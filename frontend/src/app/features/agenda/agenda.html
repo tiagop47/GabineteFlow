@@ -148,7 +148,7 @@
           Lista
         </button>
       </div>
-      @if (canReadBoard()) {
+      @if (canReadBoard() && !narrowGrid()) {
       <label
         class="min-w-0 max-md:basis-full md:w-48"
         [class.max-md:order-last]="!compactToolbar()"

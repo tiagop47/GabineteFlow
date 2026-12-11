@@ -10,6 +10,7 @@ import { PatientPortalSessionSync } from './patient-portal-session-sync';
 describe('Área de cliente', () => {
   const endpoint = '/api/patient-portal/session/gabinete';
   const bookingPage = '/api/public/booking/gabinete';
+  const publicPhone = '+351 210 000 100';
   const privacy = '/api/public/booking/gabinete/privacy';
   const packsEndpoint = '/api/public/patient-portal/gabinete/packs';
   const equipmentEndpoint = '/api/public/patient-portal/gabinete/equipment';
@@ -35,6 +36,13 @@ describe('Área de cliente', () => {
 
   async function settle() {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+    for (const request of http.match(
+      (candidate) =>
+        candidate.method === 'GET' && /\/api\/public\/booking\/[^/]+\/home$/.test(candidate.url),
+    )) {
+      request.flush({ clinicName: 'Gabinete de teste', contacts: { phone: publicPhone } });
+    }
     fixture.detectChanges();
   }
 
@@ -100,6 +108,32 @@ describe('Área de cliente', () => {
     http.verify();
     history.replaceState(null, '', previousUrl);
     fixture.destroy();
+  });
+
+  it('liga para o telefone público do estabelecimento para alterar ou cancelar um pedido próximo', async () => {
+    const root = await openAuthenticatedPortal();
+    flushEquipment();
+    await settle();
+    const line = root.querySelector('section[gfPortalRequests] gf-booking-contact-line')!;
+    expect(line.textContent).toContain('Para cancelar ou alterar, contacte');
+    expect(line.querySelector('a')?.textContent).toContain('Gabinete de teste');
+    expect(line.querySelector('a')?.getAttribute('href')).toBe('tel:+351210000100');
+  });
+
+  it('identifica o estabelecimento pelo perfil público quando a marcação está indisponível', async () => {
+    fixture.detectChanges();
+    http.expectOne(bookingPage).flush(null, { status: 404, statusText: 'Not Found' });
+    http.expectOne(privacy).flush({ privacyNotice: null });
+    http.expectOne(endpoint).flush({ token: 'portal-csrf' });
+    await settle();
+    flushPacks();
+    flushEquipment();
+    http.expectOne(endpoint + '/requests?page=1').flush(requestList('Marcação de teste'));
+    await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('gf-booking-contact-line a')?.textContent).toContain(
+      'Gabinete de teste',
+    );
   });
 
   it('mostra Terminar sessão no cabeçalho e limpa os equipamentos ao sair', async () => {
@@ -312,7 +346,8 @@ describe('Área de cliente', () => {
     } finally {
       vi.useRealTimers();
     }
-    expect(root.textContent).toContain('Consulte o seu email');
+    expect(root.textContent).toContain('Consulte o email pessoa@example.invalid');
+    expect(root.textContent).toContain('Se o endereço estiver errado, corrija-o no campo abaixo');
     expect(root.textContent).toContain(
       'O link é válido durante 15 minutos e só pode ser usado uma vez.',
     );
@@ -1967,6 +2002,78 @@ describe('Área de cliente', () => {
       control.value = value;
       control.dispatchEvent(new Event('input'));
     }
+
+    it('mostra Sem pedidos próximos quando só há histórico', async () => {
+      await openPortal([
+        upcomingItem({
+          startsAt: new Date(Date.now() - 2 * day).toISOString(),
+          endsAt: new Date(Date.now() - day).toISOString(),
+        }),
+      ]);
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelector('section[gfPortalRequests] gf-empty-state')?.textContent).toContain(
+        'Sem pedidos próximos',
+      );
+      expect(root.querySelector('#portal-past-title')).not.toBeNull();
+    });
+
+    it('pede confirmação ao fechar uma pré-ficha com respostas por guardar', async () => {
+      await openPortal([upcomingItem()]);
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Preencher pré-ficha').click();
+      fixture.detectChanges();
+      http
+        .expectOne(preIntakeUrl('consulta-futura'))
+        .flush(null, { status: 204, statusText: 'No Content' });
+      await settle();
+      const answer = preIntakeForm(root).querySelector('textarea')!;
+      fillControl(answer, 'Resposta fictícia por guardar');
+      clickButton(panel(root), 'Fechar').click();
+      fixture.detectChanges();
+      expect(panel(root).querySelector('dialog')?.textContent).toContain(
+        'Descartar respostas por guardar?',
+      );
+      clickButton(panel(root), 'Voltar à pré-ficha').click();
+      fixture.detectChanges();
+      expect(answer.value).toBe('Resposta fictícia por guardar');
+      clickButton(panel(root), 'Fechar').click();
+      fixture.detectChanges();
+      clickButton(panel(root), 'Descartar e fechar').click();
+      fixture.detectChanges();
+      expect(panel(root)).toBeNull();
+    });
+
+    it('conserva respostas em memória e pede um novo link quando guardar devolve 401', async () => {
+      await openPortal([upcomingItem()]);
+      const root = fixture.nativeElement as HTMLElement;
+      clickButton(root, 'Preencher pré-ficha').click();
+      fixture.detectChanges();
+      http
+        .expectOne(preIntakeUrl('consulta-futura'))
+        .flush(null, { status: 204, statusText: 'No Content' });
+      await settle();
+      const form = preIntakeForm(root);
+      const answer = 'Resposta fictícia mantida em memória';
+      fillControl(form.querySelector('textarea')!, answer);
+      form.querySelector<HTMLInputElement>('input[type=checkbox]')!.click();
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      http
+        .expectOne({ method: 'PUT', url: preIntakeUrl('consulta-futura') })
+        .flush(null, { status: 401, statusText: 'Unauthorized' });
+      await settle();
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain(
+        'A sessão terminou. Peça um novo link',
+      );
+      expect(preIntakeForm(root).querySelector('textarea')?.value).toBe(answer);
+      expect(preIntakeForm(root).querySelector('textarea')?.readOnly).toBe(true);
+      expect(preIntakeForm(root).querySelector('button[type="submit"]')).toBeNull();
+      for (const storage of [sessionStorage, localStorage]) {
+        const values = Array.from({ length: storage.length }, (_, index) =>
+          storage.getItem(storage.key(index)!),
+        );
+        expect(values.join(' ')).not.toContain(answer);
+      }
+    });
 
     it('cria a pré-ficha com consentimento, versão 0 e confirmação de sucesso', async () => {
       await openPortal([upcomingItem()]);

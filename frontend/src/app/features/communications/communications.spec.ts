@@ -382,6 +382,8 @@ describe('Comunicações: falha de leitura', () => {
     expect(page.textContent).not.toContain('Sem envios registados');
     button('Tentar novamente').click();
     http.expectOne('/api/communications/logs').flush([]);
+    await fixture.whenStable();
+    http.expectOne('/api/communications/health').flush({ recentFailures: [] });
     await Promise.resolve();
     fixture.detectChanges();
     expect(page.textContent).toContain('Sem envios registados');
@@ -634,7 +636,7 @@ describe('Comunicações: estados completos e confirmações', () => {
     http.verify();
   });
 
-  it('mostra o histórico no fuso do gabinete, não no do navegador', async () => {
+  it('mostra os motivos e contagens acima da tabela e usa o fuso do gabinete', async () => {
     const { fixture, http, timeZone } = setup();
     timeZone.mockImplementation(() => 'Pacific/Kiritimati');
     await load(http, [template], null);
@@ -652,6 +654,22 @@ describe('Comunicações: estados completos e confirmações', () => {
         status: 'Delivered',
       },
     ]);
+    await fixture.whenStable();
+    http.expectOne('/api/communications/health').flush({
+      recentFailures: [
+        { reason: 'Saldo insuficiente', count: 3 },
+        { reason: 'Contacto inválido', count: 1 },
+      ],
+    });
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const failures = root.querySelector('section[aria-labelledby="recent-failures-title"]')!;
+    expect(failures.textContent).toContain('Saldo insuficiente · 3');
+    expect(failures.textContent).toContain('Contacto inválido · 1');
+    expect(failures.compareDocumentPosition(root.querySelector('table')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
     await Promise.resolve();
     fixture.detectChanges();
     // 10:00 UTC já é 00:00 do dia seguinte em Kiritimati (UTC+14).

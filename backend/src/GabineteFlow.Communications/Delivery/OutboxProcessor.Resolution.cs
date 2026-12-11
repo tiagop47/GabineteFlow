@@ -27,8 +27,11 @@ internal sealed partial class OutboxProcessor
         string? TimeZone = null,
         DateTimeOffset? RetryDeadline = null,
         string? RetryReason = null,
-        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected
+        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected,
+        BirthdayEvidence? Birthday = null
     );
+
+    private sealed record BirthdayEvidence(DateOnly? LocalDate, Guid? XdLinkId);
 
     private sealed record ResolvedRecipient(
         string? Denied,
@@ -37,7 +40,8 @@ internal sealed partial class OutboxProcessor
         string? CurrentRecipient = null,
         DateTimeOffset? RetryDeadline = null,
         string? RetryReason = null,
-        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected
+        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected,
+        BirthdayEvidence? Birthday = null
     )
     {
         public static ResolvedRecipient Deny(
@@ -54,7 +58,8 @@ internal sealed partial class OutboxProcessor
     private sealed record BirthdayDateValidation(
         string? Error,
         string? RetryReason,
-        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected
+        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected,
+        BirthdayEvidence? Evidence = null
     );
 
     /// <summary>Rules again at send time: a reminder planned days ago must respect today's settings,
@@ -126,7 +131,8 @@ internal sealed partial class OutboxProcessor
                 recipient.CurrentRecipient,
                 clinic.TimeZone,
                 recipient.RetryDeadline,
-                recipient.RetryReason
+                recipient.RetryReason,
+                Birthday: recipient.Birthday
             )
             : Deny(decision.Code);
     }
@@ -172,6 +178,28 @@ internal sealed partial class OutboxProcessor
             ? accountConfiguration["USendit:Sender"]
             : settings?.SmsSender;
 
+    private const string AutomationSelectionChanged = "automation_template_changed";
+
+    private static bool UsesAutomationTemplate(OutboxMessage message) =>
+        message.MessageType
+            is AppointmentNotificationPlanner.Confirmation
+                or AppointmentNotificationPlanner.Reminder
+                or AppointmentNotificationPlanner.Reschedule
+                or AppointmentNotificationPlanner.Cancellation;
+
+    private static bool HasCurrentAutomationTemplate(OutboxMessage message, CommunicationSettings settings)
+    {
+        var selected = message.MessageType switch
+        {
+            AppointmentNotificationPlanner.Confirmation => settings.ConfirmationTemplateId,
+            AppointmentNotificationPlanner.Reminder => settings.ReminderTemplateId,
+            AppointmentNotificationPlanner.Reschedule => settings.RescheduleTemplateId,
+            AppointmentNotificationPlanner.Cancellation => settings.CancellationTemplateId,
+            _ => null,
+        };
+        return selected is not null && selected == message.TemplateId;
+    }
+
     private static async Task<string?> ValidateChannelConfigurationAsync(
         DbContext db,
         OutboxMessage message,
@@ -197,6 +225,8 @@ internal sealed partial class OutboxProcessor
                 )
         )
             return "modelo removido ou desativado";
+        if (UsesAutomationTemplate(message) && !HasCurrentAutomationTemplate(message, settings))
+            return AutomationSelectionChanged;
         if (channelReady && channel == CommunicationChannel.Sms && string.IsNullOrWhiteSpace(sender))
             return "remetente SMS não configurado";
         return null;
@@ -380,7 +410,12 @@ internal sealed partial class OutboxProcessor
             return ResolvedRecipient.Deny(birthDate.Error, birthDate.DenialKind);
 
         var recipient = await ResolveBirthdayContactAsync(db, message, patient, ct);
-        return recipient with { RetryDeadline = end, RetryReason = birthDate.RetryReason };
+        return recipient with
+        {
+            RetryDeadline = end,
+            RetryReason = birthDate.RetryReason,
+            Birthday = birthDate.Evidence,
+        };
     }
 
     private static async Task<ResolvedRecipient> ResolveBirthdayContactAsync(
@@ -484,7 +519,8 @@ internal sealed partial class OutboxProcessor
         )
             return new("ligação XD alterada ou noutro gabinete", null);
 
-        return new(BirthdayDateError(patient.BirthDate, day), null);
+        var error = BirthdayDateError(patient.BirthDate, day);
+        return new(error, null, Evidence: error is null ? new(patient.BirthDate, null) : null);
     }
 
     private static async Task<BirthdayDateValidation> ValidateXdBirthdayAsync(
@@ -516,7 +552,8 @@ internal sealed partial class OutboxProcessor
                 string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
             )
             ?.BirthDate;
-        return new(BirthdayDateError(birthDate, day), null);
+        var error = BirthdayDateError(birthDate, day);
+        return new(error, null, Evidence: error is null ? new(null, link.Id) : null);
     }
 
     private static string? BirthdayDateError(DateOnly? birthDate, DateOnly day) =>

@@ -14,6 +14,7 @@ import { OnlineBookingReadiness } from './online-booking-api';
 export class OnlineBookingServicesTeamTab {
   readonly services = input.required<readonly Service[]>();
   readonly selectedServiceIds = input.required<ReadonlySet<string>>();
+  readonly readinessState = input.required<'loading' | 'loaded' | 'error'>();
   readonly readiness = input<OnlineBookingReadiness | null>(null);
   readonly editingPractitioner = input<Practitioner | null>(null);
   readonly settingsLoaded = input.required<boolean>();

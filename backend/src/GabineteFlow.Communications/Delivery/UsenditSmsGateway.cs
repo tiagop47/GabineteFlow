@@ -112,10 +112,7 @@ internal sealed class UsenditSmsGateway(
             XNamespace ns = root.Name.Namespace;
             var status = root.Element(ns + "PartnerEventsStatus")?.Value;
             if (status is not ("SUCCESS" or "SCHEDULE_OK" or "0"))
-                return new(
-                    DeliveryOutcome.Unknown,
-                    ErrorCode: "usendit_" + (status ?? "no_status").ToLowerInvariant()
-                );
+                return new(DeliveryOutcome.Unknown, ErrorCode: "usendit_unknown_status");
             var events = root.Descendants(ns + "PartnerEvent")
                 .Where(x => x.Element(ns + "PartnerEventId")?.Value == messageId.ToString("N"))
                 .Select(x => x.Element(ns + "EventId")?.Value)
@@ -141,20 +138,34 @@ internal sealed class UsenditSmsGateway(
         int? credits =
             result.TryGetValue("CreditsSpent", out var spent)
             && decimal.TryParse(spent, NumberStyles.Number, CultureInfo.InvariantCulture, out var value)
+            && value is >= 0 and <= int.MaxValue
                 ? (int)Math.Ceiling(value)
                 : null;
         result.TryGetValue("MsgGuid", out var guid);
         return schedule switch
         {
-            "SCHEDULE_OK" or "0" when item is "SCHEDULED" or "0" or null => new(
+            "SCHEDULE_OK" or "0" when item is "SCHEDULED" or "0" => new(
                 DeliveryOutcome.Accepted,
                 string.IsNullOrWhiteSpace(guid) ? null : guid,
                 null,
                 credits
             ),
-            "SCHEDULE_OK" or "0" or "SCHEDULE_OK_WARNING" or "1" => new(
+            "SCHEDULE_OK"
+            or "0"
+            or "SCHEDULE_OK_WARNING"
+            or "1"
+                when item
+                    is "MSISDN_INVALID"
+                        or "SENDER_EXCEEDS_MAX_LENGTH"
+                        or "8"
+                        or "SENDER_NOT_ALLOWED"
+                        or "9" => new(
                 DeliveryOutcome.Rejected,
-                ErrorCode: "usendit_" + (item ?? "invalid_contact").ToLowerInvariant()
+                ErrorCode: "usendit_" + item.ToLowerInvariant()
+            ),
+            "USER_UNKNOWN" or "2" or "USER_NOT_ALLOWED" or "4" or "INSUFFICIENT_CREDITS" or "5" => new(
+                DeliveryOutcome.Rejected,
+                ErrorCode: "usendit_" + schedule.ToLowerInvariant()
             ),
             // The provider answered that the schedule failed internally; whether a partial schedule exists is
             // not stated, so it is reconciled before anything else.
@@ -168,7 +179,7 @@ internal sealed class UsenditSmsGateway(
                 DeliveryOutcome.Unknown,
                 ErrorCode: "usendit_" + (schedule ?? "unreadable_response").ToLowerInvariant()
             ),
-            _ => new(DeliveryOutcome.Rejected, ErrorCode: "usendit_" + schedule.ToLowerInvariant()),
+            _ => new(DeliveryOutcome.Unknown, ErrorCode: "usendit_unknown_status"),
         };
     }
 

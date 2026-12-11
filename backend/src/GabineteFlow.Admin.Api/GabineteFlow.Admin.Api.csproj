@@ -3,7 +3,7 @@
         <ProjectReference Include="../GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
         <PackageReference
             Include="Microsoft.EntityFrameworkCore.Design"
-            Version="10.0.4"
+            Version="10.0.16"
             PrivateAssets="all"
         />
     </ItemGroup>

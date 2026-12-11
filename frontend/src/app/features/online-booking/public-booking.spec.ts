@@ -12,7 +12,7 @@ import { PublicBooking } from './public-booking';
 
 describe('Marcação online para o cliente', () => {
   let fixture: ComponentFixture<PublicBooking>;
-  const api = { page: vi.fn(), slots: vi.fn(), request: vi.fn() };
+  const api = { page: vi.fn(), slots: vi.fn(), request: vi.fn(), home: vi.fn() };
   const slot: PublicSlot = {
     practitionerId: 'ana',
     practitionerName: 'Ana',
@@ -117,6 +117,7 @@ describe('Marcação online para o cliente', () => {
         ],
       }),
     );
+    api.home.mockReturnValue(of({ contacts: { phone: '+351 210 000 100' } }));
     api.slots.mockReturnValue(of([slot]));
     api.request.mockReturnValue(of(receipt));
     TestBed.configureTestingModule({
@@ -135,7 +136,7 @@ describe('Marcação online para o cliente', () => {
   });
   afterEach(() => fixture.destroy());
 
-  it('envia o pedido iniciado na conta pela sessão do portal e mostra acesso aos pedidos', async () => {
+  it('mostra no comprovativo quem confirma o pedido e o telefone público para o alterar', async () => {
     fixture.componentRef.setInput('conta', '1');
     fixture.detectChanges();
     await review();
@@ -151,6 +152,13 @@ describe('Marcação online para o cliente', () => {
     expect(request.request.body).not.toHaveProperty('ownerId');
     request.flush(receipt);
     await settle();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('gf-booking-receipt')?.textContent).toContain(
+      'Gabinete vai contactar por telefone para confirmar o pedido.',
+    );
+    const contactLine = root.querySelector('gf-booking-receipt gf-booking-contact-line')!;
+    expect(contactLine.textContent).toContain('Para cancelar ou alterar, contacte');
+    expect(contactLine.querySelector('a')?.getAttribute('href')).toBe('tel:+351210000100');
     const history = fixture.nativeElement.querySelector('a[href="/marcar/gabinete/conta"]');
     expect(history?.textContent?.trim()).toBe('Ver os meus pedidos');
     expect(api.request).not.toHaveBeenCalled();

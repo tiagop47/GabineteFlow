@@ -21,7 +21,7 @@ using Npgsql;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
-public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
+public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
@@ -1731,97 +1731,6 @@ public sealed class TeamAndOwnAgendaTests : IAsyncLifetime
                 x.Action == "Team.PermissionsChanged" && x.ResourceId == first.Member.Id
             )
         );
-    }
-
-    [PostgresFact]
-    public async Task Billed_team_agenda_shows_all_own_appointments_and_only_colleagues_billed_in_xd()
-    {
-        var xd = new TestXd();
-        await using var world = await CreateWorld(xd);
-        using var leader = await Login(world);
-        var viewer = await Employee(world, leader);
-        var colleague = await Employee(world, leader);
-        var own = await Resources(world.Clinic);
-        var billed = await Resources(world.Clinic);
-        var unbilled = await Resources(world.Clinic);
-        var unlinked = await Resources(world.Clinic);
-        async Task<Guid> Book((Guid Patient, Guid Service) resources, Guid practitioner, string startsAt)
-        {
-            using var response = await Send(
-                leader,
-                HttpMethod.Post,
-                "/api/appointments",
-                new ScheduleAppointment(resources.Patient, resources.Service, practitioner, startsAt),
-                Guid.NewGuid().ToString()
-            );
-            Assert.True(
-                response.StatusCode == HttpStatusCode.Created,
-                await response.Content.ReadAsStringAsync()
-            );
-            return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        }
-        var ownId = await Book(own, viewer.Practitioner, "2030-01-07T09:00:00Z");
-        var billedId = await Book(billed, colleague.Practitioner, "2030-01-07T10:00:00Z");
-        var unbilledId = await Book(unbilled, colleague.Practitioner, "2030-01-07T11:00:00Z");
-        var unlinkedId = await Book(unlinked, colleague.Practitioner, "2030-01-07T12:00:00Z");
-        await using (var scope = world.Factory.Services.CreateAsyncScope())
-        {
-            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.CustomerReferences.AddRange(
-                new ExternalCustomerReference(
-                    world.Clinic,
-                    billed.Patient,
-                    xd.ConnectionId,
-                    11,
-                    "C-11",
-                    DateTimeOffset.UtcNow
-                ),
-                new ExternalCustomerReference(
-                    world.Clinic,
-                    unbilled.Patient,
-                    xd.ConnectionId,
-                    12,
-                    "C-12",
-                    DateTimeOffset.UtcNow
-                )
-            );
-            await db.SaveChangesAsync();
-        }
-        // Invoiced the same local day (Lisbon is UTC in January); the unbilled patient only on another day.
-        xd.Billed.Add(new("c-11", new DateOnly(2030, 1, 7)));
-        xd.Billed.Add(new("C-12", new DateOnly(2030, 1, 8)));
-
-        await SetPermissions(leader, viewer.Member.Id, StaffPermissions.TeamAgendaBilled);
-        using var employee = await Login(world, viewer.Username);
-        Assert.Contains("Agenda.ReadBoardBilledOnly", await Capabilities(employee));
-        const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
-        async Task<Guid[]> Board() =>
-            (await employee.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range))
-                .GetProperty("appointments")
-                .EnumerateArray()
-                .Select(x => x.GetProperty("id").GetGuid())
-                .ToArray();
-        var visible = await Board();
-        Assert.Contains(ownId, visible);
-        Assert.Contains(billedId, visible);
-        Assert.DoesNotContain(unbilledId, visible);
-        Assert.DoesNotContain(unlinkedId, visible);
-        Assert.Equal(2, visible.Length);
-
-        // XD down: fail closed, only the employee's own appointments remain.
-        xd.Unavailable = true;
-        Assert.Equal([ownId], await Board());
-        xd.Unavailable = false;
-
-        // Both grants: the full team agenda wins.
-        await SetPermissions(
-            leader,
-            viewer.Member.Id,
-            StaffPermissions.TeamAgenda,
-            StaffPermissions.TeamAgendaBilled
-        );
-        Assert.Equal(4, (await Board()).Length);
-        Assert.DoesNotContain("Agenda.ReadBoardBilledOnly", await Capabilities(employee));
     }
 
     [PostgresFact]

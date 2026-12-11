@@ -8,6 +8,44 @@ namespace GabineteFlow.Api.Integration.Tests;
 public sealed class PaginationTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     [PostgresFact]
+    public async Task Both_patient_searches_match_phone_digits_independently_of_format()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var clinic = Guid.NewGuid();
+        db.Clinics.Add(new Clinic(clinic, "Phone search"));
+        db.ClinicOrganizations.Add(new ClinicOrganization(clinic, clinic));
+        var now = DateTimeOffset.UtcNow;
+        var international = new Patient(clinic, "International format", now, phone: "+351912345678");
+        var spaced = new Patient(clinic, "National format", now, phone: "912 345 678");
+        var internationalSpaced = new Patient(
+            clinic,
+            "International spaced",
+            now,
+            phone: "00351 912-345-678"
+        );
+        db.Patients.AddRange(
+            international,
+            spaced,
+            internationalSpaced,
+            new Patient(clinic, "Different patient", now, phone: "+351912345679")
+        );
+        await db.SaveChangesAsync();
+        var store = new ClinicRepository(db, TimeProvider.System);
+        Guid[] expected = [international.Id, internationalSpaced.Id, spaced.Id];
+
+        foreach (var query in new[] { "912345678", "+351 912 345 678", "00351912345678", "345 678" })
+        {
+            var search = await store.SearchPatientsAsync(clinic, query, 1, default);
+            Assert.Equal(expected, search.Select(x => x.Id));
+            var page = await store.PatientsPageAsync(clinic, query, 1, 10, default);
+            Assert.Equal(expected, page.Items.Select(x => x.Id));
+        }
+
+        Assert.Empty(await store.SearchPatientsAsync(clinic, "51912", 1, default));
+    }
+
+    [PostgresFact]
     public async Task Pages_are_bounded_stable_searchable_and_isolated_by_clinic()
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();

@@ -1,12 +1,12 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
-  OnInit,
+  computed,
+  effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import {
   EMPTY,
@@ -21,6 +21,7 @@ import {
 } from 'rxjs';
 import { Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
+import { User } from '../core/models';
 
 const REFRESH_MS = 5 * 60 * 1000;
 
@@ -44,39 +45,48 @@ const REFRESH_MS = 5 * 60 * 1000;
             <li>{{ warning }}</li>
           }
         </ul>
-        <a routerLink="/comunicacoes">Ver comunicações</a>
+        <a routerLink="/comunicacoes" [queryParams]="{ tab: 'logs' }">Ver comunicações</a>
       </div>
     }
   `,
 })
-export class CommunicationAlerts implements OnInit {
+export class CommunicationAlerts {
   private readonly api = inject(ClinicApi);
   private readonly session = inject(Session);
-  private readonly destroyed = inject(DestroyRef);
-  protected readonly warnings = signal<string[]>([]);
+  private readonly context = computed(() => {
+    const user = this.session.user();
+    const establishment = this.session.establishmentId();
+    return user &&
+      (!establishment || establishment === user.clinicId) &&
+      !this.session.reauthenticationRequired() &&
+      this.session.can('Communications.Manage') &&
+      this.session.hasModule('Communications')
+      ? user
+      : null;
+  });
+  private readonly health = signal<{ user: User; warnings: string[] } | null>(null);
+  protected readonly warnings = computed(() => {
+    const health = this.health();
+    return health?.user === this.context() ? health.warnings : [];
+  });
 
-  ngOnInit(): void {
-    if (!this.session.can('Communications.Manage') || !this.session.hasModule('Communications'))
-      return;
+  constructor() {
     const visibility$ =
-      typeof document !== 'undefined'
-        ? fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden))
-        : EMPTY;
-    merge(interval(REFRESH_MS), visibility$)
-      .pipe(
-        startWith(-1),
-        switchMap((tick) => {
-          if (
-            typeof tick === 'number' &&
-            tick >= 0 &&
-            typeof document !== 'undefined' &&
-            document.hidden
+      typeof document !== 'undefined' ? fromEvent(document, 'visibilitychange') : EMPTY;
+    effect((onCleanup) => {
+      const user = this.context();
+      this.health.set(null);
+      if (!user) return;
+      const refresh = untracked(() =>
+        merge(interval(REFRESH_MS), visibility$)
+          .pipe(
+            filter(() => typeof document === 'undefined' || !document.hidden),
+            startWith(null),
+            switchMap(() => this.api.communicationsHealth().pipe(catchError(() => of(null)))),
           )
-            return EMPTY;
-          return this.api.communicationsHealth().pipe(catchError(() => of(null)));
-        }),
-        takeUntilDestroyed(this.destroyed),
-      )
-      .subscribe((health) => this.warnings.set(health?.warnings ?? []));
+          .subscribe((health) => this.health.set({ user, warnings: health?.warnings ?? [] })),
+      );
+      onCleanup(() => refresh.unsubscribe());
+    });
   }
 }

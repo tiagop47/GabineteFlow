@@ -1,11 +1,15 @@
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
-import { ScreenLock } from '../../core/screen-lock';
+import { LockedAccount, ScreenLock } from '../../core/screen-lock';
 import { ScreenLockPage } from './screen-lock';
 
 describe('Desbloquear o ecrã', () => {
-  const account = { username: 'operador', returnUrl: '/pacientes', establishmentId: 'clinic' };
+  const account: LockedAccount = {
+    username: 'operador',
+    returnUrl: '/pacientes',
+    establishmentId: 'clinic',
+  };
   const auth = { login: vi.fn(), selectEstablishment: vi.fn() };
   const lock = { read: () => account, clear: vi.fn() };
   const router = { navigateByUrl: vi.fn() };
@@ -112,6 +116,14 @@ describe('Desbloquear o ecrã', () => {
     expect(recovery).toBeDefined();
     recovery.click();
     expect(reload).toHaveBeenCalledOnce();
+  });
+  it('avisa no bloqueio que a sessão no servidor pode continuar aberta após uma saída falhada', () => {
+    const notice = 'Não foi possível terminar a sessão no servidor.';
+    vi.spyOn(lock, 'read').mockReturnValueOnce({ ...account, notice });
+    const fixture = mount();
+    const alert = fixture.nativeElement.querySelector('gf-alert') as HTMLElement | null;
+    expect(alert?.textContent).toContain(notice);
+    expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
   });
   it('foca o campo da palavra-passe ao abrir o bloqueio', async () => {
     const fixture = mount();

@@ -209,6 +209,28 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
     }
 
     [DisposableMariaDbFact]
+    public async Task Two_addresses_in_the_contact_email_are_not_overwritten()
+    {
+        await SeedAsync(contactEmail: "ana@exemplo.pt; joao@exemplo.pt", email1: "ana@exemplo.pt");
+        var before = await RowAsync();
+
+        var result = await Adapter()
+            .WriteCustomerContactAsync(
+                1,
+                Key,
+                XdContactField.Email,
+                "ana@exemplo.pt",
+                "novo@exemplo.pt",
+                default
+            );
+
+        Assert.Equal(XdContactWriteOutcome.NotWritable, result.Outcome);
+        var after = await RowAsync();
+        Assert.Equal(before["ContactEmail"], after["ContactEmail"]);
+        Assert.Equal(before["Stamp"], after["Stamp"]);
+    }
+
+    [DisposableMariaDbFact]
     public async Task Another_key_on_the_same_id_is_not_written()
     {
         await SeedAsync(mobile1: "912000001");

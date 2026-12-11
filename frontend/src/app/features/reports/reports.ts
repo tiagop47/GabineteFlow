@@ -13,14 +13,16 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ReloadProtection } from '../../core/app-update';
-import { firstValueFrom, Subject, takeUntil } from 'rxjs';
+import { firstValueFrom, of, Subject, takeUntil } from 'rxjs';
 import { Temporal } from '@js-temporal/polyfill';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { today, weekStart } from '../../core/clinic-time';
+import { timeLabel, today, weekStart, localDate } from '../../core/clinic-time';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
+import { Dialog } from '../../shared/dialog';
 import {
   ActivityReport,
   BlindCashCloseResult,
@@ -103,6 +105,7 @@ export function buildDailySummaryCsv(report: DailySummaryReport, clinicName: str
     DecimalPipe,
     Icon,
     ThermalTicket,
+    Dialog,
     PageHeader,
     UiAlert,
     UiButton,
@@ -124,6 +127,7 @@ export class Reports {
   protected readonly activeTab = signal<'cash-close' | 'activity' | 'daily-summary'>('cash-close');
   protected readonly busy = signal(false);
   protected readonly cashError = signal<{ message: string; canRetry: boolean } | null>(null);
+  protected readonly departure = new DraftDeparture();
 
   // Tab 1: Cash Close State
   protected readonly cashDate = signal<string>(today(this.session.timeZone()));
@@ -264,14 +268,7 @@ export class Reports {
   });
 
   constructor() {
-    inject(ReloadProtection).register(
-      () =>
-        this.busy() ||
-        this.blindForm.dirty ||
-        this.cashDrafts.size > 0 ||
-        !!this.reopenReason().trim(),
-      this.destroyRef,
-    );
+    inject(ReloadProtection).register(() => this.hasUnsavedChanges(), this.destroyRef);
     effect(() => {
       if (this.session.hasModule('Reports') && this.activeTab() === 'activity') {
         untracked(() => {
@@ -303,6 +300,25 @@ export class Reports {
     void this.loadCashClosure();
   }
 
+  hasUnsavedChanges(): boolean {
+    return (
+      this.busy() ||
+      this.blindForm.dirty ||
+      this.cashDrafts.size > 0 ||
+      !!this.reopenReason().trim()
+    );
+  }
+
+  requestLeaveConfirmation() {
+    return this.busy() ? of(false) : this.departure.request();
+  }
+
+  protected closedAtLabel(instant: string): string {
+    const zone = this.session.timeZone();
+    const date = localDate(instant, zone).split('-').reverse().join('/');
+    return `${date} ${timeLabel(instant, zone)}`;
+  }
+
   /** A day already closed shows its saved result instead of an empty count. */
   private async loadCashClosure(): Promise<void> {
     if (!this.session.hasModule('Reports')) return;
@@ -331,11 +347,20 @@ export class Reports {
   }
 
   private setCashError(err: unknown, afterWrite = false): void {
+    if (afterWrite && err instanceof HttpErrorResponse && err.status === 400) {
+      this.cashError.set({ message: errorMessage(err), canRetry: false });
+      return;
+    }
     this.blindResult.set(null);
     this.cashRead.set('error');
     const canRetry = !accessDenied(err);
+    const unknown =
+      !(err instanceof HttpErrorResponse) ||
+      err.status === 0 ||
+      err.status === 408 ||
+      err.status >= 500;
     const recovery =
-      afterWrite && canRetry ? ' Consulte o fecho guardado para confirmar o estado deste dia.' : '';
+      afterWrite && unknown ? ' Consulte o fecho guardado para confirmar o estado deste dia.' : '';
     this.cashError.set({ message: errorMessage(err) + recovery, canRetry });
   }
 
@@ -349,6 +374,7 @@ export class Reports {
     const reason = this.reopenReason().trim();
     if (!reason || !this.cashConfirmed() || !this.session.isAdmin()) return;
     this.busy.set(true);
+    this.cashError.set(null);
     this.showThermalClose.set(false);
     try {
       await firstValueFrom(this.api.reopenCashClosure(this.cashDate(), reason));
@@ -385,8 +411,10 @@ export class Reports {
   }
 
   async submitBlindClose(): Promise<void> {
-    if (this.cashRead() !== 'absent' || this.blindForm.invalid || this.busy()) return;
-    if (this.isFutureCashDate()) return;
+    if (this.cashRead() !== 'absent' || this.busy() || this.isFutureCashDate()) return;
+    this.cashError.set(null);
+    this.blindForm.markAllAsTouched();
+    if (this.blindForm.invalid) return;
     const { countedCash, countedCard, countedMbWay, notes } = this.blindForm.getRawValue();
     if (countedCash === null || countedCard === null || countedMbWay === null) return;
     this.busy.set(true);

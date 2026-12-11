@@ -24,8 +24,8 @@
   } @if (success()) {
   <div class="flex flex-wrap items-center gap-3">
     <gf-alert tone="success">{{ success() }}</gf-alert>
-    @if (bookedId()) {
-    <a gfButton routerLink="/agenda">Ver agenda</a>
+    @if (bookedDate(); as date) {
+    <a gfButton routerLink="/agenda" [queryParams]="{ date }">Ver agenda</a>
     }
   </div>
   } @if (showForm()) {
@@ -37,21 +37,29 @@
     </p>
     <form novalidate (ngSubmit)="add()">
       <fieldset [disabled]="busy()" class="m-0 grid min-w-0 gap-4 border-0 p-0 md:grid-cols-2">
-        <label class="block">
-          Pesquisar cliente
-          <input
-            #patientSearch
-            gfField
-            type="search"
-            [value]="patientQuery()"
-            (input)="search(patientSearch.value)"
-            placeholder="Nome ou telemóvel"
-            aria-describedby="patient-search-help"
-          />
+        <div>
+          <label class="block">
+            Pesquisar cliente
+            <input
+              #patientSearch
+              gfField
+              type="search"
+              [value]="patientQuery()"
+              (input)="search(patientSearch.value)"
+              placeholder="Nome ou telemóvel"
+              [attr.aria-describedby]="patientSearchError() ? 'patient-search-help patient-search-error' : 'patient-search-help'"
+            />
+          </label>
           <span id="patient-search-help" class="text-sm text-muted"
             >Introduza pelo menos 2 caracteres.</span
           >
-        </label>
+          @if (patientSearchError()) {
+          <div id="patient-search-error" class="text-xs text-danger" role="alert">
+            {{ patientSearchError() }}
+            <gf-error-reference [reference]="patientSearchErrorRef()" />
+          </div>
+          }
+        </div>
         <label class="block">
           Cliente
           <select

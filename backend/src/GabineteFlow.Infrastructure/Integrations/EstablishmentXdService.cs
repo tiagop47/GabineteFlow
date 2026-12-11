@@ -54,6 +54,7 @@ public sealed class EstablishmentXdService(
                 where
                     map.EstablishmentId == context.ClinicId
                     && conn.Provider == IntegrationProvider.Xd
+                    && conn.Status != "Archived"
                     && conn.OrganizationId == establishment.OrganizationId
                     && establishment.Active
                 select conn

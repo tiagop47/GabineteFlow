@@ -4,6 +4,7 @@ import { NEVER, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Settings } from './settings';
 import { ClinicApi } from '../../core/clinic-api';
+import { Equipment } from '../../core/models';
 import { Session } from '../../core/auth';
 import { ToastService } from '../../shared/ui/toast';
 
@@ -188,6 +189,33 @@ describe('Máquinas na configuração', () => {
     if (!found) throw new Error(`Sem botão «${text}»`);
     return found as HTMLButtonElement;
   }
+
+  it('pede nome, duração e valor primeiro e reserva o ícone de adição para criar serviços', async () => {
+    const { fixture, el } = await render();
+    const form = () => el.querySelector<HTMLFormElement>('#service-create-form form')!;
+    button(el, 'Novo serviço').click();
+    fixture.detectChanges();
+
+    const fields = Array.from(form().querySelectorAll('[formcontrolname]'));
+    expect(fields.slice(0, 3).map((field) => field.getAttribute('formcontrolname'))).toEqual([
+      'name',
+      'durationMinutes',
+      'price',
+    ]);
+    expect(form().querySelector('button[type="submit"] gf-icon[name="plus"]')).not.toBeNull();
+    expect(form().querySelector('#service-type-select option[value="__NEW__"]')).toBeNull();
+    button(form(), 'Criar novo tipo').click();
+    fixture.detectChanges();
+    expect(button(form(), 'Criar e selecionar')).toBeDefined();
+
+    button(form(), 'Cancelar').click();
+    fixture.detectChanges();
+    button(form(), 'Cancelar').click();
+    fixture.detectChanges();
+    button(el, 'Editar').click();
+    fixture.detectChanges();
+    expect(button(form(), 'Guardar serviço').querySelector('gf-icon')).toBeNull();
+  });
 
   it('mostra a máquina do serviço e oferece só máquinas ativas mais a atual desativada', async () => {
     const { fixture, el } = await render();
@@ -385,6 +413,22 @@ describe('Máquinas na configuração', () => {
     fixture.detectChanges();
     expect(input.value).toBe('Laser 1');
     expect(el.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+  });
+
+  it('anuncia a carga das máquinas antes de mostrar a lista vazia', async () => {
+    const pending = new Subject<Equipment[]>();
+    api['equipment'].mockReturnValue(pending);
+    const { fixture, eqPanel } = await render();
+    expect(eqPanel.querySelector('[role="status"]')?.textContent).toContain(
+      'A carregar as máquinas',
+    );
+    expect(eqPanel.querySelector('gf-skeleton')).not.toBeNull();
+    expect(eqPanel.textContent).not.toContain('Ainda não há máquinas');
+    pending.next([]);
+    pending.complete();
+    fixture.detectChanges();
+    expect(eqPanel.querySelector('gf-skeleton')).toBeNull();
+    expect(eqPanel.textContent).toContain('Ainda não há máquinas');
   });
 
   it('distingue erro de carregamento de ausência de máquinas', async () => {

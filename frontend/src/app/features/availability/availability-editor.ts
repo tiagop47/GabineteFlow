@@ -52,6 +52,7 @@ export class AvailabilityEditor {
   private readonly api = inject(AvailabilityApi);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly heading = viewChild.required<ElementRef<HTMLHeadingElement>>('heading');
   private readonly keepEditingBtn = viewChild<ElementRef<HTMLButtonElement>>('keepEditingBtn');
   private readonly cancelPresetBtn = viewChild<ElementRef<HTMLButtonElement>>('cancelPresetBtn');
   private generation = 0;
@@ -240,6 +241,25 @@ export class AvailabilityEditor {
   }
   protected onDraftEdited(): void {
     this.pendingUndo.set(null);
+  }
+  focusHeading(): void {
+    const heading = this.heading().nativeElement;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView?.({ block: 'nearest' });
+  }
+  protected normalizeEndTime(index: number): void {
+    const row = this.rows[index];
+    const value = row.end.trim();
+    let normalized = value;
+    if (/^\d{1,2}$/.test(value)) {
+      normalized = `${value.padStart(2, '0')}:00`;
+    } else if (/^\d{3,4}$/.test(value)) {
+      const digits = value.padStart(4, '0');
+      normalized = `${digits.slice(0, 2)}:${digits.slice(2)}`;
+    }
+    if (normalized === row.end) return;
+    row.end = normalized;
+    this.onRowTimeChange(index);
   }
   protected onRowTimeChange(index: number): void {
     this.pendingUndo.set(null);

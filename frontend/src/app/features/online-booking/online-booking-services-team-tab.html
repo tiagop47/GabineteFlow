@@ -132,7 +132,11 @@
       </h2>
     </div>
 
-    @if (readiness(); as status) { @if (!status.bookablePractitioners.length) {
+    @if (readinessState() === 'loading') {
+    <p class="sr-only" role="status">A carregar a equipa e os horários.</p>
+    <gf-skeleton width="three-quarters" />
+    <gf-skeleton shape="block" />
+    } @else if (readiness(); as status) { @if (!status.bookablePractitioners.length) {
     <gf-alert tone="warning">
       A página não tem profissionais disponíveis para marcação online. Configure o horário de pelo
       menos um funcionário abaixo. As marcações manuais continuam a permitir horas extra.
@@ -211,7 +215,7 @@
     </gf-alert>
     <div class="flex">
       <button gfButton type="button" (click)="refreshReadinessRequested.emit()">
-        Verificar disponibilidade
+        Tentar novamente
       </button>
     </div>
     } @if (editingPractitioner(); as person) {

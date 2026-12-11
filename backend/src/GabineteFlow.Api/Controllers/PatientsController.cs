@@ -1,6 +1,8 @@
+using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -73,6 +75,7 @@ public sealed class PatientsController(
     }
 
     [HttpPost("import-from-xd")]
+    [RequireModule(ModuleCatalog.XdSync)]
     public async Task<ActionResult<PatientView>> Import(XdCustomerRequest request, CancellationToken ct)
     {
         var patient = await service.ImportPatientAsync(context, request.CustomerId, ct);
@@ -80,6 +83,7 @@ public sealed class PatientsController(
     }
 
     [HttpPut("{id:guid}/xd-reference")]
+    [RequireModule(ModuleCatalog.XdSync)]
     public async Task<IActionResult> Link(Guid id, XdCustomerRequest request, CancellationToken ct)
     {
         await service.LinkPatientAsync(context, id, request.CustomerId, ct);

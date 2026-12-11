@@ -24,6 +24,7 @@ import { ToastService } from '../../shared/ui/toast';
 import { Booking, Patient, Practitioner, Service } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { dateLabel, euros } from '../../core/clinic-time';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -62,6 +63,7 @@ export class BookingEditor implements OnInit {
   protected readonly searchError = signal('');
   protected readonly searching = signal(true);
   protected readonly confirmDiscard = signal(false);
+  private readonly departure = new DraftDeparture();
   protected readonly moreOptionsOpen = signal(false);
   protected readonly euros = euros;
   private readonly injector = inject(Injector);
@@ -101,12 +103,11 @@ export class BookingEditor implements OnInit {
     const price = this.priceValue();
     return `${minutes} min · ${euros(price)}`;
   });
-  /** Overtime guidance only appears when the chosen time is outside typical clinic hours (08:00–20:00). */
   protected readonly isOutsideHours = computed(() => {
     const local = this.startsAtValue();
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(local)) return false;
-    const hour = Number(local.slice(11, 13));
-    return hour < 8 || hour >= 20;
+    const time = local.slice(11, 16);
+    return time < '08:00' || time > '20:00';
   });
   /** The slot being booked, kept in sync with the form so the header never shows stale context. */
   protected readonly slotSummary = computed(() => {
@@ -123,26 +124,46 @@ export class BookingEditor implements OnInit {
     this.search.setValue('');
     afterNextRender(() => this.searchField()?.nativeElement.focus(), { injector: this.injector });
   }
+  hasUnsavedChanges(): boolean {
+    return (
+      this.busy() ||
+      !!this.pendingBooking() ||
+      this.creatingPatient() ||
+      this.form.dirty ||
+      (this.selected()?.id ?? null) !== (this.initialPatient()?.id ?? null) ||
+      !!this.search.value.trim()
+    );
+  }
+  requestLeaveConfirmation() {
+    if (this.busy() || this.pendingBooking()) return of(false);
+    this.showDiscardConfirmation();
+    return this.departure.request();
+  }
   protected requestClose(): void {
     if (this.busy() || this.pendingBooking()) return;
-    if (
-      this.form.dirty ||
-      this.selected()?.id !== this.initialPatient()?.id ||
-      this.search.value.trim()
-    ) {
-      this.previousFocus =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      this.confirmDiscard.set(true);
-      afterNextRender(() => this.continueButton()?.nativeElement.focus(), {
-        injector: this.injector,
-      });
+    if (this.hasUnsavedChanges()) this.showDiscardConfirmation();
+    else this.closed.emit();
+  }
+  private showDiscardConfirmation(): void {
+    this.previousFocus =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    this.confirmDiscard.set(true);
+    afterNextRender(() => this.continueButton()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
+  protected continueEditing(): void {
+    this.departure.answer(false);
+    this.confirmDiscard.set(false);
+    afterNextRender(() => this.previousFocus?.focus(), { injector: this.injector });
+  }
+  protected discardBooking(): void {
+    if (this.departure.pending()) {
+      this.confirmDiscard.set(false);
+      this.departure.answer(true);
     } else {
       this.closed.emit();
     }
-  }
-  protected continueEditing(): void {
-    this.confirmDiscard.set(false);
-    afterNextRender(() => this.previousFocus?.focus(), { injector: this.injector });
   }
   protected retrySearch(): void {
     this.search.setValue(this.search.value);
