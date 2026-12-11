@@ -45,6 +45,10 @@ public sealed class CommunicationsArchitectureTests
         nameof(IResendDeliveryReports),
         nameof(IResendWebhookSecrets),
         nameof(ResendWebhookSecret),
+        // The API quarantines restored SMS at startup before workers run (backup restore).
+        nameof(RestoredSmsQuarantine),
+        // The Admin refuses swapping the uSendit account while SMS are unresolved.
+        nameof(SmsAccountChangeGuard),
         nameof(IPatientPortalLinkDelivery),
         nameof(IRecipientPreferencesService),
         nameof(ISmsAccountSource),
