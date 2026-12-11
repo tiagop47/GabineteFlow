@@ -16,6 +16,7 @@ Uma VPS não acede ao `localhost` do computador da clínica. Usar ligação priv
 
 - «Sincronizar XD» pré-visualiza o resultado e as fichas que só existem na aplicação. NIF correspondente liga a ficha; sem NIF, coincidência de telemóvel sugere revisão humana. Não fundir/apagar automaticamente nem criar clientes no XD.
 - A importação periódica, configurada por `Xd:CustomerImportMinutes` (15 por omissão), começa depois de existir uma ficha ligada àquela ligação. Uma ligação manual também a inicia. A pesquisa local não espera pelo XD nem escreve dados num GET.
+- A base de dados exige uma chave de cliente XD única por gabinete e ligação, segundo `lower(CustomerKey)` do PostgreSQL. Colisões já existentes fazem a migração parar com um erro explícito, para revisão das associações pela equipa.
 - Telemóvel: primeiro móvel utilizável em `MobilePhone1`, `MobilePhone2`, `Phone1`, `Phone2`; nos dois últimos, só um móvel português reconhecível. `ContactPhone` e `customerscontacts` ficam excluídos por poderem ser outra pessoa. Um número só no primeiro campo «Telefones» do XD não recebe SMS.
 - Email: `ContactEmail`, depois `Email1`. Nascimento: `entities.DateOfBirth`; fichas ligadas não usam uma data local como alternativa ao XD indisponível.
 

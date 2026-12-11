@@ -22,7 +22,6 @@ public sealed partial class SchedulingConcurrencyTests
         const string owner = "portal-patient-lock";
         var seed = await SeedBookableSetupAsync($"{action}-patient-lock");
         var (appointmentId, _) = await SeedPendingRequestAsync(
-            seed.OrganizationId,
             seed.ServiceId,
             seed.PractitionerId,
             seed.Slot,

@@ -166,6 +166,8 @@ O POST de pedido — `POST /api/patient-portal/session/{slug}/requests` ou o ali
 
 Ao escolher uma ficha existente, a aprovação só desativa automaticamente a ficha anterior se esta tiver sido criada online e não tiver dependências próprias na empresa. Uma ficha com marcações, vendas, packs, movimentos de caixa, registos clínicos, pré-fichas, pedidos de assinatura ou ligação XD mantém-se ativa para resolução pela equipa.
 
+O portal grava a origem da ficha em `Patient.CreatedOnline` e continua a registar `Patient.CreatedOnline` na auditoria. A desativação usa a origem gravada na ficha, que se conserva após a purga da auditoria. Para fichas anteriores à migração, a origem só é confirmada quando o evento de criação ainda existe na auditoria da empresa.
+
 Pedidos expiram ao fim de 24 horas ou no início pedido, se anterior; aprovação expirada devolve 409. A expiração cancela e audita sem enviar comunicações para contactos não verificados. Há no máximo dois pedidos ativos por telefone e 200 por gabinete, além dos limites por IP; verificação e criação são serializadas por gabinete. O limite considera equivalentes os formatos portugueses nacional e `+351`, incluindo os formatos antigos guardados com `351`/`00351`; números estrangeiros não são associados apenas por partilharem os últimos nove dígitos. A API rejeita dígitos Unicode e indicativos iniciados por zero. A representação dos pedidos válidos já existentes e o seu hash de idempotência mantêm-se estáveis.
 
 Mesmo corpo/Idempotency-Key (até 64 caracteres) recupera o comprovativo, inclusive após aprovação; mesma chave com dados diferentes devolve 409. Conservação de comprovativos segue `Retention:IdempotencyDays` (30 por omissão). Página desativada ou sem licença responde 404.
