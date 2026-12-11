@@ -303,9 +303,18 @@ public sealed class PatientPrivacyRepository(
         await db
             .CashMovements.Where(x =>
                 EF.Property<Guid>(x, "OrganizationId") == organizationId
-                && x.PatientId == patientId
-                && x.AppointmentId == null
                 && x.SaleId == null
+                && (
+                    x.PatientId == patientId
+                    || (
+                        x.AppointmentId != null
+                        && db.Appointments.Any(a =>
+                            a.OrganizationId == organizationId
+                            && a.Id == x.AppointmentId
+                            && a.PatientId == patientId
+                        )
+                    )
+                )
             )
             .ExecuteUpdateAsync(x => x.SetProperty(m => m.Description, "Descrição anonimizada"), ct);
         await db
