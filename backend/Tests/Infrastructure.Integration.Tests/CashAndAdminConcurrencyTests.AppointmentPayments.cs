@@ -281,11 +281,12 @@ public sealed partial class CashAndAdminConcurrencyTests
                 retryRequest,
                 ct
             );
-            // The first request holds the appointment row. The second must reach that row across cash days.
+            // The first request holds the patient lock and the appointment row. The retry must wait on one of
+            // them across cash days instead of creating a second movement.
             while (
                 !await monitor
                     .Database.SqlQuery<bool>(
-                        $"SELECT {winnerPid} = ANY (pg_blocking_pids({retryPid})) AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = {retryPid} AND query LIKE 'UPDATE%Appointments%') AS \"Value\""
+                        $"SELECT {winnerPid} = ANY (pg_blocking_pids({retryPid})) AND EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = {retryPid} AND (query LIKE 'UPDATE%Appointments%' OR query LIKE '%pg_advisory_xact_lock%')) AS \"Value\""
                     )
                     .SingleAsync(ct)
             )
