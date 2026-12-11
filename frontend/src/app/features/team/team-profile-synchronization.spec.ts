@@ -105,7 +105,7 @@ describe('Sincronização dos perfis ao mudar de gabinete', () => {
   }
   function field(fixture: ComponentFixture<Team>, name: string) {
     const role = (fixture.nativeElement as HTMLElement).querySelector(
-      'select[formControlName="role"]',
+      '.details select[formControlName="role"]',
     );
     const input = role
       ?.closest('form')
