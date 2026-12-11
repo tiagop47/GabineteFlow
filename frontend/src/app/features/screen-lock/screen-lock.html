@@ -29,6 +29,9 @@
         </span>
         <gf-icon name="lock" class="text-muted" />
       </div>
+      @if (account.notice) {
+      <gf-alert tone="warning" class="mb-4">{{ account.notice }}</gf-alert>
+      }
       <div class="field">
         <label for="lock-password" class="text-sm font-medium text-ink">Palavra-passe</label>
         <input

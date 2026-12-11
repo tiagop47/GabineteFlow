@@ -319,7 +319,17 @@
     <gf-toast-outlet />
     <footer class="app-footer">{{ branding.name() }}</footer>
   </div>
-  @if (supportOpen() && supportContact(); as contact) {
+  @if (confirmLock()) {
+  <gf-dialog title="Bloquear ecrã?" (closed)="confirmLock.set(false)">
+    <p class="m-0">Tem trabalho por guardar. Se bloquear o ecrã, pode perder essas alterações.</p>
+    <div class="mt-6 flex flex-wrap justify-end gap-2">
+      <button gfButton variant="secondary" (click)="confirmLock.set(false)">
+        Continuar a trabalhar
+      </button>
+      <button gfButton variant="danger" (click)="lockWorkspace()">Bloquear mesmo assim</button>
+    </div>
+  </gf-dialog>
+  } @if (supportOpen() && supportContact(); as contact) {
   <gf-dialog title="Precisa de ajuda?" (closed)="supportOpen.set(false)">
     <div class="support-contact">
       <p class="support-name">{{ contact.displayName }}</p>

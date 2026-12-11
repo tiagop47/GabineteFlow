@@ -185,13 +185,13 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
 
         var exported = await world
             .Scope.ServiceProvider.GetRequiredService<IPatientPrivacyRepository>()
-            .XdContactsAsync(world.Context.ClinicId, patient, default);
+            .XdContactsAsync([world.Context.ClinicId], patient, default);
 
         Assert.Contains(exported, x => x.LastSynced == "912100032");
         Assert.Empty(
             await world
                 .Scope.ServiceProvider.GetRequiredService<IPatientPrivacyRepository>()
-                .XdContactsAsync(Guid.NewGuid(), patient, default)
+                .XdContactsAsync([Guid.NewGuid()], patient, default)
         );
     }
 

@@ -103,6 +103,7 @@ describe('Sales', () => {
     articles: vi.fn(),
     articleFamilies: vi.fn(),
     patients: vi.fn(),
+    createPatient: vi.fn(),
     sell: vi.fn(),
     saleByKey: vi.fn(),
     workspace: vi.fn(),
@@ -219,9 +220,19 @@ describe('Sales', () => {
     ['signing', '/assinar'],
     ['selection', '/estabelecimentos'],
   ])('CX-101 lets forced navigation %s reach %s despite the basket', async (action, url) => {
-    const { router, shell, harness, http } = await openRoutedSales();
+    const { router, shell, harness, http, button } = await openRoutedSales();
     if (action === 'lock') {
       void shell.lockScreen();
+      harness.detectChanges();
+      expect(button('Bloquear mesmo assim')).toBeDefined();
+      http.expectNone('/api/auth/logout');
+      button('Continuar a trabalhar').click();
+      harness.detectChanges();
+      expect(router.url).toBe('/vendas');
+      expect(button('Bloquear mesmo assim')).toBeUndefined();
+      void shell.lockScreen();
+      harness.detectChanges();
+      button('Bloquear mesmo assim').click();
       http.expectOne('/api/auth/logout').flush(null);
     } else if (action === 'logout') {
       void shell.logout();
@@ -735,6 +746,45 @@ describe('Sales', () => {
     expect(api.sell.mock.calls[0][0].patientId).toBe('p1');
   });
 
+  it.each(['Finalizar', 'Cobrar'])(
+    'abre o seletor de cliente de packs através de %s',
+    async (label) => {
+      packs.templates.mockReturnValue(of([packTemplate('solto', 5)]));
+      const { fixture, page } = await start();
+      page.add(page.tiles().articles[0]);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      saleButton(root, label)!.click();
+      fixture.detectChanges();
+      expect(root.querySelector('gf-dialog h2')?.textContent).toContain('Cliente da venda');
+      expect(saleButton(root, 'Confirmar venda')).toBeUndefined();
+      expect(api.sell).not.toHaveBeenCalled();
+    },
+  );
+
+  it('mostra a recusa de caixa fechada sem a mensagem de registo por confirmar', async () => {
+    api.sell.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { code: 'SalesCashDayClosed' },
+          }),
+      ),
+    );
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    saleButton(root, 'Finalizar')!.click();
+    fixture.detectChanges();
+    saleButton(root, 'Confirmar venda')!.click();
+    await settle(fixture);
+    const alert = root.querySelector('gf-dialog [role="alert"]');
+    expect(alert?.textContent).toContain('O fecho de caixa de hoje já foi feito.');
+    expect(alert?.textContent).not.toContain('Não foi possível confirmar o registo da venda.');
+  });
+
   it('never sends prices and clears the basket after the sale', async () => {
     api.sell.mockReturnValue(of(sold));
     const { page } = await start();
@@ -1008,6 +1058,7 @@ describe('Sales', () => {
       await page.finish();
 
       expect(page.paymentError()).toContain('O fecho de caixa de hoje já foi feito.');
+      expect(page.paymentError()).not.toContain('Não foi possível confirmar o registo da venda.');
       expect(Boolean(page.pending())).toBe(retry);
       expect(Boolean(sessionStorage.getItem(recoveryStorageKey))).toBe(retry);
       if (!retry) {
@@ -1224,6 +1275,43 @@ describe('Sales', () => {
     await settle(fixture);
     expect(page.pending()).toBeNull();
   });
+
+  it.each([
+    ['912 345 678', '+351912345678', false],
+    ['12345', '+35112345', true],
+    ['+34612345678', '+34612345678', false],
+  ])(
+    'guarda o telemóvel %s com indicativo e avisa sem impedir a criação',
+    async (value, phone, warns) => {
+      api.createPatient.mockReturnValue(of({ id: 'new-client', name: 'Ana Teste', phone }));
+      const { fixture } = await start();
+      const root = fixture.nativeElement as HTMLElement;
+      saleButton(root, 'Selecionar')!.click();
+      fixture.detectChanges();
+      saleButton(root, 'Novo cliente')!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      const form = root.querySelector<HTMLFormElement>('gf-dialog form')!;
+      const name = form.querySelector<HTMLInputElement>('[name="newPatientName"]')!;
+      const mobile = form.querySelector<HTMLInputElement>('[name="newPatientPhone"]')!;
+      expect(mobile.maxLength).toBe(20);
+      name.value = 'Ana Teste';
+      name.dispatchEvent(new Event('input'));
+      mobile.value = value;
+      mobile.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(mobile.getAttribute('aria-describedby')).toBe(
+        warns ? 'new-patient-phone-warning' : null,
+      );
+      expect(form.textContent?.includes('os lembretes SMS podem falhar.')).toBe(warns);
+      expect(form.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBe(false);
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(api.createPatient).toHaveBeenCalledWith(expect.objectContaining({ phone }));
+      expect(root.querySelector('.sales-customer-name')?.textContent).toContain('Ana Teste');
+    },
+  );
 
   it('clears a stale patient error when reopening the customer dialog from catalog or payment', async () => {
     const { fixture } = await start();

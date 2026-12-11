@@ -1,3 +1,4 @@
+using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain;
@@ -238,7 +239,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             "Idempotency-Key"
         );
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var replay = await ReplayAsync(context.ClinicId, key, appointmentId, ct);
+        var replay = await ReplayAsync(context.ClinicId, key, appointmentId, packId, ct);
         if (replay is not null)
         {
             await transaction.CommitAsync(ct);
@@ -278,20 +279,8 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         {
             // A concurrent request with the same key may have won the claim and committed while
             // this one waited on the row lock: replay its stored result instead of a bare 409.
-            var winner = await FindConsumeByKeyAsync(context.ClinicId, key, ct);
-            if (winner is not null)
-            {
-                if (winner.AppointmentId != appointmentId)
-                    throw new ConflictException("Idempotency-Key já usada noutra operação.");
-                return await ReplayResponseAsync(
-                    context.ClinicId,
-                    appointmentId,
-                    winner.PackId,
-                    winner.BalanceAfter,
-                    ct
-                );
-            }
-            throw new ConflictException(SettledConflict);
+            return await ReplayAsync(context.ClinicId, key, appointmentId, packId, ct)
+                ?? throw new ConflictException(SettledConflict);
         }
 
         var pack = await SelectPackAsync(
@@ -321,9 +310,16 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         var after = await db
             .PatientSessionPacks.AsNoTracking()
             .Where(x => x.ClinicId == context.ClinicId && x.Id == pack.Id)
-            .Select(x => new { x.RemainingSessions, x.ConsumedSessions })
+            .Select(x => new
+            {
+                x.RemainingSessions,
+                x.ConsumedSessions,
+                x.GrantedSessions,
+            })
             .SingleAsync(ct);
 
+        // Consume entries have no operator reason. Store their immutable replay data in that column.
+        var snapshot = new SettlementSnapshot(packId.HasValue, after.GrantedSessions, after.ConsumedSessions);
         db.SessionPackLedgerEntries.Add(
             SessionPackLedgerEntry.Consume(
                 context.ClinicId,
@@ -333,7 +329,8 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 key,
                 after.RemainingSessions,
                 context.ActorId,
-                now
+                now,
+                JsonSerializer.Serialize(snapshot)
             )
         );
         db.AuditEntries.Add(
@@ -348,27 +345,15 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         {
             await transaction.RollbackAsync(ct);
             db.ChangeTracker.Clear();
-            var winner = await FindConsumeByKeyAsync(context.ClinicId, key, ct);
-            if (winner is not null)
-            {
-                if (winner.AppointmentId != appointmentId)
-                    throw new ConflictException("Idempotency-Key já usada noutra operação.");
-                return await ReplayResponseAsync(
-                    context.ClinicId,
-                    appointmentId,
-                    winner.PackId,
-                    winner.BalanceAfter,
-                    ct
-                );
-            }
-            throw new ConflictException("Esta marcação já foi liquidada com pack.");
+            return await ReplayAsync(context.ClinicId, key, appointmentId, packId, ct)
+                ?? throw new ConflictException("Esta marcação já foi liquidada com pack.");
         }
         return new SettleWithPackResponse(
             appointmentId,
             pack.Id,
             pack.Name,
             after.RemainingSessions,
-            pack.GrantedSessions,
+            after.GrantedSessions,
             after.ConsumedSessions
         );
     }
@@ -424,6 +409,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         Guid clinic,
         string key,
         Guid appointmentId,
+        Guid? requestedPackId,
         CancellationToken ct
     )
     {
@@ -436,51 +422,45 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 x.AppointmentId,
                 x.PackId,
                 x.BalanceAfter,
+                x.Reason,
             })
             .SingleOrDefaultAsync(ct);
         if (entry is null)
             return null;
-        if (entry.Kind != SessionPackLedgerKind.Consume || entry.AppointmentId != appointmentId)
+        if (
+            entry.Kind != SessionPackLedgerKind.Consume
+            || entry.AppointmentId != appointmentId
+            || (requestedPackId.HasValue && requestedPackId != entry.PackId)
+        )
             throw new ConflictException("Idempotency-Key já usada noutra operação.");
-        return await ReplayResponseAsync(clinic, appointmentId, entry.PackId, entry.BalanceAfter, ct);
-    }
+        var snapshot = entry.Reason is { } stored
+            ? JsonSerializer.Deserialize<SettlementSnapshot>(stored)
+            : null;
+        if (snapshot is not null && snapshot.ExplicitPack != requestedPackId.HasValue)
+            throw new ConflictException("Idempotency-Key já usada noutra operação.");
 
-    private async Task<LedgerConsume?> FindConsumeByKeyAsync(Guid clinic, string key, CancellationToken ct) =>
-        await db
-            .SessionPackLedgerEntries.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.IdempotencyKey == key)
-            .Select(x => new LedgerConsume(x.AppointmentId, x.PackId, x.BalanceAfter))
-            .SingleOrDefaultAsync(ct);
-
-    private async Task<SettleWithPackResponse> ReplayResponseAsync(
-        Guid clinic,
-        Guid appointmentId,
-        Guid packId,
-        int balanceAfter,
-        CancellationToken ct
-    )
-    {
         var pack = await db
             .PatientSessionPacks.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.Id == packId)
+            .Where(x => x.ClinicId == clinic && x.Id == entry.PackId)
             .Select(x => new
             {
                 x.Name,
                 x.GrantedSessions,
                 x.ConsumedSessions,
+                x.RemainingSessions,
             })
             .SingleAsync(ct);
         return new SettleWithPackResponse(
             appointmentId,
-            packId,
+            entry.PackId,
             pack.Name,
-            balanceAfter,
-            pack.GrantedSessions,
-            pack.ConsumedSessions
+            snapshot is null ? pack.RemainingSessions : entry.BalanceAfter,
+            snapshot?.GrantedSessions ?? pack.GrantedSessions,
+            snapshot?.ConsumedSessions ?? pack.ConsumedSessions
         );
     }
 
-    private sealed record LedgerConsume(Guid? AppointmentId, Guid PackId, int BalanceAfter);
+    private sealed record SettlementSnapshot(bool ExplicitPack, int GrantedSessions, int ConsumedSessions);
 
     private async Task EnsureServiceAsync(Guid clinic, Guid? serviceId, CancellationToken ct)
     {
@@ -570,7 +550,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                     x.Delta,
                     x.BalanceAfter,
                     x.AppointmentId,
-                    x.Reason,
+                    x.Kind == SessionPackLedgerKind.Consume ? null : x.Reason,
                     x.ActorId,
                     x.OccurredAtUtc
                 ))

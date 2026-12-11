@@ -69,7 +69,17 @@
     </div>
   </div>
 </div>
-} @else {
+} @else { @if (departure.pending()) {
+<gf-dialog title="Descartar alterações do fecho de caixa?" (closed)="departure.answer(false)">
+  <p class="m-0">Os dados por guardar serão perdidos se sair dos relatórios.</p>
+  <div class="mt-6 flex flex-wrap justify-end gap-2">
+    <button gfButton variant="secondary" (click)="departure.answer(false)">
+      Continuar nos relatórios
+    </button>
+    <button gfButton variant="danger" (click)="departure.answer(true)">Descartar e sair</button>
+  </div>
+</gf-dialog>
+}
 <gf-page-header
   class="print:hidden!"
   title="Relatórios"
@@ -276,20 +286,33 @@
       >
         <fieldset [disabled]="busy()">
           <div class="form-grid-3">
+            @let fields = blindForm.controls; @let cashInvalid = fields.countedCash.touched &&
+            fields.countedCash.invalid; @let cardInvalid = fields.countedCard.touched &&
+            fields.countedCard.invalid; @let mbWayInvalid = fields.countedMbWay.touched &&
+            fields.countedMbWay.invalid;
             <label>
               <span>Dinheiro físico contado (notas + moedas) *</span>
               <div class="field-currency">
                 <input
                   gfField
                   type="number"
+                  inputmode="decimal"
                   step="0.01"
                   min="0"
                   max="999999999.99"
                   formControlName="countedCash"
+                  [attr.aria-invalid]="cashInvalid ? 'true' : null"
+                  [attr.aria-describedby]="cashInvalid ? 'counted-cash-error' : null"
                   required
                 />
                 <span class="curr-symbol">€</span>
               </div>
+              @if (cashInvalid) {
+              <span id="counted-cash-error" role="alert" class="text-xs text-danger">
+                {{ fields.countedCash.hasError('required') ? 'Indique o dinheiro contado.' :
+                'Indique um valor entre 0 € e 999 999 999,99 €.' }}
+              </span>
+              }
             </label>
 
             <label>
@@ -298,14 +321,23 @@
                 <input
                   gfField
                   type="number"
+                  inputmode="decimal"
                   step="0.01"
                   min="-999999999.99"
                   max="999999999.99"
                   formControlName="countedCard"
+                  [attr.aria-invalid]="cardInvalid ? 'true' : null"
+                  [attr.aria-describedby]="cardInvalid ? 'counted-card-error' : null"
                   required
                 />
                 <span class="curr-symbol">€</span>
               </div>
+              @if (cardInvalid) {
+              <span id="counted-card-error" role="alert" class="text-xs text-danger">
+                {{ fields.countedCard.hasError('required') ? 'Indique o total líquido de TPA /
+                multibanco.' : 'Indique um valor entre −999 999 999,99 € e 999 999 999,99 €.' }}
+              </span>
+              }
             </label>
 
             <label>
@@ -314,14 +346,23 @@
                 <input
                   gfField
                   type="number"
+                  inputmode="decimal"
                   step="0.01"
                   min="-999999999.99"
                   max="999999999.99"
                   formControlName="countedMbWay"
+                  [attr.aria-invalid]="mbWayInvalid ? 'true' : null"
+                  [attr.aria-describedby]="mbWayInvalid ? 'counted-mb-way-error' : null"
                   required
                 />
                 <span class="curr-symbol">€</span>
               </div>
+              @if (mbWayInvalid) {
+              <span id="counted-mb-way-error" role="alert" class="text-xs text-danger">
+                {{ fields.countedMbWay.hasError('required') ? 'Indique o total líquido de MB WAY.' :
+                'Indique um valor entre −999 999 999,99 € e 999 999 999,99 €.' }}
+              </span>
+              }
             </label>
           </div>
 
@@ -351,7 +392,7 @@
               gfButton
               variant="primary"
               aria-describedby="cash-close-warning"
-              [disabled]="busy() || blindForm.invalid || isFutureCashDate()"
+              [disabled]="busy() || isFutureCashDate()"
             >
               {{ busy() ? 'A conferir…' : 'Conferir e gerar relatório de fecho' }}
             </button>
@@ -390,7 +431,7 @@
           €</strong
         >
         · Operador: <strong>{{ session.operatorName(res.closedBy) }}</strong> · Registado a:
-        <strong>{{ res.closedAt | date: 'dd/MM/yyyy HH:mm' }}</strong>
+        <strong>{{ closedAtLabel(res.closedAt) }}</strong>
       </p>
       @if (res.notes) {
       <p class="m-0 mt-1 text-sm italic">Observações: "{{ res.notes }}"</p>

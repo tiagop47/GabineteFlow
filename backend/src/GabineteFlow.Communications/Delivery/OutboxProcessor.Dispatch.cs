@@ -348,12 +348,18 @@ internal sealed partial class OutboxProcessor
             attempt.SetSmsRefundReason("Preço por segmento SMS não confirmado");
             return null;
         }
-        var reserved = sms
+        var cost = sms
             ? ConfirmedPricing!.Credits(
                 message.Recipient.TrimStart('+'),
                 SmsSegmentEstimator.Estimate(message.Content).Segments
             )
             : 0;
+        if (sms && cost is < 1 or > int.MaxValue)
+        {
+            RejectBeforeProvider(attempt, "sms_cost_out_of_range");
+            return null;
+        }
+        var reserved = (int)cost;
         var quotaUnits = sms ? reserved : 1;
         if (
             !await attempt.Safeguards.TryConsumeQuotaAsync(

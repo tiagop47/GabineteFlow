@@ -121,6 +121,54 @@ describe('PatientSignatures', () => {
     fixture.destroy();
   });
 
+  it('só cancela o pedido de assinatura depois de confirmar no diálogo', async () => {
+    session.user.set({
+      id: 'u-rec',
+      name: 'Receção fictícia',
+      roles: ['Reception'],
+      clinicId: 'c-1',
+      clinicName: 'Gabinete fictício',
+      timeZone: 'Europe/Lisbon',
+    });
+    const fixture = TestBed.createComponent(PatientSignatures);
+    fixture.componentRef.setInput('patient', patient);
+    fixture.detectChanges();
+    const list = '/api/documents/signing-requests?patientId=pat-1';
+    const cancel = '/api/documents/signing-requests/req-pendente/cancel';
+    http.expectOne(list).flush([
+      {
+        id: 'req-pendente',
+        status: 'Pending',
+        createdAtUtc: '2026-11-25T10:00:00Z',
+        expiresAtUtc: '2026-11-25T16:00:00Z',
+      },
+    ]);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const button = (parent: ParentNode, label: string) =>
+      Array.from(parent.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === label,
+      )!;
+    button(root, 'Cancelar pedido').click();
+    fixture.detectChanges();
+    http.expectNone(cancel);
+    const dialog = root.querySelector('dialog')!;
+    expect(dialog.textContent).toContain('Cancelar pedido de assinatura?');
+    button(dialog, 'Manter pedido').click();
+    fixture.detectChanges();
+    http.expectNone(cancel);
+    button(root, 'Cancelar pedido').click();
+    fixture.detectChanges();
+    button(root.querySelector('dialog')!, 'Cancelar pedido').click();
+    http.expectOne({ method: 'POST', url: cancel }).flush(null);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    http.expectOne(list).flush([]);
+    fixture.detectChanges();
+    expect(root.querySelector('dialog')).toBeNull();
+    fixture.destroy();
+  });
+
   it('shows «Ver cópia / PDF» only for leaders and hides the section for practitioners', () => {
     session.user.set({
       id: 'u-admin',

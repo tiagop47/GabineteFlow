@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Communications;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Moq;
@@ -15,6 +16,7 @@ public sealed partial class CommunicationsDispatchTests
         [InlineData("refusal", "+351912000473")]
         [InlineData("reschedule", "+351912000474")]
         [InlineData("contact", "+351912000478")]
+        [InlineData("automation", "+351912000473")]
         public async Task Reminder_respects_changes_committed_while_reserving_credits(
             string change,
             string phone
@@ -49,6 +51,7 @@ public sealed partial class CommunicationsDispatchTests
                 smsChoice: null
             );
             await using var ownedFactory = factory;
+            var originalSettings = await ReadSettingsAsync(factory.Services, reminder.ClinicId);
             using var worker = NewWorker(factory.Services, clock);
             var dispatch = worker.ProcessBatchAsync(default);
             try
@@ -79,6 +82,37 @@ public sealed partial class CommunicationsDispatchTests
             }
             Assert.DoesNotContain(sms.Sent, x => x.MessageId == reminder.Id);
             Assert.Equal(OutboxMessageStatus.Failed, stored.Status);
+            if (change == "automation")
+            {
+                Assert.Contains("automation_template_changed", stored.LastError);
+                // The clinic settings are shared by the other reminder tests in this fixture.
+                await RestoreSettingsAsync(factory.Services, originalSettings);
+            }
+        }
+
+        private static async Task<CommunicationSettings> ReadSettingsAsync(
+            IServiceProvider services,
+            Guid clinic
+        )
+        {
+            await using var scope = services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            return await db.Set<CommunicationSettings>()
+                .AsNoTracking()
+                .SingleAsync(x => x.ClinicId == clinic);
+        }
+
+        private static async Task RestoreSettingsAsync(
+            IServiceProvider services,
+            CommunicationSettings original
+        )
+        {
+            await using var scope = services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var current = await db.Set<CommunicationSettings>()
+                .SingleAsync(x => x.ClinicId == original.ClinicId);
+            db.Entry(current).CurrentValues.SetValues(original);
+            await db.SaveChangesAsync();
         }
 
         private static async Task ChangePatientOrAppointmentAsync(
@@ -87,6 +121,26 @@ public sealed partial class CommunicationsDispatchTests
             string change
         )
         {
+            if (change == "automation")
+            {
+                var settings = await client.GetFromJsonAsync<JsonElement>("/api/communications/settings");
+                using var disabled = await SendAsync(
+                    client,
+                    HttpMethod.Put,
+                    "/api/communications/settings",
+                    new
+                    {
+                        smsEnabled = true,
+                        birthdaySmsEnabled = true,
+                        smsSender = "Gabinete",
+                        reminderTemplateId = (Guid?)null,
+                        reminderHoursBefore = 24,
+                        version = settings.GetProperty("version").GetInt32(),
+                    }
+                );
+                Assert.True(disabled.IsSuccessStatusCode, await disabled.Content.ReadAsStringAsync());
+                return;
+            }
             var appointment = reminder.AppointmentId!.Value;
             var details = await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}");
             var patient = details.GetProperty("appointment").GetProperty("patientId").GetGuid();

@@ -25,7 +25,6 @@ import { Icon } from '../../shared/icon';
 import { Dialog } from '../../shared/dialog';
 import { ListPages, paged } from '../../shared/paged';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { ToastService } from '../../shared/ui/toast';
 import { BookingProposal } from '../online-booking/booking-proposal';
 import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 import {
@@ -80,6 +79,9 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
         [busy]="busyIds().size > 0"
         (closed)="closePanel(requestsTrigger)"
       >
+        <p role="status" class="m-0 text-sm text-muted" [class.mb-3]="confirmation()">
+          {{ confirmation() }}
+        </p>
         <div
           #requestsBody
           tabindex="-1"
@@ -472,7 +474,6 @@ export class OnlineRequests implements OnInit {
   /** Emitted after accepting, proposing or declining, so the agenda reloads. */
   readonly changed = output<void>();
   private readonly api = inject(OnlineBookingApi);
-  private readonly toast = inject(ToastService);
   private readonly destroy = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly session = inject(Session);
@@ -495,6 +496,7 @@ export class OnlineRequests implements OnInit {
   protected readonly requestPages = paged(() => this.requests());
   protected readonly busyIds = signal<ReadonlySet<string>>(new Set());
   protected readonly error = signal<string | null>(null);
+  protected readonly confirmation = signal('');
   protected readonly loadError = signal<string | null>(null);
   protected readonly loadingRequests = signal(false);
   protected readonly isOpen = signal(false);
@@ -524,6 +526,7 @@ export class OnlineRequests implements OnInit {
   }
 
   protected closePanel(trigger: HTMLButtonElement): void {
+    this.confirmation.set('');
     this.isOpen.set(false);
     this.closed.emit();
     afterNextRender(() => trigger.focus({ preventScroll: true }), { injector: this.injector });
@@ -683,9 +686,7 @@ export class OnlineRequests implements OnInit {
       this.proposalSlots.set([]);
       this.selectedProposalSlot.set(null);
       this.changed.emit();
-      this.toast.show(replacing ? 'Proposta atualizada.' : 'Proposta enviada.', {
-        tone: 'success',
-      });
+      this.confirmation.set(replacing ? 'Proposta atualizada.' : 'Proposta enviada.');
     } catch (error) {
       if (this.destroy.destroyed) return;
       const message = errorMessage(error);
@@ -781,9 +782,7 @@ export class OnlineRequests implements OnInit {
     try {
       await firstValueFrom(call());
       this.changed.emit();
-      this.toast.show(message, {
-        tone: 'success',
-      });
+      this.confirmation.set(message);
     } catch (error) {
       this.error.set(errorMessage(error));
     } finally {

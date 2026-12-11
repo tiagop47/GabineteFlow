@@ -267,8 +267,19 @@ public sealed partial class ClinicRepository
         var rescheduling = action == "Appointment.Rescheduled";
         if (rescheduling)
             await ValidatePatientForReschedulingAsync(appointment, ct);
+        var originalInterval = (appointment.StartsAt, appointment.EndsAt);
         var closedProposal = await ApplyAppointmentUpdateAsync(context, appointment, action, update, ct);
-        await CheckUpdatedAppointmentAvailabilityAsync(context, appointment, staff, rescheduling, ct);
+        if (!appointment.PendingApproval)
+        {
+            if (
+                staff is not null
+                && originalInterval != (appointment.StartsAt, appointment.EndsAt)
+                && appointment.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed
+            )
+                await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
+            if (rescheduling)
+                await AuditOutsideUsualHoursAsync(context, appointment, ct);
+        }
         Audit(context.ClinicId, context.ActorId, action, appointment.Id);
         if (closedProposal)
             Audit(context.ClinicId, context.ActorId, "Appointment.ProposalClosed", appointment.Id);
@@ -331,31 +342,6 @@ public sealed partial class ClinicRepository
         if (rescheduling)
             appointment.SetEquipmentCleanup(cleanupMinutes);
         return closingActiveProposal;
-    }
-
-    private async Task CheckUpdatedAppointmentAvailabilityAsync(
-        ClinicContext context,
-        Appointment appointment,
-        StaffMember? staff,
-        bool rescheduling,
-        CancellationToken ct
-    )
-    {
-        if (
-            !appointment.PendingApproval
-            && (
-                rescheduling
-                || appointment.Status
-                    is GabineteFlow.Domain.Enums.AppointmentStatus.Scheduled
-                        or GabineteFlow.Domain.Enums.AppointmentStatus.Confirmed
-            )
-        )
-        {
-            if (staff is not null)
-                await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
-            if (rescheduling)
-                await AuditOutsideUsualHoursAsync(context, appointment, ct);
-        }
     }
 
     private async Task AuditOutsideUsualHoursAsync(
@@ -594,22 +580,63 @@ public sealed partial class ClinicRepository
             ct
         );
         if (
-            duplicate is not null
-            && duplicate.Active
-            && !duplicate.IsAnonymized
-            && !await db.Appointments.AnyAsync(
+            duplicate is not { Active: true, IsAnonymized: false }
+            || !await CanRetireOnlineDuplicateAsync(appointment.OrganizationId, originalPatientId, ct)
+        )
+            return;
+
+        duplicate.Deactivate();
+        Audit(context.ClinicId, context.ActorId, "Patient.OnlineDuplicateRetired", originalPatientId);
+        await Save(ct);
+    }
+
+    private async Task<bool> CanRetireOnlineDuplicateAsync(
+        Guid organization,
+        Guid patient,
+        CancellationToken ct
+    )
+    {
+        var clinics = db
+            .ClinicOrganizations.Where(x => x.OrganizationId == organization)
+            .Select(x => x.ClinicId);
+        return await db.AuditEntries.AnyAsync(
                 x =>
-                    x.OrganizationId == appointment.OrganizationId
-                    && x.PatientId == originalPatientId
-                    && x.Id != appointment.Id
-                    && x.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled,
+                    clinics.Contains(x.ClinicId)
+                    && x.ResourceId == patient
+                    && x.Action == "Patient.CreatedOnline",
                 ct
             )
-        )
-        {
-            duplicate.Deactivate();
-            Audit(context.ClinicId, context.ActorId, "Patient.OnlineDuplicateRetired", originalPatientId);
-            await Save(ct);
-        }
+            && !await db.Appointments.AnyAsync(
+                x => x.OrganizationId == organization && x.PatientId == patient,
+                ct
+            )
+            && !await db.PatientSessionPacks.AnyAsync(
+                x => EF.Property<Guid>(x, "OrganizationId") == organization && x.PatientId == patient,
+                ct
+            )
+            && !await db.Sales.AnyAsync(
+                x => EF.Property<Guid>(x, "OrganizationId") == organization && x.PatientId == patient,
+                ct
+            )
+            && !await db.CashMovements.AnyAsync(
+                x => EF.Property<Guid>(x, "OrganizationId") == organization && x.PatientId == patient,
+                ct
+            )
+            && !await db.ClinicalRecords.AnyAsync(
+                x => EF.Property<Guid>(x, "OrganizationId") == organization && x.PatientId == patient,
+                ct
+            )
+            && !await db.AppointmentPreIntakes.AnyAsync(
+                x => x.OrganizationId == organization && x.PatientId == patient,
+                ct
+            )
+            && !await db.SigningRequests.AnyAsync(
+                x => x.OrganizationId == organization && x.PatientId == patient,
+                ct
+            )
+            && !await db.CustomerReferences.AnyAsync(
+                x => EF.Property<Guid>(x, "OrganizationId") == organization && x.PatientId == patient,
+                ct
+            );
     }
 }

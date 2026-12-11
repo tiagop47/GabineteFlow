@@ -22,6 +22,12 @@ internal sealed partial class OutboxProcessor
                 return false;
         }
 
+        if (UsesAutomationTemplate(message) && !await ConfirmAutomationSelectionAsync(db, message, ct))
+        {
+            RejectBeforeProvider(attempt, AutomationSelectionChanged);
+            return false;
+        }
+
         // Persist the destination for callback matching after erasure, only while this claim still owns the row.
         var ready = await db.Set<OutboxMessage>()
             .Where(x =>
@@ -53,6 +59,25 @@ internal sealed partial class OutboxProcessor
         // Commit is the point at which the request is in flight. Never hold database locks during HTTP.
         await transaction.CommitAsync(ct);
         return true;
+    }
+
+    private static async Task<bool> ConfirmAutomationSelectionAsync(
+        DbContext db,
+        OutboxMessage message,
+        CancellationToken ct
+    )
+    {
+        // Serialize the last selection check with settings edits up to the point of submission.
+        var rows = await db.Set<CommunicationSettings>()
+            .FromSqlInterpolated(
+                $"""
+                SELECT * FROM communications."CommunicationSettings"
+                WHERE "ClinicId" = {message.ClinicId} FOR SHARE
+                """
+            )
+            .AsNoTracking()
+            .ToListAsync(ct);
+        return rows.SingleOrDefault() is { } settings && HasCurrentAutomationTemplate(message, settings);
     }
 
     private static async Task LockDispatchRecipientAsync(
@@ -96,7 +121,7 @@ internal sealed partial class OutboxProcessor
         var now = clock.GetUtcNow();
         var recipient = message.AppointmentId is { } id
             ? await ResolveAppointmentRecipientAsync(db, message, id, now, ct)
-            : await ReloadBirthdayContactAsync(db, message, patientId, ct);
+            : await ReloadBirthdayContactAsync(db, message, patientId, context.Birthday, ct);
         var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
         var purpose =
             message.Purpose == "promotional"
@@ -125,15 +150,50 @@ internal sealed partial class OutboxProcessor
         DbContext db,
         OutboxMessage message,
         Guid patientId,
+        BirthdayEvidence? evidence,
         CancellationToken ct
     )
     {
         var patient = await db.Set<Patient>()
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.OrganizationId == message.OrganizationId && x.Id == patientId, ct);
-        return patient is { Active: true, IsAnonymized: false }
+        if (patient is not { Active: true, IsAnonymized: false })
+            return ResolvedRecipient.Deny("paciente inexistente ou inativo");
+        var dateError = await ConfirmBirthdaySourceAsync(db, message, patient, evidence, ct);
+        return dateError is null
             ? await ResolveBirthdayContactAsync(db, message, patient, ct)
-            : ResolvedRecipient.Deny("paciente inexistente ou inativo");
+            : ResolvedRecipient.Deny(dateError);
+    }
+
+    // The date or its source can change while credits and cooldown are reserved. Keep XD reads outside locks.
+    private static async Task<string?> ConfirmBirthdaySourceAsync(
+        DbContext db,
+        OutboxMessage message,
+        Patient patient,
+        BirthdayEvidence? evidence,
+        CancellationToken ct
+    )
+    {
+        if (evidence is null)
+            return "sem aniversário válido confirmado na origem da ficha";
+        var links = db.Set<ExternalCustomerReference>().AsNoTracking();
+        if (evidence.XdLinkId is { } linkId)
+        {
+            var current = await OrderAuthoritativeLinks(
+                    links,
+                    message.ClinicId,
+                    patient.Id,
+                    message.BirthdayConnectionId
+                )
+                .Select(x => x.Id)
+                .FirstOrDefaultAsync(ct);
+            return current == linkId ? null : "ligação XD alterada ou noutro gabinete";
+        }
+        if (await links.AnyAsync(x => x.PatientId == patient.Id, ct))
+            return "ligação XD alterada ou noutro gabinete";
+        return evidence.LocalDate is { } date && patient.BirthDate == date
+            ? null
+            : "sem aniversário válido confirmado na origem da ficha";
     }
 
     private void RejectBeforeProvider(DispatchAttempt attempt, string reason)

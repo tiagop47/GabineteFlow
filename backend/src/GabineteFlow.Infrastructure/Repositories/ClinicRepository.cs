@@ -85,19 +85,15 @@ public sealed partial class ClinicRepository(
         bool archived = false
     ) =>
         PageAsync(
-            OrganizationPatients(clinic)
-                .AsNoTracking()
-                .Where(x =>
-                    (archived ? !x.Active && !x.IsAnonymized && x.ArchivedUtc != null : x.ArchivedUtc == null)
-                    && (
-                        query == ""
-                        || EF.Functions.ILike(
-                            ApplicationDbContext.Unaccent(x.Name),
-                            ApplicationDbContext.Unaccent($"%{query}%")
-                        )
-                        || (x.TaxNumber != null && x.TaxNumber.Contains(TaxSearch(query)))
-                        || (x.Phone != null && x.Phone.Contains(query))
-                    )
+            MatchingPatients(
+                    OrganizationPatients(clinic)
+                        .AsNoTracking()
+                        .Where(x =>
+                            archived
+                                ? !x.Active && !x.IsAnonymized && x.ArchivedUtc != null
+                                : x.ArchivedUtc == null
+                        ),
+                    query
                 )
                 .OrderBy(x => x.Name)
                 .ThenBy(x => x.Id)

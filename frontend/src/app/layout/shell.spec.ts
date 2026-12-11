@@ -4,6 +4,7 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { of } from 'rxjs';
+import { ReloadProtection } from '../core/app-update';
 import { Auth, Session } from '../core/auth';
 import { Branding } from '../core/branding';
 import { ClinicApi } from '../core/clinic-api';
@@ -397,6 +398,62 @@ describe('Shell — ações da conta', () => {
   afterEach(() => {
     TestBed.resetTestingModule();
   });
+
+  it.each(['formulário', 'cesto do POS', 'contagem de caixa'])(
+    'pede confirmação antes de bloquear com %s por guardar',
+    async (draft) => {
+      const lock = vi.fn().mockResolvedValue(undefined);
+      TestBed.configureTestingModule({
+        imports: [Shell],
+        providers: [
+          provideRouter([]),
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          { provide: Auth, useValue: {} },
+          { provide: ScreenLock, useValue: { lock } },
+          { provide: Branding, useValue: { custom: () => false, name: () => 'GabineteFlow' } },
+          { provide: ClinicApi, useValue: { communicationsHealth: () => of({ warnings: [] }) } },
+        ],
+      });
+      TestBed.inject(Session).user.set({
+        id: 'user',
+        name: 'Ana',
+        roles: ['Admin'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+      });
+      const fixture = TestBed.createComponent(Shell);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      if (draft === 'formulário') {
+        const form = document.createElement('form');
+        form.className = 'ng-dirty';
+        root.querySelector('main')!.append(form);
+      } else {
+        vi.spyOn(TestBed.inject(ReloadProtection), 'blocked').mockReturnValue(true);
+      }
+      const lockButton = root.querySelector<HTMLButtonElement>('[aria-label="Bloquear ecrã"]')!;
+      const dialogButton = (label: string) =>
+        Array.from(root.querySelectorAll<HTMLButtonElement>('dialog button')).find(
+          (button) => button.textContent?.trim() === label,
+        )!;
+      lockButton.click();
+      fixture.detectChanges();
+      expect(root.querySelector('dialog')?.textContent).toContain('Tem trabalho por guardar');
+      expect(lock).not.toHaveBeenCalled();
+      dialogButton('Continuar a trabalhar').click();
+      fixture.detectChanges();
+      expect(root.querySelector('dialog')).toBeNull();
+      expect(lock).not.toHaveBeenCalled();
+
+      lockButton.click();
+      fixture.detectChanges();
+      dialogButton('Bloquear mesmo assim').click();
+      await fixture.whenStable();
+      expect(lock).toHaveBeenCalledOnce();
+    },
+  );
 
   it('mostra rótulos A bloquear… e A terminar… enquanto as ações do rodapé decorrem', async () => {
     let resolveLock!: () => void;

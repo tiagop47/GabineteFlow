@@ -17,6 +17,7 @@ import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
 import { Icon } from '../../shared/icon';
 import { PatientEditor } from './patient-editor';
+import { PatientListState } from './patient-list-state';
 import { XdContactIssues } from './xd-contact-issues';
 import { XdImport } from './xd-import';
 import { XdSync } from './xd-sync';
@@ -43,6 +44,7 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 export class Patients {
   private readonly api = inject(ClinicApi);
   private readonly router = inject(Router);
+  private readonly listState = inject(PatientListState);
   protected readonly session = inject(Session);
   protected readonly archivedOnly = signal(false);
   protected readonly initialLoad = signal(true);
@@ -57,8 +59,15 @@ export class Patients {
           error: () => this.initialLoad.set(false),
         }),
       );
+  }, this.listState);
+  protected readonly searchQuery = toSignal(this.list.query.valueChanges, {
+    initialValue: this.list.query.value,
   });
-  private readonly searchQuery = toSignal(this.list.query.valueChanges, { initialValue: '' });
+  protected readonly creationQuery = signal('');
+  protected readonly creationPhone = computed(() => {
+    const query = this.creationQuery();
+    return /^\+?\d[\d ().-]*$/.test(query) ? query : '';
+  });
   protected readonly updatingResults = computed(
     () => this.list.loading() || this.searchQuery() !== this.requestedQuery(),
   );
@@ -82,6 +91,11 @@ export class Patients {
           this.xdAvailable.set(false);
         },
       });
+  }
+
+  protected openEditor(query = ''): void {
+    this.creationQuery.set(query);
+    this.editor.set(true);
   }
 
   protected synced(res: XdSyncResult): void {

@@ -1,5 +1,7 @@
+import { inject } from '@angular/core';
 import { CanDeactivateFn } from '@angular/router';
 import { Observable } from 'rxjs';
+import { Session } from '../../core/auth';
 
 /**
  * Structural contract implemented by OnlineBookingSettingsPage. Kept free of the
@@ -12,5 +14,20 @@ export interface UnsavedChangesLeave {
 }
 
 /** Leaving /marcacao-online with unsaved edits asks for confirmation first. */
-export const onlineBookingLeaveGuard: CanDeactivateFn<UnsavedChangesLeave> = (component) =>
-  component.hasUnsavedChanges() ? component.requestLeaveConfirmation() : true;
+export const onlineBookingLeaveGuard: CanDeactivateFn<UnsavedChangesLeave> = (
+  component,
+  _route,
+  _current,
+  next,
+) => {
+  // Lock, logout and session loss must never wait on a prompt (same rule as the POS guard).
+  if (
+    !inject(Session).user() ||
+    ['/entrar', '/bloqueado', '/assinar', '/estabelecimentos'].some((path) =>
+      next.url.startsWith(path),
+    )
+  ) {
+    return true;
+  }
+  return component.hasUnsavedChanges() ? component.requestLeaveConfirmation() : true;
+};

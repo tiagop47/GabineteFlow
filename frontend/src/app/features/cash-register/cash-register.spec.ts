@@ -261,6 +261,7 @@ describe('Cash register availability', () => {
     fixture.detectChanges();
     const dialog = page.querySelector('gf-dialog')!;
     const input = dialog.querySelector<HTMLInputElement>('input[type=number]')!;
+    expect(input.inputMode).toBe('decimal');
     const confirm = button(dialog, 'Confirmar abertura');
     expect(input.value).toBe('50');
     for (const value of ['', '-1', '1000000', '0.001']) {
@@ -446,6 +447,9 @@ describe('Cash register availability', () => {
     button(page, 'Registar movimento').click();
     fixture.detectChanges();
     const manual = page.querySelector('gf-dialog')!;
+    expect(manual.querySelector<HTMLInputElement>('[formcontrolname="amount"]')?.inputMode).toBe(
+      'decimal',
+    );
     button(manual, 'Descartar').click();
     fixture.detectChanges();
     const confirmation = page.querySelectorAll('gf-dialog')[1];

@@ -102,9 +102,9 @@ public sealed partial class IntegrationAdminService
 
     private static void ValidateUSenditCredits(decimal value)
     {
-        if (value <= 0 || value > int.MaxValue || decimal.Truncate(value) != value)
+        if (value <= 0 || value > 1000 || decimal.Truncate(value) != value)
             throw new AdminConflictException(
-                "As tarifas têm de ser números inteiros de créditos entre 1 e 2147483647."
+                "As tarifas têm de ser números inteiros de créditos entre 1 e 1000."
             );
     }
 

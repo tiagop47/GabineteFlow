@@ -2,7 +2,7 @@ import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment, AppointmentDetails } from '../../core/models';
@@ -203,7 +203,7 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(confirm.classList).not.toContain('bg-brand-700');
   });
 
-  it('desativa as ações e mostra feedback enquanto o registo de chegada está em curso', async () => {
+  it('desativa as ações durante o registo e anuncia a chegada com foco no título', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2030-01-07T10:15:00Z'));
     const pending = new Subject<Appointment>();
     api.attendance.mockReturnValue(pending);
@@ -233,6 +233,13 @@ describe('Autorização clínica e recebimento integral', () => {
     pending.next({ ...appointment, attendance: 'Arrived' });
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(html.querySelector('.detail-title > div > gf-badge')?.textContent).toContain(
+      'Na receção · Chegou',
+    );
+    expect(html.querySelector('[role="status"].sr-only')?.textContent).toContain(
+      'Chegada registada.',
+    );
+    expect(document.activeElement).toBe(html.querySelector('.detail-title h3'));
     expect(blocked.every((button) => !button.disabled)).toBe(true);
     expect(
       Array.from(
@@ -390,6 +397,27 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(fixture.componentInstance['paying']()).toBe(true);
   });
 
+  it('pede confirmação antes de sair de um pagamento por confirmar e conserva a referência', async () => {
+    api.addCashMovement.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    const fixture = await render();
+    const page = fixture.componentInstance;
+    page.startPayment();
+    await page.submitPayment();
+    expect(page.hasUnsavedChanges()).toBe(true);
+
+    const keep = firstValueFrom(page.requestLeaveConfirmation());
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const discardDialog = Array.from(root.querySelectorAll('gf-dialog')).at(-1)!;
+    expect(discardDialog.textContent).toContain('O pagamento pode ter ficado registado');
+    Array.from(discardDialog.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Continuar a editar')!
+      .click();
+    expect(await keep).toBe(false);
+    await page.submitPayment();
+    expect(api.addCashMovement.mock.calls[1]).toEqual(api.addCashMovement.mock.calls[0]);
+  });
+
   it('apresenta o valor integral como não editável no formulário de recebimento', async () => {
     const fixture = await render();
     const button = Array.from(
@@ -448,8 +476,37 @@ describe('Autorização clínica e recebimento integral', () => {
     clickButton('Cancelar marcação');
     clickButton('Confirmar cancelamento');
     await fixture.whenStable();
+    fixture.detectChanges();
 
     expect(api.transition).toHaveBeenCalledWith(paid, 'cancel');
+    expect(root.querySelector('[role="status"].sr-only')?.textContent).toContain(
+      'Marcação cancelada.',
+    );
+    expect(document.activeElement).toBe(root.querySelector('.detail-title h3'));
+  });
+
+  it('conserva o horário proposto quando desiste de sair dos detalhes', async () => {
+    const fixture = await render();
+    const root = fixture.nativeElement as HTMLElement;
+    openMore(fixture);
+    Array.from(root.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Reagendar')!
+      .click();
+    fixture.detectChanges();
+    const start = root.querySelector<HTMLInputElement>('input[type="datetime-local"]')!;
+    start.value = '2030-01-08T14:00';
+    start.dispatchEvent(new Event('input'));
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    const keep = firstValueFrom(fixture.componentInstance.requestLeaveConfirmation());
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Descartar alterações?');
+    Array.from(root.querySelectorAll('button'))
+      .find((button) => button.textContent?.trim() === 'Continuar a editar')!
+      .click();
+    expect(await keep).toBe(false);
+    expect(start.value).toBe('2030-01-08T14:00');
+    expect(api.reschedule).not.toHaveBeenCalled();
   });
 
   it('associa os erros de reagendamento aos campos e foca a data na submissão inválida', async () => {

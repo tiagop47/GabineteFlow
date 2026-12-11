@@ -53,6 +53,18 @@ public sealed partial class ClinicRepository
             return new(replay, true);
         }
 
+        if (movement.AppointmentId is null && movement.PatientId is { } patientId)
+        {
+            await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
+            if (
+                await db.Patients.AnyAsync(
+                    x => x.OrganizationId == organization && x.Id == patientId && x.IsAnonymized,
+                    ct
+                )
+            )
+                throw new ConflictException("O paciente já foi anonimizado.");
+        }
+
         if (fiscalPlanner is not null)
             await fiscalPlanner.PlanCashAsync(organization, movement, today, appointmentDay, timeZoneId, ct);
         db.CashMovements.Add(movement);

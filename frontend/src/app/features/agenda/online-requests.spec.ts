@@ -1,7 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { of, Subject, throwError } from 'rxjs';
-import { ToastService } from '../../shared/ui/toast';
 import {
   OnlineBookingApi,
   PendingOnlineRequest,
@@ -36,6 +35,8 @@ const request: PendingOnlineRequest = {
 };
 
 describe('Online requests', () => {
+  const confirmation = (root: HTMLElement) =>
+    root.querySelector('.online-requests-panel dialog > * [role="status"]')?.textContent?.trim();
   const api = {
     pending: vi.fn(),
     approve: vi.fn(),
@@ -225,9 +226,7 @@ describe('Online requests', () => {
 
     expect(api.decline).toHaveBeenCalledWith(request);
     expect(fixture.nativeElement.textContent).not.toContain('Não é possível anular');
-    expect(TestBed.inject(ToastService).toasts()).toEqual([
-      expect.objectContaining({ message: 'Pedido recusado.', tone: 'success' }),
-    ]);
+    expect(confirmation(fixture.nativeElement)).toBe('Pedido recusado.');
   });
 
   it('ignora duplo clique em Aceitar, mantém cada linha bloqueada em paralelo e descarta leituras antigas', async () => {
@@ -372,16 +371,14 @@ describe('Online requests', () => {
 
     expect(api.propose).toHaveBeenCalledTimes(1);
     expect(api.propose).toHaveBeenCalledWith(portalRequest, '2099-05-11T14:00:00+01:00');
-    expect(TestBed.inject(ToastService).toasts()).toHaveLength(0);
+    expect(confirmation(fixture.nativeElement)).toBe('');
 
     proposeResponse.next({ ...portalRequest, version: 3, proposalStatus: 'Proposed' });
     proposeResponse.complete();
     await fixture.whenStable();
     fixture.detectChanges();
 
-    expect(TestBed.inject(ToastService).toasts()).toEqual([
-      expect.objectContaining({ message: 'Proposta enviada.', tone: 'success' }),
-    ]);
+    expect(confirmation(fixture.nativeElement)).toBe('Proposta enviada.');
   });
 
   it('mantém diálogo aberto e recarrega vagas em conflito 409 ao propor', async () => {
@@ -422,7 +419,7 @@ describe('Online requests', () => {
     expect(fixture.nativeElement.textContent).toContain('Esse horário acabou de ser ocupado');
     expect(document.activeElement?.textContent).toContain('10 de maio');
     expect(api.proposalSlots).toHaveBeenCalledTimes(2);
-    expect(TestBed.inject(ToastService).toasts()).toHaveLength(0);
+    expect(confirmation(fixture.nativeElement)).toBe('');
   });
 
   const whatsappLink = (root: HTMLElement) =>

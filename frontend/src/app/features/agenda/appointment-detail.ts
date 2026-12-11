@@ -20,7 +20,8 @@ import {
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { firstValueFrom, interval } from 'rxjs';
+import { firstValueFrom, interval, of } from 'rxjs';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { AppointmentDetails } from '../../core/models';
@@ -43,6 +44,19 @@ import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 import { focusFirstInvalidField, resolveAppointmentStart } from './appointment-form-validation';
 
 type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
+
+const actionAnnouncements: Record<Action, string> = {
+  confirm: 'Presença confirmada.',
+  complete: 'Marcação concluída.',
+  cancel: 'Marcação cancelada.',
+  'no-show': 'Falta registada.',
+};
+
+const attendanceAnnouncements = {
+  Expected: 'Chegada anulada.',
+  Arrived: 'Chegada registada.',
+  InService: 'Atendimento iniciado.',
+};
 
 interface PatientSessionPackView {
   id: string;
@@ -128,6 +142,8 @@ export class AppointmentDetail {
   private readonly validationForm = viewChild<ElementRef<HTMLFormElement>>('validationForm');
   private readonly confirmationBack = viewChild<ElementRef<HTMLButtonElement>>('confirmationBack');
   private readonly errorMessageElement = viewChild<ElementRef<HTMLElement>>('errorMessageElement');
+  private readonly detailHeading = viewChild<ElementRef<HTMLHeadingElement>>('detailHeading');
+  protected readonly announcement = signal('');
   protected readonly session = inject(Session);
   protected readonly data = signal<AppointmentDetails | null>(null);
   protected readonly patientHref = computed(() => {
@@ -181,6 +197,7 @@ export class AppointmentDetail {
     this.moreTrigger()?.nativeElement.focus();
   }
   protected readonly confirmDiscard = signal(false);
+  private readonly departure = new DraftDeparture();
   private patientAfterDiscard: string | null = null;
   /** The payment attempt in flight: one idempotency key per attempt, kept for retries. */
   private readonly paymentAttempt = signal<{ key: string; body: CreateCashMovement } | null>(null);
@@ -448,11 +465,13 @@ export class AppointmentDetail {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
     this.busy.set(true);
     this.error.set('');
+    this.announcement.set('');
     try {
       const appointment = await firstValueFrom(
         this.api.attendance(this.data()!.appointment, state),
       );
       this.data.update((data) => (data ? { ...data, appointment } : data));
+      this.announceChange(attendanceAnnouncements[state]);
       this.changed.emit();
     } catch (error) {
       this.showError(errorMessage(error));
@@ -464,6 +483,7 @@ export class AppointmentDetail {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) return;
     this.busy.set(true);
     this.error.set('');
+    this.announcement.set('');
     try {
       const appointment = await firstValueFrom(
         this.api.transition(this.data()!.appointment, action),
@@ -471,12 +491,18 @@ export class AppointmentDetail {
       this.data.update((data) => (data ? { ...data, appointment } : data));
       if (action === 'cancel') this.settlePackResult.set(null);
       this.confirming.set(null);
+      this.announceChange(actionAnnouncements[action]);
       this.changed.emit();
     } catch (error) {
       this.showError(errorMessage(error));
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private announceChange(message: string): void {
+    this.announcement.set(message);
+    afterNextRender(() => this.detailHeading()?.nativeElement.focus(), { injector: this.injector });
   }
   async reschedule(confirmConflict = false): Promise<void> {
     const current = this.data()?.appointment;
@@ -646,11 +672,22 @@ export class AppointmentDetail {
     this.requestClose(patientId);
   }
 
-  protected requestClose(patientId: string | null = null): void {
-    if (this.busy()) return;
+  hasUnsavedChanges(): boolean {
     const rescheduleDraft = this.rescheduling() && this.form.dirty;
     const paymentDraft = this.hasUncertainPayment() || (this.paying() && this.paymentForm.dirty);
-    if (rescheduleDraft || paymentDraft) {
+    return this.busy() || rescheduleDraft || paymentDraft;
+  }
+
+  requestLeaveConfirmation() {
+    if (this.busy()) return of(false);
+    this.patientAfterDiscard = null;
+    this.confirmDiscard.set(true);
+    return this.departure.request();
+  }
+
+  protected requestClose(patientId: string | null = null): void {
+    if (this.busy()) return;
+    if (this.hasUnsavedChanges()) {
       this.patientAfterDiscard = patientId;
       this.confirmDiscard.set(true);
       return;
@@ -659,12 +696,18 @@ export class AppointmentDetail {
   }
 
   protected dismissDiscard(): void {
+    this.departure.answer(false);
     this.patientAfterDiscard = null;
     this.confirmDiscard.set(false);
   }
 
   protected discardAndClose(): void {
     if (this.busy()) return;
+    if (this.departure.pending()) {
+      this.confirmDiscard.set(false);
+      this.departure.answer(true);
+      return;
+    }
     const patientId = this.patientAfterDiscard;
     this.dismissDiscard();
     this.closeDetail(patientId);

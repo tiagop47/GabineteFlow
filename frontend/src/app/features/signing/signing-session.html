@@ -300,9 +300,11 @@
         <gf-error-reference [reference]="submitErrorRef()" />
       </gf-alert>
       } @if (missingExplanation()) {
-      <p class="m-0 text-sm text-muted" role="status" data-testid="missing-requirements">
-        {{ missingExplanation() }}
+      <p class="m-0 text-sm text-muted" id="missing-requirements">
+        Escolha as opções, indique o nome completo e desenhe a assinatura para confirmar.
       </p>
+      } @if (blockedConfirmation()) {
+      <gf-alert tone="danger">{{ blockedConfirmation() }}</gf-alert>
       }
 
       <div class="flex flex-col gap-3 pt-2 sm:flex-row sm:justify-end">
@@ -311,7 +313,8 @@
           variant="primary"
           type="button"
           class="min-h-12 w-full sm:w-auto"
-          [disabled]="!canConfirm()"
+          [disabled]="submitting()"
+          [attr.aria-describedby]="missingExplanation() ? 'missing-requirements' : null"
           (click)="confirmSignature()"
         >
           {{ submitting() ? 'A registar assinatura…' : 'Confirmar assinatura' }}

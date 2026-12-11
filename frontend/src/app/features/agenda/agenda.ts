@@ -17,7 +17,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { forkJoin, interval, map } from 'rxjs';
+import { forkJoin, interval, map, of } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment, Practitioner, STATUS_LABELS } from '../../core/models';
@@ -96,6 +96,8 @@ export class Agenda {
   private readonly moreTrigger = viewChild<ElementRef<HTMLButtonElement>>('moreTrigger');
   private readonly morePanel = viewChild<ElementRef<HTMLElement>>('morePanel');
   private readonly onlineRequests = viewChild(OnlineRequests);
+  private readonly bookingEditor = viewChild(BookingEditor);
+  private readonly appointmentDetail = viewChild(AppointmentDetail);
   protected readonly pendingOnlineCount = computed(
     () => this.onlineRequests()?.pendingCount() ?? 0,
   );
@@ -855,6 +857,20 @@ export class Agenda {
   protected openSlot(day: string, hour: number): void {
     this.openSlotMinute(day, hour * 60);
   }
+
+  private activeDraft() {
+    return [this.bookingEditor(), this.appointmentDetail()].find((editor) =>
+      editor?.hasUnsavedChanges(),
+    );
+  }
+
+  hasUnsavedChanges(): boolean {
+    return !!this.activeDraft();
+  }
+
+  requestLeaveConfirmation() {
+    return this.activeDraft()?.requestLeaveConfirmation() ?? of(true);
+  }
   /** "Nova marcação" starts at the next quarter hour when the day is today, like the grid cursor. */
   protected openNewBooking(): void {
     const minute =
@@ -868,7 +884,9 @@ export class Agenda {
     this.editorPractitioner.set(
       this.session.ownAgendaOnly()
         ? (this.session.user()?.practitionerId ?? '')
-        : this.practitioner(),
+        : this.narrowGrid()
+          ? (this.activeMobilePractitioner() ?? '')
+          : this.practitioner(),
     );
     this.editor.set(`${day}T${this.minuteLabel(minute)}`);
   }

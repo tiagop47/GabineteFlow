@@ -15,9 +15,11 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter } from 'rxjs';
+import { filter, firstValueFrom } from 'rxjs';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import type { PosDraft } from '../core/pos-draft.guard';
+import { ReloadProtection } from '../core/app-update';
+import type { UnsavedChangesLeave } from '../features/online-booking/online-booking-leave.guard';
 import { errorMessage } from '../core/errors';
 import { Branding } from '../core/branding';
 import { supportContactLinks } from '../core/contact-links';
@@ -45,6 +47,9 @@ interface NavGroup {
   label: string;
   items: NavItem[];
 }
+
+/** Pages may protect drafts through either the POS hook or the canDeactivate contract. */
+type SwitchablePage = Partial<PosDraft & UnsavedChangesLeave>;
 
 @Component({
   selector: 'gf-shell',
@@ -93,11 +98,13 @@ export class Shell implements OnInit {
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
   private readonly outlet = viewChild(RouterOutlet);
+  private readonly reloadProtection = inject(ReloadProtection);
   private readonly toast = inject(ToastService);
   private readonly internalCrash = inject(InternalCrashState);
   protected readonly accountActionError = signal('');
   protected readonly switcherError = signal('');
   protected readonly busyAction = signal<'lock' | 'logout' | null>(null);
+  protected readonly confirmLock = signal(false);
   protected readonly busy = computed(() => this.busyAction() !== null);
   protected readonly routeAnnouncement = signal('');
   protected readonly isSwitcherOpen = signal(false);
@@ -255,7 +262,9 @@ export class Shell implements OnInit {
   protected readonly compact = compactScreen();
   protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
   /** One modal at a time: while the support dialog is open, the drawer stays visible but stops being one. */
-  protected readonly drawerModal = computed(() => this.modalNavOpen() && !this.supportOpen());
+  protected readonly drawerModal = computed(
+    () => this.modalNavOpen() && !this.supportOpen() && !this.confirmLock(),
+  );
 
   protected readonly currentUrl = signal(this.router.url);
 
@@ -603,12 +612,11 @@ export class Shell implements OnInit {
         await this.router.navigateByUrl(targetUrl, { onSameUrlNavigation: 'reload' });
       };
       const outlet = this.outlet();
-      const page = outlet?.isActivated ? (outlet.component as Partial<PosDraft>) : null;
-      if (!page?.confirmEstablishmentSwitch) {
-        await change();
-      } else if (!(await page.confirmEstablishmentSwitch(change))) {
-        this.closeSwitcher();
-        setTimeout(() => this.switcherButton()?.nativeElement.focus());
+      const page = outlet?.isActivated ? (outlet.component as SwitchablePage) : null;
+      if (page?.confirmEstablishmentSwitch) {
+        if (!(await page.confirmEstablishmentSwitch(change))) this.keepEstablishment();
+      } else {
+        await this.leavePageForSwitch(page, change);
       }
     } catch (err) {
       this.switcherError.set(errorMessage(err));
@@ -619,6 +627,32 @@ export class Shell implements OnInit {
       this.switching.set(false);
       this.switchingToId.set(null);
     }
+  }
+
+  /**
+   * The outlet is keyed per establishment, so a switch destroys the page without running
+   * canDeactivate: apply the same unsaved-work rule here before changing the session.
+   */
+  private async leavePageForSwitch(
+    page: SwitchablePage | null,
+    change: () => Promise<void>,
+  ): Promise<void> {
+    if (page?.hasUnsavedChanges && page.requestLeaveConfirmation) {
+      if (!page.hasUnsavedChanges()) return change();
+      this.closeSwitcher();
+      const leave = await firstValueFrom(page.requestLeaveConfirmation(), { defaultValue: false });
+      if (leave) return change();
+      this.keepEstablishment();
+    } else if (this.reloadProtection.blocked() || document.querySelector('form.ng-dirty')) {
+      this.switcherError.set('Guarde ou descarte as alterações antes de mudar de gabinete.');
+    } else {
+      await change();
+    }
+  }
+
+  private keepEstablishment(): void {
+    this.closeSwitcher();
+    setTimeout(() => this.switcherButton()?.nativeElement.focus());
   }
 
   async logout(): Promise<void> {
@@ -636,7 +670,23 @@ export class Shell implements OnInit {
   }
 
   async lockScreen(): Promise<void> {
+    if (this.busy() || this.confirmLock()) return;
+    const outlet = this.outlet();
+    const page = outlet?.isActivated ? (outlet.component as SwitchablePage) : null;
+    if (
+      this.reloadProtection.blocked() ||
+      document.querySelector('form.ng-dirty') ||
+      page?.hasUnsavedChanges?.()
+    ) {
+      this.confirmLock.set(true);
+      return;
+    }
+    await this.lockWorkspace();
+  }
+
+  protected async lockWorkspace(): Promise<void> {
     if (this.busy()) return;
+    this.confirmLock.set(false);
     this.busyAction.set('lock');
     this.accountActionError.set('');
     try {
