@@ -83,7 +83,7 @@
 
 ## Auditoria UI/UX de 07/11/2026
 
-- **Hoje/recuperação:** Hoje já recebe `attendance` (Expected/Arrived/InService) e mostra «Na receção · Chegou»/«Em atendimento» em vez de «Hora prevista em curso»; teste de integração com PostgreSQL escrito e por executar. Confirmar Copiar referência além de conta/autenticação/Hoje/relatórios/Agenda/marcação. Faltam mocks GET /api/session-packs/templates, login-erro, ecrã bloqueado. CSS/botões discretos: aceitação/integração pendentes; manter 11 table-cards em legacy (inventário: node frontend/scripts/legacy-css-inventory.mjs).
+- **Hoje/recuperação:** Hoje já recebe `attendance` (Expected/Arrived/InService) e mostra «Na receção · Chegou»/«Em atendimento» em vez de «Hora prevista em curso», com teste de integração PostgreSQL no gate. Confirmar Copiar referência além de conta/autenticação/Hoje/relatórios/Agenda/marcação. Faltam mocks GET /api/session-packs/templates, login-erro, ecrã bloqueado. CSS/botões discretos: aceitação/integração pendentes; manter 11 table-cards em legacy (inventário: node frontend/scripts/legacy-css-inventory.mjs).
 
 - **Marcação e conta.** Executar E2E com servidor (`online-booking.spec.ts`) e percurso com email real.
 - **Escolha de horário, revisão e comprovativo.** A escolha da vaga fica assinalada junto do botão «Continuar». A revisão agrupa serviço e horário e aproxima a edição dos contactos. O comprovativo destaca o estado pendente, a referência e o acesso aos pedidos. A regressão em Edge cobre foco, toque, horário perdido ao mudar o dia, erro recuperável, dia sem vagas e as larguras 390/1024/1440 px. Falta a aceitação no telemóvel físico.
