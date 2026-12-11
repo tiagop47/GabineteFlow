@@ -15,7 +15,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                 schema: "communications",
                 table: "outbox_messages",
                 type: "boolean",
-                nullable: true);
+                nullable: true
+            );
         }
 
         /// <inheritdoc />
@@ -24,7 +25,8 @@ namespace GabineteFlow.Infrastructure.Migrations
             migrationBuilder.DropColumn(
                 name: "SubmissionStarted",
                 schema: "communications",
-                table: "outbox_messages");
+                table: "outbox_messages"
+            );
         }
     }
 }
