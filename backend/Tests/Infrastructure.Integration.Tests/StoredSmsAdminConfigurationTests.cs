@@ -13,8 +13,15 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
-public sealed class StoredSmsAdminConfigurationTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed class StoredSmsAdminConfigurationTests : IAsyncLifetime
 {
+    // One database per test: the Admin refuses an installation with more than one company, and each test seeds one.
+    private readonly PostgresFixture fixture = new();
+
+    public Task InitializeAsync() => fixture.InitializeAsync();
+
+    public Task DisposeAsync() => fixture.DisposeAsync();
+
     private AdminDbContext Database() =>
         new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
 

@@ -18,6 +18,15 @@
 Âmbito libertado: referências NuGet do backend, pesquisa de pacientes, atividade e atribuições da equipa, atualização de marcações e `AppointmentPreIntakeAsync`. O executor deixou `PUT /api/workspace` para alteração conjunta com o formulário «Gabinete».
 Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria NuGet.org sem resultados, 42 testes da aplicação + 2 do modelo + 40 da API passaram. A regressão unitária da pré-ficha falhou antes e passou depois. Ficaram por executar 17 casos PostgreSQL, incluindo as regressões de pesquisa e agenda. O orquestrador valida o conjunto no gate integral e acompanha as pendências de runtime e configuração em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
 
+### 2026-12-11 — Codex, Devin e Neon (via Claude) — Ronda 4 (concluído; gate no push)
+
+- **SMS (`fix/sms-submission`):** migration `RecordOutboxSubmissionStart`; recuperação só devolve à fila envios que nunca começaram; aniversário reagendado após correção da data; quarentena dos SMS restaurados; troca de conta uSendit bloqueada com envios por resolver.
+- **VPS (`fix/vps-ops`):** `atualizar.sh` recupera em HUP/INT/TERM; retenção remota só apaga após conferir o sha256; `gf-clientes redes`; `CONNECTION LIMIT` por papel.
+- **Dados (`fix/data-api`):** `POST /api/patients/search`; colisões de chave XD recusadas; nota de crédito com IDs de linha Moloni; mudança de fuso recusada com horários ou marcações futuras.
+- **Estado (`fix/state-columns`):** migration `PersistDomainStateAndUniqueness` (`StaffMember.RemovedAtUtc`, `Patient.CreatedOnline`, índices únicos de `ProofSequence` e `lower(CustomerKey)`).
+- **Provas:** suites backend em PostgreSQL descartável e frontend completos; teste do agente de backup deixou de poder encravar.
+- **Em aberto:** aceitação real (VPS, uSendit, Moloni); suites `backup-agent`/`atualizar` só correm no gate; preenchimento histórico depende da auditoria ainda conservada.
+
 ### 2026-12-11 — Neon (4 executores, via Claude) — Ronda 3 e revisão independente (concluído; gate no push)
 
 - **API/UX:** aviso de notificação no cancelamento/reagendamento (UX-AGENDA-1), papel ao criar funcionário (UX-LID-1), reagendar visível e com troca de profissional (UX-AGENDA-7).

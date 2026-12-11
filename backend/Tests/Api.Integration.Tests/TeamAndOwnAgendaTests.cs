@@ -2654,16 +2654,26 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 
         // Add a future appointment on Unit B (which has no schedules) -> both endpoints must refuse zone change with 409.
         var secondResources = await Resources(world.SecondClinic);
-        using var createdPractitioner = await Send(
-            secondClient,
+        // A practitioner profile in Unit B through the team endpoint, without schedules.
+        var username = "unit-b-" + Guid.NewGuid().ToString("N");
+        using var createdMember = await Send(
+            leader,
             HttpMethod.Post,
-            "/api/practitioners",
-            new { name = "Profissional B" }
+            "/api/team/members",
+            new CreateTeamMember("Profissional B", username, fixture.Password)
         );
-        Assert.Equal(HttpStatusCode.Created, createdPractitioner.StatusCode);
-        var secondPractitioner = (await createdPractitioner.Content.ReadFromJsonAsync<JsonElement>())
-            .GetProperty("id")
-            .GetGuid();
+        Assert.Equal(HttpStatusCode.Created, createdMember.StatusCode);
+        var memberId = (await createdMember.Content.ReadFromJsonAsync<TeamMemberView>())!.Id;
+        using var assignedMember = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{memberId}/assignments/{world.SecondClinic}",
+            new AssignTeamMember("Practitioner")
+        );
+        Assert.Equal(HttpStatusCode.OK, assignedMember.StatusCode);
+        var secondPractitioner = Assert
+            .Single((await assignedMember.Content.ReadFromJsonAsync<TeamMemberView>())!.Assignments)
+            .PractitionerId!.Value;
         var futureStart = DateTimeOffset.UtcNow.AddDays(5).ToString("O");
         using var booked = await Send(
             secondClient,
