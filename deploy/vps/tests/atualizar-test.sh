@@ -6,6 +6,7 @@ mkdir -p /tmp/update-tests/bin
 cat > /tmp/update-tests/bin/docker <<'DOCKER'
 #!/usr/bin/env bash
 set -Eeuo pipefail
+if [[ $1 == version ]]; then printf '%s\n' "${DOCKER_ENGINE_VERSION:-28.1.1}"; exit 0; fi
 if [[ $1 == image ]]; then
     shift
     case "$1" in
@@ -174,6 +175,10 @@ run_case patch success
 [[ $(grep -c '^backup$' "$TEST_LOG") == 1 ]]
 grep -q '^up-app$' "$TEST_LOG"
 [[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,up-app,up-backup,prune-app,prune-admin,prune-backup ]]
+
+# Engines before 28 expose loopback-published ports to the L2 segment: refuse before touching anything.
+run_case old-docker failure DOCKER_ENGINE_VERSION=27.5.1
+grep -q 'Docker Engine 28' "$TEST_DIRECTORY/output"
 
 run_case migration success SCHEMA_STATUS=2
 [[ $(grep -c '^backup$' "$TEST_LOG") == 2 ]]
