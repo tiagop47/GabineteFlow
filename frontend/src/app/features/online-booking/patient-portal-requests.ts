@@ -191,70 +191,80 @@ export class PortalRequestsState {
   }
 
   async respondToProposal(item: PortalRequestItem, action: 'accept' | 'decline'): Promise<void> {
-    const ctx = this.ctx;
-    const token = ctx.session();
-    if (
-      !token ||
-      ctx.busy() ||
-      this.loadingRequests() ||
-      this.proposalActions()[item.id] ||
-      item.proposalVersion == null
-    ) {
-      return;
-    }
-    const slug = ctx.slug();
-    const generation = ctx.generation;
+    const token = this.ctx.session();
+    if (!token || !this.canRespondToProposal(item)) return;
+    const slug = this.ctx.slug();
+    const generation = this.ctx.generation;
     this.hooks.focusHeading();
     this.setProposalAction(item.id, action);
     this.proposalFeedback.set(null);
-    ctx.error.set('');
+    this.ctx.error.set('');
     try {
       const updated = await firstValueFrom(
-        ctx.http
+        this.ctx.http
           .post<PortalRequestItem | null>(
-            `${ctx.endpoint()}/requests/${encodeURIComponent(item.id)}/proposal/${action}`,
+            `${this.ctx.endpoint()}/requests/${encodeURIComponent(item.id)}/proposal/${action}`,
             { proposalVersion: item.proposalVersion },
             { headers: { 'X-CSRF-TOKEN': token } },
           )
-          .pipe(takeUntilDestroyed(ctx.destroy)),
+          .pipe(takeUntilDestroyed(this.ctx.destroy)),
       );
-      if (!ctx.isCurrentSession(generation, slug)) return;
+      if (!this.ctx.isCurrentSession(generation, slug)) return;
       this.setProposalAction(item.id, null);
       await this.loadRequests(this.requestedPage(), false, true);
-      if (!ctx.isCurrentSession(generation, slug)) return;
+      if (!this.ctx.isCurrentSession(generation, slug)) return;
       this.hooks.focusHeading();
       const refreshed = this.requestsError()
         ? null
         : (this.currentPageRequests()?.items.find((entry) => entry.id === item.id) ?? null);
       this.reportProposalOutcome(item, action, updated?.status ?? null, refreshed?.status ?? null);
     } catch (error) {
-      if (!ctx.isCurrentSession(generation, slug)) return;
-      this.setProposalAction(item.id, null);
-      if (error instanceof HttpErrorResponse && error.status === 401) {
-        ctx.expireSession();
-      } else if (error instanceof HttpErrorResponse && error.status === 409) {
-        const rebookParams = this.buildRebookQueryParams(item);
-        await this.loadRequests(this.requestedPage(), false, true);
-        if (!ctx.isCurrentSession(generation, slug)) return;
-        this.hooks.focusHeading();
-        this.proposalFeedback.set({
-          tone: 'warning',
-          message:
-            'Esta proposta já não está disponível ou o horário foi ocupado. Atualizámos o estado do pedido.',
-          rebookParams,
-        });
-      } else if (error instanceof HttpErrorResponse && error.status === 429) {
-        this.proposalFeedback.set({
-          tone: 'danger',
-          message: 'Fez vários pedidos. Aguarde um minuto e volte a tentar.',
-        });
-      } else {
-        this.proposalFeedback.set({
-          tone: 'danger',
-          message: 'Não foi possível concluir a ação. Tente novamente.',
-        });
-      }
+      await this.reportProposalError(item, error, generation, slug);
     }
+  }
+
+  private canRespondToProposal(item: PortalRequestItem): boolean {
+    return (
+      !this.ctx.busy() &&
+      !this.loadingRequests() &&
+      !this.proposalActions()[item.id] &&
+      item.proposalVersion != null
+    );
+  }
+
+  private async reportProposalError(
+    item: PortalRequestItem,
+    error: unknown,
+    generation: number,
+    slug: string,
+  ): Promise<void> {
+    if (!this.ctx.isCurrentSession(generation, slug)) return;
+    this.setProposalAction(item.id, null);
+    const status = error instanceof HttpErrorResponse ? error.status : null;
+    if (status === 401) {
+      this.ctx.expireSession();
+      return;
+    }
+    if (status === 409) {
+      const rebookParams = this.buildRebookQueryParams(item);
+      await this.loadRequests(this.requestedPage(), false, true);
+      if (!this.ctx.isCurrentSession(generation, slug)) return;
+      this.hooks.focusHeading();
+      this.proposalFeedback.set({
+        tone: 'warning',
+        message:
+          'Esta proposta já não está disponível ou o horário foi ocupado. Atualizámos o estado do pedido.',
+        rebookParams,
+      });
+      return;
+    }
+    this.proposalFeedback.set({
+      tone: 'danger',
+      message:
+        status === 429
+          ? 'Fez vários pedidos. Aguarde um minuto e volte a tentar.'
+          : 'Não foi possível concluir a ação. Tente novamente.',
+    });
   }
 
   private reportProposalOutcome(
@@ -319,6 +329,29 @@ export class PortalRequestsState {
     const slug = ctx.slug();
     const generation = ctx.generation;
     const reqGen = ++this.requestsGeneration;
+    this.beginRequestsLoad(page);
+    const isCurrent = () =>
+      ctx.isCurrentSession(generation, slug) && reqGen === this.requestsGeneration;
+    try {
+      const result = await firstValueFrom(
+        ctx.http
+          .get<PortalRequests>(ctx.endpoint() + '/requests', { params: { page } })
+          .pipe(takeUntilDestroyed(ctx.destroy)),
+      );
+      if (!isCurrent()) return;
+      this.requests.set(result);
+      this.loadedPage.set(page);
+      this.showRequestsPagination.set(page > 1 || result.hasMore);
+      this.requestsStatus.set(announce ? 'Pedidos atualizados.' : '');
+    } catch (error) {
+      if (!isCurrent()) return;
+      this.reportRequestsLoadError(error);
+    } finally {
+      if (isCurrent()) this.loadingRequests.set(false);
+    }
+  }
+
+  private beginRequestsLoad(page: number): void {
     const keepingCurrentPage = this.loadedPage() === page && this.requests() !== null;
     if (!keepingCurrentPage) {
       this.requests.set(null);
@@ -327,36 +360,20 @@ export class PortalRequestsState {
     this.requestedPage.set(page);
     this.loadingRequests.set(true);
     this.requestsError.set(false);
-    this.requestsStatus.set(
-      keepingCurrentPage
-        ? 'A atualizar os pedidos…'
-        : this.showRequestsPagination()
-          ? `A carregar página ${page}…`
-          : 'A carregar os pedidos…',
-    );
-    try {
-      const result = await firstValueFrom(
-        ctx.http
-          .get<PortalRequests>(ctx.endpoint() + '/requests', { params: { page } })
-          .pipe(takeUntilDestroyed(ctx.destroy)),
-      );
-      if (!ctx.isCurrentSession(generation, slug) || reqGen !== this.requestsGeneration) return;
-      this.requests.set(result);
-      this.loadedPage.set(page);
-      this.showRequestsPagination.set(page > 1 || result.hasMore);
-      this.requestsStatus.set(announce ? 'Pedidos atualizados.' : '');
-    } catch (error) {
-      if (!ctx.isCurrentSession(generation, slug) || reqGen !== this.requestsGeneration) return;
-      this.requestsStatus.set('');
-      if (error instanceof HttpErrorResponse && error.status === 401) {
-        ctx.expireSession();
-      } else {
-        this.requestsError.set(true);
-      }
-    } finally {
-      if (ctx.isCurrentSession(generation, slug) && reqGen === this.requestsGeneration) {
-        this.loadingRequests.set(false);
-      }
+    const status = keepingCurrentPage
+      ? 'A atualizar os pedidos…'
+      : this.showRequestsPagination()
+        ? `A carregar página ${page}…`
+        : 'A carregar os pedidos…';
+    this.requestsStatus.set(status);
+  }
+
+  private reportRequestsLoadError(error: unknown): void {
+    this.requestsStatus.set('');
+    if (error instanceof HttpErrorResponse && error.status === 401) {
+      this.ctx.expireSession();
+    } else {
+      this.requestsError.set(true);
     }
   }
 

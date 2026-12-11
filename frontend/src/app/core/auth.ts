@@ -187,65 +187,44 @@ export class Auth {
 
   private handleSyncEvent(event: SessionSyncEvent): void {
     const url = this.router.url ?? '';
-    if (event.type === 'lock') {
-      const user = this.session.user();
-      if (user) {
-        try {
-          sessionStorage.setItem(
-            screenLockStorageKey,
-            JSON.stringify({
-              username: user.name,
-              returnUrl: url,
-              establishmentId: user.clinicId,
-            }),
-          );
-        } catch {
-          /* Locking still hides the workspace when storage is unavailable. */
-        }
-        this.clearContext();
-        if (!url.startsWith('/bloqueado') && !isPublicPageRoute(url)) {
-          void this.router.navigate(['/bloqueado'], { replaceUrl: true });
-        }
-        return;
-      }
-      if (this.session.establishmentId()) {
-        this.clearContext();
-        if (
-          !url.startsWith('/bloqueado') &&
-          !url.startsWith('/entrar') &&
-          !isPublicPageRoute(url)
-        ) {
-          void this.router.navigate(['/bloqueado'], { replaceUrl: true });
-        }
-      }
-      return;
-    }
-    if (event.type === 'logout') {
-      try {
-        sessionStorage.removeItem(screenLockStorageKey);
-      } catch {
-        /* Ignore storage errors. */
-      }
-      const hadSession = !!this.session.user() || !!this.session.establishmentId();
+    if (event.type === 'lock') this.applyLockSync(url);
+    else if (event.type === 'logout') this.applyLogoutSync(url);
+    else if (event.type === 'login') this.applyLoginSync(event.userId, url);
+  }
+
+  private applyLockSync(url: string): void {
+    const user = this.session.user();
+    if (user) {
+      saveScreenLockReturn(user.name, url, user.clinicId);
       this.clearContext();
-      if (hadSession && !url.startsWith('/entrar') && !isPublicPageRoute(url)) {
-        void this.router.navigate(['/entrar'], { replaceUrl: true });
+      if (!url.startsWith('/bloqueado') && !isPublicPageRoute(url)) {
+        void this.router.navigate(['/bloqueado'], { replaceUrl: true });
       }
       return;
     }
-    if (event.type === 'login') {
-      const current = this.session.user();
-      if (current && current.id !== event.userId) {
-        try {
-          sessionStorage.removeItem(screenLockStorageKey);
-        } catch {
-          /* Ignore storage errors. */
-        }
-        this.clearContext();
-        if (!url.startsWith('/entrar') && !isPublicPageRoute(url)) {
-          void this.router.navigate(['/entrar'], { replaceUrl: true });
-        }
-      }
+    if (!this.session.establishmentId()) return;
+    this.clearContext();
+    if (!url.startsWith('/bloqueado') && !url.startsWith('/entrar') && !isPublicPageRoute(url)) {
+      void this.router.navigate(['/bloqueado'], { replaceUrl: true });
+    }
+  }
+
+  private applyLogoutSync(url: string): void {
+    clearScreenLockReturn();
+    const hadSession = !!this.session.user() || !!this.session.establishmentId();
+    this.clearContext();
+    if (hadSession && !url.startsWith('/entrar') && !isPublicPageRoute(url)) {
+      void this.router.navigate(['/entrar'], { replaceUrl: true });
+    }
+  }
+
+  private applyLoginSync(userId: string, url: string): void {
+    const current = this.session.user();
+    if (!current || current.id === userId) return;
+    clearScreenLockReturn();
+    this.clearContext();
+    if (!url.startsWith('/entrar') && !isPublicPageRoute(url)) {
+      void this.router.navigate(['/entrar'], { replaceUrl: true });
     }
   }
 
@@ -351,19 +330,7 @@ export class Auth {
       await this.endServerSession().catch(() => undefined);
       throw error;
     }
-    if (
-      this.session.user() !== previous ||
-      user.id !== previous.id ||
-      user.clinicId !== previous.clinicId ||
-      user.organizationId !== previous.organizationId ||
-      user.organizationRole !== previous.organizationRole ||
-      user.practitionerId !== previous.practitionerId ||
-      user.staffMemberId !== previous.staffMemberId ||
-      user.mustChangePassword ||
-      previous.roles.some((role) => !user.roles.includes(role)) ||
-      previous.capabilities?.some((capability) => !user.capabilities?.includes(capability)) ||
-      previous.activeModules?.some((module) => !user.activeModules?.includes(module))
-    ) {
+    if (this.session.user() !== previous || !workspaceAccessUnchanged(previous, user)) {
       await this.endServerSession().catch(() => undefined);
       throw new HttpErrorResponse({ status: 403, error: { code: 'WorkspaceAccessChanged' } });
     }
@@ -530,45 +497,115 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
       );
   return response.pipe(
     catchError((error: unknown) => {
-      // A response from the previous establishment must not reset a newer session.
-      const currentContext =
-        requestUser === session.user() &&
-        establishment === (session.establishmentId() ?? session.user()?.clinicId ?? null);
-      if (error instanceof HttpErrorResponse && error.status === 401 && currentContext && !quiet) {
-        if (requestUser) session.reauthenticationRequired.set(true);
-        else {
-          session.selectEstablishment(null);
-          session.selectionRequired.set(false);
-          void router.navigate(['/entrar'], { queryParams: { returnUrl: router.url } });
-        }
-      }
-      if (
-        error instanceof HttpErrorResponse &&
-        error.status === 423 &&
-        error.error?.code === 'SigningModeActive'
-      ) {
-        session.signingModeActive.set(true);
-        if (!quiet && !isPublicPageRoute(router.url ?? '')) {
-          void router.navigate(['/assinar'], { replaceUrl: true });
-        }
-      }
-      if (
-        error instanceof HttpErrorResponse &&
-        error.error?.code === 'EstablishmentSelectionRequired' &&
-        currentContext &&
-        !session.user() &&
-        !request.context.get(QUIET_AUTH)
-      ) {
-        session.user.set(null);
-        session.selectionRequired.set(true);
-        void router.navigate(['/estabelecimentos'], {
-          queryParams: { returnUrl: router.url },
+      if (error instanceof HttpErrorResponse) {
+        reactToSessionHttpError(error, {
+          requestUser,
+          establishment,
+          quiet,
+          quietAuth: request.context.get(QUIET_AUTH),
+          session,
+          router,
         });
       }
       return throwError(() => error);
     }),
   );
 };
+
+function saveScreenLockReturn(username: string, returnUrl: string, establishmentId: string): void {
+  try {
+    sessionStorage.setItem(
+      screenLockStorageKey,
+      JSON.stringify({ username, returnUrl, establishmentId }),
+    );
+  } catch {
+    /* Locking still hides the workspace when storage is unavailable. */
+  }
+}
+
+function clearScreenLockReturn(): void {
+  try {
+    sessionStorage.removeItem(screenLockStorageKey);
+  } catch {
+    /* Ignore storage errors. */
+  }
+}
+
+function workspaceAccessUnchanged(previous: User, current: User): boolean {
+  const identityMatches =
+    current.id === previous.id &&
+    current.clinicId === previous.clinicId &&
+    current.organizationId === previous.organizationId &&
+    current.organizationRole === previous.organizationRole &&
+    current.practitionerId === previous.practitionerId &&
+    current.staffMemberId === previous.staffMemberId &&
+    !current.mustChangePassword;
+  if (!identityMatches) return false;
+  return (
+    previous.roles.every((role) => current.roles.includes(role)) &&
+    (previous.capabilities?.every((capability) => current.capabilities?.includes(capability)) ??
+      true) &&
+    (previous.activeModules?.every((module) => current.activeModules?.includes(module)) ?? true)
+  );
+}
+
+function reactToSessionHttpError(
+  error: HttpErrorResponse,
+  ctx: {
+    requestUser: User | null;
+    establishment: string | null;
+    quiet: boolean;
+    quietAuth: boolean;
+    session: Session;
+    router: Router;
+  },
+): void {
+  // A response from the previous establishment must not reset a newer session.
+  const currentEstablishment =
+    ctx.session.establishmentId() ?? ctx.session.user()?.clinicId ?? null;
+  const currentContext =
+    ctx.requestUser === ctx.session.user() && ctx.establishment === currentEstablishment;
+  const errorCode = error.error?.code;
+  if (error.status === 401 && currentContext && !ctx.quiet) {
+    reactToUnauthorized(ctx.requestUser, ctx.session, ctx.router);
+  }
+  if (error.status === 423 && errorCode === 'SigningModeActive') {
+    reactToSigningModeLocked(ctx.quiet, ctx.session, ctx.router);
+  }
+  if (
+    currentContext &&
+    !ctx.quietAuth &&
+    !ctx.session.user() &&
+    errorCode === 'EstablishmentSelectionRequired'
+  ) {
+    reactToEstablishmentSelectionRequired(ctx.session, ctx.router);
+  }
+}
+
+function reactToEstablishmentSelectionRequired(session: Session, router: Router): void {
+  session.user.set(null);
+  session.selectionRequired.set(true);
+  void router.navigate(['/estabelecimentos'], {
+    queryParams: { returnUrl: router.url },
+  });
+}
+
+function reactToSigningModeLocked(quiet: boolean, session: Session, router: Router): void {
+  session.signingModeActive.set(true);
+  if (!quiet && !isPublicPageRoute(router.url ?? '')) {
+    void router.navigate(['/assinar'], { replaceUrl: true });
+  }
+}
+
+function reactToUnauthorized(requestUser: User | null, session: Session, router: Router): void {
+  if (requestUser) {
+    session.reauthenticationRequired.set(true);
+    return;
+  }
+  session.selectEstablishment(null);
+  session.selectionRequired.set(false);
+  void router.navigate(['/entrar'], { queryParams: { returnUrl: router.url } });
+}
 /** Staff entry gate shared by the root landing and `authenticated`: resolves the session once
  * and picks the destination (signing tablet, establishment choice, login or through). Kept as a
  * plain function so guards that already awaited can reuse it without an injection context. */

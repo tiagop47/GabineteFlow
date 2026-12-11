@@ -131,4 +131,18 @@ public interface IAppointmentRepository
         string action,
         CancellationToken ct
     );
+
+    /// <summary>
+    /// Reagenda uma marcação (data/hora, duração e opcionalmente profissional) sob locks determinísticos,
+    /// verificando versão otimista, elegibilidade do profissional, sobreposições, deslocação e auditoria.
+    /// </summary>
+    Task<AppointmentView> RescheduleAppointmentAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        DateTimeOffset startsAt,
+        int durationMinutes,
+        Guid? practitionerId,
+        CancellationToken ct
+    );
 }

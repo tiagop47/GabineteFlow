@@ -764,34 +764,49 @@ export class Communications implements OnInit {
   }): string[] {
     const saved = this.settings();
     if (!saved) return [];
+    return [...this.channelDisableWarnings(saved, v), ...this.eventDisableWarnings(saved, v)];
+  }
+
+  private channelDisableWarnings(
+    saved: { birthdaySmsEnabled?: boolean; smsEnabled: boolean; emailEnabled: boolean },
+    next: { birthdaySmsEnabled: boolean; smsEnabled: boolean; emailEnabled: boolean },
+  ): string[] {
     const warnings: string[] = [];
-    if (saved.birthdaySmsEnabled !== false && !v.birthdaySmsEnabled) {
+    if (saved.birthdaySmsEnabled !== false && !next.birthdaySmsEnabled) {
       warnings.push('Os SMS de aniversário deixam de ser enviados às 12:00 do dia do aniversário.');
     }
-    if (saved.smsEnabled && !v.smsEnabled) {
+    if (saved.smsEnabled && !next.smsEnabled) {
       warnings.push(
         'Os SMS automáticos — confirmação, lembrete de 24 horas e avisos de alteração e cancelamento — deixam de ser enviados.',
       );
       // The birthday dispatcher also requires the SMS channel; it is not a template.
-      if (v.birthdaySmsEnabled && saved.birthdaySmsEnabled !== false) {
+      if (next.birthdaySmsEnabled && saved.birthdaySmsEnabled !== false) {
         warnings.push(
           'Os SMS de aniversário também deixam de ser enviados: o canal SMS fica desligado.',
         );
       }
     }
-    if (saved.emailEnabled && !v.emailEnabled) {
+    if (saved.emailEnabled && !next.emailEnabled) {
       warnings.push(
         'Os emails automáticos — confirmação, lembrete e avisos — deixam de ser enviados.',
       );
     }
+    return warnings;
+  }
+
+  private eventDisableWarnings(
+    saved: CommunicationSettings,
+    next: { smsEnabled: boolean; emailEnabled: boolean; [key: string]: string | number | boolean },
+  ): string[] {
+    const warnings: string[] = [];
     for (const event of AUTOMATIC_EVENTS) {
-      if (saved[event.key] && !v[event.key]) {
+      if (saved[event.key] && !next[event.key]) {
         warnings.push(`«${event.label}» fica sem modelo e deixa de ser enviado.`);
         continue;
       }
       const before = this.effectiveChannel(saved[event.key], saved);
-      const after = this.effectiveChannel(v[event.key], v);
-      if (before && after !== before && saved[event.key] !== v[event.key]) {
+      const after = this.effectiveChannel(next[event.key], next);
+      if (before && after !== before && saved[event.key] !== next[event.key]) {
         warnings.push(
           after
             ? `«${event.label}» passa de ${before} para ${after}. Quem só tiver contacto por ${before} deixa de receber este aviso.`

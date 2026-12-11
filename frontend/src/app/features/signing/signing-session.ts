@@ -31,6 +31,13 @@ import { SigningHandoff } from './signing-handoff';
 type ViewPhase =
   'loading' | 'pending' | 'signed' | 'expired' | 'cancelled' | 'unavailable' | 'error';
 
+const STALE_PREVIEW_CODES = new Set([
+  'DocumentChanged',
+  'DocumentHashMismatch',
+  'StaleDocument',
+  'PreviewOutdated',
+]);
+
 const DEFAULT_RGPD_OPTIONS: readonly SigningOptionDefinition[] = [
   {
     key: 'promotionalSms',
@@ -372,17 +379,8 @@ export class SigningSession implements OnInit, OnDestroy {
       );
       return;
     }
-
-    const values = this.optionValues();
-    const promotionalSms = values['promotionalSms'];
-    const promotionalEmail = values['promotionalEmail'];
-    if (
-      (promotionalSms !== true && promotionalSms !== false) ||
-      (promotionalEmail !== true && promotionalEmail !== false)
-    ) {
-      return;
-    }
-    const confirmedOptions: SigningChoices = { promotionalSms, promotionalEmail };
+    const confirmedOptions = this.readConfirmedChoices();
+    if (!confirmedOptions) return;
 
     this.submitting.set(true);
     this.submitError.set('');
@@ -405,40 +403,49 @@ export class SigningSession implements OnInit, OnDestroy {
       this.phase.set('signed');
       await this.loadSignedCopy();
     } catch (error) {
-      if (error instanceof HttpErrorResponse) {
-        if (error.status === 410) {
-          this.wipeSignatureMemory();
-          this.phase.set('expired');
-          return;
-        }
-        if (error.status === 409) {
-          const code = String(error.error?.code ?? '');
-          if (
-            code === 'DocumentChanged' ||
-            code === 'DocumentHashMismatch' ||
-            code === 'StaleDocument' ||
-            code === 'PreviewOutdated'
-          ) {
-            this.submitError.set(
-              'O documento foi atualizado. Reveja o texto apresentado e confirme novamente a assinatura.',
-            );
-            void this.refreshPreview();
-            return;
-          }
-          this.wipeSignatureMemory();
-          this.phase.set('cancelled');
-          return;
-        }
-      }
-      // Recoverable/network error: strokes, choices and signer name stay intact in memory.
-      const details = errorDetails(error);
-      this.submitError.set(
-        `${details.message} A sua assinatura e opções foram mantidas para poder tentar novamente.`,
-      );
-      this.submitErrorRef.set(details.reference);
+      this.reportSignatureError(error);
     } finally {
       this.submitting.set(false);
     }
+  }
+
+  private readConfirmedChoices(): SigningChoices | null {
+    const values = this.optionValues();
+    const promotionalSms = values['promotionalSms'];
+    const promotionalEmail = values['promotionalEmail'];
+    if (typeof promotionalSms !== 'boolean' || typeof promotionalEmail !== 'boolean') {
+      return null;
+    }
+    return { promotionalSms, promotionalEmail };
+  }
+
+  private reportSignatureError(error: unknown): void {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 410) {
+        this.wipeSignatureMemory();
+        this.phase.set('expired');
+        return;
+      }
+      if (error.status === 409) {
+        const code = String(error.error?.code ?? '');
+        if (STALE_PREVIEW_CODES.has(code)) {
+          this.submitError.set(
+            'O documento foi atualizado. Reveja o texto apresentado e confirme novamente a assinatura.',
+          );
+          void this.refreshPreview();
+          return;
+        }
+        this.wipeSignatureMemory();
+        this.phase.set('cancelled');
+        return;
+      }
+    }
+    // Recoverable/network error: strokes, choices and signer name stay intact in memory.
+    const details = errorDetails(error);
+    this.submitError.set(
+      `${details.message} A sua assinatura e opções foram mantidas para poder tentar novamente.`,
+    );
+    this.submitErrorRef.set(details.reference);
   }
 
   protected async loadSignedCopy(): Promise<void> {

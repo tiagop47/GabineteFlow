@@ -331,40 +331,12 @@ export class SmartScheduling {
     if (this.busy()) return;
     this.formError.set('');
     this.success.set('');
-    const errors: WaitlistFormErrors = {};
-    let firstInvalidId: string | null = null;
-    if (!this.patientId) {
-      errors.patientId = 'Selecione um cliente.';
-      firstInvalidId ??= 'waitlist-patient';
-    }
-    if (!this.serviceId) {
-      errors.serviceId =
-        this.servicesStatus() === 'loading'
-          ? 'Aguarde o carregamento dos serviços.'
-          : this.servicesStatus() === 'error'
-            ? 'Não foi possível carregar os serviços. Tente novamente antes de guardar.'
-            : !this.services().length
-              ? 'Não existem serviços ativos configurados neste gabinete.'
-              : 'Selecione um serviço.';
-      firstInvalidId ??= 'waitlist-service';
-    }
-    if (!this.earliest) {
-      errors.earliest = 'Indique a data e hora iniciais.';
-      firstInvalidId ??= 'waitlist-earliest';
-    }
-    if (!this.latest) {
-      errors.latest = 'Indique a data e hora finais.';
-      firstInvalidId ??= 'waitlist-latest';
-    } else if (this.earliest && this.latest <= this.earliest) {
-      errors.latest = 'A data final deve ser posterior à inicial.';
-      firstInvalidId ??= 'waitlist-latest';
-    }
+    const { errors, firstInvalidId } = this.validateWaitlistForm();
     this.formErrors.set(errors);
     if (firstInvalidId) {
       this.formError.set('Complete os dados da lista de espera.');
-      const targetId = firstInvalidId;
       afterNextRender(
-        () => this.host.nativeElement.querySelector<HTMLElement>(`#${targetId}`)?.focus(),
+        () => this.host.nativeElement.querySelector<HTMLElement>(`#${firstInvalidId}`)?.focus(),
         { injector: this.injector },
       );
       return;
@@ -380,21 +352,60 @@ export class SmartScheduling {
           latestEnd: toInstant(this.latest, this.session.timeZone()),
         }),
       );
-      this.success.set('Cliente adicionado à lista de espera.');
-      this.search('');
-      this.serviceId = '';
-      this.practitionerId = '';
-      this.earliest = '';
-      this.latest = '';
-      this.formErrors.set({});
-      this.formError.set('');
-      this.showForm.set(false);
+      this.resetWaitlistForm();
       await this.reloadSelection(1);
     } catch (e) {
       this.setErrorState(this.formError, this.formErrorRef, e);
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private validateWaitlistForm(): { errors: WaitlistFormErrors; firstInvalidId: string | null } {
+    const errors: WaitlistFormErrors = {};
+    let firstInvalidId: string | null = null;
+    if (!this.patientId) {
+      errors.patientId = 'Selecione um cliente.';
+      firstInvalidId ??= 'waitlist-patient';
+    }
+    if (!this.serviceId) {
+      errors.serviceId = this.missingServiceMessage();
+      firstInvalidId ??= 'waitlist-service';
+    }
+    if (!this.earliest) {
+      errors.earliest = 'Indique a data e hora iniciais.';
+      firstInvalidId ??= 'waitlist-earliest';
+    }
+    if (!this.latest) {
+      errors.latest = 'Indique a data e hora finais.';
+      firstInvalidId ??= 'waitlist-latest';
+    } else if (this.earliest && this.latest <= this.earliest) {
+      errors.latest = 'A data final deve ser posterior à inicial.';
+      firstInvalidId ??= 'waitlist-latest';
+    }
+    return { errors, firstInvalidId };
+  }
+
+  private missingServiceMessage(): string {
+    if (this.servicesStatus() === 'loading') return 'Aguarde o carregamento dos serviços.';
+    if (this.servicesStatus() === 'error') {
+      return 'Não foi possível carregar os serviços. Tente novamente antes de guardar.';
+    }
+    return this.services().length
+      ? 'Selecione um serviço.'
+      : 'Não existem serviços ativos configurados neste gabinete.';
+  }
+
+  private resetWaitlistForm(): void {
+    this.success.set('Cliente adicionado à lista de espera.');
+    this.search('');
+    this.serviceId = '';
+    this.practitionerId = '';
+    this.earliest = '';
+    this.latest = '';
+    this.formErrors.set({});
+    this.formError.set('');
+    this.showForm.set(false);
   }
   protected async chooseVacancy(vacancy: Vacancy, heading?: HTMLElement): Promise<void> {
     const generation = ++this.generation;

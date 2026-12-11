@@ -13,7 +13,7 @@ O líder configura antes da abertura. Máquinas, serviços, horários, página e
 
 Por máquina/loja:
 
-1. **Equipamentos → Novo equipamento**: nome (ex.: Cabine UV 1), estado Ativo, limpeza inteira 0–60 minutos (omissão 0), descrição pública opcional ≤300 caracteres; adicionar. Configuração → Máquinas também permite criar/editar, mas só Equipamentos gere fotos.
+1. **Máquinas → Nova máquina** (`/equipamentos`): nome (ex.: Cabine UV 1), estado Ativa, limpeza inteira 0–60 minutos (omissão 0), descrição pública opcional ≤300 caracteres; adicionar. O separador **Configuração → Máquinas** apresenta apenas a lista só de leitura com ligação para **Máquinas**.
 2. Para publicar: **Mostrar na página pública**. Foto exige OnlineBooking: **Fotografia → Escolher fotografia → Mostrar fotografia na página pública → Guardar fotografia**. JPEG/PNG/WebP ≤10MiB, reduzido a PNG sem metadados; [limites/publicação](MARCACAO-ONLINE.md#cartões-de-disponibilidade-e-fotografias).
 3. No dia a dia, **Máquinas** (`/maquinas-hoje`) acompanha livre/em sessão/limpeza/manutenção. [Ocupação e quadro](SCHEDULING.md#máquinas).
 

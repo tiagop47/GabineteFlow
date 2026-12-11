@@ -37,9 +37,9 @@ const PERIOD_OPTIONS: { value: EquipmentUtilizationPeriod; label: string }[] = [
 ];
 
 const STATE_OPTIONS: { value: EquipmentState; label: string }[] = [
-  { value: 'active', label: 'Ativo' },
+  { value: 'active', label: 'Ativa' },
   { value: 'maintenance', label: 'Em manutenção' },
-  { value: 'inactive', label: 'Inativo' },
+  { value: 'inactive', label: 'Inativa' },
 ];
 
 // POST cannot create an inactive machine, so creation only offers states it supports atomically.
@@ -76,8 +76,8 @@ export class EquipmentPage {
         ? 'A guardar…'
         : 'A adicionar…'
       : this.editing()
-        ? 'Guardar equipamento'
-        : 'Adicionar equipamento',
+        ? 'Guardar máquina'
+        : 'Adicionar máquina',
   );
 
   protected readonly report = signal<EquipmentUtilizationReport | null>(null);
@@ -184,7 +184,7 @@ export class EquipmentPage {
       ...previews,
       [id]: pngBase64 ? 'data:image/png;base64,' + pngBase64 : null,
     }));
-    this.toast.show('Fotografia do equipamento guardada.', { tone: 'success' });
+    this.toast.show('Fotografia da máquina guardada.', { tone: 'success' });
   }
 
   protected setPeriod(period: EquipmentUtilizationPeriod): void {
@@ -195,10 +195,10 @@ export class EquipmentPage {
   }
 
   protected stateBadge(item: EquipmentUtilizationItem): { label: string; tone: BadgeTone } {
-    if (!item.active) return { label: 'Inativo', tone: 'neutral' };
+    if (!item.active) return { label: 'Inativa', tone: 'neutral' };
     return item.inMaintenance
       ? { label: 'Em manutenção', tone: 'warning' }
-      : { label: 'Ativo', tone: 'success' };
+      : { label: 'Ativa', tone: 'success' };
   }
 
   protected clampedPercent(percent: number): number {
@@ -207,8 +207,8 @@ export class EquipmentPage {
 
   protected maintenanceWarning(item: EquipmentUtilizationItem): string {
     return item.futureScheduledCount === 1
-      ? 'Existe 1 marcação futura associada a este equipamento em manutenção.'
-      : `Existem ${item.futureScheduledCount} marcações futuras associadas a este equipamento em manutenção.`;
+      ? 'Existe 1 marcação futura associada a esta máquina em manutenção.'
+      : `Existem ${item.futureScheduledCount} marcações futuras associadas a esta máquina em manutenção.`;
   }
 
   protected nextAppointmentLabel(item: EquipmentUtilizationItem): string {
@@ -305,7 +305,7 @@ export class EquipmentPage {
       await this.persist(value, original);
       // A newer form opened meanwhile owns the screen: only close the draft that saved.
       if (session === this.formSession) this.cancelForm();
-      this.toast.show(original ? `«${value.name}» guardado.` : `«${value.name}» criado.`, {
+      this.toast.show(original ? `«${value.name}» guardada.` : `«${value.name}» criada.`, {
         tone: 'success',
       });
       this.load(true);

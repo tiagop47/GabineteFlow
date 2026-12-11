@@ -1,6 +1,6 @@
 <gf-page-header
-  title="Equipamentos"
-  description="Máquinas e aparelhos do gabinete: estado, utilização e marcações associadas."
+  title="Máquinas"
+  description="Máquinas do gabinete: estado, utilização e marcações associadas."
 >
   <button
     actions
@@ -10,7 +10,7 @@
     [disabled]="saving()"
     (click)="openCreate()"
   >
-    Novo equipamento
+    Nova máquina
   </button>
 </gf-page-header>
 
@@ -46,7 +46,7 @@
 } @if (formOpen()) {
 <section gfCard class="mb-6 p-4 md:p-6" aria-labelledby="equipment-form-heading">
   <h2 id="equipment-form-heading" class="m-0 mb-4 text-lg font-semibold text-ink">
-    {{ editing() ? 'Editar equipamento' : 'Novo equipamento' }}
+    {{ editing() ? 'Editar máquina' : 'Nova máquina' }}
   </h2>
   <form [formGroup]="form" (ngSubmit)="save()">
     <fieldset
@@ -54,7 +54,7 @@
       [disabled]="saving()"
     >
       <label class="col-span-full"
-        >Nome do equipamento<input
+        >Nome da máquina<input
           gfField
           formControlName="name"
           required
@@ -111,8 +111,8 @@
       </label>
       @if (form.controls.state.value === 'inactive') {
       <p class="col-span-full text-xs text-muted">
-        Ao guardar como inativo, o equipamento deixa de aparecer na página pública. Quando o voltar
-        a ativar, terá de ativar novamente esta opção se quiser publicá-lo.
+        Ao guardar como inativa, a máquina deixa de aparecer na página pública. Quando a voltar a
+        ativar, terá de ativar novamente esta opção se quiser publicá-la.
       </p>
       }
       <label class="col-span-full"
@@ -142,7 +142,7 @@
     </gf-alert>
     } @if (form.controls.name.touched && form.controls.name.invalid) {
     <p class="text-xs/copy text-danger" id="equipment-name-error" role="alert">
-      Indique o nome do equipamento (até 100 caracteres).
+      Indique o nome da máquina (até 100 caracteres).
     </p>
     } @if (form.controls.publicDescription.touched && form.controls.publicDescription.invalid) {
     <p class="text-xs/copy text-danger" id="equipment-description-error" role="alert">
@@ -151,7 +151,7 @@
     } @if (deactivationConfirm()) {
     <gf-alert tone="warning" class="my-3">
       <p class="m-0 font-medium">
-        Desativar «{{ editing()?.name }}»? O equipamento fica inativo e deixa de aparecer na página
+        Desativar «{{ editing()?.name }}»? A máquina fica inativa e deixa de aparecer na página
         pública.
       </p>
       <div class="mt-3 flex flex-wrap gap-2">
@@ -187,7 +187,7 @@
   </form>
 </section>
 } @if (loading()) {
-<p class="sr-only" role="status">A carregar equipamentos.</p>
+<p class="sr-only" role="status">A carregar máquinas.</p>
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-hidden="true">
   @for (row of [1, 2]; track row) {
   <div gfCard class="p-4 md:p-6">
@@ -231,7 +231,7 @@
 </gf-alert>
 } @if (report.items.length === 0) {
 <gf-empty-state
-  title="Ainda não há equipamentos"
+  title="Ainda não há máquinas"
   description="Registe as máquinas que os serviços podem precisar."
 >
   <button
@@ -242,7 +242,7 @@
     [disabled]="saving()"
     (click)="openCreate()"
   >
-    Novo equipamento
+    Nova máquina
   </button>
 </gf-empty-state>
 } @else {
@@ -267,7 +267,7 @@
           <div class="mt-2 flex flex-wrap gap-2">
             <gf-badge [tone]="stateBadge(item).tone">{{ stateBadge(item).label }}</gf-badge>
             <gf-badge [tone]="item.active && item.published ? 'info' : 'neutral'">
-              {{ item.active && item.published ? 'Visível na página pública' : 'Oculto na página
+              {{ item.active && item.published ? 'Visível na página pública' : 'Oculta na página
               pública' }}
             </gf-badge>
           </div>

@@ -677,46 +677,12 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   private async performProfileSave(): Promise<void> {
-    const draft = this.newHighlight().trim();
-    if (draft) {
-      if (draft.length > 80) {
-        this.highlightError.set('O destaque por adicionar excede 80 caracteres.');
-        return;
-      }
-      if (this.highlights().length >= 6) {
-        this.highlightError.set(
-          'Já atingiu o limite de 6 destaques. Remova um destaque ou limpe o texto por adicionar antes de guardar.',
-        );
-        return;
-      }
-      this.highlights.update((current) => [...current, draft]);
-      this.newHighlight.set('');
-      this.highlightError.set(null);
-    }
+    if (!this.absorbDraftHighlight()) return;
     this.profileSaving.set(true);
     this.profileError.set(null);
     this.profileNotice.set(null);
     this.profileStale.set(false);
-    const v = this.profileForm.getRawValue();
-    const payload: SavePublicProfile = {
-      tagline: v.tagline.trim() || null,
-      about: v.about.trim() || null,
-      addressLine: v.addressLine.trim() || null,
-      postalCode: v.postalCode.trim() || null,
-      city: v.city.trim() || null,
-      phone: v.phone.trim() || null,
-      email: v.email.trim() || null,
-      openingHours: v.openingHours.trim() || null,
-      highlights: this.highlights(),
-      showServices: v.showServices,
-      showTeam: v.showTeam,
-      showEquipment: v.showEquipment,
-      showContacts: v.showContacts,
-      showPrices: v.showPrices,
-      version: this.profileVersion,
-    };
-    if (v.pagePublishedMode === 'published') payload.pagePublished = true;
-    else if (v.pagePublishedMode === 'hidden') payload.pagePublished = false;
+    const payload = this.buildPublicProfilePayload();
     try {
       const saved = await firstValueFrom(this.api.saveProfile(payload));
       this.applyProfile(saved);
@@ -730,6 +696,50 @@ export class OnlineBookingSettingsPage implements OnInit {
     } finally {
       this.profileSaving.set(false);
     }
+  }
+
+  private absorbDraftHighlight(): boolean {
+    const draft = this.newHighlight().trim();
+    if (!draft) return true;
+    if (draft.length > 80) {
+      this.highlightError.set('O destaque por adicionar excede 80 caracteres.');
+      return false;
+    }
+    if (this.highlights().length >= 6) {
+      this.highlightError.set(
+        'Já atingiu o limite de 6 destaques. Remova um destaque ou limpe o texto por adicionar antes de guardar.',
+      );
+      return false;
+    }
+    this.highlights.update((current) => [...current, draft]);
+    this.newHighlight.set('');
+    this.highlightError.set(null);
+    return true;
+  }
+
+  private buildPublicProfilePayload(): SavePublicProfile {
+    const v = this.profileForm.getRawValue();
+    const trimOrNull = (value: string) => value.trim() || null;
+    const payload: SavePublicProfile = {
+      tagline: trimOrNull(v.tagline),
+      about: trimOrNull(v.about),
+      addressLine: trimOrNull(v.addressLine),
+      postalCode: trimOrNull(v.postalCode),
+      city: trimOrNull(v.city),
+      phone: trimOrNull(v.phone),
+      email: trimOrNull(v.email),
+      openingHours: trimOrNull(v.openingHours),
+      highlights: this.highlights(),
+      showServices: v.showServices,
+      showTeam: v.showTeam,
+      showEquipment: v.showEquipment,
+      showContacts: v.showContacts,
+      showPrices: v.showPrices,
+      version: this.profileVersion,
+    };
+    if (v.pagePublishedMode === 'published') payload.pagePublished = true;
+    else if (v.pagePublishedMode === 'hidden') payload.pagePublished = false;
+    return payload;
   }
 
   // Mirrors the backend invariant: pre-intake needs a privacy notice in the same save.

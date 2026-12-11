@@ -115,6 +115,10 @@ public sealed class SessionPackLedgerEntryConfiguration : IEntityTypeConfigurati
             );
             t.HasCheckConstraint("session_pack_ledger_delta", "\"Delta\" <> 0");
             t.HasCheckConstraint("session_pack_ledger_balance", "\"BalanceAfter\" >= 0");
+            t.HasCheckConstraint(
+                "session_pack_ledger_settlement_snapshot",
+                "(\"SettlementExplicitPack\" IS NULL AND \"GrantedAfter\" IS NULL AND \"ConsumedAfter\" IS NULL) OR (\"SettlementExplicitPack\" IS NOT NULL AND \"GrantedAfter\" >= 1 AND \"ConsumedAfter\" >= 0)"
+            );
         });
     }
 }

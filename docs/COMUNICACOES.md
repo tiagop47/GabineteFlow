@@ -18,7 +18,7 @@ Host: AddCommunications, modelo EF/interceptor, ICommunicationsDatabase e licen�
 
 ## Planeamento e estados
 
-1. Criar/alterar/cancelar consulta planeia/retira avisos na mesma gravação; fornecedor fora da transação. Falha de leitura SMS não impede gravar consulta, retirar pendentes antigos ou planear email.
+1. Criar/alterar/cancelar consulta planeia/retira avisos na mesma gravação; fornecedor fora da transação. Falha de leitura SMS não impede gravar consulta, retirar pendentes antigos ou planear email. Alterar o profissional num reagendamento retira avisos pendentes anteriores e planeia o evento com o novo profissional. As respostas de `POST /api/appointments/{id}/cancel` e `POST /api/appointments/{id}/reschedule` devolvem em `notice` (`{ channel, status: "scheduled" | "none", reason? }`) apenas o que o planeador decidiu, sem alterar regras de envio nem expor contactos.
 2. Outbox PostgreSQL persiste NextAttemptAt/ID estável/unicidade empresa-canal-evento; reclamação atómica entre processos, sem dois envios simultâneos.
 3. Antes do HTTP revalidar licença/configuração, destinatário/contacto atual, data/estado, preferências, allowlist, fornecedor bloqueado, quotas/créditos/cooldown.
 4. Uma chamada/tentativa, timeout uSendit/Resend 30s; ID outbox para correlacionar/reconciliar. Reclamação abandonada após 15min; esperar ≥5min para reconciliação. Reinício após possível envio conserva proteção.

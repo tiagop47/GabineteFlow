@@ -78,37 +78,6 @@
     </button>
   </div>
 </gf-dialog>
-} @if (confirmDeactivateEquipment(); as machine) {
-<gf-dialog
-  title="Desativar máquina?"
-  [busy]="savingEquipment()"
-  (closed)="confirmDeactivateEquipment.set(null)"
->
-  <p class="m-0">
-    Desativar «{{ machine.name }}»? As marcações existentes mantêm-se, mas deixa de haver novas
-    vagas com esta máquina.
-  </p>
-  <div class="mt-6 flex flex-wrap justify-end gap-2">
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="savingEquipment()"
-      (click)="confirmDeactivateEquipment.set(null)"
-    >
-      Cancelar
-    </button>
-    <button
-      type="button"
-      gfButton
-      variant="danger"
-      [disabled]="savingEquipment()"
-      (click)="confirmEquipmentDeactivation()"
-    >
-      {{ togglingEquipmentId() === machine.id ? 'A desativar…' : 'Confirmar desativação' }}
-    </button>
-  </div>
-</gf-dialog>
 }
 
 <div
@@ -518,17 +487,9 @@
     <section gfCard class="p-6" aria-labelledby="equipment-heading">
       <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
         <h2 id="equipment-heading">Máquinas</h2>
-        <button
-          gfButton
-          type="button"
-          [variant]="equipmentFormOpen() ? 'secondary' : 'primary'"
-          [disabled]="savingEquipment()"
-          [attr.aria-expanded]="equipmentFormOpen()"
-          aria-controls="equipment-create-form"
-          (click)="equipmentFormOpen() ? cancelEquipment() : newEquipment()"
-        >
-          <gf-icon name="plus" />{{ equipmentFormOpen() ? 'Fechar formulário' : 'Nova máquina' }}
-        </button>
+        @if (session.isAdmin()) {
+        <a gfButton variant="secondary" routerLink="/equipamentos">Gerir em Máquinas</a>
+        }
       </div>
       <p class="text-xs/copy font-normal text-muted">
         Máquinas de uso exclusivo: cada uma só pode ser usada por um cliente de cada vez.
@@ -548,14 +509,7 @@
           máquina estão livres.
         </p>
       </details>
-      @if (sectionNotice('maquinas')) {
-      <p
-        class="mt-3 rounded-xl border border-success bg-success-soft px-4 py-3 text-sm text-success"
-        data-section-notice="maquinas"
-      >
-        {{ sectionNotice('maquinas') }}
-      </p>
-      } @if (equipmentError()) {
+      @if (equipmentError()) {
       <gf-alert tone="danger" class="mt-3">
         {{ equipmentError() }}
         <gf-error-reference [reference]="equipmentErrorRef()" />
@@ -564,155 +518,29 @@
         </button>
       </gf-alert>
       }
-      <div id="equipment-create-form">
-        @if (equipmentFormOpen()) {
-        <form [formGroup]="equipmentForm" (ngSubmit)="saveEquipment()">
-          <fieldset
-            class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
-            [disabled]="savingEquipment()"
-          >
-            <label class="col-span-full"
-              >Nome da máquina<input
-                gfField
-                formControlName="name"
-                required
-                maxlength="100"
-                placeholder="Ex.: Laser 1"
-                [attr.aria-describedby]="
-                  equipmentForm.controls.name.touched && equipmentForm.controls.name.invalid
-                    ? 'equipment-name-error'
-                    : null
-                "
-            /></label>
-            <label class="col-span-full">
-              Limpeza entre sessões (min)
-              <input
-                gfField
-                type="number"
-                min="0"
-                max="60"
-                step="1"
-                required
-                formControlName="cleanupMinutes"
-                [attr.aria-describedby]="
-                  equipmentForm.controls.cleanupMinutes.touched &&
-                  equipmentForm.controls.cleanupMinutes.invalid
-                    ? 'equipment-cleanup-error'
-                    : null
-                "
-              />
-            </label>
-            @if (equipmentForm.controls.cleanupMinutes.touched &&
-            equipmentForm.controls.cleanupMinutes.invalid) {
-            <p
-              class="col-span-full text-xs/copy text-danger"
-              id="equipment-cleanup-error"
-              role="alert"
-            >
-              Indique um número inteiro entre 0 e 60 minutos.
-            </p>
-            }
-            <label
-              class="col-span-full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
-            >
-              <input
-                type="checkbox"
-                formControlName="published"
-                class="size-5 shrink-0 accent-brand-700"
-              />
-              <span class="text-sm font-medium text-ink">Mostrar na página pública</span>
-            </label>
-            <label class="col-span-full"
-              >Descrição pública (opcional)<textarea
-                gfField
-                rows="2"
-                maxlength="300"
-                formControlName="publicDescription"
-                placeholder="Ex.: Laser para recuperação muscular."
-                [attr.aria-describedby]="
-                  equipmentForm.controls.publicDescription.touched &&
-                  equipmentForm.controls.publicDescription.invalid
-                    ? 'equipment-description-error'
-                    : null
-                "
-              ></textarea>
-            </label>
-          </fieldset>
-          @if (equipmentForm.controls.name.touched && equipmentForm.controls.name.invalid) {
-          <p class="text-xs/copy text-danger" id="equipment-name-error" role="alert">
-            Indique o nome da máquina (até 100 caracteres).
-          </p>
-          } @if ( equipmentForm.controls.publicDescription.touched &&
-          equipmentForm.controls.publicDescription.invalid ) {
-          <p class="text-xs/copy text-danger" id="equipment-description-error" role="alert">
-            A descrição pública não pode exceder 300 caracteres.
-          </p>
-          }
-          <div
-            class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-          >
-            <button
-              type="button"
-              gfButton
-              [disabled]="savingEquipment()"
-              (click)="cancelEquipment()"
-            >
-              Cancelar
-            </button>
-            <button gfButton variant="primary" type="submit" [disabled]="savingEquipment()">
-              <gf-icon name="plus" />{{ savingEquipment() ? 'A guardar…' : (editingEquipment() ?
-              'Guardar máquina' : 'Adicionar máquina') }}
-            </button>
-          </div>
-        </form>
-        }
-      </div>
       <div>
         @if (equipmentLoading()) {
         <p class="sr-only" role="status">A carregar as máquinas.</p>
         <gf-skeleton shape="block" />
         } @else { @for (m of equipment(); track m.id) {
         <div
-          class="flex flex-wrap items-center justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+          class="flex flex-wrap items-center justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0"
         >
-          <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
-            <div class="flex flex-wrap items-center gap-2">
-              <strong>{{ m.name }}</strong>
-              @if (m.active && m.published) {
-              <gf-badge tone="info">Pública</gf-badge>
-              }
-            </div>
-            <small>
-              {{ m.active ? (m.inMaintenance ? 'Em manutenção' : 'Ativa') : 'Desativada' }}@if
-              (!m.active && m.published) { · Oculta na página pública }
-            </small>
-            @if (m.publicDescription) {
-            <small class="wrap-anywhere">{{ m.publicDescription }}</small>
-            }
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <button gfButton [disabled]="savingEquipment()" (click)="editEquipment(m)">
-              Editar máquina
-            </button>
-            <button
-              gfButton
-              variant="secondary"
-              [disabled]="savingEquipment() || togglingEquipmentId() === m.id"
-              (click)="requestToggleEquipment(m)"
-            >
-              {{ togglingEquipmentId() === m.id ? (m.active ? 'A desativar…' : 'A reativar…') :
-              (m.active ? 'Desativar' : 'Reativar') }}
-            </button>
-          </div>
+          <strong class="min-w-0 flex-1 basis-52 text-sm wrap-anywhere">{{ m.name }}</strong>
+          <gf-badge [tone]="equipmentStateBadge(m).tone">
+            {{ equipmentStateBadge(m).label }}
+          </gf-badge>
         </div>
         } @empty { @if (!equipmentError()) {
         <gf-empty-state
           title="Ainda não há máquinas"
           description="Só precisa delas se algum serviço usar uma."
         >
-          <button type="button" gfButton variant="secondary" class="mt-3" (click)="newEquipment()">
-            Nova máquina
-          </button>
+          @if (session.isAdmin()) {
+          <a gfButton variant="secondary" class="mt-3" routerLink="/equipamentos">
+            Gerir em Máquinas
+          </a>
+          }
         </gf-empty-state>
         } } }
       </div>

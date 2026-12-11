@@ -282,10 +282,19 @@ export class ClinicApi {
       headers: { 'If-Match': `"${appointment.version}"` },
     });
   }
-  reschedule(appointment: Appointment, startsAt: string, durationMinutes: number) {
+  reschedule(
+    appointment: Appointment,
+    startsAt: string,
+    durationMinutes: number,
+    practitionerId?: string | null,
+  ) {
     return this.http.post<Appointment>(
       `/api/appointments/${appointment.id}/reschedule`,
-      { startsAt, durationMinutes },
+      {
+        startsAt,
+        durationMinutes,
+        ...(practitionerId ? { practitionerId } : {}),
+      },
       { headers: { 'If-Match': `"${appointment.version}"` } },
     );
   }

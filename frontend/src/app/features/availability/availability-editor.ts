@@ -403,62 +403,19 @@ export class AvailabilityEditor {
 
   protected async save(confirmConflict = false): Promise<void> {
     const schedule = this.schedule();
-    const currentConflict = this.conflict();
-    if (
-      !schedule ||
-      this.saving() ||
-      this.loading() ||
-      currentConflict === 'reload' ||
-      (currentConflict === 'confirm' && !confirmConflict)
-    )
-      return;
+    if (!this.canSaveSchedule(schedule, confirmConflict)) return;
     const generation = this.generation;
     const practitionerId = this.practitioner().id;
     this.error.set('');
     this.errorRef.set(null);
     this.notice.set('');
-    const errors: Record<number, RowError> = {};
-    let firstInvalidId: string | null = null;
-    const windows = this.rows.map((row, index) => {
-      const startMinute = this.minutes(row.start);
-      const endMinute = this.minutes(row.end);
-      const rowError = this.validateRow(row);
-      if (rowError.start) firstInvalidId ??= `start-${index}`;
-      if (rowError.end) firstInvalidId ??= `end-${index}`;
-      if (rowError.start || rowError.end) errors[index] = rowError;
-      return {
-        dayOfWeek: +row.dayOfWeek,
-        startMinute,
-        endMinute,
-      };
-    });
+    const { windows, errors, firstInvalidId: firstRowInvalid } = this.validateScheduleRows();
     this.rowErrors.set(errors);
-
-    let pendingDate: string | null = null;
-    if (this.newClosedDate.trim()) {
-      const check = this.validateClosedDate(this.newClosedDate);
-      if (check.error) {
-        this.closedDateError.set(check.error);
-        firstInvalidId ??= 'closed-date';
-      } else {
-        this.closedDateError.set('');
-        pendingDate = check.date;
-      }
-    } else {
-      this.closedDateError.set('');
-    }
+    const { pendingDate, invalidId: closedDateInvalid } = this.resolvePendingClosedDate();
+    const firstInvalidId = firstRowInvalid ?? closedDateInvalid;
 
     if (firstInvalidId) {
-      this.error.set(
-        Object.keys(errors).length > 0
-          ? 'Indique uma hora de início e de fim válidas em cada intervalo.'
-          : this.closedDateError(),
-      );
-      const targetId = firstInvalidId;
-      afterNextRender(
-        () => this.host.nativeElement.querySelector<HTMLElement>(`#${targetId}`)?.focus(),
-        { injector: this.injector },
-      );
+      this.reportValidationFailure(errors, firstInvalidId);
       return;
     }
 
@@ -495,5 +452,60 @@ export class AvailabilityEditor {
     } finally {
       if (generation === this.generation) this.saving.set(false);
     }
+  }
+
+  private canSaveSchedule(
+    schedule: Availability | null,
+    confirmConflict: boolean,
+  ): schedule is Availability {
+    const currentConflict = this.conflict();
+    return !(
+      !schedule ||
+      this.saving() ||
+      this.loading() ||
+      currentConflict === 'reload' ||
+      (currentConflict === 'confirm' && !confirmConflict)
+    );
+  }
+
+  private validateScheduleRows() {
+    const errors: Record<number, RowError> = {};
+    let firstInvalidId: string | null = null;
+    const windows = this.rows.map((row, index) => {
+      const startMinute = this.minutes(row.start);
+      const endMinute = this.minutes(row.end);
+      const rowError = this.validateRow(row);
+      if (rowError.start) firstInvalidId ??= `start-${index}`;
+      if (rowError.end) firstInvalidId ??= `end-${index}`;
+      if (rowError.start || rowError.end) errors[index] = rowError;
+      return { dayOfWeek: +row.dayOfWeek, startMinute, endMinute };
+    });
+    return { windows, errors, firstInvalidId };
+  }
+
+  private resolvePendingClosedDate(): { pendingDate: string | null; invalidId: string | null } {
+    if (!this.newClosedDate.trim()) {
+      this.closedDateError.set('');
+      return { pendingDate: null, invalidId: null };
+    }
+    const check = this.validateClosedDate(this.newClosedDate);
+    if (check.error) {
+      this.closedDateError.set(check.error);
+      return { pendingDate: null, invalidId: 'closed-date' };
+    }
+    this.closedDateError.set('');
+    return { pendingDate: check.date, invalidId: null };
+  }
+
+  private reportValidationFailure(errors: Record<number, RowError>, targetId: string): void {
+    this.error.set(
+      Object.keys(errors).length > 0
+        ? 'Indique uma hora de início e de fim válidas em cada intervalo.'
+        : this.closedDateError(),
+    );
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>(`#${targetId}`)?.focus(),
+      { injector: this.injector },
+    );
   }
 }

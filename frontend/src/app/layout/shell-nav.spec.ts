@@ -244,5 +244,10 @@ describe('Navegação da shell', () => {
       (a) => a.getAttribute('href'),
     );
     expect(paths.sort()).toEqual(expectedPaths.sort());
+    expect(
+      harness
+        .routeNativeElement!.querySelector('.sidebar nav a[href="/equipamentos"]')
+        ?.textContent?.trim(),
+    ).toBe('Máquinas');
   });
 });

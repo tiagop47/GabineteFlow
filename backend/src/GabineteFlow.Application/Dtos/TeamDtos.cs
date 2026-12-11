@@ -7,7 +7,8 @@ public sealed record CreateTeamMember(
     string? ExistingUserId = null,
     int TransferBufferMinutes = 0,
     Guid? EstablishmentId = null,
-    string? Email = null
+    string? Email = null,
+    string? Role = null
 );
 
 public sealed record UpdateTeamMember(string Name, bool Active, int TransferBufferMinutes, int Version);

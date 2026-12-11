@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
@@ -44,13 +45,25 @@ interface SessionPack {
 
 @Component({
   selector: 'gf-patient-session-packs',
-  imports: [...UI_PRIMITIVES, FormsModule, Icon],
+  imports: [...UI_PRIMITIVES, FormsModule, Icon, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The primitive's p-6 reads as a large void inside the card; keep the empty state compact.
   styles: ['gf-empty-state{padding-block:0.5rem;padding-inline:0}'],
   template: `
     <section gfCard class="mt-6 flex flex-col gap-4 p-4 md:p-6" aria-label="Packs de sessões">
-      <h2 class="m-0 text-lg font-semibold text-ink">Packs de sessões</h2>
+      <header class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="m-0 text-lg font-semibold text-ink">Packs de sessões</h2>
+        @if (canSellPack()) {
+          <a
+            gfButton
+            variant="secondary"
+            routerLink="/vendas"
+            [queryParams]="{ cliente: resolvedPatientId() }"
+          >
+            Vender pack
+          </a>
+        }
+      </header>
 
       @if (loading()) {
         <p class="sr-only" role="status">A carregar packs de sessões.</p>
@@ -75,7 +88,19 @@ interface SessionPack {
         <gf-empty-state
           title="Sem packs de sessões."
           description="Este cliente ainda não tem packs de sessões ativos."
-        />
+        >
+          @if (canSellPack()) {
+            <a
+              gfButton
+              variant="secondary"
+              class="mt-3"
+              routerLink="/vendas"
+              [queryParams]="{ cliente: resolvedPatientId() }"
+            >
+              Vender pack
+            </a>
+          }
+        </gf-empty-state>
       } @else {
         <div class="flex flex-col divide-y divide-line">
           @for (pack of packs(); track pack.id) {
@@ -253,9 +278,7 @@ export class PatientSessionPacks {
   adjustDeltaInput: number | null = null;
   adjustReasonInput = '';
 
-  private readonly resolvedPatientId = computed(
-    () => this.patient()?.id ?? this.patientId() ?? this.id(),
-  );
+  readonly resolvedPatientId = computed(() => this.patient()?.id ?? this.patientId() ?? this.id());
 
   readonly canRead = computed(() => {
     const s = this.session;
@@ -265,6 +288,20 @@ export class PatientSessionPacks {
   });
 
   readonly canAdjust = computed(() => this.session?.isAdmin() ?? false);
+
+  readonly canSell = computed(() => {
+    const s = this.session;
+    if (!s) return false;
+    if (typeof s.can === 'function') return s.can('Finance.Read');
+    const user = s.user();
+    if (!user) return false;
+    if (user.capabilities !== undefined) return user.capabilities.includes('Finance.Read');
+    return user.roles.includes('Admin') || user.roles.includes('Reception');
+  });
+
+  readonly canSellPack = computed(
+    () => this.canSell() && !!this.resolvedPatientId() && (this.patient()?.active ?? true),
+  );
 
   constructor() {
     effect((onCleanup) => {

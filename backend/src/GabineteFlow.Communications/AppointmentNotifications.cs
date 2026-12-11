@@ -66,11 +66,15 @@ internal sealed record PlannedMessage(
     int Segments
 );
 
+/// <summary>Structured denial recorded when a specific transactional notification could not be planned.</summary>
+internal sealed record SkippedNotification(string MessageType, string? Channel, string Code);
+
 /// <summary>What an appointment change sends, and why something is not sent (for the log, never the patient).</summary>
 internal sealed record NotificationPlan(
     IReadOnlyList<PlannedMessage> Messages,
     bool WithdrawPendingMessages,
-    IReadOnlyList<string> Skipped
+    IReadOnlyList<string> Skipped,
+    IReadOnlyList<SkippedNotification>? SkippedDetails = null
 );
 
 /// <summary>Turns an appointment change into transactional messages. Pure: no database, clock or provider.</summary>
@@ -86,6 +90,7 @@ internal static class AppointmentNotificationPlanner
         ArgumentNullException.ThrowIfNull(context);
         var messages = new List<PlannedMessage>();
         var skipped = new List<string>();
+        var skippedDetails = new List<SkippedNotification>();
         var appointment = context.Appointment;
         var settings = context.Settings;
         var future = appointment.StartsAt > context.Now;
@@ -94,6 +99,7 @@ internal static class AppointmentNotificationPlanner
         {
             if (templateId is not { } id)
                 return;
+            var channel = context.Templates.TryGetValue(id, out var known) ? known.Channel : null;
             try
             {
                 messages.Add(Build(context, id, type, notBefore));
@@ -101,6 +107,11 @@ internal static class AppointmentNotificationPlanner
             catch (DomainException ex)
             {
                 skipped.Add($"{type}: {ex.Message}");
+                var code =
+                    !context.Templates.TryGetValue(id, out var current) || !current.Active
+                        ? "template_inactive"
+                        : ex.Message;
+                skippedDetails.Add(new(type, channel, code));
             }
         }
 
@@ -123,7 +134,7 @@ internal static class AppointmentNotificationPlanner
         }
         // A moved or cancelled appointment never receives what was planned for its old time.
         var withdraw = context.Event is AppointmentEvent.Rescheduled or AppointmentEvent.Cancelled;
-        return new NotificationPlan(messages, withdraw, skipped);
+        return new NotificationPlan(messages, withdraw, skipped, skippedDetails);
 
         void AddReminder()
         {
@@ -205,6 +216,61 @@ internal static class AppointmentNotificationPlanner
             segments
         );
     }
+
+    /// <summary>Summarises what the planner and channel readiness decided for a cancel/reschedule event.</summary>
+    internal static PlannedNoticeOutcome DescribeOutcome(
+        AppointmentEvent @event,
+        DateTimeOffset startsAt,
+        DateTimeOffset now,
+        NotificationPlan plan,
+        CommunicationSettings settings,
+        IReadOnlyDictionary<Guid, TemplateFacts> templates,
+        bool smsReady,
+        bool emailReady
+    )
+    {
+        if (startsAt <= now)
+            return PlannedNoticeOutcome.None(null, "past_appointment");
+
+        var (targetType, templateId) = @event switch
+        {
+            AppointmentEvent.Cancelled => (Cancellation, settings.CancellationTemplateId),
+            AppointmentEvent.Rescheduled => (Reschedule, settings.RescheduleTemplateId),
+            _ => (null, null),
+        };
+        if (targetType is null)
+            return PlannedNoticeOutcome.None(null, "unavailable");
+        if (templateId is not { } id || !templates.TryGetValue(id, out var template) || !template.Active)
+            return PlannedNoticeOutcome.None(null, "no_template");
+
+        var planned = plan.Messages.FirstOrDefault(m => m.MessageType == targetType);
+        if (planned is not null)
+        {
+            var ready = planned.Channel == "sms" ? smsReady : emailReady;
+            return ready
+                ? PlannedNoticeOutcome.Scheduled(planned.Channel)
+                : PlannedNoticeOutcome.None(
+                    planned.Channel,
+                    planned.Channel == "sms" ? "sms_disabled" : "email_disabled"
+                );
+        }
+
+        var skip = plan.SkippedDetails?.FirstOrDefault(s => s.MessageType == targetType);
+        return PlannedNoticeOutcome.None(template.Channel, MapReason(template.Channel, skip?.Code));
+    }
+
+    private static string MapReason(string channel, string? code) =>
+        code switch
+        {
+            "communications_disabled" or "channel_disabled" => channel == "sms"
+                ? "sms_disabled"
+                : "email_disabled",
+            "module_not_licensed" => "not_licensed",
+            "recipient_missing" => channel == "sms" ? "no_phone" : "no_email",
+            "recipient_opted_out" or "transactional_disabled" => "opted_out",
+            "template_inactive" => "no_template",
+            _ => "unavailable",
+        };
 
     /// <summary>E.164 ("+351912345678"). Without an international prefix only a Portuguese mobile is recognised
     /// (9 digits starting with 9, the format the clinics and XD store): landlines and anything else are not used.

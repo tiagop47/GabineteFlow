@@ -15,7 +15,8 @@ internal sealed class AppointmentNotificationInterceptor(
     IDeliveryGate gate,
     IServiceProvider services,
     TimeProvider clock,
-    ILogger<AppointmentNotificationInterceptor> logger
+    ILogger<AppointmentNotificationInterceptor> logger,
+    AppointmentNotificationOutcome? outcomes = null
 ) : SaveChangesInterceptor
 {
     private bool planning;
@@ -43,6 +44,10 @@ internal sealed class AppointmentNotificationInterceptor(
             {
                 planning = false;
             }
+        }
+        else if (!planning && eventData.Context is { } disabledDb && Composed(disabledDb))
+        {
+            RecordDisabledOutcomes(disabledDb);
         }
         if (eventData.Context is { } context && Composed(context))
             await CommunicationPrivacyService.ProtectNewMessagesAsync(
@@ -147,9 +152,17 @@ internal sealed class AppointmentNotificationInterceptor(
         }
 
         var readiness = await ResolveChannelReadinessAsync(appointment.OrganizationId, ct);
-        var data = await LoadPlanningDataAsync(db, appointment, ct);
+        var (data, missingReason) = await LoadPlanningDataAsync(db, appointment, ct);
         if (data is null)
+        {
+            if (@event is AppointmentEvent.Cancelled or AppointmentEvent.Rescheduled)
+            {
+                var reason =
+                    appointment.StartsAt <= now ? "past_appointment" : missingReason ?? "unavailable";
+                outcomes?.Record(appointment.Id, @event, PlannedNoticeOutcome.None(null, reason));
+            }
             return;
+        }
 
         var plan = AppointmentNotificationPlanner.Plan(
             new AppointmentNotificationContext(
@@ -185,6 +198,35 @@ internal sealed class AppointmentNotificationInterceptor(
         );
 
         EnqueuePlannedMessages(db, appointment, plan, readiness);
+        if (@event is AppointmentEvent.Cancelled or AppointmentEvent.Rescheduled)
+            outcomes?.Record(
+                appointment.Id,
+                @event,
+                AppointmentNotificationPlanner.DescribeOutcome(
+                    @event,
+                    appointment.StartsAt,
+                    now,
+                    plan,
+                    data.Settings,
+                    data.Templates,
+                    readiness.SmsReady,
+                    readiness.EmailReady
+                )
+            );
+    }
+
+    private void RecordDisabledOutcomes(DbContext db)
+    {
+        if (outcomes is null)
+            return;
+        var now = clock.GetUtcNow();
+        foreach (var (appointment, @event) in Changes(db))
+        {
+            if (@event is not (AppointmentEvent.Cancelled or AppointmentEvent.Rescheduled))
+                continue;
+            var reason = appointment.StartsAt <= now ? "past_appointment" : "sms_disabled";
+            outcomes.Record(appointment.Id, @event, PlannedNoticeOutcome.None(null, reason));
+        }
     }
 
     private async Task<ChannelReadiness> ResolveChannelReadinessAsync(
@@ -253,7 +295,7 @@ internal sealed class AppointmentNotificationInterceptor(
         }
     }
 
-    private static async Task<AppointmentPlanningData?> LoadPlanningDataAsync(
+    private static async Task<(AppointmentPlanningData? Data, string? MissingReason)> LoadPlanningDataAsync(
         DbContext db,
         Appointment appointment,
         CancellationToken ct
@@ -263,7 +305,7 @@ internal sealed class AppointmentNotificationInterceptor(
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == appointment.ClinicId, ct);
         if (settings is null)
-            return null;
+            return (null, "no_template");
 
         var templateIds = new[]
         {
@@ -276,7 +318,7 @@ internal sealed class AppointmentNotificationInterceptor(
             .Select(x => x!.Value)
             .ToArray();
         if (templateIds.Length == 0)
-            return null;
+            return (null, "no_template");
 
         var templates = await db.Set<MessageTemplate>()
             .AsNoTracking()
@@ -308,9 +350,12 @@ internal sealed class AppointmentNotificationInterceptor(
             .Select(x => x.Name)
             .SingleOrDefaultAsync(ct);
         if (patient is null || practitioner is null)
-            return null;
+            return (null, "unavailable");
 
-        return new AppointmentPlanningData(settings, templates, patient, preferences, clinic, practitioner);
+        return (
+            new AppointmentPlanningData(settings, templates, patient, preferences, clinic, practitioner),
+            null
+        );
     }
 
     private void EnqueuePlannedMessages(
@@ -424,7 +469,10 @@ internal sealed class AppointmentNotificationInterceptor(
             )
                 yield return (appointment, AppointmentEvent.Booked);
             else if (
-                Changed(entry, nameof(Appointment.StartsAt))
+                (
+                    Changed(entry, nameof(Appointment.StartsAt))
+                    || Changed(entry, nameof(Appointment.PractitionerId))
+                )
                 && appointment.Status != AppointmentStatus.Cancelled
                 && !appointment.PendingApproval
             )

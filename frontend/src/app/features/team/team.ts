@@ -20,6 +20,7 @@ import { Auth, Session } from '../../core/auth';
 import {
   AgendaProfile,
   CreatedEstablishment,
+  EstablishmentRole,
   STAFF_PERMISSIONS,
   TeamApi,
   TeamAssignment,
@@ -142,7 +143,11 @@ export class Team {
       [Validators.required, Validators.minLength(15), Validators.maxLength(512), strongPassword],
     ],
     establishmentId: ['', Validators.required],
+    role: ['Practitioner' as EstablishmentRole, Validators.required],
     transferBufferMinutes: [0, [Validators.required, Validators.min(0), Validators.max(180)]],
+  });
+  protected readonly createRoleChoice = toSignal(this.createForm.controls.role.valueChanges, {
+    initialValue: 'Practitioner' as EstablishmentRole,
   });
   protected readonly editForm = this.fb.nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -501,6 +506,7 @@ export class Team {
     'email',
     'password',
     'establishmentId',
+    'role',
     'transferBufferMinutes',
   ] as const;
   protected createFieldInvalid(name: (typeof this.createFieldOrder)[number]): boolean {
@@ -524,6 +530,8 @@ export class Team {
         return 'A palavra-passe precisa de uma maiúscula e pelo menos 3 números.';
       case 'establishmentId':
         return 'Escolha o gabinete inicial.';
+      case 'role':
+        return 'Escolha o papel inicial.';
       case 'transferBufferMinutes':
         return 'Indique um tempo de deslocação entre 0 e 180 minutos.';
     }
@@ -553,7 +561,8 @@ export class Team {
     this.busy.set(true);
     this.createError.set('');
     try {
-      const member = await firstValueFrom(this.api.create(this.createForm.getRawValue()));
+      const value = this.createForm.getRawValue();
+      const member = await firstValueFrom(this.api.create(value));
       const defaultEstablishment =
         this.establishments().find((e) => e.id === this.session.user()?.clinicId && e.active)?.id ??
         this.establishments().find((e) => e.active)?.id ??
@@ -566,13 +575,11 @@ export class Team {
         password: '',
         transferBufferMinutes: 0,
         establishmentId: defaultEstablishment,
+        role: 'Practitioner',
       });
       this.select(member);
       await this.load();
-      this.toast.show(
-        'Conta de funcionário criada com acesso à sua agenda e ao gabinete escolhido.',
-        { tone: 'success' },
-      );
+      this.toast.show(this.createdMemberToast(value.role), { tone: 'success' });
     } catch (e) {
       this.createError.set(errorMessage(e));
       afterNextRender(() => this.createAlert()?.nativeElement.focus({ preventScroll: false }), {
@@ -581,6 +588,15 @@ export class Team {
     } finally {
       this.busy.set(false);
     }
+  }
+  private createdMemberToast(role: EstablishmentRole): string {
+    if (role === 'Reception') {
+      return 'Conta de receção criada com acesso ao gabinete escolhido (sem perfil de agenda).';
+    }
+    if (role === 'Admin') {
+      return 'Conta de responsável do gabinete criada com acesso ao gabinete escolhido (sem perfil de agenda).';
+    }
+    return 'Conta de funcionário criada com acesso à sua agenda e ao gabinete escolhido.';
   }
   protected async save(): Promise<void> {
     const member = this.selected();

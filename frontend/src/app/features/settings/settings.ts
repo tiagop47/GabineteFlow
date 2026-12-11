@@ -381,20 +381,6 @@ export class Settings {
   protected readonly equipmentLoading = signal(true);
   protected readonly equipmentError = signal('');
   protected readonly equipmentErrorRef = signal<string | null>(null);
-  protected readonly editingEquipment = signal<Equipment | null>(null);
-  protected readonly confirmDeactivateEquipment = signal<Equipment | null>(null);
-  protected readonly togglingEquipmentId = signal<string | null>(null);
-  protected readonly equipmentFormOpen = signal(false);
-  protected readonly savingEquipment = signal(false);
-  protected readonly equipmentForm = this.fb.nonNullable.group({
-    name: ['', [Validators.required, Validators.maxLength(100)]],
-    published: [false],
-    publicDescription: ['', [Validators.maxLength(300)]],
-    cleanupMinutes: [
-      0,
-      [Validators.required, Validators.min(0), Validators.max(60), Validators.pattern(/^\d+$/)],
-    ],
-  });
   protected loadEquipment(): void {
     this.equipmentLoading.set(true);
     this.equipmentError.set('');
@@ -406,15 +392,7 @@ export class Settings {
         finalize(() => this.equipmentLoading.set(false)),
       )
       .subscribe({
-        next: (items) => {
-          this.equipment.set(items);
-          const current = this.editingEquipment();
-          if (current) {
-            const refreshed = items.find((item) => item.id === current.id);
-            if (!refreshed) this.cancelEquipment();
-            else if (refreshed.version > current.version) this.editEquipment(refreshed);
-          }
-        },
+        next: (items) => this.equipment.set(items),
         error: (e) => this.setSectionError(this.equipmentError, this.equipmentErrorRef, e),
       });
   }
@@ -424,131 +402,19 @@ export class Settings {
     if (!item) return 'Máquina';
     return item.active ? item.name : `${item.name} (desativada)`;
   }
+  protected equipmentStateBadge(item: Equipment): {
+    label: string;
+    tone: 'neutral' | 'warning' | 'success';
+  } {
+    if (!item.active) return { label: 'Inativa', tone: 'neutral' };
+    return item.inMaintenance
+      ? { label: 'Em manutenção', tone: 'warning' }
+      : { label: 'Ativa', tone: 'success' };
+  }
   /** Active machines, plus the one the edited service already uses even if deactivated. */
   protected equipmentOptions(): Equipment[] {
     const current = this.editingService()?.equipmentId;
     return this.equipment().filter((e) => e.active || e.id === current);
-  }
-  protected newEquipment(): void {
-    this.editingEquipment.set(null);
-    this.equipmentForm.reset({
-      name: '',
-      published: false,
-      publicDescription: '',
-      cleanupMinutes: 0,
-    });
-    this.equipmentFormOpen.set(true);
-  }
-  protected editEquipment(item: Equipment): void {
-    this.editingEquipment.set(item);
-    this.equipmentForm.reset({
-      name: item.name,
-      published: item.published ?? false,
-      publicDescription: item.publicDescription ?? '',
-      cleanupMinutes: item.cleanupMinutes ?? 0,
-    });
-    this.equipmentFormOpen.set(true);
-  }
-  protected cancelEquipment(): void {
-    this.editingEquipment.set(null);
-    this.equipmentFormOpen.set(false);
-    this.equipmentForm.reset({
-      name: '',
-      published: false,
-      publicDescription: '',
-      cleanupMinutes: 0,
-    });
-  }
-  protected async saveEquipment(): Promise<void> {
-    this.equipmentForm.markAllAsTouched();
-    if (this.equipmentForm.invalid || this.savingEquipment()) return;
-    const original = this.editingEquipment();
-    const raw = this.equipmentForm.getRawValue();
-    const payload = {
-      name: raw.name,
-      active: original?.active ?? true,
-      // This editor has no maintenance control: keep the flag instead of clobbering it.
-      inMaintenance: original?.inMaintenance ?? false,
-      published: raw.published,
-      publicDescription: raw.publicDescription.trim() || null,
-      cleanupMinutes: raw.cleanupMinutes,
-    };
-    const saved = await this.persistEquipment(
-      payload,
-      original,
-      original ? 'Máquina guardada.' : 'Máquina adicionada. Associe-a aos serviços que a usam.',
-    );
-    // On failure the typed name stays in the form.
-    if (saved) this.cancelEquipment();
-  }
-  // Deactivating blocks new slots for the machine, so require confirmation first.
-  protected requestToggleEquipment(item: Equipment): void {
-    if (this.savingEquipment() || this.togglingEquipmentId()) return;
-    if (item.active) {
-      this.confirmDeactivateEquipment.set(item);
-      return;
-    }
-    void this.applyEquipmentActive(item, true);
-  }
-  protected async confirmEquipmentDeactivation(): Promise<void> {
-    const target = this.confirmDeactivateEquipment();
-    if (!target) return;
-    await this.applyEquipmentActive(target, false);
-  }
-  private async applyEquipmentActive(item: Equipment, nextActive: boolean): Promise<void> {
-    if (this.savingEquipment() || this.togglingEquipmentId()) return;
-    this.togglingEquipmentId.set(item.id);
-    try {
-      await this.persistEquipment(
-        {
-          name: item.name,
-          active: nextActive,
-          // Deactivating always exits maintenance; the API rejects inactive + inMaintenance.
-          inMaintenance: nextActive && (item.inMaintenance ?? false),
-          published: item.published ?? false,
-          publicDescription: item.publicDescription ?? null,
-        },
-        item,
-        nextActive
-          ? `«${item.name}» reativada.`
-          : `«${item.name}» desativada. As marcações existentes mantêm-se; deixa de haver novas vagas com esta máquina.`,
-      );
-    } finally {
-      this.confirmDeactivateEquipment.set(null);
-      this.togglingEquipmentId.set(null);
-    }
-  }
-  private async persistEquipment(
-    value: {
-      name: string;
-      active: boolean;
-      inMaintenance?: boolean;
-      published?: boolean;
-      publicDescription?: string | null;
-      cleanupMinutes?: number;
-    },
-    original: Equipment | null,
-    message: string,
-  ): Promise<boolean> {
-    this.savingEquipment.set(true);
-    this.equipmentError.set('');
-    this.equipmentErrorRef.set(null);
-    this.clearSectionNotice('maquinas');
-    try {
-      const saved = await firstValueFrom(this.api.saveEquipment(value, original));
-      if (original && this.editingEquipment()?.id === original.id) {
-        if (saved?.id === original.id) this.editingEquipment.set(saved);
-        else this.cancelEquipment();
-      }
-      this.loadEquipment();
-      this.showSuccess('maquinas', message);
-      return true;
-    } catch (e) {
-      this.setSectionError(this.equipmentError, this.equipmentErrorRef, e);
-      return false;
-    } finally {
-      this.savingEquipment.set(false);
-    }
   }
   protected readonly showQuickServiceType = signal(false);
   protected readonly newServiceTypeName = signal('');
@@ -614,16 +480,28 @@ export class Settings {
   protected hasUnsavedServiceChanges(): boolean {
     if (!this.showServiceForm()) return false;
     const raw = this.serviceForm.getRawValue();
-    const original = this.editingService();
-    return (
-      raw.name !== (original?.name ?? '') ||
-      Number(raw.durationMinutes) !== (original?.durationMinutes ?? 45) ||
-      Number(raw.price) !== (original?.price ?? 0) ||
-      raw.typeId !== (original?.typeId ?? '') ||
-      raw.equipmentId !== (original?.equipmentId ?? '') ||
-      raw.machineOnly !== (original?.occupiesPractitioner === false) ||
-      raw.description !== (original?.description ?? '')
-    );
+    const baseline = this.serviceBaseline(this.editingService());
+    const pairs: [unknown, unknown][] = [
+      [raw.name, baseline.name],
+      [Number(raw.durationMinutes), baseline.durationMinutes],
+      [Number(raw.price), baseline.price],
+      [raw.typeId, baseline.typeId],
+      [raw.equipmentId, baseline.equipmentId],
+      [raw.machineOnly, baseline.machineOnly],
+      [raw.description, baseline.description],
+    ];
+    return pairs.some(([current, initial]) => current !== initial);
+  }
+  private serviceBaseline(original: Service | null) {
+    return {
+      name: original?.name ?? '',
+      durationMinutes: original?.durationMinutes ?? 45,
+      price: original?.price ?? 0,
+      typeId: original?.typeId ?? '',
+      equipmentId: original?.equipmentId ?? '',
+      machineOnly: original?.occupiesPractitioner === false,
+      description: original?.description ?? '',
+    };
   }
   protected editService(service: Service | null): void {
     if (this.showServiceForm() && this.hasUnsavedServiceChanges()) {

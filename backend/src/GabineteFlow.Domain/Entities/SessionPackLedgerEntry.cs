@@ -25,7 +25,10 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
         DateTimeOffset occurredAtUtc,
         Guid? appointmentId = null,
         string? idempotencyKey = null,
-        string? reason = null
+        string? reason = null,
+        bool? settlementExplicitPack = null,
+        int? grantedAfter = null,
+        int? consumedAfter = null
     )
         : base(clinicId)
     {
@@ -35,6 +38,20 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
             throw new DomainException("O movimento tem de alterar o saldo de sessões.");
         if (balanceAfter < 0)
             throw new DomainException("O saldo de sessões não pode ser negativo.");
+        var hasAnySnapshot =
+            settlementExplicitPack.HasValue || grantedAfter.HasValue || consumedAfter.HasValue;
+        var hasFullSnapshot =
+            settlementExplicitPack.HasValue && grantedAfter.HasValue && consumedAfter.HasValue;
+        if (hasAnySnapshot && !hasFullSnapshot)
+            throw new DomainException("Os dados de liquidação do pack estão incompletos.");
+        if (hasAnySnapshot && kind != SessionPackLedgerKind.Consume)
+            throw new DomainException(
+                "Os dados de liquidação só podem ser registados em movimentos de consumo."
+            );
+        if (grantedAfter is < 1)
+            throw new DomainException("O total de sessões do pack tem de ser positivo.");
+        if (consumedAfter is < 0)
+            throw new DomainException("O número de sessões consumidas não pode ser negativo.");
         PackId = Rules.Identifier(packId, "Pack");
         PatientId = Rules.Identifier(patientId, "Cliente");
         Kind = kind;
@@ -43,6 +60,9 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
         AppointmentId = appointmentId;
         IdempotencyKey = Rules.Optional(idempotencyKey, MaxIdempotencyKeyLength, "Idempotency-Key");
         Reason = Rules.Optional(reason, MaxReasonLength, "Motivo");
+        SettlementExplicitPack = settlementExplicitPack;
+        GrantedAfter = grantedAfter;
+        ConsumedAfter = consumedAfter;
         ActorId = Rules.Text(actorId, 450, "Utilizador");
         OccurredAtUtc = occurredAtUtc.ToUniversalTime();
     }
@@ -75,7 +95,9 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
         int balanceAfter,
         string actorId,
         DateTimeOffset at,
-        string? settlementSnapshot = null
+        bool? settlementExplicitPack = null,
+        int? grantedAfter = null,
+        int? consumedAfter = null
     ) =>
         new(
             clinicId,
@@ -88,7 +110,9 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
             at,
             appointmentId: appointmentId,
             idempotencyKey: idempotencyKey,
-            reason: settlementSnapshot
+            settlementExplicitPack: settlementExplicitPack,
+            grantedAfter: grantedAfter,
+            consumedAfter: consumedAfter
         );
 
     public static SessionPackLedgerEntry VoidPack(
@@ -152,6 +176,9 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
     public Guid? AppointmentId { get; private set; }
     public string? IdempotencyKey { get; private set; }
     public string? Reason { get; private set; }
+    public bool? SettlementExplicitPack { get; private set; }
+    public int? GrantedAfter { get; private set; }
+    public int? ConsumedAfter { get; private set; }
     public string ActorId { get; private set; } = "";
     public DateTimeOffset OccurredAtUtc { get; private set; }
 }

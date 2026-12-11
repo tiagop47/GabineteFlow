@@ -90,4 +90,42 @@ describe('ClinicApi', () => {
 
     http.verify();
   });
+
+  it('omite practitionerId em reschedule quando não muda e envia-o quando indicado', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+    const appt = {
+      id: 'appt-1',
+      patientId: 'p1',
+      patientName: 'Cliente',
+      serviceId: 's1',
+      serviceName: 'Serviço',
+      practitionerId: 'pr-1',
+      practitionerName: 'Ana',
+      startsAt: '2030-01-07T10:00:00Z',
+      endsAt: '2030-01-07T10:45:00Z',
+      status: 'Scheduled' as const,
+      version: 2,
+    };
+
+    api.reschedule(appt, '2030-01-08T10:00:00Z', 45).subscribe();
+    const first = http.expectOne({ url: '/api/appointments/appt-1/reschedule', method: 'POST' });
+    expect(first.request.headers.get('If-Match')).toBe('"2"');
+    expect(first.request.body).toEqual({ startsAt: '2030-01-08T10:00:00Z', durationMinutes: 45 });
+    first.flush(appt);
+
+    api.reschedule(appt, '2030-01-08T11:00:00Z', 60, 'pr-2').subscribe();
+    const second = http.expectOne({ url: '/api/appointments/appt-1/reschedule', method: 'POST' });
+    expect(second.request.body).toEqual({
+      startsAt: '2030-01-08T11:00:00Z',
+      durationMinutes: 60,
+      practitionerId: 'pr-2',
+    });
+    second.flush({ ...appt, practitionerId: 'pr-2', version: 3 });
+
+    http.verify();
+  });
 });

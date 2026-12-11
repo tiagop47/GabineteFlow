@@ -18,7 +18,7 @@ namespace GabineteFlow.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.HasPostgresExtension(modelBuilder, "btree_gist");
@@ -2337,7 +2337,13 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<Guid>("ClinicId")
                         .HasColumnType("uuid");
 
+                    b.Property<int?>("ConsumedAfter")
+                        .HasColumnType("integer");
+
                     b.Property<int>("Delta")
+                        .HasColumnType("integer");
+
+                    b.Property<int?>("GrantedAfter")
                         .HasColumnType("integer");
 
                     b.Property<string>("IdempotencyKey")
@@ -2364,6 +2370,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<string>("Reason")
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
+
+                    b.Property<bool?>("SettlementExplicitPack")
+                        .HasColumnType("boolean");
 
                     b.HasKey("Id");
 
@@ -2395,6 +2404,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                             t.HasCheckConstraint("session_pack_ledger_delta", "\"Delta\" <> 0");
 
                             t.HasCheckConstraint("session_pack_ledger_kind", "\"Kind\" IN ('Purchase','Consume','Void','Adjust','Restore')");
+
+                            t.HasCheckConstraint("session_pack_ledger_settlement_snapshot", "(\"SettlementExplicitPack\" IS NULL AND \"GrantedAfter\" IS NULL AND \"ConsumedAfter\" IS NULL) OR (\"SettlementExplicitPack\" IS NOT NULL AND \"GrantedAfter\" >= 1 AND \"ConsumedAfter\" >= 0)");
                         });
                 });
 

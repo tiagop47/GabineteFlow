@@ -15,7 +15,7 @@ public sealed partial class TeamAdministrationService
 {
     public async Task<TeamMemberView> CreateAsync(CreateTeamMember request, CancellationToken ct)
     {
-        var (name, email) = ValidateCreateRequest(request);
+        var (name, email, role) = ValidateCreateRequest(request);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await using var admin = await AdminAsync(ct);
         await LockOrganizationAsync(admin, ct);
@@ -37,7 +37,7 @@ public sealed partial class TeamAdministrationService
         var member = new StaffMember(Workspace.OrganizationId, user.Id, name, request.TransferBufferMinutes);
         db.StaffMembers.Add(member);
         if (request.EstablishmentId is { } establishmentId)
-            await AssignInitialEstablishmentAsync(admin, member, establishmentId, ct);
+            await AssignInitialEstablishmentAsync(admin, member, establishmentId, role, ct);
 
         Audit("Team.MemberCreated", member.Id);
         await db.SaveChangesAsync(ct);
@@ -46,7 +46,9 @@ public sealed partial class TeamAdministrationService
         return view;
     }
 
-    private static (string Name, string? Email) ValidateCreateRequest(CreateTeamMember request)
+    internal static (string Name, string? Email, EstablishmentRole Role) ValidateCreateRequest(
+        CreateTeamMember request
+    )
     {
         var name = Rules.Text(request.Name, 100, "Colaborador");
         var email = string.IsNullOrWhiteSpace(request.Email) ? null : request.Email.Trim();
@@ -61,7 +63,12 @@ public sealed partial class TeamAdministrationService
             throw new DomainException("Indique um endereço de email válido.");
         if (request.TransferBufferMinutes is < 0 or > 180)
             throw new DomainException("A deslocação deve estar entre 0 e 180 minutos.");
-        return (name, email);
+        var role = string.IsNullOrWhiteSpace(request.Role)
+            ? EstablishmentRole.Practitioner
+            : ParseRole(request.Role);
+        if (!string.IsNullOrWhiteSpace(request.Role) && !request.EstablishmentId.HasValue)
+            throw new DomainException("Escolha o gabinete inicial para atribuir um papel.");
+        return (name, email, role);
     }
 
     private Task<AppUser> ResolveOrCreateUserAsync(
@@ -132,6 +139,7 @@ public sealed partial class TeamAdministrationService
         AdminDbContext admin,
         StaffMember member,
         Guid establishmentId,
+        EstablishmentRole role,
         CancellationToken ct
     )
     {
@@ -142,18 +150,22 @@ public sealed partial class TeamAdministrationService
             )
         )
             throw new ConflictException("A associação operacional do gabinete à empresa não é válida.");
-        var practitioner = new Practitioner(establishmentId, member.Name);
-        db.Practitioners.Add(practitioner);
-        db.PractitionerStaffLinks.Add(
-            new(establishmentId, practitioner.Id, member.OrganizationId, member.Id)
-        );
+        // Reception and Admin do not receive a clinical agenda profile automatically (MODELO-FUNCIONARIOS.md).
+        if (role == EstablishmentRole.Practitioner)
+        {
+            var practitioner = new Practitioner(establishmentId, member.Name);
+            db.Practitioners.Add(practitioner);
+            db.PractitionerStaffLinks.Add(
+                new(establishmentId, practitioner.Id, member.OrganizationId, member.Id)
+            );
+        }
         admin.EstablishmentAccesses.Add(
             new(
                 Guid.NewGuid(),
                 member.OrganizationId,
                 establishmentId,
                 member.UserId,
-                EstablishmentRole.Practitioner,
+                role,
                 clock.GetUtcNow()
             )
         );

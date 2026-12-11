@@ -194,53 +194,14 @@ export class PortalPreIntakeState {
     const token = ctx.session();
     const appointmentId = this.preIntakeFor();
     if (!token || !appointmentId || this.preIntakeBusy()) return;
-    this.preIntakeMainReason.markAsTouched();
-    this.preIntakeAllergies.markAsTouched();
-    this.preIntakeMedication.markAsTouched();
-    this.preIntakeNotes.markAsTouched();
-    this.preIntakeConsent.markAsTouched();
-    const invalidFields = [
-      this.preIntakeMainReason.invalid ? 'motivo principal' : null,
-      this.preIntakeAllergies.invalid ? 'alergias ou contraindicações' : null,
-      this.preIntakeMedication.invalid ? 'medicação atual ou condições' : null,
-      this.preIntakeNotes.invalid ? 'observações' : null,
-      this.preIntakeConsent.invalid ? 'consentimento' : null,
-    ].filter((field): field is string => field !== null);
-    if (invalidFields.length) {
-      const quoted = invalidFields.map((field) => `«${field}»`);
-      const list =
-        quoted.length === 1
-          ? quoted[0]
-          : `${quoted.slice(0, -1).join(', ')} e ${quoted[quoted.length - 1]}`;
-      this.preIntakeError.set(
-        invalidFields.length === 1
-          ? `Verifique o campo ${list} antes de guardar.`
-          : `Verifique os campos ${list} antes de guardar.`,
-      );
-      // Move focus to the first invalid control so the error is not silent.
-      setTimeout(() => {
-        const form = this.hooks.form();
-        if (!form) return;
-        const invalid = form.querySelector<HTMLElement>('[aria-invalid="true"]');
-        (invalid ?? form.querySelector<HTMLElement>('#pre-intake-consent'))?.focus();
-      });
-      return;
-    }
+    if (!this.validatePreIntakeFields()) return;
     const slug = ctx.slug();
     const generation = ctx.generation;
     this.preIntakeBusy.set(true);
     this.preIntakeError.set('');
     this.preIntakeStale.set(false);
     this.preIntakeNotice.set('');
-    const version = this.preIntake()?.version ?? 0;
-    const body: SavePortalPreIntakeRequest = {
-      mainReason: this.preIntakeMainReason.value.trim(),
-      allergiesOrContraindications: this.preIntakeAllergies.value.trim() || null,
-      currentMedicationOrConditions: this.preIntakeMedication.value.trim() || null,
-      additionalNotes: this.preIntakeNotes.value.trim() || null,
-      consentAccepted: true,
-      version,
-    };
+    const body = this.buildPreIntakePayload();
     try {
       const view = await firstValueFrom(
         ctx.api
@@ -264,6 +225,48 @@ export class PortalPreIntakeState {
         this.preIntakeBusy.set(false);
       }
     }
+  }
+
+  private validatePreIntakeFields(): boolean {
+    const controls = [
+      { control: this.preIntakeMainReason, label: 'motivo principal' },
+      { control: this.preIntakeAllergies, label: 'alergias ou contraindicações' },
+      { control: this.preIntakeMedication, label: 'medicação atual ou condições' },
+      { control: this.preIntakeNotes, label: 'observações' },
+      { control: this.preIntakeConsent, label: 'consentimento' },
+    ];
+    for (const item of controls) item.control.markAsTouched();
+    const invalidFields = controls.filter((item) => item.control.invalid).map((item) => item.label);
+    if (!invalidFields.length) return true;
+    const quoted = invalidFields.map((field) => `«${field}»`);
+    const list =
+      quoted.length === 1
+        ? quoted[0]
+        : `${quoted.slice(0, -1).join(', ')} e ${quoted[quoted.length - 1]}`;
+    this.preIntakeError.set(
+      invalidFields.length === 1
+        ? `Verifique o campo ${list} antes de guardar.`
+        : `Verifique os campos ${list} antes de guardar.`,
+    );
+    // Move focus to the first invalid control so the error is not silent.
+    setTimeout(() => {
+      const form = this.hooks.form();
+      if (!form) return;
+      const invalid = form.querySelector<HTMLElement>('[aria-invalid="true"]');
+      (invalid ?? form.querySelector<HTMLElement>('#pre-intake-consent'))?.focus();
+    });
+    return false;
+  }
+
+  private buildPreIntakePayload(): SavePortalPreIntakeRequest {
+    return {
+      mainReason: this.preIntakeMainReason.value.trim(),
+      allergiesOrContraindications: this.preIntakeAllergies.value.trim() || null,
+      currentMedicationOrConditions: this.preIntakeMedication.value.trim() || null,
+      additionalNotes: this.preIntakeNotes.value.trim() || null,
+      consentAccepted: true,
+      version: this.preIntake()?.version ?? 0,
+    };
   }
 
   confirmRevokePreIntake(): void {

@@ -6,7 +6,6 @@ import { Settings } from './settings';
 import { ClinicApi } from '../../core/clinic-api';
 import { Equipment } from '../../core/models';
 import { Session } from '../../core/auth';
-import { ToastService } from '../../shared/ui/toast';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 beforeEach(() =>
@@ -269,153 +268,37 @@ describe('Máquinas na configuração', () => {
     );
   });
 
-  it('guarda a publicação e a descrição quando adiciona uma máquina', async () => {
-    const { fixture, eqPanel, eqButton } = await render();
-    eqButton('Nova máquina').click();
-    fixture.detectChanges();
-    const form = eqPanel.querySelector<HTMLInputElement>(
-      'input[formcontrolname="published"]',
-    )!.form!;
-    const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
-    name.value = 'Laser novo';
-    name.dispatchEvent(new Event('input'));
-    form.querySelector<HTMLInputElement>('input[formcontrolname="published"]')!.click();
-    const description = form.querySelector<HTMLTextAreaElement>('textarea')!;
-    description.value = '  Terapia laser  ';
-    description.dispatchEvent(new Event('input'));
-    form.dispatchEvent(new Event('submit'));
-    await fixture.whenStable();
-    expect(api['saveEquipment']).toHaveBeenCalledWith(
-      {
-        name: 'Laser novo',
-        active: true,
-        inMaintenance: false,
-        published: true,
-        publicDescription: 'Terapia laser',
-        cleanupMinutes: 0,
-      },
-      null,
-    );
-  });
-
-  it('pede confirmação ao desativar máquina e reativa diretamente, preservando nome, publicação e descrição', async () => {
-    const { fixture, el, eqButton } = await render();
-    eqButton('Desativar').click();
-    fixture.detectChanges();
-    expect(api['saveEquipment']).not.toHaveBeenCalled();
-    button(el, 'Confirmar desativação').click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(api['saveEquipment']).toHaveBeenCalledWith(
-      {
-        name: 'Laser 1',
-        active: false,
-        inMaintenance: false,
-        published: false,
-        publicDescription: null,
-      },
-      laser,
-    );
-    eqButton('Reativar').click();
-    await fixture.whenStable();
-    expect(api['saveEquipment']).toHaveBeenLastCalledWith(
-      {
-        name: 'Laser antigo',
-        active: true,
-        inMaintenance: false,
-        published: false,
-        publicDescription: null,
-      },
-      old,
-    );
-  });
-
-  it('mostra etiqueta Pública apenas quando ativa e publicada, valida campos em separado e atualiza versão em edição', async () => {
-    const publishedInactive = {
-      id: 'pub-old',
-      name: 'Laser inativo',
-      active: false,
-      published: true,
-      publicDescription: 'Oculto',
-      version: 2,
-    };
-    const publishedActive = {
-      id: 'pub-act',
-      name: 'Laser ativo',
+  it('apresenta as máquinas em modo só de leitura com nome, estado e ligação para gerir em Máquinas', async () => {
+    const maintenance: Equipment = {
+      id: 'maint',
+      name: 'Cabine UV 2',
       active: true,
-      published: true,
-      publicDescription: 'Visível',
+      inMaintenance: true,
       version: 1,
     };
-    api['equipment'].mockReturnValue(of([publishedActive, publishedInactive]));
-    api['saveEquipment'].mockReturnValueOnce(of({ ...publishedActive, active: false, version: 2 }));
-
-    const { fixture, el, eqPanel, eqButton } = await render();
-    const badges = Array.from(
-      el.querySelectorAll('section[aria-labelledby="equipment-heading"] gf-badge'),
-    ).map((b) => b.textContent?.trim());
-    expect(badges).toEqual(['Pública']);
-
-    // Edit active machine, then toggle it: editingEquipment version must refresh to 2 so next save avoids 412.
-    const editButtons = Array.from(eqPanel.querySelectorAll('button')).filter(
-      (b) => b.textContent?.trim() === 'Editar máquina',
+    api['equipment'].mockReturnValue(of([laser, maintenance, old]));
+    const { eqPanel } = await render();
+    expect(eqPanel.textContent).toContain('Laser 1');
+    expect(eqPanel.textContent).toContain('Cabine UV 2');
+    expect(eqPanel.textContent).toContain('Laser antigo');
+    const badges = Array.from(eqPanel.querySelectorAll('gf-badge')).map((b) =>
+      b.textContent?.trim(),
     );
-    (editButtons[0] as HTMLButtonElement).click();
-    fixture.detectChanges();
-
-    eqButton('Desativar').click();
-    fixture.detectChanges();
-    button(el, 'Confirmar desativação').click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-
-    // Test per-field description validation error (valid name, >300 chars description).
-    const desc = eqPanel.querySelector<HTMLTextAreaElement>(
-      'textarea[formcontrolname="publicDescription"]',
-    )!;
-    desc.value = 'x'.repeat(301);
-    desc.dispatchEvent(new Event('input'));
-    eqButton('Guardar máquina').click();
-    fixture.detectChanges();
-    expect(el.querySelector('#equipment-name-error')).toBeNull();
-    expect(el.querySelector('#equipment-description-error')?.textContent).toContain('300');
-
-    // Fix description and save: must pass refreshed version 2!
-    desc.value = 'Descrição válida';
-    desc.dispatchEvent(new Event('input'));
-    api['saveEquipment'].mockReturnValueOnce(of({ ...publishedActive, active: false, version: 3 }));
-    eqButton('Guardar máquina').click();
-    await fixture.whenStable();
-    expect(api['saveEquipment']).toHaveBeenLastCalledWith(
-      expect.objectContaining({ publicDescription: 'Descrição válida' }),
-      expect.objectContaining({ id: 'pub-act', version: 2 }),
-    );
+    expect(badges).toEqual(['Ativa', 'Em manutenção', 'Inativa']);
+    expect(eqPanel.querySelector('form')).toBeNull();
+    expect(Array.from(eqPanel.querySelectorAll('button'))).toEqual([]);
+    const manageLink = eqPanel.querySelector<HTMLAnchorElement>('a[href="/equipamentos"]');
+    expect(manageLink?.textContent?.trim()).toBe('Gerir em Máquinas');
   });
 
-  it('conserva o nome escrito quando a gravação falha', async () => {
-    api['saveEquipment'].mockReturnValue(
-      throwError(
-        () =>
-          new HttpErrorResponse({
-            status: 409,
-            error: { detail: 'Já existe uma máquina com este nome no gabinete.' },
-          }),
-      ),
-    );
-    const { fixture, el, eqPanel, eqButton } = await render();
-    eqButton('Nova máquina').click();
-    fixture.detectChanges();
-    const input = eqPanel.querySelector<HTMLInputElement>('input[placeholder="Ex.: Laser 1"]')!;
-    input.value = 'Laser 1';
-    input.dispatchEvent(new Event('input'));
-    eqButton('Adicionar máquina').click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(input.value).toBe('Laser 1');
-    expect(el.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+  it('oculta a ligação «Gerir em Máquinas» para utilizadores sem permissão de administrador', async () => {
+    TestBed.inject(Session).user.update((user) => ({ ...user!, roles: ['Reception'] }));
+    const { eqPanel } = await render();
+    expect(eqPanel.textContent).toContain('Laser 1');
+    expect(eqPanel.querySelector('a[href="/equipamentos"]')).toBeNull();
   });
 
-  it('anuncia a carga das máquinas antes de mostrar a lista vazia', async () => {
+  it('anuncia a carga das máquinas antes de mostrar a lista vazia com ligação de gestão', async () => {
     const pending = new Subject<Equipment[]>();
     api['equipment'].mockReturnValue(pending);
     const { fixture, eqPanel } = await render();
@@ -429,6 +312,11 @@ describe('Máquinas na configuração', () => {
     fixture.detectChanges();
     expect(eqPanel.querySelector('gf-skeleton')).toBeNull();
     expect(eqPanel.textContent).toContain('Ainda não há máquinas');
+    expect(
+      eqPanel
+        .querySelector<HTMLAnchorElement>('gf-empty-state a[href="/equipamentos"]')
+        ?.textContent?.trim(),
+    ).toBe('Gerir em Máquinas');
   });
 
   it('distingue erro de carregamento de ausência de máquinas', async () => {
@@ -436,34 +324,6 @@ describe('Máquinas na configuração', () => {
     const { el } = await render();
     expect(el.textContent).not.toContain('Ainda não há máquinas');
     expect(button(el, 'Tentar novamente')).toBeTruthy();
-  });
-
-  it('edita visibilidade pública e descrição pública da máquina', async () => {
-    const { fixture, eqPanel, eqButton } = await render();
-    eqButton('Editar máquina').click();
-    fixture.detectChanges();
-    const published = eqPanel.querySelector<HTMLInputElement>(
-      'input[formcontrolname="published"]',
-    )!;
-    published.click();
-    const desc = eqPanel.querySelector<HTMLTextAreaElement>(
-      'textarea[formcontrolname="publicDescription"]',
-    )!;
-    desc.value = 'Laser de díodo clínico.';
-    desc.dispatchEvent(new Event('input'));
-    eqButton('Guardar máquina').click();
-    await fixture.whenStable();
-    expect(api['saveEquipment']).toHaveBeenCalledWith(
-      {
-        name: 'Laser 1',
-        active: true,
-        inMaintenance: false,
-        published: true,
-        publicDescription: 'Laser de díodo clínico.',
-        cleanupMinutes: 0,
-      },
-      laser,
-    );
   });
 });
 
@@ -1004,26 +864,15 @@ describe('CX-118 e handover de configuração', () => {
     expect(servicesSection.querySelector('#service-create-form form')).toBeNull();
   });
 
-  it('handover: mostra feedback de sucesso na secção e via toast, erro inline nos tipos, confirmação ao desativar máquina, erro de profissional na secção e estado ocupado ao arquivar tipo', async () => {
+  it('handover: mostra erro inline nos tipos, estado ocupado ao arquivar tipo e erro de profissional na secção', async () => {
     const { fixture, el } = await render();
-    const toast = TestBed.inject(ToastService);
 
-    // 1. Machine deactivation requires confirmation dialog before calling API.
+    // 1. Machines panel in Settings is read-only and links to /equipamentos.
     const eqPanel = el.querySelector<HTMLElement>('#settings-panel-maquinas')!;
-    button(eqPanel, 'Desativar').click();
-    fixture.detectChanges();
-    expect(api['saveEquipment']).not.toHaveBeenCalled();
-    expect(el.querySelector('gf-dialog')?.textContent).toContain('Laser 1');
-    button(el, 'Confirmar desativação').click();
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(api['saveEquipment']).toHaveBeenCalledTimes(1);
-    expect(toast.toasts().some((t) => t.tone === 'success')).toBe(true);
-    const sectionNotice = eqPanel.querySelector('[data-section-notice="maquinas"]');
-    expect(sectionNotice?.textContent).toContain('«Laser 1» desativada.');
-    expect(sectionNotice?.getAttribute('role')).toBeNull();
-    expect(sectionNotice?.getAttribute('aria-live')).toBeNull();
-    expect(eqPanel.querySelector('[role="status"], [role="alert"]')).toBeNull();
+    expect(eqPanel.querySelector('a[href="/equipamentos"]')?.textContent?.trim()).toBe(
+      'Gerir em Máquinas',
+    );
+    expect(eqPanel.querySelector('button')).toBeNull();
 
     // 2. Type form shows inline field error with aria-describedby when submitted empty.
     const typesPanel = el.querySelector<HTMLElement>('#settings-panel-tipos')!;

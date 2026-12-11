@@ -290,6 +290,89 @@ public sealed partial class ClinicRepository
         return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
     }
 
+    public async Task<AppointmentView> RescheduleAppointmentAsync(
+        ClinicContext context,
+        Guid id,
+        int version,
+        DateTimeOffset startsAt,
+        int durationMinutes,
+        Guid? practitionerId,
+        CancellationToken ct
+    )
+    {
+        if (
+            access?.OwnAgendaOnly == true
+            && practitionerId is Guid requested
+            && requested != access.PractitionerId
+        )
+            throw new NotFoundException();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var (appointment, currentStaff, targetStaff) =
+            await AppointmentScheduleLocks.AcquireForRescheduleAsync(
+                db,
+                context.ClinicId,
+                AppointmentForScheduleChange(context.ClinicId, id),
+                version,
+                practitionerId,
+                ct
+            );
+        await ValidatePatientForReschedulingAsync(appointment, ct);
+        var cleanupMinutes = await EquipmentBooking.GetCleanupMinutesAsync(
+            db,
+            context.ClinicId,
+            appointment.EquipmentId,
+            ct
+        );
+        var changingPractitioner =
+            practitionerId is Guid nextPractitionerId && nextPractitionerId != appointment.PractitionerId;
+        var nextPractitioner = changingPractitioner
+            ? await ValidateTargetPractitionerAsync(context.ClinicId, practitionerId!.Value, targetStaff, ct)
+            : null;
+        var activeStaff = changingPractitioner ? targetStaff : currentStaff;
+        var originalInterval = (appointment.StartsAt, appointment.EndsAt);
+
+        appointment.Reschedule(startsAt, durationMinutes, nextPractitioner, targetStaff);
+        appointment.SetEquipmentCleanup(cleanupMinutes);
+        if (!appointment.PendingApproval)
+        {
+            if (
+                activeStaff is not null
+                && (changingPractitioner || originalInterval != (appointment.StartsAt, appointment.EndsAt))
+                && appointment.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed
+            )
+                await StaffConcurrency.EnsureAvailableAsync(db, appointment, activeStaff, ct);
+            await AuditOutsideUsualHoursAsync(context, appointment, ct);
+        }
+        Audit(context.ClinicId, context.ActorId, "Appointment.Rescheduled", appointment.Id);
+        if (changingPractitioner)
+            Audit(context.ClinicId, context.ActorId, "Appointment.PractitionerChanged", appointment.Id);
+        await Save(ct);
+        await transaction.CommitAsync(ct);
+        return await GetAppointmentAsync(context.ClinicId, id, ct) ?? throw new NotFoundException();
+    }
+
+    private async Task<Practitioner> ValidateTargetPractitionerAsync(
+        Guid clinic,
+        Guid practitionerId,
+        StaffMember? staff,
+        CancellationToken ct
+    )
+    {
+        var practitioner =
+            await db
+                .Practitioners.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == practitionerId, ct)
+            ?? throw new NotFoundException();
+        if (
+            SessionOrganization.HasValue
+            && !await TeamPractitioners.Active(db, clinic).AnyAsync(x => x.Id == practitionerId, ct)
+        )
+            throw new NotFoundException();
+        if (staff is not null && !staff.Active)
+            throw new ConflictException("O colaborador está inativo.");
+        return practitioner;
+    }
+
     private IQueryable<Appointment> AppointmentForScheduleChange(Guid clinic, Guid id) =>
         db.Appointments.Where(x =>
             x.ClinicId == clinic

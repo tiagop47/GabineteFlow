@@ -1,4 +1,3 @@
-using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain;
@@ -318,8 +317,6 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             })
             .SingleAsync(ct);
 
-        // Consume entries have no operator reason. Store their immutable replay data in that column.
-        var snapshot = new SettlementSnapshot(packId.HasValue, after.GrantedSessions, after.ConsumedSessions);
         db.SessionPackLedgerEntries.Add(
             SessionPackLedgerEntry.Consume(
                 context.ClinicId,
@@ -330,7 +327,9 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 after.RemainingSessions,
                 context.ActorId,
                 now,
-                JsonSerializer.Serialize(snapshot)
+                packId.HasValue,
+                after.GrantedSessions,
+                after.ConsumedSessions
             )
         );
         db.AuditEntries.Add(
@@ -422,7 +421,9 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 x.AppointmentId,
                 x.PackId,
                 x.BalanceAfter,
-                x.Reason,
+                x.SettlementExplicitPack,
+                x.GrantedAfter,
+                x.ConsumedAfter,
             })
             .SingleOrDefaultAsync(ct);
         if (entry is null)
@@ -433,10 +434,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             || (requestedPackId.HasValue && requestedPackId != entry.PackId)
         )
             throw new ConflictException("Idempotency-Key já usada noutra operação.");
-        var snapshot = entry.Reason is { } stored
-            ? JsonSerializer.Deserialize<SettlementSnapshot>(stored)
-            : null;
-        if (snapshot is not null && snapshot.ExplicitPack != requestedPackId.HasValue)
+        if (entry.SettlementExplicitPack is { } explicitPack && explicitPack != requestedPackId.HasValue)
             throw new ConflictException("Idempotency-Key já usada noutra operação.");
 
         var pack = await db
@@ -450,17 +448,19 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 x.RemainingSessions,
             })
             .SingleAsync(ct);
+        var hasSnapshot =
+            entry.SettlementExplicitPack.HasValue
+            && entry.GrantedAfter.HasValue
+            && entry.ConsumedAfter.HasValue;
         return new SettleWithPackResponse(
             appointmentId,
             entry.PackId,
             pack.Name,
-            snapshot is null ? pack.RemainingSessions : entry.BalanceAfter,
-            snapshot?.GrantedSessions ?? pack.GrantedSessions,
-            snapshot?.ConsumedSessions ?? pack.ConsumedSessions
+            hasSnapshot ? entry.BalanceAfter : pack.RemainingSessions,
+            entry.GrantedAfter ?? pack.GrantedSessions,
+            entry.ConsumedAfter ?? pack.ConsumedSessions
         );
     }
-
-    private sealed record SettlementSnapshot(bool ExplicitPack, int GrantedSessions, int ConsumedSessions);
 
     private async Task EnsureServiceAsync(Guid clinic, Guid? serviceId, CancellationToken ct)
     {
@@ -550,7 +550,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                     x.Delta,
                     x.BalanceAfter,
                     x.AppointmentId,
-                    x.Kind == SessionPackLedgerKind.Consume ? null : x.Reason,
+                    x.Reason,
                     x.ActorId,
                     x.OccurredAtUtc
                 ))

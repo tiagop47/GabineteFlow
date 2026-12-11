@@ -61,6 +61,8 @@
 </div>
 } @if (!paying() && paymentError(); as failure) {
 <gf-alert tone="danger" class="mb-4">{{ failure }}</gf-alert>
+} @if (preselectNotice(); as notice) {
+<gf-alert tone="info" class="mb-4">{{ notice }}</gf-alert>
 } @if (loading()) {
 <p class="sr-only" role="status">A carregar artigos.</p>
 <div class="sales-layout" aria-hidden="true">

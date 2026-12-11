@@ -2,6 +2,7 @@ using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -18,7 +19,8 @@ public sealed class AppointmentsController(
     ClinicContext context,
     PatientPrivacyService privacy,
     SessionPacksApplicationService packs,
-    GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null
+    GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null,
+    AppointmentNotificationOutcome? notificationOutcome = null
 ) : ControllerBase
 {
     [HttpGet("patient-options")]
@@ -117,7 +119,8 @@ public sealed class AppointmentsController(
             item.Version,
             item.Attendance,
             item.ClinicalAccessAuthorized,
-            item.PaymentRecorded
+            item.PaymentRecorded,
+            item.Notice
         );
 
     /// <summary>Clinical pre-intake of one appointment: reception is refused by role, practitioners only for
@@ -220,6 +223,16 @@ public sealed class AppointmentsController(
     )
     {
         var result = await service.TransitionAsync(context, id, Version(), status, ct);
+        if (status == AppointmentStatus.Cancelled && notificationOutcome is not null)
+        {
+            var outcome = notificationOutcome.TakeCancelled(result.Id);
+            result = result with
+            {
+                Notice = outcome is not null
+                    ? new AppointmentNotice(outcome.Channel, outcome.Status, outcome.Reason)
+                    : new AppointmentNotice(null, PlannedNoticeOutcome.NoneStatus, "pending_approval"),
+            };
+        }
         SetVersion(result.Version);
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
@@ -233,6 +246,16 @@ public sealed class AppointmentsController(
     )
     {
         var result = await service.RescheduleAsync(context, id, Version(), request, ct);
+        if (notificationOutcome is not null)
+        {
+            var outcome = notificationOutcome.TakeRescheduled(result.Id);
+            result = result with
+            {
+                Notice = outcome is not null
+                    ? new AppointmentNotice(outcome.Channel, outcome.Status, outcome.Reason)
+                    : new AppointmentNotice(null, PlannedNoticeOutcome.NoneStatus, "no_schedule_change"),
+            };
+        }
         SetVersion(result.Version);
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
