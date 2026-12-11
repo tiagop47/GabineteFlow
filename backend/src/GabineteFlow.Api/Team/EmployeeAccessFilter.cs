@@ -80,7 +80,9 @@ public sealed class EmployeeAccessFilter(
             EmployeeOperation.OwnPatientsClinical => read
                 || HttpMethods.IsPost(action.HttpContext.Request.Method)
                 || HttpMethods.IsPut(action.HttpContext.Request.Method),
-            EmployeeOperation.CreatePatient => HttpMethods.IsPost(action.HttpContext.Request.Method),
+            EmployeeOperation.CreatePatient or EmployeeOperation.SearchPatientOptions => HttpMethods.IsPost(
+                action.HttpContext.Request.Method
+            ),
             _ => false,
         };
         if (!allowed)

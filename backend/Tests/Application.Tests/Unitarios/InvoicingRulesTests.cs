@@ -117,4 +117,172 @@ public sealed class InvoicingRulesTests
         Assert.Equal(FiscalProviderOutcome.Unknown, result.Outcome);
         Assert.Equal(ProviderDocumentStatus.Draft, Assert.Single(provider.Documents).Status);
     }
+
+    [Fact]
+    public void Credit_payload_copies_each_original_provider_product_id_and_rejects_missing_or_mismatched_lines()
+    {
+        var originalPayload = new FiscalPayload(
+            FiscalDocumentType.InvoiceReceipt,
+            30m,
+            PaymentMethod.Card,
+            [new("Consulta", 1, 10m, 0m, "M07", 10m), new("Tratamento", 1, 20m, 0m, "M07", 20m)]
+        );
+        var original = new FiscalDocument
+        {
+            ProviderDocumentId = 500,
+            DocumentType = FiscalDocumentType.InvoiceReceipt,
+            PayloadJson = System.Text.Json.JsonSerializer.Serialize(originalPayload),
+            PayloadHash = FiscalDocument.Hash(originalPayload),
+        };
+        var lines = new[]
+        {
+            new FiscalDocumentLine
+            {
+                FiscalDocumentId = original.Id,
+                Position = 1,
+                Designation = "Consulta",
+                Quantity = 1,
+                NetPrice = 10m,
+                TaxRate = 0m,
+                ExemptionReason = "M07",
+                Total = 10m,
+                ProviderDocumentProductId = 7001,
+            },
+            new FiscalDocumentLine
+            {
+                FiscalDocumentId = original.Id,
+                Position = 2,
+                Designation = "Tratamento",
+                Quantity = 1,
+                NetPrice = 20m,
+                TaxRate = 0m,
+                ExemptionReason = "M07",
+                Total = 20m,
+                ProviderDocumentProductId = 7002,
+            },
+        };
+
+        var creditPayload = FiscalPlanner.BuildCreditPayload(original, lines);
+        Assert.Equal(FiscalDocumentType.CreditNote, creditPayload.Type);
+        Assert.Null(creditPayload.PaymentMethod);
+        Assert.Equal(500, creditPayload.RelatedProviderDocumentId);
+        Assert.Equal(
+            [7001L, 7002L],
+            creditPayload.Lines.Select(x => x.RelatedProviderDocumentProductId).ToArray()
+        );
+
+        var missingLineId = new[]
+        {
+            lines[0],
+            new FiscalDocumentLine
+            {
+                FiscalDocumentId = original.Id,
+                Position = 2,
+                Designation = "Tratamento",
+                Quantity = 1,
+                NetPrice = 20m,
+                TaxRate = 0m,
+                ExemptionReason = "M07",
+                Total = 20m,
+                ProviderDocumentProductId = null,
+            },
+        };
+        Assert.Throws<InvalidOperationException>(() =>
+            FiscalPlanner.BuildCreditPayload(original, missingLineId)
+        );
+    }
+
+    [Fact]
+    public async Task Simulated_provider_requires_matching_related_line_ids_for_credit_note_draft_and_close()
+    {
+        var provider = new SimulatedFiscalDocumentProvider();
+        var scope = new FiscalProviderScope(Guid.NewGuid(), 1, 2);
+        var date = new DateOnly(2031, 5, 1);
+        var originalPayload = new FiscalPayload(
+            FiscalDocumentType.InvoiceReceipt,
+            30m,
+            PaymentMethod.Card,
+            [new("Artigo A", 1, 10m, 0m, "M07", 10m), new("Artigo B", 1, 20m, 0m, "M07", 20m)]
+        );
+        var draftId = (
+            await provider.InsertDraftAsync(scope, "GF-orig", originalPayload, date, default)
+        ).Value;
+        Assert.Equal(
+            FiscalProviderOutcome.Success,
+            (await provider.CloseAsync(scope, draftId, originalPayload, date, default)).Outcome
+        );
+        var issued = (await provider.GetOneAsync(scope, draftId, default)).Value!;
+        Assert.Equal(2, issued.ProductIds!.Count);
+
+        var withoutLineIds = originalPayload with
+        {
+            Type = FiscalDocumentType.CreditNote,
+            PaymentMethod = null,
+            RelatedProviderDocumentId = issued.Id,
+        };
+        Assert.Equal(
+            FiscalProviderOutcome.ValidationRejected,
+            (await provider.InsertDraftAsync(scope, "GF-cn-missing", withoutLineIds, date, default)).Outcome
+        );
+
+        var swappedLineIds = withoutLineIds with
+        {
+            Lines =
+            [
+                originalPayload.Lines[0] with
+                {
+                    RelatedProviderDocumentProductId = issued.ProductIds[1],
+                },
+                originalPayload.Lines[1] with
+                {
+                    RelatedProviderDocumentProductId = issued.ProductIds[0],
+                },
+            ],
+        };
+        Assert.Equal(
+            FiscalProviderOutcome.ValidationRejected,
+            (await provider.InsertDraftAsync(scope, "GF-cn-swapped", swappedLineIds, date, default)).Outcome
+        );
+
+        var validCreditPayload = withoutLineIds with
+        {
+            Lines =
+            [
+                originalPayload.Lines[0] with
+                {
+                    RelatedProviderDocumentProductId = issued.ProductIds[0],
+                },
+                originalPayload.Lines[1] with
+                {
+                    RelatedProviderDocumentProductId = issued.ProductIds[1],
+                },
+            ],
+        };
+        var creditDoc = new FiscalDocument
+        {
+            ConnectionId = scope.ConnectionId,
+            ProviderCompanyId = scope.CompanyId,
+            DocumentSetId = scope.DocumentSetId,
+            DocumentType = FiscalDocumentType.CreditNote,
+            PayloadJson = System.Text.Json.JsonSerializer.Serialize(validCreditPayload),
+            PayloadHash = FiscalDocument.Hash(validCreditPayload),
+        };
+        Assert.True(creditDoc.HasValidCreditPayload());
+
+        var creditDraft = await provider.InsertDraftAsync(
+            scope,
+            "GF-cn-ok",
+            validCreditPayload,
+            date,
+            default
+        );
+        Assert.Equal(FiscalProviderOutcome.Success, creditDraft.Outcome);
+        var remoteDraft = (await provider.GetOneAsync(scope, creditDraft.Value, default)).Value!;
+        Assert.True(creditDoc.Matches(remoteDraft, "GF-cn-ok"));
+        Assert.False(creditDoc.Matches(remoteDraft with { Payload = swappedLineIds }, "GF-cn-ok"));
+        Assert.Equal(
+            FiscalProviderOutcome.Success,
+            (await provider.CloseAsync(scope, creditDraft.Value, validCreditPayload, date, default)).Outcome
+        );
+    }
 }

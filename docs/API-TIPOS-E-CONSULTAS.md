@@ -24,6 +24,8 @@ Os limites fixos definidos em `Api/DependencyInjection.cs` rejeitam excesso com 
 
 Na agenda, respostas completas e respostas pessoais têm DTOs distintos. A serialização mantém as formas existentes, sem discriminador adicional. O DTO pessoal omite preços e notas administrativas; o detalhe pessoal também omite pagamentos e enriquecimento XD. A autorização continua a ser decidida no backend.
 
+As pesquisas de clientes com termos livres que podem conter nomes, telefones ou NIF enviam o termo no corpo JSON (`POST /api/patients/search` e `POST /api/appointments/patient-options/search`, com CSRF) em vez da query string, evitando dados pessoais nos logs HTTP/proxy. Os `GET` anteriores mantêm-se apenas por compatibilidade e estão desaconselhados.
+
 ## Leituras da base de dados
 
 **Regra para código novo:** as entidades declaram propriedades de navegação para as tabelas relacionadas, e as leituras usam essas navegações num `Select` com só os campos que a API devolve, em vez de `join` manuais. Exemplo: `SalesRepository` (`x.Patient.Name`, `x.Lines`). O código existente muda quando for tocado, sem migração em massa. Não se aplica às tabelas do XD, que continuam isoladas no adaptador.

@@ -59,7 +59,6 @@ public sealed class XdCustomerSyncApplicationService(
                 context.ClinicId,
                 organizationId,
                 plan.ToCreate,
-                existingKeys,
                 clock.GetUtcNow()
             );
             var toLink = plan
@@ -122,7 +121,6 @@ public sealed class XdCustomerSyncApplicationService(
             context.ClinicId,
             organizationId,
             plan.ToCreate,
-            existingKeys,
             clock.GetUtcNow()
         );
         var toLink = plan
@@ -201,10 +199,39 @@ public sealed class XdCustomerSyncApplicationService(
         int AlreadyLinked
     );
 
+    private sealed record XdCustomerCollisions(HashSet<int> DuplicateIds, HashSet<string> DuplicateKeys);
+
+    private static string? NormalizeXdKey(string? key)
+    {
+        var trimmed = key?.Trim();
+        return string.IsNullOrEmpty(trimmed) || trimmed.Length > 50 ? null : trimmed;
+    }
+
+    private static XdCustomerCollisions FindCustomerCollisions(IReadOnlyList<XdCustomer> allXd)
+    {
+        var seenIds = new HashSet<int>();
+        var duplicateIds = new HashSet<int>();
+        var keyOwner = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var duplicateKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var customer in allXd)
+        {
+            if (!seenIds.Add(customer.Id))
+                duplicateIds.Add(customer.Id);
+            var key = NormalizeXdKey(customer.Key);
+            if (key is null)
+                continue;
+            if (keyOwner.TryGetValue(key, out var existingId) && existingId != customer.Id)
+                duplicateKeys.Add(key);
+            else
+                keyOwner[key] = customer.Id;
+        }
+        return new(duplicateIds, duplicateKeys);
+    }
+
     private async Task<XdImportPlan> PlanXdImportAsync(
         Guid clinic,
         IReadOnlyList<XdCustomer> allXd,
-        HashSet<string> existingKeys,
+        IReadOnlySet<string> existingKeys,
         CancellationToken ct
     )
     {
@@ -221,31 +248,91 @@ public sealed class XdCustomerSyncApplicationService(
             .OfType<string>()
             .ToHashSet();
 
+        var collisions = FindCustomerCollisions(allXd);
+        var reservedKeys = new HashSet<string>(existingKeys, StringComparer.OrdinalIgnoreCase);
+        var reservedPatients = new HashSet<Guid>();
+        var seenDuplicateIds = new HashSet<int>();
+        var seenTax = new HashSet<string>();
         var toCreate = new List<XdCustomer>();
         var toLink = new List<(XdMatchCandidate Patient, XdCustomer Customer)>();
-        var seenTax = new HashSet<string>();
         var needsReview = 0;
+
         foreach (var customer in allXd.Where(c => !linkedIds.Contains(c.Id) && !erasedIds.Contains(c.Id)))
         {
-            var tax = SafeTaxNumber(customer.TaxNumber);
-            if (tax is null)
+            if (collisions.DuplicateIds.Contains(customer.Id))
             {
-                if (PhoneKey(customer.Phone) is { } phone && phones.Contains(phone))
+                if (seenDuplicateIds.Add(customer.Id))
                     needsReview++;
-                else
-                    toCreate.Add(customer);
+                continue;
             }
-            else if (!seenTax.Add(tax))
+            var key = NormalizeXdKey(customer.Key);
+            if (key is null || collisions.DuplicateKeys.Contains(key) || reservedKeys.Contains(key))
+            {
                 needsReview++;
-            else if (!byTax.TryGetValue(tax, out var match))
-                toCreate.Add(customer);
-            else if (match.Active && !match.Linked && existingKeys.Add(customer.Key))
-                toLink.Add((match, customer));
-            else
-                needsReview++;
+                continue;
+            }
+
+            PlanSingleCustomer(
+                customer,
+                key,
+                byTax,
+                phones,
+                seenTax,
+                reservedKeys,
+                reservedPatients,
+                toCreate,
+                toLink,
+                ref needsReview
+            );
         }
 
         return new(toCreate, toLink, needsReview, linkedIds.Count);
+    }
+
+    private static void PlanSingleCustomer(
+        XdCustomer customer,
+        string key,
+        Dictionary<string, XdMatchCandidate> byTax,
+        HashSet<string> phones,
+        HashSet<string> seenTax,
+        HashSet<string> reservedKeys,
+        HashSet<Guid> reservedPatients,
+        List<XdCustomer> toCreate,
+        List<(XdMatchCandidate Patient, XdCustomer Customer)> toLink,
+        ref int needsReview
+    )
+    {
+        var tax = SafeTaxNumber(customer.TaxNumber);
+        if (tax is null)
+        {
+            if (PhoneKey(customer.Phone) is { } phone && phones.Contains(phone))
+                needsReview++;
+            else if (reservedKeys.Add(key))
+                toCreate.Add(customer);
+            else
+                needsReview++;
+            return;
+        }
+
+        if (!seenTax.Add(tax))
+        {
+            needsReview++;
+            return;
+        }
+
+        if (!byTax.TryGetValue(tax, out var match))
+        {
+            if (reservedKeys.Add(key))
+                toCreate.Add(customer);
+            else
+                needsReview++;
+            return;
+        }
+
+        if (match.Active && !match.Linked && reservedPatients.Add(match.PatientId) && reservedKeys.Add(key))
+            toLink.Add((match, customer));
+        else
+            needsReview++;
     }
 
     private sealed record XdContactTarget(XdContactLink Link, XdCustomer Customer);
@@ -298,13 +385,19 @@ public sealed class XdCustomerSyncApplicationService(
         CancellationToken ct
     )
     {
-        var customers = allXd.ToDictionary(x => x.Id);
+        var collisions = FindCustomerCollisions(allXd);
+        var customers = allXd.Where(x => !collisions.DuplicateIds.Contains(x.Id)).ToDictionary(x => x.Id);
         var links = await store.GetXdContactLinksAsync(context.ClinicId, xd.ConnectionId, ct);
         var targets = new List<XdContactTarget>();
         foreach (var link in links.Concat(plannedLinks))
         {
-            // A missing or re-used customer tells nothing about this person's contacts.
-            if (customers.TryGetValue(link.CustomerId, out var customer) && customer.Key == link.CustomerKey)
+            // A missing, duplicated or colliding customer tells nothing reliable about this person's contacts.
+            if (
+                customers.TryGetValue(link.CustomerId, out var customer)
+                && NormalizeXdKey(customer.Key) is { } key
+                && !collisions.DuplicateKeys.Contains(key)
+                && string.Equals(key, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
+            )
                 targets.Add(new(link, customer));
         }
         return targets;
@@ -484,24 +577,16 @@ public sealed class XdCustomerSyncApplicationService(
         Guid clinicId,
         Guid organizationId,
         IEnumerable<XdCustomer> customers,
-        HashSet<string> existingKeys,
         DateTimeOffset now
     )
     {
         var toAdd = new List<(Patient patient, ExternalCustomerReference reference)>();
         foreach (var c in customers)
         {
+            var key = NormalizeXdKey(c.Key);
+            if (key is null)
+                continue;
             var patient = SafePatientFromXd(organizationId, c, now);
-            var baseKey = string.IsNullOrWhiteSpace(c.Key) ? c.Id.ToString() : c.Key.Trim();
-            var key = baseKey;
-            var counter = 1;
-            while (existingKeys.Contains(key))
-            {
-                key = $"{baseKey}_{c.Id}_{counter++}";
-            }
-
-            existingKeys.Add(key);
-
             var reference = new ExternalCustomerReference(
                 clinicId,
                 patient.Id,

@@ -336,11 +336,19 @@ public sealed partial class ClinicRepository
             ct
         );
 
+        var existing = await LoadExistingReferenceKeysAsync(
+            items.Select(x => (x.reference.ClinicId, x.reference.ConnectionId)),
+            ct
+        );
+
         var added = 0;
         foreach (var (patient, reference) in items)
         {
             var orgId = clinicOrgs[reference.ClinicId];
-            if (erased.Contains((orgId, reference.ConnectionId, reference.CustomerId)))
+            if (
+                erased.Contains((orgId, reference.ConnectionId, reference.CustomerId))
+                || !TryReserveReference(existing, reference)
+            )
                 continue;
             db.Patients.Add(patient);
             db.CustomerReferences.Add(reference);
@@ -396,11 +404,19 @@ public sealed partial class ClinicRepository
             ct
         );
 
+        var existing = await LoadExistingReferenceKeysAsync(
+            references.Select(x => (x.ClinicId, x.ConnectionId)),
+            ct
+        );
+
         var added = 0;
         foreach (var reference in references)
         {
             var orgId = clinicOrgs[reference.ClinicId];
-            if (erased.Contains((orgId, reference.ConnectionId, reference.CustomerId)))
+            if (
+                erased.Contains((orgId, reference.ConnectionId, reference.CustomerId))
+                || !TryReserveReference(existing, reference)
+            )
                 continue;
             db.CustomerReferences.Add(reference);
             Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
@@ -436,7 +452,11 @@ public sealed partial class ClinicRepository
             if (
                 current.ConnectionId == reference.ConnectionId
                 && current.CustomerId == reference.CustomerId
-                && current.CustomerKey == reference.CustomerKey
+                && string.Equals(
+                    current.CustomerKey,
+                    reference.CustomerKey,
+                    StringComparison.OrdinalIgnoreCase
+                )
             )
             {
                 await transaction.CommitAsync(ct);
@@ -444,10 +464,99 @@ public sealed partial class ClinicRepository
             }
             throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
         }
+        await EnsureReferenceDoesNotCollideAsync(reference, ct);
         db.CustomerReferences.Add(reference);
         Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
         await Save(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private sealed record ReferenceReservation(
+        HashSet<(Guid ClinicId, Guid ConnectionId, int CustomerId)> CustomerIds,
+        HashSet<(Guid ClinicId, Guid ConnectionId, string CustomerKey)> CustomerKeys,
+        HashSet<(Guid ClinicId, Guid PatientId)> Patients
+    );
+
+    private async Task<ReferenceReservation> LoadExistingReferenceKeysAsync(
+        IEnumerable<(Guid ClinicId, Guid ConnectionId)> scopes,
+        CancellationToken ct
+    )
+    {
+        var clinicIds = scopes.Select(x => x.ClinicId).Distinct().ToArray();
+        var rows = await db
+            .CustomerReferences.AsNoTracking()
+            .Where(x => clinicIds.Contains(x.ClinicId))
+            .Select(x => new
+            {
+                x.ClinicId,
+                x.ConnectionId,
+                x.CustomerId,
+                x.CustomerKey,
+                x.PatientId,
+            })
+            .ToListAsync(ct);
+        var customerIds = rows.Select(x => (x.ClinicId, x.ConnectionId, x.CustomerId)).ToHashSet();
+        var customerKeys = rows.Select(x => (x.ClinicId, x.ConnectionId, x.CustomerKey.ToUpperInvariant()))
+            .ToHashSet();
+        var patients = rows.Select(x => (x.ClinicId, x.PatientId)).ToHashSet();
+        return new(customerIds, customerKeys, patients);
+    }
+
+    private static bool TryReserveReference(
+        ReferenceReservation reservation,
+        ExternalCustomerReference reference
+    )
+    {
+        var idKey = (reference.ClinicId, reference.ConnectionId, reference.CustomerId);
+        var textKey = (reference.ClinicId, reference.ConnectionId, reference.CustomerKey.ToUpperInvariant());
+        var patientKey = (reference.ClinicId, reference.PatientId);
+        if (
+            reservation.CustomerIds.Contains(idKey)
+            || reservation.CustomerKeys.Contains(textKey)
+            || reservation.Patients.Contains(patientKey)
+        )
+            return false;
+        reservation.CustomerIds.Add(idKey);
+        reservation.CustomerKeys.Add(textKey);
+        reservation.Patients.Add(patientKey);
+        return true;
+    }
+
+    private async Task EnsureReferenceDoesNotCollideAsync(
+        ExternalCustomerReference reference,
+        CancellationToken ct
+    )
+    {
+        var normalizedKey = reference.CustomerKey.ToLowerInvariant();
+        if (
+            await db.CustomerReferences.AnyAsync(
+                x =>
+                    x.ClinicId == reference.ClinicId
+                    && x.ConnectionId == reference.ConnectionId
+                    && x.CustomerId == reference.CustomerId,
+                ct
+            )
+        )
+            throw new ConflictException("Este cliente XD já está associado a uma ficha neste gabinete.");
+        if (
+            await db.CustomerReferences.AnyAsync(
+                x =>
+                    x.ClinicId == reference.ClinicId
+                    && x.ConnectionId == reference.ConnectionId
+                    && x.CustomerKey.ToLower() == normalizedKey,
+                ct
+            )
+        )
+            throw new ConflictException(
+                "Já existe uma ficha associada à mesma chave de cliente XD neste gabinete."
+            );
+        if (
+            await db.CustomerReferences.AnyAsync(
+                x => x.ClinicId == reference.ClinicId && x.PatientId == reference.PatientId,
+                ct
+            )
+        )
+            throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
     }
 
     private async Task<HashSet<(Guid OrgId, Guid ConnectionId, int CustomerId)>> LoadErasedCustomerSetAsync(
