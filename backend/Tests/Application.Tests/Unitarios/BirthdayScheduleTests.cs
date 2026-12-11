@@ -95,7 +95,7 @@ public sealed class BirthdayScheduleTests
             BirthdaySchedule.Window(now, "Europe/Lisbon"),
             now
         );
-        var pageContext = new BirthdayDispatcher.BirthdayPageContext([], [], null, [], [], [], []);
+        var pageContext = new BirthdayDispatcher.BirthdayPageContext([], [], null, [], [], [], [], []);
         var anonymizedButActive = new BirthdayDispatcher.BirthdayRecipient(
             Guid.NewGuid(),
             "Paciente Anonimizado",

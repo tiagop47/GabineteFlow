@@ -343,6 +343,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<bool?>("SubmissionStarted")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid?>("TemplateId")
                         .HasColumnType("uuid");
 

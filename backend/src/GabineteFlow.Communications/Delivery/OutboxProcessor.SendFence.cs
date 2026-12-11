@@ -14,7 +14,6 @@ internal sealed partial class OutboxProcessor
     )
     {
         var message = attempt.Message;
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (context.PatientId is { } patientId)
         {
             await LockDispatchRecipientAsync(db, message, patientId, ct);
@@ -37,7 +36,12 @@ internal sealed partial class OutboxProcessor
                 && x.NextAttemptAt == item.NextAttemptAt
                 && !x.Recipient.StartsWith(ErasedRecipient.Prefix)
             )
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Recipient, message.Recipient), ct);
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(x => x.Recipient, message.Recipient)
+                        .SetProperty(x => x.SubmissionStarted, true),
+                ct
+            );
         if (ready == 0)
         {
             message.MarkRejected(
@@ -56,8 +60,6 @@ internal sealed partial class OutboxProcessor
             return false;
         }
 
-        // Commit is the point at which the request is in flight. Never hold database locks during HTTP.
-        await transaction.CommitAsync(ct);
         return true;
     }
 

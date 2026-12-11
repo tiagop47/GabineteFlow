@@ -237,7 +237,13 @@ sudo sh -c 'docker compose run --rm -T --no-deps --entrypoint tar app -xzf - -C 
 sudo docker compose run --rm --no-deps migrate
 sudo docker compose run --rm --no-deps admin-migrate
 sudo bash permissoes-runtime.sh
-sudo docker compose up -d app admin proxy backup
+sudo docker compose run --rm --no-deps -e GF_DELIVERY_OVERRIDE=Off migrate --quarantine-restored-sms --check-migrations
+```
+
+Confirme a linha `SMS restaurados em quarentena: <número>` antes de arrancar a aplicação. Uma revisão que só devolva o estado das migrations ainda não suporta este passo. Mantenha os envios desligados durante a validação do restauro.
+
+```bash
+sudo env GF_DELIVERY_OVERRIDE=Off docker compose up -d app admin proxy backup
 ```
 
 Não execute `admin-provision` para recuperar contas: os logins e os hashes já vêm do dump. Confirme login no painel pelo túnel, login dos líderes, a empresa, gabinetes, pacientes e agenda, acessos de cada funcionario aos seus gabinetes e leitura das configurações de integração sem enviar mensagens. Credenciais ilegíveis devem impedir o envio, sem fallback. Só reative comunicações depois de confirmar o destino e a política do ambiente restaurado. Não execute `docker compose down -v`: elimina os volumes de dados.
@@ -305,7 +311,11 @@ age --decrypt -i /caminho/identidade-age copia.tar.gz.age > "$plain" &&
         'sudo -n /opt/gabineteflow/deploy/vps/gf-clientes restaurar clinica --confirmar clinica' < "$plain"
 ```
 
-O restauro testa o dump, verifica a compatibilidade de migrations (`--check-migrations`) e conserva uma cópia verificada do estado atual antes da troca. Valide a aplicação e os dados. Reconcilie os envios e resultados incertos com o fornecedor antes de usar `gf-clientes retomar clinica --confirmar-envios`. O comando recusa uma cópia de outra instância, mesmo que tenha o mesmo slug. Para ensaiar recuperação numa VPS nova, crie e suspenda um cliente com o mesmo slug, confirme a proveniência do arquivo autenticado e reponha `instance`, `data-protection.pfx` (com dono `0:1654` e modo `640`, também reaplicados por `gf-clientes restaurar`), a password desse certificado e a chave de hash dos destinatários a partir do arquivo. Preserve os novos logins PostgreSQL e o `admin-tls.pfx` do destino. Restaure com o comando acima e verifique login, chaves e integrações antes de reabrir.
+O restauro testa o dump, verifica a compatibilidade de migrations (`--check-migrations`) e conserva uma cópia verificada do estado atual antes da troca. Com os envios em pausa, põe em quarentena todos os SMS pendentes ou em processamento da cópia, incluindo os agendados para o futuro, e os aniversários falhados que poderiam ser reagendados. Todos podem ter sido enviados após o ponto de cópia. A quarentena conserva os IDs e apresenta esses SMS como «Por confirmar». Valide a aplicação, os dados e a conta original e reconcilie os resultados com o fornecedor.
+
+`gf-clientes retomar clinica --confirmar-envios` repete a proteção enquanto a pausa do restauro estiver marcada. Se a revisão não suportar a operação ou a base recusar a atualização, a retoma dos envios fica bloqueada. Os SMS em quarentena continuam fora da fila após a retoma e podem ser reconciliados pela referência original. A ausência de registo na pesquisa mantém o resultado por confirmar.
+
+O comando recusa uma cópia de outra instância, mesmo que tenha o mesmo slug. Para ensaiar recuperação numa VPS nova, crie e suspenda um cliente com o mesmo slug, confirme a proveniência do arquivo autenticado e reponha `instance`, `data-protection.pfx` (com dono `0:1654` e modo `640`, também reaplicados por `gf-clientes restaurar`), a password desse certificado e a chave de hash dos destinatários a partir do arquivo. Preserve os novos logins PostgreSQL e o `admin-tls.pfx` do destino. Restaure com o comando acima e verifique login, chaves e integrações antes de reabrir.
 
 ### Migração manual da VPS de produção
 

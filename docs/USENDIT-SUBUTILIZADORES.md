@@ -6,7 +6,7 @@
 
 A API resolve a conta guardada por organização no planeamento, envio e reconciliação. Alterações de credenciais são lidas sem reiniciar. Quando a conta fica indisponível ou inválida, o processador adia as mensagens já planeadas, sem fallback global ou para a conta principal. Para conta inválida ou exceções na leitura, ver [planeamento e estados](COMUNICACOES.md#planeamento-e-estados).
 
-`AuthenticateUser` não prova o tipo Básico nem a autorização do remetente. Antes de trocar a conta, reconciliar os envios `Unknown` na conta original.
+`AuthenticateUser` não prova o tipo Básico nem a autorização do remetente. O Admin bloqueia a alteração do utilizador ou modo, a substituição e o arquivo da ligação enquanto a empresa tiver SMS em processamento (`Processing`) ou com resultado por confirmar (`Unknown`). Aguarde o processamento e reconcilie os envios na conta original. A palavra-passe pode ser atualizada para o mesmo utilizador e ambiente. O Admin não conserva credenciais de contas anteriores para reconciliação.
 
 O Admin cifra a configuração uSendit completa com ASP.NET Core Data Protection vinculada à organização. Chaves incompatíveis, conteúdo corrompido ou outra organização impedem a leitura. A password fica fora da resposta do formulário.
 
