@@ -16,6 +16,7 @@ public sealed class StaffMember
     public string UserId { get; private set; } = "";
     public string Name { get; private set; } = "";
     public bool Active { get; private set; }
+    public DateTimeOffset? RemovedAtUtc { get; private set; }
     public int TransferBufferMinutes { get; private set; }
     public int Version { get; private set; }
 
@@ -43,6 +44,13 @@ public sealed class StaffMember
         Name = Rules.Text(name, 100, "Colaborador");
         Active = active;
         TransferBufferMinutes = transferBufferMinutes;
+        Version++;
+    }
+
+    public void Remove(DateTimeOffset removedAt)
+    {
+        Active = false;
+        RemovedAtUtc = removedAt.ToUniversalTime();
         Version++;
     }
 }

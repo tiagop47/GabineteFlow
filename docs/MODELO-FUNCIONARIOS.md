@@ -20,7 +20,7 @@ Associar sempre por ID, nunca por nomes ou username. Um colaborador pode ter per
 - Guardar a pessoa sincroniza o nome de todos os perfis ligados na empresa, em todos os gabinetes, na mesma transação e com auditoria. Também corrige divergências antigas quando o nome da pessoa fica igual. A API recusa nomes divergentes alterados só no perfil. Não duplicar pessoas para sincronizar nomes. Em modo organização, `POST /api/practitioners` devolve 400. O perfil é atribuído pelo percurso de equipa.
 - O seletor de perfil permite manter o atual, usar um perfil sem funcionário ou criar um novo com o nome da pessoa. A troca exige que o perfil atual nunca tenha sido usado em marcações, registos clínicos ou horários.
 - Revogar um acesso, desativar a pessoa, bloquear a conta e retirar o perfil são ações distintas. Preservar IDs/histórico e não alargar permissões para esconder falhas de associação.
-- Desativar um colaborador permite reativá-lo depois e voltar a atribuir acessos. Removê-lo conserva o histórico, desativa os perfis de agenda e bloqueia a conta. A tentativa de reativar um colaborador removido devolve 409.
+- Desativar um colaborador permite reativá-lo depois e voltar a atribuir acessos. Removê-lo conserva o histórico, desativa os perfis de agenda e bloqueia a conta. A remoção fica registada em `StaffMember.RemovedAtUtc` e impede editar, alterar permissões, alterar atribuições ou reativar o colaborador (409), mesmo após a purga da auditoria. Para remoções anteriores à migração, a coluna é preenchida a partir dos eventos `Team.MemberDeleted` ainda conservados na empresa.
 - Ao trocar gabinete, limpar seleção/listas anteriores e ignorar respostas tardias. Um resultado do gabinete anterior não pode substituir o atual.
 
 ## Horários e permissões

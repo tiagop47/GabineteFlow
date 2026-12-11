@@ -26,13 +26,16 @@ public sealed partial class TeamAdministrationService
         await LockOrganizationAsync(admin, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
-                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId && x.Active,
+                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
         if (!await IsActiveOrganizationEstablishmentAsync(admin, establishmentId, ct))
             throw new NotFoundException();
 
         await EnsureClinicOwnershipAsync(establishmentId, ct);
+        EnsureMemberWasNotRemoved(member);
+        if (!member.Active)
+            throw new NotFoundException();
         var access = await admin.EstablishmentAccesses.SingleOrDefaultAsync(
             x =>
                 x.EstablishmentId == establishmentId
@@ -273,6 +276,7 @@ public sealed partial class TeamAdministrationService
                     && x.UserId == member.UserId,
                 ct
             ) ?? throw new NotFoundException();
+        EnsureMemberWasNotRemoved(member);
         if (access.Version != version)
             throw new StaleVersionException();
         access.Revoke();

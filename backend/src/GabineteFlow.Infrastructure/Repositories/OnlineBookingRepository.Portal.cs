@@ -30,7 +30,7 @@ public sealed partial class OnlineBookingRepository
             .ClinicOrganizations.Where(x => x.ClinicId == clinic)
             .Select(x => x.OrganizationId)
             .SingleAsync(ct);
-        var patient = new Patient(organization, name, now, email, phone);
+        var patient = Patient.CreateOnline(organization, name, now, email, phone);
         db.Patients.Add(patient);
         db.AuditEntries.Add(
             new(
