@@ -228,6 +228,8 @@ export type TodayAppointment = Pick<
   | 'endsAt'
   | 'status'
 > & {
+  /** Always sent by GET /api/today, same values as the Agenda. */
+  attendance: NonNullable<Appointment['attendance']>;
   /** Non-clinical pre-intake indicators; hasPreIntake wins when both arrive. */
   hasPreIntake?: boolean;
   preIntakePending?: boolean;

@@ -60,7 +60,7 @@ O servidor devolve listas vazias para secções ocultas e `contacts: null` se os
 
 `/lojas`: página da empresa com serviços, equipamentos, equipa, novidades (recentes primeiro) e contactos/localizações de gabinetes ativos/publicados (`PagePublished ?? Enabled`). Cabeçalho fixo com empresa, secções disponíveis, «Área da equipa» e «Marcar» se disponível; rodapé mantém `/entrar`.
 
-Filtro Zona por nomes, inicial «Todas as zonas», sincronizado em `?zona=<slug>` e histórico; desconhecida mostra todas. Chips horizontais no móvel, quebra no desktop. Vista conjunta identifica estabelecimento. Ações → `/marcar/:slug?servico=<id>`/`?profissional=<id>`; contactos conforme publicação (telefone/email/horário/«Ver página»). Sem «Marcar» quando suspensa.
+Filtro Zona por nomes, inicial «Todas as zonas», sincronizado em `?zona=<slug>` e histórico; desconhecida mostra todas. Chips com quebra de linha no móvel e no desktop. Vista conjunta identifica estabelecimento. Ações → `/marcar/:slug?servico=<id>`/`?profissional=<id>`; contactos conforme publicação (telefone/email/horário/«Ver página»). Sem «Marcar» quando suspensa.
 
 `GET /api/public/home`: anónimo, `public-booking`, `no-store`; `{ companyName, zones }` com `PublicHomePage` por estabelecimento publicado, secções ocultas vazias/contactos nulos. Sem empresa, ativos ou licença: `{ companyName: "", zones: [] }`. Nome da empresa, fallback primeiro gabinete. Uma zona: substituir histórico por `/g/:slug`, sem filtros; várias: `hasOtherStores=true` em cada zona.
 

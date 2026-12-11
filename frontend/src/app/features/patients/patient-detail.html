@@ -188,13 +188,19 @@
       <dt>Telefone</dt>
       <dd>
         @if (p.phone) {
-        <a class="text-brand-700 hover:underline" [href]="'tel:' + p.phone">{{ p.phone }}</a>
+        <a
+          class="inline-flex min-h-11 min-w-11 items-center rounded-sm py-2 text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          [href]="'tel:' + p.phone"
+          >{{ p.phone }}</a
+        >
         } @else { Por preencher }
       </dd>
       <dt>Email</dt>
       <dd>
         @if (p.email) {
-        <a class="wrap-anywhere text-brand-700 hover:underline" [href]="'mailto:' + p.email"
+        <a
+          class="inline-flex min-h-11 max-w-full min-w-11 items-center rounded-sm py-2 wrap-anywhere text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          [href]="'mailto:' + p.email"
           >{{ p.email }}</a
         >
         } @else { Por preencher }

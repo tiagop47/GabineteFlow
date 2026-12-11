@@ -233,8 +233,8 @@
   display: grid;
   grid-template-columns: 6rem minmax(0, 1fr);
   column-gap: 1rem;
-  row-gap: 0.75rem;
-  align-items: baseline;
+  row-gap: 0.25rem;
+  align-items: center;
   margin-block: 1rem;
 }
 
@@ -247,10 +247,10 @@
 @media (min-width: 951px) {
   .patient-contact-panel .contact-list {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: 0.25rem;
+    row-gap: 0.125rem;
   }
   .patient-contact-panel .contact-list dd:not(:last-child) {
-    margin-bottom: 0.75rem;
+    margin-bottom: 0.5rem;
   }
 }
 

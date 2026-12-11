@@ -1487,4 +1487,16 @@ describe('Página pública (/g/:slug)', () => {
       'Seg–Sex: 09:00–18:00\nSáb: 09:00–13:00',
     );
   });
+
+  it('shows header section navigation only from the lg breakpoint to avoid truncating the clinic name at 768 px', () => {
+    fixture.detectChanges();
+    http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);
+    flushAnonymousPortal();
+    fixture.detectChanges();
+
+    const nav = root().querySelector<HTMLElement>('nav[aria-label="Secções da página"]')!;
+    expect(nav).not.toBeNull();
+    expect(nav.classList.contains('lg:flex')).toBe(true);
+    expect(nav.classList.contains('md:flex')).toBe(false);
+  });
 });

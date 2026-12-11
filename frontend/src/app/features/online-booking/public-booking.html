@@ -291,7 +291,7 @@
           <gf-icon name="chevron" class="-scale-x-100" />
         </button>
         <div
-          class="booking-day-strip flex min-w-0 flex-1 gap-1.5 overflow-x-auto pb-1"
+          class="booking-day-strip grid min-w-0 flex-1 grid-cols-4 gap-1.5 md:grid-cols-7"
           role="group"
           aria-label="Dias disponíveis para pesquisa"
         >
@@ -299,11 +299,15 @@
           <button
             gfButton
             variant="secondary"
-            class="booking-day min-h-11 shrink-0 rounded-full! px-3 text-sm whitespace-nowrap tabular-nums"
+            class="booking-day min-h-11 min-w-0 rounded-full! px-1! py-1! text-center text-xs leading-tight whitespace-nowrap tabular-nums sm:px-1.5! sm:text-sm"
             [attr.aria-pressed]="day === date()"
             (click)="chooseDate(day)"
           >
-            {{ chipDay(day) }}
+            <!-- Same two-line shape for every day on phones, so no chip wraps alone. -->
+            @let label = chipDay(day).split(' ');
+            <span class="flex flex-col items-center sm:flex-row sm:gap-1"
+              ><span>{{ label[0] }}</span>&ngsp;<span>{{ label[1] }}</span></span
+            >
           </button>
           }
         </div>

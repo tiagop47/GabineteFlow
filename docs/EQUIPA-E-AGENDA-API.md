@@ -51,7 +51,7 @@ Uma leitura para o ecrã inicial **Hoje**. Exige sessão de gabinete e passa por
   attention: [ { kind, count } ] }
 ```
 
-- `appointments` usa uma projeção mínima própria (`id`, nome do paciente/serviço/profissional, `practitionerId`, início/fim e estado), sem preço, notas administrativas ou contactos. Para um funcionário, `AgendaAccessContext` limita a lista à própria agenda. Os limites `date`/`timeZone` vêm do horário do gabinete e `now` é o instante do servidor. Sem contexto de gabinete autorizado, a operação é recusada.
+- `appointments` usa uma projeção mínima própria (`id`, nome do paciente/serviço/profissional, `practitionerId`, início/fim, estado e `attendance` — `Expected`, `Arrived` ou `InService`, como na Agenda), sem preço, notas administrativas ou contactos. Para um funcionário, `AgendaAccessContext` limita a lista à própria agenda. Os limites `date`/`timeZone` vêm do horário do gabinete e `now` é o instante do servidor. Sem contexto de gabinete autorizado, a operação é recusada.
 - `remaining` conta as consultas cujo estado ainda não é final (`Completed`, `Cancelled`, `NoShow`) e cujo `endsAt` ainda não passou. `pendingConfirmation` conta as `Scheduled`.
 - `attention` só inclui itens com contagem positiva e permitidos ao papel/módulos; a ordem é estável e os códigos são técnicos (a UI escolhe o texto e o destino):
   - `online-requests` — Admin/Reception com o módulo `OnlineBooking`; pedidos online por aceitar.

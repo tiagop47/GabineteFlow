@@ -33,6 +33,7 @@ public sealed record TodayAppointmentView(
     DateTimeOffset StartsAt,
     DateTimeOffset EndsAt,
     AppointmentStatus Status,
+    string Attendance,
     bool HasPreIntake = false,
     bool PreIntakePending = false
 );

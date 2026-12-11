@@ -140,97 +140,103 @@
     @if (!search().trim() && (hasMultipleKinds() || showFamilyChips())) {
     <div class="sales-filters" role="group" aria-label="Filtros do catálogo">
       @if (hasMultipleKinds()) {
-      <div class="sales-chips" role="group" aria-label="Tipo de item">
-        <button
-          type="button"
-          class="sales-chip"
-          [class.active]="selectedKind() === 'all'"
-          [attr.aria-pressed]="selectedKind() === 'all'"
-          (click)="selectKind('all')"
-        >
-          @if (selectedKind() === 'all') { <gf-icon name="check" /> } Todos
-        </button>
-        <button
-          type="button"
-          class="sales-chip"
-          [class.active]="selectedKind() === 'Service'"
-          [attr.aria-pressed]="selectedKind() === 'Service'"
-          (click)="selectKind('Service')"
-        >
-          @if (selectedKind() === 'Service') { <gf-icon name="check" /> } Serviços
-        </button>
-        <button
-          type="button"
-          class="sales-chip"
-          [class.active]="selectedKind() === 'Product'"
-          [attr.aria-pressed]="selectedKind() === 'Product'"
-          (click)="selectKind('Product')"
-        >
-          @if (selectedKind() === 'Product') { <gf-icon name="check" /> } Produtos
-        </button>
+      <div class="sales-chips-wrap">
+        <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Tipo de item">
+          <button
+            type="button"
+            class="sales-chip"
+            [class.active]="selectedKind() === 'all'"
+            [attr.aria-pressed]="selectedKind() === 'all'"
+            (click)="selectKind('all')"
+          >
+            @if (selectedKind() === 'all') { <gf-icon name="check" /> } Todos
+          </button>
+          <button
+            type="button"
+            class="sales-chip"
+            [class.active]="selectedKind() === 'Service'"
+            [attr.aria-pressed]="selectedKind() === 'Service'"
+            (click)="selectKind('Service')"
+          >
+            @if (selectedKind() === 'Service') { <gf-icon name="check" /> } Serviços
+          </button>
+          <button
+            type="button"
+            class="sales-chip"
+            [class.active]="selectedKind() === 'Product'"
+            [attr.aria-pressed]="selectedKind() === 'Product'"
+            (click)="selectKind('Product')"
+          >
+            @if (selectedKind() === 'Product') { <gf-icon name="check" /> } Produtos
+          </button>
+        </div>
       </div>
       } @if (showFamilyChips()) {
-      <div class="sales-chips" role="group" aria-label="Famílias">
-        <button
-          type="button"
-          class="sales-chip"
-          [class.active]="selectedFamilyId() === null"
-          [attr.aria-pressed]="selectedFamilyId() === null"
-          (click)="selectFamily(null)"
-        >
-          @if (selectedFamilyId() === null) { <gf-icon name="check" /> } Todas
-        </button>
-        @for (family of rootFamilies(); track family.id) {
-        <button
-          type="button"
-          class="sales-chip"
-          [class.active]="
-            selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
-          "
-          [attr.aria-pressed]="
-            selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
-          "
-          (click)="selectFamily(family.id)"
-        >
-          @if (selectedFamilyId() === family.id || selectedRootFamilyId() === family.id) {
-          <gf-icon name="check" /> } {{ family.name }}
-        </button>
-        } @if (hasUnassignedArticles()) {
-        <button
-          type="button"
-          class="sales-chip"
-          [class.active]="selectedFamilyId() === noFamilyId"
-          [attr.aria-pressed]="selectedFamilyId() === noFamilyId"
-          (click)="selectFamily(noFamilyId)"
-        >
-          @if (selectedFamilyId() === noFamilyId) { <gf-icon name="check" /> } Sem família
-        </button>
-        }
+      <div class="sales-chips-wrap">
+        <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Famílias">
+          <button
+            type="button"
+            class="sales-chip"
+            [class.active]="selectedFamilyId() === null"
+            [attr.aria-pressed]="selectedFamilyId() === null"
+            (click)="selectFamily(null)"
+          >
+            @if (selectedFamilyId() === null) { <gf-icon name="check" /> } Todas
+          </button>
+          @for (family of rootFamilies(); track family.id) {
+          <button
+            type="button"
+            class="sales-chip"
+            [class.active]="
+              selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
+            "
+            [attr.aria-pressed]="
+              selectedFamilyId() === family.id || selectedRootFamilyId() === family.id
+            "
+            (click)="selectFamily(family.id)"
+          >
+            @if (selectedFamilyId() === family.id || selectedRootFamilyId() === family.id) {
+            <gf-icon name="check" /> } {{ family.name }}
+          </button>
+          } @if (hasUnassignedArticles()) {
+          <button
+            type="button"
+            class="sales-chip"
+            [class.active]="selectedFamilyId() === noFamilyId"
+            [attr.aria-pressed]="selectedFamilyId() === noFamilyId"
+            (click)="selectFamily(noFamilyId)"
+          >
+            @if (selectedFamilyId() === noFamilyId) { <gf-icon name="check" /> } Sem família
+          </button>
+          }
+        </div>
       </div>
       } @if (subfamilyFilter(); as sub) {
-      <div class="sales-chips sales-subchips" role="group" aria-label="Subfamílias">
-        <button
-          type="button"
-          class="sales-chip"
-          [attr.data-subfamily-all]="sub.parent.id"
-          [class.active]="selectedFamilyId() === sub.parent.id"
-          [attr.aria-pressed]="selectedFamilyId() === sub.parent.id"
-          (click)="selectFamily(sub.parent.id)"
-        >
-          @if (selectedFamilyId() === sub.parent.id) { <gf-icon name="check" /> } Tudo em {{
-          sub.parent.name }}
-        </button>
-        @for (child of sub.children; track child.id) {
-        <button
-          type="button"
-          class="sales-chip"
-          [class.active]="selectedFamilyId() === child.id"
-          [attr.aria-pressed]="selectedFamilyId() === child.id"
-          (click)="selectFamily(child.id)"
-        >
-          @if (selectedFamilyId() === child.id) { <gf-icon name="check" /> } {{ child.name }}
-        </button>
-        }
+      <div class="sales-chips-wrap sales-subchips">
+        <div class="sales-chips" gfChipsScrollCue role="group" aria-label="Subfamílias">
+          <button
+            type="button"
+            class="sales-chip"
+            [attr.data-subfamily-all]="sub.parent.id"
+            [class.active]="selectedFamilyId() === sub.parent.id"
+            [attr.aria-pressed]="selectedFamilyId() === sub.parent.id"
+            (click)="selectFamily(sub.parent.id)"
+          >
+            @if (selectedFamilyId() === sub.parent.id) { <gf-icon name="check" /> } Tudo em {{
+            sub.parent.name }}
+          </button>
+          @for (child of sub.children; track child.id) {
+          <button
+            type="button"
+            class="sales-chip"
+            [class.active]="selectedFamilyId() === child.id"
+            [attr.aria-pressed]="selectedFamilyId() === child.id"
+            (click)="selectFamily(child.id)"
+          >
+            @if (selectedFamilyId() === child.id) { <gf-icon name="check" /> } {{ child.name }}
+          </button>
+          }
+        </div>
       </div>
       } @if (hasActiveFilters()) {
       <div class="flex justify-start">
@@ -379,11 +385,11 @@
     </button>
   </aside>
 </div>
-@if (cart().length > 0 || pending()) {
 <div class="sales-mobile-bar lg:hidden" role="region" aria-label="Resumo rápido do cesto">
   <div class="min-w-0">
     <p class="m-0 text-xs font-medium text-muted">
-      {{ totalItems() }} {{ totalItems() === 1 ? 'artigo' : 'artigos' }}
+      @if (cart().length > 0) { {{ totalItems() }} {{ totalItems() === 1 ? 'artigo' : 'artigos' }} }
+      @else if (pending()) { Venda por confirmar } @else { Cesto vazio }
     </p>
     <p class="m-0 text-xl font-semibold text-ink tabular-nums">{{ euros(total()) }}</p>
   </div>
@@ -393,6 +399,7 @@
       variant="secondary"
       type="button"
       class="min-h-12 rounded-full!"
+      [disabled]="!cart().length && !pending()"
       (click)="scrollToBasket()"
     >
       Cesto
@@ -402,14 +409,14 @@
       variant="primary"
       type="button"
       class="min-h-12 rounded-full! px-5 font-semibold"
-      [disabled]="packTemplatesLoading()"
+      [disabled]="(!cart().length && !pending()) || packTemplatesLoading()"
       (click)="openPayment()"
     >
       Cobrar
     </button>
   </div>
 </div>
-} } @if (choosingPatient()) {
+} @if (choosingPatient()) {
 <gf-dialog title="Cliente da venda" [busy]="busy()" (closed)="requestClosePatientDialog()">
   @if (creatingPatient()) {
   <form (submit)="$event.preventDefault(); createPatient()">

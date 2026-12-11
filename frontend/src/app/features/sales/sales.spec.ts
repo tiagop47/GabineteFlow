@@ -21,12 +21,12 @@ import { ToastService } from '../../shared/ui/toast';
 class Destination {}
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
-beforeEach(() =>
+beforeEach(() => {
   Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
     configurable: true,
     value: vi.fn(),
-  }),
-);
+  });
+});
 afterEach(() => {
   if (originalShowModal)
     Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal);
@@ -1461,5 +1461,86 @@ describe('Sales', () => {
 
     expect(root.querySelector('.sales-customer-name')?.textContent).toContain('Cliente final');
     expect(root.textContent).toContain('Já existe uma venda em curso');
+  });
+
+  it('keeps the same mobile basket bar in place while items are added, empty at first (UX-03)', async () => {
+    const { fixture } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    const bar = root.querySelector('.sales-mobile-bar') as HTMLElement;
+    const actions = () => Array.from(bar.querySelectorAll<HTMLButtonElement>('button'));
+
+    expect(bar).not.toBeNull();
+    expect(bar.textContent).toContain('Cesto vazio');
+    expect(bar.textContent).toContain('0,00');
+    expect(actions().length).toBe(2);
+    expect(actions().every((button) => button.disabled)).toBe(true);
+
+    root.querySelector<HTMLButtonElement>('button.sales-tile')!.click();
+    fixture.detectChanges();
+
+    expect(root.querySelector('.sales-mobile-bar')).toBe(bar);
+    expect(bar.textContent).toContain('1 artigo');
+    expect(bar.textContent).not.toContain('Cesto vazio');
+    expect(bar.textContent).toContain('10,00');
+    expect(actions().some((button) => button.disabled)).toBe(false);
+  });
+
+  it('names a restored unconfirmed sale in the mobile basket bar instead of «Cesto vazio» (UX-03)', async () => {
+    // The sale's article is no longer in the catalogue, so the basket cannot be rebuilt.
+    sessionStorage.setItem(
+      recoveryStorageKey,
+      JSON.stringify({
+        key: 'pending-key',
+        body: { method: 'Cash', patientId: null, items: [{ articleId: 'retirado', quantity: 1 }] },
+      }),
+    );
+    const { fixture } = await start();
+    const bar = (fixture.nativeElement as HTMLElement).querySelector('.sales-mobile-bar')!;
+    const actions = Array.from(bar.querySelectorAll<HTMLButtonElement>('button'));
+
+    expect(bar.textContent).toContain('Venda por confirmar');
+    expect(bar.textContent).not.toContain('Cesto vazio');
+    // The recovery path (charge again with the same key) must stay reachable.
+    expect(actions.find((button) => button.textContent?.trim() === 'Cobrar')?.disabled).toBe(false);
+  });
+
+  it('toggles horizontal overflow cue classes on the category strip as it scrolls (UX-04)', async () => {
+    const { fixture } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    const scroller = root.querySelector('.sales-chips[aria-label="Famílias"]') as HTMLElement;
+    const wrapper = scroller.parentElement as HTMLElement;
+
+    let scrollLeft = 0;
+    let scrollWidth = 420;
+    const clientWidth = 200;
+    Object.defineProperty(scroller, 'clientWidth', { configurable: true, get: () => clientWidth });
+    Object.defineProperty(scroller, 'scrollWidth', { configurable: true, get: () => scrollWidth });
+    Object.defineProperty(scroller, 'scrollLeft', {
+      configurable: true,
+      get: () => scrollLeft,
+      set: (value: number) => {
+        scrollLeft = value;
+      },
+    });
+
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(wrapper.classList.contains('sales-chips-overflow-start')).toBe(false);
+    expect(wrapper.classList.contains('sales-chips-overflow-end')).toBe(true);
+
+    scrollLeft = 100;
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(wrapper.classList.contains('sales-chips-overflow-start')).toBe(true);
+    expect(wrapper.classList.contains('sales-chips-overflow-end')).toBe(true);
+
+    scrollLeft = 220;
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(wrapper.classList.contains('sales-chips-overflow-start')).toBe(true);
+    expect(wrapper.classList.contains('sales-chips-overflow-end')).toBe(false);
+
+    scrollWidth = 200;
+    scrollLeft = 0;
+    scroller.dispatchEvent(new Event('scroll'));
+    expect(wrapper.classList.contains('sales-chips-overflow-start')).toBe(false);
+    expect(wrapper.classList.contains('sales-chips-overflow-end')).toBe(false);
   });
 });

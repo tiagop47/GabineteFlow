@@ -52,6 +52,7 @@ import {
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
 import { ToastService } from '../../shared/ui/toast';
 import { saleTicketDate } from './sales-history';
+import { ChipsScrollCue } from './chips-scroll-cue';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
 
 interface CartLine {
@@ -84,6 +85,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
     UiEmptyState,
     UiField,
     UiSkeleton,
+    ChipsScrollCue,
   ],
   templateUrl: './sales.html',
   styleUrl: './sales.css',

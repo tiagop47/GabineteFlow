@@ -141,6 +141,7 @@ public sealed class TodayService(
                         item.StartsAt,
                         item.EndsAt,
                         item.Status,
+                        item.Attendance,
                         flags?.HasPreIntake ?? false,
                         flags?.PreIntakePending ?? false
                     );

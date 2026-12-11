@@ -83,13 +83,14 @@
 
 ## Auditoria UI/UX de 07/11/2026
 
-- **Hoje/recuperação:** API não envia atendimento para distinguir Hora prevista em curso. Confirmar Copiar referência além de conta/autenticação/Hoje/relatórios/Agenda/marcação. Faltam mocks GET /api/session-packs/templates, login-erro, ecrã bloqueado. CSS/botões discretos: aceitação/integração pendentes; manter 11 table-cards em legacy (inventário: node frontend/scripts/legacy-css-inventory.mjs).
+- **Hoje/recuperação:** Hoje já recebe `attendance` (Expected/Arrived/InService) e mostra «Na receção · Chegou»/«Em atendimento» em vez de «Hora prevista em curso»; teste de integração com PostgreSQL escrito e por executar. Confirmar Copiar referência além de conta/autenticação/Hoje/relatórios/Agenda/marcação. Faltam mocks GET /api/session-packs/templates, login-erro, ecrã bloqueado. CSS/botões discretos: aceitação/integração pendentes; manter 11 table-cards em legacy (inventário: node frontend/scripts/legacy-css-inventory.mjs).
 
 - **Marcação e conta.** Executar E2E com servidor (`online-booking.spec.ts`) e percurso com email real.
 - **Escolha de horário, revisão e comprovativo.** A escolha da vaga fica assinalada junto do botão «Continuar». A revisão agrupa serviço e horário e aproxima a edição dos contactos. O comprovativo destaca o estado pendente, a referência e o acesso aos pedidos. A regressão em Edge cobre foco, toque, horário perdido ao mudar o dia, erro recuperável, dia sem vagas e as larguras 390/1024/1440 px. Falta a aceitação no telemóvel físico.
 - **Recuperação da marcação pública.** Um envio de resultado incerto oferece repetir com a mesma chave ou consultar os pedidos. A recarga e o regresso do histórico restauram a recuperação no mesmo separador. A rotina de recuperação mantém a tentativa em 429 e oferece uma saída explícita em 409. Há regressões para comprovativo incompleto, mudança de sessão e consentimento renovado. A regressão em Edge verifica foco, axe, largura e repetição com API simulada a 390/1440 px. Falta a aceitação no telemóvel físico.
 - **Referências visuais e aceitação.** Rever quatro divergências anteriores: `booking-equipment` a três larguras e `public-home-news`; restantes baselines também por atualizar. Falta telemóvel real e teste com rececionistas.
 
+- **Auditoria móvel de 11/12 (datas, Hoje, POS, cabeçalho público, espaços, contactos).** Regressão em Edge `e2e/visual/ux-mobile-audit.visual.ts` (360–1440 px, axe sem violações) e baselines atualizadas. O cesto do POS fica sempre visível abaixo de 1024 px. Falta telemóvel real e texto ampliado na barra do cesto.
 - **Agenda móvel (04/12).** Barra até 640 px com pesquisa recolhida e opções em «Mais»: aceitação em telemóvel real pendente.
 - **Menu.** Gate integral e baselines por atualizar. A barra lateral pode rolar com um grupo aberto; menu fechado exige zero scroll, e o último destino deve continuar acessível por scroll a 1366×768 (`shell.visual.ts`, `menu.visual.ts`).
 - **UX-03 — Navegação móvel.** O foco regressa à gaveta ao passar de 1024 para 768 px, com regressão aprovada em Edge. Falta validar gestos do sistema e área segura em Android/iOS reais.

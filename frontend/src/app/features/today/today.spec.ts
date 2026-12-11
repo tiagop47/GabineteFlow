@@ -72,7 +72,7 @@ function appointment(
   status: Appointment['status'],
   startsAt: string,
   endsAt: string,
-): Appointment {
+): Appointment & { attendance: NonNullable<Appointment['attendance']> } {
   return {
     id,
     patientId: 'patient',
@@ -85,6 +85,7 @@ function appointment(
     endsAt,
     status,
     version: 1,
+    attendance: 'Expected',
   };
 }
 
@@ -648,6 +649,47 @@ describe('Hoje — atualização controlada', () => {
     await render();
     expect(fixture.nativeElement.textContent).not.toContain('Maria Silva');
     expect(fixture.componentInstance['data']()?.agenda.remaining).toBe(2);
+  });
+
+  it('mostra chegada e atendimento da Agenda em vez de hora prevista quando o cliente já chegou', async () => {
+    const arrived = {
+      ...appointment(
+        'a',
+        'Cliente Chegou',
+        'Confirmed',
+        '2026-11-07T10:00:00Z',
+        '2026-11-07T10:30:00Z',
+      ),
+      attendance: 'Arrived' as const,
+    };
+    const inService = {
+      ...appointment(
+        'b',
+        'Cliente Atendido',
+        'Confirmed',
+        '2026-11-07T10:00:00Z',
+        '2026-11-07T10:30:00Z',
+      ),
+      attendance: 'InService' as const,
+    };
+    api.today.mockReturnValue(
+      of({
+        ...day,
+        now: '2026-11-07T10:15:00Z',
+        agenda: { ...day.agenda, appointments: [arrived, inService] },
+      }),
+    );
+    fixture = TestBed.createComponent(Today);
+    await render();
+    const rows = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('li'),
+    );
+    const rowOf = (name: string) => rows.find((row) => row.textContent?.includes(name))!;
+    expect(rowOf('Cliente Chegou').textContent).toContain('Na receção · Chegou');
+    expect(rowOf('Cliente Chegou').textContent).not.toContain('Em atendimento');
+    expect(rowOf('Cliente Atendido').textContent).toContain('Em atendimento');
+    expect(rowOf('Cliente Atendido').textContent).not.toContain('Na receção');
+    expect(fixture.nativeElement.textContent).not.toContain('Hora prevista em curso');
   });
 
   it('só indica hora prevista em curso para marcações ainda esperadas', async () => {
