@@ -459,6 +459,13 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         return await db.IntegrationConnections.FirstOrDefaultAsync(i => i.Id == id, ct);
     }
 
+    public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct) =>
+        GabineteFlow.Communications.SmsAccountChangeGuard.HasUnresolvedSubmissionsAsync(
+            db,
+            organizationId,
+            ct
+        );
+
     public async Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
         Guid establishmentId,
         CancellationToken ct
