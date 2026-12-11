@@ -599,4 +599,71 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         Assert.True(await TickAsync());
         Assert.Equal(1, provider.Count(FiscalProviderOperation.Insert));
     }
+
+    [PostgresFact]
+    public async Task Credit_note_carries_original_line_ids_and_closes_when_correspondence_matches()
+    {
+        await ConfigureAsync();
+        var key = Guid.NewGuid().ToString("N");
+        Guid sale;
+        await using (var db = AppDb())
+        {
+            var sales = new SalesRepository(db, clock, Planner(db));
+            var clinic = new ClinicRepository(db, clock);
+            var firstArticle = await sales.AddArticleAsync(
+                Context,
+                new($"Artigo A {key}", 15m, 23m, ArticleKind.Product),
+                default
+            );
+            var secondArticle = await sales.AddArticleAsync(
+                Context,
+                new($"Artigo B {key}", 25m, 23m, ArticleKind.Product),
+                default
+            );
+            var service = new SalesService(sales, clinic, clock);
+            var created = await service.SellAsync(
+                Context,
+                new CreateSale(PaymentMethod.Card, [new(firstArticle.Id, 1), new(secondArticle.Id, 2)]),
+                key,
+                default
+            );
+            sale = created.Sale.Id;
+        }
+
+        // Draft and close original FR.
+        Assert.True(await TickAsync());
+        Assert.True(await TickAsync());
+        var original = await ReadAsync(sale, FiscalAction.Issue);
+        Assert.Equal(FiscalState.Issued, original.State);
+
+        List<long?> originalProductIds;
+        await using (var db = AppDb())
+        {
+            originalProductIds = await db.Set<FiscalDocumentLine>()
+                .AsNoTracking()
+                .Where(x => x.FiscalDocumentId == original.Id)
+                .OrderBy(x => x.Position)
+                .Select(x => x.ProviderDocumentProductId)
+                .ToListAsync();
+        }
+        Assert.Equal(2, originalProductIds.Count);
+        Assert.All(originalProductIds, id => Assert.True(id > 0));
+
+        // Void the issued sale -> plans CreditNote with each original line's provider product id.
+        await VoidAsync(sale);
+        var creditPlanned = await ReadAsync(sale, FiscalAction.Credit);
+        Assert.Equal(FiscalState.Pending, creditPlanned.State);
+        Assert.Equal(original.ProviderDocumentId, creditPlanned.Payload.RelatedProviderDocumentId);
+        Assert.Equal(
+            originalProductIds,
+            creditPlanned.Payload.Lines.Select(x => x.RelatedProviderDocumentProductId).ToList()
+        );
+
+        // Draft and close the credit note through the simulated provider.
+        Assert.True(await TickAsync());
+        Assert.True(await TickAsync());
+        var creditIssued = await ReadAsync(sale, FiscalAction.Credit);
+        Assert.Equal(FiscalState.Issued, creditIssued.State);
+        Assert.Equal(2, provider.Count(FiscalProviderOperation.Close));
+    }
 }

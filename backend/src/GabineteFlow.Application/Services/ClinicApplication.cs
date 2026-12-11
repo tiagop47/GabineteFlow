@@ -249,6 +249,8 @@ public sealed class ClinicApplication : IClinicApplicationService
     )
     {
         var customer = await VerifiedCustomer(context.ClinicId, customerId, ct);
+        var key = Rules.Text(customer.Key, 50, "Chave XD");
+        await EnsureXdCustomerNotLinkedAsync(context.ClinicId, customer.Id, key, ct);
         var patient = await NewPatient(
             context.ClinicId,
             new(customer.Name, customer.Email, customer.Phone, customer.TaxNumber),
@@ -273,6 +275,7 @@ public sealed class ClinicApplication : IClinicApplicationService
         if (!patient.Active)
             throw new DomainException("O cliente está inativo.");
         var customer = await VerifiedCustomer(context.ClinicId, customerId, ct);
+        var key = Rules.Text(customer.Key, 50, "Chave XD");
         if (
             !string.IsNullOrEmpty(patient.TaxNumber)
             && !string.IsNullOrEmpty(customer.TaxNumber)
@@ -285,7 +288,39 @@ public sealed class ClinicApplication : IClinicApplicationService
             throw new ConflictException(
                 "O NIF do cliente difere do registo XD. Reveja a identificação antes de associar."
             );
+        var current = await store.GetReferenceAsync(context.ClinicId, patientId, ct);
+        if (current is not null)
+        {
+            if (
+                current.ConnectionId == xd.ConnectionId
+                && current.CustomerId == customer.Id
+                && string.Equals(current.CustomerKey, key, StringComparison.OrdinalIgnoreCase)
+            )
+                return;
+            throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
+        }
+        await EnsureXdCustomerNotLinkedAsync(context.ClinicId, customer.Id, key, ct);
         await store.LinkCustomerAsync(Reference(context.ClinicId, patientId, customer), context.ActorId, ct);
+    }
+
+    private async Task EnsureXdCustomerNotLinkedAsync(
+        Guid clinicId,
+        int customerId,
+        string customerKey,
+        CancellationToken ct
+    )
+    {
+        var linkedIds = await store.GetLinkedCustomerIdsAsync(clinicId, xd.ConnectionId, ct);
+        if (linkedIds is not null && linkedIds.Contains(customerId))
+            throw new ConflictException("Este cliente XD já está associado a uma ficha neste gabinete.");
+        var linkedKeys = await store.GetLinkedCustomerKeysAsync(clinicId, xd.ConnectionId, ct);
+        if (
+            linkedKeys is not null
+            && linkedKeys.Any(x => string.Equals(x, customerKey, StringComparison.OrdinalIgnoreCase))
+        )
+            throw new ConflictException(
+                "Já existe uma ficha associada à mesma chave de cliente XD neste gabinete."
+            );
     }
 
     private async Task<XdCustomer> VerifiedCustomer(Guid clinicId, int id, CancellationToken ct)

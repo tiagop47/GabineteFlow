@@ -18,6 +18,27 @@ public sealed class PatientsController(
     ClinicContext context
 ) : ControllerBase
 {
+    [HttpPost("search")]
+    public async Task<ActionResult<PagedResult<PatientView>>> SearchPage(
+        [FromBody] SearchPatientsRequest request,
+        CancellationToken ct
+    )
+    {
+        if (request.Archived && !User.IsInRole("Admin"))
+            return Forbid();
+        return Ok(
+            await service.PatientsPageAsync(
+                context.ClinicId,
+                request.Query,
+                request.Page,
+                request.PageSize,
+                ct,
+                request.Archived
+            )
+        );
+    }
+
+    // Deprecated for queries carrying personal data in URLs; kept for compatibility.
     [HttpGet("page")]
     public async Task<ActionResult<PagedResult<PatientView>>> Page(
         [FromQuery] string? query,
@@ -32,6 +53,7 @@ public sealed class PatientsController(
         return Ok(await service.PatientsPageAsync(context.ClinicId, query, page, pageSize, ct, archived));
     }
 
+    // Deprecated for queries carrying personal data in URLs; kept for compatibility.
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<PatientView>>> Search(
         [FromQuery] string? query,
