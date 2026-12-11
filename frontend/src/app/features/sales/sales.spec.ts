@@ -237,6 +237,9 @@ describe('Sales', () => {
       http.expectOne('/api/auth/logout').flush(null);
     } else if (action === 'logout') {
       void shell.logout();
+      harness.detectChanges();
+      http.expectNone('/api/auth/logout');
+      button('Terminar sessão mesmo assim').click();
       http.expectOne('/api/auth/logout').flush(null);
     } else if (action.startsWith('other tab')) {
       window.dispatchEvent(
