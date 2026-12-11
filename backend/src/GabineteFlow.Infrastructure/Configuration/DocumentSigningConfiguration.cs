@@ -109,6 +109,14 @@ public sealed class SignedDocumentConfiguration : IEntityTypeConfiguration<Signe
         builder.Property(x => x.SignerName).HasMaxLength(100);
         builder.Property(x => x.WitnessUserId).HasMaxLength(450);
         builder.HasIndex(x => x.SigningRequestId).IsUnique();
+        builder
+            .HasIndex(x => new
+            {
+                x.OrganizationId,
+                x.PatientId,
+                x.ProofSequence,
+            })
+            .IsUnique();
         builder.HasIndex(x => new
         {
             x.OrganizationId,
