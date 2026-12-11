@@ -26,7 +26,14 @@ public sealed partial class IntegrationAdminService
                     ct
                 );
 
-                var password = ResolveUSenditPassword(existing, request.Password);
+                var previous = existing is null
+                    ? null
+                    : IntegrationConfigSerializer.DeserializeUSendit(
+                        existing.EncryptedConfiguration,
+                        organizationId,
+                        secretProtection
+                    );
+                var password = ResolveUSenditPassword(existing, previous, request.Password);
                 ValidateUSenditRequest(request, password);
                 await EnsureSingleActiveProviderAsync(
                     organizationId,
@@ -36,8 +43,15 @@ public sealed partial class IntegrationAdminService
                     ct
                 );
 
-                var now = clock.GetUtcNow();
                 var config = BuildUSenditConfig(request, password);
+                if (
+                    previous is null
+                    || previous.Username?.Trim() != config.Username
+                    || previous.Mode != config.Mode
+                )
+                    await EnsureSmsAccountCanChangeAsync(organizationId, ct);
+
+                var now = clock.GetUtcNow();
                 var rawConfig = RequireSecretProtection()
                     .Protect(organizationId, IntegrationConfigSerializer.SerializeUSendit(config));
                 var connection = await SaveIntegrationConnectionAsync(
@@ -65,21 +79,27 @@ public sealed partial class IntegrationAdminService
         );
     }
 
-    private string ResolveUSenditPassword(IntegrationConnection? existing, string? requestedPassword)
+    private async Task EnsureSmsAccountCanChangeAsync(Guid organizationId, CancellationToken ct)
+    {
+        if (await repository.HasUnresolvedSmsSubmissionsAsync(organizationId, ct))
+            throw new AdminConflictException(
+                "A conta uSendit tem SMS em processamento ou com resultado por confirmar. Aguarde o processamento e reconcilie os envios na conta original antes de a substituir, mudar o modo ou arquivar."
+            );
+    }
+
+    private static string ResolveUSenditPassword(
+        IntegrationConnection? existing,
+        USenditConnectionConfig? previous,
+        string? requestedPassword
+    )
     {
         if (!string.IsNullOrEmpty(requestedPassword) || existing is null)
             return requestedPassword ?? "";
 
-        var prevConfig =
-            IntegrationConfigSerializer.DeserializeUSendit(
-                existing.EncryptedConfiguration,
-                existing.OrganizationId,
-                secretProtection
-            )
+        return previous?.Password
             ?? throw new AdminConflictException(
                 "Não foi possível ler a configuração uSendit guardada para preservar a palavra-passe. Volte a indicar a palavra-passe."
             );
-        return prevConfig.Password;
     }
 
     private static void ValidateUSenditRequest(ConfigureUSenditIntegrationRequest request, string password)

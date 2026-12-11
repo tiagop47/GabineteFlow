@@ -23,6 +23,60 @@ public sealed class USenditIntegrationAdminTests
         );
 
     [Theory]
+    [InlineData("replacement", "Sandbox")]
+    [InlineData("fixture", "Live")]
+    public async Task Unresolved_sms_keeps_the_original_account_and_mode(string username, string mode)
+    {
+        var repository = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Synthetic", null, null, DateTimeOffset.UtcNow);
+        repository.Organizations.Add(org);
+        var service = Service(repository);
+        var original = new ConfigureUSenditIntegrationRequest(
+            "SMS",
+            "fixture",
+            "test-password",
+            "TEST",
+            "Sandbox",
+            1,
+            4,
+            200,
+            1000
+        );
+        var integration = await service.ConfigureUSenditIntegrationAsync(
+            "actor",
+            org.Id,
+            null,
+            original,
+            default
+        );
+        repository.OrganizationsWithUnresolvedSms.Add(org.Id);
+
+        var error = await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.ConfigureUSenditIntegrationAsync(
+                "actor",
+                org.Id,
+                integration.Id,
+                original with
+                {
+                    Username = username,
+                    Mode = mode,
+                },
+                default
+            )
+        );
+
+        Assert.Contains("reconcilie os envios na conta original", error.Message);
+        var stored = IntegrationConfigSerializer.DeserializeUSendit(
+            Assert.Single(repository.IntegrationConnections).EncryptedConfiguration,
+            org.Id,
+            Protection
+        );
+        Assert.NotNull(stored);
+        Assert.Equal("fixture", stored.Username);
+        Assert.Equal("Sandbox", stored.Mode);
+    }
+
+    [Theory]
     [InlineData("Sandbox", "https://apitest.usendit.pt/v2/remoteusendit.asmx")]
     [InlineData("Live", "https://api.usendit.pt/v2/remoteusendit.asmx")]
     public async Task Saves_canonical_endpoint_for_selected_mode(string mode, string expected)
