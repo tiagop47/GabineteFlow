@@ -55,10 +55,21 @@ public sealed partial class TeamAdministrationService
         return view;
     }
 
+    internal static EstablishmentRole ParseRole(string? role)
+    {
+        if (
+            string.IsNullOrWhiteSpace(role)
+            || int.TryParse(role, out _)
+            || !Enum.TryParse<EstablishmentRole>(role, out var parsed)
+            || !Enum.IsDefined(parsed)
+        )
+            throw new DomainException("Papel inválido.");
+        return parsed;
+    }
+
     private static EstablishmentRole ParseAndValidateAssignRole(AssignTeamMember request)
     {
-        if (!Enum.TryParse<EstablishmentRole>(request.Role, out var role) || !Enum.IsDefined(role))
-            throw new DomainException("Papel inválido.");
+        var role = ParseRole(request.Role);
         if (
             request.CreateNewProfile
             && (role != EstablishmentRole.Practitioner || request.PractitionerId.HasValue)

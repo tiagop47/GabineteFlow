@@ -47,7 +47,31 @@
       <gf-badge tone="success">Em atendimento</gf-badge> } } }
     </div>
   </div>
-  @if (session.can('Appointments.Manage')) { @if (canSettleWithPack() && (!paying() ||
+  @if (notice(); as notification) {
+  <gf-alert tone="info" class="my-3" data-appointment-notice>
+    <p class="m-0">{{ noticeText() }}</p>
+    @if (notification.status === 'none') { @let links = noticeLinks(); @if (links.telHref ||
+    links.whatsappHref || links.mailtoHref) {
+    <div class="mt-2 flex flex-wrap items-center gap-2">
+      @if (links.telHref; as telHref) {
+      <a gfButton variant="secondary" [href]="telHref">Ligar {{ links.phone }}</a>
+      } @if (links.whatsappHref; as waUrl) {
+      <a
+        gfButton
+        variant="secondary"
+        [href]="waUrl"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Abrir conversa com o cliente no WhatsApp"
+        >Abrir WhatsApp</a
+      >
+      } @if (!links.telHref && links.mailtoHref; as mailHref) {
+      <a gfButton variant="secondary" [href]="mailHref">{{ links.email }}</a>
+      }
+    </div>
+    } }
+  </gf-alert>
+  } @if (session.can('Appointments.Manage')) { @if (canSettleWithPack() && (!paying() ||
   paymentBlockedByPack())) { @switch (packStatus()) { @case ('failed') {
   <div class="my-3 flex flex-wrap items-center gap-2">
     <gf-alert tone="warning">Não foi possível verificar os packs deste cliente.</gf-alert>
@@ -177,7 +201,8 @@
         timeLabel(details.appointment.startsAt, session.timeZone()) }} até {{
         dateLabel(localDate(details.appointment.endsAt, session.timeZone())) }} às {{
         timeLabel(details.appointment.endsAt, session.timeZone()) }}</strong
-      >. Confira o novo horário antes de confirmar.
+      >
+      ({{ details.appointment.practitionerName }}). Confira o novo horário antes de confirmar.
     </gf-alert>
     }
     <p class="text-xs/copy font-normal text-muted">
@@ -223,6 +248,28 @@
         </p>
         }
       </div>
+      @if (canChoosePractitioner()) {
+      <div class="col-span-2 min-w-0 compact:col-span-1">
+        <label>
+          Profissional
+          <select gfField formControlName="practitionerId">
+            @for (item of practitionerOptions(); track item.id) {
+            <option [value]="item.id">{{ item.name }}</option>
+            }
+          </select>
+        </label>
+        @if (practitionersLoading()) {
+        <p class="m-0 mt-1 text-xs/copy text-muted" role="status">A carregar profissionais…</p>
+        } @else if (practitionersError(); as loadError) {
+        <div class="mt-1 flex flex-wrap items-center gap-2">
+          <p class="m-0 text-xs/copy text-danger">{{ loadError }}</p>
+          <button gfButton variant="quiet" type="button" (click)="retryPractitioners()">
+            Tentar novamente
+          </button>
+        </div>
+        }
+      </div>
+      }
     </div>
     <div
       class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
@@ -309,8 +356,18 @@
     <button gfButton variant="primary" [disabled]="busy()" (click)="startConfirmation('complete')">
       {{ endsEarly() ? 'Terminar agora e libertar agenda' : 'Concluir marcação' }}
     </button>
-    } @if (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded
-    && (!details.appointment.pendingApproval || hasUncertainPayment())) { @if
+    }
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="busy()"
+      (click)="startReschedule()"
+    >
+      {{ busy() ? 'A guardar…' : 'Reagendar' }}
+    </button>
+    @if (session.can('Finance.Read') && !details.payment && !details.appointment.paymentRecorded &&
+    (!details.appointment.pendingApproval || hasUncertainPayment())) { @if
     (details.appointment.expectedPrice === 0) {<button
       gfButton
       variant="secondary"
@@ -391,16 +448,7 @@
       >
         Confirmar presença
       </button>
-      }
-      <button
-        gfButton
-        variant="quiet"
-        [disabled]="busy()"
-        (click)="moreOpen.set(false); !busy() && rescheduling.set(true)"
-      >
-        {{ busy() ? 'A guardar…' : 'Reagendar' }}
-      </button>
-      @if (started()) { @if (details.appointment.attendance !== 'InService') {
+      } @if (started()) { @if (details.appointment.attendance !== 'InService') {
       <button
         gfButton
         variant="quiet"

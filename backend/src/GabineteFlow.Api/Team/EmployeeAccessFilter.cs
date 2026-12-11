@@ -101,6 +101,17 @@ public sealed class EmployeeAccessFilter(
             return;
         }
         if (
+            permission.Operation == EmployeeOperation.ManageOwn
+            && action.ActionArguments.TryGetValue("request", out var manageValue)
+            && manageValue is RescheduleAppointment reschedule
+            && reschedule.PractitionerId is Guid targetPractitioner
+            && targetPractitioner != scope.PractitionerId
+        )
+        {
+            action.Result = new ForbidResult();
+            return;
+        }
+        if (
             permission.Operation == EmployeeOperation.ReadOwnAvailability
             && (
                 !action.ActionArguments.TryGetValue("practitionerId", out var id)

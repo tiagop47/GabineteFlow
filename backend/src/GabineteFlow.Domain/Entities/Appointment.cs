@@ -324,13 +324,40 @@ public sealed class Appointment : ClinicEntity
         EndsAt = end;
     }
 
-    public void Reschedule(DateTimeOffset start, int duration)
+    public void Reschedule(
+        DateTimeOffset start,
+        int duration,
+        Practitioner? practitioner = null,
+        StaffMember? staff = null
+    )
     {
         if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
             throw new DomainException("Só é possível reagendar marcações ativas.");
         if (PendingApproval)
             throw new DomainException("Aceite primeiro o pedido online.");
         Rules.Duration(duration);
+        if (practitioner is not null && practitioner.Id != PractitionerId)
+        {
+            if (practitioner.ClinicId != ClinicId)
+                throw new DomainException("O profissional não pertence ao gabinete.");
+            if (!practitioner.Active)
+                throw new DomainException("O profissional deve estar ativo.");
+            if (staff is not null)
+            {
+                if (staff.OrganizationId != OrganizationId)
+                    throw new DomainException("O colaborador não pertence à organização.");
+                if (!staff.Active)
+                    throw new ConflictException("O colaborador está inativo.");
+                StaffOrganizationId = staff.OrganizationId;
+                StaffMemberId = staff.Id;
+            }
+            else
+            {
+                StaffOrganizationId = null;
+                StaffMemberId = null;
+            }
+            PractitionerId = practitioner.Id;
+        }
         StartsAt = start.ToUniversalTime();
         MoveEnd(StartsAt.AddMinutes(duration));
         Status = AppointmentStatus.Scheduled;

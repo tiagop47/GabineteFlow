@@ -351,7 +351,7 @@ describe('Equipa e Gabinetes da organização', () => {
       instance['select'](member);
       fixture.detectChanges();
       const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>(
-        'select[formControlName=role]',
+        '.details select[formControlName=role]',
       );
       expect(select?.value).toBe(role);
       await instance['assign']();
@@ -499,6 +499,7 @@ describe('Equipa e Gabinetes da organização', () => {
       email: '',
       password: 'InitialPassword123!',
       establishmentId: 'est-1',
+      role: 'Practitioner',
       transferBufferMinutes: 0,
     });
     expect(instance['createForm'].controls.password.value).toBe('');
@@ -1889,5 +1890,72 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(instance['createForm'].controls.email.value).toBe('');
     expect(instance['createForm'].controls.password.value).toBe('');
     expect(instance['createForm'].controls.transferBufferMinutes.value).toBe(0);
+  });
+
+  it('permite escolher o papel Receção na criação e repõe Funcionário após criar', async () => {
+    const receptionist: TeamMember = {
+      id: 'rec-1',
+      userId: 'user-rec',
+      name: 'Rita Receção',
+      username: 'rita.rececao',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [
+        {
+          establishmentId: 'est-1',
+          establishmentName: 'Gabinete Principal',
+          role: 'Reception',
+          active: true,
+          practitionerId: null,
+          version: 1,
+        },
+      ],
+    };
+    mockTeamApi.create.mockReturnValue(of(receptionist));
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const instance = fixture.componentInstance;
+    instance['showCreateForm'].set(true);
+    fixture.detectChanges();
+
+    const roleSelect = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>(
+      '#create-role',
+    )!;
+    expect(roleSelect).not.toBeNull();
+    expect(Array.from(roleSelect.options, (opt) => opt.value)).toEqual([
+      'Practitioner',
+      'Reception',
+      'Admin',
+    ]);
+
+    instance['createForm'].patchValue({
+      name: 'Rita Receção',
+      username: 'rita.rececao',
+      password: 'InitialPassword123!',
+      role: 'Reception',
+    });
+    fixture.detectChanges();
+    expect(
+      (fixture.nativeElement as HTMLElement).querySelector('#create-role-help')?.textContent,
+    ).toContain('Não cria perfil de agenda automaticamente');
+
+    await instance['create']();
+    fixture.detectChanges();
+
+    expect(mockTeamApi.create).toHaveBeenCalledWith({
+      name: 'Rita Receção',
+      username: 'rita.rececao',
+      email: '',
+      password: 'InitialPassword123!',
+      establishmentId: 'est-1',
+      role: 'Reception',
+      transferBufferMinutes: 0,
+    });
+    expect(toastMessages()).toContain('Conta de receção criada');
+    expect(instance['createForm'].controls.role.value).toBe('Practitioner');
   });
 });

@@ -24,7 +24,7 @@ Tailwind v4 (`frontend/.postcssrc.json`), tokens de `src/tokens.css` e primitiva
 
 **Shell**
 
-**POS** (`/vendas`, `Finance.Read`) a um clique no topo da barra lateral, tom suave; verde sólido reservado à ação principal da página. Menu conforme capacidades: Hoje, Agenda/«A minha agenda», Máquinas, Clientes, Caixa. Após separador, grupos inicialmente fechados, abertos automaticamente na sua rota: **Negócio** (Relatórios, Comunicações, Agenda Inteligente, Marcação online); **Catálogo e equipa** (Artigos, Máquinas e equipamentos, Funcionários, Horários); **Definições** (Gabinetes, Configuração, Módulos, O meu gabinete). Preservar condições de visibilidade. `/vendas` e `/vendas/historico` destacam POS.
+**POS** (`/vendas`, `Finance.Read`) a um clique no topo da barra lateral, tom suave; verde sólido reservado à ação principal da página. Menu conforme capacidades: Hoje, Agenda/«A minha agenda», Máquinas, Clientes, Caixa. Após separador, grupos inicialmente fechados, abertos automaticamente na sua rota: **Negócio** (Relatórios, Comunicações, Agenda Inteligente, Marcação online); **Catálogo e equipa** (Artigos, Máquinas, Funcionários, Horários); **Definições** (Gabinetes, Configuração, Módulos, O meu gabinete). Preservar condições de visibilidade. `/vendas` e `/vendas/historico` destacam POS.
 
 - ≥1024px: lateral fixa 256px, conta no rodapé; cabeçalho com gabinete à esquerda, papel/fuso à direita.
 - <1024px: barra superior com botão menu/gabinete; logótipo/destinos na gaveta, itens ≥48px e destino ativo em pílula. Abrir por botão ou gesto à direita iniciado nele; fechar por gesto à esquerda dentro, «Fechar menu», toque fora, Escape ou navegação. Conteúdo abaixo da barra. Gaveta, rodapé, ações POS e notificações respeitam área segura inferior.

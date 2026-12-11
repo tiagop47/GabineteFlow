@@ -46,7 +46,7 @@ function report(
   };
 }
 
-describe('Equipamentos', () => {
+describe('Máquinas', () => {
   const photoEndpoint = '/api/online-booking/equipment/eq-1/photo';
   const pngBase64 = 'cGhvdG8=';
   const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
@@ -195,11 +195,11 @@ describe('Equipamentos', () => {
 
   it('mostra os cartões com estado, taxa de utilização e próxima marcação', async () => {
     const { el } = await render();
-    expect(el.querySelector('gf-page-header h1')?.textContent).toContain('Equipamentos');
+    expect(el.querySelector('gf-page-header h1')?.textContent).toContain('Máquinas');
     const badges = Array.from(el.querySelectorAll('article gf-badge')).map((b) =>
       b.textContent?.trim(),
     );
-    expect(badges).toEqual(['Ativo', 'Visível na página pública']);
+    expect(badges).toEqual(['Ativa', 'Visível na página pública']);
     expect(el.textContent).toContain('Taxa de utilização');
     expect(el.textContent).toMatch(/8[.,]8 %/);
     expect(el.querySelector('[role="progressbar"]')).not.toBeNull();
@@ -221,7 +221,7 @@ describe('Equipamentos', () => {
     expect(api.equipmentUtilization).toHaveBeenLastCalledWith('7d');
     // Sem repintura de esqueletos durante a troca de período.
     expect(el.querySelectorAll('gf-skeleton').length).toBe(0);
-    expect(el.textContent).toContain('Ainda não há equipamentos');
+    expect(el.textContent).toContain('Ainda não há máquinas');
     button(el, 'Mês atual').click();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -289,10 +289,10 @@ describe('Equipamentos', () => {
     const alerts = Array.from(el.querySelectorAll('gf-alert'));
     expect(alerts.length).toBe(2);
     expect(el.textContent).toContain(
-      'Existem 2 marcações futuras associadas a este equipamento em manutenção.',
+      'Existem 2 marcações futuras associadas a esta máquina em manutenção.',
     );
     expect(el.textContent).toContain(
-      'Existe 1 marcação futura associada a este equipamento em manutenção.',
+      'Existe 1 marcação futura associada a esta máquina em manutenção.',
     );
     const badges = Array.from(el.querySelectorAll('article gf-badge')).map((b) =>
       b.textContent?.trim(),
@@ -305,7 +305,7 @@ describe('Equipamentos', () => {
       of({ id: 'eq-new', name: 'Nova máquina', active: true, inMaintenance: true, version: 1 }),
     );
     const { fixture, el } = await render();
-    button(el, 'Novo equipamento').click();
+    button(el, 'Nova máquina').click();
     fixture.detectChanges();
     const form = el.querySelector<HTMLFormElement>('form')!;
     const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
@@ -333,7 +333,7 @@ describe('Equipamentos', () => {
 
   it('criação só oferece estados ativos e envia um único POST', async () => {
     const { fixture, el } = await render();
-    button(el, 'Novo equipamento').click();
+    button(el, 'Nova máquina').click();
     fixture.detectChanges();
     const form = el.querySelector<HTMLFormElement>('form')!;
     const state = form.querySelector<HTMLSelectElement>('select[formcontrolname="state"]')!;
@@ -546,7 +546,7 @@ describe('Equipamentos', () => {
     const pending = new Subject<Equipment>();
     api.saveEquipment.mockReturnValue(pending);
     const { fixture, el } = await render();
-    button(el, 'Novo equipamento').click();
+    button(el, 'Nova máquina').click();
     fixture.detectChanges();
     const form = el.querySelector<HTMLFormElement>('form')!;
     const name = form.querySelector<HTMLInputElement>('input[formcontrolname="name"]')!;
@@ -559,7 +559,7 @@ describe('Equipamentos', () => {
       form.querySelector<HTMLButtonElement>('button[type="submit"]')?.textContent?.trim(),
     ).toBe('A adicionar…');
     expect(button(el, 'Editar').disabled).toBe(true);
-    expect(button(el, 'Novo equipamento').disabled).toBe(true);
+    expect(button(el, 'Nova máquina').disabled).toBe(true);
     button(el, 'Editar').click();
     fixture.detectChanges();
     // O formulário aberto continua a ser o rascunho que iniciou o pedido.
@@ -642,8 +642,8 @@ describe('Equipamentos', () => {
   it('mostra estado vazio com ação para criar o primeiro equipamento', async () => {
     api.equipmentUtilization.mockReturnValue(of(report([])));
     const { fixture, el } = await render();
-    expect(el.textContent).toContain('Ainda não há equipamentos');
-    button(el, 'Novo equipamento').click();
+    expect(el.textContent).toContain('Ainda não há máquinas');
+    button(el, 'Nova máquina').click();
     fixture.detectChanges();
     expect(el.querySelector('input[formcontrolname="name"]')).not.toBeNull();
   });

@@ -45,4 +45,29 @@ describe('TeamApi', () => {
     expect(delReq.request.method).toBe('DELETE');
     delReq.flush(null, { status: 204, statusText: 'No Content' });
   });
+
+  it('envia o papel inicial opcional ao criar membro de equipa', () => {
+    api
+      .create({
+        name: 'Rita',
+        username: 'rita',
+        password: 'InitialPassword123!',
+        transferBufferMinutes: 0,
+        establishmentId: 'est-1',
+        role: 'Reception',
+      })
+      .subscribe();
+    const req = http.expectOne({ url: '/api/team/members', method: 'POST' });
+    expect(req.request.body.role).toBe('Reception');
+    req.flush({
+      id: 'm1',
+      userId: 'u1',
+      name: 'Rita',
+      username: 'rita',
+      active: true,
+      transferBufferMinutes: 0,
+      version: 1,
+      assignments: [],
+    });
+  });
 });

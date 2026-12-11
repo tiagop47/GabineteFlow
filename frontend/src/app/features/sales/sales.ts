@@ -9,7 +9,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, catchError, firstValueFrom, switchMap, timer } from 'rxjs';
 import { Session } from '../../core/auth';
@@ -95,6 +95,8 @@ export class Sales implements OnInit, PosDraft {
   private readonly api = inject(ClinicApi);
   private readonly packs = inject(SessionPacksApi);
   private readonly store = inject(SaleRecoveryStore);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
 
@@ -140,12 +142,14 @@ export class Sales implements OnInit, PosDraft {
   protected readonly recoveryUnreadable = signal(false);
   protected readonly unreadableRecoveryKey = signal<string | null>(null);
   protected readonly recoveryNote = signal('');
+  protected readonly preselectNotice = signal('');
   protected readonly recoveryAction = signal<'verifying' | 'retrying' | null>(null);
   protected readonly packTemplates = signal<SessionPackTemplate[]>([]);
   protected readonly packTemplatesLoading = signal(true);
   protected readonly packTemplatesFailed = signal(false);
   private readonly compact = compactScreen();
   private readonly requestedPage = signal(1);
+  private preselectRequestId = 0;
   private destroyed = false;
 
   // Kept until the sale is confirmed, so a retry after a lost response cannot charge twice.
@@ -382,6 +386,9 @@ export class Sales implements OnInit, PosDraft {
         this.searchingPatients.set(false);
       });
     this.restoreAttempt();
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      void this.handleClienteQueryParam(params.get('cliente'));
+    });
     void this.load();
   }
 
@@ -654,6 +661,8 @@ export class Sales implements OnInit, PosDraft {
 
   protected choosePatient(patient: Patient | null): void {
     if (this.frozen()) return;
+    this.preselectRequestId++;
+    this.preselectNotice.set('');
     this.patient.set(patient);
     this.resetPatientDialog();
     this.saleKey = crypto.randomUUID();
@@ -676,8 +685,7 @@ export class Sales implements OnInit, PosDraft {
     if (this.busy() || this.packTemplatesLoading() || this.recoveryUnreadable()) return;
     const context = this.context();
     if (!context) {
-      const message = 'Não foi possível identificar o gabinete. Atualize a página.';
-      this.paymentError.set(message);
+      this.paymentError.set('Não foi possível identificar o gabinete. Atualize a página.');
       return;
     }
     const stored = this.pending();
@@ -686,36 +694,45 @@ export class Sales implements OnInit, PosDraft {
       return;
     }
     const attempt = stored ?? { key: this.saleKey, body: this.body() };
+    const packError = this.missingPackPatientError(attempt, stored !== null);
+    if (packError) {
+      this.paymentError.set(packError);
+      return;
+    }
+    if (!stored && !this.freezeNewAttempt(context, attempt)) return;
+    await this.submitAttempt(attempt, stored !== null);
+  }
+
+  private missingPackPatientError(attempt: SaleAttempt, fromRecovery: boolean): string | null {
     // Packs always need a patient: the backend rejects the sale without one. A frozen
     // intention keeps the body it was recorded with; a failed template read cannot rule
     // a pack out, so a new sale then requires a patient.
-    const unknownTemplates = !stored && this.packTemplatesFailed();
-    const needsPatient =
-      attempt.body.items.length > 0 &&
-      (unknownTemplates ||
-        attempt.body.items.some((item) => this.packSessionsByArticle().has(item.articleId)));
-    if (!attempt.body.patientId && needsPatient) {
-      this.paymentError.set(
-        unknownTemplates
-          ? 'Não foi possível verificar os packs de sessões. Selecione um cliente para continuar.'
-          : 'Selecione um cliente para vender um pack de sessões.',
-      );
-      return;
+    if (attempt.body.patientId || !attempt.body.items.length) return null;
+    const unknownTemplates = !fromRecovery && this.packTemplatesFailed();
+    const hasPack = attempt.body.items.some((item) =>
+      this.packSessionsByArticle().has(item.articleId),
+    );
+    if (!unknownTemplates && !hasPack) return null;
+    return unknownTemplates
+      ? 'Não foi possível verificar os packs de sessões. Selecione um cliente para continuar.'
+      : 'Selecione um cliente para vender um pack de sessões.';
+  }
+
+  private freezeNewAttempt(context: RecoveryContext, attempt: SaleAttempt): boolean {
+    if (!this.cart().length) return false;
+    try {
+      // Persist the intention before the request: a lost response must stay repeatable.
+      this.store.save(context.userId, context.clinicId, attempt);
+    } catch {
+      this.paymentError.set('Não foi possível guardar a venda para recuperação; nada foi enviado.');
+      return false;
     }
-    if (!this.pending()) {
-      if (!this.cart().length) return;
-      try {
-        // Persist the intention before the request: a lost response must stay repeatable.
-        this.store.save(context.userId, context.clinicId, attempt);
-      } catch {
-        this.paymentError.set(
-          'Não foi possível guardar a venda para recuperação; nada foi enviado.',
-        );
-        return;
-      }
-      this.recoveryContext = context;
-      this.pending.set(attempt);
-    }
+    this.recoveryContext = context;
+    this.pending.set(attempt);
+    return true;
+  }
+
+  private async submitAttempt(attempt: SaleAttempt, fromRecovery: boolean): Promise<void> {
     this.busy.set(true);
     this.recoveryAction.set('retrying');
     this.paymentError.set('');
@@ -723,7 +740,7 @@ export class Sales implements OnInit, PosDraft {
       const sale = await firstValueFrom(this.api.sell(attempt.body, attempt.key));
       this.confirm(sale, attempt.key);
     } catch (error) {
-      await this.settle(error, stored !== null);
+      await this.settle(error, fromRecovery);
     } finally {
       if (!this.destroyed) {
         this.busy.set(false);
@@ -812,6 +829,7 @@ export class Sales implements OnInit, PosDraft {
     this.paying.set(false);
     this.paymentError.set('');
     this.recoveryNote.set('');
+    this.preselectNotice.set('');
     this.cart.set([]);
     this.patient.set(null);
     this.saleKey = crypto.randomUUID();
@@ -891,7 +909,57 @@ export class Sales implements OnInit, PosDraft {
     };
   }
 
+  private async handleClienteQueryParam(rawId: string | null): Promise<void> {
+    const clientId = rawId?.trim() ?? '';
+    if (!clientId) return;
+    // Strip the patient ID immediately so it does not remain in the URL or browser history.
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { cliente: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    if (this.hasOpenSaleOrRecovery(clientId)) {
+      this.preselectNotice.set(this.ignoredPreselectMessage());
+      return;
+    }
+    if (this.patient()?.id === clientId) return;
+    const requestId = ++this.preselectRequestId;
+    try {
+      const loaded = await firstValueFrom(this.api.patient(clientId));
+      if (this.destroyed || requestId !== this.preselectRequestId) return;
+      if (this.hasOpenSaleOrRecovery(clientId)) {
+        this.preselectNotice.set(this.ignoredPreselectMessage());
+        return;
+      }
+      if (!loaded.active) {
+        this.preselectNotice.set('O cliente indicado está inativo e não foi pré-selecionado.');
+        return;
+      }
+      this.preselectNotice.set('');
+      this.patient.set(loaded);
+      this.saleKey = crypto.randomUUID();
+    } catch {
+      if (this.destroyed || requestId !== this.preselectRequestId) return;
+      this.preselectNotice.set('Não foi possível pré-selecionar o cliente indicado.');
+    }
+  }
+
+  private hasOpenSaleOrRecovery(incomingClientId: string): boolean {
+    if (this.frozen()) return true;
+    if (this.cart().length > 0) return true;
+    const current = this.patient();
+    return current !== null && current.id !== incomingClientId;
+  }
+
+  private ignoredPreselectMessage(): string {
+    return this.frozen()
+      ? 'Existe uma venda por recuperar; o cliente da ligação foi ignorado.'
+      : 'Já existe uma venda em curso; o cliente atual foi mantido.';
+  }
+
   private changeBasket(change: (cart: CartLine[]) => CartLine[]): void {
+    this.preselectNotice.set('');
     this.cart.update(change);
     this.saleKey = crypto.randomUUID();
   }

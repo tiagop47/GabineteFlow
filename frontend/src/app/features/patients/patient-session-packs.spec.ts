@@ -2,12 +2,13 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
 import { Session } from '../../core/auth';
 import { User } from '../../core/models';
 import { ToastService } from '../../shared/ui/toast';
 import { PatientSessionPacks } from './patient-session-packs';
 
-function userWith(roles: string[]): User {
+function userWith(roles: string[], capabilities?: string[]): User {
   return {
     id: 'user-1',
     name: 'Utilizador de teste',
@@ -15,18 +16,25 @@ function userWith(roles: string[]): User {
     clinicId: 'clinic-1',
     clinicName: 'Gabinete Central',
     timeZone: 'Europe/Lisbon',
+    capabilities,
   };
 }
 
-function setup(roles: string[]) {
+function setup(roles: string[], capabilities?: string[]) {
+  const user = userWith(roles, capabilities);
   const session = {
-    user: signal<User | null>(userWith(roles)),
+    user: signal<User | null>(user),
     isAdmin: () => roles.includes('Admin'),
+    can: (capability: string) =>
+      user.capabilities !== undefined
+        ? user.capabilities.includes(capability)
+        : roles.includes('Admin') || roles.includes('Reception'),
     timeZone: () => 'Europe/Lisbon',
   };
   TestBed.configureTestingModule({
     imports: [PatientSessionPacks],
     providers: [
+      provideRouter([]),
       provideHttpClient(),
       provideHttpClientTesting(),
       { provide: Session, useValue: session },
@@ -264,5 +272,63 @@ describe('Packs de sessões do cliente', () => {
     expect(fixture.componentInstance['adjustError']()).toContain('alterado por outra pessoa');
     http.verify();
     fixture.destroy();
+  });
+
+  it('mostra ligação «Vender pack» para /vendas?cliente=<id> no cabeçalho e no estado vazio para quem pode vender', async () => {
+    const { fixture } = setup(['Reception'], ['Patients.Manage', 'Finance.Read']);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/session-packs/patients/patient-1').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('a')).filter(
+      (a) => a.textContent?.trim() === 'Vender pack',
+    );
+    expect(links.length).toBe(2);
+    for (const link of links) {
+      expect(link.getAttribute('href')).toBe('/vendas?cliente=patient-1');
+    }
+    expect(el.querySelector('header a[href="/vendas?cliente=patient-1"]')).not.toBeNull();
+    expect(el.querySelector('gf-empty-state a[href="/vendas?cliente=patient-1"]')).not.toBeNull();
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('oculta «Vender pack» para utilizadores sem permissão de vendas e para clientes inativos', async () => {
+    const { fixture } = setup(['Reception'], ['Patients.Manage']);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/session-packs/patients/patient-1').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('a[href^="/vendas"]')).toBeNull();
+    http.verify();
+    fixture.destroy();
+
+    TestBed.resetTestingModule();
+    const inactive = setup(['Admin'], ['Patients.Manage', 'Finance.Read']);
+    inactive.fixture.componentRef.setInput('patient', {
+      id: 'patient-1',
+      name: 'Cliente Arquivado',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: false,
+    });
+    inactive.fixture.detectChanges();
+    const http2 = TestBed.inject(HttpTestingController);
+    http2.expectOne('/api/session-packs/patients/patient-1').flush([]);
+    inactive.fixture.detectChanges();
+    await inactive.fixture.whenStable();
+    inactive.fixture.detectChanges();
+    expect(
+      (inactive.fixture.nativeElement as HTMLElement).querySelector('a[href^="/vendas"]'),
+    ).toBeNull();
+    http2.verify();
+    inactive.fixture.destroy();
   });
 });
