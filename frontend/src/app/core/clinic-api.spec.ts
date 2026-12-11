@@ -35,7 +35,7 @@ describe('ClinicApi', () => {
     http.verify();
   });
 
-  it('omite archived por omissão em patientsPage e envia archived=true quando pedido', () => {
+  it('envia POST /api/patients/search sem termo no URL em patientsPage e omite archived por omissão', () => {
     TestBed.configureTestingModule({
       providers: [provideHttpClient(), provideHttpClientTesting()],
     });
@@ -45,24 +45,62 @@ describe('ClinicApi', () => {
     api.patientsPage('Ana', 1, 10).subscribe();
     const normalReq = http.expectOne(
       (req) =>
-        req.method === 'GET' &&
-        req.url === '/api/patients/page' &&
-        req.params.get('query') === 'Ana' &&
-        req.params.get('page') === '1' &&
-        req.params.get('pageSize') === '10' &&
-        !req.params.has('archived'),
+        req.method === 'POST' &&
+        req.url === '/api/patients/search' &&
+        req.params.keys().length === 0,
     );
+    expect(normalReq.request.body).toEqual({ query: 'Ana', page: 1, pageSize: 10 });
     normalReq.flush({ items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 1 });
 
     api.patientsPage('', 2, 10, true).subscribe();
     const archivedReq = http.expectOne(
       (req) =>
-        req.method === 'GET' &&
-        req.url === '/api/patients/page' &&
-        req.params.get('page') === '2' &&
-        req.params.get('archived') === 'true',
+        req.method === 'POST' &&
+        req.url === '/api/patients/search' &&
+        req.params.keys().length === 0,
     );
+    expect(archivedReq.request.body).toEqual({ query: '', page: 2, pageSize: 10, archived: true });
     archivedReq.flush({ items: [], page: 2, pageSize: 10, totalCount: 0, totalPages: 1 });
+
+    http.verify();
+  });
+
+  it('envia POST sem termo no URL em patients e bookingPatients', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+
+    let matched: unknown[] = [];
+    api.patients('912345678', 1).subscribe((items) => {
+      matched = items;
+    });
+    const searchReq = http.expectOne(
+      (req) =>
+        req.method === 'POST' &&
+        req.url === '/api/patients/search' &&
+        req.params.keys().length === 0,
+    );
+    expect(searchReq.request.body).toEqual({ query: '912345678', page: 1, pageSize: 30 });
+    searchReq.flush({
+      items: [{ id: 'p-1', name: 'Ana Teste' }],
+      page: 1,
+      pageSize: 30,
+      totalCount: 1,
+      totalPages: 1,
+    });
+    expect(matched).toEqual([{ id: 'p-1', name: 'Ana Teste' }]);
+
+    api.bookingPatients('Ana').subscribe();
+    const optionsReq = http.expectOne(
+      (req) =>
+        req.method === 'POST' &&
+        req.url === '/api/appointments/patient-options/search' &&
+        req.params.keys().length === 0,
+    );
+    expect(optionsReq.request.body).toEqual({ query: 'Ana' });
+    optionsReq.flush([]);
 
     http.verify();
   });

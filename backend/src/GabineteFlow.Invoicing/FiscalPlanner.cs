@@ -215,17 +215,70 @@ public sealed class FiscalPlanner(
         // A live lease remains fenced even when a void records its request during a provider call.
         Transition(Db, document, state, "VoidRequested", now, actor);
         if (state == FiscalState.Issued)
-            AddCredit(Db, document, now, actor);
+        {
+            var originalLines = await Db.Set<FiscalDocumentLine>()
+                .AsNoTracking()
+                .Where(x => x.FiscalDocumentId == document.Id)
+                .OrderBy(x => x.Position)
+                .ToListAsync(ct);
+            AddCredit(Db, document, originalLines, now, actor);
+        }
     }
 
-    internal static void AddCredit(DbContext db, FiscalDocument original, DateTimeOffset now, string actor)
+    internal static FiscalPayload BuildCreditPayload(
+        FiscalDocument original,
+        IReadOnlyList<FiscalDocumentLine> originalLines
+    )
     {
-        var payload = original.Payload with
+        if (original.ProviderDocumentId is not long relatedDocumentId || relatedDocumentId <= 0)
+            throw new InvalidOperationException(
+                "Cannot plan a credit note without the original provider document id."
+            );
+
+        var originalPayload = original.Payload;
+        if (originalPayload.Lines.Length == 0 || originalLines.Count != originalPayload.Lines.Length)
+            throw new InvalidOperationException(
+                "The saved fiscal lines do not match the original fiscal payload."
+            );
+
+        var seenProductIds = new HashSet<long>();
+        var creditLines = new FiscalPayloadLine[originalPayload.Lines.Length];
+        for (var i = 0; i < originalPayload.Lines.Length; i++)
+        {
+            var stored = originalLines[i];
+            var sourceLine = originalPayload.Lines[i];
+            if (
+                stored.Position != i + 1
+                || stored.ProviderDocumentProductId is not long relatedProductId
+                || relatedProductId <= 0
+                || !seenProductIds.Add(relatedProductId)
+                || !FiscalDocument.MatchesLine(sourceLine, stored)
+            )
+                throw new InvalidOperationException(
+                    "The original fiscal lines do not carry valid, unique provider product ids."
+                );
+
+            creditLines[i] = sourceLine with { RelatedProviderDocumentProductId = relatedProductId };
+        }
+
+        return originalPayload with
         {
             Type = FiscalDocumentType.CreditNote,
             PaymentMethod = null,
-            RelatedProviderDocumentId = original.ProviderDocumentId,
+            RelatedProviderDocumentId = relatedDocumentId,
+            Lines = creditLines,
         };
+    }
+
+    internal static void AddCredit(
+        DbContext db,
+        FiscalDocument original,
+        IReadOnlyList<FiscalDocumentLine> originalLines,
+        DateTimeOffset now,
+        string actor
+    )
+    {
+        var payload = BuildCreditPayload(original, originalLines);
         var credit = new FiscalDocument
         {
             OrganizationId = original.OrganizationId,
