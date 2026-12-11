@@ -27,7 +27,7 @@ import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient, Practitioner, Service } from '../../core/models';
 import { errorDetails } from '../../core/errors';
-import { toInstant } from '../../core/clinic-time';
+import { localDate, toInstant } from '../../core/clinic-time';
 import { ListPages, paged } from '../../shared/paged';
 import { Dialog } from '../../shared/dialog';
 import { ErrorReference } from '../../shared/error-reference';
@@ -103,6 +103,8 @@ export class SmartScheduling {
   protected readonly formError = signal('');
   protected readonly formErrorRef = signal<string | null>(null);
   protected readonly formErrors = signal<WaitlistFormErrors>({});
+  protected readonly patientSearchError = signal('');
+  protected readonly patientSearchErrorRef = signal<string | null>(null);
   protected readonly vacanciesError = signal('');
   protected readonly vacanciesErrorRef = signal<string | null>(null);
   protected readonly waitlistError = signal('');
@@ -129,7 +131,7 @@ export class SmartScheduling {
   protected readonly page = signal(1);
   protected readonly requestedPage = signal(1);
   protected readonly totalPages = signal(1);
-  protected readonly bookedId = signal<string | null>(null);
+  protected readonly bookedDate = signal<string | null>(null);
   private readonly query = new Subject<string>();
   protected patientId = '';
   protected serviceId = '';
@@ -174,6 +176,8 @@ export class SmartScheduling {
       .pipe(
         distinctUntilChanged(),
         switchMap((query) => {
+          this.patientSearchError.set('');
+          this.patientSearchErrorRef.set(null);
           this.patientId = '';
           this.patients.set([]);
           this.searched.set(false);
@@ -183,7 +187,7 @@ export class SmartScheduling {
             // Cancel the previous request as soon as the search text changes.
             switchMap(() => this.clinic.bookingPatients(query)),
             catchError((e) => {
-              this.setErrorState(this.formError, this.formErrorRef, e);
+              this.setErrorState(this.patientSearchError, this.patientSearchErrorRef, e);
               return of(null);
             }),
           );
@@ -195,8 +199,11 @@ export class SmartScheduling {
           this.searching.set(false);
           this.searched.set(patients !== null);
           this.patients.set(patients ?? []);
+          if (patients?.length === 1) {
+            this.patientId = patients[0].id;
+            this.clearFormFieldError('patientId');
+          }
         },
-        error: (e) => this.setErrorState(this.formError, this.formErrorRef, e),
       });
     this.loadServices();
     this.clinic
@@ -447,10 +454,10 @@ export class SmartScheduling {
     this.busy.set(true);
     this.approvalError.set('');
     this.success.set('');
-    this.bookedId.set(null);
+    this.bookedDate.set(null);
     try {
       const appointment = await firstValueFrom(this.api.approve(suggestion, vacancy.id));
-      this.bookedId.set(appointment.id);
+      this.bookedDate.set(localDate(appointment.startsAt, this.session.timeZone()));
       this.success.set('Marcação criada. A vaga foi ocupada e a entrada ficou tratada.');
       this.clearSelection();
       heading?.focus();

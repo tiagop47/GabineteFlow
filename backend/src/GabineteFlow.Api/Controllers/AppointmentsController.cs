@@ -2,6 +2,7 @@ using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
+using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
@@ -68,12 +69,14 @@ public sealed class AppointmentsController(
     )
     {
         Response.Headers.CacheControl = "no-store";
-        var result = await service.GetAppointmentAsync(
-            context.ClinicId,
-            id,
-            access?.OwnAgendaOnly != true && (enrichXd ?? false),
-            ct
-        );
+        var enrich = access?.OwnAgendaOnly != true && enrichXd == true;
+        var canEnrich =
+            enrich
+            && HttpContext.Features.Get<EstablishmentExecutionContext>() is { } tenant
+            && ModuleCatalog.IsLicensed(tenant.ActiveModules, ModuleCatalog.XdSync);
+        var result = await service.GetAppointmentAsync(context.ClinicId, id, canEnrich, ct);
+        if (enrich && !canEnrich)
+            result = result with { Xd = new("NotAvailable", null, null) };
         SetVersion(result.Appointment.Version);
         return access?.OwnAgendaOnly == true
             ? Ok(

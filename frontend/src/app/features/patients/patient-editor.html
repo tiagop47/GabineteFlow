@@ -36,6 +36,7 @@
         }
       </div>
       <div class="col-span-full min-w-0">
+        @let phoneWarning = invalidPhone();
         <label [attr.for]="domId('phone')">Telefone / Telemóvel</label>
         <div class="flex gap-2">
           <select
@@ -56,13 +57,17 @@
             maxlength="20"
             class="min-w-0 flex-1"
             [attr.aria-invalid]="phoneInvalid || null"
-            [attr.aria-describedby]="phoneInvalid ? domId('phone-error') : null"
+            [attr.aria-describedby]="phoneInvalid ? domId('phone-error') : phoneWarning ? domId('phone-warning') : null"
           />
         </div>
         @if (phoneInvalid) {
         <span class="text-xs text-danger" [id]="domId('phone-error')"
           >{{ fieldError('phone') }}</span
         >
+        } @else if (phoneWarning) {
+        <span class="text-xs text-warning" [id]="domId('phone-warning')">
+          Este número não parece um telemóvel válido; os lembretes SMS podem falhar.
+        </span>
         }
       </div>
       <div class="grid min-w-0 gap-1">
@@ -194,7 +199,11 @@
     </div>
   </form>
   @if (confirmDiscard()) {
-  <gf-dialog title="Descartar cliente?" [busy]="busy()" (closed)="confirmDiscard.set(false)">
+  <gf-dialog
+    [title]="patient() ? 'Descartar alterações?' : 'Descartar cliente?'"
+    [busy]="busy()"
+    (closed)="confirmDiscard.set(false)"
+  >
     <p class="m-0">Os dados que introduziu ainda não foram guardados e serão perdidos.</p>
     <div
       class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
@@ -211,7 +220,7 @@
       <button
         type="button"
         gfButton
-        variant="primary"
+        variant="danger"
         [disabled]="busy()"
         (click)="discardAndClose()"
       >

@@ -174,7 +174,7 @@
         <span class="text-xs font-normal text-muted">
           Os clientes com marcação aceite podem preencher opcionalmente motivo, alergias e medicação
           na Área de cliente. Apenas profissionais com acesso clínico autorizado podem ler o
-          conteúdo.
+          conteúdo. Para ativar, preencha o aviso de privacidade acima.
         </span>
       </span>
     </label>
@@ -200,8 +200,9 @@
     }
 
     <gf-alert tone="info">
-      Só aparecem profissionais com horário configurado em Horários. Os clientes não recebem SMS nem
-      email: a receção confirma cada pedido por telefone e aceita-o na Agenda.
+      Configure a disponibilidade dos profissionais no separador «Serviços e equipa». O cliente
+      confirma o email através de um link de acesso antes de enviar o pedido. O pedido não gera SMS.
+      A receção confirma por telefone e aceita o pedido na Agenda.
     </gf-alert>
 
     @if (showFeedback()) { @if (error()) {

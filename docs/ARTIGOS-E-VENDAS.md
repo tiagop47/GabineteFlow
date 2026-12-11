@@ -21,8 +21,10 @@ Catálogo e POS funcionam com ou sem importação do XD.
 - O fecho usa totais líquidos de cartão e MB WAY (recebimentos menos reembolsos), que podem ser negativos quando se devolvem vendas de dias anteriores. Numerário contado continua não negativo; os limites de valor existentes mantêm-se nos dois sentidos para os totais eletrónicos.
 - Com o fecho de caixa de hoje feito, não se vende nem anula até um Admin o reabrir.
 - Cancelar marcação paga por pack: devolver sessão, limpar pagamento e gravar Restore (marcação/ator/motivo) atomicamente; paciente anonimizado: cancelar sem devolver saldo. Falta mantém consumo; repor cancelada não consome automaticamente. Restore não movimenta caixa.
+- A chave de liquidação por pack identifica a marcação e a escolha original de pack (automática ou explícita). Repetir devolve os totais do consumo original. Mudar a escolha ou a marcação devolve 409. Para consumos antigos sem estes dados, a repetição devolve os totais atuais do pack e recusa um ID explícito diferente do pack consumido.
 - Permissões: vender e consultar para Admin e Receção; profissionais ficam bloqueados por omissão. Gerir artigos e anular só para Admin.
-- RGPD: a exportação inclui vendas associadas ao paciente. Após anonimização, o nome projetado a partir da ficha é «Paciente anonimizado».
+- Venda com pack de sessões: obtém o bloqueio do paciente usado pela anonimização e pelo ajuste de packs (depois do bloqueio do dia de caixa) e só então confirma que a ficha está ativa; uma anonimização concorrente nunca deixa saldo de pack ativo numa ficha anonimizada.
+- RGPD: a exportação inclui todas as vendas do paciente nos gabinetes a que o utilizador tem acesso, sem o teto da listagem. Após anonimização, o nome projetado a partir da ficha é «Paciente anonimizado».
 
 ## API
 
@@ -50,7 +52,9 @@ Ver [tipos e JSON da API](API-TIPOS-E-CONSULTAS.md).
 
 Sessões de pack: +1 Consume, −1 Restore na data local de cada movimento. Cancelar no mesmo dia dá zero; Restore posterior desconta nesse dia (pode ser negativo), preservando dia original. Cancelamentos anteriores conservam consumo original. Dinheiro continua igual à caixa.
 
-O catálogo e a listagem de vendas têm tetos de 5000 e 1000, respetivamente. `POST /api/sales` devolve 201 na criação, 200 com `Idempotency-Replayed` para repetição da mesma intenção e 409 se a chave for reutilizada com outro cesto.
+O catálogo e a listagem de vendas têm tetos de 5000 e 1000, respetivamente. `GET /api/sales?date=` lê o dia civil do gabinete (limites à meia-noite local convertidos para UTC, incluindo dias de mudança de hora). `POST /api/sales` devolve 201 na criação, 200 com `Idempotency-Replayed` para repetição da mesma intenção e 409 se a chave for reutilizada com outro cesto.
+
+O fecho de caixa só impede vendas novas. Uma repetição pode recuperar a venda original mesmo quando o fecho é gravado entre a primeira leitura da chave e a obtenção do bloqueio do dia.
 
 `GET /api/sales/by-key/{key}`: leitura no-store, chave válida 1–64 caracteres como Idempotency-Key; 404 sem venda no gabinete da sessão. Nunca escreve; 404 não cancela intenção.
 

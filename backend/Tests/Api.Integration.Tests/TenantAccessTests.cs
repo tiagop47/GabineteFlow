@@ -9,6 +9,7 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Enums;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
@@ -231,6 +232,133 @@ public sealed class TenantAccessTests
             (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid()
         );
         host.Application.VerifyAll();
+    }
+
+    [Fact]
+    public async Task Revoking_xd_sync_makes_appointment_enrichment_not_available()
+    {
+        using var host = new TenantFactory();
+        using var client = host.Client();
+        var licensed = host.Authorized(modules: [ModuleCatalog.Core, ModuleCatalog.XdSync]);
+        var start = DateTimeOffset.UnixEpoch;
+        var appointment = new AppointmentView(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Paciente de teste",
+            Guid.NewGuid(),
+            "Consulta",
+            Guid.NewGuid(),
+            "Profissional de teste",
+            start,
+            start.AddMinutes(30),
+            20,
+            AppointmentStatus.Scheduled,
+            1,
+            null
+        );
+        var customer = new XdCustomer(7, "C7", "Paciente XD", null, null, null, false);
+        host.Application.Setup(x =>
+                x.GetAppointmentAsync(
+                    host.EstablishmentId,
+                    appointment.Id,
+                    It.IsAny<bool>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                (Guid clinic, Guid id, bool enrich, CancellationToken ct) =>
+                    new AppointmentDetails(
+                        appointment,
+                        enrich ? new("Available", customer, start) : new("NotRequested", null, start)
+                    )
+            );
+        var route = $"/api/appointments/{appointment.Id}?enrichXd=true";
+
+        host.Resolve(licensed);
+        var before = await client.GetFromJsonAsync<JsonElement>(route);
+        Assert.Equal("Available", before.GetProperty("xd").GetProperty("status").GetString());
+        Assert.Equal(
+            customer.Id,
+            before.GetProperty("xd").GetProperty("customer").GetProperty("id").GetInt32()
+        );
+
+        host.Resolve(
+            licensed with
+            {
+                Context = licensed.Context! with
+                {
+                    ActiveModules = new HashSet<string> { ModuleCatalog.Core },
+                },
+            }
+        );
+        var after = await client.GetFromJsonAsync<JsonElement>(route);
+        Assert.Equal(appointment.Id, after.GetProperty("appointment").GetProperty("id").GetGuid());
+        var xd = after.GetProperty("xd");
+        Assert.Equal("NotAvailable", xd.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, xd.GetProperty("customer").ValueKind);
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.Created)]
+    [InlineData(false, HttpStatusCode.NoContent)]
+    public async Task Revoking_xd_sync_blocks_patient_import_and_link(
+        bool import,
+        HttpStatusCode licensedStatus
+    )
+    {
+        using var host = new TenantFactory();
+        using var client = host.Client();
+        var licensed = host.Authorized(modules: [ModuleCatalog.Core, ModuleCatalog.XdSync]);
+        var context = new ClinicContext(host.EstablishmentId, "actor");
+        var patientId = Guid.NewGuid();
+        const int customerId = 7;
+        host.Application.Setup(x => x.ImportPatientAsync(context, customerId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new PatientView(
+                    patientId,
+                    licensed.Context!.OrganizationId,
+                    "Paciente de teste",
+                    null,
+                    null,
+                    null,
+                    true,
+                    DateTimeOffset.UnixEpoch
+                )
+            );
+        host.Application.Setup(x =>
+                x.LinkPatientAsync(context, patientId, customerId, It.IsAny<CancellationToken>())
+            )
+            .Returns(Task.CompletedTask);
+        var route = import ? "/api/patients/import-from-xd" : $"/api/patients/{patientId}/xd-reference";
+        async Task<HttpResponseMessage> Send()
+        {
+            var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
+            using var request = new HttpRequestMessage(import ? HttpMethod.Post : HttpMethod.Put, route)
+            {
+                Content = JsonContent.Create(new XdCustomerRequest(customerId)),
+            };
+            request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+            return await client.SendAsync(request);
+        }
+
+        host.Resolve(licensed);
+        using var before = await Send();
+        Assert.Equal(licensedStatus, before.StatusCode);
+
+        host.Resolve(
+            licensed with
+            {
+                Context = licensed.Context! with
+                {
+                    ActiveModules = new HashSet<string> { ModuleCatalog.Core },
+                },
+            }
+        );
+        using var after = await Send();
+        Assert.Equal(HttpStatusCode.Forbidden, after.StatusCode);
+        var error = await after.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ModuleNotLicensed", error.GetProperty("code").GetString());
+        Assert.Equal(ModuleCatalog.XdSync, error.GetProperty("module").GetString());
     }
 
     [Fact]

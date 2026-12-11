@@ -23,13 +23,13 @@ public sealed class PatientPrivacyRepository(
     }
 
     public async Task<IReadOnlyList<XdContactExport>> XdContactsAsync(
-        Guid clinicId,
+        IReadOnlyCollection<Guid> clinicIds,
         Guid patientId,
         CancellationToken ct
     ) => (
             await db
                 .XdContactStates.AsNoTracking()
-                .Where(x => x.ClinicId == clinicId && x.Reference.PatientId == patientId)
+                .Where(x => clinicIds.Contains(x.ClinicId) && x.Reference.PatientId == patientId)
                 .OrderBy(x => x.Reference.CustomerId)
                 .ThenBy(x => x.Field)
                 .Select(x => new
@@ -188,6 +188,7 @@ public sealed class PatientPrivacyRepository(
         // Runs inside the transaction after patient/message locks so the atomic upsert handles concurrent updates.
         await preferences.WithdrawAllAsync(organizationId, patientId, context.ActorId, ct);
         await communications.ErasePatientMessagesAsync(organizationId, patientId, ct);
+        await EraseOperationalTextAsync(organizationId, patientId, ct);
         // Open tablet sessions end in every workspace. Signed proofs are kept intact with restricted access
         // until the legal retention decision (docs/ASSINATURAS.md).
         var signingClosedAt = clock.GetUtcNow();
@@ -221,6 +222,7 @@ public sealed class PatientPrivacyRepository(
                 EF.Property<Guid>(x, "OrganizationId") == organizationId
                 && x.PatientId == patientId
                 && x.Reason != null
+                && x.Kind != SessionPackLedgerKind.Consume
             )
             .ExecuteUpdateAsync(x => x.SetProperty(e => e.Reason, (string?)null), ct);
         // Pre-intakes hold art. 9 data: anonymize every row of this patient in the organization, in place.
@@ -283,5 +285,36 @@ public sealed class PatientPrivacyRepository(
             throw new StaleVersionException();
         }
         return patient.Version;
+    }
+
+    private async Task EraseOperationalTextAsync(Guid organizationId, Guid patientId, CancellationToken ct)
+    {
+        await db
+            .Appointments.Where(x =>
+                x.OrganizationId == organizationId
+                && x.PatientId == patientId
+                && x.AdministrativeNotes != null
+            )
+            .ExecuteUpdateAsync(
+                x =>
+                    x.SetProperty(a => a.AdministrativeNotes, (string?)null)
+                        .SetProperty(a => a.Version, a => a.Version + 1),
+                ct
+            );
+        await db
+            .CashMovements.Where(x =>
+                EF.Property<Guid>(x, "OrganizationId") == organizationId
+                && x.PatientId == patientId
+                && x.AppointmentId == null
+                && x.SaleId == null
+            )
+            .ExecuteUpdateAsync(x => x.SetProperty(m => m.Description, "Descrição anonimizada"), ct);
+        await db
+            .Sales.Where(x =>
+                EF.Property<Guid>(x, "OrganizationId") == organizationId
+                && x.PatientId == patientId
+                && x.VoidReason != null
+            )
+            .ExecuteUpdateAsync(x => x.SetProperty(s => s.VoidReason, "Motivo anonimizado"), ct);
     }
 }

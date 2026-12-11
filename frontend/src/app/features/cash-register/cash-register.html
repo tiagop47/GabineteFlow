@@ -551,7 +551,15 @@
       <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
         <label>
           Valor (€)
-          <input gfField type="number" step="0.01" min="0.01" formControlName="amount" required />
+          <input
+            gfField
+            type="number"
+            inputmode="decimal"
+            step="0.01"
+            min="0.01"
+            formControlName="amount"
+            required
+          />
         </label>
 
         @let notes = manualForm.controls.notes; @let notesInvalid = notes.touched && notes.invalid;
@@ -698,6 +706,7 @@
         type="number"
         step="0.01"
         min="0"
+        inputmode="decimal"
         max="999999.99"
         required
         [disabled]="busy()"

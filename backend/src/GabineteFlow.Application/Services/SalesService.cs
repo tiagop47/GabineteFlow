@@ -118,15 +118,9 @@ public sealed class SalesService(ISalesRepository store, IClinicRepository clini
         CancellationToken ct
     )
     {
-        var zone = await ClinicZoneAsync(clinic, ct);
-        var start = date.ToDateTime(TimeOnly.MinValue);
-        var end = date.AddDays(1).ToDateTime(TimeOnly.MinValue);
-        return await store.ListSalesAsync(
-            clinic,
-            new DateTimeOffset(start, zone.GetUtcOffset(start)),
-            new DateTimeOffset(end, zone.GetUtcOffset(end)),
-            ct
-        );
+        // timestamptz parameters must be UTC; the local offset is rejected by Npgsql in summer time.
+        var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(date, await ClinicZoneAsync(clinic, ct));
+        return await store.ListSalesAsync(clinic, fromUtc, toUtc, ct);
     }
 
     public async Task<IReadOnlyList<SaleView>> ListPatientSalesAsync(

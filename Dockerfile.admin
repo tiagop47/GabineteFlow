@@ -6,13 +6,13 @@ COPY frontend/scripts/ ./scripts/
 COPY backend/src/GabineteFlow.Admin.Api/Pages/ /backend/src/GabineteFlow.Admin.Api/Pages/
 RUN npm run build:admin
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0.401 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405 AS build
 WORKDIR /source/backend
 COPY backend/ ./
 COPY --from=assets /backend/src/GabineteFlow.Admin.Api/wwwroot/css/admin.css ./src/GabineteFlow.Admin.Api/wwwroot/css/admin.css
 RUN dotnet publish src/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj -c Release --no-self-contained -p:UseAppHost=false -o /publish --nologo
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.13 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16 AS runtime
 WORKDIR /app
 ENV ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=https://+:8443
 COPY --from=build --chown=app:app /publish/ ./

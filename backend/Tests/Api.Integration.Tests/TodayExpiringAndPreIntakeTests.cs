@@ -6,12 +6,15 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Infrastructure.Services;
 using GabineteFlow.Scheduling.Availability;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -117,6 +120,51 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
         using var practitioner = await Login(practitionerUsername);
         var practitionerJson = await practitioner.GetFromJsonAsync<JsonElement>("/api/today");
         Assert.Equal(JsonValueKind.Null, practitionerJson.GetProperty("expiringPacks").ValueKind);
+    }
+
+    [PostgresFact]
+    public async Task Purging_pre_intake_persists_the_erasure_and_releases_the_batch_from_tracking()
+    {
+        var now = new DateTimeOffset(2021, 1, 15, 9, 0, 0, TimeSpan.Zero);
+        var clinic = fixture.ClinicId;
+        var organization = await OrganizationIdAsync(clinic);
+        var patient = await CreatePatientAsync(organization, "Paciente Retenção");
+        var practitioner = await CreateBookablePractitionerAsync();
+        var service = await CreateServiceAsync(clinic, "Consulta Retenção");
+        const string owner = "portal-owner-retention";
+        var appointment = await CreateOnlineAppointmentAsync(
+            clinic,
+            organization,
+            patient,
+            service,
+            practitioner,
+            now.AddDays(-40),
+            owner,
+            pendingApproval: false,
+            status: AppointmentStatus.Cancelled
+        );
+        await CreateSubmittedPreIntakeAsync(clinic, organization, appointment, patient, owner);
+        await using var owned = fixture.Factory.Services.CreateAsyncScope();
+        var db = owned.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var retainedScope = new Mock<IServiceScope>();
+        retainedScope.SetupGet(x => x.ServiceProvider).Returns(owned.ServiceProvider);
+        var scopeFactory = new Mock<IServiceScopeFactory>();
+        scopeFactory.Setup(x => x.CreateScope()).Returns(retainedScope.Object);
+        using var retention = new DataRetentionService(
+            scopeFactory.Object,
+            new ConfigurationBuilder().Build(),
+            new FixedClock(now),
+            NullLogger<DataRetentionService>.Instance
+        );
+
+        await retention.RunOnceAsync(default);
+
+        Assert.Empty(db.ChangeTracker.Entries<AppointmentPreIntake>());
+        var stored = await db
+            .AppointmentPreIntakes.AsNoTracking()
+            .SingleAsync(x => x.AppointmentId == appointment);
+        Assert.Equal(PreIntakeStatus.Purged, stored.Status);
+        Assert.Null(stored.MainReason);
     }
 
     [PostgresFact]
@@ -368,8 +416,11 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
         appointment.MarkOnlineRequest(startsAt.AddMinutes(-30), portalOwnerId);
         if (!pendingApproval)
             appointment.ApproveOnlineRequest();
-        if (status == AppointmentStatus.Confirmed && !appointment.PendingApproval)
-            appointment.Transition(AppointmentStatus.Confirmed, startsAt.AddMinutes(-5));
+        if (
+            status is AppointmentStatus.Confirmed or AppointmentStatus.Cancelled
+            && !appointment.PendingApproval
+        )
+            appointment.Transition(status, startsAt.AddMinutes(-5));
         db.Appointments.Add(appointment);
         await db.SaveChangesAsync();
         return appointment.Id;

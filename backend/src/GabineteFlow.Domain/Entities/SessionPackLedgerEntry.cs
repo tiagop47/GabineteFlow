@@ -74,7 +74,8 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
         string idempotencyKey,
         int balanceAfter,
         string actorId,
-        DateTimeOffset at
+        DateTimeOffset at,
+        string? settlementSnapshot = null
     ) =>
         new(
             clinicId,
@@ -86,7 +87,8 @@ public sealed class SessionPackLedgerEntry : ClinicEntity
             actorId,
             at,
             appointmentId: appointmentId,
-            idempotencyKey: idempotencyKey
+            idempotencyKey: idempotencyKey,
+            reason: settlementSnapshot
         );
 
     public static SessionPackLedgerEntry VoidPack(

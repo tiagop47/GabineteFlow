@@ -117,6 +117,8 @@ internal sealed class SendSafeguards(
     )
     {
         var (organizationLimit, platformLimit) = limits.For(channel);
+        if (units <= 0 || units > organizationLimit || units > platformLimit)
+            return false;
         var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -270,13 +272,11 @@ internal sealed class SendSafeguards(
         CancellationToken ct
     )
     {
-        if (units > limit)
-            return false;
         await using var command = new NpgsqlCommand(
             $"""
             INSERT INTO {Quotas} ("Scope", "Channel", "Day", "Used") VALUES ($1, $2, $3, $4)
             ON CONFLICT ("Scope", "Channel", "Day") DO UPDATE SET "Used" = {Quotas}."Used" + $4
-            WHERE {Quotas}."Used" + $4 <= $5
+            WHERE {Quotas}."Used" <= $5 - $4
             """,
             connection,
             transaction

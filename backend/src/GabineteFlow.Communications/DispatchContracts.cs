@@ -50,8 +50,8 @@ internal interface IDeliveryGate
 /// overridable because the provider may change them.</summary>
 internal sealed record SmsPricing(int CreditsPerSegmentPortugal = 1, int CreditsPerSegmentInternational = 4)
 {
-    public int Credits(string msisdn, int segments) =>
-        segments
+    public long Credits(string msisdn, int segments) =>
+        (long)segments
         * (
             msisdn.StartsWith("351", StringComparison.Ordinal)
                 ? CreditsPerSegmentPortugal

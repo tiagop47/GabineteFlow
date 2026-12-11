@@ -60,6 +60,20 @@ public sealed class XdContactRulesTests
     [InlineData("+351 (912) - 000 - 001 --", false)] // longer than the XD column once kept as typed
     public void Only_a_mobile_that_fits_the_xd_column_can_be_written(string value, bool writable) =>
         Assert.Equal(writable, XdContactRules.Writable(XdContactField.Phone, value));
+
+    [Theory]
+    [InlineData(XdContactField.Email, null, true)]
+    [InlineData(XdContactField.Email, " ", true)]
+    [InlineData(XdContactField.Email, "ana@exemplo.pt", true)]
+    [InlineData(XdContactField.Email, "ana@exemplo.pt; joao@exemplo.pt", false)] // two people in one field
+    [InlineData(XdContactField.Email, "ver ficha em papel", false)]
+    [InlineData(XdContactField.Phone, "912000001", true)]
+    [InlineData(XdContactField.Phone, "212000000", false)] // landline
+    public void Only_an_empty_field_or_a_single_contact_of_its_kind_is_overwritten_in_the_xd(
+        XdContactField field,
+        string? target,
+        bool overwritable
+    ) => Assert.Equal(overwritable, XdContactRules.Overwritable(field, target));
 }
 
 public sealed class XdContactStateTests

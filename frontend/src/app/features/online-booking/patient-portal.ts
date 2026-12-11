@@ -119,16 +119,7 @@ import { PublicState } from './public-state';
             [requests]="requests"
             [preIntake]="preIntake"
           ></section>
-          @if (preIntake.preIntakeFor()) {
-            <section
-              gfCard
-              gfPortalPreIntake
-              class="flex flex-col gap-4 p-5"
-              aria-labelledby="pre-intake-title"
-              [preIntake]="preIntake"
-              [requests]="requests"
-            ></section>
-          }
+          <ng-container [ngTemplateOutlet]="preIntakeCard" />
           @if (requests.currentPageRequests(); as result) {
             @if (requests.groupedRequests().past.length) {
               <section
@@ -190,8 +181,23 @@ import { PublicState } from './public-state';
             [access]="access"
             [errorTemplate]="portalError"
           ></section>
+          @if (preIntake.expiredDraft()) {
+            <ng-container [ngTemplateOutlet]="preIntakeCard" />
+          }
         }
       </main>
+      <ng-template #preIntakeCard>
+        @if (preIntake.preIntakeFor()) {
+          <section
+            gfCard
+            gfPortalPreIntake
+            class="flex flex-col gap-4 p-5"
+            aria-labelledby="pre-intake-title"
+            [preIntake]="preIntake"
+            [requests]="requests"
+          ></section>
+        }
+      </ng-template>
       <ng-template #portalError>
         @if (ctx.error(); as message) {
           <p
@@ -217,7 +223,7 @@ export class PatientPortal implements OnInit, OnChanges {
   protected readonly ctx = new PortalContext(this.slug);
   protected readonly requests: PortalRequestsState = new PortalRequestsState(this.ctx, {
     focusHeading: () => this.requestsCard()?.focusHeading(),
-    closePreIntake: () => this.preIntake.closePreIntake(),
+    closePreIntake: (afterClose) => this.preIntake.requestClose(afterClose),
   });
   protected readonly preIntake = new PortalPreIntakeState(this.ctx, this.requests, {
     heading: () => this.preIntakeCard()?.heading(),

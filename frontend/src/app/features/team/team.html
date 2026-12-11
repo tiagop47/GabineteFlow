@@ -53,12 +53,20 @@
   }
   <div class="establishments-grid">
     <div class="establishments-list">
+      @if (establishmentsLoading()) {
+      <h3>Todos os gabinetes</h3>
+      <p class="sr-only" role="status">A carregar os gabinetes.</p>
+      <gf-skeleton shape="block" />
+      } @else if (!establishmentsError()) {
       <h3>Todos os gabinetes ({{ establishments().length }})</h3>
       @for (est of establishments(); track est.id) {
       <div class="establishment-chip">
         <div class="est-info">
           <strong>{{ est.name }}</strong>
-          <small>{{ est.active ? 'Ativo' : 'Suspenso' }} · {{ est.timeZone }}</small>
+          <small
+            >{{ est.active ? 'Ativo' : 'Suspenso' }} · {{ timeZoneLabels[est.timeZone] ||
+            est.timeZone }}</small
+          >
         </div>
         @if (est.id === session.user()?.clinicId) {
         <gf-badge tone="info">Gabinete em uso</gf-badge>
@@ -75,7 +83,7 @@
       </div>
       } @empty {
       <gf-empty-state title="Nenhum gabinete registado para a organização" />
-      }
+      } }
     </div>
     @if (showEstablishmentForm()) {
     <div class="new-establishment-box" id="new-establishment-form">
@@ -92,10 +100,9 @@
         <label
           >Fuso horário
           <select gfField formControlName="timeZone">
-            <option value="Europe/Lisbon">Europe/Lisbon (Portugal Continental)</option>
-            <option value="Atlantic/Madeira">Atlantic/Madeira (Madeira)</option>
-            <option value="Atlantic/Azores">Atlantic/Azores (Açores)</option>
-            <option value="UTC">UTC</option>
+            <option value="Europe/Lisbon">{{ timeZoneLabels['Europe/Lisbon'] }}</option>
+            <option value="Atlantic/Madeira">{{ timeZoneLabels['Atlantic/Madeira'] }}</option>
+            <option value="Atlantic/Azores">{{ timeZoneLabels['Atlantic/Azores'] }}</option>
           </select>
         </label>
         @if (establishmentForm.touched && establishmentForm.invalid) {
@@ -123,10 +130,12 @@
     <label>Nome do gabinete<input gfField formControlName="name" maxlength="100" required /></label>
     <label
       >Fuso horário<select gfField formControlName="timeZone">
-        <option value="Europe/Lisbon">Europe/Lisbon</option>
-        <option value="Atlantic/Madeira">Atlantic/Madeira</option>
-        <option value="Atlantic/Azores">Atlantic/Azores</option>
-        <option value="UTC">UTC</option>
+        <option value="Europe/Lisbon">{{ timeZoneLabels['Europe/Lisbon'] }}</option>
+        <option value="Atlantic/Madeira">{{ timeZoneLabels['Atlantic/Madeira'] }}</option>
+        <option value="Atlantic/Azores">{{ timeZoneLabels['Atlantic/Azores'] }}</option>
+        @if (!timeZoneLabels[est.timeZone]) {
+        <option [value]="est.timeZone">{{ est.timeZone }}</option>
+        }
       </select></label
     >
     <label
@@ -470,7 +479,7 @@
       {{ busy() ? 'A guardar…' : 'Guardar funcionário' }}
     </button>
   </form>
-  <h3>Acessos aos estabelecimentos</h3>
+  <h3>Acessos aos gabinetes</h3>
   @if (mode === 'employees' && establishmentsError(); as failure) {
   <div class="mb-4 flex flex-wrap items-center gap-3">
     <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
@@ -512,7 +521,7 @@
   }
   <form class="edit-grid" [formGroup]="assignmentForm" (ngSubmit)="assign()">
     <label
-      >Estabelecimento<select gfField formControlName="establishmentId">
+      >Gabinete<select gfField formControlName="establishmentId">
         @for (est of establishments(); track est.id) { @if (est.active) {
         <option [value]="est.id">{{ est.name }}</option>
         } }
@@ -589,6 +598,9 @@
         Por omissão, cada funcionário vê e gere apenas a própria agenda; as opções abaixo alargam-no
         em todos os gabinetes da empresa.
       </p>
+      @if (permissionError(); as failure) {
+      <gf-alert tone="danger">{{ failure }}</gf-alert>
+      }
       <div class="permissions">
         <label class="check"
           ><input type="checkbox" checked disabled /> Ver e gerir a própria agenda</label
@@ -600,7 +612,7 @@
             type="checkbox"
             [checked]="hasPermission(member, option.code)"
             [disabled]="busy() || !member.active"
-            (change)="togglePermission(option.code, box.checked)"
+            (change)="togglePermission(option.code, box)"
           />
           {{ option.label }}</label
         >

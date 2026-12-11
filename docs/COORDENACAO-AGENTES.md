@@ -13,6 +13,25 @@
 
 ## Reservas e pedidos
 
+### 2026-12-10 — Codex — Dependências, pesquisa de pacientes e consistência da agenda (concluído)
+
+Âmbito libertado: referências NuGet do backend, pesquisa de pacientes, atividade e atribuições da equipa, atualização de marcações e `AppointmentPreIntakeAsync`. O executor deixou `PUT /api/workspace` para alteração conjunta com o formulário «Gabinete».
+Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria NuGet.org sem resultados, 42 testes da aplicação + 2 do modelo + 40 da API passaram. A regressão unitária da pré-ficha falhou antes e passou depois. Ficaram por executar 17 casos PostgreSQL, incluindo as regressões de pesquisa e agenda. O orquestrador valida o conjunto no gate integral e acompanha as pendências de runtime e configuração em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
+
+### 2026-12-10 — Codex (2 executores, via Claude) — Ronda 2 da análise de 10/12 (concluído)
+
+- **Backend:** «Não enviar» revalida a automação antes do envio; `SCHEDULE_OK` sem estado e estados desconhecidos ficam `Unknown` com código fixo; custo SMS em `long` e quota sem transbordo; duplicado online com dependências fica ativo; repetição de venda resolve a chave sob o bloqueio do dia; repetição de liquidação de pack valida o pack e devolve os totais originais; anonimização limpa notas administrativas, descrições de caixa manuais e motivo de anulação; purga limpa o tracker por lote.
+- **Dívida:** os totais da liquidação ficam em JSON na coluna `Reason` dos movimentos `Consume` (sem migration; ocultos na lista). Passar a coluna própria na próxima migration.
+- **Frontend:** UX-AGENDA-9/10, UX-HOR-1/2, UX-AI-1, UX-HOJE-1, UX-LID-8/9, UX-SIGN-2, telefone no POS, gravação do gabinete na Equipa após falha da sessão, aviso das Comunicações reavaliado. UX-PAT-5 e UX-LID-6 ficam por fazer.
+- **Provas locais:** build sem avisos; Domain 218 e Application 484 testes; CSharpier limpo; Vitest 107 ficheiros; lint 0 erros (29 avisos, teto igual); lint:ui, format:check e build Angular limpos. Testes PostgreSQL/MariaDB escritos e compilados. Gate de 10/12: 3 falhas de integração corrigidas nos testes (limite de 1000 créditos nas tarifas; seed com a auditoria `Patient.CreatedOnline` do portal; teste de repetição com telemóvel próprio, porque partilhava o intervalo de envio do cenário «contact»); `Infrastructure.Integration.Tests` 251 passam.
+- **Dependência:** override `beasties` 0.5.7 (`css-what` 8.1.0); ver ESTADO-PRODUTO.
+
+### 2026-12-10 — Claude (Opus 5.5, orquestrador) — Correções da análise de 10/12 (validação local concluída; gate pendente)
+
+Integrado na árvore principal, sem commit: vendas (janela UTC, bloqueio do paciente, exportação), XD (arquivo, licença, email), SMS (data do aniversário na barreira final), frontend (troca de gabinete, saída, guardas, 28 itens UX das áreas A/B, pesquisa de clientes só em memória), deploy (PostgreSQL 18.7, logs do PostgreSQL legado, Docker ≥ 28, imagens `aspnet:10.0.16`).
+Provas locais: build da solução sem avisos; Domain 218 e Application 479 testes; frontend 1587 testes (107 ficheiros), lint 0 erros/29 avisos, `lint:ui`, `format:check`, build Angular e CSharpier limpos. `[PostgresFact]`/MariaDB das regressões não executados (sem base de testes).
+Por fazer: gate integral (contentores), filtro de URI no Caddy e pesquisa `GET /api/patients/page` com termo no URL, migration `SubmissionStarted` (SMS, por decidir), `PUT /api/workspace` (nome/fuso fora do líder), REINDEX dos GIN trigram após 18.7 nas VPS, telemóvel físico.
+
 ### 2026-12-09 — Codex — Recuperação de envio, foco e pesquisa de vagas (concluído)
 
 Âmbito libertado: recuperação, teclado e pesquisas Angular. Opus 5.5 colaborou na solução; novas sessões Codex e Opus fizeram revisão cruzada. Codex revalidou os ajustes finais sobre `4cd2e89` e alterações locais: 76 testes Angular, nove cenários Edge com API simulada e build Angular de produção. Gate integral e aceitação em telemóvel físico pendentes.

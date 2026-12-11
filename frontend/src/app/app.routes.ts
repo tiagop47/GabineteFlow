@@ -1,4 +1,4 @@
-import { confirmPosDeparture } from './core/pos-draft.guard';
+import { confirmDraftDeparture, confirmPosDeparture } from './core/pos-draft.guard';
 import { Routes } from '@angular/router';
 import {
   administrator,
@@ -108,6 +108,7 @@ export const routes: Routes = [
       },
       {
         path: 'horarios',
+        canDeactivate: [confirmDraftDeparture],
         title: 'Horários · GabineteFlow',
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Availability.Manage')],
@@ -140,6 +141,7 @@ export const routes: Routes = [
       },
       {
         path: 'maquinas-hoje',
+        runGuardsAndResolvers: 'always',
         canActivate: [permitted('Agenda.ReadTeam', 'Agenda.ReadBoard')],
         title: 'Máquinas hoje · GabineteFlow',
         loadComponent: () =>
@@ -147,6 +149,7 @@ export const routes: Routes = [
       },
       {
         path: 'agenda',
+        canDeactivate: [confirmDraftDeparture],
         canActivate: [agendaReader],
         runGuardsAndResolvers: 'always',
         title: 'Agenda · GabineteFlow',
@@ -177,6 +180,7 @@ export const routes: Routes = [
       },
       {
         path: 'vendas',
+        runGuardsAndResolvers: 'always',
         canDeactivate: [confirmPosDeparture],
         canActivate: [permitted('Finance.Read')],
         title: 'POS · GabineteFlow',
@@ -184,6 +188,7 @@ export const routes: Routes = [
       },
       {
         path: 'vendas/historico',
+        runGuardsAndResolvers: 'always',
         canActivate: [permitted('Finance.Read')],
         title: 'Histórico de vendas · GabineteFlow',
         loadComponent: () => import('./features/sales/sales-history').then((m) => m.SalesHistory),
@@ -197,12 +202,14 @@ export const routes: Routes = [
       },
       {
         path: 'artigos',
+        runGuardsAndResolvers: 'always',
         canActivate: [administrator],
         title: 'Artigos · GabineteFlow',
         loadComponent: () => import('./features/sales/articles').then((m) => m.Articles),
       },
       {
         path: 'relatorios',
+        canDeactivate: [confirmDraftDeparture],
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Finance.Read'), licensed('Reports')],
         title: 'Relatórios · GabineteFlow',
@@ -218,6 +225,7 @@ export const routes: Routes = [
       },
       {
         path: 'marcacao-online',
+        runGuardsAndResolvers: 'always',
         title: 'Marcação online · GabineteFlow',
         canActivate: [administrator, licensed('OnlineBooking')],
         canDeactivate: [onlineBookingLeaveGuard],

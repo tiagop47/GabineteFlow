@@ -22,7 +22,7 @@ using Microsoft.Extensions.Hosting;
 namespace GabineteFlow.Api.Integration.Tests;
 
 // Public booking page (module OnlineBooking; licensed implicitly in single-clinic mode).
-public sealed class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     private sealed record Setup(
         HttpClient Staff,

@@ -94,8 +94,9 @@ export class PatientSignatures {
     return !witnessId || witnessId === user.staffMemberId;
   });
 
+  protected readonly cancelRequestId = signal<string | null>(null);
   protected readonly cancelBusyId = signal<string | null>(null);
-  protected readonly actionError = signal('');
+  protected readonly cancelError = signal('');
 
   protected readonly copyDialogOpen = signal(false);
   protected readonly copyLoading = signal(false);
@@ -189,7 +190,6 @@ export class PatientSignatures {
   protected openCollectDialog(): void {
     this.createError.set('');
     this.witnessError.set('');
-    this.actionError.set('');
     this.inlinePin.set('');
     this.inlinePinConfirm.set('');
     this.inlinePinError.set('');
@@ -312,15 +312,21 @@ export class PatientSignatures {
     }
   }
 
+  protected askCancel(requestId: string): void {
+    this.cancelError.set('');
+    this.cancelRequestId.set(requestId);
+  }
+
   protected async cancelPending(requestId: string): Promise<void> {
-    if (this.cancelBusyId()) return;
+    if (this.cancelBusyId() || this.pendingRequest()?.id !== requestId) return;
     this.cancelBusyId.set(requestId);
-    this.actionError.set('');
+    this.cancelError.set('');
     try {
       await firstValueFrom(this.signingApi.cancelSigningRequest(requestId));
+      this.cancelRequestId.set(null);
       this.reload();
     } catch (err) {
-      this.actionError.set(errorMessage(err));
+      this.cancelError.set(errorMessage(err));
     } finally {
       this.cancelBusyId.set(null);
     }

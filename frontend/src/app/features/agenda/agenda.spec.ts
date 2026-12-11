@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment } from '../../core/models';
@@ -196,6 +196,7 @@ describe('Agenda partilhada por funcionário', () => {
     expect(html.querySelector('.resource-heading')?.textContent).toContain('Ana');
     more.click();
     fixture.detectChanges();
+    expect(panel.querySelector('select')).toBeNull();
     const chips = panel.querySelector('[aria-label="Profissional na grelha"]')!;
     chips.querySelectorAll('button')[1].click();
     fixture.detectChanges();
@@ -294,6 +295,81 @@ describe('Agenda partilhada por funcionário', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('pede confirmação ao sair da agenda com uma nova marcação por guardar', async () => {
+    api.services.mockReturnValue(
+      of([{ id: 'service', name: 'Avaliação', active: true, durationMinutes: 45, price: 40 }]),
+    );
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const button = (label: string) =>
+      Array.from(html.querySelectorAll<HTMLButtonElement>('button')).find(
+        (candidate) => candidate.textContent?.trim() === label,
+      )!;
+    button('Nova marcação').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const editor = html.querySelector('gf-booking-editor')!;
+    const search = editor.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'Cliente de demonstração';
+    search.dispatchEvent(new Event('input'));
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    const keep = firstValueFrom(fixture.componentInstance.requestLeaveConfirmation());
+    fixture.detectChanges();
+    expect(editor.querySelector('h2')?.textContent).toContain('Descartar a marcação?');
+    button('Continuar a editar').click();
+    expect(await keep).toBe(false);
+    fixture.detectChanges();
+    expect(search.value).toBe('Cliente de demonstração');
+
+    const discard = firstValueFrom(fixture.componentInstance.requestLeaveConfirmation());
+    fixture.detectChanges();
+    button('Descartar marcação').click();
+    expect(await discard).toBe(true);
+  });
+
+  it('Nova marcação na grelha estreita preenche o profissional visível', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      () => Object.assign(new EventTarget(), { matches: true }) as MediaQueryList,
+    );
+    api.services.mockReturnValue(
+      of([{ id: 'service', name: 'Avaliação', active: true, durationMinutes: 45, price: 40 }]),
+    );
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    chooseLayout(html, 'Grelha');
+    fixture.detectChanges();
+    const visibleSlot = html.querySelector<HTMLButtonElement>('.slot-button')!;
+    const id = visibleSlot.dataset['slot']!.split(':')[0];
+    Array.from(html.querySelectorAll<HTMLButtonElement>('button'))
+      .find((button) => button.textContent?.trim() === 'Nova marcação')!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(
+      html.querySelector<HTMLSelectElement>('gf-booking-editor [formcontrolname="practitionerId"]')
+        ?.value,
+    ).toBe(id);
+  });
+
+  it('aplica a cor do botão de vaga em dispositivos sem hover', async () => {
+    const fixture = await mount();
+    const slot = (fixture.nativeElement as HTMLElement).querySelector('.slot-button')!;
+    expect(slot?.textContent?.trim()).toBe('+');
+    const rules = Array.from(document.styleSheets).flatMap((sheet) => Array.from(sheet.cssRules));
+    const touchRules = rules
+      .filter((rule): rule is CSSMediaRule => rule instanceof CSSMediaRule)
+      .filter((rule) => rule.conditionText.replace(/\s/g, '') === '(hover:none)')
+      .flatMap((rule) => Array.from(rule.cssRules));
+    expect(
+      touchRules
+        .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
+        .find((rule) => slot.matches(rule.selectorText.replace(/^gf-agenda /, '')))
+        ?.style.getPropertyValue('color'),
+    ).toBe('var(--color-muted)');
+  });
   function chooseLayout(html: HTMLElement, label: 'Grelha' | 'Lista') {
     Array.from(html.querySelectorAll<HTMLButtonElement>('[aria-label="Formato da agenda"] button'))
       .find((button) => button.textContent?.trim() === label)!

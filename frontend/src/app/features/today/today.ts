@@ -91,6 +91,7 @@ export class Today {
   private owner: ReturnType<Session['user']> = null;
   private establishment: string | null = null;
   private request?: Subscription;
+  private pendingReload = false;
   private timer?: ReturnType<typeof setInterval>;
   private destroyed = false;
   private denied = false;
@@ -194,6 +195,7 @@ export class Today {
         this.error.set('');
         this.loading.set(false);
         this.refreshing.set(false);
+        this.pendingReload = false;
         this.denied = false;
         this.clockCarry = 0;
         this.lastDayRoll = Number.NEGATIVE_INFINITY;
@@ -215,6 +217,11 @@ export class Today {
       this.request?.unsubscribe();
       document.removeEventListener('visibilitychange', this.visibilityChanged);
     });
+  }
+
+  protected reloadAfterAppointmentChange(): void {
+    if (this.refreshing()) this.pendingReload = true;
+    else this.load();
   }
 
   protected load(): void {
@@ -247,6 +254,13 @@ export class Today {
           if (current()) {
             this.loading.set(false);
             this.refreshing.set(false);
+            if (this.pendingReload) {
+              this.pendingReload = false;
+              // Let the current subscription finish before replacing it.
+              queueMicrotask(() => {
+                if (current() && !this.denied) this.load();
+              });
+            }
           }
         }),
       )

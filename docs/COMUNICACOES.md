@@ -23,7 +23,7 @@ Host: AddCommunications, modelo EF/interceptor, ICommunicationsDatabase e licen�
 3. Antes do HTTP revalidar licença/configuração, destinatário/contacto atual, data/estado, preferências, allowlist, fornecedor bloqueado, quotas/créditos/cooldown.
 4. Uma chamada/tentativa, timeout uSendit/Resend 30s; ID outbox para correlacionar/reconciliar. Reclamação abandonada após 15min; esperar ≥5min para reconciliação. Reinício após possível envio conserva proteção.
 
-A autorização do pedido fica fixada quando o worker confirma a reclamação de `Processing` em transação. Sob os locks da consulta e do paciente, volta a verificar o estado e a hora da consulta, o contacto e as preferências. Uma mudança de contacto obriga a reservar novamente para o novo destino. Os locks são libertados antes do pedido HTTP.
+A autorização do pedido fica fixada quando o worker confirma a reclamação de `Processing` em transação. Sob os locks da consulta e do paciente, volta a verificar o estado e a hora da consulta, o contacto e as preferências. Para enviar um aniversário confirmado na ficha, o worker exige que a data permaneça igual e que a ficha continue sem ligação XD. Para um aniversário confirmado no XD, exige que a referência usada na leitura continue a ser a aplicável ao paciente e ao gabinete. A leitura ao XD é feita antes de adquirir os locks. Uma mudança de contacto obriga a reservar novamente para o novo destino. Os locks são libertados antes do pedido HTTP.
 
 | Estado | Significado |
 | --- | --- |

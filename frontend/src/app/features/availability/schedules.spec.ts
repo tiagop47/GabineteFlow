@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
-import { of, Subject, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Availability, AvailabilityApi } from './availability-api';
@@ -65,6 +65,31 @@ describe('Horários', () => {
 
   const button = (root: HTMLElement, label: string) =>
     Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.includes(label))!;
+
+  it('foca e desloca a página para o título do horário ao escolher um funcionário', async () => {
+    const scroll = vi.fn();
+    const original = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    });
+    try {
+      api.practitioners.mockReturnValue(of([{ id: 'p1', name: 'Ana', active: true }]));
+      const fixture = await start();
+      const root = fixture.nativeElement as HTMLElement;
+      button(root, 'Ana').click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      const heading = root.querySelector('#availability-heading');
+      expect(heading?.textContent).toContain('Horário de Ana');
+      expect(document.activeElement).toBe(heading);
+      expect(scroll.mock.contexts).toContain(heading);
+    } finally {
+      if (original) Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', original);
+      else Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+  });
 
   it('num erro de leitura não apresenta o gabinete como vazio e permite repetir', async () => {
     api.practitioners.mockReturnValueOnce(offline());
@@ -145,6 +170,31 @@ describe('Horários', () => {
 
     expect(element.textContent).not.toContain('ainda não foram guardadas');
     expect(element.textContent).toContain('Horário de Bruno');
+  });
+
+  it('pede confirmação para sair dos horários e permite continuar a editar', async () => {
+    api.practitioners.mockReturnValue(of([{ id: 'p1', name: 'Ana', active: true }]));
+    const fixture = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    button(root, 'Ana').click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    button(root, 'Preencher dias úteis').click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    const keep = firstValueFrom(fixture.componentInstance.requestLeaveConfirmation());
+    fixture.detectChanges();
+    expect(root.querySelector('dialog')?.textContent).toContain('Se sair dos horários');
+    button(root, 'Continuar a editar').click();
+    expect(await keep).toBe(false);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    const discard = firstValueFrom(fixture.componentInstance.requestLeaveConfirmation());
+    fixture.detectChanges();
+    button(root, 'Descartar e sair').click();
+    expect(await discard).toBe(true);
   });
 
   it('troca de profissional sem diálogo quando o horário não foi tocado', async () => {

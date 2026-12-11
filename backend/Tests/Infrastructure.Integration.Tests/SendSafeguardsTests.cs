@@ -47,6 +47,35 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
     }
 
     [PostgresFact]
+    public async Task Quota_refuses_a_reservation_that_would_overflow_the_daily_total()
+    {
+        await using var db = NpgsqlDataSource.Create(fixture.Connection);
+        var limits = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "2147483647",
+                    ["Communications:Limits:SmsCreditsPlatformPerDay"] = "2147483647",
+                }
+            )
+            .Build();
+        var guard = new SendSafeguards(
+            db,
+            limits,
+            new QuotaClock { Now = new DateTimeOffset(2032, 2, 1, 0, 0, 0, TimeSpan.Zero) }
+        );
+        var organization = Guid.NewGuid();
+        Assert.True(await guard.TryConsumeQuotaAsync(organization, Guid.NewGuid(), "sms", 1, default));
+        Assert.False(
+            await guard.TryConsumeQuotaAsync(organization, Guid.NewGuid(), "sms", int.MaxValue, default)
+        );
+        Assert.True(
+            await guard.TryConsumeQuotaAsync(organization, Guid.NewGuid(), "sms", int.MaxValue - 1, default)
+        );
+        Assert.False(await guard.TryConsumeQuotaAsync(organization, Guid.NewGuid(), "sms", 1, default));
+    }
+
+    [PostgresFact]
     public async Task Concurrent_instances_never_exceed_the_daily_limits_and_retries_count_once()
     {
         var limits = new[]

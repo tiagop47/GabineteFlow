@@ -32,9 +32,7 @@
     </div>
   </div>
 
-  @if (actionError()) {
-  <gf-alert tone="danger">{{ actionError() }}</gf-alert>
-  } @if (loading()) {
+  @if (loading()) {
   <p role="status" class="sr-only">A carregar estado da assinatura RGPD.</p>
   <div class="flex flex-col gap-2" aria-hidden="true">
     <gf-skeleton width="quarter" />
@@ -74,7 +72,7 @@
       type="button"
       class="min-h-11"
       [disabled]="cancelBusyId() === pending.id"
-      (click)="cancelPending(pending.id)"
+      (click)="askCancel(pending.id)"
     >
       {{ cancelBusyId() === pending.id ? 'A cancelar…' : 'Cancelar pedido' }}
     </button>
@@ -86,6 +84,35 @@
   </p>
   }
 </section>
+} @if (cancelRequestId(); as requestId) {
+<gf-dialog
+  title="Cancelar pedido de assinatura?"
+  [busy]="!!cancelBusyId()"
+  (closed)="cancelRequestId.set(null)"
+>
+  <p class="m-0">O pedido ficará indisponível para assinatura.</p>
+  @if (cancelError(); as failure) {
+  <gf-alert tone="danger" class="mt-4">{{ failure }}</gf-alert>
+  }
+  <div class="mt-6 flex flex-wrap justify-end gap-2">
+    <button
+      gfButton
+      variant="secondary"
+      [disabled]="!!cancelBusyId()"
+      (click)="cancelRequestId.set(null)"
+    >
+      Manter pedido
+    </button>
+    <button
+      gfButton
+      variant="danger"
+      [disabled]="!!cancelBusyId()"
+      (click)="cancelPending(requestId)"
+    >
+      {{ cancelBusyId() ? 'A cancelar…' : 'Cancelar pedido' }}
+    </button>
+  </div>
+</gf-dialog>
 } @if (collectDialogOpen()) {
 <gf-dialog title="Recolher assinatura RGPD" [busy]="createBusy()" (closed)="closeCollectDialog()">
   <form class="flex flex-col gap-4" (submit)="startSigning($event)">

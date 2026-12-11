@@ -103,6 +103,38 @@ describe('Criar cliente durante uma marcação', () => {
     fill('administrativeNotes', 'Prefere contacto por email.');
   }
 
+  it('mantém os resultados anteriores visíveis enquanto procura outro cliente', async () => {
+    vi.useFakeTimers();
+    try {
+      const next = new Subject<Patient[]>();
+      api.patients.mockReturnValueOnce(of([patient])).mockReturnValueOnce(next);
+      mount();
+      const root = fixture.nativeElement as HTMLElement;
+      const search = root.querySelector<HTMLInputElement>('input[type="search"]')!;
+      search.value = 'Maria';
+      search.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(250);
+      fixture.detectChanges();
+      const results = root.querySelector('[aria-label="Resultados da pesquisa"]')!;
+      expect(results.textContent).toContain(patient.name);
+
+      search.value = 'Joana';
+      search.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(root.querySelector('[aria-label="Resultados da pesquisa"]')).toBe(results);
+      expect(results.textContent).toContain(patient.name);
+      expect(root.textContent).toContain('A procurar…');
+
+      await vi.advanceTimersByTimeAsync(250);
+      next.next([{ ...patient, id: 'other', name: 'Joana de demonstração' }]);
+      fixture.detectChanges();
+      expect(results.textContent).toContain('Joana de demonstração');
+      expect(results.textContent).not.toContain(patient.name);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('CX-104 conserva o pedido original após timeout e só o confirma por ação explícita', async () => {
     mount(patient, 'practitioner');
     const editor = fixture.componentInstance;
@@ -277,7 +309,9 @@ describe('Criar cliente durante uma marcação', () => {
     search.value = 'Maria';
     search.dispatchEvent(new Event('input'));
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('A procurar clientes');
+    expect(fixture.nativeElement.querySelector('[role="status"]')?.textContent).toContain(
+      'A procurar…',
+    );
     await vi.waitFor(() => expect(api.patients).toHaveBeenCalledWith('Maria'));
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('Nenhum cliente encontrado');
@@ -360,6 +394,7 @@ describe('Criar cliente durante uma marcação', () => {
       api[catalog].mockReturnValue(of([]));
       mount(patient);
       expect(fixture.nativeElement.textContent).toContain('É necessário configurar');
+      expect(fixture.nativeElement.textContent).toContain('Peça ao líder da empresa.');
       expect(fixture.nativeElement.querySelector('form')).toBeNull();
       expect(fixture.nativeElement.textContent).not.toContain('Tentar novamente');
       expect(fixture.nativeElement.querySelector('a[href="/configuracao"]')).not.toBeNull();
@@ -385,6 +420,21 @@ describe('Criar cliente durante uma marcação', () => {
       expect(fixture.componentInstance['error']()).toBe('');
     },
   );
+
+  it('indica o intervalo fixo no aviso de hora e inclui as 08:00 e 20:00', () => {
+    mount(patient);
+    for (const [time, warning] of [
+      ['07:59', true],
+      ['08:00', false],
+      ['20:00', false],
+      ['20:01', true],
+    ] as const) {
+      fill('startsAt', `2026-11-10T${time}`);
+      expect(
+        fixture.nativeElement.textContent.includes('antes das 08:00 ou depois das 20:00'),
+      ).toBe(warning);
+    }
+  });
 
   it('apresenta os campos de texto e seleção com o tamanho de campo do produto', () => {
     mount(patient);
@@ -608,13 +658,13 @@ describe('Criar cliente durante uma marcação', () => {
     );
   }
 
-  it('recolhe Mais opções, mostra a ajuda de horas extra e preenche duração e preço sem escolher um profissional', () => {
+  it('recolhe Mais opções, mostra o aviso de hora e preenche duração e preço sem escolher um profissional', () => {
     machineCatalog();
     mount(patient);
     const html = fixture.nativeElement as HTMLElement;
     const more = html.querySelector<HTMLElement>('#booking-more-options')!;
     expect(more.hidden).toBe(true);
-    expect(html.textContent).not.toContain('horas extra');
+    expect(html.textContent).not.toContain('antes das 08:00 ou depois das 20:00');
 
     fill('serviceId', 'machine');
     expect(input('practitionerId').value).toBe('');
@@ -623,7 +673,7 @@ describe('Criar cliente durante uma marcação', () => {
 
     // Outside 08:00–20:00 reveals the overtime note.
     fill('startsAt', '2026-11-10T21:30');
-    expect(html.textContent).toContain('horas extra');
+    expect(html.textContent).toContain('antes das 08:00 ou depois das 20:00');
 
     // Toggle "Mais opções" opens the collapsible section.
     click('Mais opções');
