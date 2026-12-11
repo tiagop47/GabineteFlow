@@ -53,7 +53,22 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         );
         Assert.Equal(HttpStatusCode.OK, minus.StatusCode);
 
-        var appointment = await Appointment(client, patient, service, practitioner);
+        // A past appointment: anonymization refuses patients with future appointments.
+        using var booked = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/appointments",
+            new
+            {
+                patientId = patient,
+                serviceId = service,
+                practitionerId = practitioner,
+                startsAt = DateTimeOffset.UtcNow.AddHours(-3),
+            },
+            Key()
+        );
+        Assert.Equal(HttpStatusCode.Created, booked.StatusCode);
+        var appointment = (await booked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var key = Key();
         using var settled = await Send(
             client,
@@ -72,7 +87,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
                 .SingleAsync(x => x.ClinicId == fixture.ClinicId && x.IdempotencyKey == key);
             Assert.Null(consume.Reason);
             Assert.True(consume.SettlementExplicitPack);
-            Assert.Equal(1, consume.GrantedAfter);
+            Assert.Equal(2, consume.GrantedAfter);
             Assert.Equal(1, consume.ConsumedAfter);
         }
 
@@ -100,7 +115,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
             Assert.All(entries, entry => Assert.Null(entry.Reason));
             var consume = Assert.Single(entries, x => x.Kind == SessionPackLedgerKind.Consume);
             Assert.True(consume.SettlementExplicitPack);
-            Assert.Equal(1, consume.GrantedAfter);
+            Assert.Equal(2, consume.GrantedAfter);
             Assert.Equal(1, consume.ConsumedAfter);
         }
 
@@ -115,7 +130,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         Assert.Equal(HttpStatusCode.OK, replayed.StatusCode);
         var body = await replayed.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(0, body.GetProperty("remainingSessions").GetInt32());
-        Assert.Equal(1, body.GetProperty("grantedSessions").GetInt32());
+        Assert.Equal(2, body.GetProperty("grantedSessions").GetInt32());
         Assert.Equal(1, body.GetProperty("consumedSessions").GetInt32());
 
         using var implicitMismatch = await Send(

@@ -17,6 +17,9 @@ public sealed class CommunicationsArchitectureTests
     private static readonly string[] PublicSurface =
     [
         nameof(IBirthdaySource),
+        // Lets the API report whether a cancel/reschedule notified the client (UX-AGENDA-1).
+        nameof(AppointmentNotificationOutcome),
+        nameof(PlannedNoticeOutcome),
         nameof(CustomerBirthday),
         nameof(BirthdaySourceSnapshot),
         nameof(DeliveryChannelStatus),
