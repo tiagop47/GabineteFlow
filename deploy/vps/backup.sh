@@ -143,8 +143,13 @@ if [[ -f $backups/.restore-guard ]]; then
             version=1) guard_version=$((guard_version + 1)) ;;
             blocked=0) guard_state=$((guard_state + 1)) ;;
             verified=*)
-                name=${line#verified=}
-                if [[ ! $name =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz(\.age)?$ ]]; then
+                # Same format as guard_read in backup/agente.sh: name plus an optional recorded sha256.
+                entry=${line#verified=}
+                name=${entry%% *}
+                entry_sha=${entry#"$name"}
+                entry_sha=${entry_sha# }
+                if [[ ! $name =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz(\.age)?$ \
+                    || ( -n $entry_sha && ! $entry_sha =~ ^[0-9a-f]{64}$ ) ]]; then
                     guard_ok=0
                 elif [[ -f $backups/$name && $name > $floor ]]; then
                     floor=$name

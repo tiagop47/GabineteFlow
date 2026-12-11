@@ -30,6 +30,7 @@ Uso: sudo gf-clientes listar
      sudo gf-clientes remover <cliente> --confirmar <cliente>
      sudo gf-clientes restaurar <cliente> --confirmar <cliente> < copia.tar.gz
      sudo gf-clientes admin-abrir|admin-fechar <cliente>
+     sudo gf-clientes redes
 EOF
 }
 
@@ -123,6 +124,16 @@ ensure_client_network() {
     if ! network_has_container "$net" "$proxy_id"; then
         docker network connect --ip "$proxy_ip" "$net" "$proxy_id"
     fi
+}
+# Idempotent: recreating the shared postgres or proxy containers drops the per-client attachments
+# made above, so install and manual platform changes call this to reattach every client network.
+ensure_all_client_networks() {
+    local path
+    for path in "$state"/clientes/*; do
+        [[ -f $path/revision ]] || continue
+        load_client "${path##*/}"
+        ensure_client_network
+    done
 }
 remove_client_network() {
     local net="gf-cliente-$slug" pg_id proxy_id
@@ -256,11 +267,7 @@ install_platform() {
     platform up -d --wait --wait-timeout 120 postgres
     sql postgres -c 'REVOKE CONNECT ON DATABASE postgres, template0, template1 FROM PUBLIC'
     platform up -d proxy
-    for path in "$state"/clientes/*; do
-        [[ -f $path/revision ]] || continue
-        load_client "${path##*/}"
-        ensure_client_network
-    done
+    ensure_all_client_networks
     slug=
     local attempt
     for ((attempt=1; attempt<=15; attempt++)); do
@@ -327,6 +334,26 @@ ALTER ROLE "$ent_role" SET statement_timeout = '10s';
 ALTER ROLE "$ent_role" SET idle_in_transaction_session_timeout = '30s';
 COMMIT;
 SQL
+}
+# Effective DB_POOL_* value from cliente.env, falling back to the compose.cliente.yaml default.
+pool_size() {
+    local value
+    value=$(env_value "$1" "$client_env")
+    [[ $value =~ ^[0-9]+$ ]] || value=$2
+    printf '%s' "$value"
+}
+# CONNECTION LIMIT per login so one client's pools cannot occupy the shared server. The limits
+# mirror the pool budgets in compose.cliente.yaml (deploy/vps/README.md): the application string
+# backs three pools on the app role, entitlements one, and the owner role serves the admin and
+# migration pools; +2 leaves room for manual sessions. gf_platform (superuser) is unaffected.
+apply_role_limits() {
+    local app_limit ent_limit owner_limit
+    app_limit=$(( 3 * $(pool_size DB_POOL_APP 8) + 2 ))
+    ent_limit=$(( $(pool_size DB_POOL_ENT 4) + 2 ))
+    owner_limit=$(( $(pool_size DB_POOL_ADMIN 4) + $(pool_size DB_POOL_MIGRATE 5) + 2 ))
+    sql postgres -c "ALTER ROLE \"$app_role\" CONNECTION LIMIT $app_limit" \
+        -c "ALTER ROLE \"$ent_role\" CONNECTION LIMIT $ent_limit" \
+        -c "ALTER ROLE \"$owner\" CONNECTION LIMIT $owner_limit"
 }
 grant_runtime() {
     local name=$1
@@ -467,6 +494,7 @@ new_client() {
     ensure_client_network
     create_roles "$owner_password" "$app_password" "$ent_password"
     new_roles_created=true
+    apply_role_limits
     create_database "$db"
     migrate
     panel_hash=$(printf '%s\n' "$panel_password" |
@@ -553,6 +581,7 @@ update_client() {
     build_images
     ensure_client_network
     check_migrations
+    apply_role_limits
     revision=$current
     prepare_change atualizar
     backup keep
@@ -866,5 +895,6 @@ case $command:$# in
         if [[ $command == remover ]]; then remove_client; else restore_client; fi ;;
     admin-abrir:1) load_client "$1"; admin_open ;;
     admin-fechar:1) load_client "$1"; client stop admin >&2 ;;
+    redes:0) ensure_all_client_networks ;;
     *) usage; exit 1 ;;
 esac

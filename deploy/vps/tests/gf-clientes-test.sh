@@ -231,6 +231,9 @@ grep -Fq 'docker network create --driver bridge --subnet 172.30.76.0/28 --gatewa
 grep -Fxq 'PROXY_IP=172.30.76.2' "$state/clientes/alfa/cliente.env"
 if grep -Fq -- "$(cat "$state/clientes/alfa/painel-admin-inicial.txt")" "$fixture/stdout" "$fixture/stderr"; then exit 1; fi
 if grep -Eq ' up .* admin( |$)' "$log"; then exit 1; fi
+grep -Fq 'ALTER ROLE "gf_alfa_app" CONNECTION LIMIT 26' "$log" || exit 1
+grep -Fq 'ALTER ROLE "gf_alfa_ent" CONNECTION LIMIT 6' "$log" || exit 1
+grep -Fq 'ALTER ROLE "gf_alfa_owner" CONNECTION LIMIT 11' "$log" || exit 1
 must_fail novo alfa outro.example.test
 must_fail novo duplicado ALFA.example.test
 run novo beta beta.example.test
@@ -309,9 +312,15 @@ must_fail atualizar beta
 [[ $(cat "$state/clientes/beta/revision") == "$revision_one" && ! -e $state/clientes/beta/operation ]]
 if grep -q ' stop ' "$log"; then exit 1; fi
 # Migration failure in batch stops batch and rolls back beta without touching gama.
+# DB_POOL_* overrides in cliente.env size the CONNECTION LIMIT applied to each role.
+printf 'DB_POOL_APP=6\n' >> "$state/clientes/beta/cliente.env"
 printf 'migrate:gf-cliente-beta:%s\n' "$revision_two" > "$failure"
 : > "$log"
 must_fail atualizar --todos
+grep -Fq 'ALTER ROLE "gf_alfa_app" CONNECTION LIMIT 26' "$log" || exit 1
+grep -Fq 'ALTER ROLE "gf_beta_app" CONNECTION LIMIT 20' "$log" || exit 1
+grep -Fq 'ALTER ROLE "gf_beta_ent" CONNECTION LIMIT 6' "$log" || exit 1
+grep -Fq 'ALTER ROLE "gf_beta_owner" CONNECTION LIMIT 11' "$log" || exit 1
 [[ $(cat "$state/clientes/alfa/revision") == "$revision_two" ]]
 [[ $(cat "$state/clientes/beta/revision") == "$revision_one" ]]
 [[ $(cat "$state/clientes/beta/running") == "$revision_one" ]]
@@ -409,7 +418,22 @@ grep -Fxq 'docker network rm gf-cliente-alfa' "$log"
 if grep -Eq 'down -v|DROP DATABASE IF EXISTS "gf_beta"|gf-cliente-beta down|network rm gf-cliente-beta' "$log"; then exit 1; fi
 printf 'OK    remover exige confirmação, cifra verificada e limpa a rede sem afetar outros clientes\n'
 
-# 9. Real OpenSSL verification of CA:TRUE/pathlen:0/nameConstraints and per-client leaf CA:FALSE/serverAuth.
+# 9. redes: reattaches every client network to postgres and proxy, idempotently, after the
+# shared containers lost their attachments (as happens when compose recreates them).
+: > "$fixture/nets/cid-cid-postgres"
+: > "$fixture/nets/cid-cid-proxy"
+: > "$log"
+run redes
+grep -Fq 'docker network connect --alias gf-postgres gf-cliente-beta cid-postgres' "$log" || exit 1
+grep -Fq 'docker network connect --ip 172.30.76.18 gf-cliente-beta cid-proxy' "$log" || exit 1
+grep -Fq 'docker network connect --alias gf-postgres gf-cliente-gama cid-postgres' "$log" || exit 1
+grep -Fq 'docker network connect --ip 172.30.76.34 gf-cliente-gama cid-proxy' "$log" || exit 1
+connects=$(grep -c '^docker network connect' "$log")
+run redes
+[[ $(grep -c '^docker network connect' "$log") == "$connects" ]]
+printf 'OK    redes religa as redes de cliente ao PostgreSQL e ao Caddy de forma idempotente\n'
+
+# 10. Real OpenSSL verification of CA:TRUE/pathlen:0/nameConstraints and per-client leaf CA:FALSE/serverAuth.
 if [[ -n $real_openssl ]]; then
     printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$real_openssl" > "$fixture/bin/openssl"
     chmod +x "$fixture/bin/openssl"
