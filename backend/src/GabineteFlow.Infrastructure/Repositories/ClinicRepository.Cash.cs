@@ -42,6 +42,7 @@ public sealed partial class ClinicRepository
 
         var (appointmentDay, replay) = await PrepareCashMovementAsync(
             context.ClinicId,
+            organization,
             movement,
             today,
             tz,
@@ -51,18 +52,6 @@ public sealed partial class ClinicRepository
         {
             await transaction.CommitAsync(ct);
             return new(replay, true);
-        }
-
-        if (movement.AppointmentId is null && movement.PatientId is { } patientId)
-        {
-            await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
-            if (
-                await db.Patients.AnyAsync(
-                    x => x.OrganizationId == organization && x.Id == patientId && x.IsAnonymized,
-                    ct
-                )
-            )
-                throw new ConflictException("O paciente já foi anonimizado.");
         }
 
         if (fiscalPlanner is not null)
@@ -94,6 +83,7 @@ public sealed partial class ClinicRepository
 
     private async Task<(DateOnly? AppointmentDay, CashMovementView? Replay)> PrepareCashMovementAsync(
         Guid clinic,
+        Guid organization,
         CashMovement movement,
         DateOnly today,
         TimeZoneInfo tz,
@@ -107,7 +97,7 @@ public sealed partial class ClinicRepository
         var targetDay = await ResolveCashMovementDateAsync(clinic, today, ct);
         movement.AssignCashDate(targetDay);
         await EnsureCashFloatAvailableAsync(clinic, movement, today, targetDay, tz, ct);
-        return await ValidateAndClaimCashAppointmentAsync(clinic, movement, tz, ct);
+        return await ValidateAndClaimCashAppointmentAsync(clinic, organization, movement, tz, ct);
     }
 
     private async Task<DateOnly> ResolveCashMovementDateAsync(
@@ -178,13 +168,18 @@ public sealed partial class ClinicRepository
         CashMovementView? Replay
     )> ValidateAndClaimCashAppointmentAsync(
         Guid clinic,
+        Guid organization,
         CashMovement movement,
         TimeZoneInfo tz,
         CancellationToken ct
     )
     {
         if (movement.AppointmentId is not Guid appointmentId)
+        {
+            if (movement.PatientId is { } patientId)
+                await EnsurePatientNotAnonymizedAsync(clinic, organization, patientId, ct);
             return (null, null);
+        }
         var appointment =
             await db
                 .Appointments.AsNoTracking()
@@ -194,6 +189,8 @@ public sealed partial class ClinicRepository
             ?? throw new NotFoundException();
         if (movement.PatientId.HasValue && movement.PatientId != appointment.PatientId)
             throw new DomainException("O cliente do movimento não corresponde à marcação.");
+        // Lock order: cash-day lock (already held) -> patient lock -> appointment row update.
+        await EnsurePatientNotAnonymizedAsync(clinic, organization, appointment.PatientId, ct);
         if (movement.Type != CashMovementType.Income)
             return (null, null);
 
@@ -227,6 +224,23 @@ public sealed partial class ClinicRepository
             .Select(x => x.StartsAt)
             .SingleAsync(ct);
         return (CashRegisterCalculator.LocalDate(startsAt, tz), null);
+    }
+
+    private async Task EnsurePatientNotAnonymizedAsync(
+        Guid clinic,
+        Guid organization,
+        Guid patientId,
+        CancellationToken ct
+    )
+    {
+        await AvailabilityRepository.LockPatientAsync(db, clinic, patientId, ct);
+        if (
+            await db.Patients.AnyAsync(
+                x => x.OrganizationId == organization && x.Id == patientId && x.IsAnonymized,
+                ct
+            )
+        )
+            throw new ConflictException("Esta ficha foi anonimizada.");
     }
 
     private Task<bool> TryClaimAppointmentIncomeAsync(
