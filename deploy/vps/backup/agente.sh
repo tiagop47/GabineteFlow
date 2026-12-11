@@ -23,6 +23,7 @@ active_sftp_out=""
 active_probe=""
 active_partial=""
 active_restore_db=""
+active_verify=""
 # Restore guard shared with backup.sh through the backups directory: it records the newest archive
 # whose dump passed a restore test and whether the last test failed. Retention never deletes the
 # guarded copy; a failed test pauses retention everywhere until a later test succeeds.
@@ -40,7 +41,7 @@ cleanup_work() {
         active_work=""
     fi
     local temp
-    for temp in "${active_known:-}" "${active_batch:-}" "${active_sftp_out:-}" "${active_probe:-}" "${active_partial:-}"; do
+    for temp in "${active_known:-}" "${active_batch:-}" "${active_sftp_out:-}" "${active_probe:-}" "${active_partial:-}" "${active_verify:-}"; do
         [[ -n $temp ]] && rm -f -- "$temp"
     done
     active_known=""
@@ -48,6 +49,7 @@ cleanup_work() {
     active_sftp_out=""
     active_probe=""
     active_partial=""
+    active_verify=""
     if [[ -n ${active_restore_db:-} ]]; then
         dropdb --if-exists "$active_restore_db" >/dev/null 2>&1 || true
         active_restore_db=""
@@ -61,7 +63,7 @@ cleanup_stale_work() {
     fi
     if [[ -d $state ]]; then
         find "$state" -mindepth 1 -maxdepth 1 -type f \
-            \( -name 'known.*' -o -name 'batch.*' -o -name 'sftp.*' -o -name '.probe' \) -delete
+            \( -name 'known.*' -o -name 'batch.*' -o -name 'sftp.*' -o -name 'verify.*' -o -name '.probe' \) -delete
     fi
 }
 
@@ -267,17 +269,39 @@ upload() { # id host port user dir hostkey file -> 0 on success; sets result
         printf 'ls -1 "%s"\n' "$dir" > "$batch"
         listing=$(sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" 2>/dev/null || true)
         : > "$batch"
-        local floor="" names=""
+        local floor="" floor_sha="" names=""
         while read -r old; do
             old=$(basename -- "$old")
             [[ $old =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz\.age(\.sha256)?$ ]] && names+=$old$'\n'
         done <<<"$listing"
         if retention_floor <<<"$names"; then
-            while read -r old; do
-                [[ $old == "$floor" || $old == "$floor.sha256" ]] && continue
-                [[ $old =~ ^gabineteflow-([0-9]{8}T[0-9]{6}Z)\.tar\.gz\.age(\.sha256)?$ && ${BASH_REMATCH[1]} < $cutoff ]] \
-                    && printf -- '-rm "%s/%s"\n' "$dir" "$old" >> "$batch"
-            done <<<"$names"
+            # A listed name is not proof of content: fetch the protecting copy and compare it with
+            # the hash recorded when its dump passed the restore test. Without that hash, or on any
+            # mismatch, nothing is deleted there.
+            floor_verified=false
+            if [[ -n $floor_sha ]]; then
+                verify_file=$(mktemp "$state/verify.XXXXXX")
+                # sftp get onto an existing file can prompt; the download must create it fresh.
+                rm -f -- "$verify_file"
+                active_verify=$verify_file
+                printf 'get "%s/%s" "%s"\n' "$dir" "$floor" "$verify_file" > "$batch"
+                if run_interruptible sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" >/dev/null 2>&1 \
+                    && [[ $(sha256sum "$verify_file" 2>/dev/null | awk '{ print $1 }') == "$floor_sha" ]]; then
+                    floor_verified=true
+                fi
+                rm -f -- "$verify_file"
+                active_verify=""
+                : > "$batch"
+            fi
+            if [[ $floor_verified == true ]]; then
+                while read -r old; do
+                    [[ $old == "$floor" || $old == "$floor.sha256" ]] && continue
+                    [[ $old =~ ^gabineteflow-([0-9]{8}T[0-9]{6}Z)\.tar\.gz\.age(\.sha256)?$ && ${BASH_REMATCH[1]} < $cutoff ]] \
+                        && printf -- '-rm "%s/%s"\n' "$dir" "$old" >> "$batch"
+                done <<<"$names"
+            else
+                log "Retencao remota em $dir adiada: o conteudo de $floor nao corresponde ao hash registado; nada foi apagado."
+            fi
         fi
         [[ -s $batch ]] && sftp -q -b "$batch" "${opts[@]}" "$(target "$host" "$user")" >/dev/null 2>&1
     fi
@@ -313,21 +337,28 @@ verify_restore() { # dump -> 0 when the dump restores into a scratch database
 # Guard file format (key=value, one per line, written atomically):
 #   version=1
 #   blocked=0|1        1 while the newest restore test failed and none succeeded after it
-#   verified=<name>    one line per archive whose dump passed a restore test (none or several)
+#   verified=<name> <sha256>
+#                      one line per archive whose dump passed a restore test (none or several);
+#                      the sha256 is the content hash recorded at backup time and lets remote
+#                      retention confirm the protecting copy before deleting older ones
 # The history matters: a destination may have missed the newest verified copy and hold an older one.
 # A corrupt file pauses retention until a test succeeds and rewrites it.
 guard_read() {
     guard_blocked=0 guard_verified="" guard_corrupt=0
     [[ -f $guard_file ]] || return 0
-    local seen_version=0 seen_blocked=0 line name
+    local seen_version=0 seen_blocked=0 line name entry entry_sha
     while IFS= read -r line || [[ -n $line ]]; do
         case $line in
             version=1) seen_version=$((seen_version + 1)) ;;
             blocked=0 | blocked=1) seen_blocked=$((seen_blocked + 1)); guard_blocked=${line#blocked=} ;;
             verified=*)
-                name=${line#verified=}
-                if [[ $name =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz(\.age)?$ ]]; then
-                    guard_verified+=$name$'\n'
+                entry=${line#verified=}
+                name=${entry%% *}
+                entry_sha=${entry#"$name"}
+                entry_sha=${entry_sha# }
+                if [[ $name =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz(\.age)?$ &&
+                    ( -z $entry_sha || $entry_sha =~ ^[0-9a-f]{64}$ ) ]]; then
+                    guard_verified+="$entry"$'\n'
                 else
                     guard_corrupt=1
                 fi
@@ -367,11 +398,21 @@ guard_store() {
     return 1
 }
 
-guard_record_success() { # archive name
-    local names
+# Prints the recorded "name[ sha256]" entry for a verified archive, or fails when absent.
+guard_entry() {
+    local entry
+    while IFS= read -r entry; do
+        [[ ${entry%% *} == "$1" ]] && { printf '%s\n' "$entry"; return 0; }
+    done <<<"$guard_verified"
+    return 1
+}
+
+guard_record_success() { # archive name [sha256]
+    local entry=$1 names
+    [[ -n ${2:-} ]] && entry="$1 $2"
     guard_read
     # More entries than the longest remote retention with weekly tests (3650 days) would need.
-    names=$(printf '%s%s\n' "$guard_verified" "$1" | tail -n 1000)
+    names=$(printf '%s%s\n' "$guard_verified" "$entry" | tail -n 1000)
     guard_write 0 "$names"$'\n' && restore_failed=0
 }
 
@@ -385,14 +426,19 @@ guard_begin_test() {
 
 retention_paused() { (( restore_failed || guard_blocked || guard_corrupt )); }
 
-# Reads archive names from stdin; sets floor to the newest verified archive among them. Without one
-# it fails and nothing may be deleted there, also when restore tests are turned off.
+# Reads archive names from stdin; sets floor to the newest verified archive among them and floor_sha
+# to its recorded content hash (empty for entries written before hashes were kept). Without a floor it
+# fails and nothing may be deleted there, also when restore tests are turned off.
 retention_floor() {
-    floor=""
-    local name
+    floor="" floor_sha=""
+    local name entry
     while IFS= read -r name; do
         [[ $name =~ ^gabineteflow-[0-9]{8}T[0-9]{6}Z\.tar\.gz(\.age)?$ ]] || continue
-        [[ $name > $floor && $'\n'$guard_verified == *$'\n'"$name"$'\n'* ]] && floor=$name
+        [[ $name > $floor ]] || continue
+        entry=$(guard_entry "$name") || continue
+        floor=$name
+        floor_sha=${entry#* }
+        [[ $floor_sha == "$entry" ]] && floor_sha=""
     done
     [[ -n $floor ]]
 }
@@ -417,7 +463,7 @@ local_retention() {
         if (( locked )); then flock -u 9; fi
         return 0
     fi
-    local cutoff=$(( $(date +%s) - local_days * 86400 )) name base mtime i floor=""
+    local cutoff=$(( $(date +%s) - local_days * 86400 )) name base mtime i floor="" floor_sha=""
     local -a names=() mtimes=()
     while IFS=' ' read -r mtime name; do
         names+=("$name") mtimes+=("${mtime%.*}")
@@ -514,7 +560,7 @@ run_backup() { # run_id
             restored=false
             status=PartiallySucceeded
             message+="Teste de restauro nao executado: estado impossivel de gravar. "
-        elif verify_restore "$work/database.dump" && guard_record_success "$final"; then
+        elif verify_restore "$work/database.dump" && guard_record_success "$final" "$sha"; then
             # The date comes last: without the recorded success the test is due again in the next run.
             restored=true
             date +%s > "$state/last-restore-test"

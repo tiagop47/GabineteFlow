@@ -64,12 +64,14 @@ migration_started=false
 rollout_started=false
 app_paused=false
 write_state() {
-    printf 'revision=%s\nprevious_image=%s\nprevious_admin_image=%s\nprevious_revision=%s\nstage=%s\nmigration_started=%s\n' \
-        "$DEPLOY_REVISION" "$previous_image" "$previous_admin_image" "$previous_revision" "$stage" "$migration_started" > "$state"
+    printf 'revision=%s\nprevious_image=%s\nprevious_admin_image=%s\nprevious_revision=%s\nstage=%s\nmigration_started=%s\nrollout_started=%s\napp_paused=%s\n' \
+        "$DEPLOY_REVISION" "$previous_image" "$previous_admin_image" "$previous_revision" "$stage" \
+        "$migration_started" "$rollout_started" "$app_paused" > "$state"
 }
 recover() {
-    result=$?
-    trap - ERR
+    local result=$?
+    result=${1:-$result}
+    trap - ERR HUP INT TERM
     set +e
     stage=failed
     write_state
@@ -90,12 +92,19 @@ recover() {
         fi
     elif [[ $migration_started == true ]]; then
         echo 'Falha após iniciar migrations: não foi reposta uma versão que possa ser incompatível com o esquema.' >&2
-        echo 'Conserve a base de dados e o backup; consulte os logs antes de retomar.' >&2
+        echo 'Os serviços ficam parados. Estado: '$state >&2
+        echo 'Conserve a base de dados e o backup; verifique o esquema e os logs antes de retomar.' >&2
+        echo "Retome com: sudo bash $directory/atualizar.sh" >&2
     fi
     printf 'Atualização falhada. Estado: %s\n' "$state" >&2
     exit "$result"
 }
 trap recover ERR
+# Signals take the same per-phase recovery: before migrations the previous containers restart,
+# after they started the installation stays down until the schema is checked and the update rerun.
+trap 'recover 129' HUP
+trap 'recover 130' INT
+trap 'recover 143' TERM
 write_state
 echo 'A preparar a nova versão com o serviço atual ligado...'
 "${compose[@]}" build app admin backup

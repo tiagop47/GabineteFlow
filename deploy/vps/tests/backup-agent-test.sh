@@ -245,7 +245,7 @@ psql() { printf 't\n'; }
 run_scheduled
 [[ $last_status == Succeeded ]] || fail "restauro recuperado devia suceder: $last_status"
 [[ $(grep -c '^blocked=0$' "$BACKUP_DIR/.restore-guard") == 1 ]] || fail 'o sucesso nao desbloqueou a guarda'
-verified_name=$(sed -n 's/^verified=//p' "$BACKUP_DIR/.restore-guard")
+verified_name=$(sed -n 's/^verified=//p' "$BACKUP_DIR/.restore-guard" | awk '{ print $1 }')
 [[ $verified_name == gabineteflow-*.tar.gz ]] || fail "copia verificada inesperada: $verified_name"
 [[ ! -e $BACKUP_DIR/$verified_old && ! -e $BACKUP_DIR/$other_old ]] || fail 'a retencao devia apagar copias antigas depois do sucesso'
 [[ -f $BACKUP_DIR/$verified_name && -f $BACKUP_DIR/$verified_name.sha256 ]] || fail 'a copia nova verificada nao ficou guardada'
@@ -302,8 +302,10 @@ local_retention
 [[ -f $BACKUP_DIR/$other_old ]] || fail 'estado corrompido devia reter as copias'
 rm -f -- "$BACKUP_DIR"/.restore-guard*
 
-# Remote retention protects the verified copy per destination and stops while blocked.
-rm -f -- "$root/remote-listing" "$root/rm.log" "$BACKUP_DIR"/gabineteflow-*
+# Remote retention protects the verified copy per destination, confirms its content against the
+# hash recorded at verification time before deleting, and stops while blocked.
+rm -f -- "$root/remote-listing" "$root/rm.log" "$root/get.log" "$BACKUP_DIR"/gabineteflow-*
+mkdir -p "$root/remote-files"
 remote_archive=$BACKUP_DIR/gabineteflow-20261130T030000Z.tar.gz.age
 printf archive > "$remote_archive"; printf sha > "$remote_archive.sha256"
 cat > "$root/remote-listing" <<'EOF'
@@ -313,6 +315,8 @@ gabineteflow-20250101T000000Z.tar.gz.age
 gabineteflow-20250101T000000Z.tar.gz.age.sha256
 outro.txt
 EOF
+printf 'conteudo remoto verificado\n' > "$root/remote-files/gabineteflow-20250101T000000Z.tar.gz.age"
+floor_sha=$(sha256sum "$root/remote-files/gabineteflow-20250101T000000Z.tar.gz.age" | awk '{ print $1 }')
 sftp() {
     local batch=""
     while [[ $# -gt 0 ]]; do
@@ -320,17 +324,43 @@ sftp() {
     done
     [[ -n $batch && -f $batch ]] || return 0
     if grep -q '^ls -1' "$batch"; then cat "$root/remote-listing"; return 0; fi
+    if grep -q '^get ' "$batch"; then
+        cat "$batch" >> "$root/get.log"
+        local remote local_path base
+        remote=$(sed -n 's/^get "\([^"]*\)" "\([^"]*\)"$/\1/p' "$batch" | head -n 1)
+        local_path=$(sed -n 's/^get "\([^"]*\)" "\([^"]*\)"$/\2/p' "$batch" | head -n 1)
+        base=${remote##*/}
+        [[ -f $root/remote-files/$base ]] && cp -- "$root/remote-files/$base" "$local_path"
+        return 0
+    fi
     if ! grep -q 'put ' "$batch" && grep -q '^-rm' "$batch"; then cat "$batch" >> "$root/rm.log"; fi
     return 0
 }
-guard_write 0 gabineteflow-20250101T000000Z.tar.gz.age$'\n'gabineteflow-20260601T000000Z.tar.gz.age$'\n'
+guard_write 0 "gabineteflow-20250101T000000Z.tar.gz.age $floor_sha"$'\n'"gabineteflow-20260601T000000Z.tar.gz.age $floor_sha"$'\n'
 upload dest-1 example.invalid 22 backup /srv/gf "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey" "$remote_archive" \
     || fail 'upload devia suceder com sftp simulado'
 grep -q 'gabineteflow-20200101T000000Z\.tar\.gz\.age"' "$root/rm.log" || fail 'a copia remota antiga devia sair'
 grep -q 'gabineteflow-20200101T000000Z\.tar\.gz\.age\.sha256"' "$root/rm.log" || fail 'o checksum antigo devia sair com o arquivo'
 ! grep -q '20250101' "$root/rm.log" || fail 'a copia verificada remota nao devia sair'
 ! grep -q 'outro\.txt' "$root/rm.log" || fail 'ficheiros fora do padrao nao podem sair'
-rm -f -- "$root/rm.log"
+grep -q 'get "/srv/gf/gabineteflow-20250101T000000Z.tar.gz.age"' "$root/get.log" || fail 'o piso remoto nao foi verificado'
+rm -f -- "$root/rm.log" "$root/get.log"
+
+# A listed floor whose content no longer matches the recorded hash protects nothing: delete nothing.
+printf 'conteudo diferente\n' > "$root/remote-files/gabineteflow-20250101T000000Z.tar.gz.age"
+guard_write 0 "gabineteflow-20250101T000000Z.tar.gz.age $floor_sha"$'\n'
+upload dest-1 example.invalid 22 backup /srv/gf "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey" "$remote_archive" \
+    || fail 'upload devia suceder com sftp simulado'
+[[ ! -e $root/rm.log ]] || fail 'a retencao apagou copias com o piso remoto corrompido'
+
+# A verified entry written before hashes were kept cannot be confirmed either.
+guard_write 0 'gabineteflow-20250101T000000Z.tar.gz.age'$'\n'
+upload dest-1 example.invalid 22 backup /srv/gf "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey" "$remote_archive" \
+    || fail 'upload devia suceder com sftp simulado'
+[[ ! -e $root/rm.log ]] || fail 'a retencao apagou copias sem hash registado'
+
+# An entry absent from this destination protects nothing there, even when it is the newest verified.
+printf 'conteudo remoto verificado\n' > "$root/remote-files/gabineteflow-20250101T000000Z.tar.gz.age"
 guard_write 0 gabineteflow-20260601T000000Z.tar.gz.age$'\n'
 upload dest-1 example.invalid 22 backup /srv/gf "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKey" "$remote_archive" \
     || fail 'upload devia suceder com sftp simulado'
