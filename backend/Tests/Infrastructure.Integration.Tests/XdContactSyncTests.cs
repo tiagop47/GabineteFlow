@@ -2,6 +2,7 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -238,5 +239,49 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
         Assert.Equal(patients, await world.Db.Patients.CountAsync());
         var listed = await world.App.PatientsNotInXdAsync(world.Context, 1, 100, default);
         Assert.Contains(listed.Items, x => x.Id == local.Id);
+    }
+
+    [PostgresFact]
+    public async Task Key_collisions_are_rejected_on_manual_import_and_link_and_skipped_in_batch_sync()
+    {
+        await using var world = await WorldAsync();
+        var firstId = Interlocked.Increment(ref nextCustomer);
+        var collidingId = Interlocked.Increment(ref nextCustomer);
+        var sharedA = Interlocked.Increment(ref nextCustomer);
+        var sharedB = Interlocked.Increment(ref nextCustomer);
+        world.Customers.AddRange([
+            new(firstId, "KEY-COLLIDE", "Primeiro Cliente", null, null, null, false),
+            new(collidingId, "key-collide", "Segundo Mesmo Key", null, null, null, false),
+            new(sharedA, "SHARED-BATCH", "Partilhado A", null, null, null, false),
+            new(sharedB, "shared-batch", "Partilhado B", null, null, null, false),
+        ]);
+
+        var imported = await world.App.ImportPatientAsync(world.Context, firstId, default);
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            world.App.ImportPatientAsync(world.Context, collidingId, default)
+        );
+
+        var otherLocal = await world.App.CreatePatientAsync(world.Context, new("Ficha Local"), default);
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            world.App.LinkPatientAsync(world.Context, otherLocal.Id, collidingId, default)
+        );
+        // Repeating the exact same link on the already-linked patient is idempotent.
+        await world.App.LinkPatientAsync(world.Context, imported.Id, firstId, default);
+
+        var sync = await world.App.SyncAllXdCustomersAsync(world.Context, default);
+        Assert.Equal(0, sync.Imported);
+        Assert.Equal(3, sync.NeedsReview);
+        Assert.Equal(
+            1,
+            await world.Db.CustomerReferences.CountAsync(x =>
+                x.ClinicId == world.Context.ClinicId
+                && (
+                    x.CustomerId == firstId
+                    || x.CustomerId == collidingId
+                    || x.CustomerId == sharedA
+                    || x.CustomerId == sharedB
+                )
+            )
+        );
     }
 }

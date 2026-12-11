@@ -121,6 +121,7 @@ public sealed partial class ClinicRepository
                 )
             )
                 throw new ConflictException(ErasedXdCustomerMessage);
+            await EnsureReferenceDoesNotCollideAsync(reference, ct);
         }
         db.Patients.Add(patient);
         if (reference is not null)
