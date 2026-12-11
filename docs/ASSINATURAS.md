@@ -24,6 +24,8 @@ O cookie isolado `__Host-GabineteFlow-Signing` (HttpOnly, Secure, SameSite=Stric
 
 Renderizador v1 determinista (sem datas): título, gabinete e revisão, nome do cliente na ficha, corpo informativo (sem caixa de seleção) e linhas `[x]`/`[ ]` por opção. Traços: `int[][][]`, pontos `[x,y]` inteiros 0..4096, ≤6 traços, ≤250 pontos por traço, ≤1200 no total; decimais ou fora do intervalo → 400 antes de gravar. Teto HTTP global de 256 KiB inalterado.
 
+A sequência `ProofSequence` é atribuída sob o lock do paciente e tem um índice único por empresa e paciente, comum a todos os gabinetes. As provas antigas foram numeradas por paciente. A migração do índice interrompe-se com um erro explícito ao detetar duplicados, preservando as provas existentes.
+
 ## API e autorização
 
 Equipa: política `Clinic` com papéis `Admin,Reception` (profissional → 403). CSRF de `/api/auth/csrf`. Pedidos e provas filtrados pelo gabinete atual; fora dele → 404.
