@@ -229,6 +229,7 @@ public sealed class TodayServiceTests
         Assert.Equal(
             new[]
             {
+                "attendance",
                 "endsAt",
                 "hasPreIntake",
                 "id",
@@ -242,6 +243,42 @@ public sealed class TodayServiceTests
             },
             item.EnumerateObject().Select(property => property.Name).OrderBy(name => name).ToArray()
         );
+    }
+
+    [Fact]
+    public async Task Today_reports_the_reception_state_of_each_appointment()
+    {
+        var expected = Appointment("Confirmed", Now.AddHours(1), 30);
+        var arrived = Appointment("Confirmed", Now.AddMinutes(-10), 30) with { Attendance = "Arrived" };
+        var inService = Appointment("Scheduled", Now.AddMinutes(-5), 30) with { Attendance = "InService" };
+        clinic
+            .Setup(x =>
+                x.ListAppointmentsAsync(
+                    Clinic,
+                    It.IsAny<string>(),
+                    It.IsAny<string>(),
+                    null,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync([expected, arrived, inService]);
+
+        var result = await Service().GetAsync(Clinic, "Admin", Modules("Core"), default);
+        var json = JsonSerializer.SerializeToElement(
+            result,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        );
+        var attendanceById = json.GetProperty("agenda")
+            .GetProperty("appointments")
+            .EnumerateArray()
+            .ToDictionary(
+                item => item.GetProperty("id").GetGuid(),
+                item => item.GetProperty("attendance").GetString()
+            );
+
+        Assert.Equal("Expected", attendanceById[expected.Id]);
+        Assert.Equal("Arrived", attendanceById[arrived.Id]);
+        Assert.Equal("InService", attendanceById[inService.Id]);
     }
 
     [Fact]

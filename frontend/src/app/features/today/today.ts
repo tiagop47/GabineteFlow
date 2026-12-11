@@ -370,6 +370,16 @@ export class Today {
     return timeLabel(instant, this.data()?.timeZone ?? this.session.timeZone());
   }
 
+  /** Same labels and tones as the Agenda; the time window alone only says the slot is under way. */
+  protected attendanceBadge(
+    appointment: TodayAppointment,
+  ): { label: string; tone: 'info' | 'success' } | null {
+    if (appointment.status !== 'Scheduled' && appointment.status !== 'Confirmed') return null;
+    if (appointment.attendance === 'Arrived') return { label: 'Na receção · Chegou', tone: 'info' };
+    if (appointment.attendance === 'InService') return { label: 'Em atendimento', tone: 'success' };
+    return null;
+  }
+
   protected isScheduledNow(appointment: TodayAppointment): boolean {
     const data = this.data();
     // Only appointments still expected; a finished, cancelled or missed one is not "in progress".
