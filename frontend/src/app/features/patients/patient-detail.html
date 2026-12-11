@@ -511,7 +511,7 @@
 </div>
 
 @if (session.isAdmin() || (session.user()?.roles ?? []).includes('Reception')) {
-<gf-patient-session-packs [patientId]="p.id" class="mt-6" />
+<gf-patient-session-packs [patientId]="p.id" [patient]="p" class="mt-6" />
 <gf-patient-signatures [patient]="p" />
 } @if (editor()) {
 <gf-booking-editor

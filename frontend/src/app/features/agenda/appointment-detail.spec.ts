@@ -35,6 +35,7 @@ describe('Autorização clínica e recebimento integral', () => {
     attendance: vi.fn(),
     transition: vi.fn(),
     reschedule: vi.fn(),
+    practitioners: vi.fn(),
     workspace: () => of({ id: 'clinic', name: 'Gabinete', timeZone: 'UTC', ticketWidthMm: 80 }),
   };
   let http: HttpTestingController;
@@ -48,6 +49,12 @@ describe('Autorização clínica e recebimento integral', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     api.appointment.mockReturnValue(of(details));
+    api.practitioners.mockReturnValue(
+      of([
+        { id: 'practitioner', name: 'Ana', active: true },
+        { id: 'practitioner-2', name: 'Bruno', active: true },
+      ]),
+    );
     api.authorizeClinicalAccess.mockReturnValue(
       of({ ...appointment, version: 2, clinicalAccessAuthorized: true }),
     );
@@ -228,7 +235,7 @@ describe('Autorização clínica e recebimento integral', () => {
     const menuActions = Array.from(
       html.querySelectorAll<HTMLButtonElement>('#appointment-more-actions button'),
     );
-    expect(menuActions).toHaveLength(5);
+    expect(menuActions).toHaveLength(4);
     expect(menuActions.every((button) => button.disabled)).toBe(true);
     pending.next({ ...appointment, attendance: 'Arrived' });
     await fixture.whenStable();
@@ -488,8 +495,7 @@ describe('Autorização clínica e recebimento integral', () => {
   it('conserva o horário proposto quando desiste de sair dos detalhes', async () => {
     const fixture = await render();
     const root = fixture.nativeElement as HTMLElement;
-    openMore(fixture);
-    Array.from(root.querySelectorAll('button'))
+    Array.from(root.querySelectorAll<HTMLButtonElement>('.action-grid button'))
       .find((button) => button.textContent?.trim() === 'Reagendar')!
       .click();
     fixture.detectChanges();
@@ -512,7 +518,11 @@ describe('Autorização clínica e recebimento integral', () => {
   it('associa os erros de reagendamento aos campos e foca a data na submissão inválida', async () => {
     const fixture = await render();
     fixture.componentInstance['rescheduling'].set(true);
-    fixture.componentInstance['form'].setValue({ startsAt: '', durationMinutes: 4 });
+    fixture.componentInstance['form'].setValue({
+      startsAt: '',
+      durationMinutes: 4,
+      practitionerId: 'practitioner',
+    });
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
     html.querySelector<HTMLButtonElement>('form button[type="submit"]')!.click();
@@ -539,6 +549,7 @@ describe('Autorização clínica e recebimento integral', () => {
     fixture.componentInstance['form'].setValue({
       startsAt: '2030-10-27T01:30',
       durationMinutes: 45,
+      practitionerId: 'practitioner',
     });
     fixture.detectChanges();
     const html = fixture.nativeElement as HTMLElement;
@@ -691,7 +702,11 @@ describe('Autorização clínica e recebimento integral', () => {
     const page = fixture.componentInstance;
     const html = fixture.nativeElement as HTMLElement;
     page['rescheduling'].set(true);
-    const draft = { startsAt: '2030-01-08T14:00', durationMinutes: 50 };
+    const draft = {
+      startsAt: '2030-01-08T14:00',
+      durationMinutes: 50,
+      practitionerId: 'practitioner',
+    };
     page['form'].setValue(draft);
 
     await page.reschedule();
@@ -1428,5 +1443,120 @@ describe('Autorização clínica e recebimento integral', () => {
 
     expect(fixture.nativeElement.textContent).not.toContain('Pagamento registado');
     expect(fixture.nativeElement.textContent).not.toContain('Sessão descontada do pack');
+  });
+
+  it('mostra o resultado do aviso automático após cancelar e oferece contacto manual quando não há envio', async () => {
+    api.appointment.mockReturnValue(
+      of({
+        ...details,
+        contact: { phone: '+351912345678', email: null },
+      }),
+    );
+    api.transition.mockReturnValue(
+      of({
+        ...appointment,
+        status: 'Cancelled' as const,
+        version: 2,
+        notice: { channel: 'sms' as const, status: 'none' as const, reason: 'opted_out' },
+      }),
+    );
+    const fixture = await render();
+    const html = fixture.nativeElement as HTMLElement;
+
+    openMore(fixture);
+    Array.from(html.querySelectorAll<HTMLButtonElement>('#appointment-more-actions button'))
+      .find((b) => b.textContent?.includes('Cancelar marcação'))!
+      .click();
+    fixture.detectChanges();
+    const [, confirmCancel] = Array.from(
+      html.querySelectorAll<HTMLButtonElement>('.confirmation button'),
+    );
+    confirmCancel.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const alert = html.querySelector<HTMLElement>('[data-appointment-notice]');
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent).toContain(
+      'Sem aviso automático: o cliente recusou avisos automáticos. Contacte o cliente.',
+    );
+    expect(alert?.querySelector('a[href="tel:+351912345678"]')).not.toBeNull();
+    expect(alert?.querySelector('a[href="https://wa.me/351912345678"]')).not.toBeNull();
+  });
+
+  it('mostra «Reagendar» nas ações visíveis, permite trocar de profissional e anuncia SMS agendado', async () => {
+    api.reschedule.mockReturnValue(
+      of({
+        ...appointment,
+        practitionerId: 'practitioner-2',
+        practitionerName: 'Bruno',
+        startsAt: '2030-01-08T14:00:00Z',
+        endsAt: '2030-01-08T14:45:00Z',
+        version: 2,
+        notice: { channel: 'sms' as const, status: 'scheduled' as const, reason: null },
+      }),
+    );
+    const fixture = await render();
+    const html = fixture.nativeElement as HTMLElement;
+
+    const rescheduleBtn = Array.from(
+      html.querySelectorAll<HTMLButtonElement>('.action-grid button'),
+    ).find((b) => b.textContent?.trim() === 'Reagendar');
+    expect(rescheduleBtn).toBeTruthy();
+
+    openMore(fixture);
+    expect(
+      Array.from(html.querySelectorAll<HTMLButtonElement>('#appointment-more-actions button')).some(
+        (b) => b.textContent?.trim() === 'Reagendar',
+      ),
+    ).toBe(false);
+
+    rescheduleBtn!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const select = html.querySelector<HTMLSelectElement>(
+      'select[formControlName="practitionerId"]',
+    );
+    expect(select).not.toBeNull();
+    expect(Array.from(select!.options, (opt) => opt.textContent?.trim())).toEqual(['Ana', 'Bruno']);
+
+    fixture.componentInstance['form'].patchValue({
+      startsAt: '2030-01-08T14:00',
+      durationMinutes: 45,
+      practitionerId: 'practitioner-2',
+    });
+    await fixture.componentInstance.reschedule();
+    fixture.detectChanges();
+
+    expect(api.reschedule).toHaveBeenCalledWith(
+      appointment,
+      '2030-01-08T14:00:00Z',
+      45,
+      'practitioner-2',
+    );
+    const alert = html.querySelector<HTMLElement>('[data-appointment-notice]');
+    expect(alert?.textContent).toContain('Aviso por SMS agendado.');
+    expect(html.textContent).toContain('Bruno');
+  });
+
+  it('oculta a escolha de profissional ao reagendar quando o utilizador só gere a própria agenda', async () => {
+    TestBed.inject(Session).user.update((user) => ({
+      ...user!,
+      roles: ['Practitioner'],
+      capabilities: ['Appointments.Manage', 'Agenda.ReadOwn'],
+      practitionerId: 'practitioner',
+    }));
+    const fixture = await render();
+    const html = fixture.nativeElement as HTMLElement;
+
+    Array.from(html.querySelectorAll<HTMLButtonElement>('.action-grid button'))
+      .find((b) => b.textContent?.trim() === 'Reagendar')!
+      .click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(html.querySelector('select[formControlName="practitionerId"]')).toBeNull();
+    expect(api.practitioners).not.toHaveBeenCalled();
   });
 });

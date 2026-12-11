@@ -317,23 +317,33 @@ export class SigningCanvas implements AfterViewInit, OnDestroy {
     ctx.lineJoin = 'round';
 
     for (const stroke of strokes) {
-      if (stroke.length === 0) continue;
-      if (stroke.length === 1) {
-        const x = (stroke[0][0] / STROKE_COORD_MAX) * width;
-        const y = (stroke[0][1] / STROKE_COORD_MAX) * height;
-        ctx.beginPath();
-        ctx.arc(x, y, 1.5 * dpr, 0, Math.PI * 2);
-        ctx.fill();
-        continue;
-      }
-      ctx.beginPath();
-      for (let i = 0; i < stroke.length; i++) {
-        const x = (stroke[i][0] / STROKE_COORD_MAX) * width;
-        const y = (stroke[i][1] / STROKE_COORD_MAX) * height;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
+      this.drawStroke(ctx, stroke, width, height, dpr);
     }
+  }
+
+  private drawStroke(
+    ctx: CanvasRenderingContext2D,
+    stroke: StrokePolyline,
+    width: number,
+    height: number,
+    dpr: number,
+  ): void {
+    if (stroke.length === 0) return;
+    if (stroke.length === 1) {
+      const x = (stroke[0][0] / STROKE_COORD_MAX) * width;
+      const y = (stroke[0][1] / STROKE_COORD_MAX) * height;
+      ctx.beginPath();
+      ctx.arc(x, y, 1.5 * dpr, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    ctx.beginPath();
+    for (let i = 0; i < stroke.length; i++) {
+      const x = (stroke[i][0] / STROKE_COORD_MAX) * width;
+      const y = (stroke[i][1] / STROKE_COORD_MAX) * height;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
   }
 }

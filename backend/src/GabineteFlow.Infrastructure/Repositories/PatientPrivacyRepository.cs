@@ -215,14 +215,13 @@ public sealed class PatientPrivacyRepository(
                 && x.PortalRequestOwnerId != null
             )
             .ExecuteUpdateAsync(x => x.SetProperty(a => a.PortalRequestOwnerId, (string?)null), ct);
-        // Free-text adjust reasons may hold identifiers: erase them while keeping the immutable
-        // financial deltas and balances of the session pack ledger.
+        // Free-text reasons may hold identifiers: erase them while keeping the immutable
+        // financial deltas, balances and settlement replay columns of the session pack ledger.
         await db
             .SessionPackLedgerEntries.Where(x =>
                 EF.Property<Guid>(x, "OrganizationId") == organizationId
                 && x.PatientId == patientId
                 && x.Reason != null
-                && x.Kind != SessionPackLedgerKind.Consume
             )
             .ExecuteUpdateAsync(x => x.SetProperty(e => e.Reason, (string?)null), ct);
         // Pre-intakes hold art. 9 data: anonymize every row of this patient in the organization, in place.

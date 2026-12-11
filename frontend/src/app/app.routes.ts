@@ -195,7 +195,7 @@ export const routes: Routes = [
       },
       {
         path: 'equipamentos',
-        title: 'Equipamentos · GabineteFlow',
+        title: 'Máquinas · GabineteFlow',
         canActivate: [administrator],
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/equipment/equipment').then((m) => m.EquipmentPage),

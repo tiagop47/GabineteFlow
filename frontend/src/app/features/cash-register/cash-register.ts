@@ -288,13 +288,7 @@ export class CashRegister {
     if (this.busy() || !this.showOpening() || !status || status.opened) return;
     const { date } = status;
     const amount = this.openingAmount();
-    if (
-      amount == null ||
-      !Number.isFinite(amount) ||
-      amount < 0 ||
-      amount > MAX_OPENING_AMOUNT ||
-      Math.round(amount * 100) / 100 !== amount
-    ) {
+    if (!isValidOpeningAmount(amount)) {
       this.openingFieldError.set(
         'Indique um valor entre 0 e 999 999,99 €, com até duas casas decimais.',
       );
@@ -317,26 +311,31 @@ export class CashRegister {
       this.notice.set('Caixa aberta.');
       await this.loadData();
     } catch (err) {
-      if (this.destroyed) return;
-      this.openingError.set(errorMessage(err));
-      const refreshed = await this.readOpeningDay(date);
-      if (this.destroyed) return;
-      if (
-        (refreshed?.currentDate ?? today(this.session.timeZone())) !== date ||
-        (err instanceof HttpErrorResponse &&
-          err.status === 409 &&
-          err.error?.code === 'CashOpeningDateChanged')
-      ) {
-        await this.refreshAfterOpeningDayChange(date, refreshed);
-      } else if (refreshed) {
-        this.opening.set(refreshed);
-        if (refreshed.opened) {
-          this.openingError.set('');
-          await this.loadData();
-        }
-      }
+      await this.recoverFromOpeningError(date, err);
     } finally {
       if (!this.destroyed) this.busy.set(false);
+    }
+  }
+
+  private async recoverFromOpeningError(date: string, err: unknown): Promise<void> {
+    if (this.destroyed) return;
+    this.openingError.set(errorMessage(err));
+    const refreshed = await this.readOpeningDay(date);
+    if (this.destroyed) return;
+    const dayChanged =
+      (refreshed?.currentDate ?? today(this.session.timeZone())) !== date ||
+      (err instanceof HttpErrorResponse &&
+        err.status === 409 &&
+        err.error?.code === 'CashOpeningDateChanged');
+    if (dayChanged) {
+      await this.refreshAfterOpeningDayChange(date, refreshed);
+      return;
+    }
+    if (!refreshed) return;
+    this.opening.set(refreshed);
+    if (refreshed.opened) {
+      this.openingError.set('');
+      await this.loadData();
     }
   }
 
@@ -567,35 +566,10 @@ export class CashRegister {
   async submitManualMovement(): Promise<void> {
     if (this.busy() || this.movementRecoveryUnreadable()) return;
 
-    let attempt = this.pendingMovement();
-    const retry = attempt !== null;
-    if (!attempt) {
-      this.manualForm.markAllAsTouched();
-      if (this.manualForm.invalid) return;
-      const val = this.manualForm.getRawValue();
-      attempt = {
-        key: this.movementKey,
-        body: {
-          type: val.type,
-          amount: val.amount,
-          method: val.paymentMethod,
-          description: val.notes,
-        },
-      };
-      const context = this.recoveryContext();
-      if (context) {
-        try {
-          // Persist the intention before sending so a lost response reuses the exact key and body.
-          this.recoveryStore.save(context.userId, context.clinicId, attempt);
-        } catch {
-          this.movementError.set(
-            'Não foi possível guardar o movimento para recuperação; nada foi enviado.',
-          );
-          return;
-        }
-      }
-      this.pendingMovement.set(attempt);
-    }
+    const existing = this.pendingMovement();
+    const attempt = existing ?? this.prepareManualMovementAttempt();
+    if (!attempt) return;
+    const retry = existing !== null;
 
     this.busy.set(true);
     this.notice.set('');
@@ -606,40 +580,90 @@ export class CashRegister {
       const movement = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
       this.clearPendingMovement(attempt.key);
       if (this.destroyed) return;
-      this.showManualModal.set(false);
-      this.notice.set(movement.notice || 'Movimento de caixa registado com sucesso.');
-
-      // If it's an Income movement, offer to print receipt
-      if (attempt.body.type === 'Income') {
-        this.activeTicket.set({
-          patientName: 'Venda a Balcão / Diversos',
-          serviceName: attempt.body.description,
-          amount: attempt.body.amount,
-          paymentMethod: attempt.body.method,
-          notes: attempt.body.description,
-          date: this.movementDateTime(movement.createdAt),
-        });
-      }
-
-      this.movementKey = crypto.randomUUID();
+      this.completeManualMovement(attempt, movement);
       await this.loadData();
     } catch (err) {
-      if (definitelyRejectedMovement(err)) {
-        if (!retry) this.clearPendingMovement(attempt.key);
-        if (!this.destroyed) {
-          error.set(
-            retry
-              ? errorMessage(err) + ' O resultado da tentativa anterior continua por confirmar.'
-              : errorMessage(err),
-          );
-        }
-      } else if (!this.destroyed) {
-        error.set(
-          'O resultado do movimento ficou por confirmar. Repita com a mesma chave para recuperar o registo sem o duplicar.',
-        );
-      }
+      this.reportManualMovementFailure(attempt, retry, err, error);
     } finally {
       if (!this.destroyed) this.busy.set(false);
+    }
+  }
+
+  private prepareManualMovementAttempt() {
+    this.manualForm.markAllAsTouched();
+    if (this.manualForm.invalid) return null;
+    const val = this.manualForm.getRawValue();
+    const attempt = {
+      key: this.movementKey,
+      body: {
+        type: val.type,
+        amount: val.amount,
+        method: val.paymentMethod,
+        description: val.notes,
+      },
+    };
+    const context = this.recoveryContext();
+    if (context) {
+      try {
+        // Persist the intention before sending so a lost response reuses the exact key and body.
+        this.recoveryStore.save(context.userId, context.clinicId, attempt);
+      } catch {
+        this.movementError.set(
+          'Não foi possível guardar o movimento para recuperação; nada foi enviado.',
+        );
+        return null;
+      }
+    }
+    this.pendingMovement.set(attempt);
+    return attempt;
+  }
+
+  private completeManualMovement(
+    attempt: {
+      body: {
+        type: CashMovementType;
+        amount: number;
+        method: PaymentMethod;
+        description: string;
+      };
+    },
+    movement: { notice?: string | null; createdAt: string },
+  ): void {
+    this.showManualModal.set(false);
+    this.notice.set(movement.notice || 'Movimento de caixa registado com sucesso.');
+    if (attempt.body.type === 'Income') {
+      this.activeTicket.set({
+        patientName: 'Venda a Balcão / Diversos',
+        serviceName: attempt.body.description,
+        amount: attempt.body.amount,
+        paymentMethod: attempt.body.method,
+        notes: attempt.body.description,
+        date: this.movementDateTime(movement.createdAt),
+      });
+    }
+    this.movementKey = crypto.randomUUID();
+  }
+
+  private reportManualMovementFailure(
+    attempt: { key: string },
+    retry: boolean,
+    err: unknown,
+    error: ReturnType<typeof signal<string>>,
+  ): void {
+    if (definitelyRejectedMovement(err)) {
+      if (!retry) this.clearPendingMovement(attempt.key);
+      if (this.destroyed) return;
+      error.set(
+        retry
+          ? errorMessage(err) + ' O resultado da tentativa anterior continua por confirmar.'
+          : errorMessage(err),
+      );
+      return;
+    }
+    if (!this.destroyed) {
+      error.set(
+        'O resultado do movimento ficou por confirmar. Repita com a mesma chave para recuperar o registo sem o duplicar.',
+      );
     }
   }
 
@@ -751,4 +775,14 @@ export class CashRegister {
   closeSummaryTicket(): void {
     this.showSummaryTicket.set(false);
   }
+}
+
+function isValidOpeningAmount(amount: number | null): amount is number {
+  return (
+    amount != null &&
+    Number.isFinite(amount) &&
+    amount >= 0 &&
+    amount <= MAX_OPENING_AMOUNT &&
+    Math.round(amount * 100) / 100 === amount
+  );
 }

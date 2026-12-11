@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Application.Dtos;
@@ -18,5 +19,6 @@ public sealed record PersonalAppointmentView(
     int Version,
     string Attendance,
     bool ClinicalAccessAuthorized,
-    bool PaymentRecorded
+    bool PaymentRecorded,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppointmentNotice? Notice = null
 ) : AppointmentResponse;

@@ -149,12 +149,15 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         var start = ParseInstant(request.StartsAt);
         Rules.Duration(request.DurationMinutes);
         ValidateVersion(id, version);
-        return store.UpdateAppointmentAsync(
+        if (request.PractitionerId is Guid practitionerId)
+            Rules.Identifier(practitionerId, "Profissional");
+        return store.RescheduleAppointmentAsync(
             context,
             id,
             version,
-            a => a.Reschedule(start, request.DurationMinutes),
-            "Appointment.Rescheduled",
+            start,
+            request.DurationMinutes,
+            request.PractitionerId,
             ct
         );
     }

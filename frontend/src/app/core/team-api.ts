@@ -3,6 +3,8 @@ import { HttpClient } from '@angular/common/http';
 import { longReadContext } from './http-timeout';
 import { PagedResult } from './models';
 
+export type EstablishmentRole = 'Practitioner' | 'Reception' | 'Admin';
+
 export interface TeamAssignment {
   establishmentId: string;
   establishmentName: string;
@@ -79,6 +81,7 @@ export class TeamApi {
     transferBufferMinutes: number;
     establishmentId?: string;
     email?: string | null;
+    role?: EstablishmentRole;
   }) {
     return this.http.post<TeamMember>('/api/team/members', value);
   }

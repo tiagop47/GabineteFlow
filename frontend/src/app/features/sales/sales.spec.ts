@@ -103,6 +103,7 @@ describe('Sales', () => {
     articles: vi.fn(),
     articleFamilies: vi.fn(),
     patients: vi.fn(),
+    patient: vi.fn(),
     createPatient: vi.fn(),
     sell: vi.fn(),
     saleByKey: vi.fn(),
@@ -1364,5 +1365,98 @@ describe('Sales', () => {
     expect(tile.classList.contains('sales-tile-in-cart')).toBe(true);
     expect(tile.querySelector('.sales-tile-qty')?.textContent?.trim()).toBe('×2');
     expect(root.querySelector('.sales-mobile-bar')?.textContent).toContain('2 artigos');
+  });
+
+  it('preselects the client from ?cliente=<id> via patient-by-id API and strips the query param from history', async () => {
+    api.patient.mockReturnValue(of(patient));
+    const router = TestBed.inject(Router);
+    const navigateSpy = vi.spyOn(router, 'navigate');
+    const harness = await RouterTestingHarness.create('/vendas?cliente=p1');
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(api.patient).toHaveBeenCalledWith('p1');
+    expect(navigateSpy).toHaveBeenCalledWith(
+      [],
+      expect.objectContaining({
+        queryParams: { cliente: null },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      }),
+    );
+    expect(router.url).toBe('/vendas');
+    const root = harness.routeNativeElement as HTMLElement;
+    expect(root.querySelector('.sales-customer-name')?.textContent).toContain('Ana Silva');
+  });
+
+  it('ignores ?cliente=<id> with a short notice when a sale recovery is pending', async () => {
+    const attempt: SaleAttempt = {
+      key: 'pending-key-1',
+      body: {
+        method: 'Cash',
+        patientId: null,
+        items: [{ articleId: 'solto', quantity: 1 }],
+      },
+    };
+    TestBed.inject(SaleRecoveryStore).save('operator', 'clinic', attempt);
+    const router = TestBed.inject(Router);
+    const harness = await RouterTestingHarness.create('/vendas?cliente=p1');
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(api.patient).not.toHaveBeenCalled();
+    expect(router.url).toBe('/vendas');
+    const root = harness.routeNativeElement as HTMLElement;
+    expect(root.querySelector('.sales-customer-name')?.textContent).toContain('Cliente final');
+    expect(root.textContent).toContain('Existe uma venda por recuperar');
+  });
+
+  it('ignores ?cliente=<id> with a short notice when an open cart or selected client already exists', async () => {
+    const other = { ...patient, id: 'p2', name: 'Bruno Costa' };
+    api.patient.mockReturnValueOnce(of(patient));
+    const router = TestBed.inject(Router);
+    const harness = await RouterTestingHarness.create('/vendas?cliente=p1');
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    const root = harness.routeNativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('button.sales-tile')!.click();
+    harness.detectChanges();
+
+    api.patient.mockClear();
+    api.patient.mockReturnValueOnce(of(other));
+    await router.navigateByUrl('/vendas?cliente=p2');
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(api.patient).not.toHaveBeenCalled();
+    expect(router.url).toBe('/vendas');
+    expect(root.querySelector('.sales-customer-name')?.textContent).toContain('Ana Silva');
+    expect(root.textContent).toContain('Já existe uma venda em curso');
+  });
+
+  it('does not overwrite an open cart created while the ?cliente=<id> lookup is still in flight', async () => {
+    const pendingPatient = new Subject<typeof patient>();
+    api.patient.mockReturnValue(pendingPatient);
+    const harness = await RouterTestingHarness.create('/vendas?cliente=p1');
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    const root = harness.routeNativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('button.sales-tile')!.click();
+    harness.detectChanges();
+
+    pendingPatient.next(patient);
+    pendingPatient.complete();
+    await harness.fixture.whenStable();
+    harness.detectChanges();
+
+    expect(root.querySelector('.sales-customer-name')?.textContent).toContain('Cliente final');
+    expect(root.textContent).toContain('Já existe uma venda em curso');
   });
 });

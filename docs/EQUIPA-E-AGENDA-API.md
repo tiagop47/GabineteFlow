@@ -21,7 +21,7 @@ Exige líder ativo e subscrição operacional, salvo leituras próprias expressa
 | `PUT /api/organization/establishments/{id}` | `{name,timeZone,active,previousName,previousTimeZone,previousActive}`; 412 para estado anterior obsoleto; não suspender o gabinete em uso |
 | `GET /api/team/members?query=&page=1&pageSize=20&active=` | Lista paginada, com filtro de atividade opcional |
 | `POST /api/team/members/self` | Garante colaborador do líder sem criar conta ou perfil clínico automático; não reativa silenciosamente |
-| `POST /api/team/members` | Nome, username/password ou conta existente autorizada, deslocação, `establishmentId?` e `email?`. A password fica fora da resposta |
+| `POST /api/team/members` | Nome, username/password ou conta existente autorizada, deslocação, `establishmentId?`, `email?` e `role?` (`Practitioner` por omissão, `Reception` ou `Admin`; `role` explícito exige `establishmentId`; apenas `Practitioner` cria perfil de agenda automaticamente). A password fica fora da resposta |
 | `PUT /api/team/members/{id}` | `{name,active,transferBufferMinutes,version}`; preserva histórico e revoga acessos ao desativar |
 | `PUT /api/team/members/{id}/assignments/{establishmentId}` | `{role,practitionerId?,version,createNewProfile?}`. Versão 0 para acesso novo. `Practitioner` sem perfil mantém o atual ou cria um se não houver. `createNewProfile: true` exige `Practitioner`, sem `practitionerId`, e substitui o perfil atual apenas se estiver sem marcações, registos clínicos e horários. |
 | `DELETE /api/team/members/{id}/assignments/{establishmentId}?version=N` | Revoga o acesso e conserva perfil e consultas |
