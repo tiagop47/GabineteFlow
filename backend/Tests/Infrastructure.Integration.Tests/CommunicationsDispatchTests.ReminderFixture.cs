@@ -38,7 +38,73 @@ public sealed partial class CommunicationsDispatchTests
             await worker.ProcessBatchAsync(default);
             var stored = await ReadSmsAsync(factory.Services, reminder.Id);
             Assert.Equal(OutboxMessageStatus.Failed, stored.Status);
-            Assert.Contains("sms_cost_out_of_range", stored.LastError);
+            Assert.Contains("custo do SMS fora do intervalo", stored.LastError);
+            Assert.DoesNotContain(sms.Sent, x => x.MessageId == reminder.Id);
+        }
+
+        [PostgresTheory]
+        [InlineData("2", "100", "+351912000482")]
+        [InlineData("100", "2", "+351912000483")]
+        public async Task Single_sms_cost_above_daily_limit_is_rejected_without_postponing(
+            string orgLimit,
+            string platformLimit,
+            string phone
+        )
+        {
+            var (factory, sms, clock, _, reminder) = await ReminderDueAsync(
+                phone,
+                services => services.UseSingleSmsAccount(),
+                new Dictionary<string, string>
+                {
+                    ["USendit:CreditsPerSegmentPortugal"] = "1",
+                    ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = orgLimit,
+                    ["Communications:Limits:SmsCreditsPlatformPerDay"] = platformLimit,
+                }
+            );
+            await using var ownedFactory = factory;
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var content = new string('A', 310); // Three GSM-7 segments → cost 3 > limit 2.
+                await db.Set<OutboxMessage>()
+                    .Where(x => x.Id == reminder.Id)
+                    .ExecuteUpdateAsync(set => set.SetProperty(x => x.Content, content));
+            }
+
+            using var worker = NewWorker(factory.Services, clock);
+            await worker.ProcessBatchAsync(default);
+            var stored = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.Equal(OutboxMessageStatus.Failed, stored.Status);
+            Assert.Contains("custo do SMS acima do limite diário", stored.LastError);
+            Assert.DoesNotContain(sms.Sent, x => x.MessageId == reminder.Id);
+        }
+
+        [PostgresFact]
+        public async Task Exhausted_daily_quota_still_postpones_sms_that_fits_daily_limit()
+        {
+            var (factory, sms, clock, organization, reminder) = await ReminderDueAsync(
+                "+351912000484",
+                services => services.UseSingleSmsAccount(),
+                new Dictionary<string, string>
+                {
+                    ["USendit:CreditsPerSegmentPortugal"] = "1",
+                    ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "1",
+                    ["Communications:Limits:SmsCreditsPlatformPerDay"] = "100",
+                }
+            );
+            await using var ownedFactory = factory;
+            // Exhaust today's quota with another message so this 1-credit reminder still fits tomorrow.
+            var safeguards = factory.Services.GetRequiredService<ISendSafeguards>();
+            Assert.True(
+                await safeguards.TryConsumeQuotaAsync(organization, Guid.NewGuid(), "sms", 1, default)
+            );
+
+            using var worker = NewWorker(factory.Services, clock);
+            await worker.ProcessBatchAsync(default);
+            var stored = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.Equal(OutboxMessageStatus.Pending, stored.Status);
+            Assert.True(stored.NextAttemptAt > clock.Now);
+            Assert.Contains("Limite diário de envios atingido", stored.LastError);
             Assert.DoesNotContain(sms.Sent, x => x.MessageId == reminder.Id);
         }
 

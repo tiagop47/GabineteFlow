@@ -6,6 +6,7 @@ import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Appointment, AppointmentDetails } from '../../core/models';
+import { ToastService } from '../../shared/ui/toast';
 import { AppointmentDetail } from './appointment-detail';
 
 describe('Autorização clínica e recebimento integral', () => {
@@ -513,6 +514,20 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(await keep).toBe(false);
     expect(start.value).toBe('2030-01-08T14:00');
     expect(api.reschedule).not.toHaveBeenCalled();
+
+    // Unsubscribing (cancelled navigation) closes the discard prompt cleanly.
+    const sub = fixture.componentInstance.requestLeaveConfirmation().subscribe();
+    fixture.detectChanges();
+    expect(root.textContent).toContain('Descartar alterações?');
+    sub.unsubscribe();
+    fixture.detectChanges();
+    expect(root.textContent).not.toContain('Descartar alterações?');
+
+    // Busy refusal shows a short toast instead of refusing silently.
+    const show = vi.spyOn(TestBed.inject(ToastService), 'show');
+    fixture.componentInstance['busy'].set(true);
+    expect(await firstValueFrom(fixture.componentInstance.requestLeaveConfirmation())).toBe(false);
+    expect(show).toHaveBeenCalledWith('Aguarde o fim da gravação', { duration: 4000 });
   });
 
   it('associa os erros de reagendamento aos campos e foca a data na submissão inválida', async () => {

@@ -19,6 +19,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { timeLabel, today, weekStart, localDate } from '../../core/clinic-time';
 import { DraftDeparture } from '../../core/pos-draft.guard';
+import { ToastService } from '../../shared/ui/toast';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';
@@ -128,6 +129,7 @@ export class Reports {
   protected readonly busy = signal(false);
   protected readonly cashError = signal<{ message: string; canRetry: boolean } | null>(null);
   protected readonly departure = new DraftDeparture();
+  private readonly toast = inject(ToastService);
 
   // Tab 1: Cash Close State
   protected readonly cashDate = signal<string>(today(this.session.timeZone()));
@@ -310,7 +312,11 @@ export class Reports {
   }
 
   requestLeaveConfirmation() {
-    return this.busy() ? of(false) : this.departure.request();
+    if (this.busy()) {
+      this.toast.show('Aguarde o fim da gravação', { duration: 4000 });
+      return of(false);
+    }
+    return this.departure.request();
   }
 
   protected closedAtLabel(instant: string): string {

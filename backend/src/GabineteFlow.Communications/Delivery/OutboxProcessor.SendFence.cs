@@ -22,9 +22,9 @@ internal sealed partial class OutboxProcessor
                 return false;
         }
 
-        if (UsesAutomationTemplate(message) && !await ConfirmAutomationSelectionAsync(db, message, ct))
+        if (await ConfirmChannelConfigurationAsync(db, message, ct) is { } configDenial)
         {
-            RejectBeforeProvider(attempt, AutomationSelectionChanged);
+            RejectBeforeProvider(attempt, configDenial);
             return false;
         }
 
@@ -61,13 +61,13 @@ internal sealed partial class OutboxProcessor
         return true;
     }
 
-    private static async Task<bool> ConfirmAutomationSelectionAsync(
+    private static async Task<string?> ConfirmChannelConfigurationAsync(
         DbContext db,
         OutboxMessage message,
         CancellationToken ct
     )
     {
-        // Serialize the last selection check with settings edits up to the point of submission.
+        // Serialize the last settings and template checks with concurrent edits up to the point of submission.
         var rows = await db.Set<CommunicationSettings>()
             .FromSqlInterpolated(
                 $"""
@@ -77,7 +77,36 @@ internal sealed partial class OutboxProcessor
             )
             .AsNoTracking()
             .ToListAsync(ct);
-        return rows.SingleOrDefault() is { } settings && HasCurrentAutomationTemplate(message, settings);
+        var settings = rows.SingleOrDefault();
+        if (settings is null)
+            return "comunicações não configuradas";
+
+        var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
+        if (!settings.ChannelEnabled(channel))
+            return "canal desativado";
+        if (message.MessageType == BirthdaySchedule.MessageType && !settings.BirthdaySmsEnabled)
+            return "aniversário desligado, inválido ou expirado";
+        if (UsesAutomationTemplate(message) && !HasAutomationEnabled(message, settings))
+            return AutomationDisabledReason;
+
+        if (message.TemplateId is { } templateId)
+        {
+            var templates = await db.Set<MessageTemplate>()
+                .FromSqlInterpolated(
+                    $"""
+                    SELECT * FROM communications."MessageTemplates"
+                    WHERE "ClinicId" = {message.ClinicId} AND "Id" = {templateId} FOR SHARE
+                    """
+                )
+                .AsNoTracking()
+                .ToListAsync(ct);
+            if (
+                templates.SingleOrDefault() is not { Active: true } template
+                || template.Channel != message.Channel
+            )
+                return "modelo removido ou desativado";
+        }
+        return null;
     }
 
     private static async Task LockDispatchRecipientAsync(

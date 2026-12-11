@@ -157,6 +157,41 @@ public sealed class ReviewRegressionTests
         Assert.Equal(0m, result.Difference);
     }
 
+    [Fact]
+    public async Task Cash_reconciliation_skips_XD_calls_when_XD_is_unavailable()
+    {
+        var now = DateTimeOffset.Parse("2026-10-22T12:00:00Z");
+        var day = new DateOnly(2026, 10, 22);
+        SetupWorkspace();
+        store
+            .Setup(x =>
+                x.ListCashMovementsAsync(
+                    clinic,
+                    day,
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    default
+                )
+            )
+            .ReturnsAsync([]);
+        xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
+
+        var result = await Service(now).GetCashReconciliationAsync(clinic, "2026-10-22", default);
+
+        Assert.False(result.XdConnected);
+        Assert.Equal(0m, result.XdTotal);
+        Assert.Empty(result.XdTotalsByMethod);
+        Assert.Empty(result.XdTotalsByEmployee!);
+        xd.Verify(
+            x => x.GetDailyTotalsAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+        xd.Verify(
+            x => x.GetDailyTotalsByEmployeeAsync(It.IsAny<DateOnly>(), It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+    }
+
     [Theory]
     [InlineData("2026-10-22T23:30:00Z", "Europe/Lisbon", "2026-10-23", "2026-10-22T23:00:00Z")]
     [InlineData("2026-12-22T23:30:00Z", "Europe/Lisbon", "2026-12-22", "2026-12-22T00:00:00Z")]
