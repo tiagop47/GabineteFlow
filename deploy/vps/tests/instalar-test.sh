@@ -23,7 +23,8 @@ mock_command() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$mock/$1"; chmod +x 
 mock_command apt-get 'echo "$*" >> /tmp/apt.log'
 mock_command systemctl 'exit 0'
 mock_command cron 'exit 0'
-mock_command docker 'if [[ ${1:-} == ps ]]; then cat /tmp/docker-ps 2>/dev/null; fi
+mock_command docker 'if [[ ${1:-} == version ]]; then echo "${MOCK_DOCKER_VERSION:-28.1.1}"; exit 0; fi
+if [[ ${1:-} == ps ]]; then cat /tmp/docker-ps 2>/dev/null; fi
 if [[ ${1:-} == compose ]]; then
   if [[ $* == *to_regclass*backup_policy* ]]; then echo f; exit 0; fi
   echo "$*" >> /tmp/docker.log
