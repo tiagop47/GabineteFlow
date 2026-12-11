@@ -255,6 +255,9 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
             new(sharedA, "SHARED-BATCH", "Partilhado A", null, null, null, false),
             new(sharedB, "shared-batch", "Partilhado B", null, null, null, false),
         ]);
+        world
+            .Xd.Setup(x => x.GetCustomerAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int id, CancellationToken _) => world.Customers.SingleOrDefault(x => x.Id == id));
 
         var imported = await world.App.ImportPatientAsync(world.Context, firstId, default);
         await Assert.ThrowsAsync<ConflictException>(() =>
