@@ -9,6 +9,32 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 public sealed partial class BirthdayDispatchTests
 {
     [PostgresTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Patient_record_hides_birthday_when_xd_identity_is_ambiguous_or_replaced(bool ambiguous)
+    {
+        var scenario = await SetupAsync(linked: false);
+        await using var factory = scenario.Factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var app =
+            scope.ServiceProvider.GetRequiredService<GabineteFlow.Application.Abstractions.IClinicApplicationService>();
+        var customer = Interlocked.Increment(ref customerId);
+        var key = $"key-{customer}";
+        await app.LinkPatientAsync(
+            new(fixture.ClinicId, "birthday-test"),
+            scenario.Patient,
+            customer,
+            default
+        );
+        fixture.Xd.BirthdayResponses[key] = ambiguous
+            ? [new(key, new(1990, 8, 15), customer), new(key, new(1991, 8, 15), customer + 1)]
+            : [new(key, new(1991, 8, 15), customer + 1)];
+        var patient = await app.GetPatientAsync(fixture.ClinicId, scenario.Patient, default);
+        Assert.Null(patient.BirthDate);
+        Assert.True(patient.BirthDateReadOnly);
+    }
+
+    [PostgresTheory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -64,15 +90,22 @@ public sealed partial class BirthdayDispatchTests
             // Simulate the restored snapshot taken before this event was inserted.
             await db.Set<OutboxMessage>().Where(x => x.Id == submitted.Id).ExecuteDeleteAsync();
             Assert.Empty(await MessagesAsync(scenario));
+            configuration["GF_SMS_RESTORE_BLOCK_THROUGH"] = scenario.Clock.Now.ToString("O");
             await RestoredSmsQuarantine.ApplyAsync(db, scenario.Organization, default);
+            configuration["GF_DELIVERY_OVERRIDE"] = null;
             scenario.Clock.Now = scenario.Clock.Now.AddMinutes(15);
             await dispatcher.RunOnceAsync(default);
             await worker.ProcessBatchAsync(default);
-            Assert.Single(scenario.Sms.Sent, x => x.MessageId == submitted.Id);
+            Assert.Single(scenario.Sms.Sent);
+            Assert.Empty(await MessagesAsync(scenario));
+            scenario.Clock.Now = new(2032, 2, 29, 13, 0, 0, TimeSpan.Zero);
+            await dispatcher.RunOnceAsync(default);
+            Assert.Single(await MessagesAsync(scenario));
         }
         finally
         {
             configuration["GF_DELIVERY_OVERRIDE"] = null;
+            configuration["GF_SMS_RESTORE_BLOCK_THROUGH"] = null;
         }
     }
 

@@ -229,6 +229,7 @@ Ensaie o restauro numa VPS isolada antes de usar dados reais. Num destino com o 
 4. Execute os comandos seguintes a partir de `deploy/vps`, substituindo `/root/restauro` pela pasta extraída. As permissões não vêm do dump (`--no-privileges`): reaplique os papéis de runtime **e de entitlements**, incluindo os logins, depois das migrations. `permissoes-runtime.sh` faz ambas as operações. O comando `pg_restore --clean` substitui os dados da base de destino: use apenas a base reservada para este restauro. Mantenha os envios desligados e o acesso público fechado durante o ensaio, antes de arrancar os workers sobre dados restaurados.
 
 ```bash
+sudo bash pausar-restauro.sh
 sudo docker compose build app admin backup
 sudo docker compose stop proxy app admin backup
 sudo docker compose up -d --wait postgres
@@ -240,10 +241,12 @@ sudo bash permissoes-runtime.sh
 sudo docker compose run --rm --no-deps -e GF_DELIVERY_OVERRIDE=Off migrate --quarantine-restored-sms --check-migrations
 ```
 
+`pausar-restauro.sh` grava `GF_DELIVERY_OVERRIDE=Off` e o limite conservador do período restaurado no `.env` persistente. Todos os arranques Compose e `atualizar.sh` aplicam essa configuração. O atualizador também conserva uma pausa Off encontrada no contentor anterior, para proteger restauros feitos pelo procedimento antigo. Não basta passar uma variável apenas a um comando. Depois da reconciliação e revisão de recusas/anonimizações, remover apenas a linha `GF_DELIVERY_OVERRIDE=Off` desse ficheiro e recriar a aplicação; conservar `GF_SMS_RESTORE_BLOCK_THROUGH`. Na plataforma partilhada, o restauro grava o limite em `cliente.env` e mantém a pausa `delivery-off`.
+
 Confirme a linha `SMS restaurados em quarentena: <número>` antes de arrancar a aplicação. Uma revisão que só devolva o estado das migrations ainda não suporta este passo. Mantenha os envios desligados durante a validação do restauro.
 
 ```bash
-sudo env GF_DELIVERY_OVERRIDE=Off docker compose up -d app admin proxy backup
+sudo docker compose up -d app admin proxy backup
 ```
 
 Não execute `admin-provision` para recuperar contas: os logins e os hashes já vêm do dump. Confirme login no painel pelo túnel, login dos líderes, a empresa, gabinetes, pacientes e agenda, acessos de cada funcionario aos seus gabinetes e leitura das configurações de integração sem enviar mensagens. Credenciais ilegíveis devem impedir o envio, sem fallback. Só reative comunicações depois de confirmar o destino e a política do ambiente restaurado. Não execute `docker compose down -v`: elimina os volumes de dados.
@@ -324,6 +327,10 @@ Antes de retomar, o operador identifica o ponto da cópia e o instante do restau
 O mesmo restauro perde recusas, alterações de contacto e apagamentos registados depois da cópia. Rever esses atos na base preservada e nos registos disponíveis e reaplicá-los pelos percursos suportados antes de reabrir; não existe uma nova fonte automática de consentimento. Sem conseguir resolver este risco, manter a pausa.
 
 Só depois dessa revisão executar `gf-clientes retomar clinica --confirmar-envios --periodo-reconciliado`. A opção adicional confirma explicitamente a reconciliação do período e a revisão de recusas/apagamentos; `--confirmar-envios` sozinho recusa levantar a pausa. A retoma normal sem confirmação reabre a aplicação mantendo os envios em pausa. A quarentena existente permanece e nunca autoriza reenvio automático.
+
+O bloqueio `GF_SMS_RESTORE_BLOCK_THROUGH` fica persistido na configuração e não é removido na retoma nem nas atualizações. Impede novos aniversários cuja janela começa às 12:00 e novos lembretes SMS cuja hora de envio seja anterior ou igual ao instante do restauro. O motivo fica no resultado da automação ou no evento técnico do planeador. Como os arquivos atuais não fornecem um ponto de cópia validado, o intervalo protegido começa conservadoramente no passado, abrangendo todo o período perdido; janelas posteriores continuam elegíveis. Um valor inválido bloqueia o planeamento destas duas automações.
+
+Não existe nesta versão importador de exceções reconciliadas. Não apagar nem reduzir o bloqueio para recuperar envios: os eventos abrangidos ficam para contacto manual. A confirmação só levanta a pausa geral, após reaplicar recusas e anonimizações pelos percursos suportados e verificar a conta original. Sem evidência suficiente, manter a pausa.
 
 
 O comando recusa uma cópia de outra instância, mesmo que tenha o mesmo slug. Para ensaiar recuperação numa VPS nova, crie e suspenda um cliente com o mesmo slug, confirme a proveniência do arquivo autenticado e reponha `instance`, `data-protection.pfx` (com dono `0:1654` e modo `640`, também reaplicados por `gf-clientes restaurar`), a password desse certificado e a chave de hash dos destinatários a partir do arquivo. Preserve os novos logins PostgreSQL e o `admin-tls.pfx` do destino. Restaure com o comando acima e verifique login, chaves e integrações antes de reabrir.

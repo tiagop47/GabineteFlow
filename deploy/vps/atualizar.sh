@@ -50,6 +50,16 @@ app_id=$("${compose[@]}" ps -q app)
 admin_id=$("${compose[@]}" ps -q admin)
 database_id=$("${compose[@]}" ps -q postgres)
 [[ -n $app_id && -n $admin_id && -n $database_id ]] || { echo 'A aplicação, o painel Admin e PostgreSQL têm de estar em execução.' >&2; exit 1; }
+# Preserve holds created by the older one-command manual restore procedure.
+previous_delivery=$(docker inspect --format '{{range .Config.Env}}{{if eq . "GF_DELIVERY_OVERRIDE=Off"}}Off{{end}}{{end}}' "$app_id")
+if [[ $previous_delivery == Off && ${GF_DELIVERY_OVERRIDE:-} != Off ]]; then
+    export GF_DELIVERY_OVERRIDE=Off
+    printf '\nGF_DELIVERY_OVERRIDE=Off\n' >> .env
+    if [[ -z ${GF_SMS_RESTORE_BLOCK_THROUGH:-} ]]; then
+        export GF_SMS_RESTORE_BLOCK_THROUGH=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        printf 'GF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$GF_SMS_RESTORE_BLOCK_THROUGH" >> .env
+    fi
+fi
 previous_image=$(docker inspect --format '{{.Image}}' "$app_id")
 previous_admin_image=$(docker inspect --format '{{.Image}}' "$admin_id")
 previous_revision=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$app_id" | sed -n 's/^Deployment__Revision=//p')
