@@ -25,6 +25,7 @@ namespace GabineteFlow.Infrastructure.Migrations
         {
             migrationBuilder.Sql(
                 """
+                LOCK TABLE communications.outbox_messages IN ACCESS EXCLUSIVE MODE;
                 DO $$ BEGIN
                     IF EXISTS (SELECT 1 FROM communications.outbox_messages WHERE "OperatorClosedAt" IS NOT NULL) THEN
                         RAISE EXCEPTION 'Cannot downgrade: reconcile operator-closed SMS before removing OperatorClosedAt.';

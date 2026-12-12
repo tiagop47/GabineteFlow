@@ -399,13 +399,32 @@ must_fail restaurar alfa --confirmar alfa < "$fixture/alfa.tar.gz"
 if grep -q ' stop ' "$log"; then exit 1; fi
 # Restore rollback when migrate fails after swap_databases and install_keys.
 printf 'chave-depois\n' > "$state/clientes/alfa/keys/key-original.xml"
+cp -p "$state/clientes/alfa/cliente.env" "$fixture/env-before-restore"
 printf 'migrate:gf-cliente-alfa:%s\n' "$revision_two" > "$failure"
 : > "$log"
 must_fail restaurar alfa --confirmar alfa < "$fixture/alfa.tar.gz"
 [[ ! -e $state/clientes/alfa/operation && ! -e $state/clientes/alfa/delivery-off ]]
 [[ $(cat "$state/clientes/alfa/keys/key-original.xml") == chave-depois ]]
+cmp "$fixture/env-before-restore" "$state/clientes/alfa/cliente.env"
 grep -Fq 'ALTER DATABASE "gf_alfa_previous" RENAME TO "gf_alfa"' "$log"
 grep -Fxq 'Reversão aplicada a alfa.' "$fixture/stderr"
+# Quarantine failure restores the exact previous configuration, with or without a prior block.
+for prior_block in absent present; do
+    if [[ $prior_block == present ]]; then
+        printf '\nGF_SMS_RESTORE_BLOCK_THROUGH=2026-01-01T00:00:00Z\n' >> "$state/clientes/alfa/cliente.env"
+        touch "$state/clientes/alfa/delivery-off"
+    fi
+    cp -p "$state/clientes/alfa/cliente.env" "$fixture/env-before-restore"
+    printf 'quarantine\n' > "$failure"
+    must_fail restaurar alfa --confirmar alfa < "$fixture/alfa.tar.gz"
+    cmp "$fixture/env-before-restore" "$state/clientes/alfa/cliente.env"
+    [[ ! -e $state/clientes/alfa/operation ]]
+    if [[ $prior_block == present ]]; then
+        [[ -f $state/clientes/alfa/delivery-off ]]
+    else
+        [[ ! -e $state/clientes/alfa/delivery-off ]]
+    fi
+done
 # Successful restore reapplies chown 0:1654 and chmod 640 on data-protection.pfx.
 rm -- "$failure"
 chmod 600 "$state/clientes/alfa/data-protection.pfx"
