@@ -13,14 +13,14 @@
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold @(vps.DockerDaemonConnected ? "bg-zinc-950 text-white" : "bg-zinc-200 text-zinc-800")">
                     @(vps.DockerDaemonConnected ? "Docker acessível" : "Telemetria Docker indisponível")
                 </span>
-                <span class="text-xs font-mono font-medium text-zinc-500 uppercase tracking-wider">
+                <span class="text-xs font-mono font-medium text-zinc-600 uppercase tracking-wider">
                     Ambiente do painel · @vps.Hostname
                 </span>
             </div>
             <h1 class="text-2xl font-bold tracking-tight text-zinc-950 mt-1">
                 Manutenção da instalação
             </h1>
-            <p class="text-sm text-zinc-500 mt-0.5">
+            <p class="text-sm text-zinc-600 mt-0.5">
                 Consulte os recursos visíveis ao painel e investigue problemas nesta instalação.
             </p>
         </div>
@@ -61,13 +61,13 @@
             <span class="w-2.5 h-2.5 rounded-full @(vps.DockerDaemonConnected ? "bg-zinc-950" : "bg-zinc-400")"></span>
             <span class="text-zinc-600">DOCKER ENGINE:</span>
             <strong class="text-zinc-950">@(vps.DockerDaemonConnected ? vps.DockerDaemonVersion : "Não detetado")</strong>
-            <span class="text-zinc-300">|</span>
+            <span class="text-zinc-600">|</span>
             <span class="text-zinc-600">SOCKET:</span>
             <span class="text-zinc-900 truncate max-w-xs" title="@vps.DockerConnectionSource">@vps.DockerConnectionSource</span>
         </div>
-        <div class="text-zinc-500">
+        <div class="text-zinc-600">
             CPUs: <strong class="text-zinc-950">@vps.CpuCoreCount vCPUs</strong>
-            <span class="mx-2 text-zinc-300">|</span>
+            <span class="mx-2 text-zinc-600">|</span>
             DATA/HORA: <strong class="text-zinc-950">@DateTimeOffset.UtcNow.ToString("dd/MM/yyyy HH:mm:ss 'UTC'")</strong>
         </div>
     </div>
@@ -77,13 +77,13 @@
         <!-- Card 1: Memória RAM -->
         <div class="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
             <div>
-                <div class="flex justify-between items-center text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                <div class="flex justify-between items-center text-xs font-semibold text-zinc-600 uppercase tracking-wider">
                     <span>Memória visível ao painel</span>
                     <span class="text-zinc-950 font-bold">@vps.HostMemoryPercent%</span>
                 </div>
                 <div class="mt-3">
                     <span class="text-2xl font-extrabold text-zinc-950 font-mono tracking-tight">@vps.HostMemoryUsedGb GB</span>
-                    <span class="text-xs text-zinc-500 font-mono">/ @vps.HostMemoryTotalGb GB</span>
+                    <span class="text-xs text-zinc-600 font-mono">/ @vps.HostMemoryTotalGb GB</span>
                 </div>
             </div>
             <div class="w-full bg-zinc-100 rounded-full h-2 mt-4 overflow-hidden border border-zinc-200">
@@ -94,13 +94,13 @@
         <!-- Card 2: Armazenamento Disco (Root /) -->
         <div class="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
             <div>
-                <div class="flex justify-between items-center text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                <div class="flex justify-between items-center text-xs font-semibold text-zinc-600 uppercase tracking-wider">
                     <span>Disco visível ao painel</span>
                     <span class="text-zinc-950 font-bold">@vps.DiskPercent%</span>
                 </div>
                 <div class="mt-3">
                     <span class="text-2xl font-extrabold text-zinc-950 font-mono tracking-tight">@vps.DiskUsedGb GB</span>
-                    <span class="text-xs text-zinc-500 font-mono">/ @vps.DiskTotalGb GB</span>
+                    <span class="text-xs text-zinc-600 font-mono">/ @vps.DiskTotalGb GB</span>
                 </div>
             </div>
             <div class="w-full bg-zinc-100 rounded-full h-2 mt-4 overflow-hidden border border-zinc-200">
@@ -111,7 +111,7 @@
         <!-- Card 3: Base de Dados PostgreSQL 18 -->
         <div class="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
             <div>
-                <div class="flex justify-between items-center text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                <div class="flex justify-between items-center text-xs font-semibold text-zinc-600 uppercase tracking-wider">
                     <span>PostgreSQL 18</span>
                     <span class="text-zinc-950 font-bold">@vps.PostgresActiveConnections ligações</span>
                 </div>
@@ -119,10 +119,10 @@
                     <span class="text-2xl font-extrabold text-zinc-950 font-mono tracking-tight">
                         @(Math.Round(vps.PostgresDatabaseSizeBytes / 1024.0 / 1024.0, 1)) MB
                     </span>
-                    <span class="text-xs text-zinc-500 font-mono">ocupados em disco</span>
+                    <span class="text-xs text-zinc-600 font-mono">ocupados em disco</span>
                 </div>
             </div>
-            <div class="mt-4 pt-2 border-t border-zinc-100 text-xs text-zinc-500 flex justify-between font-mono">
+            <div class="mt-4 pt-2 border-t border-zinc-100 text-xs text-zinc-600 flex justify-between font-mono">
                 <span>Porta interna: 5432</span>
                 <span class="text-zinc-950 font-semibold">Engine Ativo</span>
             </div>
@@ -131,7 +131,7 @@
         <!-- Card 4: Frota de Contentores -->
         <div class="bg-white border border-zinc-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
             <div>
-                <div class="flex justify-between items-center text-xs font-semibold text-zinc-500 uppercase tracking-wider">
+                <div class="flex justify-between items-center text-xs font-semibold text-zinc-600 uppercase tracking-wider">
                     <span>Contentores Docker</span>
                 </div>
                 <p class="mt-3 text-2xl font-bold text-zinc-950">
@@ -145,25 +145,27 @@
 
     <!-- Seção de Contentores Docker em Grade de Quadrados (2 colunas) -->
     <div class="space-y-4">
-        <div class="flex items-center justify-between">
+        <div class="flex flex-wrap items-center justify-between gap-2">
             <h2 class="text-base font-bold text-zinc-950 uppercase tracking-wider font-mono">
                 Estado dos contentores
             </h2>
-            <span class="text-xs text-zinc-500 font-mono">
-                @(vps.DockerDaemonConnected && vps.Containers.Count > 0 ? $"{vps.Containers.Count} observados" : "")
-            </span>
+            <div class="flex flex-wrap items-center gap-2 text-xs font-mono text-zinc-600">
+                <span>@(vps.DockerDaemonConnected && vps.Containers.Count > 0 ? $"{vps.Containers.Count} observados" : "Por SSH:")</span>
+                <code class="px-1.5 py-0.5 rounded bg-zinc-100 border border-zinc-200 text-zinc-900">docker compose ps</code>
+                <button type="button" data-copy="docker compose ps" aria-label="Copiar comando docker compose ps" class="px-2 py-0.5 rounded border border-zinc-300 bg-white font-sans text-zinc-700 hover:bg-zinc-100">Copiar</button>
+            </div>
         </div>
 
         @if (!vps.DockerDaemonConnected || vps.Containers.Count == 0)
         {
             <div class="bg-white border border-zinc-200 rounded-xl p-12 text-center space-y-3">
-                <div class="w-12 h-12 rounded-full bg-zinc-100 border border-zinc-200 mx-auto flex items-center justify-center text-zinc-400">
+                <div class="w-12 h-12 rounded-full bg-zinc-100 border border-zinc-200 mx-auto flex items-center justify-center text-zinc-600">
                     <svg class="w-6 h-6 text-zinc-950" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
                     </svg>
                 </div>
                 <h3 class="text-base font-bold text-zinc-950">Sem contentores para apresentar</h3>
-                <p class="text-xs text-zinc-500 max-w-md mx-auto">
+                <p class="text-xs text-zinc-600 max-w-md mx-auto">
                     Para confirmar o estado dos serviços por SSH, execute <code>docker compose ps</code>
                     na pasta <code>deploy/vps</code> da instalação.
                 </p>
@@ -183,7 +185,7 @@
                                     <span class="w-2.5 h-2.5 rounded-full @(c.State == "running" ? "bg-zinc-950" : "bg-zinc-400")"></span>
                                     <h3 class="font-mono text-base font-bold text-zinc-950">@c.Name</h3>
                                 </div>
-                                <span class="text-xs text-zinc-400 font-mono block mt-1 truncate max-w-sm" title="@c.Image">
+                                <span class="text-xs text-zinc-600 font-mono block mt-1 truncate max-w-sm" title="@c.Image">
                                     @c.Image
                                 </span>
                             </div>
@@ -196,17 +198,17 @@
                         <!-- Métricas Operacionais do Contentor -->
                         <div class="grid grid-cols-3 gap-3 bg-zinc-50 p-4 rounded-lg border border-zinc-200 text-xs font-mono">
                             <div>
-                                <span class="text-zinc-400 block text-[10px] uppercase">Uso de CPU</span>
+                                <span class="text-zinc-600 block text-[10px] uppercase">Uso de CPU</span>
                                 <span class="text-zinc-950 font-bold text-sm">@c.CpuPercent.ToString("0.0")%</span>
                             </div>
 
                             <div>
-                                <span class="text-zinc-400 block text-[10px] uppercase">Memória RAM</span>
+                                <span class="text-zinc-600 block text-[10px] uppercase">Memória RAM</span>
                                 <span class="text-zinc-950 font-bold text-sm">@(Math.Round(c.MemoryUsageBytes / 1024.0 / 1024.0, 1)) MB</span>
                             </div>
 
                             <div>
-                                <span class="text-zinc-400 block text-[10px] uppercase">Rede (Rx / Tx)</span>
+                                <span class="text-zinc-600 block text-[10px] uppercase">Rede (Rx / Tx)</span>
                                 <span class="text-zinc-950 font-semibold text-xs truncate block" title="@(Math.Round(c.NetworkRxBytes / 1024.0 / 1024.0, 1)) MB / @(Math.Round(c.NetworkTxBytes / 1024.0 / 1024.0, 1)) MB">
                                     @(Math.Round(c.NetworkRxBytes / 1024.0 / 1024.0, 1)) / @(Math.Round(c.NetworkTxBytes / 1024.0 / 1024.0, 1)) MB
                                 </span>
@@ -214,9 +216,9 @@
                         </div>
 
                         <!-- Estado e Uptime -->
-                        <div class="flex items-center justify-between text-xs font-mono text-zinc-500 pt-1">
+                        <div class="flex items-center justify-between text-xs font-mono text-zinc-600 pt-1">
                             <span class="truncate max-w-[260px]" title="@c.Status">Status: @c.Status</span>
-                            <span class="text-zinc-400 text-[11px]">ID: @(c.Id.Length > 12 ? c.Id[..12] : c.Id)</span>
+                            <span class="text-zinc-600 text-[11px]">ID: @(c.Id.Length > 12 ? c.Id[..12] : c.Id)</span>
                         </div>
                     </div>
                 }
@@ -232,6 +234,7 @@
             <summary class="cursor-pointer font-semibold">Usar o PowerShell</summary>
             <p class="mt-3">Substitua o utilizador e o servidor pelos da instalação. Mantenha o túnel SSH aberto enquanto usa o painel.</p>
             <pre class="mt-3 overflow-x-auto p-3 bg-white border border-zinc-200 rounded-lg"><code>.\scripts\Painel-Admin-VPS.ps1 -Servidor "utilizador@@gabinete.exemplo.pt"</code></pre>
+            <button type="button" data-copy='.\scripts\Painel-Admin-VPS.ps1 -Servidor "utilizador@@gabinete.exemplo.pt"' aria-label="Copiar comando do painel por túnel SSH" class="mt-2 px-2.5 py-1 rounded border border-zinc-300 bg-white text-xs font-mono text-zinc-700 hover:bg-zinc-100">Copiar comando</button>
         </details>
     </section>
 </div>
