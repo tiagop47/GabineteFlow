@@ -91,7 +91,9 @@ Aprovar um pedido online, com ou sem ficha existente, aplica a limpeza atual da 
 
 ## Concorrência
 
-Criações adquirem locks transacionais PostgreSQL pela ordem intenção idempotente → profissional → serviço → máquina → colaborador → paciente. Alterações de marcação adquirem profissional → máquina → colaborador → paciente. Alterações de disponibilidade adquirem o mesmo lock de profissional. A ordem fixa evita ciclos e coordena várias instâncias da API sem locks de memória.
+Criações adquirem locks transacionais PostgreSQL pela ordem intenção idempotente → `clinic-schedule` → profissional → serviço → máquina → colaborador → paciente. Alterações de marcação adquirem `clinic-schedule` → profissional → máquina → colaborador → paciente quando reagendam (podem criar uma marcação futura que invalida a mudança de fuso). Alterações de disponibilidade adquirem `clinic-schedule` → o mesmo lock de profissional. A ordem fixa evita ciclos e coordena várias instâncias da API sem locks de memória.
+
+`clinic-schedule:{clinic}` é o protocolo partilhado da mudança de fuso: `PUT /api/workspace` e `PUT /api/organization/establishments/{id}` adquirem-no antes de verificar horários e marcações futuras, tal como os escritores de horários e marcações antes de ler o fuso ou gravar. Isto impede que o primeiro horário ou a primeira marcação futura seja gravado com o fuso antigo enquanto a mudança de fuso está por confirmar.
 
 Horário e marcação manual podem ambos gravar; lock ordena e avaliação de horas extra usa configuração então vigente. Falha reverte auditoria. Exclusões PostgreSQL são garantia final de não sobreposição, não substituídas por consulta prévia.
 

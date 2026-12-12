@@ -202,6 +202,8 @@ public sealed partial class ClinicRepository(
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Shared with availability and appointment writers so the guard cannot race a first schedule or booking.
+        await AvailabilityRepository.LockClinicAsync(db, context.ClinicId, ct);
         var current =
             await db
                 .Clinics.AsNoTracking()
