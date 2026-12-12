@@ -1108,6 +1108,33 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(instance['suspending']()).toBeNull();
   });
 
+  it('nunca deixa um gabinete suspenso escolhido nos formulários de conta e atribuição', async () => {
+    const south = {
+      id: 'est-9',
+      organizationId: 'org-1',
+      name: 'Gabinete Sul',
+      timeZone: 'Europe/Lisbon',
+      active: true,
+      createdAt: '',
+    };
+    const north = { ...south, id: 'est-1', name: 'Gabinete Principal' };
+    mockTeamApi.establishments.mockReturnValue(of([north, south]));
+    mockTeamApi.updateEstablishment.mockReturnValue(of({ ...south, active: false }));
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['createForm'].controls.establishmentId.setValue('est-9');
+    instance['assignmentForm'].controls.establishmentId.setValue('est-9');
+
+    instance['editEstablishment'](south);
+    instance['establishmentEditForm'].controls.active.setValue(false);
+    await instance['saveEstablishment']();
+    await instance['confirmSuspension']();
+
+    expect(instance['createForm'].controls.establishmentId.value).toBe('est-1');
+    expect(instance['assignmentForm'].controls.establishmentId.value).toBe('est-1');
+  });
+
   it('mostra carga e erro dos gabinetes sem anunciar uma lista vazia', async () => {
     const pending = new Subject<TeamMember[]>();
     mockTeamApi.establishments.mockReturnValue(pending);
