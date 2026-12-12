@@ -53,10 +53,9 @@ internal static class XdArticleCatalogMapper
     }
 
     /// <summary>Keeps families whose parent chain is valid, with the root of each one.</summary>
-    private static (
-        List<XdCatalogFamily> Families,
-        Dictionary<int, XdFamilyRow> Roots
-    ) MapFamilies(IReadOnlyList<XdFamilyRow> families)
+    private static (List<XdCatalogFamily> Families, Dictionary<int, XdFamilyRow> Roots) MapFamilies(
+        IReadOnlyList<XdFamilyRow> families
+    )
     {
         var byId = families.ToDictionary(x => x.Id);
         var mappedFamilies = new List<XdCatalogFamily>();
