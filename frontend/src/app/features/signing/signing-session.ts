@@ -9,6 +9,8 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
+import { DraftDeparture } from '../../core/pos-draft.guard';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Auth, internalReturn, Session } from '../../core/auth';
@@ -53,7 +55,14 @@ const DEFAULT_RGPD_OPTIONS: readonly SigningOptionDefinition[] = [
 
 @Component({
   selector: 'gf-signing-session',
-  imports: [SigningCanvas, SignedDocumentCopyView, Dialog, ErrorReference, ...UI_PRIMITIVES],
+  imports: [
+    UnsavedLeaveDialog,
+    SigningCanvas,
+    SignedDocumentCopyView,
+    Dialog,
+    ErrorReference,
+    ...UI_PRIMITIVES,
+  ],
   templateUrl: './signing-session.html',
   styleUrls: ['./signing-session.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -64,6 +73,22 @@ export class SigningSession implements OnInit, OnDestroy {
   private readonly auth = inject(Auth);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
+
+  protected readonly departure = new DraftDeparture();
+
+  hasUnsavedChanges(): boolean {
+    return (
+      this.phase() === 'pending' &&
+      !this.unlockBusy() &&
+      (this.signerName().length > 0 ||
+        this.strokes().length > 0 ||
+        Object.values(this.optionValues()).some((value) => value !== null))
+    );
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
+  }
 
   protected readonly phase = signal<ViewPhase>('loading');
   protected readonly loadError = signal('');

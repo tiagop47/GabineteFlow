@@ -1,9 +1,19 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { Auth, internalReturn, Session } from '../../core/auth';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
 import { StaffPinSection } from '../../shared/staff-pin-section';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PasswordField } from '../../shared/ui/password-field';
 import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 
@@ -28,6 +38,7 @@ const confirmed = (group: AbstractControl) => {
     UiAlert,
     UiButton,
     UiField,
+    UnsavedLeaveDialog,
   ],
   templateUrl: './account.html',
   styleUrl: '../login/login.css',
@@ -38,6 +49,8 @@ export class Account {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   protected readonly session = inject(Session);
+  protected readonly departure = new DraftDeparture();
+  private readonly signingPin = viewChild(StaffPinSection);
   protected readonly forced = computed(() => this.session.user()?.mustChangePassword === true);
   // Only Admin/Reception staff and the organization leader can hold a signing PIN; the PIN endpoints
   // refuse everyone else, so the section stays hidden for practitioners.
@@ -64,6 +77,14 @@ export class Account {
   protected readonly busy = signal(false);
   protected readonly loggingOut = signal(false);
   protected readonly error = signal('');
+
+  hasUnsavedChanges(): boolean {
+    return this.form.dirty || (this.signingPin()?.hasUnsavedChanges() ?? false);
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
+  }
 
   protected fieldError(name: 'currentPassword' | 'newPassword' | 'confirmation'): string {
     if (this.form.controls[name].hasError('required')) {
@@ -110,8 +131,14 @@ export class Account {
   protected async logout(): Promise<void> {
     if (this.busy() || this.loggingOut()) return;
     this.loggingOut.set(true);
-    this.error.set('');
     try {
+      if (
+        this.hasUnsavedChanges() &&
+        !(await firstValueFrom(this.requestLeaveConfirmation(), { defaultValue: false }))
+      ) {
+        return;
+      }
+      this.error.set('');
       await this.auth.logout();
       await this.router.navigate(['/entrar']);
     } catch (error) {
