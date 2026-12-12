@@ -7,7 +7,7 @@
 <div class="space-y-6">
     <div>
         <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Auditoria & Segurança Administrativa</h1>
-        <p class="text-sm text-zinc-500">Registo cronológico imutável de todas as ações de plataforma (criações, suspensões, módulos)</p>
+        <p class="text-sm text-zinc-600">Registo cronológico imutável de todas as ações de plataforma (criações, suspensões, módulos)</p>
     </div>
 
     <div class="bg-white rounded-xl border border-zinc-300 shadow-sm overflow-hidden">
@@ -27,7 +27,7 @@
                     @if (Model.Entries.Count == 0)
                     {
                         <tr>
-                            <td colspan="6" class="py-12 text-center text-zinc-400 font-sans text-sm">
+                            <td colspan="6" class="py-12 text-center text-zinc-600 font-sans text-sm">
                                 Nenhum registo de auditoria até ao momento.
                             </td>
                         </tr>
@@ -35,7 +35,7 @@
                     @foreach (var entry in Model.Entries)
                     {
                         <tr class="hover:bg-zinc-50 transition">
-                            <td class="py-3 px-4 text-zinc-500 whitespace-nowrap">
+                            <td class="py-3 px-4 text-zinc-600 whitespace-nowrap">
                                 @entry.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss")
                             </td>
                             <td class="py-3 px-4">
@@ -49,7 +49,7 @@
                             <td class="py-3 px-4 text-zinc-800 font-sans">
                                 @entry.TargetType
                             </td>
-                            <td class="py-3 px-4 text-zinc-400">
+                            <td class="py-3 px-4 text-zinc-600">
                                 @entry.TargetId.ToString()[..8]...
                             </td>
                             <td class="py-3 px-4 text-zinc-600 font-sans">
