@@ -184,11 +184,11 @@
                             <td class="py-3 px-4 text-right whitespace-nowrap text-xs">
                                 @if (d.Active)
                                 {
-                                    <form method="post" asp-page-handler="Test" asp-route-id="@d.Id" class="inline"><button class="px-2 py-1 rounded border border-zinc-300 font-mono text-xs hover:bg-zinc-100">Testar</button></form>
+                                    <form method="post" asp-page-handler="Test" asp-route-id="@d.Id" class="inline"><button type="submit" class="px-2 py-1 rounded border border-zinc-300 font-mono text-xs hover:bg-zinc-100">Testar</button></form>
                                     <a href="/admin/backups?edit=@d.Id" class="px-2 py-1 rounded border border-zinc-300 font-mono text-xs hover:bg-zinc-100 inline-block">Editar</a>
                                 }
                                 <form method="post" asp-page-handler="Toggle" asp-route-id="@d.Id" asp-route-active="@(!d.Active)" class="inline">
-                                    <button class="px-2 py-1 rounded border border-zinc-300 font-mono text-xs hover:bg-zinc-100">@(d.Active ? "Desativar" : "Ativar")</button>
+                                    <button type="submit" class="px-2 py-1 rounded border border-zinc-300 font-mono text-xs hover:bg-zinc-100">@(d.Active ? "Desativar" : "Ativar")</button>
                                 </form>
                             </td>
                         </tr>
