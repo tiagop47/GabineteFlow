@@ -17,6 +17,8 @@ import {
   SimpleChanges,
   viewChild,
 } from '@angular/core';
+import { DraftDeparture } from '../../core/pos-draft.guard';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -83,6 +85,7 @@ type BookingPageState = 'loading' | 'ready' | 'not-found' | 'server-error' | 'bo
 @Component({
   selector: 'gf-public-booking',
   imports: [
+    UnsavedLeaveDialog,
     ReactiveFormsModule,
     NgTemplateOutlet,
     RouterLink,
@@ -152,6 +155,16 @@ export class PublicBooking implements OnInit, OnChanges {
 
   protected readonly labels = ['Serviço', 'Horário', 'Os seus dados', 'Rever pedido'];
   protected readonly step = signal(0);
+  protected readonly departure = new DraftDeparture();
+
+  hasUnsavedChanges(): boolean {
+    return !this.receipt() && this.form.dirty;
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
+  }
+
   protected readonly countryCodes = COUNTRY_DIAL_CODES;
   protected readonly form = createBookingContactForm(inject(FormBuilder));
   private readonly countryCode = toSignal(this.form.controls.countryCode.valueChanges, {
@@ -836,6 +849,7 @@ export class PublicBooking implements OnInit, OnChanges {
     setUnresolvedBookingSubmission(this.slug(), false);
     this.submissionRecovery.set(null);
     this.receipt.set(receipt);
+    this.form.markAsPristine();
     clearBookingDraft(this.slug());
   }
 

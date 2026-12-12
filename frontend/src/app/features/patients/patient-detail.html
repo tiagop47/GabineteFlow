@@ -621,3 +621,4 @@
 } @if (detail(); as appointmentId) {
 <gf-appointment-detail [id]="appointmentId" (closed)="detail.set(null)" (changed)="reload()" />
 }
+<gf-unsaved-leave-dialog [departure]="departure" />

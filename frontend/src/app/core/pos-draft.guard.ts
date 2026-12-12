@@ -24,8 +24,10 @@ interface DraftPage {
   requestLeaveConfirmation(): Observable<boolean>;
 }
 
-export const confirmDraftDeparture: CanDeactivateFn<DraftPage> = (page, _route, current, next) => {
-  if (departureExempt(next.url)) return true;
+export const confirmDraftDeparture: CanDeactivateFn<DraftPage> = (page, route, current, next) =>
+  departureExempt(next.url) ? true : confirmFormDeparture(page, route, current, next);
+
+export const confirmFormDeparture: CanDeactivateFn<DraftPage> = (page, _route, current, next) => {
   if (current.url.split(/[?#]/, 1)[0] === next.url.split(/[?#]/, 1)[0]) return true;
   return page.hasUnsavedChanges() ? page.requestLeaveConfirmation() : true;
 };

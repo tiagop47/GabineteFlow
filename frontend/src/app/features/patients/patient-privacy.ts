@@ -527,6 +527,10 @@ export class PatientPrivacy {
     return this.preferenceConflicts().some((field) => field.key === key);
   }
 
+  hasUnsavedChanges(): boolean {
+    return this.editedPreferences.size > 0;
+  }
+
   protected editPreference(key: PreferenceKey, value: boolean): void {
     const draft = this.preferences();
     if (!draft || this.busy() || this.hasPreferenceConflict(key)) return;
