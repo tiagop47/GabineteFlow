@@ -109,6 +109,6 @@ Se a data corrigida corresponder a um dia posterior e a mensagem anterior já ti
 
 ## Retenção e verificação
 
-Outbox terminada: 180 dias por omissão (`Retention:OutboxDays`); aniversários pelo menos 370. Pendentes/em processamento/desconhecidas não são purgadas. Reservas ficam pelo menos o maior de 370 e OutboxDays, conservando proteção quando há mensagens antigas por tratar/reconciliar na mesma empresa/canal. Quotas guardam cerca de 35 dias.
+Outbox terminada: 180 dias por omissão (`Retention:OutboxDays`); aniversários pelo menos 370. Pendentes/em processamento/desconhecidas não são purgadas. As desconhecidas encerradas pelo operador perdem contacto, nome, assunto, texto e erro no mesmo prazo, conservam a linha e os identificadores e deixam de reter reservas. Reservas ficam pelo menos o maior de 370 e OutboxDays, conservando proteção quando há mensagens antigas por tratar/reconciliar na mesma empresa/canal. Quotas guardam cerca de 35 dias.
 
 Ver [testes](TESTES.md) e [provas e pendências](ESTADO-PRODUTO.md).
