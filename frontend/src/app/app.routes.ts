@@ -1,4 +1,8 @@
-import { confirmDraftDeparture, confirmPosDeparture } from './core/pos-draft.guard';
+import {
+  confirmDraftDeparture,
+  confirmFormDeparture,
+  confirmPosDeparture,
+} from './core/pos-draft.guard';
 import { Routes } from '@angular/router';
 import {
   administrator,
@@ -8,12 +12,13 @@ import {
   agendaReader,
   licensed,
 } from './core/auth';
-import { rootLanding } from './features/online-booking/root-landing';
 import { onlineBookingLeaveGuard } from './features/online-booking/online-booking-leave.guard';
+import { rootLanding } from './features/online-booking/root-landing';
 export const routes: Routes = [
   {
     // Isolated tablet signing mode: no staff guard, outside the authenticated shell.
     path: 'assinar',
+    canDeactivate: [confirmFormDeparture],
     title: 'Assinar documento · GabineteFlow',
     loadComponent: () => import('./features/signing/signing-session').then((m) => m.SigningSession),
   },
@@ -44,12 +49,16 @@ export const routes: Routes = [
   {
     // Public booking page: anonymous, outside the authenticated shell.
     path: 'marcar/:slug',
+    canDeactivate: [confirmFormDeparture],
+    runGuardsAndResolvers: 'pathParamsChange',
     title: 'Marcação online',
     loadComponent: () =>
       import('./features/online-booking/public-booking').then((m) => m.PublicBooking),
   },
   {
     path: 'marcar/:slug/conta',
+    canDeactivate: [confirmFormDeparture],
+    runGuardsAndResolvers: 'pathParamsChange',
     title: 'Área de cliente · GabineteFlow',
     loadComponent: () =>
       import('./features/online-booking/patient-portal').then((m) => m.PatientPortal),
@@ -59,6 +68,7 @@ export const routes: Routes = [
     path: 'conta',
     title: 'A minha conta · GabineteFlow',
     canActivate: [authenticated],
+    canDeactivate: [confirmDraftDeparture],
     loadComponent: () => import('./features/account/account').then((m) => m.Account),
   },
   {
@@ -84,6 +94,7 @@ export const routes: Routes = [
       },
       {
         path: 'agenda-inteligente',
+        canDeactivate: [confirmDraftDeparture],
         title: 'Agenda Inteligente · GabineteFlow',
         canActivate: [permitted('Patients.Manage'), licensed('SmartScheduling')],
         runGuardsAndResolvers: 'always',
@@ -94,6 +105,7 @@ export const routes: Routes = [
         path: 'funcionarios',
         title: 'Funcionários · GabineteFlow',
         canActivate: [teamManager],
+        canDeactivate: [confirmDraftDeparture],
         runGuardsAndResolvers: 'always',
         data: { mode: 'employees' },
         loadComponent: () => import('./features/team/team').then((m) => m.Team),
@@ -102,6 +114,7 @@ export const routes: Routes = [
         path: 'gabinetes',
         title: 'Gabinetes · GabineteFlow',
         canActivate: [teamManager],
+        canDeactivate: [confirmDraftDeparture],
         runGuardsAndResolvers: 'always',
         data: { mode: 'establishments' },
         loadComponent: () => import('./features/team/team').then((m) => m.Team),
@@ -118,6 +131,7 @@ export const routes: Routes = [
         path: 'equipa',
         title: 'Equipa e gabinetes · GabineteFlow',
         canActivate: [teamManager],
+        canDeactivate: [confirmDraftDeparture],
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/team/team').then((m) => m.Team),
       },
@@ -134,6 +148,7 @@ export const routes: Routes = [
       },
       {
         path: 'hoje',
+        canDeactivate: [confirmDraftDeparture],
         canActivate: [agendaReader],
         runGuardsAndResolvers: 'always',
         title: 'Hoje · GabineteFlow',
@@ -141,6 +156,7 @@ export const routes: Routes = [
       },
       {
         path: 'maquinas-hoje',
+        canDeactivate: [confirmDraftDeparture],
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Agenda.ReadTeam', 'Agenda.ReadBoard')],
         title: 'Máquinas hoje · GabineteFlow',
@@ -159,6 +175,7 @@ export const routes: Routes = [
         path: 'pacientes',
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Patients.Manage')],
+        canDeactivate: [confirmDraftDeparture],
         title: 'Clientes · GabineteFlow',
         loadComponent: () => import('./features/patients/patients').then((m) => m.Patients),
       },
@@ -166,6 +183,7 @@ export const routes: Routes = [
         path: 'pacientes/:id',
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Patients.Manage')],
+        canDeactivate: [confirmDraftDeparture],
         title: 'Ficha do cliente · GabineteFlow',
         loadComponent: () =>
           import('./features/patients/patient-detail').then((m) => m.PatientDetail),
@@ -174,6 +192,7 @@ export const routes: Routes = [
         path: 'caixa',
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Finance.Read')],
+        canDeactivate: [confirmDraftDeparture],
         title: 'Caixa · GabineteFlow',
         loadComponent: () =>
           import('./features/cash-register/cash-register').then((m) => m.CashRegister),
@@ -188,6 +207,7 @@ export const routes: Routes = [
       },
       {
         path: 'vendas/historico',
+        canDeactivate: [confirmDraftDeparture],
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Finance.Read')],
         title: 'Histórico de vendas · GabineteFlow',
@@ -197,6 +217,7 @@ export const routes: Routes = [
         path: 'equipamentos',
         title: 'Máquinas · GabineteFlow',
         canActivate: [administrator],
+        canDeactivate: [confirmDraftDeparture],
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/equipment/equipment').then((m) => m.EquipmentPage),
       },
@@ -204,6 +225,7 @@ export const routes: Routes = [
         path: 'artigos',
         runGuardsAndResolvers: 'always',
         canActivate: [administrator],
+        canDeactivate: [confirmDraftDeparture],
         title: 'Artigos · GabineteFlow',
         loadComponent: () => import('./features/sales/articles').then((m) => m.Articles),
       },
@@ -219,6 +241,7 @@ export const routes: Routes = [
         path: 'comunicacoes',
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Communications.Manage'), licensed('Communications')],
+        canDeactivate: [confirmDraftDeparture],
         title: 'Comunicações · GabineteFlow',
         loadComponent: () =>
           import('./features/communications/communications').then((m) => m.Communications),
@@ -238,6 +261,7 @@ export const routes: Routes = [
         path: 'configuracao',
         title: 'Configuração · GabineteFlow',
         canActivate: [administrator],
+        canDeactivate: [confirmDraftDeparture],
         runGuardsAndResolvers: 'always',
         loadComponent: () => import('./features/settings/settings').then((m) => m.Settings),
       },

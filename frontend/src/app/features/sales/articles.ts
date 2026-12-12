@@ -22,12 +22,14 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { euros } from '../../core/clinic-time';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorDetails } from '../../core/errors';
 import { Article, ArticleFamily, ArticleKind, Service } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { ErrorReference } from '../../shared/error-reference';
 import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import {
   UiAlert,
@@ -67,6 +69,7 @@ const integer = (control: AbstractControl): ValidationErrors | null => {
     UiField,
     UiSkeleton,
     UiTable,
+    UnsavedLeaveDialog,
   ],
   templateUrl: './articles.html',
   styleUrl: './sales.css',
@@ -75,6 +78,7 @@ const integer = (control: AbstractControl): ValidationErrors | null => {
 export class Articles implements OnInit {
   private readonly api = inject(ClinicApi);
   private readonly packs = inject(SessionPacksApi);
+  protected readonly departure = new DraftDeparture();
 
   protected readonly euros = euros;
   protected readonly loading = signal(true);
@@ -302,6 +306,18 @@ export class Articles implements OnInit {
       familyId: article?.familyId ?? '',
     });
     this.formOpen.set(true);
+  }
+
+  hasUnsavedChanges(): boolean {
+    return (
+      (this.formOpen() && this.form.dirty) ||
+      (this.packFormOpen() && this.packForm.dirty) ||
+      Boolean(this.familyName() || this.familyParent())
+    );
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
   }
 
   protected requestCloseArticleForm(): void {

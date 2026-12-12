@@ -365,9 +365,13 @@ export class ClinicalRecordEditor implements OnInit {
     this.error.set('');
   }
 
+  hasUnsavedChanges(): boolean {
+    return this.unknownOutcome() || this.form.dirty || !!this.keptDraft();
+  }
+
   protected requestClose(): void {
     if (this.busy()) return;
-    if (this.unknownOutcome() || this.form.dirty || this.keptDraft()) {
+    if (this.hasUnsavedChanges()) {
       this.closing.set(true);
       return;
     }
