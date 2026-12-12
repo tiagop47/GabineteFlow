@@ -8,7 +8,7 @@
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
     <div>
       <h1 class="text-2xl font-bold tracking-tight text-black font-mono">EMPRESA</h1>
-      <p class="text-xs text-zinc-500 font-sans mt-0.5">Empresa desta instalação. O líder gere os seus gabinetes e a equipa.</p>
+      <p class="text-xs text-zinc-600 font-sans mt-0.5">Empresa desta instalação. O líder gere os seus gabinetes e a equipa.</p>
     </div>
     @if (Model.Items.Count == 0)
     {
@@ -38,7 +38,7 @@
         @if (Model.Items.Count == 0)
         {
           <tr>
-            <td colspan="5" class="py-12 text-center text-zinc-400 font-sans text-sm">
+            <td colspan="5" class="py-12 text-center text-zinc-600 font-sans text-sm">
               Nenhuma empresa registada na plataforma ainda.
             </td>
           </tr>
@@ -55,7 +55,7 @@
             <td class="py-3 px-4">
               @if (item.Subscription is null)
               {
-                <span class="text-[10px] uppercase text-zinc-400 font-mono">SEM SUBSCRIÇÃO</span>
+                <span class="text-[10px] uppercase text-zinc-600 font-mono">SEM SUBSCRIÇÃO</span>
               }
               else
               {
@@ -64,13 +64,13 @@
                   <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase font-mono @(isAct ? "bg-black text-white" : "bg-zinc-100 text-black border border-zinc-300")">
                     @item.Subscription.Status
                   </span>
-                  <span class="text-[10px] text-zinc-500 font-mono">
+                  <span class="text-[10px] text-zinc-600 font-mono">
                     Utilizadores: <strong>Ilimitado</strong>
                   </span>
                 </div>
                 @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended && !string.IsNullOrWhiteSpace(item.Subscription.SuspensionReason))
                 {
-                  <div class="text-[10px] text-zinc-500 mt-1 font-mono">
+                  <div class="text-[10px] text-zinc-600 mt-1 font-mono">
                     MOTIVO: @item.Subscription.SuspensionReason
                   </div>
                 }
@@ -86,13 +86,13 @@
                 }
                 @if (!item.Modules.Any(m => m.Active))
                 {
-                  <span class="text-[10px] text-zinc-400 font-mono">NENHUM</span>
+                  <span class="text-[10px] text-zinc-600 font-mono">NENHUM</span>
                 }
               </div>
             </td>
             <td class="py-3 px-4 text-right space-x-3">
-              <a href="/admin/organizations/@item.Organization.Id/accounts" class="text-xs font-mono font-medium text-zinc-500 hover:text-black underline">CONTAS</a>
-              <a href="/admin/organizations/support" class="text-xs font-mono font-medium text-zinc-500 hover:text-black underline">SUPORTE</a>
+              <a href="/admin/organizations/@item.Organization.Id/accounts" class="text-xs font-mono font-medium text-zinc-600 hover:text-black underline">CONTAS</a>
+              <a href="/admin/organizations/support" class="text-xs font-mono font-medium text-zinc-600 hover:text-black underline">SUPORTE</a>
               @if (item.Subscription is not null)
               {
                 @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active || item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Trial)
@@ -102,7 +102,7 @@
                     <input type="hidden" name="orgId" value="@item.Organization.Id"/>
                     <button type="submit"
                             data-confirm="Deseja suspender a subscrição desta empresa? As operações de todos os seus gabinetes ficarão bloqueadas."
-                            class="text-xs font-mono font-medium text-zinc-500 hover:text-black underline">
+                            class="text-xs font-mono font-medium text-zinc-600 hover:text-black underline">
                       SUSPENDER
                     </button>
                   </form>

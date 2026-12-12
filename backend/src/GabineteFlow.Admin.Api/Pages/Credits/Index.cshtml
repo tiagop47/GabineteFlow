@@ -10,18 +10,18 @@
 <div class="space-y-6">
     <div>
         <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Créditos SMS</h1>
-        <p class="text-sm text-zinc-500">
+        <p class="text-sm text-zinc-600">
             Os SMS saem da conta uSendit da plataforma. Cada empresa só gasta os créditos atribuídos aqui; cada envio reserva os créditos antes de sair e devolve-os se não sair.
         </p>
     </div>
 
     <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Créditos atribuídos às empresas</dt>
+            <dt class="text-xs text-zinc-600">Créditos atribuídos às empresas</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@allocated.ToString("N0")</dd>
         </div>
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Saldo da conta uSendit</dt>
+            <dt class="text-xs text-zinc-600">Saldo da conta uSendit</dt>
             <dd class="mt-1 text-sm text-zinc-700">Não consultado: os envios e os pedidos ao fornecedor estão bloqueados nesta versão. Confirme na área de cliente da uSendit que o saldo cobre os créditos atribuídos.</dd>
         </div>
     </dl>
@@ -50,7 +50,7 @@
             </table>
             @if (Model.Wallets.Count == 0)
             {
-                <p class="mt-3 text-sm text-zinc-500">Ainda não há empresas.</p>
+                <p class="mt-3 text-sm text-zinc-600">Ainda não há empresas.</p>
             }
         </div>
     </section>
@@ -72,7 +72,7 @@
                 </label>
                 <button type="submit" class="px-5 py-2 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm">Registar</button>
             </form>
-            <p class="text-xs text-zinc-500">Positivo atribui, negativo retira. Não é possível retirar mais do que o saldo. Cada movimento fica registado e não pode ser alterado.</p>
+            <p class="text-xs text-zinc-600">Positivo atribui, negativo retira. Não é possível retirar mais do que o saldo. Cada movimento fica registado e não pode ser alterado.</p>
 
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm border-collapse">
@@ -102,7 +102,7 @@
                 </table>
                 @if (Model.Ledger.Count == 0)
                 {
-                    <p class="mt-3 text-sm text-zinc-500">Sem movimentos.</p>
+                    <p class="mt-3 text-sm text-zinc-600">Sem movimentos.</p>
                 }
             </div>
         </section>

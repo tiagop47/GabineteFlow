@@ -45,25 +45,25 @@
 
     <dl class="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Ações de auditoria (@Model.PeriodDays dias)</dt>
+            <dt class="text-xs text-zinc-600">Ações de auditoria (@Model.PeriodDays dias)</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@(s?.TotalActions.ToString("N0") ?? "Sem dados")</dd>
         </div>
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Média diária de ações</dt>
+            <dt class="text-xs text-zinc-600">Média diária de ações</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@(s?.AverageDailyActions.ToString("N1") ?? "Sem dados")</dd>
         </div>
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Pico diário de ações</dt>
+            <dt class="text-xs text-zinc-600">Pico diário de ações</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@(s?.PeakDay is not null ? s.PeakValue.ToString("N0") : "Sem dados")</dd>
             @if (s?.PeakDay is { } peakDay)
             {
-                <p class="text-xs text-zinc-500 mt-0.5">@peakDay.ToString("dd/MM/yyyy")</p>
+                <p class="text-xs text-zinc-600 mt-0.5">@peakDay.ToString("dd/MM/yyyy")</p>
             }
         </div>
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Variação semanal de ações</dt>
+            <dt class="text-xs text-zinc-600">Variação semanal de ações</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@weeklyChange</dd>
-            <p class="text-xs text-zinc-500 mt-0.5">Últimos 7 dias face aos 7 anteriores</p>
+            <p class="text-xs text-zinc-600 mt-0.5">Últimos 7 dias face aos 7 anteriores</p>
         </div>
     </dl>
 
@@ -71,11 +71,11 @@
         <h2 class="text-lg font-semibold text-zinc-900 mb-4">Estado da plataforma</h2>
         <dl class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
             <div>
-                <dt class="text-zinc-500">Erros registados nas últimas 24 horas</dt>
+                <dt class="text-zinc-600">Erros registados nas últimas 24 horas</dt>
                 <dd class="font-semibold" id="platform-error-count">@(Model.ErrorsLast24Hours?.ToString("N0") ?? "Sem dados")</dd>
             </div>
             <div>
-                <dt class="text-zinc-500">Ligação à API do Docker</dt>
+                <dt class="text-zinc-600">Ligação à API do Docker</dt>
                 <dd class="font-semibold">@(Model.Metrics.VpsInfrastructure?.DockerDaemonConnected switch
                 {
                     true => "Ligação estabelecida",
@@ -90,7 +90,7 @@
     {
         <section class="bg-white rounded-xl border border-zinc-300 p-6">
             <h2 class="text-lg font-semibold text-zinc-900">Tendências e projeções</h2>
-            <p class="text-sm text-zinc-500">Sem dados suficientes</p>
+            <p class="text-sm text-zinc-600">Sem dados suficientes</p>
         </section>
     }
     else
@@ -100,7 +100,7 @@
             <div class="bg-white rounded-xl border border-zinc-300 p-6">
                 <div class="flex justify-between items-baseline mb-4">
                     <h2 class="text-lg font-semibold text-zinc-900">Ações de auditoria por dia</h2>
-                    <span id="r2-audit" class="text-xs text-zinc-400 font-mono"></span>
+                    <span id="r2-audit" class="text-xs text-zinc-600 font-mono"></span>
                 </div>
                 <div class="relative h-64">
                     <canvas id="chartAudit"></canvas>
@@ -111,7 +111,7 @@
             <div class="bg-white rounded-xl border border-zinc-300 p-6">
                 <div class="flex justify-between items-baseline mb-4">
                     <h2 class="text-lg font-semibold text-zinc-900">Consultas por Dia</h2>
-                    <span id="r2-appointments" class="text-xs text-zinc-400 font-mono"></span>
+                    <span id="r2-appointments" class="text-xs text-zinc-600 font-mono"></span>
                 </div>
                 <div class="relative h-64">
                     <canvas id="chartAppointments"></canvas>
@@ -122,7 +122,7 @@
             <div class="bg-white rounded-xl border border-zinc-300 p-6">
                 <div class="flex justify-between items-baseline mb-4">
                     <h2 class="text-lg font-semibold text-zinc-900">Mensagens registadas no outbox (SMS/Email)</h2>
-                    <span id="r2-outbox" class="text-xs text-zinc-400 font-mono"></span>
+                    <span id="r2-outbox" class="text-xs text-zinc-600 font-mono"></span>
                 </div>
                 <div class="relative h-64">
                     <canvas id="chartOutbox"></canvas>
@@ -133,7 +133,7 @@
             <div class="bg-white rounded-xl border border-zinc-300 p-6">
                 <div class="flex justify-between items-baseline mb-4">
                     <h2 class="text-lg font-semibold text-zinc-900">Pacientes Criados</h2>
-                    <span id="r2-patients" class="text-xs text-zinc-400 font-mono"></span>
+                    <span id="r2-patients" class="text-xs text-zinc-600 font-mono"></span>
                 </div>
                 <div class="relative h-64">
                     <canvas id="chartPatients"></canvas>
@@ -144,7 +144,7 @@
             <div class="bg-white rounded-xl border border-zinc-300 p-6">
                 <div class="flex justify-between items-baseline mb-4">
                     <h2 class="text-lg font-semibold text-zinc-900">Movimentos de Caixa</h2>
-                    <span id="r2-cash" class="text-xs text-zinc-400 font-mono"></span>
+                    <span id="r2-cash" class="text-xs text-zinc-600 font-mono"></span>
                 </div>
                 <div class="relative h-64">
                     <canvas id="chartCash"></canvas>
@@ -165,7 +165,7 @@
         <!-- ═══════════════════════════ Trend Analysis ═══════════════════════════ -->
         <section class="bg-white rounded-xl border border-zinc-300 p-6">
             <h2 class="text-lg font-semibold text-zinc-900 mb-4">Análise de Tendências Matemáticas</h2>
-            <p class="text-sm text-zinc-500 mb-4">Regressão linear sobre os dados do período selecionado. R² indica a qualidade do ajuste.</p>
+            <p class="text-sm text-zinc-600 mb-4">Regressão linear sobre os dados do período selecionado. R² indica a qualidade do ajuste.</p>
             <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm border-collapse">
                     <thead>
@@ -184,7 +184,7 @@
         <!-- ═══════════════════════════ Previsão (Forecast) ═══════════════════════════ -->
         <section class="bg-white rounded-xl border border-zinc-300 p-6">
             <h2 class="text-lg font-semibold text-zinc-900 mb-1">Projeção de atividade a 7 dias</h2>
-            <p class="text-sm text-zinc-500 mb-4">Extensão da regressão linear para a semana seguinte. A zona sombreada indica a projeção estimada de atividade.</p>
+            <p class="text-sm text-zinc-600 mb-4">Extensão da regressão linear para a semana seguinte. A zona sombreada indica a projeção estimada de atividade.</p>
             <div class="relative h-72">
                 <canvas id="chartForecast"></canvas>
             </div>
@@ -403,7 +403,7 @@
             metricConfigs.forEach(cfg => {
                 const reg = regressions[cfg.key];
                 const direction = reg.slope > 0.1 ? 'Crescente' : reg.slope < -0.1 ? 'Decrescente' : 'Estável';
-                const dirColor = reg.slope > 0.1 ? 'text-green-600' : reg.slope < -0.1 ? 'text-red-600' : 'text-zinc-500';
+                const dirColor = reg.slope > 0.1 ? 'text-green-700' : reg.slope < -0.1 ? 'text-red-700' : 'text-zinc-600';
                 const dirIcon = reg.slope > 0.1 ? '↑' : reg.slope < -0.1 ? '↓' : '→';
                 const slopeStr = reg.slope >= 0 ? '+' + reg.slope.toFixed(2) : reg.slope.toFixed(2);
                 const equation = `y = ${slopeStr}x + ${reg.intercept.toFixed(2)}`;

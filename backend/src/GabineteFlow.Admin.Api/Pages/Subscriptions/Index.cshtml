@@ -9,7 +9,7 @@
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-black font-mono">SUBSCRIÇÕES & LICENCIAMENTO MODULAR</h1>
-            <p class="text-xs text-zinc-500 font-sans mt-0.5">Subscrição sem prazo e utilizadores ilimitados. Os módulos aplicam-se a todos os gabinetes; a suspensão e o cancelamento são geridos no painel.</p>
+            <p class="text-xs text-zinc-600 font-sans mt-0.5">Subscrição sem prazo e utilizadores ilimitados. Os módulos aplicam-se a todos os gabinetes; a suspensão e o cancelamento são geridos no painel.</p>
         </div>
     </div>
 
@@ -29,7 +29,7 @@
                     @if (Model.Items.Count == 0)
                     {
                         <tr>
-                            <td colspan="5" class="py-12 text-center text-zinc-400 font-sans text-sm">
+                            <td colspan="5" class="py-12 text-center text-zinc-600 font-sans text-sm">
                                 Nenhuma subscrição ativa encontrada na plataforma.
                             </td>
                         </tr>
@@ -41,7 +41,7 @@
                         <tr class="hover:bg-zinc-50 transition-colors">
                             <td class="py-3 px-4">
                                 <div class="font-bold text-black font-mono">@item.Organization.LegalName</div>
-                                <div class="text-[10px] text-zinc-400">NIF: @(item.Organization.VatNumber ?? "—")</div>
+                                <div class="text-[10px] text-zinc-600">NIF: @(item.Organization.VatNumber ?? "—")</div>
                             </td>
                             <td class="py-3 px-4">
                                 @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active)
@@ -64,7 +64,7 @@
                                 }
                                 else
                                 {
-                                    <span class="text-[10px] font-mono uppercase text-zinc-500">@(item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Cancelled ? "CANCELADA" : "PENDENTE")</span>
+                                    <span class="text-[10px] font-mono uppercase text-zinc-600">@(item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Cancelled ? "CANCELADA" : "PENDENTE")</span>
                                 }
                             </td>
                             <td class="py-3 px-4 text-zinc-600">

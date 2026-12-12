@@ -5,6 +5,7 @@
   "scripts": {
     "start": "ng serve --ssl --proxy-config proxy.conf.json",
     "build": "ng build",
+    "pretest": "node --test scripts/admin-js.test.mjs",
     "test": "ng test --watch=false",
     "lint": "eslint . --max-warnings 0",
     "lint:ui": "node scripts/lint-ui.mjs --strict",
