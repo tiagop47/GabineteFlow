@@ -99,6 +99,32 @@ public sealed class InvoicingRulesTests
     }
 
     [Fact]
+    public void Payload_stored_before_the_credit_note_line_field_still_matches_its_hash()
+    {
+        // Serialized before FiscalPayloadLine gained RelatedProviderDocumentProductId.
+        const string preUpgradeJson =
+            "{\"Type\":0,\"Total\":10,\"PaymentMethod\":2,\"Lines\":[{\"Designation\":\"Artigo\",\"Quantity\":1,\"NetPrice\":10,\"TaxRate\":0,\"ExemptionReason\":\"M07\",\"Total\":10}],\"RelatedProviderDocumentId\":null}";
+        var document = new FiscalDocument
+        {
+            ConnectionId = Guid.NewGuid(),
+            ProviderCompanyId = 1,
+            DocumentSetId = 2,
+            DocumentType = FiscalDocumentType.InvoiceReceipt,
+            PayloadJson = preUpgradeJson,
+            PayloadHash = "743FBBBA33CC7BE02302DB66F5EA24DCE13F85A6969646CD928E6A083857D21C",
+        };
+        var remote = new ProviderDocument(
+            42,
+            document.Scope,
+            "GF-synthetic",
+            document.Payload,
+            ProviderDocumentStatus.Draft,
+            new(2031, 5, 1)
+        );
+        Assert.True(document.Matches(remote, remote.Reference));
+    }
+
+    [Fact]
     public async Task Simulated_provider_can_lose_a_successful_response_after_the_effect()
     {
         var provider = new SimulatedFiscalDocumentProvider

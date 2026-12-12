@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Invoicing;
@@ -206,5 +207,8 @@ public sealed record FiscalPayloadLine(
     decimal? TaxRate,
     string? ExemptionReason,
     decimal Total,
-    long? RelatedProviderDocumentProductId = null
+    // Null keeps the serialized shape stored before credit notes existed, so old payload hashes still match.
+    [property: JsonIgnore(
+        Condition = JsonIgnoreCondition.WhenWritingNull
+    )] long? RelatedProviderDocumentProductId = null
 );
