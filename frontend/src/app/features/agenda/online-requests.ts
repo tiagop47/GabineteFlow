@@ -693,9 +693,9 @@ export class OnlineRequests implements OnInit {
       this.proposalError.set(message);
       this.selectedProposalSlot.set(null);
       if (!proposalWasOvertaken(error)) return;
-      await this.load();
+      const reloaded = await this.load();
       if (this.destroy.destroyed) return;
-      this.reopenOrCloseProposal(request.id, message);
+      this.reopenOrCloseProposal(reloaded ? request.id : null, message);
       return;
     } finally {
       this.setBusy(request.id, false);
@@ -703,9 +703,12 @@ export class OnlineRequests implements OnInit {
     await this.load();
   }
 
-  /** After a conflict the list is fresh: keep proposing if the request still allows it. */
-  private reopenOrCloseProposal(requestId: string, message: string): void {
-    const refreshed = this.requests().find((item) => item.id === requestId);
+  /**
+   * After a conflict, keep proposing only if the reload succeeded (`requestId` set) and the
+   * request still allows it; a failed reload leaves a stale list, so the modal closes.
+   */
+  private reopenOrCloseProposal(requestId: string | null, message: string): void {
+    const refreshed = requestId ? this.requests().find((item) => item.id === requestId) : undefined;
     if (refreshed && refreshed.canProposeInPortal) {
       this.proposing.set(refreshed);
       void this.loadProposalSlots(refreshed.id, this.proposalDate());
@@ -818,7 +821,8 @@ export class OnlineRequests implements OnInit {
     if (!this.loadingRequests()) void this.load();
   }
 
-  private async load(): Promise<void> {
+  /** Resolves true only when this call's response is the one now shown. */
+  private async load(): Promise<boolean> {
     this.loadingRequests.set(true);
     const generation = ++this.loadGeneration;
     try {
@@ -829,6 +833,7 @@ export class OnlineRequests implements OnInit {
           this.requestsBody()?.nativeElement.focus({ preventScroll: true });
         this.requests.set(items);
         this.loadError.set(null);
+        return true;
       }
     } catch (error) {
       if (generation === this.loadGeneration) {
@@ -837,6 +842,7 @@ export class OnlineRequests implements OnInit {
     } finally {
       if (generation === this.loadGeneration) this.loadingRequests.set(false);
     }
+    return false;
   }
 }
 

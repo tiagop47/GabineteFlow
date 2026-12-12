@@ -1076,9 +1076,15 @@ describe('Agenda partilhada por funcionário', () => {
     const grid = html.querySelector<HTMLElement>('.resource-scroll')!;
     const input = html.querySelector<HTMLInputElement>('input[type=search]')!;
 
-    input.value = 'Maria';
-    input.dispatchEvent(new Event('input'));
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Fake timers only around the search debounce, so the rest of the mount runs on real time.
+    vi.useFakeTimers();
+    try {
+      input.value = 'Maria';
+      input.dispatchEvent(new Event('input'));
+      await vi.advanceTimersByTimeAsync(300);
+    } finally {
+      vi.useRealTimers();
+    }
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
