@@ -103,6 +103,23 @@ public sealed class FiscalDocument : IFiscalHistory
     internal static string Hash(FiscalPayload payload) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload))));
 
+    // Drafts keep the hash of the shape they were stored with: without the line reference (before credit
+    // notes) or with it written as null (credit notes until 12/12/2026); jsonb storage rules out hashing the text.
+    private bool HasIntactPayload(FiscalPayload payload) =>
+        PayloadHash == Hash(payload) || PayloadHash == HashWithNullLineReferences(payload);
+
+    private static string HashWithNullLineReferences(FiscalPayload payload)
+    {
+        var node = JsonSerializer.SerializeToNode(payload)!;
+        foreach (var line in node["Lines"]!.AsArray())
+        {
+            var fields = line!.AsObject();
+            if (!fields.ContainsKey(nameof(FiscalPayloadLine.RelatedProviderDocumentProductId)))
+                fields[nameof(FiscalPayloadLine.RelatedProviderDocumentProductId)] = null;
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(node.ToJsonString())));
+    }
+
     internal bool Identifies(ProviderDocument document, string reference) =>
         document.Id > 0 && document.Scope == Scope && document.Reference == reference;
 
@@ -111,7 +128,7 @@ public sealed class FiscalDocument : IFiscalHistory
         var payload = Payload;
         var remote = document.Payload;
         return Identifies(document, reference)
-            && Hash(payload) == PayloadHash
+            && HasIntactPayload(payload)
             && payload.Type == remote.Type
             && payload.PaymentMethod == remote.PaymentMethod
             && payload.Total == remote.Total
@@ -207,7 +224,7 @@ public sealed record FiscalPayloadLine(
     decimal? TaxRate,
     string? ExemptionReason,
     decimal Total,
-    // Null keeps the serialized shape stored before credit notes existed, so old payload hashes still match.
+    // Omitted when null so payloads stored before credit notes keep their hash (see HasIntactPayload).
     [property: JsonIgnore(
         Condition = JsonIgnoreCondition.WhenWritingNull
     )] long? RelatedProviderDocumentProductId = null

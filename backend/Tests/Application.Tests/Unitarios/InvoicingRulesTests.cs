@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Invoicing;
 
@@ -122,6 +124,42 @@ public sealed class InvoicingRulesTests
             new(2031, 5, 1)
         );
         Assert.True(document.Matches(remote, remote.Reference));
+    }
+
+    [Fact]
+    public void Payload_stored_with_a_null_credit_note_line_field_still_matches_its_hash()
+    {
+        // Shape written between the credit note line field (c7419af7) and 12/12/2026: the null was serialized.
+        const string nullFieldJson =
+            "{\"Type\":0,\"Total\":10,\"PaymentMethod\":2,\"Lines\":[{\"Designation\":\"Artigo\",\"Quantity\":1,\"NetPrice\":10,\"TaxRate\":0,\"ExemptionReason\":\"M07\",\"Total\":10,\"RelatedProviderDocumentProductId\":null}],\"RelatedProviderDocumentId\":null}";
+        var document = new FiscalDocument
+        {
+            ConnectionId = Guid.NewGuid(),
+            ProviderCompanyId = 1,
+            DocumentSetId = 2,
+            DocumentType = FiscalDocumentType.InvoiceReceipt,
+            PayloadJson = nullFieldJson,
+            PayloadHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(nullFieldJson))),
+        };
+        var remote = new ProviderDocument(
+            42,
+            document.Scope,
+            "GF-synthetic",
+            document.Payload,
+            ProviderDocumentStatus.Draft,
+            new(2031, 5, 1)
+        );
+        Assert.True(document.Matches(remote, remote.Reference));
+        var tampered = new FiscalDocument
+        {
+            ConnectionId = document.ConnectionId,
+            ProviderCompanyId = 1,
+            DocumentSetId = 2,
+            DocumentType = FiscalDocumentType.InvoiceReceipt,
+            PayloadJson = nullFieldJson,
+            PayloadHash = new string('0', 64),
+        };
+        Assert.False(tampered.Matches(remote, remote.Reference));
     }
 
     [Fact]
