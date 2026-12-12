@@ -318,6 +318,21 @@ public sealed class USenditCompanySelectionTests
         Assert.Empty(repository.IntegrationConnections);
     }
 
+    [Fact]
+    public async Task Closing_unknown_sms_requires_explicit_server_confirmation()
+    {
+        var repository = new InMemoryAdminRepository();
+        var connection = AddCompany(repository, "Synthetic", "account-a", "TEST", "Sandbox");
+        var id = Guid.NewGuid();
+        repository.OpenUnknownSms[connection.OrganizationId] = [id];
+        var page = CreatePage(repository);
+        await page.OnGetAsync("usendit", default);
+        await page.OnPostCloseUnknownSmsAsync(page.UnknownSmsConfirmation, false, default);
+        Assert.Equal([id], repository.OpenUnknownSms[connection.OrganizationId]);
+        Assert.NotNull(page.TempData["Error"]);
+        Assert.Null(page.TempData["Success"]);
+    }
+
     private static IndexModel CreatePage(InMemoryAdminRepository repository)
     {
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());

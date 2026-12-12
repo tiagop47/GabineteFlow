@@ -105,8 +105,19 @@ public sealed class USenditIntegrationAdminTests
         repository.OrganizationsWithUnresolvedSms.Add(org.Id);
         repository.OpenUnknownSms[org.Id] = [messageId];
 
-        var first = await service.CloseUnknownSmsWithoutResendAsync("operator", org.Id, default);
-        var second = await service.CloseUnknownSmsWithoutResendAsync("operator", org.Id, default);
+        var confirmation = GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(
+            org.Id,
+            [messageId]
+        );
+        var first = await service.CloseUnknownSmsWithoutResendAsync(
+            "operator",
+            org.Id,
+            confirmation,
+            default
+        );
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.CloseUnknownSmsWithoutResendAsync("operator", org.Id, confirmation, default)
+        );
         await service.ConfigureUSenditIntegrationAsync(
             "actor",
             org.Id,
@@ -119,7 +130,7 @@ public sealed class USenditIntegrationAdminTests
         );
 
         Assert.Equal(1, first);
-        Assert.Equal(0, second);
+
         var audit = Assert.Single(
             await repository.ListAuditEntriesAsync(org.Id, 50, default),
             x => x.Action == "Integration.SmsClosedWithoutResend"
