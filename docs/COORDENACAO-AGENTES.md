@@ -24,6 +24,17 @@ Prova: 170 testes Vitest dos 5 specs, 23+6 testes .NET filtrados, build 0/0, CSh
 Âmbito libertado: referências NuGet do backend, pesquisa de pacientes, atividade e atribuições da equipa, atualização de marcações e `AppointmentPreIntakeAsync`. O executor deixou `PUT /api/workspace` para alteração conjunta com o formulário «Gabinete».
 Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria NuGet.org sem resultados, 42 testes da aplicação + 2 do modelo + 40 da API passaram. A regressão unitária da pré-ficha falhou antes e passou depois. Ficaram por executar 17 casos PostgreSQL, incluindo as regressões de pesquisa e agenda. O orquestrador valida o conjunto no gate integral e acompanha as pendências de runtime e configuração em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
 
+### 2026-12-12 — Modo noturno (via Claude) — Lote 2 (merge local; push pendente)
+
+- **Guardas de saída (Codex):** 18 rotas com formulário pedem confirmação; «Voltar» cancelado mantém o histórico (`canceledNavigationResolution: 'computed'`, Sonnet). Falta confirmar num browser real.
+- **Dívida técnica (Sonnet, Devin):** resíduos do lote 1 (gabinete suspenso nos formulários, proposta obsoleta, PNG com IDAT vazio, ESLint `complexity` como erro); quatro métodos longos do backend divididos. Revisão do Codex: dois caminhos de falha repostos (resolução sem resultado, âmbito sem perfil).
+- **Admin web (DeepSeek Flash, concluído pelo Claude):** foco visível, contraste AA, separadores ARIA, botões de copiar e bloqueio do duplo envio.
+- **Marcação online (Sonnet):** pedido público, contraproposta, aceitação e aprovação tomam o lock `clinic-schedule`.
+- **`gf-clientes` (Devin):** sem o defeito de retoma do `atualizar.sh`; SIGHUP sai com 129.
+- **SMS (fora do main, ramo `night/sms-restore-2`):** fecho sem reenvio, pausa persistente após restauro e data XD por identidade única. A revisão do Codex mantém HOLD: um SMS enviado depois da cópia com outra janela ou data pode repetir-se após o restauro (decisão de produto); médios em correção.
+- **Bloqueio:** o gate completo foi parado três vezes pelo Claude Code por falta de memória; push a correr pelo utilizador.
+- **Adiado:** índice da pesquisa por telefone (as correções SMS já trouxeram duas migrations nesta noite).
+
 ### 2026-12-12 — Modo noturno (via Claude) — Lote 1 (concluído; gate no push)
 
 - **Dívida técnica, lote 1 (`6f020ef`):** revisto pelo Neon sem regressões; os bugs antigos que encontrou seguem para o lote seguinte.
