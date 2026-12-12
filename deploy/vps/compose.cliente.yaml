@@ -24,6 +24,7 @@ x-app: &app
   environment: &app-environment
     ASPNETCORE_ENVIRONMENT: Production
     ASPNETCORE_URLS: http://+:8080
+    GF_SMS_RESTORE_BLOCK_THROUGH: ${GF_SMS_RESTORE_BLOCK_THROUGH:-}
     Retention__Enabled: ${Retention__Enabled:-true}
     Retention__IntervalHours: ${Retention__IntervalHours:-6}
     Retention__IdempotencyDays: ${Retention__IdempotencyDays:-30}

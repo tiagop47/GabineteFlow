@@ -137,6 +137,33 @@ public sealed class ResendIntegrationPageTests(AdminApiFixture factory) : IClass
         Assert.Equal(2, factory.Repository.IntegrationConnections.Count);
     }
 
+    [AdminPostgresFact]
+    public async Task Unknown_sms_ids_are_visible_before_confirmation_and_scoped_to_the_company()
+    {
+        factory.Repository.Organizations.Clear();
+        factory.Repository.IntegrationConnections.Clear();
+        factory.Repository.OpenUnknownSms.Clear();
+        var company = new Organization(Guid.NewGuid(), "Empresa de teste", null, null, DateTimeOffset.UtcNow);
+        factory.Repository.Organizations.Add(company);
+        Guid[] ids = [Guid.NewGuid(), Guid.NewGuid()];
+        var otherId = Guid.NewGuid();
+        factory.Repository.OpenUnknownSms[company.Id] = [.. ids];
+        factory.Repository.OpenUnknownSms[Guid.NewGuid()] = [otherId];
+        using var client = await LoginAsync();
+
+        var page = WebUtility.HtmlDecode(await client.GetStringAsync(Path));
+
+        var confirmation = page.IndexOf("name=\"confirmed\"", StringComparison.Ordinal);
+        Assert.True(confirmation > 0);
+        foreach (var id in ids)
+        {
+            var reference = page.IndexOf($"<code>{id}</code>", StringComparison.Ordinal);
+            Assert.True(reference >= 0 && reference < confirmation);
+        }
+        Assert.DoesNotContain(otherId.ToString(), page);
+        factory.Repository.OpenUnknownSms.Clear();
+    }
+
     private async Task<HttpClient> LoginAsync()
     {
         var client = factory.CreateHttpsClient();

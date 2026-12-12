@@ -59,6 +59,7 @@ public sealed class CommunicationsArchitectureTests
         nameof(SaveMessageTemplate),
         nameof(SmsLedgerKind),
         nameof(SmsLedgerView),
+        nameof(SmsOperatorDisposition),
         nameof(SmsWalletView),
         nameof(UpdatePatientCommunicationPreferences),
     ];

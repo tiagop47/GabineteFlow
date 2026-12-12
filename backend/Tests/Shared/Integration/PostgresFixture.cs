@@ -43,6 +43,7 @@ public sealed class TestXd : IXdIntegrationService
     public bool Unavailable { get; set; }
     public XdCapabilities Capabilities => new(true, true, false);
     public Dictionary<string, DateOnly?> Birthdays { get; } = [];
+    public Dictionary<string, IReadOnlyList<XdCustomerBirthday>> BirthdayResponses { get; } = [];
     public XdArticleCatalog? ArticleCatalog { get; set; }
 
     public Task<XdContactWriteResult> WriteCustomerContactAsync(
@@ -76,8 +77,12 @@ public sealed class TestXd : IXdIntegrationService
             ? throw new XdUnavailableException()
             : Task.FromResult<IReadOnlyList<XdCustomerBirthday>>(
                 customerKeys
-                    .Where(Birthdays.ContainsKey)
-                    .Select(x => new XdCustomerBirthday(x, Birthdays[x]))
+                    .Where(x => Birthdays.ContainsKey(x) || BirthdayResponses.ContainsKey(x))
+                    .SelectMany(x =>
+                        BirthdayResponses.TryGetValue(x, out var response)
+                            ? response
+                            : [new XdCustomerBirthday(x, Birthdays[x], int.Parse(x[4..]))]
+                    )
                     .ToArray()
             );
 

@@ -27,7 +27,7 @@ public static class SmsAccountChangeGuard
                 $"""
                 SELECT EXISTS (
                     SELECT 1 FROM communications.outbox_messages
-                    WHERE "OrganizationId" = {organizationId} AND "Channel" = 'sms'
+                    WHERE "OrganizationId" = {organizationId} AND "Channel" = 'sms' AND "OperatorClosedAt" IS NULL
                         AND "Status" IN ({(int)OutboxMessageStatus.Unknown}, {(int)
                     OutboxMessageStatus.Processing})
                 ) AS "Value"
