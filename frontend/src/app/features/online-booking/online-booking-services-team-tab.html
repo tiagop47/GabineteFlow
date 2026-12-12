@@ -45,12 +45,12 @@
           {{ service.durationMinutes }} min
         </span>
       </label>
-      } @empty {
+      } @empty { @if (settingsLoaded()) {
       <gf-empty-state
         title="Ainda não há serviços ativos"
         description="Crie serviços em Configuração antes de abrir a marcação online."
       />
-      }
+      } }
     </fieldset>
 
     @if (settingsInvalid()) {

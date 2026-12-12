@@ -714,7 +714,7 @@
             </button>
           </div>
         </div>
-        } @empty {
+        } @empty { @if (!typesError()) {
         <div class="empty-types-box">
           @if (selectedKind() === 'Service') {
           <p class="mt-0 text-xs/copy font-normal text-muted">
@@ -797,7 +797,7 @@
             }
           </div>
         </div>
-        }
+        } }
       </div>
     </section>
   </div>
