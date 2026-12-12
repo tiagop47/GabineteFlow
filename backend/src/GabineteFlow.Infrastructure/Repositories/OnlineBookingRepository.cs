@@ -56,6 +56,8 @@ public sealed partial class OnlineBookingRepository(
         var replay = await ReplaySubmissionAsync(clinic, key, hash, ct);
         if (replay is not null)
             return replay;
+        // After the idempotency lock, before any practitioner lock: a time-zone change cannot race the request.
+        await AvailabilityRepository.LockClinicAsync(db, clinic, ct);
         await RequireActiveEstablishmentAsync(clinic, ct);
         if (await db.Appointments.CountAsync(x => x.ClinicId == clinic && x.PendingApproval, ct) >= 200)
         {
