@@ -634,6 +634,7 @@ restore_client() {
     stage_owned=false
     verify_dump "$work/incoming/database.dump" --no-acl
     rm -f -- "$work/incoming/database.dump"
+    cp -p -- "$client_env" "$work/cliente.env.previous"
     phase=restoring
     swap_databases "$standby" "$previous"
     stage_owned=false
@@ -676,6 +677,7 @@ rollback() {
             exists=$(db_exists "$previous") || return 1
             if [[ $exists == 1 ]]; then swap_databases "$previous" "$standby" || return 1; stage_owned=true; fi
             revert_keys || return 1
+            cp -p -- "$work/cliente.env.previous" "$client_env" || return 1
             if ! $had_delivery_hold; then rm -f -- "$client_dir/delivery-off" || return 1; fi
             ;;
     esac

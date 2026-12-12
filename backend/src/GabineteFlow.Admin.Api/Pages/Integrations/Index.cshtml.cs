@@ -27,7 +27,8 @@ public sealed class IndexModel(
     public string? InstallationCompanyError { get; private set; }
 
     public IReadOnlyList<IntegrationConnectionView> Integrations { get; private set; } = [];
-    public int OpenUnknownSmsCount { get; private set; }
+    public IReadOnlyList<Guid> OpenUnknownSmsIds { get; private set; } = [];
+    public int OpenUnknownSmsCount => OpenUnknownSmsIds.Count;
     public IReadOnlyList<OrgWithEstablishments> Organizations { get; private set; } = [];
 
     [BindProperty(SupportsGet = true)]
@@ -543,7 +544,7 @@ public sealed class IndexModel(
 
         Organizations = [new(company, await repository.ListEstablishmentsAsync(company.Id, ct))];
         var unknownIds = await repository.ListOpenUnknownSmsAsync(company.Id, ct);
-        OpenUnknownSmsCount = unknownIds.Count;
+        OpenUnknownSmsIds = unknownIds;
         UnknownSmsConfirmation = GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(
             company.Id,
             unknownIds
