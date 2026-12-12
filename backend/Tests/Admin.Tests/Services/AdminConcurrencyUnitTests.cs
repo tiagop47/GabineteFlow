@@ -192,14 +192,15 @@ public sealed class AdminConcurrencyUnitTests
         public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct) =>
             inner.HasUnresolvedSmsSubmissionsAsync(organizationId, ct);
 
-        public Task<int> CountOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct) =>
-            inner.CountOpenUnknownSmsAsync(organizationId, ct);
+        public Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct) =>
+            inner.ListOpenUnknownSmsAsync(organizationId, ct);
 
         public Task<IReadOnlyList<Guid>> CloseUnknownSmsWithoutResendAsync(
             Guid organizationId,
             DateTimeOffset closedAt,
+            Guid[] reviewedIds,
             CancellationToken ct
-        ) => inner.CloseUnknownSmsWithoutResendAsync(organizationId, closedAt, ct);
+        ) => inner.CloseUnknownSmsWithoutResendAsync(organizationId, closedAt, reviewedIds, ct);
 
         public Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct) =>
             inner.GetIntegrationAsync(id, ct);

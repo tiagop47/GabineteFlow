@@ -317,15 +317,13 @@ public sealed partial class CommunicationsDispatchTests
         [PostgresFact]
         public async Task Unknown_sms_closed_by_the_operator_is_neither_reconciled_nor_resent()
         {
-            var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000483");
+            var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000899");
             await using var ownedFactory = factory;
             using var worker = NewWorker(factory.Services, clock);
             sms.Results.Enqueue(new(DeliveryOutcome.Unknown, ErrorCode: "usendit_timeout"));
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
-            Assert.Equal(
-                OutboxMessageStatus.Unknown,
-                (await ReadSmsAsync(factory.Services, reminder.Id)).Status
-            );
+            var submitted = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.True(submitted.Status == OutboxMessageStatus.Unknown, submitted.LastError);
             await using (var scope = factory.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -334,6 +332,7 @@ public sealed partial class CommunicationsDispatchTests
                     db,
                     organization,
                     clock.Now,
+                    [reminder.Id],
                     default
                 );
                 await transaction.CommitAsync();

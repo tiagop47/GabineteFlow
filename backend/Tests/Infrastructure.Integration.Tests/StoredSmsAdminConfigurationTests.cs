@@ -13,7 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
 
-public sealed class StoredSmsAdminConfigurationTests : IAsyncLifetime
+public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
 {
     // One database per test: the Admin refuses an installation with more than one company, and each test seeds one.
     private readonly PostgresFixture fixture = new();
@@ -165,11 +165,22 @@ public sealed class StoredSmsAdminConfigurationTests : IAsyncLifetime
             );
 
         await Assert.ThrowsAsync<AdminConflictException>(Replace);
-        var first = await service.CloseUnknownSmsWithoutResendAsync("operator", organizationId, default);
-        var second = await service.CloseUnknownSmsWithoutResendAsync("operator", organizationId, default);
+        var confirmation = GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(
+            organizationId,
+            [unknown.Id]
+        );
+        var first = await service.CloseUnknownSmsWithoutResendAsync(
+            "operator",
+            organizationId,
+            confirmation,
+            default
+        );
+        await Assert.ThrowsAsync<AdminConflictException>(() =>
+            service.CloseUnknownSmsWithoutResendAsync("operator", organizationId, confirmation, default)
+        );
 
         Assert.Equal(1, first);
-        Assert.Equal(0, second);
+
         // A message still being processed keeps blocking the replacement.
         await Assert.ThrowsAsync<AdminConflictException>(Replace);
         await db.Set<OutboxMessage>().Where(x => x.Id == inFlight.Id).ExecuteDeleteAsync();

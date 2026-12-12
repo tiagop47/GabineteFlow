@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Communications;
@@ -6,26 +8,32 @@ namespace GabineteFlow.Communications;
 /// resending so the uSendit account can be replaced. The status, reference and last error are kept untouched.</summary>
 public static class SmsOperatorDisposition
 {
-    public static async Task<int> CountOpenUnknownAsync(
+    public static string Confirmation(Guid organizationId, IEnumerable<Guid> ids) =>
+        Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes($"{organizationId:N}:{string.Join("|", ids.Order())}"))
+        );
+
+    public static async Task<IReadOnlyList<Guid>> ListOpenUnknownAsync(
         DbContext adminDb,
         Guid organizationId,
         CancellationToken ct
     ) =>
         await adminDb
-            .Database.SqlQuery<int>(
+            .Database.SqlQuery<Guid>(
                 $"""
-                SELECT COUNT(*)::int AS "Value" FROM communications.outbox_messages
+                SELECT "Id" AS "Value" FROM communications.outbox_messages
                 WHERE "OrganizationId" = {organizationId} AND "Channel" = 'sms'
                     AND "Status" = {(int)OutboxMessageStatus.Unknown} AND "OperatorClosedAt" IS NULL
                 """
             )
-            .SingleAsync(ct);
+            .ToListAsync(ct);
 
     /// <summary>Returns the ids closed now; a repeated call closes nothing.</summary>
     public static async Task<IReadOnlyList<Guid>> CloseUnknownWithoutResendAsync(
         DbContext adminDb,
         Guid organizationId,
         DateTimeOffset closedAt,
+        Guid[] reviewedIds,
         CancellationToken ct
     )
     {
@@ -40,6 +48,7 @@ public static class SmsOperatorDisposition
                 UPDATE communications.outbox_messages SET "OperatorClosedAt" = {closedAt}
                 WHERE "OrganizationId" = {organizationId} AND "Channel" = 'sms'
                     AND "Status" = {(int)OutboxMessageStatus.Unknown} AND "OperatorClosedAt" IS NULL
+                AND "Id" = ANY({reviewedIds})
                 RETURNING "Id" AS "Value"
                 """
             )
