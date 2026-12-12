@@ -29,6 +29,7 @@ Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria Nu
 - **Dívida técnica, lote 1 (`6f020ef`):** revisto pelo Neon sem regressões; os bugs antigos que encontrou seguem para o lote seguinte.
 - **UX-09 (Sonnet):** Definições (tipos) e Marcação online (serviços) deixam de mostrar o estado vazio quando a carga falha; os restantes ecrãs já recuperavam.
 - **VPS (Devin, revisto pelo Claude):** `atualizar.sh` retoma com serviços parados e pára de facto após rollout interrompido; retenção local só apaga com o hash da cópia protetora confirmado.
+- **Fiscal e fuso (Devin, revisto pelo Claude):** referência de linha nula omitida para manter o hash de payloads antigos; lock `clinic-schedule` partilhado entre mudança de fuso, horários e marcações. Resíduo: a marcação online ainda cria marcações sem esse lock.
 - **Guiões de aceitação (MiMo):** `ACEITACAO-RECECAO.md` e `ACEITACAO-TELEMOVEL.md`.
 - **Exportação RGPD e saúde das comunicações (Devin):** verificados sem bug (Receção tem sempre `Finance.Read`; sem corrida demonstrável).
 
