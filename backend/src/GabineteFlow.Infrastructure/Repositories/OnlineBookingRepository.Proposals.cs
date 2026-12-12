@@ -168,6 +168,7 @@ public sealed partial class OnlineBookingRepository
         CancellationToken ct
     )
     {
+        await AvailabilityRepository.LockClinicAsync(db, clinic, ct);
         var (_, staff) = await AppointmentScheduleLocks.AcquireAsync(
             db,
             clinic,
@@ -301,6 +302,7 @@ public sealed partial class OnlineBookingRepository
         CancellationToken ct
     )
     {
+        await AvailabilityRepository.LockClinicAsync(db, target.ClinicId, ct);
         var (_, staff) = await AppointmentScheduleLocks.AcquireAsync(
             db,
             target.ClinicId,
