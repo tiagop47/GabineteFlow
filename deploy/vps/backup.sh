@@ -135,7 +135,7 @@ mv -- "$work/archive" "$archive"
 # no verified copy in this directory keeps everything.
 exec 9>"$backups/.retention.lock"
 flock 9
-guard_ok=1 guard_version=0 guard_state=0 floor=""
+guard_ok=1 guard_version=0 guard_state=0 floor="" floor_sha=""
 if [[ -f $backups/.restore-guard ]]; then
     # Same format and strictness as guard_read in backup/agente.sh.
     while IFS= read -r line || [[ -n $line ]]; do
@@ -153,17 +153,30 @@ if [[ -f $backups/.restore-guard ]]; then
                     guard_ok=0
                 elif [[ -f $backups/$name && $name > $floor ]]; then
                     floor=$name
+                    floor_sha=$entry_sha
                 fi
                 ;;
             *) guard_ok=0 ;;
         esac
     done < "$backups/.restore-guard"
 fi
+# The floor protects by content, not by name: without the recorded hash, or on a mismatch, the
+# newest copy may be the corrupt one and every older archive must stay.
+retention_allowed=0 retention_warn=""
 if (( guard_ok && guard_version == 1 && guard_state == 1 )) && [[ -n $floor ]]; then
+    if [[ -n $floor_sha ]] && [[ $(sha256sum "$backups/$floor" 2>/dev/null | awk '{ print $1 }') == "$floor_sha" ]]; then
+        retention_allowed=1
+    else
+        retention_warn='a copia verificada mais recente nao corresponde ao hash registado'
+    fi
+fi
+if (( retention_allowed )); then
     while IFS= read -r name; do
         rm -f -- "$backups/$name" "$backups/$name.sha256"
     done < <(find "$backups" -mindepth 1 -maxdepth 1 -type f -name 'gabineteflow-*.tar.gz' ! -name "$floor" \
         -mtime +30 -printf '%f\n')
+elif [[ -n $retention_warn ]]; then
+    echo "AVISO: copias antigas mantidas: $retention_warn." >&2
 else
     echo 'AVISO: copias antigas mantidas: sem copia verificada nesta pasta, ou ultimo teste de restauro falhado ou ilegivel.' >&2
 fi
