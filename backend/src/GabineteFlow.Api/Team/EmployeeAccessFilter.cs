@@ -39,13 +39,13 @@ public sealed class EmployeeAccessFilter(
         }
 
         var profile = await ResolveProfileAsync(action, user);
+        scope.PractitionerId = profile?.PractitionerId;
+        scope.StaffMemberId = profile?.StaffMemberId;
         if (profile is null)
         {
             action.Result = StaffProfileRequired();
             return;
         }
-        scope.PractitionerId = profile.PractitionerId;
-        scope.StaffMemberId = profile.StaffMemberId;
 
         if (!OperationAllowed(permission.Operation, action.HttpContext.Request, profile))
         {
