@@ -37,7 +37,7 @@
     <div class="flex flex-wrap items-end justify-between gap-4">
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Métricas</h1>
-            <p class="text-sm text-zinc-500">Atividade real das organizações, lida das tabelas da aplicação. Dias em UTC.</p>
+            <p class="text-sm text-zinc-600">Atividade real das organizações, lida das tabelas da aplicação. Dias em UTC.</p>
         </div>
         <div class="flex items-end gap-2">
             <a href="/admin/analytics@(Model.Org.HasValue ? $"?org={Model.Org}" : "")" class="px-4 py-2 rounded-lg bg-zinc-100 hover:bg-zinc-200 text-zinc-900 border border-zinc-300 font-semibold text-sm flex items-center gap-1.5 transition">
@@ -64,31 +64,31 @@
 
     <dl class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Organizações</dt>
+            <dt class="text-xs text-zinc-600">Organizações</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@m.TotalOrganizations</dd>
-            <p class="text-xs text-zinc-400 mt-0.5">@m.ActiveSubscriptions subscrições ativas</p>
+            <p class="text-xs text-zinc-600 mt-0.5">@m.ActiveSubscriptions subscrições ativas</p>
         </div>
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Gabinetes</dt>
+            <dt class="text-xs text-zinc-600">Gabinetes</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@m.TotalEstablishments</dd>
-            <p class="text-xs text-zinc-400 mt-0.5">estabelecimentos</p>
+            <p class="text-xs text-zinc-600 mt-0.5">estabelecimentos</p>
         </div>
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Utilizadores ativos</dt>
+            <dt class="text-xs text-zinc-600">Utilizadores ativos</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@m.TotalActiveUsers</dd>
-            <p class="text-xs text-zinc-400 mt-0.5">profissionais e staff</p>
+            <p class="text-xs text-zinc-600 mt-0.5">profissionais e staff</p>
         </div>
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Consultas este mês</dt>
+            <dt class="text-xs text-zinc-600">Consultas este mês</dt>
             <dd class="mt-1 text-2xl font-bold text-zinc-900">@((selected?.AppointmentsMonthCount ?? m.TotalAppointmentsMonth).ToString("N0"))</dd>
-            <p class="text-xs text-zinc-400 mt-0.5">agendadas</p>
+            <p class="text-xs text-zinc-600 mt-0.5">agendadas</p>
         </div>
         <div class="bg-white rounded-xl border border-zinc-300 p-4">
-            <dt class="text-xs text-zinc-500">Mensagens entregues</dt>
+            <dt class="text-xs text-zinc-600">Mensagens entregues</dt>
             <dd class="mt-1 text-xl font-bold text-zinc-900 truncate">
                 @(selected?.SmsSentMonthCount ?? m.TotalSmsSentMonth) SMS · @(selected?.EmailsSentMonthCount ?? m.TotalEmailsSentMonth) email
             </dd>
-            <p class="text-xs text-zinc-400 mt-0.5">este mês</p>
+            <p class="text-xs text-zinc-600 mt-0.5">este mês</p>
         </div>
     </dl>
 
@@ -96,7 +96,7 @@
         <h2 class="text-lg font-semibold text-zinc-900">Últimos @IndexModel.Days dias — @(selected is null ? "toda a plataforma" : Name(selected))</h2>
         @if (series.Count == 0)
         {
-            <p class="mt-2 text-sm text-zinc-500">Sem dados.</p>
+            <p class="mt-2 text-sm text-zinc-600">Sem dados.</p>
         }
         else
         {
@@ -109,7 +109,7 @@
                     <figure class="m-0">
                         <figcaption class="flex justify-between text-sm">
                             <span class="font-medium text-zinc-800">@chart.Title</span>
-                            <span class="text-zinc-500">total @values.Sum().ToString("N0") · máx./dia @values.Max()</span>
+                            <span class="text-zinc-600">total @values.Sum().ToString("N0") · máx./dia @values.Max()</span>
                         </figcaption>
                         <svg viewBox="0 0 100 40" preserveAspectRatio="none" class="mt-2 h-24 w-full bg-zinc-50 border border-zinc-200" role="img"
                              aria-label="@chart.Title: @string.Join(", ", series.Select(p => $"{p.Date:dd/MM} {chart.Value(p)}"))">
@@ -124,7 +124,7 @@
                                 </rect>
                             }
                         </svg>
-                        <div class="flex justify-between text-xs text-zinc-500 mt-1">
+                        <div class="flex justify-between text-xs text-zinc-600 mt-1">
                             <span>@series[0].Date.ToString("dd/MM")</span><span>@series[^1].Date.ToString("dd/MM")</span>
                         </div>
                     </figure>
@@ -135,7 +135,7 @@
 
     <section class="bg-white rounded-xl border border-zinc-300 p-6">
         <h2 class="text-lg font-semibold text-zinc-900">Utilização por organização</h2>
-        <p class="text-sm text-zinc-500">Dias ativos = dias com ações auditadas nos últimos 30 dias. Nível: 15+ dias uso diário, 6+ regular, 1+ pouco uso.</p>
+        <p class="text-sm text-zinc-600">Dias ativos = dias com ações auditadas nos últimos 30 dias. Nível: 15+ dias uso diário, 6+ regular, 1+ pouco uso.</p>
         <div class="overflow-x-auto mt-4">
             <table class="w-full text-left text-sm border-collapse">
                 <thead>
@@ -172,7 +172,7 @@
             </table>
             @if (m.OrganizationsUsage.Count == 0)
             {
-                <p class="mt-3 text-sm text-zinc-500">Ainda não há organizações.</p>
+                <p class="mt-3 text-sm text-zinc-600">Ainda não há organizações.</p>
             }
         </div>
     </section>

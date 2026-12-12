@@ -7,9 +7,9 @@
 
 <div class="space-y-6 max-w-2xl">
     <div>
-        <a href="/admin/organizations" class="text-xs font-mono text-zinc-500 hover:text-black underline">← EMPRESA</a>
+        <a href="/admin/organizations" class="text-xs font-mono text-zinc-600 hover:text-black underline">← EMPRESA</a>
         <h1 class="text-2xl font-bold tracking-tight text-zinc-900 mt-2">Contacto de suporte</h1>
-        <p class="text-sm text-zinc-500">
+        <p class="text-sm text-zinc-600">
             Aparece na aplicação em «Precisa de ajuda?», só para o líder da empresa e os responsáveis de gabinete.
             Deixe todos os campos vazios para retirar a entrada.
         </p>
@@ -29,7 +29,7 @@
 
     @if (!Model.HasCompany)
     {
-        <p class="p-4 bg-white border border-zinc-200 rounded-xl text-sm text-zinc-500">
+        <p class="p-4 bg-white border border-zinc-200 rounded-xl text-sm text-zinc-600">
             Configure primeiro a empresa desta instalação.
         </p>
     }
@@ -55,7 +55,7 @@
                            placeholder="912 345 678" class="w-full border border-zinc-300 rounded-lg px-3 py-2 text-sm" />
                 </div>
             </div>
-            <p class="text-xs text-zinc-500">Sem indicativo assume Portugal (+351). Guardado no formato internacional.</p>
+            <p class="text-xs text-zinc-600">Sem indicativo assume Portugal (+351). Guardado no formato internacional.</p>
             <div>
                 <label for="Email" class="block text-xs font-semibold uppercase tracking-wider text-zinc-600 mb-1">Email (opcional)</label>
                 <input id="Email" name="Email" type="email" maxlength="@SupportContactRules.EmailMax" value="@Model.Email" autocomplete="off"
@@ -66,7 +66,7 @@
                 <input id="Schedule" name="Schedule" type="text" maxlength="@SupportContactRules.ScheduleMax" value="@Model.Schedule"
                        placeholder="Dias úteis, 9h–19h" class="w-full border border-zinc-300 rounded-lg px-3 py-2 text-sm" />
             </div>
-            <p class="text-xs text-zinc-500">Indique pelo menos um telefone, WhatsApp ou email. Só texto simples.</p>
+            <p class="text-xs text-zinc-600">Indique pelo menos um telefone, WhatsApp ou email. Só texto simples.</p>
             <button type="submit" class="px-4 py-2 bg-black hover:bg-zinc-800 text-white font-mono font-semibold text-xs">GUARDAR CONTACTO</button>
         </form>
     }
