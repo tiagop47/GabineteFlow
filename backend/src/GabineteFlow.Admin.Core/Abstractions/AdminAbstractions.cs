@@ -277,10 +277,11 @@ public interface IAdminRepository
     );
     Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct);
     Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct);
-    Task<int> CountOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct);
+    Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct);
     Task<IReadOnlyList<Guid>> CloseUnknownSmsWithoutResendAsync(
         Guid organizationId,
         DateTimeOffset closedAt,
+        Guid[] reviewedIds,
         CancellationToken ct
     );
     Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(

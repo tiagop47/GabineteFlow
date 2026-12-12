@@ -391,7 +391,13 @@ public sealed class IndexModel(
         }
     }
 
-    public async Task<IActionResult> OnPostCloseUnknownSmsAsync(CancellationToken ct)
+    public string UnknownSmsConfirmation { get; set; } = "";
+
+    public async Task<IActionResult> OnPostCloseUnknownSmsAsync(
+        string confirmation,
+        bool confirmed,
+        CancellationToken ct
+    )
     {
         ActiveTab = "usendit";
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
@@ -403,11 +409,22 @@ public sealed class IndexModel(
                 return RedirectToPage(new { tab = ActiveTab });
             }
 
-            var closed = await applicationService.CloseUnknownSmsWithoutResendAsync(actorId, company.Id, ct);
+            if (!confirmed)
+                throw new AdminConflictException("Confirme que reviu os SMS no portal uSendit.");
+            var closed = await applicationService.CloseUnknownSmsWithoutResendAsync(
+                actorId,
+                company.Id,
+                confirmation,
+                ct
+            );
             TempData["Success"] =
                 closed == 0
                     ? "Não havia SMS com resultado desconhecido por encerrar."
                     : $"{closed} SMS encerrado(s) sem reenvio. O resultado continua desconhecido.";
+        }
+        catch (AdminConflictException ex)
+        {
+            TempData["Error"] = ex.Message;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -525,7 +542,12 @@ public sealed class IndexModel(
         }
 
         Organizations = [new(company, await repository.ListEstablishmentsAsync(company.Id, ct))];
-        OpenUnknownSmsCount = await repository.CountOpenUnknownSmsAsync(company.Id, ct);
+        var unknownIds = await repository.ListOpenUnknownSmsAsync(company.Id, ct);
+        OpenUnknownSmsCount = unknownIds.Count;
+        UnknownSmsConfirmation = GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(
+            company.Id,
+            unknownIds
+        );
 
         var existingUSendit = Integrations.FirstOrDefault(x =>
             x.Provider == IntegrationProvider.USendit

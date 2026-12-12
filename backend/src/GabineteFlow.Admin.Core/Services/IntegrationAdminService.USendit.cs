@@ -84,6 +84,7 @@ public sealed partial class IntegrationAdminService
     public async Task<int> CloseUnknownSmsWithoutResendAsync(
         string actorId,
         Guid organizationId,
+        string confirmation,
         CancellationToken ct
     ) =>
         await repository.ExecuteInTransactionAsync(
@@ -93,22 +94,38 @@ public sealed partial class IntegrationAdminService
                     await repository.GetOrganizationAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Organização não encontrada.");
                 await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
+                await repository.HasUnresolvedSmsSubmissionsAsync(organizationId, ct);
+                var reviewed = await repository.ListOpenUnknownSmsAsync(organizationId, ct);
+                if (
+                    GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(organizationId, reviewed)
+                    != confirmation
+                )
+                    throw new AdminConflictException(
+                        "O conjunto de SMS mudou. Reveja os envios e confirme novamente."
+                    );
                 var now = clock.GetUtcNow();
-                var closed = await repository.CloseUnknownSmsWithoutResendAsync(organizationId, now, ct);
-                if (closed.Count == 0)
-                    return 0;
-                await repository.AddAuditEntryAsync(
-                    new(
-                        Guid.NewGuid(),
-                        actorId,
-                        "Integration.SmsClosedWithoutResend",
-                        "Organization",
-                        organizationId,
-                        $"Count={closed.Count},MessageIds={string.Join('|', closed.Take(20))}",
-                        now
-                    ),
+                var closed = await repository.CloseUnknownSmsWithoutResendAsync(
+                    organizationId,
+                    now,
+                    reviewed.ToArray(),
                     ct
                 );
+                if (closed.Count == 0)
+                    return 0;
+                var dispositionId = Guid.NewGuid();
+                foreach (var chunk in closed.Chunk(20))
+                    await repository.AddAuditEntryAsync(
+                        new(
+                            Guid.NewGuid(),
+                            actorId,
+                            "Integration.SmsClosedWithoutResend",
+                            "Organization",
+                            organizationId,
+                            $"DispositionId={dispositionId},Count={closed.Count},MessageIds={string.Join('|', chunk)}",
+                            now
+                        ),
+                        ct
+                    );
                 return closed.Count;
             },
             ct
