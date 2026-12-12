@@ -461,6 +461,40 @@ describe('Online requests', () => {
     expect(confirmation(fixture.nativeElement)).toBe('');
   });
 
+  it('fecha a proposta em vez de a reabrir quando a lista não recarrega após um conflito', async () => {
+    const portalRequest: PendingOnlineRequest = {
+      ...request,
+      startsAt: '2099-05-10T09:00:00Z',
+      endsAt: '2099-05-10T09:30:00Z',
+      canProposeInPortal: true,
+    };
+    const slot: PublicSlot = {
+      practitionerId: 'p1',
+      practitionerName: 'Ana',
+      startsAt: '2099-05-10T10:00:00+01:00',
+      endsAt: '2099-05-10T10:30:00+01:00',
+    };
+    api.proposalSlots.mockReturnValue(of([slot]));
+    api.propose.mockReturnValue(
+      throwError(() => new HttpErrorResponse({ status: 409, error: { code: 'BookingSlotTaken' } })),
+    );
+
+    const fixture = await start(portalRequest);
+    buttons(fixture.nativeElement, 'Propor outro horário')[0].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    api.pending.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    buttons(fixture.nativeElement, '10:00')[0].click();
+    fixture.detectChanges();
+    buttons(fixture.nativeElement, 'Enviar proposta')[0].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(buttons(fixture.nativeElement, 'Enviar proposta')).toHaveLength(0);
+    expect(api.proposalSlots).toHaveBeenCalledTimes(1);
+  });
+
   const whatsappLink = (root: HTMLElement) =>
     Array.from(root.querySelectorAll('a')).find((a) => a.getAttribute('href')?.includes('wa.me'));
 
