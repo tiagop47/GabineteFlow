@@ -108,6 +108,92 @@ public sealed class OutboxRetentionTests(PostgresFixture fixture) : IClassFixtur
         Assert.False(await db.Set<CommunicationReservation>().AnyAsync(x => x.Id == kept));
     }
 
+    [PostgresTheory]
+    [InlineData("general", 181, true)]
+    [InlineData("general", 179, false)]
+    [InlineData("birthday", 200, false)]
+    [InlineData("birthday", 371, true)]
+    public async Task Sms_closed_by_the_operator_loses_personal_data_after_the_retention_window(
+        string messageType,
+        int ageDays,
+        bool erased
+    )
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var organization = Guid.NewGuid();
+        var message = await StoreUnknown(db, organization, messageType, Now.AddDays(-ageDays));
+        await CloseWithoutResend(db, organization, message);
+
+        await Service(180).RunOnceAsync(default);
+
+        var stored = await db.Set<OutboxMessage>().AsNoTracking().SingleAsync(x => x.Id == message);
+        Assert.Equal(OutboxMessageStatus.Unknown, stored.Status);
+        Assert.Equal(Now, stored.OperatorClosedAt);
+        Assert.Equal("fixture-reference", stored.ExternalMessageId);
+        Assert.Equal(erased ? ErasedRecipient.Prefix : "+351900000000", stored.Recipient);
+        Assert.Equal(erased ? null : "Fixture name", stored.RecipientName);
+        Assert.Equal(erased ? "" : "Fixture only", stored.Content);
+        Assert.Equal(erased ? null : "Fixture timeout", stored.LastError);
+    }
+
+    [PostgresFact]
+    public async Task Sms_closed_by_the_operator_no_longer_holds_later_reservations()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var organization = Guid.NewGuid();
+        var message = await StoreUnknown(db, organization, "general", Now.AddDays(-500));
+        var reservation = await Reserve(db, organization, "sms", Now.AddDays(-450));
+        await CloseWithoutResend(db, organization, message);
+
+        await Service(180).RunOnceAsync(default);
+
+        Assert.False(await db.Set<CommunicationReservation>().AnyAsync(x => x.Id == reservation));
+    }
+
+    private static async Task<Guid> StoreUnknown(
+        ApplicationDbContext db,
+        Guid organization,
+        string messageType,
+        DateTimeOffset createdAt
+    )
+    {
+        var clinic = new Clinic(Guid.NewGuid(), "Retention fixture");
+        db.Clinics.Add(clinic);
+        db.ClinicOrganizations.Add(new(clinic.Id, organization));
+        var message = OutboxMessage.Create(
+            clinic.Id,
+            organization,
+            "sms",
+            "+351900000000",
+            "Fixture name",
+            null,
+            "Fixture only",
+            Guid.NewGuid().ToString(),
+            messageType,
+            createdAt: createdAt
+        );
+        message.MarkUnknown("Fixture timeout");
+        db.Set<OutboxMessage>().Add(message).Property(x => x.ExternalMessageId).CurrentValue =
+            "fixture-reference";
+        await db.SaveChangesAsync();
+        return message.Id;
+    }
+
+    private static async Task CloseWithoutResend(ApplicationDbContext db, Guid organization, Guid message)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await SmsOperatorDisposition.CloseUnknownWithoutResendAsync(
+            db,
+            organization,
+            Now,
+            [message],
+            default
+        );
+        await transaction.CommitAsync();
+    }
+
     private static async Task<Guid> Reserve(
         ApplicationDbContext db,
         Guid organization,
