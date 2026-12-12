@@ -24,6 +24,14 @@ Prova: 170 testes Vitest dos 5 specs, 23+6 testes .NET filtrados, build 0/0, CSh
 Âmbito libertado: referências NuGet do backend, pesquisa de pacientes, atividade e atribuições da equipa, atualização de marcações e `AppointmentPreIntakeAsync`. O executor deixou `PUT /api/workspace` para alteração conjunta com o formulário «Gabinete».
 Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria NuGet.org sem resultados, 42 testes da aplicação + 2 do modelo + 40 da API passaram. A regressão unitária da pré-ficha falhou antes e passou depois. Ficaram por executar 17 casos PostgreSQL, incluindo as regressões de pesquisa e agenda. O orquestrador valida o conjunto no gate integral e acompanha as pendências de runtime e configuração em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
 
+### 2026-12-12 — Modo noturno (via Claude) — Lote 1 (concluído; gate no push)
+
+- **Dívida técnica, lote 1 (`6f020ef`):** revisto pelo Neon sem regressões; os bugs antigos que encontrou seguem para o lote seguinte.
+- **UX-09 (Sonnet):** Definições (tipos) e Marcação online (serviços) deixam de mostrar o estado vazio quando a carga falha; os restantes ecrãs já recuperavam.
+- **VPS (Devin, revisto pelo Claude):** `atualizar.sh` retoma com serviços parados e pára de facto após rollout interrompido; retenção local só apaga com o hash da cópia protetora confirmado.
+- **Guiões de aceitação (MiMo):** `ACEITACAO-RECECAO.md` e `ACEITACAO-TELEMOVEL.md`.
+- **Exportação RGPD e saúde das comunicações (Devin):** verificados sem bug (Receção tem sempre `Finance.Read`; sem corrida demonstrável).
+
 ### 2026-12-11 — Codex, Devin e Neon (via Claude) — Ronda 4 (concluído; gate no push)
 
 - **SMS (`fix/sms-submission`):** migration `RecordOutboxSubmissionStart`; recuperação só devolve à fila envios que nunca começaram; aniversário reagendado após correção da data; quarentena dos SMS restaurados; troca de conta uSendit bloqueada com envios por resolver.
