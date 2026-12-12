@@ -13,6 +13,12 @@
 
 ## Reservas e pedidos
 
+### 2026-12-12 — Claude (Opus 5.5, orquestrador) + Claude Sonnet + Neon — Dívida técnica, lote 1 (validação local concluída; gate pendente)
+
+Lote 1, sem alteração de comportamento. Neon: `agenda.ts` (`positionGrid`, `onSlotKeydown`), `booking-editor.ts` (`submit`), `online-requests.ts` (`submitProposal`), `team.ts` (`loadEstablishments`) e teto do lint 5 → 0. Claude Sonnet: `PublicPhotoPng.Normalize`, `XdArticleCatalogMapper.Map`, `AuthenticationService.GetSessionAsync`.
+Fora do lote: `SmartSchedulingService`, `XdArticleImportRepository.ImportAsync`, `FiscalProcessor.ReconcileOrphansAsync`, `settings.html` (lote 2, com testes de caracterização primeiro).
+Prova: 170 testes Vitest dos 5 specs, 23+6 testes .NET filtrados, build 0/0, CSharpier, `npm run lint` com teto 0. Revisão Opus 5.5 aceitou; GPT-6.3 Astra rejeitou 1 diferença assíncrona em `submitProposal` e 3 menores, todos corrigidos e confirmados na 2.ª volta. `GetSessionAsync` só tem cobertura PostgreSQL: corre no gate integral.
+
 ### 2026-12-10 — Codex — Dependências, pesquisa de pacientes e consistência da agenda (concluído)
 
 Âmbito libertado: referências NuGet do backend, pesquisa de pacientes, atividade e atribuições da equipa, atualização de marcações e `AppointmentPreIntakeAsync`. O executor deixou `PUT /api/workspace` para alteração conjunta com o formulário «Gabinete».

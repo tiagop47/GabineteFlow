@@ -422,6 +422,45 @@ describe('Online requests', () => {
     expect(confirmation(fixture.nativeElement)).toBe('');
   });
 
+  it('fecha a proposta e mostra o erro na fila quando o pedido já não existe ao propor', async () => {
+    const portalRequest: PendingOnlineRequest = {
+      ...request,
+      startsAt: '2099-05-10T09:00:00Z',
+      endsAt: '2099-05-10T09:30:00Z',
+      canProposeInPortal: true,
+    };
+    const slot: PublicSlot = {
+      practitionerId: 'p1',
+      practitionerName: 'Ana',
+      startsAt: '2099-05-10T10:00:00+01:00',
+      endsAt: '2099-05-10T10:30:00+01:00',
+    };
+    api.proposalSlots.mockReturnValue(of([slot]));
+    api.propose.mockReturnValue(
+      throwError(
+        () => new HttpErrorResponse({ status: 404, error: { detail: 'Pedido já tratado.' } }),
+      ),
+    );
+
+    const fixture = await start(portalRequest);
+    buttons(fixture.nativeElement, 'Propor outro horário')[0].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    api.pending.mockReturnValue(of([]));
+    buttons(fixture.nativeElement, '10:00')[0].click();
+    fixture.detectChanges();
+    buttons(fixture.nativeElement, 'Enviar proposta')[0].click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('dialog')?.textContent).toContain(
+      'O registo pedido não está disponível.',
+    );
+    expect(buttons(fixture.nativeElement, 'Enviar proposta')).toHaveLength(0);
+    expect(confirmation(fixture.nativeElement)).toBe('');
+  });
+
   const whatsappLink = (root: HTMLElement) =>
     Array.from(root.querySelectorAll('a')).find((a) => a.getAttribute('href')?.includes('wa.me'));
 

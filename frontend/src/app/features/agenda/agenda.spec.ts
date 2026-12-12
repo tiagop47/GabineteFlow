@@ -1057,4 +1057,34 @@ describe('Agenda partilhada por funcionário', () => {
     expect(html.querySelector('.resource-scroll')).toBe(grid);
     expect(grid.scrollTop).toBe(1000);
   });
+
+  it('posiciona a grelha do dia na hora e coluna do primeiro resultado da pesquisa', async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.classList.contains('resource-heading') ? 240 : 0;
+    });
+    // 10:15 tells the search position (quarter-hour) apart from the opening position (full hour).
+    const quarterPast = {
+      ...second,
+      startsAt: '2030-01-07T10:15:00Z',
+      endsAt: '2030-01-07T11:00:00Z',
+    };
+    api.teamAgenda.mockReturnValue(of({ resources, appointments: [first, quarterPast] }));
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const grid = html.querySelector<HTMLElement>('.resource-scroll')!;
+    const input = html.querySelector<HTMLInputElement>('input[type=search]')!;
+
+    input.value = 'Maria';
+    input.dispatchEvent(new Event('input'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // 10:15 -> 41 quartos de hora * 2.75rem * 16px; Bruno é a 2.ª coluna (índice 1 * 240px).
+    expect(grid.scrollTop).toBe(41 * 2.75 * 16);
+    expect(grid.scrollLeft).toBe(240);
+  });
 });

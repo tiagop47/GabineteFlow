@@ -33,6 +33,18 @@ public static class PublicPhotoPng
 
     public static byte[] Normalize(string base64, PublicPhotoSpec spec)
     {
+        var bytes = DecodeBase64(base64, spec);
+        using var compressed = new MemoryStream();
+        var header = ReadChunks(bytes, compressed, spec);
+        var zlib = compressed.GetBuffer().AsSpan(0, (int)compressed.Length);
+        RequireZlibHeader(zlib, spec);
+        var pixels = Inflate(compressed, header, spec);
+        RequireAdlerChecksum(pixels, zlib, spec);
+        return Rebuild(header, pixels, spec);
+    }
+
+    private static byte[] DecodeBase64(string base64, PublicPhotoSpec spec)
+    {
         if (base64.Length > (spec.MaxBytes + 2) / 3 * 4)
             throw Invalid(spec);
         byte[] bytes;
@@ -46,8 +58,13 @@ public static class PublicPhotoPng
         }
         if (bytes.Length > spec.MaxBytes || !bytes.AsSpan().StartsWith(Signature))
             throw Invalid(spec);
+        return bytes;
+    }
+
+    /// <summary>Walks the chunks, collecting IDAT payloads into <paramref name="compressed"/> and returning IHDR.</summary>
+    private static byte[] ReadChunks(byte[] bytes, MemoryStream compressed, PublicPhotoSpec spec)
+    {
         byte[]? header = null;
-        using var compressed = new MemoryStream();
         var offset = 8;
         var ended = false;
         var dataEnded = false;
@@ -72,20 +89,9 @@ public static class PublicPhotoPng
                 throw Invalid(spec);
             if (type.SequenceEqual("IHDR"u8))
             {
-                if (header is not null || length != 13)
+                if (header is not null)
                     throw Invalid(spec);
-                header = data.ToArray();
-                var width = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(0, 4));
-                var height = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4, 4));
-                if (
-                    !spec.ValidDimensions(width, height)
-                    || header[8] != 8
-                    || header[9] is not (2 or 6)
-                    || header[10] != 0
-                    || header[11] != 0
-                    || header[12] != 0
-                )
-                    throw Invalid(spec);
+                header = ReadHeader(data, spec);
             }
             else if (type.SequenceEqual("IDAT"u8))
             {
@@ -111,7 +117,30 @@ public static class PublicPhotoPng
         }
         if (!ended || header is null)
             throw Invalid(spec);
-        var zlib = compressed.GetBuffer().AsSpan(0, (int)compressed.Length);
+        return header;
+    }
+
+    private static byte[] ReadHeader(ReadOnlySpan<byte> data, PublicPhotoSpec spec)
+    {
+        if (data.Length != 13)
+            throw Invalid(spec);
+        var header = data.ToArray();
+        var width = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(0, 4));
+        var height = BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(4, 4));
+        if (
+            !spec.ValidDimensions(width, height)
+            || header[8] != 8
+            || header[9] is not (2 or 6)
+            || header[10] != 0
+            || header[11] != 0
+            || header[12] != 0
+        )
+            throw Invalid(spec);
+        return header;
+    }
+
+    private static void RequireZlibHeader(ReadOnlySpan<byte> zlib, PublicPhotoSpec spec)
+    {
         if (
             zlib.Length < 6
             || (zlib[0] & 15) != 8
@@ -120,6 +149,10 @@ public static class PublicPhotoPng
             || (zlib[1] & 32) != 0
         )
             throw Invalid(spec);
+    }
+
+    private static byte[] Inflate(MemoryStream compressed, byte[] header, PublicPhotoSpec spec)
+    {
         var stride = checked(
             (int)BinaryPrimitives.ReadUInt32BigEndian(header.AsSpan(0, 4)) * (header[9] == 6 ? 4 : 3) + 1
         );
@@ -140,7 +173,12 @@ public static class PublicPhotoPng
         for (var row = 0; row < expected; row += stride)
             if (pixels[row] > 4)
                 throw Invalid(spec);
-        // ZLibStream can return all scanlines from a truncated stream without rejecting its missing trailer.
+        return pixels;
+    }
+
+    // ZLibStream can return all scanlines from a truncated stream without rejecting its missing trailer.
+    private static void RequireAdlerChecksum(byte[] pixels, ReadOnlySpan<byte> zlib, PublicPhotoSpec spec)
+    {
         uint adlerA = 1,
             adlerB = 0;
         foreach (var pixel in pixels)
@@ -150,6 +188,10 @@ public static class PublicPhotoPng
         }
         if (BinaryPrimitives.ReadUInt32BigEndian(zlib[^4..]) != (adlerB << 16) + adlerA)
             throw Invalid(spec);
+    }
+
+    private static byte[] Rebuild(byte[] header, byte[] pixels, PublicPhotoSpec spec)
+    {
         using var cleanData = new MemoryStream();
         using (var deflate = new ZLibStream(cleanData, CompressionLevel.Optimal, leaveOpen: true))
             deflate.Write(pixels);

@@ -692,25 +692,28 @@ export class OnlineRequests implements OnInit {
       const message = errorMessage(error);
       this.proposalError.set(message);
       this.selectedProposalSlot.set(null);
-      const status = error instanceof HttpErrorResponse ? error.status : 0;
-      if (status === 409 || status === 412 || status === 404) {
-        await this.load();
-        if (this.destroy.destroyed) return;
-        const refreshed = this.requests().find((item) => item.id === request.id);
-        if (refreshed && refreshed.canProposeInPortal) {
-          this.proposing.set(refreshed);
-          void this.loadProposalSlots(refreshed.id, this.proposalDate());
-        } else {
-          this.proposalSlotsGeneration++;
-          this.proposing.set(null);
-          this.error.set(message);
-        }
-      }
+      if (!proposalWasOvertaken(error)) return;
+      await this.load();
+      if (this.destroy.destroyed) return;
+      this.reopenOrCloseProposal(request.id, message);
       return;
     } finally {
       this.setBusy(request.id, false);
     }
     await this.load();
+  }
+
+  /** After a conflict the list is fresh: keep proposing if the request still allows it. */
+  private reopenOrCloseProposal(requestId: string, message: string): void {
+    const refreshed = this.requests().find((item) => item.id === requestId);
+    if (refreshed && refreshed.canProposeInPortal) {
+      this.proposing.set(refreshed);
+      void this.loadProposalSlots(refreshed.id, this.proposalDate());
+    } else {
+      this.proposalSlotsGeneration++;
+      this.proposing.set(null);
+      this.error.set(message);
+    }
   }
 
   /** The patient cannot ask again, so declining only happens after this confirmation. */
@@ -835,4 +838,10 @@ export class OnlineRequests implements OnInit {
       if (generation === this.loadGeneration) this.loadingRequests.set(false);
     }
   }
+}
+
+/** Conflict, stale version or vanished request: the list must be reloaded before deciding. */
+function proposalWasOvertaken(error: unknown): boolean {
+  const status = error instanceof HttpErrorResponse ? error.status : 0;
+  return status === 409 || status === 412 || status === 404;
 }
