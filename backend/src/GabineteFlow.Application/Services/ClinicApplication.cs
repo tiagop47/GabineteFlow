@@ -9,7 +9,7 @@ using GabineteFlow.Scheduling.Services;
 
 namespace GabineteFlow.Application.Services;
 
-public sealed class ClinicApplication : IClinicApplicationService
+public sealed partial class ClinicApplication : IClinicApplicationService
 {
     private readonly IClinicRepository store;
     private readonly IXdIntegrationService xd;
@@ -480,42 +480,6 @@ public sealed class ClinicApplication : IClinicApplicationService
 
     public Task<WorkspaceView> GetWorkspaceAsync(Guid clinic, CancellationToken ct) =>
         store.GetWorkspaceAsync(clinic, ct);
-
-    public async Task<PatientView> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct)
-    {
-        var patient = await store.GetPatientAsync(clinic, id, ct) ?? throw new NotFoundException();
-        var view = patient.ToDto();
-        if (patient.IsAnonymized)
-            return view;
-        if (!await store.HasXdReferenceAsync(patient.OrganizationId, id, ct))
-            return view;
-        view = view with { BirthDate = null, BirthDateReadOnly = true, LocalBirthDate = patient.BirthDate };
-        if (modules is null || !await modules.HasModuleAsync(patient.OrganizationId, "XdSync", ct))
-            return view;
-        var reference = await store.GetReferenceAsync(clinic, id, ct);
-        if (reference is null || !xd.Capabilities.CustomerRead || reference.ConnectionId != xd.ConnectionId)
-            return view;
-        try
-        {
-            var dates = await xd.GetCustomerBirthdaysAsync([reference.CustomerKey], ct);
-            return view with
-            {
-                BirthDate = dates
-                    .FirstOrDefault(x =>
-                        string.Equals(
-                            x.CustomerKey,
-                            reference.CustomerKey,
-                            StringComparison.OrdinalIgnoreCase
-                        )
-                    )
-                    ?.BirthDate,
-            };
-        }
-        catch (Exception ex) when (ex is XdUnavailableException or XdNotConfiguredException)
-        {
-            return view;
-        }
-    }
 
     public async Task<IReadOnlyList<PatientView>> SearchPatientsAsync(
         Guid clinic,

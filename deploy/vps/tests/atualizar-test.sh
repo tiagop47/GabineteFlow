@@ -43,7 +43,9 @@ if [[ $1 == image ]]; then
     exit 0
 fi
 if [[ $1 == inspect ]]; then
-    if [[ $3 == '{{.Image}}' ]]; then
+    if [[ $3 == *'GF_DELIVERY_OVERRIDE=Off'* ]]; then
+        if [[ $TEST_DIRECTORY == */legacy-restore-hold ]]; then printf Off; fi
+    elif [[ $3 == '{{.Image}}' ]]; then
         if [[ ${@: -1} == admin-id ]]; then printf 'sha256:%064d\n' 3; else printf 'sha256:%064d\n' 1; fi
     else
         printf 'Deployment__Revision=%040d\n' 1
@@ -98,6 +100,9 @@ case "$action" in
                 echo rollback >> "$TEST_LOG"
                 printf old > "$TEST_DIRECTORY/active"
             else
+                if [[ $TEST_DIRECTORY == */restore-hold || $TEST_DIRECTORY == */legacy-restore-hold ]]; then
+                    [[ $GF_DELIVERY_OVERRIDE == Off && $GF_SMS_RESTORE_BLOCK_THROUGH =~ ^[0-9]{4}- ]]
+                fi
                 echo up-app >> "$TEST_LOG"
                 printf new > "$TEST_DIRECTORY/active"
                 [[ ${FAIL_ROLLOUT:-0} != 1 ]]
@@ -132,6 +137,10 @@ run_case() {
     cp /source/deploy/vps/atualizar.sh "$TEST_DIRECTORY/deploy/vps/"
     cp /source/deploy/vps/compose.yaml "$TEST_DIRECTORY/deploy/vps/"
     printf 'DOMAIN=review.invalid\n' > "$TEST_DIRECTORY/deploy/vps/.env"
+    if [[ $name == restore-hold ]]; then
+        cp /source/deploy/vps/pausar-restauro.sh "$TEST_DIRECTORY/deploy/vps/"
+        bash "$TEST_DIRECTORY/deploy/vps/pausar-restauro.sh" >/dev/null
+    fi
     printf certificate > "$TEST_DIRECTORY/deploy/vps/secrets/data-protection.pfx"
     printf certificate > "$TEST_DIRECTORY/deploy/vps/secrets/admin-tls.pfx"
     printf 'patient=kept;appointments=kept;payments=kept\n' > "$TEST_DIRECTORY/data"
@@ -170,6 +179,8 @@ BACKUP
     if [[ $expected == failure ]]; then ! grep -q '^prune-' "$TEST_LOG"; fi
     [[ $(sha256sum "$TEST_DIRECTORY/data") == "$before" ]]
 }
+run_case legacy-restore-hold success
+run_case restore-hold success
 run_case patch success
 ! grep -Eq '^(stop-app|migrate|permissions|rollback)$' "$TEST_LOG"
 [[ $(grep -c '^backup$' "$TEST_LOG") == 1 ]]
@@ -246,4 +257,4 @@ run_case local-images success LOCAL_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
 run_case unlabeled-images success UNLABELED_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
-echo 'Atualizador: 19 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
+echo 'Atualizador: 21 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
