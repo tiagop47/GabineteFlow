@@ -291,6 +291,11 @@ run suspender beta
 touch "$state/clientes/beta/delivery-off"
 # Confirmation alone cannot reopen delivery, even with no surviving outbox evidence.
 : > "$log"
+for invalid in '--confirmar-envios --periodo-reconcilaod' '--periodo-reconciliado' '--confirmar-envios --periodo-reconciliado extra'; do
+    must_fail retomar beta $invalid
+    [[ -f $state/clientes/beta/delivery-off ]]
+    [[ ! -s $log ]]
+done
 must_fail retomar beta --confirmar-envios
 [[ -f $state/clientes/beta/delivery-off ]]
 if grep -Fq 'delivery=active' "$log"; then exit 1; fi
@@ -310,6 +315,11 @@ if grep -Fq 'app-start gf-cliente-beta rev=0000000000000000000000000000000000000
 # Fail health AFTER delivery=active (phase=verified) -> must NOT rollback; preserves operation and delivery-off!
 printf 'health-active:beta.example.test:%040d\n' 1 > "$failure"
 : > "$log"
+for invalid in '--confirmar-envios --periodo-reconcilaod' '--periodo-reconciliado' '--confirmar-envios --periodo-reconciliado extra'; do
+    must_fail retomar beta $invalid
+    [[ -f $state/clientes/beta/delivery-off ]]
+    [[ ! -s $log ]]
+done
 must_fail retomar beta --confirmar-envios --periodo-reconciliado
 [[ -f $state/clientes/beta/operation && -f $state/clientes/beta/delivery-off ]]
 grep -q 'respond 503' "$state/sites/beta.caddy"
@@ -323,6 +333,7 @@ grep -q 'reverse_proxy app-beta' "$state/sites/beta.caddy"
 awk '/^quarantine gf-cliente-beta$/ { quarantined = 1 }
      /app-start gf-cliente-beta.*delivery=active/ { active = 1; if (!quarantined) exit 1 }
      END { if (!active || !quarantined) exit 1 }' "$log"
+grep -q '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$state/clientes/beta/cliente.env"
 printf 'OK    retomar --confirmar-envios valida em Off e protege reconciliação em phase=verified\n'
 
 # 5. Update: --check-migrations downgrade block, rollback on migrate/health, phase=verified protection, batch stop.
