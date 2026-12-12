@@ -33,7 +33,7 @@ public sealed class XdBirthdaySource(
         var dates = await xd.GetCustomerBirthdaysAsync(customerKeys, ct);
         return new(
             xd.ConnectionId,
-            dates.Select(x => new CustomerBirthday(x.CustomerKey, x.BirthDate)).ToArray()
+            dates.Select(x => new CustomerBirthday(x.CustomerKey, x.BirthDate, x.CustomerId)).ToArray()
         );
     }
 
