@@ -27,6 +27,7 @@ public sealed class IndexModel(
     public string? InstallationCompanyError { get; private set; }
 
     public IReadOnlyList<IntegrationConnectionView> Integrations { get; private set; } = [];
+    public int OpenUnknownSmsCount { get; private set; }
     public IReadOnlyList<OrgWithEstablishments> Organizations { get; private set; } = [];
 
     [BindProperty(SupportsGet = true)]
@@ -390,6 +391,32 @@ public sealed class IndexModel(
         }
     }
 
+    public async Task<IActionResult> OnPostCloseUnknownSmsAsync(CancellationToken ct)
+    {
+        ActiveTab = "usendit";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
+        try
+        {
+            if (await ResolveInstallationCompanyAsync(ct) is not { } company)
+            {
+                TempData["Error"] = InstallationCompanyError;
+                return RedirectToPage(new { tab = ActiveTab });
+            }
+
+            var closed = await applicationService.CloseUnknownSmsWithoutResendAsync(actorId, company.Id, ct);
+            TempData["Success"] =
+                closed == 0
+                    ? "Não havia SMS com resultado desconhecido por encerrar."
+                    : $"{closed} SMS encerrado(s) sem reenvio. O resultado continua desconhecido.";
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            TempData["Error"] = PageErrors.Report(HttpContext, ex, "Não foi possível encerrar os SMS.");
+        }
+
+        return RedirectToPage(new { tab = ActiveTab });
+    }
+
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
     {
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
@@ -498,6 +525,7 @@ public sealed class IndexModel(
         }
 
         Organizations = [new(company, await repository.ListEstablishmentsAsync(company.Id, ct))];
+        OpenUnknownSmsCount = await repository.CountOpenUnknownSmsAsync(company.Id, ct);
 
         var existingUSendit = Integrations.FirstOrDefault(x =>
             x.Provider == IntegrationProvider.USendit
