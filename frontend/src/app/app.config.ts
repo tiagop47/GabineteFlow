@@ -13,6 +13,7 @@ import {
   withComponentInputBinding,
   withInMemoryScrolling,
   withNavigationErrorHandler,
+  withRouterConfig,
   withViewTransitions,
 } from '@angular/router';
 import { BrandedTitleStrategy, loadBranding } from './core/branding';
@@ -34,6 +35,12 @@ import { updateProtectionInterceptor } from './core/app-update';
 // Numbers, currency and dates in Portuguese format everywhere (1 234,50 €, 89,7 %).
 registerLocaleData(localePt);
 
+// A Back press cancelled by an unsaved-changes guard must restore the history index too;
+// the default 'replace' leaves the user one entry back, so a second Back does nothing.
+export const keepHistoryWhenNavigationIsCancelled = withRouterConfig({
+  canceledNavigationResolution: 'computed',
+});
+
 export const appConfig: ApplicationConfig = {
   providers: [
     provideBrowserGlobalErrorListeners(),
@@ -43,6 +50,7 @@ export const appConfig: ApplicationConfig = {
     provideRouter(
       routes,
       withComponentInputBinding(),
+      keepHistoryWhenNavigationIsCancelled,
       withInMemoryScrolling({ anchorScrolling: 'enabled', scrollPositionRestoration: 'enabled' }),
       withViewTransitions({
         skipInitialTransition: true,
