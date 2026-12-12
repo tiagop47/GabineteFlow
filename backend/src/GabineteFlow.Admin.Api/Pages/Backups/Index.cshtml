@@ -14,7 +14,7 @@
     <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
             <h1 class="text-2xl font-bold tracking-tight text-zinc-900">Backups</h1>
-            <p class="text-sm text-zinc-500">Cópias cifradas da base de dados, chaves e configuração, enviadas por SFTP para servidores fora da VPS.</p>
+            <p class="text-sm text-zinc-600">Cópias cifradas da base de dados, chaves e configuração, enviadas por SFTP para servidores fora da VPS.</p>
         </div>
         <form method="post" asp-page-handler="Run">
             <button type="submit" class="px-5 py-2 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm shadow-sm transition">Fazer backup agora</button>
@@ -27,7 +27,8 @@
         {
             <div class="p-3 rounded-lg border border-zinc-400 bg-zinc-100 text-zinc-900 font-mono text-xs">
                 <strong>Agente de backup sem contacto</strong> @(policy.AgentSeenAt is { } seen ? $"desde {seen:yyyy-MM-dd HH:mm} UTC" : "— ainda não se ligou a esta base de dados").
-                Na VPS: <code>sudo docker compose -p gabineteflow-vps logs --tail 50 backup</code>.
+                Na VPS: <code>sudo docker compose -p gabineteflow-vps logs --tail 50 backup</code>
+                <button type="button" data-copy="sudo docker compose -p gabineteflow-vps logs --tail 50 backup" aria-label="Copiar comando de registo do backup" class="ml-2 px-2 py-0.5 rounded border border-zinc-400 bg-white text-xs font-sans text-zinc-900 hover:bg-zinc-50">Copiar</button>
             </div>
         }
         @if (!policy.Enabled)
@@ -70,7 +71,7 @@
                 <div>
                     <label class="@label" asp-for="EncryptionRecipients">Chaves públicas age (uma por linha)</label>
                     <textarea asp-for="EncryptionRecipients" rows="3" class="@input font-mono text-xs" placeholder="age1..."></textarea>
-                    <p class="text-xs text-zinc-500 mt-1">
+                    <p class="text-xs text-zinc-600 mt-1">
                         Gere no seu computador com <code>age-keygen -o gabineteflow-backup.key</code> e cole aqui só a linha <code>age1…</code>.
                         Guarde o ficheiro <code>.key</code> fora da VPS (ex.: gestor de passwords e cópia offline): sem ele não é possível restaurar.
                     </p>
@@ -87,11 +88,15 @@
             {
                 <p class="text-sm text-zinc-600">Autorize esta chave em cada destino (ficheiro <code>~/.ssh/authorized_keys</code> do utilizador indicado). É gerada na VPS e a parte privada nunca sai de lá.</p>
                 <textarea readonly rows="3" class="@input font-mono text-xs bg-zinc-50">@agentKey</textarea>
-                <p class="text-xs text-zinc-500">Recomendado no destino, para limitar a chave a SFTP: <code>restrict,command="internal-sftp" @agentKey</code></p>
+                <div class="flex justify-end">
+                    <button type="button" data-copy="@agentKey" aria-label="Copiar chave SSH do servidor de backup" class="px-2 py-1 rounded border border-zinc-300 bg-white text-xs font-mono text-zinc-700 hover:bg-zinc-100">Copiar chave</button>
+                </div>
+                <p class="text-xs text-zinc-600">Recomendado no destino, para limitar a chave a SFTP: <code>restrict,command="internal-sftp" @agentKey</code>
+                    <button type="button" data-copy="restrict,command=&quot;internal-sftp&quot; @agentKey" aria-label="Copiar linha recomendada para authorized_keys" class="ml-2 px-2 py-0.5 rounded border border-zinc-300 bg-white text-xs font-sans text-zinc-700 hover:bg-zinc-100">Copiar</button></p>
             }
             else
             {
-                <p class="text-sm text-zinc-500">A chave aparece quando o agente de backup arrancar na VPS.</p>
+                <p class="text-sm text-zinc-600">A chave aparece quando o agente de backup arrancar na VPS.</p>
             }
 
             <h2 class="text-lg font-semibold text-zinc-900 pt-2">@(Model.Editing is null ? "Novo destino SFTP" : "Editar destino")</h2>
@@ -106,7 +111,7 @@
                     <div class="col-span-2">
                         <label class="@label" asp-for="HostKey">Chave do servidor (opcional)</label>
                         <input asp-for="HostKey" class="@input font-mono text-xs" placeholder="ssh-ed25519 AAAA…" />
-                        <p class="text-xs text-zinc-500 mt-1">Deixe vazio para o agente a ler no primeiro teste; depois confirme a impressão digital com a do servidor (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>). Sem confirmação nada é enviado.</p>
+                        <p class="text-xs text-zinc-600 mt-1">Deixe vazio para o agente a ler no primeiro teste; depois confirme a impressão digital com a do servidor (<code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>). Sem confirmação nada é enviado.</p>
                     </div>
                 </div>
                 <div class="flex justify-end gap-2">
@@ -130,20 +135,20 @@
                 <tbody class="divide-y divide-zinc-200">
                     @if (o.Destinations.Count == 0)
                     {
-                        <tr><td colspan="5" class="py-10 text-center text-zinc-400">Ainda não há destinos.</td></tr>
+                        <tr><td colspan="5" class="py-10 text-center text-zinc-600">Ainda não há destinos.</td></tr>
                     }
                     @foreach (var d in o.Destinations)
                     {
-                        <tr class="@(d.Active ? "" : "opacity-50")">
+                        <tr class="@(d.Active ? "" : "bg-zinc-50")">
                             <td class="py-3 px-4">
                                 <div class="font-semibold text-zinc-800">@d.Name @(d.Active ? "" : "(desativado)")</div>
-                                <div class="font-mono text-xs text-zinc-500">@($"{d.Username}@{d.Host}:{d.Port}{d.RemoteDirectory}")</div>
+                                <div class="font-mono text-xs text-zinc-600">@($"{d.Username}@{d.Host}:{d.Port}{d.RemoteDirectory}")</div>
                             </td>
                             <td class="py-3 px-4 text-xs">
                                 @if (d.HostKey is not null)
                                 {
                                     <span class="text-zinc-900 font-mono font-semibold">Confirmada</span>
-                                    <div class="font-mono text-zinc-500">@BackupDestination.Fingerprint(d.HostKey)</div>
+                                    <div class="font-mono text-zinc-600">@BackupDestination.Fingerprint(d.HostKey)</div>
                                     @if (d.ObservedHostKey is not null && d.ObservedHostKey != d.HostKey)
                                     {
                                         <div class="text-zinc-900 font-mono font-semibold mt-1">O servidor apresentou outra chave: @BackupDestination.Fingerprint(d.ObservedHostKey). Envios bloqueados.</div>
@@ -152,7 +157,7 @@
                                 else if (d.ObservedHostKey is not null)
                                 {
                                     <span class="text-zinc-700 font-mono font-semibold">Por confirmar</span>
-                                    <div class="font-mono text-zinc-500">@BackupDestination.Fingerprint(d.ObservedHostKey)</div>
+                                    <div class="font-mono text-zinc-600">@BackupDestination.Fingerprint(d.ObservedHostKey)</div>
                                     <form method="post" asp-page-handler="Trust" asp-route-id="@d.Id" class="mt-1"
                                           data-confirm="Confirma que esta impressão digital é a do servidor de destino?">
                                         <button type="submit" class="px-2 py-1 rounded border border-zinc-400 bg-zinc-100 text-zinc-900 font-mono text-xs font-semibold">Confiar nesta chave</button>
@@ -160,18 +165,18 @@
                                 }
                                 else
                                 {
-                                    <span class="text-zinc-400 font-mono">Aguarda teste</span>
+                                    <span class="text-zinc-600 font-mono">Aguarda teste</span>
                                 }
                             </td>
                             <td class="py-3 px-4 text-xs">
                                 @if (d.TestRequestedAt is { } asked && (d.LastTestAt is null || d.LastTestAt < asked))
                                 {
-                                    <span class="text-zinc-500 font-mono">Teste pedido…</span>
+                                    <span class="text-zinc-600 font-mono">Teste pedido…</span>
                                 }
                                 else if (d.LastTestAt is { } tested)
                                 {
                                     <span class="@(d.LastTestSucceeded == true ? "text-zinc-900" : "text-zinc-600") font-mono font-semibold">@(d.LastTestSucceeded == true ? "OK" : "Falhou")</span>
-                                    <span class="text-zinc-400 font-mono">@tested.ToString("yyyy-MM-dd HH:mm")</span>
+                                    <span class="text-zinc-600 font-mono">@tested.ToString("yyyy-MM-dd HH:mm")</span>
                                     <div class="text-zinc-600 font-mono text-xs">@d.LastTestMessage</div>
                                 }
                             </td>
@@ -203,7 +208,7 @@
                 <tbody class="divide-y divide-zinc-200 text-zinc-700">
                     @if (o.Runs.Count == 0)
                     {
-                        <tr><td colspan="6" class="py-10 text-center text-zinc-400 text-sm font-sans">Ainda não houve backups registados.</td></tr>
+                        <tr><td colspan="6" class="py-10 text-center text-zinc-600 text-sm font-sans">Ainda não houve backups registados.</td></tr>
                     }
                     @foreach (var r in o.Runs)
                     {
@@ -218,11 +223,11 @@
                             <td class="py-3 px-4 font-mono">@(r.Trigger == "Manual" ? $"Manual ({r.RequestedBy})" : "Agendado")</td>
                             <td class="py-3 px-4">
                                 <span class="inline-flex px-2 py-0.5 rounded border font-mono font-semibold text-[11px] @tone">@r.Status</span>
-                                @if (r.Message is not null) { <div class="text-zinc-500 font-mono text-[11px] mt-1">@r.Message</div> }
+                                @if (r.Message is not null) { <div class="text-zinc-600 font-mono text-[11px] mt-1">@r.Message</div> }
                             </td>
                             <td class="py-3 px-4 font-mono">
                                 @(r.ArchiveName ?? "—")
-                                @if (r.SizeBytes is { } size) { <div class="text-zinc-500">@($"{size / 1024d / 1024d:0.0} MB") · @(r.Encrypted ? "cifrado" : "não cifrado")</div> }
+                                @if (r.SizeBytes is { } size) { <div class="text-zinc-600">@($"{size / 1024d / 1024d:0.0} MB") · @(r.Encrypted ? "cifrado" : "não cifrado")</div> }
                             </td>
                             <td class="py-3 px-4 font-mono">@(r.RestoreVerified switch { true => "Verificado", false => "Falhou", _ => "—" })</td>
                             <td class="py-3 px-4 whitespace-pre-line font-mono">@(r.DestinationResults ?? "—")</td>

@@ -7,3 +7,10 @@
   --color-brand-700: #15803d;
   --color-brand-900: #14532d;
 }
+
+/* Every keyboard-reachable control keeps a visible focus ring on white and zinc surfaces.
+   This is intentionally unlayered so it also covers controls that zero Tailwind's outline. */
+:focus-visible {
+  outline: 2px solid #09090b;
+  outline-offset: 2px;
+}
