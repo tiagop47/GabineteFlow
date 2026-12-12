@@ -473,6 +473,13 @@ local_retention() {
         if (( locked )); then flock -u 9; fi
         return 0
     fi
+    # The floor protects by content, not by name: without the recorded hash, or on a mismatch,
+    # the newest copy may be the corrupt one and every older archive must stay.
+    if [[ -z $floor_sha ]] || [[ $(sha256sum "$backups/$floor" 2>/dev/null | awk '{ print $1 }') != "$floor_sha" ]]; then
+        log "Retencao de copias adiada: $floor nao corresponde ao hash registado; nada foi apagado."
+        if (( locked )); then flock -u 9; fi
+        return 0
+    fi
     for (( i = 0; i < ${#names[@]}; i++ )); do
         name=${names[$i]}
         (( ${mtimes[$i]} < cutoff )) || continue
