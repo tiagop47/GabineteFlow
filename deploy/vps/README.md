@@ -313,7 +313,18 @@ age --decrypt -i /caminho/identidade-age copia.tar.gz.age > "$plain" &&
 
 O restauro testa o dump, verifica a compatibilidade de migrations (`--check-migrations`) e conserva uma cópia verificada do estado atual antes da troca. Com os envios em pausa, põe em quarentena todos os SMS pendentes ou em processamento da cópia, incluindo os agendados para o futuro, e os aniversários falhados que poderiam ser reagendados. Todos podem ter sido enviados após o ponto de cópia. A quarentena conserva os IDs e apresenta esses SMS como «Por confirmar». Valide a aplicação, os dados e a conta original e reconcilie os resultados com o fornecedor.
 
-`gf-clientes retomar clinica --confirmar-envios` repete a proteção enquanto a pausa do restauro estiver marcada. Se a revisão não suportar a operação ou a base recusar a atualização, a retoma dos envios fica bloqueada. Os SMS em quarentena continuam fora da fila após a retoma e podem ser reconciliados pela referência original. A ausência de registo na pesquisa mantém o resultado por confirmar.
+`gf-clientes retomar clinica --confirmar-envios --periodo-reconciliado` repete a proteção enquanto a pausa do restauro estiver marcada. Se a revisão não suportar a operação ou a base recusar a atualização, a retoma dos envios fica bloqueada. Os SMS em quarentena continuam fora da fila após a retoma e podem ser reconciliados pela referência original. A ausência de registo na pesquisa mantém o resultado por confirmar.
+
+### Retoma de SMS após restauro
+
+O restauro mantém todos os envios automáticos em pausa, mesmo quando a cópia é anterior à criação dos SMS enviados. A quarentena só cobre as linhas que sobreviveram na cópia; não prova ausência de envios no período perdido.
+
+Antes de retomar, o operador identifica o ponto da cópia e o instante do restauro, conserva a base anterior protegida e reconcilia **todo esse período** com os registos do fornecedor e a base preservada, por empresa/paciente/evento anual e pelas referências de envio. Deve impedir o reenvio dos eventos já submetidos, incluindo os ausentes na cópia; resultados incertos continuam bloqueados. Sem prova suficiente, manter a pausa.
+
+O mesmo restauro perde recusas, alterações de contacto e apagamentos registados depois da cópia. Rever esses atos na base preservada e nos registos disponíveis e reaplicá-los pelos percursos suportados antes de reabrir; não existe uma nova fonte automática de consentimento. Sem conseguir resolver este risco, manter a pausa.
+
+Só depois dessa revisão executar `gf-clientes retomar clinica --confirmar-envios --periodo-reconciliado`. A opção adicional confirma explicitamente a reconciliação do período e a revisão de recusas/apagamentos; `--confirmar-envios` sozinho recusa levantar a pausa. A retoma normal sem confirmação reabre a aplicação mantendo os envios em pausa. A quarentena existente permanece e nunca autoriza reenvio automático.
+
 
 O comando recusa uma cópia de outra instância, mesmo que tenha o mesmo slug. Para ensaiar recuperação numa VPS nova, crie e suspenda um cliente com o mesmo slug, confirme a proveniência do arquivo autenticado e reponha `instance`, `data-protection.pfx` (com dono `0:1654` e modo `640`, também reaplicados por `gf-clientes restaurar`), a password desse certificado e a chave de hash dos destinatários a partir do arquivo. Preserve os novos logins PostgreSQL e o `admin-tls.pfx` do destino. Restaure com o comando acima e verifique login, chaves e integrações antes de reabrir.
 

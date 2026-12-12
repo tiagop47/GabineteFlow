@@ -77,7 +77,7 @@ public sealed class TestXd : IXdIntegrationService
             : Task.FromResult<IReadOnlyList<XdCustomerBirthday>>(
                 customerKeys
                     .Where(Birthdays.ContainsKey)
-                    .Select(x => new XdCustomerBirthday(x, Birthdays[x]))
+                    .Select(x => new XdCustomerBirthday(x, Birthdays[x], int.Parse(x[4..])))
                     .ToArray()
             );
 

@@ -39,7 +39,8 @@ internal sealed partial class OutboxProcessor
             .ExecuteUpdateAsync(
                 set =>
                     set.SetProperty(x => x.Recipient, message.Recipient)
-                        .SetProperty(x => x.SubmissionStarted, true),
+                        .SetProperty(x => x.SubmissionStarted, true)
+                        .SetProperty(x => x.AnySubmissionStarted, true),
                 ct
             );
         if (ready == 0)

@@ -251,6 +251,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("AcceptedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<bool?>("AnySubmissionStarted")
+                        .HasColumnType("boolean");
+
                     b.Property<Guid?>("AppointmentId")
                         .HasColumnType("uuid");
 

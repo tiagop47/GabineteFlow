@@ -10,6 +10,6 @@ public interface IBirthdaySource
     );
 }
 
-public sealed record CustomerBirthday(string CustomerKey, DateOnly? BirthDate);
+public sealed record CustomerBirthday(string CustomerKey, DateOnly? BirthDate, int CustomerId = 0);
 
 public sealed record BirthdaySourceSnapshot(Guid ConnectionId, IReadOnlyList<CustomerBirthday> Customers);

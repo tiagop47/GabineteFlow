@@ -54,6 +54,7 @@ internal sealed class OutboxMessage : ClinicEntity
     public int Segments { get; private set; }
     public OutboxMessageStatus Status { get; private set; }
     public bool? SubmissionStarted { get; private set; }
+    public bool? AnySubmissionStarted { get; private set; }
     public int AttemptCount { get; private set; }
     public int MaxAttempts { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -132,6 +133,7 @@ internal sealed class OutboxMessage : ClinicEntity
             TemplateId = templateId,
             Segments = normalizedChannel == "sms" ? segments : 0,
             Status = OutboxMessageStatus.Pending,
+            AnySubmissionStarted = false,
             AttemptCount = 0,
             MaxAttempts = maxAttempts > 0 ? maxAttempts : 5,
             CreatedAt = now,

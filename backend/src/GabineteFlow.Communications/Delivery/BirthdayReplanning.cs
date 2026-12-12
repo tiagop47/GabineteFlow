@@ -13,6 +13,7 @@ internal static class BirthdayReplanning
                 && x.MessageType == BirthdaySchedule.MessageType
                 && x.Status == OutboxMessageStatus.Failed
                 && x.SubmissionStarted == false
+                && x.AnySubmissionStarted == false
                 && x.ExpiresAt != null
                 && x.BirthdayPatientId != null
                 && x.AcceptedAt == null
