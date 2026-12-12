@@ -64,6 +64,21 @@ test('a submitted form disables its submit buttons and pageshow restores them', 
   dom.window.close();
 });
 
+test('a second submit while the form is busy is cancelled, including typeless buttons', () => {
+  const dom = render('<form><button>Testar</button></form>');
+  const form = dom.window.document.querySelector('form');
+  const submit = () => {
+    const event = new dom.window.Event('submit', { bubbles: true, cancelable: true });
+    form.dispatchEvent(event);
+    return event;
+  };
+
+  assert.equal(submit().defaultPrevented, false);
+  assert.equal(form.querySelector('button').disabled, true);
+  assert.equal(submit().defaultPrevented, true);
+  dom.window.close();
+});
+
 test('arrow keys move focus and activate the next tab', () => {
   const dom = render(
     '<div role="tablist">' +

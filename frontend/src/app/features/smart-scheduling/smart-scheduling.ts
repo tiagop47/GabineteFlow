@@ -65,11 +65,9 @@ export class SmartScheduling {
   protected readonly departure = new DraftDeparture();
 
   hasUnsavedChanges(): boolean {
-    return (
-      this.showForm() &&
-      Boolean(
-        this.patientId || this.serviceId || this.practitionerId || this.earliest || this.latest,
-      )
+    // Closing the form only hides it; the values come back on reopen, so they are still a draft.
+    return Boolean(
+      this.patientId || this.serviceId || this.practitionerId || this.earliest || this.latest,
     );
   }
 
