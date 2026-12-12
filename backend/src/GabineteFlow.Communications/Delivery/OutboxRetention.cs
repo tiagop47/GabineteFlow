@@ -7,8 +7,9 @@ using Microsoft.Extensions.Logging;
 namespace GabineteFlow.Communications;
 
 /// <summary>Removes finished outbox messages after Retention:OutboxDays (180 by default), in batches, every
-/// Retention:IntervalHours. Messages with an unknown outcome stay until reconciled. Runs through the application
-/// DbContext outside any request, i.e. in the host's system scope.</summary>
+/// Retention:IntervalHours. Messages with an unknown outcome stay until reconciled; those closed by an operator only
+/// lose their personal data. Runs through the application DbContext outside any request, i.e. in the host's system
+/// scope.</summary>
 internal sealed class OutboxRetention(
     IServiceScopeFactory scopes,
     IConfiguration configuration,
@@ -94,7 +95,7 @@ internal sealed class OutboxRetention(
                             && (
                                 m.Status == OutboxMessageStatus.Pending
                                 || m.Status == OutboxMessageStatus.Processing
-                                || m.Status == OutboxMessageStatus.Unknown
+                                || (m.Status == OutboxMessageStatus.Unknown && m.OperatorClosedAt == null)
                             )
                             && m.CreatedAt <= r.ReservedAt
                         )
@@ -116,7 +117,10 @@ internal sealed class OutboxRetention(
     {
         var total = 0;
         var pendingRefunds = SmsCreditService.PendingRefunds(db);
-        await RedactExpiredRefundsAsync(pendingRefunds, cutoff, birthdayCutoff, ct);
+        // Kept as evidence (wallet refund, operator decision), but under the usual privacy deadline.
+        await RedactExpiredAsync(pendingRefunds, cutoff, birthdayCutoff, ct);
+        var operatorClosed = db.Set<OutboxMessage>().Where(m => m.OperatorClosedAt != null);
+        await RedactExpiredAsync(operatorClosed, cutoff, birthdayCutoff, ct);
         int removed;
         do
         {
@@ -144,14 +148,13 @@ internal sealed class OutboxRetention(
         return total;
     }
 
-    private static Task<int> RedactExpiredRefundsAsync(
-        IQueryable<OutboxMessage> pendingRefunds,
+    private static Task<int> RedactExpiredAsync(
+        IQueryable<OutboxMessage> retained,
         DateTimeOffset cutoff,
         DateTimeOffset birthdayCutoff,
         CancellationToken ct
     ) =>
-        // Keep the terminal evidence for the wallet while applying the usual privacy deadline.
-        pendingRefunds
+        retained
             .Where(x =>
                 x.CreatedAt < cutoff
                 && (x.MessageType != BirthdaySchedule.MessageType || x.CreatedAt < birthdayCutoff)
