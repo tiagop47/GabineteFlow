@@ -67,26 +67,13 @@ public static class PublicPhotoPng
         byte[]? header = null;
         var offset = 8;
         var ended = false;
+        var seenIdat = false;
         var dataEnded = false;
         while (offset < bytes.Length)
         {
-            if (bytes.Length - offset < 12)
-                throw Invalid(spec);
-            var count = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(offset, 4));
-            if (count > bytes.Length - offset - 12)
-                throw Invalid(spec);
-            var length = (int)count;
+            var length = ReadChunkFrame(bytes, offset, spec);
             var type = bytes.AsSpan(offset + 4, 4);
-            if (spec.StrictChunkTypeNames && !IsChunkTypeName(type))
-                throw Invalid(spec);
             var data = bytes.AsSpan(offset + 8, length);
-            if (
-                Crc(bytes.AsSpan(offset + 4, length + 4))
-                != BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(offset + 8 + length, 4))
-            )
-                throw Invalid(spec);
-            if (offset == 8 && !type.SequenceEqual("IHDR"u8))
-                throw Invalid(spec);
             if (type.SequenceEqual("IHDR"u8))
             {
                 if (header is not null)
@@ -95,14 +82,15 @@ public static class PublicPhotoPng
             }
             else if (type.SequenceEqual("IDAT"u8))
             {
+                // IDAT chunks must be consecutive; an empty one still counts as image data.
                 if (dataEnded)
                     throw Invalid(spec);
+                seenIdat = true;
                 compressed.Write(data);
             }
             else if (type.SequenceEqual("IEND"u8))
             {
-                if (length != 0 || compressed.Length == 0 || offset + 12 != bytes.Length)
-                    throw Invalid(spec);
+                RequireFinalIend(length, compressed.Length, offset + 12 == bytes.Length, spec);
                 ended = true;
             }
             else
@@ -110,14 +98,39 @@ public static class PublicPhotoPng
                 // Discard ancillary chunks, including EXIF, text, colour profiles and animations.
                 if ((type[0] & 32) == 0)
                     throw Invalid(spec);
-                if (compressed.Length > 0)
-                    dataEnded = true;
+                dataEnded |= seenIdat;
             }
             offset += length + 12;
         }
         if (!ended || header is null)
             throw Invalid(spec);
         return header;
+    }
+
+    /// <summary>Checks the chunk envelope (size, type name, CRC, IHDR first) and returns its data length.</summary>
+    private static int ReadChunkFrame(byte[] bytes, int offset, PublicPhotoSpec spec)
+    {
+        if (bytes.Length - offset < 12)
+            throw Invalid(spec);
+        var count = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(offset, 4));
+        if (count > bytes.Length - offset - 12)
+            throw Invalid(spec);
+        var length = (int)count;
+        var type = bytes.AsSpan(offset + 4, 4);
+        if (spec.StrictChunkTypeNames && !IsChunkTypeName(type))
+            throw Invalid(spec);
+        var storedCrc = BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(offset + 8 + length, 4));
+        if (Crc(bytes.AsSpan(offset + 4, length + 4)) != storedCrc)
+            throw Invalid(spec);
+        if (offset == 8 && !type.SequenceEqual("IHDR"u8))
+            throw Invalid(spec);
+        return length;
+    }
+
+    private static void RequireFinalIend(int length, long imageBytes, bool isLast, PublicPhotoSpec spec)
+    {
+        if (length != 0 || imageBytes == 0 || !isLast)
+            throw Invalid(spec);
     }
 
     private static byte[] ReadHeader(ReadOnlySpan<byte> data, PublicPhotoSpec spec)
