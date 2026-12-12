@@ -345,24 +345,40 @@ public sealed class OnlineBookingPublicCatalogService(
         if (start < earliest || start > latest)
             throw new DomainException("Esse horário já não está disponível para marcação online.");
 
-        // Only a slot the page would offer is accepted: inside working hours and free for that practitioner.
         // Slot search runs outside the clinic-wide public-booking lock so slow searches do not block other visitors.
+        var practitionerId = await RequireFreePractitionerAsync(
+            target,
+            request.ServiceId,
+            request.PractitionerId,
+            start,
+            ct
+        );
+        return new(name, phone, email, start, practitionerId);
+    }
+
+    // Only a slot the page would offer is accepted: inside working hours and free for that practitioner.
+    private async Task<Guid> RequireFreePractitionerAsync(
+        PublicBookingTarget target,
+        Guid serviceId,
+        Guid? requestedPractitionerId,
+        DateTimeOffset start,
+        CancellationToken ct
+    )
+    {
         var practitioners = (await booking.ListBookablePractitionersAsync(target.ClinicId, ct))
-            .Where(p => request.PractitionerId is null || p.Id == request.PractitionerId)
+            .Where(p => requestedPractitionerId is null || p.Id == requestedPractitionerId)
             .ToList();
         var found = await slots.SearchManyAsync(
             target.ClinicId,
             practitioners.Select(p => p.Id).ToArray(),
-            request.ServiceId,
+            serviceId,
             start,
             start.AddHours(12),
             OnlineBookingService.StepMinutes,
             ct
         );
-        var free = practitioners.Where(p => found[p.Id].Items.Any(slot => slot.StartsAt == start)).ToList();
-        if (free.Count == 0)
-            throw new ConflictException(Taken);
-        return new(name, phone, email, start, free[0].Id);
+        var free = practitioners.FirstOrDefault(p => found[p.Id].Items.Any(slot => slot.StartsAt == start));
+        return free?.Id ?? throw new ConflictException(Taken);
     }
 
     private async Task<OnlineBookingReceipt> CommitSubmissionAsync(
@@ -388,6 +404,15 @@ public sealed class OnlineBookingPublicCatalogService(
             throw new ConflictException(
                 "Já tem pedidos à espera de confirmação. O gabinete vai contactá-lo."
             );
+
+        // The hours may have been withdrawn since the search; now the clinic schedule lock is held.
+        await RequireFreePractitionerAsync(
+            target,
+            request.ServiceId,
+            prepared.PractitionerId,
+            prepared.Start,
+            ct
+        );
 
         var context = new ClinicContext(target.ClinicId, OnlineBookingService.Actor);
         var patient = await booking.CreateUnverifiedPatientAsync(
