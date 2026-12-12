@@ -152,7 +152,7 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
             var names = chunk.Select((_, index) => $"@b{index}").ToArray();
             result.AddRange(
                 await QueryReadOnlyAsync(
-                    $"SELECT KeyId, CAST(DateOfBirth AS CHAR) AS BirthDateValue FROM entities WHERE EntityType = @type AND Inactive = 0 AND KeyId IN ({string.Join(", ", names)})",
+                    $"SELECT KeyId, CAST(DateOfBirth AS CHAR) AS BirthDateValue, Id FROM entities WHERE EntityType = @type AND Inactive = 0 AND KeyId IN ({string.Join(", ", names)})",
                     cmd =>
                     {
                         for (var i = 0; i < chunk.Length; i++)
@@ -163,7 +163,8 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
                         ParseBirthDate(
                             reader.IsDBNull(1) ? null : reader.GetString(1),
                             DateOnly.FromDateTime(DateTime.UtcNow)
-                        )
+                        ),
+                        reader.GetInt32(2)
                     ),
                     "CustomerBirthdays",
                     ct
