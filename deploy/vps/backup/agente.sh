@@ -41,14 +41,13 @@ cleanup_work() {
         active_work=""
     fi
     local temp
-    for temp in "${active_known:-}" "${active_batch:-}" "${active_sftp_out:-}" "${active_probe:-}" "${active_partial:-}" "${active_verify:-}"; do
+    for temp in "${active_known:-}" "${active_batch:-}" "${active_sftp_out:-}" "${active_probe:-}" "${active_verify:-}"; do
         [[ -n $temp ]] && rm -f -- "$temp"
     done
     active_known=""
     active_batch=""
     active_sftp_out=""
     active_probe=""
-    active_partial=""
     active_verify=""
     if [[ -n ${active_restore_db:-} ]]; then
         dropdb --if-exists "$active_restore_db" >/dev/null 2>&1 || true
@@ -499,6 +498,18 @@ local_retention() {
     if (( locked )); then flock -u 9; fi
 }
 
+# backup.sh publishes into this folder too: a hard link reserves the name and never replaces a copy.
+publish_archive() { # source suffix -> sets published
+    local attempt
+    for attempt in {1..5}; do
+        published="gabineteflow-$(date -u +%Y%m%dT%H%M%SZ)$2"
+        ln -- "$1" "$backups/$published" 2>/dev/null && return 0
+        [[ -e $backups/$published ]] || return 1
+        sleep 1
+    done
+    return 1
+}
+
 run_backup() { # run_id
     local run=$1 stamp name work final encrypted=false sha size restored="" status=Succeeded message="" results="" failed=0 sent=0
     stamp=$(date -u +%Y%m%dT%H%M%SZ)
@@ -534,11 +545,12 @@ run_backup() { # run_id
         return
     fi
     final=$name
+    local suffix=.tar.gz published
     if (( ${#recipients[@]} > 0 )); then
         local args=() recipient
         for recipient in "${recipients[@]}"; do args+=(-r "$recipient"); done
         if run_interruptible age "${args[@]}" -o "$work/$name.age" "$work/$name" 2> "$work/error"; then
-            final=$name.age encrypted=true
+            final=$name.age suffix=.tar.gz.age encrypted=true
         else
             finish "$run" Failed "Cifra falhou: $(clip "$(cat "$work/error")")" "" "" "" false ""
             cleanup_work
@@ -546,19 +558,20 @@ run_backup() { # run_id
         fi
     fi
     # A full disk must end as a failure, never as a success pointing at a file that does not exist.
-    active_partial="$backups/$final.partial"
-    if ! mv -- "$work/$final" "$backups/$final.partial" \
-        || ! mv -- "$backups/$final.partial" "$backups/$final" \
-        || ! sha=$(sha256sum "$backups/$final" | awk '{ print $1 }') || [[ -z $sha ]] \
-        || ! size=$(stat -c %s "$backups/$final") \
-        || ! printf '%s  %s\n' "$sha" "$final" > "$backups/$final.sha256"; then
-        rm -f -- "$backups/$final.partial" "$backups/$final" "$backups/$final.sha256"
-        active_partial=""
+    if ! publish_archive "$work/$final" "$suffix"; then
         finish "$run" Failed "Nao foi possivel guardar o arquivo em $backups: verifique o espaco em disco." "" "" "" false ""
         cleanup_work
         return
     fi
-    active_partial=""
+    final=$published
+    if ! sha=$(sha256sum "$backups/$final" | awk '{ print $1 }') || [[ -z $sha ]] \
+        || ! size=$(stat -c %s "$backups/$final") \
+        || ! printf '%s  %s\n' "$sha" "$final" > "$backups/$final.sha256"; then
+        rm -f -- "$backups/$final" "$backups/$final.sha256"
+        finish "$run" Failed "Nao foi possivel guardar o arquivo em $backups: verifique o espaco em disco." "" "" "" false ""
+        cleanup_work
+        return
+    fi
 
     guard_read
     if restore_due; then
