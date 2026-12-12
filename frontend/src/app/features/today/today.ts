@@ -8,10 +8,11 @@ import {
   NgZone,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize, Subscription, take } from 'rxjs';
+import { finalize, of, Subscription, take } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
@@ -86,6 +87,16 @@ export class Today {
   private readonly api = inject(ClinicApi);
   private readonly zone = inject(NgZone);
   protected readonly session = inject(Session);
+  private readonly editorDraft = viewChild(AppointmentDetail);
+
+  hasUnsavedChanges(): boolean {
+    return this.editorDraft()?.hasUnsavedChanges() ?? false;
+  }
+
+  requestLeaveConfirmation() {
+    return this.editorDraft()?.requestLeaveConfirmation() ?? of(true);
+  }
+
   protected readonly selectedAppointment = signal<string | null>(null);
   private readonly snapshot = signal<TodayView | null>(null);
   private owner: ReturnType<Session['user']> = null;

@@ -17,6 +17,7 @@ import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@
 import { firstValueFrom } from 'rxjs';
 import { ActivatedRoute } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import {
   AgendaProfile,
   CreatedEstablishment,
@@ -32,6 +33,7 @@ import { Pagination } from '../../shared/pagination';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
 import { StaffPinSection } from '../../shared/staff-pin-section';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { TeamAgendaSetup } from './team-agenda-setup';
 import { ToastService } from '../../shared/ui/toast';
 
@@ -60,6 +62,7 @@ const isConflict = (e: unknown) => e instanceof HttpErrorResponse && e.status ==
     TeamAgendaSetup,
     Dialog,
     StaffPinSection,
+    UnsavedLeaveDialog,
     UI_PRIMITIVES,
   ],
   templateUrl: './team.html',
@@ -79,6 +82,9 @@ export class Team {
   private readonly fb = inject(FormBuilder);
   private readonly injector = inject(Injector);
   private readonly toast = inject(ToastService);
+  protected readonly departure = new DraftDeparture();
+  private readonly signingPin = viewChild(StaffPinSection);
+  private readonly agendaSetup = viewChild(TeamAgendaSetup);
   protected readonly members = signal<TeamMember[]>([]);
   /** Identifies the newest list request; a slower older response never overwrites a newer filter. */
   private listRequest = 0;
@@ -390,7 +396,10 @@ export class Team {
       active: member.active,
       transferBufferMinutes: member.transferBufferMinutes,
     });
-    if (changed) this.focusMemberDetail();
+    if (changed) {
+      this.assignmentForm.markAsPristine();
+      this.focusMemberDetail();
+    }
   }
   /** Scrolls the detail panel into view and lands focus on its heading (mobile-first). */
   private focusMemberDetail(): void {
@@ -676,6 +685,7 @@ export class Team {
         { tone: 'success' },
       );
       this.assignmentForm.controls.practitionerId.setValue('');
+      this.assignmentForm.markAsPristine();
       await this.loadProfiles(establishmentId);
     } catch (e) {
       this.toast.show(errorMessage(e), { tone: 'danger' });
@@ -712,6 +722,20 @@ export class Team {
     // stale member stays visible while the response is pending.
     this.members.set([]);
     void this.load();
+  }
+
+  hasUnsavedChanges(): boolean {
+    if (this.createForm.dirty || this.establishmentForm.dirty) return true;
+    if (this.editingEstablishment() && this.establishmentEditForm.dirty) return true;
+    if (this.selected() && (this.editForm.dirty || this.assignmentForm.dirty)) return true;
+    return (
+      (this.signingPin()?.hasUnsavedChanges() ?? false) ||
+      (this.agendaSetup()?.hasUnsavedChanges() ?? false)
+    );
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
   }
   /** Temporary password of the last reset, shown once in a dialog and dropped when it closes. */
   protected readonly reset = signal<{ name: string; password: string } | null>(null);

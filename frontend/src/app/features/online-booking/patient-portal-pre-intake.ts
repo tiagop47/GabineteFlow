@@ -85,7 +85,7 @@ export class PortalPreIntakeState {
   async openPreIntake(item: PortalRequestItem): Promise<void> {
     const ctx = this.ctx;
     if (ctx.busy() || this.preIntakeBusy() || this.preIntakeFor() === item.id) return;
-    if (this.hasDraft()) {
+    if (this.hasUnsavedChanges()) {
       this.requestClose(() => void this.openPreIntake(item));
       return;
     }
@@ -125,7 +125,7 @@ export class PortalPreIntakeState {
 
   requestClose(afterClose?: () => void): void {
     if (this.preIntakeBusy()) return;
-    if (this.hasDraft()) {
+    if (this.hasUnsavedChanges()) {
       this.afterDiscard = afterClose;
       this.confirmDiscard.set(true);
       return;
@@ -145,7 +145,7 @@ export class PortalPreIntakeState {
     next?.();
   }
 
-  private hasDraft(): boolean {
+  hasUnsavedChanges(): boolean {
     return [
       this.preIntakeMainReason,
       this.preIntakeAllergies,
@@ -156,7 +156,7 @@ export class PortalPreIntakeState {
   }
 
   private expirePreIntakeSession(): void {
-    this.expiringWithDraft = this.hasDraft();
+    this.expiringWithDraft = this.hasUnsavedChanges();
     try {
       this.ctx.expireSession();
     } finally {

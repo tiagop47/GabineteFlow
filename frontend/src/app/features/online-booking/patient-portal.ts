@@ -11,6 +11,8 @@ import {
   SimpleChanges,
   viewChild,
 } from '@angular/core';
+import { DraftDeparture } from '../../core/pos-draft.guard';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Title } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
@@ -39,6 +41,7 @@ import { PublicState } from './public-state';
 @Component({
   selector: 'gf-patient-portal',
   imports: [
+    UnsavedLeaveDialog,
     NgTemplateOutlet,
     BookingPrivacy,
     PublicHeader,
@@ -210,6 +213,7 @@ import { PublicState } from './public-state';
         }
       </ng-template>
     }
+    <gf-unsaved-leave-dialog [departure]="departure" />
   `,
 })
 export class PatientPortal implements OnInit, OnChanges {
@@ -237,6 +241,16 @@ export class PatientPortal implements OnInit, OnChanges {
   });
   // Same signal as the context; kept here for the header, layout and tests.
   protected readonly session = this.ctx.session;
+  protected readonly departure = new DraftDeparture();
+
+  hasUnsavedChanges(): boolean {
+    return this.preIntake.hasUnsavedChanges();
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
+  }
+
   protected readonly crash = inject(PublicCrashState);
 
   private readonly title = inject(Title);
