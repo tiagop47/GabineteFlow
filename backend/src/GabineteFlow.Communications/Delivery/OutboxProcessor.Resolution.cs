@@ -547,11 +547,14 @@ internal sealed partial class OutboxProcessor
         }
         if (snapshot.ConnectionId != link.ConnectionId)
             return new("sem ligação XD atual", null);
-        var birthDate = snapshot
-            .Customers.FirstOrDefault(x =>
+        var matches = snapshot
+            .Customers.Where(x =>
                 string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
             )
-            ?.BirthDate;
+            .ToArray();
+        if (matches.Length != 1 || matches[0].CustomerId != link.CustomerId)
+            return new("identidade XD ausente ou ambígua", null);
+        var birthDate = matches[0].BirthDate;
         var error = BirthdayDateError(birthDate, day);
         return new(error, null, Evidence: error is null ? new(null, link.Id) : null);
     }

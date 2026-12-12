@@ -49,3 +49,13 @@ Só após a aceitação e confirmação da base legal. Rever recusas antes de al
 Ativar o canal também recupera lembretes elegíveis de consultas já marcadas, em ciclos de cerca de 15 minutos. Mensagens recusadas durante testes por estarem fora da lista não são reenviadas automaticamente; rever as consultas próximas e combinar o contacto manual com a receção. Não testar a abertura numa instalação com pacientes reais.
 
 Provas ainda em falta: [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
+
+### Retoma de SMS após restauro
+
+O restauro mantém todos os envios automáticos em pausa, mesmo quando a cópia é anterior à criação dos SMS enviados. A quarentena só cobre as linhas que sobreviveram na cópia; não prova ausência de envios no período perdido.
+
+Antes de retomar, o operador identifica o ponto da cópia e o instante do restauro, conserva a base anterior protegida e reconcilia **todo esse período** com os registos do fornecedor e a base preservada, por empresa/paciente/evento anual e pelas referências de envio. Deve impedir o reenvio dos eventos já submetidos, incluindo os ausentes na cópia; resultados incertos continuam bloqueados. Sem prova suficiente, manter a pausa.
+
+O mesmo restauro perde recusas, alterações de contacto e apagamentos registados depois da cópia. Rever esses atos na base preservada e nos registos disponíveis e reaplicá-los pelos percursos suportados antes de reabrir; não existe uma nova fonte automática de consentimento. Sem conseguir resolver este risco, manter a pausa.
+
+Só depois dessa revisão executar `gf-clientes retomar clinica --confirmar-envios --periodo-reconciliado`. A opção adicional confirma explicitamente a reconciliação do período e a revisão de recusas/apagamentos; `--confirmar-envios` sozinho recusa levantar a pausa. A retoma normal sem confirmação reabre a aplicação mantendo os envios em pausa. A quarentena existente permanece e nunca autoriza reenvio automático.
