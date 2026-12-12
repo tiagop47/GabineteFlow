@@ -54,6 +54,7 @@ internal sealed class OutboxMessage : ClinicEntity
     public int Segments { get; private set; }
     public OutboxMessageStatus Status { get; private set; }
     public bool? SubmissionStarted { get; private set; }
+    public bool? AnySubmissionStarted { get; private set; }
     public int AttemptCount { get; private set; }
     public int MaxAttempts { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
@@ -63,6 +64,10 @@ internal sealed class OutboxMessage : ClinicEntity
     public string? LastError { get; private set; }
     public DateTimeOffset? FailedAt { get; private set; }
     public string? ExternalMessageId { get; private set; }
+
+    /// <summary>Set by an operator in the Admin when an Unknown message is closed without resending. The status stays
+    /// Unknown (the outcome is still not known); the row is never resubmitted, reconciled or counted as unresolved.</summary>
+    public DateTimeOffset? OperatorClosedAt { get; private set; }
 
     private OutboxMessage() { }
 
@@ -132,6 +137,7 @@ internal sealed class OutboxMessage : ClinicEntity
             TemplateId = templateId,
             Segments = normalizedChannel == "sms" ? segments : 0,
             Status = OutboxMessageStatus.Pending,
+            AnySubmissionStarted = false,
             AttemptCount = 0,
             MaxAttempts = maxAttempts > 0 ? maxAttempts : 5,
             CreatedAt = now,

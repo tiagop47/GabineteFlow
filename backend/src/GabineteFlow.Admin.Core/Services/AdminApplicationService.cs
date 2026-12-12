@@ -372,6 +372,13 @@ public sealed class AdminApplicationService(
         CancellationToken ct
     ) => integrations.ConfigureResendIntegrationAsync(actorId, organizationId, integrationId, request, ct);
 
+    public Task<int> CloseUnknownSmsWithoutResendAsync(
+        string actorId,
+        Guid organizationId,
+        string confirmation,
+        CancellationToken ct
+    ) => integrations.CloseUnknownSmsWithoutResendAsync(actorId, organizationId, confirmation, ct);
+
     public Task DeleteIntegrationAsync(string actorId, Guid integrationId, CancellationToken ct) =>
         integrations.DeleteIntegrationAsync(actorId, integrationId, ct);
 

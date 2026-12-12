@@ -26,7 +26,7 @@ Uso: sudo gf-clientes listar
      sudo gf-clientes logs <cliente> [--seguir]
      sudo gf-clientes atualizar|backup <cliente|--todos>
      sudo gf-clientes suspender|retomar <cliente>
-     sudo gf-clientes retomar <cliente> --confirmar-envios
+     sudo gf-clientes retomar <cliente> --confirmar-envios --periodo-reconciliado
      sudo gf-clientes remover <cliente> --confirmar <cliente>
      sudo gf-clientes restaurar <cliente> --confirmar <cliente> < copia.tar.gz
      sudo gf-clientes admin-abrir|admin-fechar <cliente>
@@ -634,6 +634,7 @@ restore_client() {
     stage_owned=false
     verify_dump "$work/incoming/database.dump" --no-acl
     rm -f -- "$work/incoming/database.dump"
+    cp -p -- "$client_env" "$work/cliente.env.previous"
     phase=restoring
     swap_databases "$standby" "$previous"
     stage_owned=false
@@ -645,6 +646,7 @@ restore_client() {
         chmod 640 "$client_dir/admin-tls.pfx"
     fi
     touch "$client_dir/delivery-off"
+    printf '\nGF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$client_env"
     migrate
     quarantine_restored_sms
     sql "$db" <<'SQL'
@@ -675,6 +677,7 @@ rollback() {
             exists=$(db_exists "$previous") || return 1
             if [[ $exists == 1 ]]; then swap_databases "$previous" "$standby" || return 1; stage_owned=true; fi
             revert_keys || return 1
+            cp -p -- "$work/cliente.env.previous" "$client_env" || return 1
             if ! $had_delivery_hold; then rm -f -- "$client_dir/delivery-off" || return 1; fi
             ;;
     esac
@@ -708,7 +711,14 @@ remove_client() {
     printf 'Cliente %s removido. Cópia final em %s.\n' "$slug" "$backup_path"
 }
 resume_client() {
+    [[ $# == 1 || ( $# == 2 && $2 == --confirmar-envios ) ||
+        ( $# == 3 && $2 == --confirmar-envios && $3 == --periodo-reconciliado ) ]] || fail 'Opção inválida.'
     local confirm_deliveries=false
+    local reconciled=false
+    if [[ $# == 3 && $3 == --periodo-reconciliado ]]; then
+        reconciled=true
+        set -- "$1" "$2"
+    fi
     if [[ $# == 2 ]]; then
         [[ $2 == --confirmar-envios ]] || fail 'Opção inválida.'
         confirm_deliveries=true
@@ -716,8 +726,14 @@ resume_client() {
     load_client "$1"
     clean_client
     lock_admin
+    if $confirm_deliveries && [[ -e $client_dir/delivery-off ]] && ! $reconciled; then
+        fail "Reconcilie todo o período entre a cópia e o restauro com o fornecedor e a base preservada, incluindo envios ausentes, recusas e apagamentos perdidos. Só depois use --confirmar-envios --periodo-reconciliado."
+    fi
     prepare_change retomar
     if $confirm_deliveries && $had_delivery_hold; then
+        if [[ -z $(env_value GF_SMS_RESTORE_BLOCK_THROUGH "$client_env") ]]; then
+            printf '\nGF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$client_env"
+        fi
         quarantine_restored_sms
     fi
     # Verify app startup and proxy path with deliveries off before enabling sends.
@@ -901,7 +917,7 @@ case $command:$# in
         touch "$client_dir/suspended"
         rm -- "$client_dir/operation"
         phase= ;;
-    retomar:1|retomar:2) resume_client "$@" ;;
+    retomar:1|retomar:2|retomar:3) resume_client "$@" ;;
     remover:3|restaurar:3)
         [[ $2 == --confirmar && $1 == "$3" ]] || fail 'Confirme com --confirmar seguido do identificador do cliente.'
         load_client "$1"

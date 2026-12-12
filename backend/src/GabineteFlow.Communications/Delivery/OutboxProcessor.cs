@@ -181,7 +181,7 @@ internal sealed partial class OutboxProcessor(
                 WHERE "Id" IN (
                     SELECT "Id" FROM communications.outbox_messages
                     WHERE "Status" = {(int)OutboxMessageStatus.Unknown}
-                      AND "Channel" = 'sms'
+                      AND "Channel" = 'sms' AND "OperatorClosedAt" IS NULL
                       AND "NextAttemptAt" <= {now - ReconcileEvery}
                     ORDER BY "NextAttemptAt" LIMIT {BatchSize}
                     FOR UPDATE SKIP LOCKED)
@@ -206,7 +206,7 @@ internal sealed partial class OutboxProcessor(
                     item.Id,
                     ex.GetType().Name
                 );
-                await RequeueReconciliationAsync(db, item.Id, ct);
+                await RequeueReconciliationAsync(db, item, ct);
             }
         }
         return handled;
@@ -219,28 +219,57 @@ internal sealed partial class OutboxProcessor(
         CancellationToken ct
     )
     {
-        var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
-            ? await accountSource.LoadAsync(item.OrganizationId, ct)
-            : null;
-        using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
+        // Keep the original account stable until the bounded lookup and its result have committed.
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await SmsAccountChangeGuard.LockAsync(db, item.OrganizationId, ct);
         db.ChangeTracker.Clear();
         var message = await db.Set<OutboxMessage>()
-            .SingleAsync(x => x.Id == item.Id && x.OrganizationId == item.OrganizationId, ct);
-        if (!gate.ChannelReady("sms"))
-        {
-            message.AwaitReconciliation(clock.GetUtcNow());
-            await PersistAsync(
-                db,
-                message,
-                OutboxMessageStatus.Unknown,
-                CancellationToken.None,
-                item.NextAttemptAt
+            .SingleOrDefaultAsync(
+                x =>
+                    x.Id == item.Id
+                    && x.OrganizationId == item.OrganizationId
+                    && x.Status == OutboxMessageStatus.Unknown
+                    && x.OperatorClosedAt == null
+                    && x.NextAttemptAt == item.NextAttemptAt,
+                ct
             );
+        if (message is null)
             return;
-        }
-        var result = await services.GetRequiredService<ISmsGateway>().ReconcileAsync(message.Id, ct);
-        var credits = services.GetRequiredService<ISmsCredits>();
-        var now = clock.GetUtcNow();
+        using var lookupTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        lookupTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+        var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
+            ? await accountSource
+                .LoadAsync(item.OrganizationId, lookupTimeout.Token)
+                .WaitAsync(lookupTimeout.Token)
+            : null;
+        using var account = (configuration as SmsAccountConfiguration)?.Begin(accountSettings);
+        var result = gate.ChannelReady("sms")
+            ? await services
+                .GetRequiredService<ISmsGateway>()
+                .ReconcileAsync(message.Id, lookupTimeout.Token)
+                .WaitAsync(lookupTimeout.Token)
+            : new GatewayResult(DeliveryOutcome.Unknown);
+        RecordReconciliationResult(message, result, clock.GetUtcNow());
+        // Persist first with fencing check: credits must never move for a row this worker no longer owns.
+        var affected = await PersistAsync(
+            db,
+            message,
+            OutboxMessageStatus.Unknown,
+            CancellationToken.None,
+            item.NextAttemptAt
+        );
+        await transaction.CommitAsync(CancellationToken.None);
+        if (affected != 1)
+            return;
+        await ReconcileCreditsAsync(services.GetRequiredService<ISmsCredits>(), message, result);
+    }
+
+    private static void RecordReconciliationResult(
+        OutboxMessage message,
+        GatewayResult result,
+        DateTimeOffset now
+    )
+    {
         switch (result.Outcome)
         {
             case DeliveryOutcome.Accepted:
@@ -253,16 +282,10 @@ internal sealed partial class OutboxProcessor(
                 message.AwaitReconciliation(now);
                 break;
         }
-        // Persist first with fencing check: credits must never move for a row this worker no longer owns.
-        var affected = await PersistAsync(
-            db,
-            message,
-            OutboxMessageStatus.Unknown,
-            CancellationToken.None,
-            item.NextAttemptAt
-        );
-        if (affected != 1)
-            return;
+    }
+
+    private async Task ReconcileCreditsAsync(ISmsCredits credits, OutboxMessage message, GatewayResult result)
+    {
         if (
             result.Outcome == DeliveryOutcome.Accepted
             && configuration is not SmsAccountConfiguration { ProviderBalance: true }
@@ -277,21 +300,26 @@ internal sealed partial class OutboxProcessor(
             await TryRefundAsync(credits, message, "SMS não agendado pelo fornecedor");
     }
 
-    private async Task RequeueReconciliationAsync(DbContext db, Guid messageId, CancellationToken ct)
+    private async Task RequeueReconciliationAsync(DbContext db, Claimed item, CancellationToken ct)
     {
         try
         {
             db.ChangeTracker.Clear();
             var next = clock.GetUtcNow();
             await db.Set<OutboxMessage>()
-                .Where(x => x.Id == messageId && x.Status == OutboxMessageStatus.Unknown)
+                .Where(x =>
+                    x.Id == item.Id
+                    && x.Status == OutboxMessageStatus.Unknown
+                    && x.OperatorClosedAt == null
+                    && x.NextAttemptAt == item.NextAttemptAt
+                )
                 .ExecuteUpdateAsync(set => set.SetProperty(x => x.NextAttemptAt, next), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogError(
                 "Outbox: mensagem {Id} sem nova data de reconciliação ({ErrorType}).",
-                messageId,
+                item.Id,
                 ex.GetType().Name
             );
         }
@@ -333,7 +361,8 @@ internal sealed partial class OutboxProcessor(
         DateTimeOffset? expectedNextAttemptAt = null
     )
     {
-        var query = db.Set<OutboxMessage>().Where(x => x.Id == message.Id && x.Status == expected);
+        var query = db.Set<OutboxMessage>()
+            .Where(x => x.Id == message.Id && x.Status == expected && x.OperatorClosedAt == null);
         if (expectedNextAttemptAt is { } claimedAt)
             query = query.Where(x => x.NextAttemptAt == claimedAt);
         var affected = await query.ExecuteUpdateAsync(

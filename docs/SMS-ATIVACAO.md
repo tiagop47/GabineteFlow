@@ -49,3 +49,17 @@ Só após a aceitação e confirmação da base legal. Rever recusas antes de al
 Ativar o canal também recupera lembretes elegíveis de consultas já marcadas, em ciclos de cerca de 15 minutos. Mensagens recusadas durante testes por estarem fora da lista não são reenviadas automaticamente; rever as consultas próximas e combinar o contacto manual com a receção. Não testar a abertura numa instalação com pacientes reais.
 
 Provas ainda em falta: [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
+
+### Retoma de SMS após restauro
+
+O restauro mantém todos os envios automáticos em pausa, mesmo quando a cópia é anterior à criação dos SMS enviados. A quarentena só cobre as linhas que sobreviveram na cópia; não prova ausência de envios no período perdido.
+
+Antes de retomar, o operador identifica o ponto da cópia e o instante do restauro, conserva a base anterior protegida e reconcilia **todo esse período** com os registos do fornecedor e a base preservada, por empresa/paciente/evento anual e pelas referências de envio. Deve impedir o reenvio dos eventos já submetidos, incluindo os ausentes na cópia; resultados incertos continuam bloqueados. Sem prova suficiente, manter a pausa.
+
+O mesmo restauro perde recusas, alterações de contacto e apagamentos registados depois da cópia. Rever esses atos na base preservada e nos registos disponíveis e reaplicá-los pelos percursos suportados antes de reabrir; não existe uma nova fonte automática de consentimento. Sem conseguir resolver este risco, manter a pausa.
+
+Só depois dessa revisão executar `gf-clientes retomar clinica --confirmar-envios --periodo-reconciliado`. A opção adicional confirma explicitamente a reconciliação do período e a revisão de recusas/apagamentos; `--confirmar-envios` sozinho recusa levantar a pausa. A retoma normal sem confirmação reabre a aplicação mantendo os envios em pausa. A quarentena existente permanece e nunca autoriza reenvio automático.
+
+O bloqueio `GF_SMS_RESTORE_BLOCK_THROUGH` fica persistido na configuração e não é removido na retoma nem nas atualizações. Impede novos aniversários cuja janela começa às 12:00 e novos lembretes SMS cuja hora de envio seja anterior ou igual ao instante do restauro. O motivo fica no resultado da automação ou no evento técnico do planeador. Como os arquivos atuais não fornecem um ponto de cópia validado, o intervalo protegido começa conservadoramente no passado, abrangendo todo o período perdido; janelas posteriores continuam elegíveis. Um valor inválido bloqueia o planeamento destas duas automações.
+
+Não existe nesta versão importador de exceções reconciliadas. Não apagar nem reduzir o bloqueio para recuperar envios: os eventos abrangidos ficam para contacto manual. A confirmação só levanta a pausa geral, após reaplicar recusas e anonimizações pelos percursos suportados e verificar a conta original. Sem evidência suficiente, manter a pausa.

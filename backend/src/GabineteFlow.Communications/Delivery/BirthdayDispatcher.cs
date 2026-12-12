@@ -55,7 +55,7 @@ internal static class BirthdaySchedule
 }
 
 /// <summary>Plans today's XD birthdays in the persistent outbox; never sends directly.</summary>
-internal sealed class BirthdayDispatcher(
+internal sealed partial class BirthdayDispatcher(
     IServiceScopeFactory scopes,
     TimeProvider clock,
     ILogger<BirthdayDispatcher> logger
@@ -70,7 +70,13 @@ internal sealed class BirthdayDispatcher(
         DateOnly? BirthDate
     );
 
-    internal sealed record BirthdayLink(Guid ClinicId, Guid PatientId, Guid ConnectionId, string CustomerKey);
+    internal sealed record BirthdayLink(
+        Guid ClinicId,
+        Guid PatientId,
+        Guid ConnectionId,
+        string CustomerKey,
+        int CustomerId
+    );
 
     private sealed record BirthdaySettings(bool SmsEnabled, bool BirthdaySmsEnabled);
 
@@ -159,74 +165,6 @@ internal sealed class BirthdayDispatcher(
             }
         }
         return total;
-    }
-
-    private async Task<int> PlanClinicAsync(Guid clinicId, Guid organizationId, CancellationToken ct)
-    {
-        await using var scope = scopes.CreateAsyncScope();
-        var services = scope.ServiceProvider;
-        var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
-        var settings = await db.Set<CommunicationSettings>()
-            .AsNoTracking()
-            .Where(x => x.ClinicId == clinicId)
-            .Select(x => new BirthdaySettings(x.SmsEnabled, x.BirthdaySmsEnabled))
-            .SingleOrDefaultAsync(ct);
-        if (settings is null)
-            return 0;
-
-        var now = clock.GetUtcNow();
-        if (!settings.BirthdaySmsEnabled)
-        {
-            await ReportClinicResultAsync(db, clinicId, now, "Automação desligada.", ct);
-            return 0;
-        }
-
-        var (accountLoaded, accountSettings) = await TryLoadSmsAccountAsync(
-            services,
-            db,
-            clinicId,
-            organizationId,
-            now,
-            ct
-        );
-        if (!accountLoaded)
-            return 0;
-        using var account = services.GetService<SmsAccountConfiguration>()?.Begin(accountSettings);
-        if (
-            !await CheckClinicChannelAndLicenceAsync(
-                services,
-                db,
-                clinicId,
-                organizationId,
-                settings,
-                now,
-                ct
-            )
-        )
-            return 0;
-
-        var clinic = await db.Set<Clinic>()
-            .AsNoTracking()
-            .Where(x => x.Id == clinicId)
-            .Select(x => new BirthdayClinic(x.Name, x.TimeZone))
-            .SingleAsync(ct);
-        var clinicContext = new ClinicPlanContext(
-            clinicId,
-            organizationId,
-            clinic.Name,
-            BirthdaySchedule.Window(now, clinic.TimeZone),
-            now
-        );
-        var source = services.GetService<IBirthdaySource>();
-        var counts = new Dictionary<string, int>();
-        var queued = await PlanAllPatientPagesAsync(db, source, clinicContext, counts, ct);
-
-        var summary =
-            counts.Count == 0
-                ? "Sem pacientes para verificar."
-                : string.Join("; ", counts.Select(x => $"{x.Key}: {x.Value}"));
-        await ReportClinicResultAsync(db, clinicId, now, summary, ct);
-        return queued;
     }
 
     private async Task<int> PlanAllPatientPagesAsync(
@@ -371,7 +309,13 @@ internal sealed class BirthdayDispatcher(
         var pageLinks = await db.Set<ExternalCustomerReference>()
             .AsNoTracking()
             .Where(x => ids.Contains(x.PatientId))
-            .Select(x => new BirthdayLink(x.ClinicId, x.PatientId, x.ConnectionId, x.CustomerKey))
+            .Select(x => new BirthdayLink(
+                x.ClinicId,
+                x.PatientId,
+                x.ConnectionId,
+                x.CustomerKey,
+                x.CustomerId
+            ))
             .ToListAsync(ct);
         var linkedPatientIds = pageLinks.Select(x => x.PatientId).ToHashSet();
         var clinicLinks = pageLinks
@@ -531,42 +475,6 @@ internal sealed class BirthdayDispatcher(
             clinicContext.Now
         );
         return (candidate, null);
-    }
-
-    private static (DateOnly? BirthDate, BirthdayLink? Link, string? SkipReason) ResolvePatientBirthDate(
-        ClinicPlanContext clinicContext,
-        BirthdayPageContext pageContext,
-        BirthdayRecipient patient
-    )
-    {
-        if (pageContext.LinkedPatientIds.Contains(patient.Id))
-        {
-            var link = pageContext.ClinicLinks.FirstOrDefault(x =>
-                x.PatientId == patient.Id && x.ConnectionId == pageContext.XdSnapshot?.ConnectionId
-            );
-            if (
-                link is null
-                || pageContext.XdSnapshot is null
-                || pageContext.XdSnapshot.ConnectionId == Guid.Empty
-            )
-                return (null, null, "Ligação ou data XD indisponível neste gabinete");
-
-            var xdBirthDate = pageContext
-                .XdSnapshot.Customers.FirstOrDefault(x =>
-                    string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
-                )
-                ?.BirthDate;
-            return (xdBirthDate, link, null);
-        }
-
-        if (
-            pageContext.LastVisits.TryGetValue(patient.Id, out var lastClinic)
-            && lastClinic != clinicContext.ClinicId
-            && pageContext.SendingClinics.Contains(lastClinic)
-        )
-            return (null, null, "A cargo de outro gabinete");
-
-        return (patient.BirthDate, null, null);
     }
 
     private static string? TryNormalizeBirthdayPhone(string? rawPhone)

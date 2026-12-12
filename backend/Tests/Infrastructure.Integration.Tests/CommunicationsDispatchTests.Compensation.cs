@@ -315,6 +315,46 @@ public sealed partial class CommunicationsDispatchTests
         }
 
         [PostgresFact]
+        public async Task Unknown_sms_closed_by_the_operator_is_neither_reconciled_nor_resent()
+        {
+            var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000899");
+            await using var ownedFactory = factory;
+            using var worker = NewWorker(factory.Services, clock);
+            sms.Results.Enqueue(new(DeliveryOutcome.Unknown, ErrorCode: "usendit_timeout"));
+            Assert.Equal(1, await worker.ProcessBatchAsync(default));
+            var submitted = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.True(submitted.Status == OutboxMessageStatus.Unknown, submitted.LastError);
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                await using var transaction = await db.Database.BeginTransactionAsync();
+                var closed = await SmsOperatorDisposition.CloseUnknownWithoutResendAsync(
+                    db,
+                    organization,
+                    clock.Now,
+                    [reminder.Id],
+                    default
+                );
+                await transaction.CommitAsync();
+                Assert.Equal([reminder.Id], closed);
+            }
+
+            // A provider answer of "not scheduled" would turn an open Unknown into Failed and refund it.
+            sms.Reconciliation = new GatewayResult(
+                DeliveryOutcome.Rejected,
+                ErrorCode: "usendit_not_scheduled"
+            );
+            clock.Now = clock.Now.AddDays(2);
+            Assert.Equal(0, await worker.ReconcileAsync(default));
+            Assert.Equal(0, await worker.ProcessBatchAsync(default));
+
+            var stored = await ReadSmsAsync(factory.Services, reminder.Id);
+            Assert.Equal(OutboxMessageStatus.Unknown, stored.Status);
+            Assert.NotNull(stored.OperatorClosedAt);
+            Assert.Single(sms.Sent);
+        }
+
+        [PostgresFact]
         public async Task Wallet_refunds_reconcile_even_when_the_delivery_gate_is_off()
         {
             var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000482");

@@ -27,6 +27,8 @@ public sealed class IndexModel(
     public string? InstallationCompanyError { get; private set; }
 
     public IReadOnlyList<IntegrationConnectionView> Integrations { get; private set; } = [];
+    public IReadOnlyList<Guid> OpenUnknownSmsIds { get; private set; } = [];
+    public int OpenUnknownSmsCount => OpenUnknownSmsIds.Count;
     public IReadOnlyList<OrgWithEstablishments> Organizations { get; private set; } = [];
 
     [BindProperty(SupportsGet = true)]
@@ -390,6 +392,49 @@ public sealed class IndexModel(
         }
     }
 
+    public string UnknownSmsConfirmation { get; set; } = "";
+
+    public async Task<IActionResult> OnPostCloseUnknownSmsAsync(
+        string confirmation,
+        bool confirmed,
+        CancellationToken ct
+    )
+    {
+        ActiveTab = "usendit";
+        var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
+        try
+        {
+            if (await ResolveInstallationCompanyAsync(ct) is not { } company)
+            {
+                TempData["Error"] = InstallationCompanyError;
+                return RedirectToPage(new { tab = ActiveTab });
+            }
+
+            if (!confirmed)
+                throw new AdminConflictException("Confirme que reviu os SMS no portal uSendit.");
+            var closed = await applicationService.CloseUnknownSmsWithoutResendAsync(
+                actorId,
+                company.Id,
+                confirmation,
+                ct
+            );
+            TempData["Success"] =
+                closed == 0
+                    ? "Não havia SMS com resultado desconhecido por encerrar."
+                    : $"{closed} SMS encerrado(s) sem reenvio. O resultado continua desconhecido.";
+        }
+        catch (AdminConflictException ex)
+        {
+            TempData["Error"] = ex.Message;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            TempData["Error"] = PageErrors.Report(HttpContext, ex, "Não foi possível encerrar os SMS.");
+        }
+
+        return RedirectToPage(new { tab = ActiveTab });
+    }
+
     public async Task<IActionResult> OnPostDeleteAsync(Guid id, CancellationToken ct)
     {
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
@@ -498,6 +543,12 @@ public sealed class IndexModel(
         }
 
         Organizations = [new(company, await repository.ListEstablishmentsAsync(company.Id, ct))];
+        var unknownIds = await repository.ListOpenUnknownSmsAsync(company.Id, ct);
+        OpenUnknownSmsIds = unknownIds;
+        UnknownSmsConfirmation = GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(
+            company.Id,
+            unknownIds
+        );
 
         var existingUSendit = Integrations.FirstOrDefault(x =>
             x.Provider == IntegrationProvider.USendit
