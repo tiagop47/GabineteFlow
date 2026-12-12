@@ -53,10 +53,9 @@ internal static class XdArticleCatalogMapper
     }
 
     /// <summary>Keeps families whose parent chain is valid, with the root of each one.</summary>
-    private static (
-        List<XdCatalogFamily> Families,
-        Dictionary<int, XdFamilyRow> Roots
-    ) MapFamilies(IReadOnlyList<XdFamilyRow> families)
+    private static (List<XdCatalogFamily> Families, Dictionary<int, XdFamilyRow> Roots) MapFamilies(
+        IReadOnlyList<XdFamilyRow> families
+    )
     {
         var byId = families.ToDictionary(x => x.Id);
         var mappedFamilies = new List<XdCatalogFamily>();
@@ -113,33 +112,33 @@ internal static class XdArticleCatalogMapper
     {
         if (
             string.IsNullOrWhiteSpace(key)
-            || key.Length > Article.MaxCodeLength
-            || item.ItemType != 0
-            || string.IsNullOrWhiteSpace(item.Name)
-            || item.Name.Trim().Length > Article.MaxNameLength
-            || item.Price is null or < 0 or > 999999.99m
-            || item.TaxRate is null or < 0 or > 100
-            || decimal.Round(item.TaxRate.Value, 2) != item.TaxRate
+            || !HasImportableValues(item, key)
             || familyId.HasValue && !roots.ContainsKey(familyId.Value)
         )
             return null;
-        var kind =
-            familyId.HasValue
-            && string.Equals(
-                roots[familyId.Value].Name?.Trim(),
-                "Serviços",
-                StringComparison.OrdinalIgnoreCase
-            )
-                ? ArticleKind.Service
-                : ArticleKind.Product;
+        // Name, price and tax rate were verified by HasImportableValues.
+        var kind = IsServiceFamily(familyId, roots) ? ArticleKind.Service : ArticleKind.Product;
         return new(
             key,
-            item.Name.Trim(),
-            decimal.Round(item.Price.Value, 2, MidpointRounding.AwayFromZero),
-            item.TaxRate.Value,
+            item.Name!.Trim(),
+            decimal.Round(item.Price!.Value, 2, MidpointRounding.AwayFromZero),
+            item.TaxRate!.Value,
             kind,
             familyId,
             item.Discontinued
         );
     }
+
+    private static bool HasImportableValues(XdArticleRow item, string key) =>
+        key.Length <= Article.MaxCodeLength
+        && item.ItemType == 0
+        && !string.IsNullOrWhiteSpace(item.Name)
+        && item.Name.Trim().Length <= Article.MaxNameLength
+        && item.Price is >= 0 and <= 999999.99m
+        && item.TaxRate is >= 0 and <= 100
+        && decimal.Round(item.TaxRate.Value, 2) == item.TaxRate;
+
+    private static bool IsServiceFamily(int? familyId, Dictionary<int, XdFamilyRow> roots) =>
+        familyId.HasValue
+        && string.Equals(roots[familyId.Value].Name?.Trim(), "Serviços", StringComparison.OrdinalIgnoreCase);
 }

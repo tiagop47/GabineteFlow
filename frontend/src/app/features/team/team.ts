@@ -237,15 +237,21 @@ export class Team {
       if (request === this.establishmentsRequest) this.establishmentsLoading.set(false);
     }
   }
-  private selectDefaultEstablishments(list: CreatedEstablishment[]): void {
+  /** Current workspace if active, else the first active one; '' when all are suspended. */
+  private defaultActiveEstablishmentId(list: CreatedEstablishment[]): string {
     const clinicId = this.session.user()?.clinicId;
-    if (!this.createForm.controls.establishmentId.value) {
-      const currentActive = list.find((e) => e.id === clinicId && e.active);
-      const firstActive = list.find((e) => e.active);
-      this.createForm.controls.establishmentId.setValue(currentActive?.id ?? firstActive?.id ?? '');
-    }
-    if (!this.assignmentForm.controls.establishmentId.value && list.length > 0) {
-      this.assignmentForm.controls.establishmentId.setValue(clinicId ?? list[0].id);
+    const active = list.filter((e) => e.active);
+    return (active.find((e) => e.id === clinicId) ?? active[0])?.id ?? '';
+  }
+  /** The API rejects suspended workspaces (404), so the forms must never keep one selected. */
+  private selectDefaultEstablishments(list: CreatedEstablishment[]): void {
+    const isActive = (id: string) => list.some((e) => e.id === id && e.active);
+    const fallback = this.defaultActiveEstablishmentId(list);
+    for (const control of [
+      this.createForm.controls.establishmentId,
+      this.assignmentForm.controls.establishmentId,
+    ]) {
+      if (!isActive(control.value)) control.setValue(fallback);
     }
   }
   protected retryEstablishments(): void {
@@ -293,6 +299,7 @@ export class Team {
         this.api.updateEstablishment(establishment, this.establishmentEditForm.getRawValue()),
       );
       this.establishments.update((items) => items.map((e) => (e.id === updated.id ? updated : e)));
+      this.selectDefaultEstablishments(this.establishments());
       this.editingEstablishment.set(null);
       this.toast.show('Gabinete atualizado.', { tone: 'success' });
       if (updated.id === this.session.user()?.clinicId)
@@ -563,11 +570,7 @@ export class Team {
     try {
       const value = this.createForm.getRawValue();
       const member = await firstValueFrom(this.api.create(value));
-      const defaultEstablishment =
-        this.establishments().find((e) => e.id === this.session.user()?.clinicId && e.active)?.id ??
-        this.establishments().find((e) => e.active)?.id ??
-        this.session.user()?.clinicId ??
-        '';
+      const defaultEstablishment = this.defaultActiveEstablishmentId(this.establishments());
       this.createForm.reset({
         name: '',
         username: '',

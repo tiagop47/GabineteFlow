@@ -128,6 +128,30 @@ public sealed class PublicPhotoPngTests
         Assert.NotEmpty(clean);
     }
 
+    [Fact]
+    public void Rejects_image_data_split_by_an_ancillary_chunk_after_an_empty_idat()
+    {
+        using var output = new MemoryStream();
+        output.Write([137, 80, 78, 71, 13, 10, 26, 10]);
+        var ihdr = new byte[13];
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr, 1u);
+        BinaryPrimitives.WriteUInt32BigEndian(ihdr.AsSpan(4), 1u);
+        ihdr[8] = 8;
+        ihdr[9] = 6;
+        Chunk(output, "IHDR", ihdr);
+        Chunk(output, "IDAT", []);
+        Chunk(output, "tEXt", Encoding.UTF8.GetBytes("Comment\0fict"));
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, true))
+            zlib.Write([0, 255, 0, 0, 255]);
+        Chunk(output, "IDAT", compressed.ToArray());
+        Chunk(output, "IEND", []);
+
+        Assert.Throws<DomainException>(() =>
+            PublicPhotoPng.Normalize(Convert.ToBase64String(output.ToArray()))
+        );
+    }
+
     private static byte[] Scanlines(uint width, uint height)
     {
         var stride = checked((int)width * 4 + 1);
