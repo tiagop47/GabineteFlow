@@ -346,6 +346,13 @@
                             Se confirmou no portal uSendit que não interessam (por exemplo, nunca foram aceites), pode encerrá-los sem reenvio:
                             ficam registados como «resultado desconhecido», nunca são reenviados nem reconciliados e deixam de bloquear a troca de conta.
                         </p>
+                        <p class="mt-3">Referências técnicas dos SMS a encerrar (IDs das mensagens):</p>
+                        <ul class="mt-2 space-y-1 break-all font-mono">
+                            @foreach (var messageId in Model.OpenUnknownSmsIds)
+                            {
+                                <li><code>@messageId</code></li>
+                            }
+                        </ul>
                         <form method="post" asp-page-handler="CloseUnknownSms" data-confirm="Encerrar sem reenvio @Model.OpenUnknownSmsCount SMS com resultado desconhecido? Não serão reenviados nem reconciliados e a decisão fica registada na auditoria." class="mt-3">
                             <input type="hidden" name="confirmation" value="@Model.UnknownSmsConfirmation" />
                             <label><input type="checkbox" name="confirmed" value="true" required /> Confirmei estes SMS no portal uSendit e aceito encerrá-los sem reenvio.</label>
