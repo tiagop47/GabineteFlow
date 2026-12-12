@@ -12,6 +12,9 @@ x-app: &app
     dockerfile: Dockerfile
     args:
       DEPLOY_REVISION: ${DEPLOY_REVISION:?Defina DEPLOY_REVISION}
+    # gf-clientes only lifts a restore pause on images that honour GF_SMS_RESTORE_BLOCK_THROUGH.
+    labels:
+      pt.gabineteflow.sms-restore-block: "1"
   stop_grace_period: 45s
   mem_limit: ${APP_MEM_LIMIT:-1g}
   cpus: ${APP_CPU_LIMIT:-1.0}
