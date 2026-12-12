@@ -109,7 +109,8 @@ public sealed partial class ClinicRepository
         CancellationToken ct
     )
     {
-        // Global lock order: practitioner → service → equipment → staff → patient (→ message-privacy on save).
+        // Global lock order: clinic-schedule -> practitioner → service → equipment → staff → patient (→ message-privacy on save).
+        await AvailabilityRepository.LockClinicAsync(db, context.ClinicId, ct);
         await AvailabilityRepository.LockAsync(db, context.ClinicId, practitionerId, ct);
         await AvailabilityRepository.LockServiceAsync(db, context.ClinicId, serviceId, ct);
         var service =
@@ -256,6 +257,9 @@ public sealed partial class ClinicRepository
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var rescheduling = action == "Appointment.Rescheduled";
+        if (rescheduling)
+            await AvailabilityRepository.LockClinicAsync(db, context.ClinicId, ct);
         var (appointment, staff) = await AppointmentScheduleLocks.AcquireAsync(
             db,
             context.ClinicId,
@@ -264,7 +268,6 @@ public sealed partial class ClinicRepository
             ct,
             expectedVersion: version
         );
-        var rescheduling = action == "Appointment.Rescheduled";
         if (rescheduling)
             await ValidatePatientForReschedulingAsync(appointment, ct);
         var originalInterval = (appointment.StartsAt, appointment.EndsAt);
@@ -307,6 +310,7 @@ public sealed partial class ClinicRepository
         )
             throw new NotFoundException();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await AvailabilityRepository.LockClinicAsync(db, context.ClinicId, ct);
         var (appointment, currentStaff, targetStaff) =
             await AppointmentScheduleLocks.AcquireForRescheduleAsync(
                 db,
