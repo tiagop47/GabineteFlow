@@ -537,25 +537,30 @@ export class Agenda {
     const first = this.search().trim() ? this.matching()[0] : undefined;
     const minute = first ? this.localMinute(first.startsAt) : this.defaultSlotMinute();
     if (week) {
-      const { first: start, last: end } = this.weekHourBounds();
-      const hour = Math.min(end, Math.max(start, Math.floor(minute / 60)));
-      const row = week.querySelector<HTMLElement>(`[data-week-hour="${hour}"]`);
-      const header = week.querySelector<HTMLElement>('.week-heading');
-      week.scrollTop = Math.max(0, (row?.offsetTop ?? 0) - (header?.offsetHeight ?? 0));
+      this.scrollWeekGridToMinute(week, minute);
     } else {
-      // Keep the offset in the same units as the quarter-hour rows.
-      const rootSize =
-        parseFloat(getComputedStyle(element.ownerDocument.documentElement).fontSize) || 16;
-      const firstQuarter = first ? Math.floor(minute / 15) : Math.floor(minute / 60) * 4;
-      element.scrollTop = firstQuarter * 2.75 * rootSize;
-      if (first) {
-        const index = this.resourceGrid().resources.findIndex(
-          (person) => person.id === first.practitionerId,
-        );
-        const width = element.querySelector<HTMLElement>('.resource-heading')?.offsetWidth ?? 0;
-        element.scrollLeft = Math.max(0, index * width);
-      }
+      this.scrollDayGridToTarget(element, minute, first);
     }
+  }
+  private scrollWeekGridToMinute(week: HTMLElement, minute: number): void {
+    const { first: start, last: end } = this.weekHourBounds();
+    const hour = Math.min(end, Math.max(start, Math.floor(minute / 60)));
+    const row = week.querySelector<HTMLElement>(`[data-week-hour="${hour}"]`);
+    const header = week.querySelector<HTMLElement>('.week-heading');
+    week.scrollTop = Math.max(0, (row?.offsetTop ?? 0) - (header?.offsetHeight ?? 0));
+  }
+  private scrollDayGridToTarget(grid: HTMLElement, minute: number, match?: Appointment): void {
+    // Keep the offset in the same units as the quarter-hour rows.
+    const rootSize =
+      parseFloat(getComputedStyle(grid.ownerDocument.documentElement).fontSize) || 16;
+    const firstQuarter = match ? Math.floor(minute / 15) : Math.floor(minute / 60) * 4;
+    grid.scrollTop = firstQuarter * 2.75 * rootSize;
+    if (!match) return;
+    const index = this.resourceGrid().resources.findIndex(
+      (person) => person.id === match.practitionerId,
+    );
+    const width = grid.querySelector<HTMLElement>('.resource-heading')?.offsetWidth ?? 0;
+    grid.scrollLeft = Math.max(0, index * width);
   }
   private localMinute(instant: string): number {
     const local = localInput(instant, this.session.timeZone());
@@ -732,35 +737,42 @@ export class Agenda {
     );
     const cursor = this.activeSlot();
     const base = cursor?.practitioner === personId ? cursor.minute : minute;
-    let practitioner = bookable[index]?.id ?? personId;
-    let next = base;
-    switch (event.key) {
-      case 'ArrowDown':
-        next = Math.min(1425, base + 15);
-        break;
-      case 'ArrowUp':
-        next = Math.max(0, base - 15);
-        break;
-      case 'ArrowLeft':
-        practitioner = bookable[Math.max(0, index - 1)]?.id ?? practitioner;
-        break;
-      case 'ArrowRight':
-        practitioner = bookable[Math.min(bookable.length - 1, index + 1)]?.id ?? practitioner;
-        break;
-      case 'Home':
-        next = 0;
-        break;
-      case 'End':
-        next = 1425;
-        break;
-      default:
-        return;
-    }
+    const target = this.nextSlotTarget(event.key, bookable, index, base);
+    if (!target) return;
     event.preventDefault();
-    this.rememberSlot(practitioner, next);
+    this.rememberSlot(target.practitioner, target.minute);
     this.scroll()
-      ?.nativeElement.querySelector<HTMLElement>(`[data-slot="${practitioner}:${next}"]`)
+      ?.nativeElement.querySelector<HTMLElement>(
+        `[data-slot="${target.practitioner}:${target.minute}"]`,
+      )
       ?.focus();
+  }
+  private nextSlotTarget(
+    key: string,
+    bookable: readonly { id: string }[],
+    index: number,
+    baseMinute: number,
+  ): { practitioner: string; minute: number } | null {
+    const practitioner = bookable[index].id;
+    switch (key) {
+      case 'ArrowDown':
+        return { practitioner, minute: Math.min(1425, baseMinute + 15) };
+      case 'ArrowUp':
+        return { practitioner, minute: Math.max(0, baseMinute - 15) };
+      case 'ArrowLeft':
+        return { practitioner: bookable[Math.max(0, index - 1)].id, minute: baseMinute };
+      case 'ArrowRight':
+        return {
+          practitioner: bookable[Math.min(bookable.length - 1, index + 1)].id,
+          minute: baseMinute,
+        };
+      case 'Home':
+        return { practitioner, minute: 0 };
+      case 'End':
+        return { practitioner, minute: 1425 };
+      default:
+        return null;
+    }
   }
   protected previousDayAppointments(day: string): Appointment[] {
     const boundary = Date.parse(dayRange(day, 1, this.session.timeZone()).from);

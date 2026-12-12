@@ -25,49 +25,7 @@ internal static class XdArticleCatalogMapper
         IReadOnlyList<XdArticleRow> articles
     )
     {
-        var byId = families.ToDictionary(x => x.Id);
-        var mappedFamilies = new List<XdCatalogFamily>();
-        var roots = new Dictionary<int, XdFamilyRow>();
-        foreach (var family in families)
-        {
-            var current = family;
-            var path = new HashSet<int>();
-            var valid = true;
-            while (true)
-            {
-                if (
-                    !path.Add(current.Id)
-                    || path.Count > ArticleFamily.MaxDepth
-                    || current.Id <= 0
-                    || string.IsNullOrWhiteSpace(current.Name)
-                    || current.Name.Trim().Length > ArticleFamily.MaxNameLength
-                )
-                {
-                    valid = false;
-                    break;
-                }
-                if (current.ParentId == 0)
-                    break;
-                if (!byId.TryGetValue(current.ParentId, out var parent))
-                {
-                    valid = false;
-                    break;
-                }
-                current = parent;
-            }
-            if (!valid)
-                continue;
-            roots.Add(family.Id, current);
-            mappedFamilies.Add(
-                new(
-                    family.Id,
-                    family.Name!.Trim(),
-                    family.Active,
-                    family.ParentId == 0 ? null : family.ParentId,
-                    family.SortOrder
-                )
-            );
-        }
+        var (mappedFamilies, roots) = MapFamilies(families);
         var skipped = families.Count - mappedFamilies.Count;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var discontinued = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -83,42 +41,105 @@ internal static class XdArticleCatalogMapper
             if (item.Discontinued && !string.IsNullOrEmpty(key))
                 discontinued.Add(key);
             var familyId = item.FamilyId is > 0 ? item.FamilyId : null;
-            if (
-                string.IsNullOrWhiteSpace(key)
-                || key.Length > Article.MaxCodeLength
-                || item.ItemType != 0
-                || string.IsNullOrWhiteSpace(item.Name)
-                || item.Name.Trim().Length > Article.MaxNameLength
-                || item.Price is null or < 0 or > 999999.99m
-                || item.TaxRate is null or < 0 or > 100
-                || decimal.Round(item.TaxRate.Value, 2) != item.TaxRate
-                || familyId.HasValue && !roots.ContainsKey(familyId.Value)
-            )
+            var article = MapImportableArticle(item, key, familyId, roots);
+            if (article is null)
             {
                 skipped++;
                 continue;
             }
-            var kind =
-                familyId.HasValue
-                && string.Equals(
-                    roots[familyId.Value].Name?.Trim(),
-                    "Serviços",
-                    StringComparison.OrdinalIgnoreCase
-                )
-                    ? ArticleKind.Service
-                    : ArticleKind.Product;
-            mappedArticles.Add(
+            mappedArticles.Add(article);
+        }
+        return new(connectionId, mappedFamilies, mappedArticles, seen, skipped, discontinued);
+    }
+
+    /// <summary>Keeps families whose parent chain is valid, with the root of each one.</summary>
+    private static (
+        List<XdCatalogFamily> Families,
+        Dictionary<int, XdFamilyRow> Roots
+    ) MapFamilies(IReadOnlyList<XdFamilyRow> families)
+    {
+        var byId = families.ToDictionary(x => x.Id);
+        var mappedFamilies = new List<XdCatalogFamily>();
+        var roots = new Dictionary<int, XdFamilyRow>();
+        foreach (var family in families)
+        {
+            var root = FindValidRoot(family, byId);
+            if (root is null)
+                continue;
+            roots.Add(family.Id, root);
+            mappedFamilies.Add(
                 new(
-                    key,
-                    item.Name.Trim(),
-                    decimal.Round(item.Price.Value, 2, MidpointRounding.AwayFromZero),
-                    item.TaxRate.Value,
-                    kind,
-                    familyId,
-                    item.Discontinued
+                    family.Id,
+                    family.Name!.Trim(),
+                    family.Active,
+                    family.ParentId == 0 ? null : family.ParentId,
+                    family.SortOrder
                 )
             );
         }
-        return new(connectionId, mappedFamilies, mappedArticles, seen, skipped, discontinued);
+        return (mappedFamilies, roots);
+    }
+
+    // Null when the chain has a cycle, is too deep, misses a parent or contains an invalid family.
+    private static XdFamilyRow? FindValidRoot(XdFamilyRow family, Dictionary<int, XdFamilyRow> byId)
+    {
+        var current = family;
+        var path = new HashSet<int>();
+        while (true)
+        {
+            if (
+                !path.Add(current.Id)
+                || path.Count > ArticleFamily.MaxDepth
+                || current.Id <= 0
+                || string.IsNullOrWhiteSpace(current.Name)
+                || current.Name.Trim().Length > ArticleFamily.MaxNameLength
+            )
+                return null;
+            if (current.ParentId == 0)
+                return current;
+            if (!byId.TryGetValue(current.ParentId, out var parent))
+                return null;
+            current = parent;
+        }
+    }
+
+    // Null when XD data cannot become a valid article: the row is skipped, never imported half-way.
+    private static XdCatalogArticle? MapImportableArticle(
+        XdArticleRow item,
+        string? key,
+        int? familyId,
+        Dictionary<int, XdFamilyRow> roots
+    )
+    {
+        if (
+            string.IsNullOrWhiteSpace(key)
+            || key.Length > Article.MaxCodeLength
+            || item.ItemType != 0
+            || string.IsNullOrWhiteSpace(item.Name)
+            || item.Name.Trim().Length > Article.MaxNameLength
+            || item.Price is null or < 0 or > 999999.99m
+            || item.TaxRate is null or < 0 or > 100
+            || decimal.Round(item.TaxRate.Value, 2) != item.TaxRate
+            || familyId.HasValue && !roots.ContainsKey(familyId.Value)
+        )
+            return null;
+        var kind =
+            familyId.HasValue
+            && string.Equals(
+                roots[familyId.Value].Name?.Trim(),
+                "Serviços",
+                StringComparison.OrdinalIgnoreCase
+            )
+                ? ArticleKind.Service
+                : ArticleKind.Product;
+        return new(
+            key,
+            item.Name.Trim(),
+            decimal.Round(item.Price.Value, 2, MidpointRounding.AwayFromZero),
+            item.TaxRate.Value,
+            kind,
+            familyId,
+            item.Discontinued
+        );
     }
 }
