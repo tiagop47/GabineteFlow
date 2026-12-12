@@ -18,7 +18,15 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         CancellationToken ct
     ) => db.Database.AdvisoryLockAsync($"schedule:{clinic}:{practitioner}", ct);
 
+    // Clinic-level protocol shared with time-zone changes: zone updates and every writer that can
+    // add a schedule or a future booking take it before reading the zone or checking schedules.
+    public static Task LockClinicAsync(ApplicationDbContext db, Guid clinic, CancellationToken ct) =>
+        db.Database.AdvisoryLockAsync($"clinic-schedule:{clinic}", ct);
+
     // Global lock order (single source of truth):
+    // 0. clinic-schedule:{clinic} — time-zone changes, availability writes and appointment
+    //    creation/reschedule that can invalidate the zone-change guard. Acquired after the
+    //    idempotent-intention lock and before any practitioner lock.
     // 1. Scheduling/catalogue/privacy:
     //    catalog-type -> practitioner -> service -> equipment -> staff
     //    -> patient (ascending Guid)
@@ -112,6 +120,7 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockClinicAsync(db, context.ClinicId, ct);
         await LockAsync(db, context.ClinicId, practitioner, ct);
         var zone = await ResolveTimeZoneAsync(context.ClinicId, practitioner, requireActive: true, ct);
         var schedule = await db.PractitionerAvailability.SingleOrDefaultAsync(

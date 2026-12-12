@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
@@ -84,6 +85,8 @@ public sealed partial class TeamAdministrationService
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Shared with availability and appointment writers so the guard cannot race a first schedule or booking.
+        await AvailabilityRepository.LockClinicAsync(db, id, ct);
         await using var admin = await AdminAsync(ct);
         await LockOrganizationAsync(admin, ct);
         var establishment =
