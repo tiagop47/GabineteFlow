@@ -64,6 +64,10 @@ internal sealed class OutboxMessage : ClinicEntity
     public DateTimeOffset? FailedAt { get; private set; }
     public string? ExternalMessageId { get; private set; }
 
+    /// <summary>Set by an operator in the Admin when an Unknown message is closed without resending. The status stays
+    /// Unknown (the outcome is still not known); the row is never resubmitted, reconciled or counted as unresolved.</summary>
+    public DateTimeOffset? OperatorClosedAt { get; private set; }
+
     private OutboxMessage() { }
 
     private OutboxMessage(Guid clinicId)

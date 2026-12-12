@@ -79,6 +79,41 @@ public sealed partial class IntegrationAdminService
         );
     }
 
+    /// <summary>Closes the organization's Unknown SMS without resending, so the uSendit account can be replaced.
+    /// The messages stay Unknown: no delivery or failure is claimed. Returns how many were closed now.</summary>
+    public async Task<int> CloseUnknownSmsWithoutResendAsync(
+        string actorId,
+        Guid organizationId,
+        CancellationToken ct
+    ) =>
+        await repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                _ =
+                    await repository.GetOrganizationAsync(organizationId, ct)
+                    ?? throw new AdminNotFoundException("Organização não encontrada.");
+                await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
+                var now = clock.GetUtcNow();
+                var closed = await repository.CloseUnknownSmsWithoutResendAsync(organizationId, now, ct);
+                if (closed.Count == 0)
+                    return 0;
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        "Integration.SmsClosedWithoutResend",
+                        "Organization",
+                        organizationId,
+                        $"Count={closed.Count},MessageIds={string.Join('|', closed.Take(20))}",
+                        now
+                    ),
+                    ct
+                );
+                return closed.Count;
+            },
+            ct
+        );
+
     private async Task EnsureSmsAccountCanChangeAsync(Guid organizationId, CancellationToken ct)
     {
         if (await repository.HasUnresolvedSmsSubmissionsAsync(organizationId, ct))
