@@ -17,9 +17,10 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ReloadProtection } from '../../core/app-update';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, of } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
 import {
   dateLabel,
@@ -45,6 +46,7 @@ import {
   PAYMENT_METHOD_OPTIONS,
 } from '../../core/models';
 import { ListPages, paged } from '../../shared/paged';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import {
   UiAlert,
@@ -56,6 +58,7 @@ import {
   UiSkeleton,
   UiTable,
 } from '../../shared/ui/primitives';
+import { ToastService } from '../../shared/ui/toast';
 import { CashMovementAttempt, CashMovementRecoveryStore } from './cash-movement-recovery';
 
 const MAX_OPENING_AMOUNT = 999_999.99;
@@ -97,6 +100,7 @@ function definitelyRejectedMovement(error: unknown): boolean {
     UiField,
     UiSkeleton,
     UiTable,
+    UnsavedLeaveDialog,
   ],
   templateUrl: './cash-register.html',
   styleUrls: ['./cash-register.css'],
@@ -106,7 +110,9 @@ export class CashRegister {
   private readonly api = inject(ClinicApi);
   private readonly recoveryStore = inject(CashMovementRecoveryStore);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
+  protected readonly departure = new DraftDeparture();
 
   // State
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
@@ -201,16 +207,26 @@ export class CashRegister {
     notes: ['', [Validators.required, Validators.maxLength(200)]],
   });
 
-  constructor() {
-    inject(ReloadProtection).register(
-      () =>
-        this.busy() ||
-        !!this.pendingMovement() ||
-        this.movementRecoveryUnreadable() ||
-        (this.showManualModal() && this.manualForm.dirty) ||
-        (this.showOpening() && this.openingDirty()),
-      this.destroyRef,
+  hasUnsavedChanges(): boolean {
+    return (
+      this.busy() ||
+      !!this.pendingMovement() ||
+      this.movementRecoveryUnreadable() ||
+      (this.showManualModal() && this.manualForm.dirty) ||
+      (this.showOpening() && this.openingDirty())
     );
+  }
+
+  requestLeaveConfirmation() {
+    if (this.busy()) {
+      this.toast.show('Aguarde o fim da gravação', { duration: 4000 });
+      return of(false);
+    }
+    return this.departure.request();
+  }
+
+  constructor() {
+    inject(ReloadProtection).register(() => this.hasUnsavedChanges(), this.destroyRef);
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
     });

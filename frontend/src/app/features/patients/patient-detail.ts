@@ -18,9 +18,11 @@ import { RouterLink } from '@angular/router';
 import { Temporal } from '@js-temporal/polyfill';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { Dialog } from '../../shared/dialog';
 import { ListPages, paged } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PatientPrivacy } from './patient-privacy';
 import { Session } from '../../core/auth';
 import {
@@ -61,6 +63,7 @@ import { ToastService } from '../../shared/ui/toast';
     PatientSignatures,
     Dialog,
     PageHeader,
+    UnsavedLeaveDialog,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './patient-detail.html',
@@ -72,6 +75,14 @@ export class PatientDetail {
   private readonly api = inject(ClinicApi);
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
+  protected readonly departure = new DraftDeparture();
+  private readonly patientFormEditor = viewChild(PatientEditor);
+  private readonly clinicalEditor = viewChild(ClinicalRecordEditor);
+  private readonly bookingEditor = viewChild(BookingEditor);
+  private readonly appointmentDetail = viewChild(AppointmentDetail);
+  private readonly privacyPanel = viewChild(PatientPrivacy);
+  private readonly packsPanel = viewChild(PatientSessionPacks);
+  private readonly signaturesPanel = viewChild(PatientSignatures);
 
   protected readonly patient = signal<Patient | null>(null);
   protected readonly historyPage = signal(1);
@@ -153,6 +164,27 @@ export class PatientDetail {
   );
 
   protected readonly patientEditor = signal(false);
+
+  hasUnsavedChanges(): boolean {
+    return Boolean(
+      this.patientFormEditor()?.hasUnsavedChanges() ||
+      this.clinicalEditor()?.hasUnsavedChanges() ||
+      this.bookingEditor()?.hasUnsavedChanges() ||
+      this.appointmentDetail()?.hasUnsavedChanges() ||
+      this.privacyPanel()?.hasUnsavedChanges() ||
+      this.packsPanel()?.hasUnsavedChanges() ||
+      this.signaturesPanel()?.hasUnsavedChanges(),
+    );
+  }
+
+  requestLeaveConfirmation() {
+    const booking = this.bookingEditor();
+    if (booking?.hasUnsavedChanges()) return booking.requestLeaveConfirmation();
+    const appointment = this.appointmentDetail();
+    if (appointment?.hasUnsavedChanges()) return appointment.requestLeaveConfirmation();
+    return this.departure.request();
+  }
+
   protected patientSaved(patient: Patient): void {
     this.patient.set(patient);
     this.patientEditor.set(false);
@@ -178,6 +210,11 @@ export class PatientDetail {
       const idChanged = this.lastPatientId !== patientId;
       this.lastPatientId = patientId;
       if (idChanged) {
+        this.patientEditor.set(false);
+        this.editor.set(false);
+        this.recordEditor.set(false);
+        this.editingRecord.set(null);
+        this.detail.set(null);
         this.patient.set(null);
         this.patientNotFound.set(false);
         this.historyPage.set(1);

@@ -164,6 +164,37 @@ describe('A minha conta', () => {
     http.expectNone('/api/auth/change-password');
   });
 
+  it('preserva a palavra-passe em edição ao cancelar a saída da sessão', async () => {
+    TestBed.inject(Session).user.set({ ...user, mustChangePassword: true });
+    const harness = await RouterTestingHarness.create('/conta');
+    const root = harness.routeNativeElement!;
+    const password = root.querySelector<HTMLInputElement>('[formcontrolname="currentPassword"]')!;
+    password.value = 'Gf!TEMP-0001a9';
+    password.dispatchEvent(new Event('input'));
+    const button = (label: string) =>
+      Array.from(root.querySelectorAll('button')).find((candidate) =>
+        candidate.textContent?.includes(label),
+      )!;
+
+    button('Terminar sessão').click();
+    harness.detectChanges();
+    button('Continuar a editar').click();
+    await harness.fixture.whenStable();
+    expect(TestBed.inject(Router).url).toBe('/conta');
+    expect(password.value).toBe('Gf!TEMP-0001a9');
+    const http = TestBed.inject(HttpTestingController);
+    http.expectNone('/api/auth/logout');
+
+    harness.detectChanges();
+    button('Terminar sessão').click();
+    harness.detectChanges();
+    button('Sair sem guardar').click();
+    await vi.waitFor(() =>
+      http.expectOne('/api/auth/logout').flush(null, { status: 204, statusText: 'No Content' }),
+    );
+    await vi.waitFor(() => expect(TestBed.inject(Router).url).toBe('/entrar'));
+  });
+
   it('só sinaliza a confirmação depois de passar pelo campo ou submeter', () => {
     TestBed.inject(Session).user.set(user);
     const fixture = TestBed.createComponent(Account);

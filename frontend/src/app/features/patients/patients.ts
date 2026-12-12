@@ -5,6 +5,7 @@ import {
   DestroyRef,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -13,9 +14,11 @@ import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient, XdSyncResult } from '../../core/models';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
 import { Icon } from '../../shared/icon';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PatientEditor } from './patient-editor';
 import { PatientListState } from './patient-list-state';
 import { XdContactIssues } from './xd-contact-issues';
@@ -36,6 +39,7 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
     XdContactIssues,
     Pagination,
     PageHeader,
+    UnsavedLeaveDialog,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './patients.html',
@@ -46,6 +50,8 @@ export class Patients {
   private readonly router = inject(Router);
   private readonly listState = inject(PatientListState);
   protected readonly session = inject(Session);
+  protected readonly departure = new DraftDeparture();
+  private readonly patientEditor = viewChild(PatientEditor);
   protected readonly archivedOnly = signal(false);
   protected readonly initialLoad = signal(true);
   private readonly requestedQuery = signal('');
@@ -107,6 +113,14 @@ export class Patients {
           this.xdAvailable.set(false);
         },
       });
+  }
+
+  hasUnsavedChanges(): boolean {
+    return this.patientEditor()?.hasUnsavedChanges() ?? false;
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
   }
 
   protected openEditor(query = ''): void {

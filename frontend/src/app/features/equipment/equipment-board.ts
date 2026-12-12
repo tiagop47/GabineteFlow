@@ -8,9 +8,10 @@ import {
   NgZone,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { finalize, Subscription, take } from 'rxjs';
+import { finalize, of, Subscription, take } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { localInput, timeLabel } from '../../core/clinic-time';
@@ -55,6 +56,16 @@ export class EquipmentBoardPage {
   protected readonly loading = signal(true);
   protected readonly refreshing = signal(false);
   protected readonly error = signal('');
+  private readonly editorDraft = viewChild(BookingEditor);
+
+  hasUnsavedChanges(): boolean {
+    return this.editorDraft()?.hasUnsavedChanges() ?? false;
+  }
+
+  requestLeaveConfirmation() {
+    return this.editorDraft()?.requestLeaveConfirmation() ?? of(true);
+  }
+
   protected readonly selectedId = signal<string | null>(null);
   protected readonly editor = signal<{
     local: string;

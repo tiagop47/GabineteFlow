@@ -68,6 +68,13 @@ export class PatientSignatures {
   protected readonly error = signal('');
   protected readonly refresh = signal(0);
 
+  hasUnsavedChanges(): boolean {
+    return (
+      this.collectDialogOpen() &&
+      Boolean(this.selectedWitnessId() || this.inlinePin() || this.inlinePinConfirm())
+    );
+  }
+
   protected readonly collectDialogOpen = signal(false);
   protected readonly witnessOptions = signal<WitnessOption[]>([]);
   protected readonly witnessLoading = signal(false);
