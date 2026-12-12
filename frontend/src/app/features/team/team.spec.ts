@@ -1958,4 +1958,45 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(toastMessages()).toContain('Conta de receção criada');
     expect(instance['createForm'].controls.role.value).toBe('Practitioner');
   });
+
+  it('seleciona o primeiro gabinete ativo na criação quando o gabinete atual está suspenso', async () => {
+    mockTeamApi.establishments.mockReturnValue(
+      of([
+        {
+          id: 'est-1',
+          organizationId: 'org-1',
+          name: 'Gabinete Suspenso',
+          timeZone: 'Europe/Lisbon',
+          active: false,
+          version: 1,
+        },
+        {
+          id: 'est-2',
+          organizationId: 'org-1',
+          name: 'Gabinete Ativo',
+          timeZone: 'Europe/Lisbon',
+          active: true,
+          version: 1,
+        },
+        {
+          id: 'est-other',
+          organizationId: 'org-2',
+          name: 'Outra Organização',
+          timeZone: 'Europe/Lisbon',
+          active: true,
+          version: 1,
+        },
+      ]),
+    );
+    const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const select = (fixture.nativeElement as HTMLElement).querySelector<HTMLSelectElement>(
+      '#create-establishment',
+    )!;
+    expect([...select.options].map((option) => option.value)).toEqual(['est-2']);
+    expect(select.value).toBe('est-2');
+  });
 });
