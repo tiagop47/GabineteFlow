@@ -205,6 +205,7 @@ interface DraftScenario {
   open?: string[];
   field: string;
   value?: string;
+  closeAfterEdit?: string;
   leaveLabel?: string;
   anonymous?: boolean;
   destination?: string;
@@ -241,6 +242,14 @@ const drafts: DraftScenario[] = [
     open: ['Adicionar à lista de espera'],
     field: '#waitlist-earliest',
     value: '2099-01-02T09:00',
+  },
+  {
+    url: '/agenda-inteligente?form=recolhido',
+    route: 'agenda-inteligente',
+    open: ['Adicionar à lista de espera'],
+    field: '#waitlist-earliest',
+    value: '2099-01-02T09:00',
+    closeAfterEdit: 'Fechar formulário',
   },
   { url: '/vendas/historico', open: ['Anular'], field: 'input[name="reason"]' },
   {
@@ -334,6 +343,8 @@ describe('Navegação nas páginas com formulários', () => {
     input.value = draft.value ?? 'Alteração de teste';
     input.dispatchEvent(new Event('input'));
     harness.detectChanges();
+    // A collapsed form keeps its values, so the draft still needs confirmation.
+    if (draft.closeAfterEdit) click(harness, draft.closeAfterEdit);
 
     const destination = draft.destination ?? '/destino';
     const denied = router.navigateByUrl(destination);
