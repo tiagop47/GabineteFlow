@@ -228,7 +228,7 @@ public sealed class SchedulingConcurrencyUnitTests
     }
 
     [Fact]
-    public async Task Public_booking_runs_slot_search_in_prepare_phase_outside_commit_critical_section()
+    public async Task Public_booking_searches_the_team_outside_the_commit_and_rechecks_only_the_chosen_practitioner()
     {
         var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
         var store = new Mock<IClinicRepository>(MockBehavior.Strict);
@@ -236,24 +236,28 @@ public sealed class SchedulingConcurrencyUnitTests
         var target = new PublicBookingTarget(context.ClinicId, context.ClinicId);
         var serviceId = Guid.NewGuid();
         var practitionerId = Guid.NewGuid();
+        var otherPractitionerId = Guid.NewGuid();
         var unverifiedPatientId = Guid.NewGuid();
         var start = Now.AddHours(24);
         var settings = new OnlineBookingSettings(context.ClinicId, "clinica-faro");
         settings.Update(true, "clinica-faro", 0, 30, [serviceId], null);
 
         var inCommit = false;
-        var slotSearchRanInCommit = false;
+        var searches = new List<(bool InCommit, Guid[] Practitioners)>();
         var phoneCheckRanInCommit = false;
 
         booking.Setup(x => x.GetSettingsAsync(context.ClinicId, default)).ReturnsAsync(settings);
         booking
             .Setup(x => x.ListBookablePractitionersAsync(context.ClinicId, default))
-            .ReturnsAsync([new PublicPractitioner(practitionerId, "Ana")]);
+            .ReturnsAsync([
+                new PublicPractitioner(practitionerId, "Ana"),
+                new PublicPractitioner(otherPractitionerId, "Rui"),
+            ]);
         slots
             .Setup(x =>
                 x.SearchManyAsync(
                     context.ClinicId,
-                    It.Is<IReadOnlyList<Guid>>(ids => ids.SequenceEqual(new[] { practitionerId })),
+                    It.IsAny<IReadOnlyList<Guid>>(),
                     serviceId,
                     start,
                     start.AddHours(12),
@@ -261,7 +265,17 @@ public sealed class SchedulingConcurrencyUnitTests
                     default
                 )
             )
-            .Callback(() => slotSearchRanInCommit = inCommit)
+            .Callback(
+                (
+                    Guid _,
+                    IReadOnlyList<Guid> ids,
+                    Guid _,
+                    DateTimeOffset _,
+                    DateTimeOffset _,
+                    int _,
+                    CancellationToken _
+                ) => searches.Add((inCommit, ids.ToArray()))
+            )
             .ReturnsAsync(
                 new Dictionary<Guid, SlotSearchResult>
                 {
@@ -270,6 +284,7 @@ public sealed class SchedulingConcurrencyUnitTests
                         "Europe/Lisbon",
                         false
                     ),
+                    [otherPractitionerId] = new([], "Europe/Lisbon", false),
                 }
             );
         booking
@@ -374,7 +389,7 @@ public sealed class SchedulingConcurrencyUnitTests
             target,
             new OnlineBookingRequest(
                 serviceId,
-                practitionerId,
+                null,
                 start.ToString("O"),
                 "Maria Silva",
                 "912 345 678",
@@ -386,7 +401,11 @@ public sealed class SchedulingConcurrencyUnitTests
         );
 
         Assert.Equal("Avaliação", receipt.ServiceName);
-        Assert.False(slotSearchRanInCommit);
+        Assert.Equal(
+            [practitionerId, otherPractitionerId],
+            Assert.Single(searches, x => !x.InCommit).Practitioners
+        );
+        Assert.Equal([practitionerId], Assert.Single(searches, x => x.InCommit).Practitioners);
         Assert.True(phoneCheckRanInCommit);
     }
 }
