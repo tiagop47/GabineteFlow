@@ -232,6 +232,7 @@ rm -f -- "$state/last-scheduled" "$state/last-restore-test" "$BACKUP_DIR"/gabine
     "$BACKUP_DIR"/.restore-guard* "$BACKUP_DIR"/.retention.lock
 enabled=t zone=UTC daily_at=00:00 local_days=30 remote_days=90 restore_days=7 recipients=()
 verified_old=gabineteflow-20200101T000000Z.tar.gz other_old=gabineteflow-20200102T000000Z.tar.gz
+verified_sha=$(printf %s old | sha256sum | awk '{ print $1 }')
 printf old > "$BACKUP_DIR/$verified_old"; printf sha > "$BACKUP_DIR/$verified_old.sha256"
 printf old > "$BACKUP_DIR/$other_old"; printf sha > "$BACKUP_DIR/$other_old.sha256"
 touch -d '40 days ago' "$BACKUP_DIR"/gabineteflow-*
@@ -263,7 +264,7 @@ rm -f -- "$BACKUP_DIR"/gabineteflow-* "$BACKUP_DIR"/.restore-guard*
 printf old > "$BACKUP_DIR/$verified_old"; printf sha > "$BACKUP_DIR/$verified_old.sha256"
 printf old > "$BACKUP_DIR/$other_old"
 touch -d '40 days ago' "$BACKUP_DIR"/gabineteflow-*
-guard_write 0 "$verified_old"$'\n'
+guard_write 0 "$verified_old $verified_sha"$'\n'
 local_retention
 [[ -f $BACKUP_DIR/$verified_old && -f $BACKUP_DIR/$verified_old.sha256 ]] || fail 'a copia verificada devia sobreviver a retencao'
 [[ ! -e $BACKUP_DIR/$other_old ]] || fail 'a copia antiga nao verificada devia sair'
@@ -279,9 +280,20 @@ restore_days=7
 rm -f -- "$BACKUP_DIR/$verified_old"
 # An older verified copy protects a place that missed the newest one; unverified newer copies do not count.
 printf old > "$BACKUP_DIR/$verified_old"; touch -d '40 days ago' "$BACKUP_DIR/$verified_old"
-guard_write 0 "$verified_old"$'\n'gabineteflow-20260101T000000Z.tar.gz$'\n'
+guard_write 0 "$verified_old $verified_sha"$'\n'gabineteflow-20260101T000000Z.tar.gz$'\n'
 local_retention
 [[ -f $BACKUP_DIR/$verified_old && ! -e $BACKUP_DIR/$other_old ]] || fail 'a copia verificada mais antiga devia proteger esta pasta'
+# A floor without a recorded hash, or whose content was truncated, keeps every older archive.
+printf old > "$BACKUP_DIR/$other_old"; touch -d '40 days ago' "$BACKUP_DIR/$other_old"
+guard_write 0 "$verified_old"$'\n'
+local_retention
+[[ -f $BACKUP_DIR/$verified_old && -f $BACKUP_DIR/$other_old ]] || fail 'uma copia verificada sem hash devia reter as antigas'
+printf corrupt > "$BACKUP_DIR/$verified_old"
+guard_write 0 "$verified_old $verified_sha"$'\n'
+local_retention
+[[ -f $BACKUP_DIR/$verified_old && -f $BACKUP_DIR/$other_old ]] || fail 'uma copia verificada corrompida devia reter as antigas'
+printf old > "$BACKUP_DIR/$verified_old"
+guard_write 0 "$verified_old $verified_sha"$'\n'gabineteflow-20260101T000000Z.tar.gz$'\n'
 printf old > "$BACKUP_DIR/$other_old"; touch -d '40 days ago' "$BACKUP_DIR/$other_old"
 # A full disk: the failure cannot be written, and retention must stop anyway.
 mv() { [[ ${*: -1} == "$guard_file" ]] && return 1; command mv "$@"; }
@@ -462,9 +474,10 @@ plain_ok() { # name -> the former unencrypted archive, with a warning and withou
     ! grep -q -- '--entrypoint age' "$STUB_LOG" || fail 'sem chaves nao se chama age'
 }
 export STUB_PSQL=ok STUB_AGE=ok STUB_SCHEMA=t STUB_RECIPIENTS=''
+recent_sha=$(printf %s recent | sha256sum | awk '{ print $1 }')
 verified_guard="version=1
 blocked=0
-verified=$recent
+verified=$recent $recent_sha
 "
 
 # Without a verified copy here, after a failed restore test or with an unreadable state nothing is deleted.
@@ -506,6 +519,24 @@ tar -tzf "$STUB_INPUT" | grep -x data-protection.pfx > /dev/null || fail 'a cifr
 ! grep -q 'NAO cifrada' "$root/err" || fail 'aviso de copia nao cifrada indevido'
 [[ ! -e $manual/$old_plain ]] || fail 'a retencao local deixou de ser aplicada'
 grep -q "Backup criado: $manual/$created" "$root/out" || fail 'caminho do arquivo cifrado nao indicado'
+
+# A protecting copy without a recorded hash, or whose content no longer matches it, keeps every
+# older archive: the newest verified name may be the corrupt one.
+manual_guard="version=1
+blocked=0
+verified=$recent
+"
+manual_backup success
+[[ -f $manual/$old_plain && -f $manual/$old_plain.sha256 ]] || fail 'a retencao apagou copias sem hash registado'
+grep -q 'nao corresponde ao hash' "$root/err" || fail 'falta o aviso de hash em falta'
+manual_guard="version=1
+blocked=0
+verified=$recent $(printf %s deadbeef | sha256sum | awk '{ print $1 }')
+"
+manual_backup success
+[[ -f $manual/$old_plain && -f $manual/$old_plain.sha256 ]] || fail 'a retencao apagou copias com a copia verificada divergente'
+grep -q 'nao corresponde ao hash' "$root/err" || fail 'falta o aviso de hash divergente'
+manual_guard=$verified_guard
 
 # An invalid key (here a private key pasted by mistake) never downgrades to plaintext nor leaks the value.
 STUB_RECIPIENTS=$key1$'\n'AGE-SECRET-KEY-1FICTICIA
