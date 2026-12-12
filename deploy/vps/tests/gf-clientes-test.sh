@@ -101,12 +101,23 @@ case "$*" in
             exit 1
         fi ;;
     *'run --rm -T --no-deps migrate')
-        [[ $(cat "$root/failure" 2>/dev/null || :) != "migrate:$project:$DEPLOY_REVISION" ]] ;;
+        fail_rule=$(cat "$root/failure" 2>/dev/null || :)
+        [[ $fail_rule != "term-migrate:$project" ]] || kill -TERM "$PPID"
+        [[ $fail_rule != "migrate:$project:$DEPLOY_REVISION" ]] ;;
     'up -d --no-build --wait --wait-timeout 150 app')
         mode=${GF_DELIVERY_OVERRIDE:-active}
         printf 'app-start %s rev=%s delivery=%s\n' "$project" "$DEPLOY_REVISION" "$mode" >> "$root/operations"
         printf '%s\n' "$DEPLOY_REVISION" > "$GF_CLIENT_DIR/running"
         printf '%s\n' "$mode" > "$GF_CLIENT_DIR/delivery_state" ;;
+    'up -d --no-build admin')
+        # admin-abrir blocks in `cat` after this; a signal rule makes the mock deliver
+        # HUP/INT/TERM to gf-clientes while it waits, like a real terminal signal.
+        fail_rule=$(cat "$root/failure" 2>/dev/null || :)
+        case $fail_rule in
+            hup-admin:*) kill -HUP "$PPID" ;;
+            int-admin:*) kill -INT "$PPID" ;;
+            term-admin:*) kill -TERM "$PPID" ;;
+        esac ;;
     'exec -T postgres psql '*)
         input=
         database=
@@ -361,7 +372,30 @@ grep -Fq 'Revisão verificada; reabertura incompleta.' "$fixture/stderr"
 if grep -Fq 'ALTER DATABASE "gf_beta_stage" RENAME TO "gf_beta"' "$log"; then exit 1; fi
 rm -- "$failure" "$state/clientes/beta/operation"
 run retomar beta
-printf 'OK    atualizar bloqueia downgrade (--check-migrations), reverte pré-verificação e preserva phase=verified\n'
+# A signal during the per-client migration takes the same rollback as a failure.
+printf '%040d\n' 3 > "$fixture/release/.release-revision"
+printf 'term-migrate:gf-cliente-beta\n' > "$failure"
+: > "$log"
+must_fail atualizar beta
+rm -- "$failure"
+printf '%s\n' "$revision_two" > "$fixture/release/.release-revision"
+grep -Fxq 'Reversão aplicada a beta.' "$fixture/stderr"
+[[ $(cat "$state/clientes/beta/revision") == "$revision_two" && $(cat "$state/clientes/beta/running") == "$revision_two" ]]
+[[ ! -e $state/clientes/beta/operation && -e $state/gf_beta && ! -e $state/gf_beta_previous ]]
+grep -q 'reverse_proxy app-beta' "$state/sites/beta.caddy"
+# HUP/INT/TERM keep the conventional 128+signo exit codes and still run the phase cleanup.
+for signal_case in 'hup-admin 129' 'int-admin 130' 'term-admin 143'; do
+    read -r signal_rule signal_expected <<< "$signal_case"
+    printf '%s:gf-cliente-beta\n' "$signal_rule" > "$failure"
+    : > "$log"
+    signal_rc=0
+    run admin-abrir beta || signal_rc=$?
+    rm -- "$failure"
+    [[ $signal_rc == "$signal_expected" ]] ||
+        { printf 'sinal %s: saída %s, esperado %s\n' "$signal_rule" "$signal_rc" "$signal_expected" >&2; exit 1; }
+    grep -Fxq 'docker gf-cliente-beta stop admin' "$log"
+done
+printf 'OK    atualizar bloqueia downgrade (--check-migrations), reverte pré-verificação e preserva phase=verified; sinais seguem o rollback e os códigos 129/130/143\n'
 
 # 6. Restore: foreign copy rejected, --check-migrations downgrade block, rollback on migrate failure, ownership/perms.
 printf 'chave-original\n' > "$state/clientes/alfa/keys/key-original.xml"

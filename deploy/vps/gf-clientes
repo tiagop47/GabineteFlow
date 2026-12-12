@@ -842,7 +842,8 @@ exec 9>"$state/operation.lock"
 flock -n 9 || fail 'Já existe uma operação em curso na plataforma.'
 trap on_exit EXIT
 trap 'exit 130' INT
-trap 'exit 143' TERM HUP
+trap 'exit 143' TERM
+trap 'exit 129' HUP
 shopt -s nullglob
 if [[ $command == instalar-plataforma && $# == 2 ]]; then install_platform "$@"; exit; fi
 [[ -f $platform_env && -f $state/ready ]] || fail 'Prepare a plataforma com instalar.sh --plataforma.'
