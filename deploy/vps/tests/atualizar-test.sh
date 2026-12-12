@@ -61,7 +61,15 @@ action=$1
 shift
 case "$action" in
     config) echo config >> "$TEST_LOG" ;;
-    ps) printf '%s-id\n' "${@: -1}" ;;
+    ps)
+        service=${@: -1}
+        # docker compose ps -q hides stopped containers; stopped-services emulates the state left
+        # by `stop app admin backup` until `start`/`up` brings the services back.
+        if [[ $1 != -a && $1 != -aq && $1 != --all && $service != postgres && -f $TEST_DIRECTORY/stopped-services ]]; then
+            exit 0
+        fi
+        printf '%s-id\n' "$service"
+        ;;
     build) echo build >> "$TEST_LOG"; [[ ${FAIL_BUILD:-0} != 1 ]] ;;
     run)
         if [[ ${@: -1} == --check-migrations ]]; then
@@ -82,24 +90,28 @@ case "$action" in
     stop)
         [[ $* == '--timeout 45 app admin backup' ]] || exit 92
         echo stop-app >> "$TEST_LOG"
+        touch "$TEST_DIRECTORY/stopped-services"
         ;;
     start)
         if [[ $* == backup ]]; then
             echo start-backup >> "$TEST_LOG"
         elif [[ $* == 'app admin backup' ]]; then
             echo start-existing >> "$TEST_LOG"
+            rm -f "$TEST_DIRECTORY/stopped-services"
         else
             exit 93
         fi
         ;;
     up)
         if [[ ${*: -2} == 'app admin' ]]; then
+            rm -f "$TEST_DIRECTORY/stopped-services"
             if [[ $rollback == true ]]; then
                 echo rollback >> "$TEST_LOG"
                 printf old > "$TEST_DIRECTORY/active"
             else
                 echo up-app >> "$TEST_LOG"
                 printf new > "$TEST_DIRECTORY/active"
+                [[ ${SIGNAL_TERM_ON_ROLLOUT:-0} != 1 ]] || kill -TERM "$PPID"
                 [[ ${FAIL_ROLLOUT:-0} != 1 ]]
             fi
         elif [[ ${@: -1} == backup ]]; then
@@ -233,6 +245,36 @@ grep -q '^migrate$' "$TEST_LOG"
 ! grep -Eq '^(start-existing|start-backup|rollback|up-app|admin-migrate)$' "$TEST_LOG"
 grep -q '^migration_started=true$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
 grep -q 'Retome com: sudo bash' "$TEST_DIRECTORY/output"
+
+# Resume: the rerun on the installation stopped by the interrupted migration must inspect the
+# stopped containers (ps -a), complete both migration streams and runtime grants, and verify.
+export TEST_DIRECTORY=/tmp/update-tests/signal-term-migration
+export TEST_LOG="$TEST_DIRECTORY/events"
+: > "$TEST_LOG"
+resume_status=0
+env DEPLOY_REVISION=0000000000000000000000000000000000000002 SCHEMA_STATUS=2 \
+    bash "$TEST_DIRECTORY/deploy/vps/atualizar.sh" > "$TEST_DIRECTORY/resume-output" 2>&1 || resume_status=$?
+if [[ $resume_status != 0 ]]; then
+    cat "$TEST_DIRECTORY/resume-output" >&2
+    echo "Resume falhou ($resume_status)" >&2
+    exit 1
+fi
+[[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,stop-app,backup,migrate,admin-migrate,permissions,up-app,up-backup,prune-app,prune-admin,prune-backup ]]
+[[ ! -e $TEST_DIRECTORY/stopped-services ]]
+grep -q '^stage=complete$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
+
+# A signal after the new API started still takes the post-migration recovery: the services the
+# message claims are stopped must actually be stopped.
+run_case signal-term-rollout failure SCHEMA_STATUS=2 SIGNAL_TERM_ON_ROLLOUT=1
+grep -q '^up-app$' "$TEST_LOG"
+[[ -f $TEST_DIRECTORY/stopped-services ]] || { echo 'servicos nao ficaram parados apos o sinal' >&2; exit 1; }
+up_line=$(grep -n '^up-app$' "$TEST_LOG" | cut -d: -f1)
+stop_line=$(grep -n '^stop-app$' "$TEST_LOG" | tail -n 1 | cut -d: -f1)
+(( stop_line > up_line )) || { echo 'o stop nao aconteceu depois do arranque da nova API' >&2; exit 1; }
+! grep -Eq '^(up-backup|prune-|rollback|start-existing|start-backup)$' "$TEST_LOG"
+grep -q '^migration_started=true$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
+grep -q 'ficam parados' "$TEST_DIRECTORY/output"
+
 run_case locked failure
 [[ ! -s $TEST_LOG ]]
 run_case failed-prune success FAIL_PRUNE=1
@@ -246,4 +288,4 @@ run_case local-images success LOCAL_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
 run_case unlabeled-images success UNLABELED_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
-echo 'Atualizador: 19 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
+echo 'Atualizador: 22 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
