@@ -28,9 +28,11 @@ import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { CommunicationsHealth } from '../../core/models';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
 import { ListPages, paged } from '../../shared/paged';
 import { Dialog } from '../../shared/dialog';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { estimateSms } from './sms-segments';
@@ -181,6 +183,7 @@ function nonBlank(control: AbstractControl): ValidationErrors | null {
     PageHeader,
     Dialog,
     SmsBalance,
+    UnsavedLeaveDialog,
     ...UI_PRIMITIVES,
   ],
   templateUrl: './communications.html',
@@ -189,6 +192,7 @@ function nonBlank(control: AbstractControl): ValidationErrors | null {
 export class Communications implements OnInit {
   protected readonly session = inject(Session);
   private readonly http = inject(HttpClient);
+  protected readonly departure = new DraftDeparture();
 
   protected readonly placeholders = PLACEHOLDERS;
   protected readonly modeLabels: Record<string, string> = {
@@ -476,6 +480,14 @@ export class Communications implements OnInit {
       body: template?.body ?? '',
       active: template?.active ?? true,
     });
+  }
+
+  hasUnsavedChanges(): boolean {
+    return this.form.dirty || this.settingsForm.dirty;
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
   }
 
   /** Switching templates or starting a new one must not silently drop unsaved typing. */

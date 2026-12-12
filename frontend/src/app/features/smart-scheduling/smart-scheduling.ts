@@ -10,6 +10,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { DraftDeparture } from '../../core/pos-draft.guard';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -46,6 +48,7 @@ interface WaitlistFormErrors {
 @Component({
   selector: 'gf-smart-scheduling',
   imports: [
+    UnsavedLeaveDialog,
     Dialog,
     ErrorReference,
     FormsModule,
@@ -59,6 +62,21 @@ interface WaitlistFormErrors {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SmartScheduling {
+  protected readonly departure = new DraftDeparture();
+
+  hasUnsavedChanges(): boolean {
+    return (
+      this.showForm() &&
+      Boolean(
+        this.patientId || this.serviceId || this.practitionerId || this.earliest || this.latest,
+      )
+    );
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
+  }
+
   protected readonly session = inject(Session);
   private readonly api = inject(SmartSchedulingApi);
   private readonly clinic = inject(ClinicApi);

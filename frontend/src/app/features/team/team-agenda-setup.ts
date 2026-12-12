@@ -6,6 +6,7 @@ import {
   input,
   output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -73,6 +74,12 @@ export class TeamAgendaSetup {
   protected readonly profile = signal<Practitioner | null>(null);
   protected readonly loading = signal(false);
   protected readonly busy = signal(false);
+  private readonly availabilityEditor = viewChild(AvailabilityEditor);
+
+  hasUnsavedChanges(): boolean {
+    return this.availabilityEditor()?.hasUnsavedChanges() ?? false;
+  }
+
   protected readonly editing = signal(false);
   protected readonly saved = signal(false);
   protected readonly error = signal('');

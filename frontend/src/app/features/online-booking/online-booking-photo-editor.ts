@@ -151,6 +151,10 @@ export class OnlineBookingPhotoEditor implements OnInit {
   protected readonly preview = computed(() =>
     this.image() ? 'data:image/png;base64,' + this.image() : null,
   );
+  hasUnsavedChanges(): boolean {
+    return this.dirty();
+  }
+
   protected readonly dirty = computed(
     () =>
       !!this.original() &&

@@ -5,6 +5,7 @@ import {
   DestroyRef,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -12,6 +13,7 @@ import { finalize, firstValueFrom, of } from 'rxjs';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { Workspace, Service, Practitioner, CatalogType, Equipment } from '../../core/models';
 import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
@@ -20,6 +22,7 @@ import { euros } from '../../core/clinic-time';
 import { Icon } from '../../shared/icon';
 import { Dialog } from '../../shared/dialog';
 import { ErrorReference } from '../../shared/error-reference';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { AvailabilityEditor } from '../availability/availability-editor';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -53,6 +56,7 @@ function parseSettingsTab(value: string | null | undefined): SettingsTab {
     Pagination,
     AvailabilityEditor,
     PageHeader,
+    UnsavedLeaveDialog,
     UI_PRIMITIVES,
   ],
   templateUrl: './settings.html',
@@ -65,6 +69,8 @@ export class Settings {
   private readonly route = inject(ActivatedRoute);
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
+  protected readonly departure = new DraftDeparture();
+  private readonly availabilityEditor = viewChild(AvailabilityEditor);
   protected readonly sectionNotices = signal<Partial<Record<SettingsTab, string>>>({});
   protected sectionNotice(tab: SettingsTab): string {
     return this.sectionNotices()[tab] ?? '';
@@ -116,7 +122,11 @@ export class Settings {
   protected readonly ticketPreset = signal('80');
   protected setTicketPreset(value: string): void {
     this.ticketPreset.set(value);
-    if (value !== 'custom') this.workspaceForm.controls.ticketWidthMm.setValue(Number(value));
+    const width = this.workspaceForm.controls.ticketWidthMm;
+    if (value !== 'custom' && Number(value) !== width.value) {
+      width.setValue(Number(value));
+      width.markAsDirty();
+    }
   }
   private resetWorkspace(workspace: Workspace): void {
     const width = workspace.ticketWidthMm ?? 80;
@@ -491,6 +501,20 @@ export class Settings {
       [raw.description, baseline.description],
     ];
     return pairs.some(([current, initial]) => current !== initial);
+  }
+
+  hasUnsavedChanges(): boolean {
+    return (
+      this.workspaceForm.dirty ||
+      (this.typeFormOpen() && this.typeForm.dirty) ||
+      this.hasUnsavedServiceChanges() ||
+      (this.showPractitionerForm() && this.practitionerForm.dirty) ||
+      (this.availabilityEditor()?.hasUnsavedChanges() ?? false)
+    );
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
   }
   private serviceBaseline(original: Service | null) {
     return {

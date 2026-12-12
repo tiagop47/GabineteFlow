@@ -275,6 +275,13 @@ export class PatientSessionPacks {
   readonly adjustSuccess = signal<{ packId: string; message: string } | null>(null);
   readonly skeletonCards = [1, 2, 3];
 
+  hasUnsavedChanges(): boolean {
+    return (
+      this.adjustingId() !== null &&
+      (this.adjustDeltaInput !== null || this.adjustReasonInput.length > 0)
+    );
+  }
+
   adjustDeltaInput: number | null = null;
   adjustReasonInput = '';
 

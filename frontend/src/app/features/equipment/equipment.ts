@@ -5,6 +5,7 @@ import {
   computed,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -12,6 +13,7 @@ import { DecimalPipe } from '@angular/common';
 import { Subscription, firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorDetails } from '../../core/errors';
 import {
   Equipment,
@@ -22,6 +24,7 @@ import {
 import { dateLabel, instantDateLabel, timeLabel } from '../../core/clinic-time';
 import { ErrorReference } from '../../shared/error-reference';
 import { Icon } from '../../shared/icon';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
@@ -55,6 +58,7 @@ const CREATE_STATE_OPTIONS = STATE_OPTIONS.filter((option) => option.value !== '
     PageHeader,
     UI_PRIMITIVES,
     OnlineBookingPhotoEditor,
+    UnsavedLeaveDialog,
   ],
   templateUrl: './equipment.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -65,6 +69,8 @@ export class EquipmentPage {
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly fb = inject(FormBuilder);
+  protected readonly departure = new DraftDeparture();
+  private readonly photoEditor = viewChild(OnlineBookingPhotoEditor);
 
   protected readonly periodOptions = PERIOD_OPTIONS;
   protected readonly stateOptions = computed(() =>
@@ -222,6 +228,16 @@ export class EquipmentPage {
     const report = this.report();
     if (!report) return '';
     return `${dateLabel(report.fromDate, true)} – ${dateLabel(report.toDate, true)}`;
+  }
+
+  hasUnsavedChanges(): boolean {
+    return (
+      (this.formOpen() && this.form.dirty) || (this.photoEditor()?.hasUnsavedChanges() ?? false)
+    );
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
   }
 
   protected openCreate(): void {

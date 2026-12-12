@@ -236,6 +236,10 @@ export class StaffPinSection {
   protected readonly dialogError = signal('');
   protected readonly statusMessage = signal('');
 
+  hasUnsavedChanges(): boolean {
+    return this.form.dirty;
+  }
+
   protected readonly form = inject(FormBuilder).nonNullable.group(
     {
       pin: ['', [Validators.required, Validators.pattern(PIN_PATTERN)]],
