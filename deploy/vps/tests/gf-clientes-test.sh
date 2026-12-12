@@ -300,35 +300,51 @@ grep -q 'reverse_proxy app-beta' "$state/sites/beta.caddy"
 # Put beta into suspended + delivery-off and fail health while delivery=Off -> rolls back safely in phase=quiesce.
 run suspender beta
 touch "$state/clientes/beta/delivery-off"
+# Confirmation alone cannot reopen delivery, even with no surviving outbox evidence.
+: > "$log"
+for invalid in '--confirmar-envios --periodo-reconcilaod' '--periodo-reconciliado' '--confirmar-envios --periodo-reconciliado extra'; do
+    must_fail retomar beta $invalid
+    [[ -f $state/clientes/beta/delivery-off ]]
+    [[ ! -s $log ]]
+done
+must_fail retomar beta --confirmar-envios
+[[ -f $state/clientes/beta/delivery-off ]]
+if grep -Fq 'delivery=active' "$log"; then exit 1; fi
 for quarantine_failure in quarantine old-quarantine-revision; do
     printf '%s\n' "$quarantine_failure" > "$failure"
     : > "$log"
-    must_fail retomar beta --confirmar-envios
+    must_fail retomar beta --confirmar-envios --periodo-reconciliado
     [[ -f $state/clientes/beta/suspended && -f $state/clientes/beta/delivery-off ]]
     if grep -Fq 'delivery=active' "$log"; then exit 1; fi
 done
 printf 'health-off:beta.example.test:%040d\n' 1 > "$failure"
 : > "$log"
-must_fail retomar beta --confirmar-envios
+must_fail retomar beta --confirmar-envios --periodo-reconciliado
 [[ -f $state/clientes/beta/suspended && -f $state/clientes/beta/delivery-off && ! -e $state/clientes/beta/operation ]]
 grep -q 'respond 503' "$state/sites/beta.caddy"
 if grep -Fq 'app-start gf-cliente-beta rev=0000000000000000000000000000000000000001 delivery=active' "$log"; then exit 1; fi
 # Fail health AFTER delivery=active (phase=verified) -> must NOT rollback; preserves operation and delivery-off!
 printf 'health-active:beta.example.test:%040d\n' 1 > "$failure"
 : > "$log"
-must_fail retomar beta --confirmar-envios
+for invalid in '--confirmar-envios --periodo-reconcilaod' '--periodo-reconciliado' '--confirmar-envios --periodo-reconciliado extra'; do
+    must_fail retomar beta $invalid
+    [[ -f $state/clientes/beta/delivery-off ]]
+    [[ ! -s $log ]]
+done
+must_fail retomar beta --confirmar-envios --periodo-reconciliado
 [[ -f $state/clientes/beta/operation && -f $state/clientes/beta/delivery-off ]]
 grep -q 'respond 503' "$state/sites/beta.caddy"
 grep -Fq 'Revisão verificada; reabertura incompleta.' "$fixture/stderr"
 # Manual operator reconciliation clears operation, then retomar --confirmar-envios succeeds.
 rm -- "$failure" "$state/clientes/beta/operation"
 : > "$log"
-run retomar beta --confirmar-envios
+run retomar beta --confirmar-envios --periodo-reconciliado
 [[ ! -e $state/clientes/beta/delivery-off && ! -e $state/clientes/beta/suspended && ! -e $state/clientes/beta/operation ]]
 grep -q 'reverse_proxy app-beta' "$state/sites/beta.caddy"
 awk '/^quarantine gf-cliente-beta$/ { quarantined = 1 }
      /app-start gf-cliente-beta.*delivery=active/ { active = 1; if (!quarantined) exit 1 }
      END { if (!active || !quarantined) exit 1 }' "$log"
+grep -q '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$state/clientes/beta/cliente.env"
 printf 'OK    retomar --confirmar-envios valida em Off e protege reconciliação em phase=verified\n'
 
 # 5. Update: --check-migrations downgrade block, rollback on migrate/health, phase=verified protection, batch stop.
@@ -417,13 +433,32 @@ must_fail restaurar alfa --confirmar alfa < "$fixture/alfa.tar.gz"
 if grep -q ' stop ' "$log"; then exit 1; fi
 # Restore rollback when migrate fails after swap_databases and install_keys.
 printf 'chave-depois\n' > "$state/clientes/alfa/keys/key-original.xml"
+cp -p "$state/clientes/alfa/cliente.env" "$fixture/env-before-restore"
 printf 'migrate:gf-cliente-alfa:%s\n' "$revision_two" > "$failure"
 : > "$log"
 must_fail restaurar alfa --confirmar alfa < "$fixture/alfa.tar.gz"
 [[ ! -e $state/clientes/alfa/operation && ! -e $state/clientes/alfa/delivery-off ]]
 [[ $(cat "$state/clientes/alfa/keys/key-original.xml") == chave-depois ]]
+cmp "$fixture/env-before-restore" "$state/clientes/alfa/cliente.env"
 grep -Fq 'ALTER DATABASE "gf_alfa_previous" RENAME TO "gf_alfa"' "$log"
 grep -Fxq 'Reversão aplicada a alfa.' "$fixture/stderr"
+# Quarantine failure restores the exact previous configuration, with or without a prior block.
+for prior_block in absent present; do
+    if [[ $prior_block == present ]]; then
+        printf '\nGF_SMS_RESTORE_BLOCK_THROUGH=2026-01-01T00:00:00Z\n' >> "$state/clientes/alfa/cliente.env"
+        touch "$state/clientes/alfa/delivery-off"
+    fi
+    cp -p "$state/clientes/alfa/cliente.env" "$fixture/env-before-restore"
+    printf 'quarantine\n' > "$failure"
+    must_fail restaurar alfa --confirmar alfa < "$fixture/alfa.tar.gz"
+    cmp "$fixture/env-before-restore" "$state/clientes/alfa/cliente.env"
+    [[ ! -e $state/clientes/alfa/operation ]]
+    if [[ $prior_block == present ]]; then
+        [[ -f $state/clientes/alfa/delivery-off ]]
+    else
+        [[ ! -e $state/clientes/alfa/delivery-off ]]
+    fi
+done
 # Successful restore reapplies chown 0:1654 and chmod 640 on data-protection.pfx.
 rm -- "$failure"
 chmod 600 "$state/clientes/alfa/data-protection.pfx"

@@ -236,7 +236,10 @@ internal sealed class CommunicationsService(
                 ),
             ct
         );
-        var unknown = await messages.CountAsync(m => m.Status == OutboxMessageStatus.Unknown, ct);
+        var unknown = await messages.CountAsync(
+            m => m.Status == OutboxMessageStatus.Unknown && m.OperatorClosedAt == null,
+            ct
+        );
         var since = now.AddHours(-24);
         var failureRows = await messages
             .Where(m => m.Status == OutboxMessageStatus.Failed && m.FailedAt >= since)
