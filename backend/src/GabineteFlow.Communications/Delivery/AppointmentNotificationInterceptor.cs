@@ -379,6 +379,23 @@ internal sealed class AppointmentNotificationInterceptor(
             );
         // Only channels that can actually send get queued: nothing piles up behind a missing credential.
         foreach (var message in plan.Messages.Where(m => readiness.IsReady(m.Channel)))
+        {
+            if (
+                message.Channel == "sms"
+                && message.MessageType == AppointmentNotificationPlanner.Reminder
+                && RestoredSmsPlanning.Blocks(
+                    services.GetService<Microsoft.Extensions.Configuration.IConfiguration>(),
+                    message.NotBefore
+                )
+            )
+            {
+                logger.LogInformation(
+                    "Notificação da consulta {Appointment} não planeada: {Reason}",
+                    appointment.Id,
+                    RestoredSmsPlanning.Reason
+                );
+                continue;
+            }
             db.Set<OutboxMessage>()
                 .Add(
                     OutboxMessage.Create(
@@ -398,6 +415,7 @@ internal sealed class AppointmentNotificationInterceptor(
                         appointmentStartsAt: appointment.StartsAt
                     )
                 );
+        }
     }
 
     // Resolved only when something is planned, so contexts built outside the API keep working.

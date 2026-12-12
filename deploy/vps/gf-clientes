@@ -645,6 +645,7 @@ restore_client() {
         chmod 640 "$client_dir/admin-tls.pfx"
     fi
     touch "$client_dir/delivery-off"
+    printf '\nGF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$client_env"
     migrate
     quarantine_restored_sms
     sql "$db" <<'SQL'
@@ -708,6 +709,8 @@ remove_client() {
     printf 'Cliente %s removido. Cópia final em %s.\n' "$slug" "$backup_path"
 }
 resume_client() {
+    [[ $# == 1 || ( $# == 2 && $2 == --confirmar-envios ) ||
+        ( $# == 3 && $2 == --confirmar-envios && $3 == --periodo-reconciliado ) ]] || fail 'Opção inválida.'
     local confirm_deliveries=false
     local reconciled=false
     if [[ $# == 3 && $3 == --periodo-reconciliado ]]; then
@@ -726,6 +729,9 @@ resume_client() {
     fi
     prepare_change retomar
     if $confirm_deliveries && $had_delivery_hold; then
+        if [[ -z $(env_value GF_SMS_RESTORE_BLOCK_THROUGH "$client_env") ]]; then
+            printf '\nGF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$client_env"
+        fi
         quarantine_restored_sms
     fi
     # Verify app startup and proxy path with deliveries off before enabling sends.
