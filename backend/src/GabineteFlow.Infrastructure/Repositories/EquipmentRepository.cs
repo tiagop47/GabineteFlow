@@ -149,7 +149,29 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         CancellationToken ct
     )
     {
-        // The occupancy check constraint requires a busy-until value for every machine session.
+        var sessions = OccupiedSessions(clinicId, fromUtc, toUtc, equipmentId);
+        var slug = await BookingSlugAsync(clinicId, ct);
+        var machines = await BoardMachinesAsync(clinicId, equipmentId, sessions, ct);
+        if (equipmentId.HasValue && machines.Count == 0)
+            throw new NotFoundException();
+        var rows = await SessionRowsAsync(sessions, ct);
+        var practitioners = await TeamPractitioners
+            .Active(db, clinicId)
+            .AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id)
+            .ToListAsync(ct);
+        return new(BoardMachineRows(machines, slug), rows, practitioners);
+    }
+
+    // The occupancy check constraint requires a busy-until value for every machine session.
+    private IQueryable<Appointment> OccupiedSessions(
+        Guid clinicId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        Guid? equipmentId
+    )
+    {
         var sessions = db
             .Appointments.AsNoTracking()
             .Where(x =>
@@ -164,14 +186,24 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 && x.StartsAt < toUtc
                 && x.EquipmentBusyUntilUtc > fromUtc
             );
-        if (equipmentId is Guid only)
-            sessions = sessions.Where(x => x.EquipmentId == only);
-        var slug = await db
+        return equipmentId is Guid only ? sessions.Where(x => x.EquipmentId == only) : sessions;
+    }
+
+    private async Task<string?> BookingSlugAsync(Guid clinicId, CancellationToken ct) =>
+        await db
             .OnlineBookingSettings.AsNoTracking()
             .Where(x => x.ClinicId == clinicId)
             .Select(x => x.Slug)
             .SingleOrDefaultAsync(ct);
-        var machines = await db
+
+    private async Task<List<BoardMachineProjection>> BoardMachinesAsync(
+        Guid clinicId,
+        Guid? equipmentId,
+        IQueryable<Appointment> sessions,
+        CancellationToken ct
+    )
+    {
+        var rows = await db
             .Equipment.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinicId
@@ -212,9 +244,25 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                     .FirstOrDefault(),
             })
             .ToListAsync(ct);
-        if (equipmentId.HasValue && machines.Count == 0)
-            throw new NotFoundException();
-        var rows = await sessions
+        return rows.Select(x => new BoardMachineProjection(
+                x.Id,
+                x.Name,
+                x.Active,
+                x.InMaintenance,
+                x.CleanupMinutes,
+                x.PublicPhoto,
+                x.Shortest is null
+                    ? null
+                    : new BoardShortestService(x.Shortest.Id, x.Shortest.Name, x.Shortest.DurationMinutes)
+            ))
+            .ToList();
+    }
+
+    private async Task<List<EquipmentBoardSessionRow>> SessionRowsAsync(
+        IQueryable<Appointment> sessions,
+        CancellationToken ct
+    ) =>
+        await sessions
             .OrderBy(x => x.StartsAt)
             .ThenBy(x => x.Id)
             .Select(x => new EquipmentBoardSessionRow(
@@ -229,32 +277,38 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.Status
             ))
             .ToListAsync(ct);
-        var practitioners = await TeamPractitioners
-            .Active(db, clinicId)
-            .AsNoTracking()
-            .OrderBy(x => x.Id)
-            .Select(x => x.Id)
-            .ToListAsync(ct);
-        return new(
-            machines
-                .Select(x => new EquipmentBoardMachineRow(
-                    x.Id,
-                    x.Name,
-                    x.Active,
-                    x.InMaintenance,
-                    x.CleanupMinutes,
-                    x.PublicPhoto && slug is not null
-                        ? $"/api/public/booking/{Uri.EscapeDataString(slug)}/images/{x.Id}"
-                        : null,
-                    x.Shortest?.Id,
-                    x.Shortest?.Name,
-                    x.Shortest?.DurationMinutes
-                ))
-                .ToList(),
-            rows,
-            practitioners
-        );
-    }
+
+    private static List<EquipmentBoardMachineRow> BoardMachineRows(
+        List<BoardMachineProjection> machines,
+        string? slug
+    ) =>
+        machines
+            .Select(x => new EquipmentBoardMachineRow(
+                x.Id,
+                x.Name,
+                x.Active,
+                x.InMaintenance,
+                x.CleanupMinutes,
+                x.PublicPhoto && slug is not null
+                    ? $"/api/public/booking/{Uri.EscapeDataString(slug)}/images/{x.Id}"
+                    : null,
+                x.Shortest?.Id,
+                x.Shortest?.Name,
+                x.Shortest?.DurationMinutes
+            ))
+            .ToList();
+
+    private sealed record BoardMachineProjection(
+        Guid Id,
+        string Name,
+        bool Active,
+        bool InMaintenance,
+        int CleanupMinutes,
+        bool PublicPhoto,
+        BoardShortestService? Shortest
+    );
+
+    private sealed record BoardShortestService(Guid Id, string Name, int DurationMinutes);
 
     private static EquipmentView View(Equipment entity, bool hasPublishedPhoto = false) =>
         new(
