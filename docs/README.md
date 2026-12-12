@@ -6,6 +6,7 @@
 - [Regras para agentes](../AGENTS.md): decisões obrigatórias e forma de trabalhar no repositório.
 - [Coordenação](COORDENACAO-AGENTES.md): protocolo, reservas e pedidos abertos.
 - [Próximas funcionalidades de retenção](ESTADO-PRODUTO.md#próximas-funcionalidades-de-retenção).
+- Aceitação com pessoas e aparelhos reais: [receção em 30 minutos](ACEITACAO-RECECAO.md) e [telemóvel (Android e iPhone)](ACEITACAO-TELEMOVEL.md).
 
 ## Instalação e operação
 
