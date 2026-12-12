@@ -22,6 +22,21 @@ cd "$directory"
 configuration=$(dirname -- "$(readlink -f -- .env)")
 exec 9>"$configuration/.install.lock"
 flock -n 9 || { echo 'Já existe uma instalação ou atualização em curso.' >&2; exit 1; }
+# Full date, time and explicit offset: anything shorter would be completed with the day it is read.
+complete_instant() {
+    [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,7})?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] &&
+        date -d "$1" >/dev/null 2>&1
+}
+# Pause and planning block are replaced in one rename, so an interruption never leaves only one of them.
+persist_restore_hold() {
+    local target staged
+    target=$(readlink -f -- .env)
+    staged=$(mktemp "$target.XXXXXX")
+    cp -p -- "$target" "$staged"
+    printf '\nGF_DELIVERY_OVERRIDE=Off\nGF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$1" >> "$staged"
+    mv -f -- "$staged" "$target"
+    export GF_DELIVERY_OVERRIDE=Off GF_SMS_RESTORE_BLOCK_THROUGH=$1
+}
 requested_revision=${DEPLOY_REVISION:-}
 set -a
 . ./.env
@@ -53,14 +68,19 @@ admin_id=$("${compose[@]}" ps -a -q admin)
 database_id=$("${compose[@]}" ps -q postgres)
 [[ -n $app_id && -n $admin_id ]] || { echo 'A aplicação e o painel Admin têm de existir.' >&2; exit 1; }
 [[ -n $database_id ]] || { echo 'O PostgreSQL tem de estar em execução.' >&2; exit 1; }
-# Preserve holds created by the older one-command manual restore procedure.
+# Preserve holds created by the older one-command manual restore procedure. The pause and its limit are
+# checked apart: an earlier interrupted run may have left only the pause.
 previous_delivery=$(docker inspect --format '{{range .Config.Env}}{{if eq . "GF_DELIVERY_OVERRIDE=Off"}}Off{{end}}{{end}}' "$app_id")
-if [[ $previous_delivery == Off && ${GF_DELIVERY_OVERRIDE:-} != Off ]]; then
-    export GF_DELIVERY_OVERRIDE=Off
-    printf '\nGF_DELIVERY_OVERRIDE=Off\n' >> .env
-    if [[ -z ${GF_SMS_RESTORE_BLOCK_THROUGH:-} ]]; then
-        export GF_SMS_RESTORE_BLOCK_THROUGH=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-        printf 'GF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$GF_SMS_RESTORE_BLOCK_THROUGH" >> .env
+restore_limit=${GF_SMS_RESTORE_BLOCK_THROUGH:-}
+held=false
+if [[ $previous_delivery == Off || ${GF_DELIVERY_OVERRIDE:-} == Off ]]; then held=true; fi
+# A malformed limit cannot be trusted: keep sends paused.
+if [[ -n $restore_limit ]] && ! complete_instant "$restore_limit"; then held=true; fi
+if [[ $held == true ]]; then
+    if ! complete_instant "$restore_limit"; then
+        persist_restore_hold "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    elif [[ ${GF_DELIVERY_OVERRIDE:-} != Off ]]; then
+        persist_restore_hold "$restore_limit"
     fi
 fi
 previous_image=$(docker inspect --format '{{.Image}}' "$app_id")
@@ -76,6 +96,11 @@ stage=prepare
 migration_started=false
 rollout_started=false
 app_paused=false
+# Kept beside .env, across releases, from the first migration until an update is verified. While it
+# exists the previous images may not match the schema and the runtime grants may be missing.
+schema_marker="$configuration/.schema-change-pending"
+schema_changed=false
+if [[ -e $schema_marker ]]; then schema_changed=true; fi
 write_state() {
     printf 'revision=%s\nprevious_image=%s\nprevious_admin_image=%s\nprevious_revision=%s\nstage=%s\nmigration_started=%s\nrollout_started=%s\napp_paused=%s\n' \
         "$DEPLOY_REVISION" "$previous_image" "$previous_admin_image" "$previous_revision" "$stage" \
@@ -88,13 +113,13 @@ recover() {
     set +e
     stage=failed
     write_state
-    if [[ $app_paused == true && $rollout_started == false && $migration_started == false ]]; then
+    if [[ $app_paused == true && $rollout_started == false && $migration_started == false && $schema_changed == false ]]; then
         echo 'A atualização falhou antes das migrations. A retomar os contentores existentes.' >&2
         if "${compose[@]}" start app admin backup; then
             stage=resumed
             write_state
         fi
-    elif [[ $rollout_started == true && $migration_started == false ]]; then
+    elif [[ $rollout_started == true && $migration_started == false && $schema_changed == false ]]; then
         echo 'A nova aplicação falhou. A repor a imagem anterior, sem restaurar a base de dados.' >&2
         printf 'services:\n  app:\n    image: %s\n    environment:\n      Deployment__Revision: "%s"\n  admin:\n    image: %s\n' \
             "$previous_image" "$previous_revision" "$previous_admin_image" > "$rollback"
@@ -103,7 +128,7 @@ recover() {
             stage=rolled-back
             write_state
         fi
-    elif [[ $migration_started == true ]]; then
+    elif [[ $migration_started == true || $rollout_started == true || $app_paused == true ]]; then
         # The recovery below promises stopped services: make it true even when the failure or
         # signal arrived after the new API had already started.
         if ! "${compose[@]}" stop --timeout 45 app admin backup; then
@@ -112,6 +137,9 @@ recover() {
         echo 'Falha após iniciar migrations: não foi reposta uma versão que possa ser incompatível com o esquema.' >&2
         echo 'Os serviços ficam parados. Estado: '$state >&2
         echo 'Conserve a base de dados e o backup; verifique o esquema e os logs antes de retomar.' >&2
+        echo "Retome com: sudo bash $directory/atualizar.sh" >&2
+    elif [[ $schema_changed == true ]]; then
+        echo 'Uma atualização anterior alterou o esquema e ainda não foi verificada.' >&2
         echo "Retome com: sudo bash $directory/atualizar.sh" >&2
     fi
     printf 'Atualização falhada. Estado: %s\n' "$state" >&2
@@ -148,10 +176,14 @@ if [[ $schema_status == 2 ]]; then
     # Include writes completed after the live snapshot; never restore an older snapshot automatically.
     bash "$directory/backup.sh"
     stage=migrate
+    : > "$schema_marker"
     migration_started=true
     write_state
     "${compose[@]}" run --rm --no-deps migrate
     "${compose[@]}" run --rm --no-deps admin-migrate
+fi
+# An interrupted run may have migrated without granting: the grants are idempotent.
+if [[ $migration_started == true || $schema_changed == true ]]; then
     bash "$directory/permissoes-runtime.sh"
 fi
 stage=rollout
@@ -174,6 +206,7 @@ for attempt in {1..12}; do
 done
 [[ $verified == true ]] || { echo 'A revisão HTTP não corresponde à nova versão.' >&2; false; }
 "${compose[@]}" up -d --no-deps --no-build backup
+rm -f -- "$schema_marker"
 stage=complete
 write_state
 cleanup_images() {
