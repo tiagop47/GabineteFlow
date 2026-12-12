@@ -31,7 +31,7 @@ Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria Nu
 - **Admin web (DeepSeek Flash, concluído pelo Claude):** foco visível, contraste AA, separadores ARIA, botões de copiar e bloqueio do duplo envio.
 - **Marcação online (Sonnet):** pedido público, contraproposta, aceitação e aprovação tomam o lock `clinic-schedule`.
 - **`gf-clientes` (Devin):** sem o defeito de retoma do `atualizar.sh`; SIGHUP sai com 129.
-- **SMS (fora do main, ramo `night/sms-restore-2`):** fecho sem reenvio, pausa persistente após restauro e data XD por identidade única. A revisão do Codex mantém HOLD: um SMS enviado depois da cópia com outra janela ou data pode repetir-se após o restauro (decisão de produto); médios em correção.
+- **SMS (Codex 6.1, duas revisões do Codex 6.2):** fecho sem reenvio com confirmação das mensagens exatas, reconciliação presa ao lock da empresa, pausa persistente após restauro, data XD só com identidade única, `Down` com lock. Em aberto (decisão de produto): um SMS enviado depois da cópia com outra janela ou data pode repetir-se após o restauro; troca de servidor XD na mesma ligação.
 - **Bloqueio:** o gate completo foi parado três vezes pelo Claude Code por falta de memória; push a correr pelo utilizador.
 - **Adiado:** índice da pesquisa por telefone (as correções SMS já trouxeram duas migrations nesta noite).
 
