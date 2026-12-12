@@ -337,6 +337,24 @@
                     <span class="font-mono text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300 px-2 py-0.5">HTTP REST / SOAP</span>
                 </div>
 
+                @if (Model.OpenUnknownSmsCount > 0)
+                {
+                    <div class="p-4 bg-amber-50 border border-amber-300 font-sans text-xs text-zinc-900" role="status">
+                        <p>
+                            <strong>@Model.OpenUnknownSmsCount SMS com resultado desconhecido.</strong>
+                            Enquanto existirem, não é possível substituir a conta, mudar o modo ou arquivar a ligação.
+                            Se confirmou no portal uSendit que não interessam (por exemplo, nunca foram aceites), pode encerrá-los sem reenvio:
+                            ficam registados como «resultado desconhecido», nunca são reenviados nem reconciliados e deixam de bloquear a troca de conta.
+                        </p>
+                        <form method="post" asp-page-handler="CloseUnknownSms" data-confirm="Encerrar sem reenvio @Model.OpenUnknownSmsCount SMS com resultado desconhecido? Não serão reenviados nem reconciliados e a decisão fica registada na auditoria." class="mt-3">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="px-4 py-2 border border-zinc-400 text-black bg-white hover:bg-zinc-100 font-mono text-xs font-semibold transition">
+                                ENCERRAR SEM REENVIO
+                            </button>
+                        </form>
+                    </div>
+                }
+
                 <form method="post" asp-page-handler="SaveUSendit" class="space-y-6 font-mono text-xs">
                     @Html.AntiForgeryToken()
                     <input type="hidden" asp-for="USenditIntegrationId" />

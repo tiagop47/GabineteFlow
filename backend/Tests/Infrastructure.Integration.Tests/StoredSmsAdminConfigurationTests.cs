@@ -105,6 +105,96 @@ public sealed class StoredSmsAdminConfigurationTests : IAsyncLifetime
     }
 
     [PostgresFact]
+    public async Task Closing_unknown_sms_without_resend_allows_replacement_and_keeps_the_outcome_unknown()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        await using var admin = Database();
+        var organizationId = await SeedOrganizationAsync(admin, "SMS de teste");
+        var clinic = new Clinic(Guid.NewGuid(), "SMS de teste");
+        db.Clinics.Add(clinic);
+        db.ClinicOrganizations.Add(new ClinicOrganization(clinic.Id, organizationId));
+        await db.SaveChangesAsync();
+        var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var service = new IntegrationAdminService(
+            new AdminRepository(admin),
+            TimeProvider.System,
+            secretProtection: protection
+        );
+        var original = await service.ConfigureUSenditIntegrationAsync(
+            "test",
+            organizationId,
+            null,
+            Request,
+            default
+        );
+        var unknown = OutboxMessage.Create(
+            clinic.Id,
+            organizationId,
+            "sms",
+            "+351900000000",
+            null,
+            null,
+            "Fixture only",
+            "unknown-1"
+        );
+        unknown.MarkUnknown("Fixture timeout");
+        var inFlight = OutboxMessage.Create(
+            clinic.Id,
+            organizationId,
+            "sms",
+            "+351900000001",
+            null,
+            null,
+            "Fixture only",
+            "processing-1"
+        );
+        inFlight.MarkProcessing();
+        db.Set<OutboxMessage>().AddRange(unknown, inFlight);
+        await db.SaveChangesAsync();
+        Task<IntegrationConnectionView> Replace() =>
+            service.ConfigureUSenditIntegrationAsync(
+                "test",
+                organizationId,
+                original.Id,
+                Request with
+                {
+                    Username = "account-b",
+                },
+                default
+            );
+
+        await Assert.ThrowsAsync<AdminConflictException>(Replace);
+        var first = await service.CloseUnknownSmsWithoutResendAsync("operator", organizationId, default);
+        var second = await service.CloseUnknownSmsWithoutResendAsync("operator", organizationId, default);
+
+        Assert.Equal(1, first);
+        Assert.Equal(0, second);
+        // A message still being processed keeps blocking the replacement.
+        await Assert.ThrowsAsync<AdminConflictException>(Replace);
+        await db.Set<OutboxMessage>().Where(x => x.Id == inFlight.Id).ExecuteDeleteAsync();
+        await Replace();
+
+        await using var verify = fixture.Factory.Services.CreateAsyncScope();
+        var stored = await verify
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Set<OutboxMessage>()
+            .AsNoTracking()
+            .SingleAsync(x => x.Id == unknown.Id);
+        Assert.Equal(OutboxMessageStatus.Unknown, stored.Status);
+        Assert.NotNull(stored.OperatorClosedAt);
+        Assert.Equal("Fixture timeout", stored.LastError);
+        Assert.Null(stored.ExternalMessageId);
+        await using var auditDb = Database();
+        var audits = await auditDb
+            .CommercialAuditEntries.Where(x => x.Action == "Integration.SmsClosedWithoutResend")
+            .ToListAsync();
+        var audit = Assert.Single(audits);
+        Assert.Equal("operator", audit.ActorId);
+        Assert.Contains(unknown.Id.ToString(), audit.Details);
+    }
+
+    [PostgresFact]
     public async Task Admin_configuration_round_trip_loads_canonical_endpoints_and_integer_credit_boundaries()
     {
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());

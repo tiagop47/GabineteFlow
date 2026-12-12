@@ -466,6 +466,21 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             ct
         );
 
+    public Task<int> CountOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct) =>
+        GabineteFlow.Communications.SmsOperatorDisposition.CountOpenUnknownAsync(db, organizationId, ct);
+
+    public Task<IReadOnlyList<Guid>> CloseUnknownSmsWithoutResendAsync(
+        Guid organizationId,
+        DateTimeOffset closedAt,
+        CancellationToken ct
+    ) =>
+        GabineteFlow.Communications.SmsOperatorDisposition.CloseUnknownWithoutResendAsync(
+            db,
+            organizationId,
+            closedAt,
+            ct
+        );
+
     public async Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
         Guid establishmentId,
         CancellationToken ct

@@ -383,6 +383,22 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     }
 
     public HashSet<Guid> OrganizationsWithUnresolvedSms { get; } = [];
+    public Dictionary<Guid, List<Guid>> OpenUnknownSms { get; } = [];
+
+    public Task<int> CountOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct) =>
+        Task.FromResult(OpenUnknownSms.GetValueOrDefault(organizationId)?.Count ?? 0);
+
+    public Task<IReadOnlyList<Guid>> CloseUnknownSmsWithoutResendAsync(
+        Guid organizationId,
+        DateTimeOffset closedAt,
+        CancellationToken ct
+    )
+    {
+        var closed = OpenUnknownSms.Remove(organizationId, out var ids) ? ids : [];
+        if (closed.Count > 0)
+            OrganizationsWithUnresolvedSms.Remove(organizationId);
+        return Task.FromResult<IReadOnlyList<Guid>>(closed);
+    }
 
     public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct) =>
         Task.FromResult(OrganizationsWithUnresolvedSms.Contains(organizationId));

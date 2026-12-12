@@ -76,6 +76,58 @@ public sealed class USenditIntegrationAdminTests
         Assert.Equal("Sandbox", stored.Mode);
     }
 
+    [Fact]
+    public async Task Closing_unknown_sms_unblocks_the_account_change_and_is_audited_once()
+    {
+        var repository = new InMemoryAdminRepository();
+        var org = new Organization(Guid.NewGuid(), "Synthetic", null, null, DateTimeOffset.UtcNow);
+        repository.Organizations.Add(org);
+        var service = Service(repository);
+        var request = new ConfigureUSenditIntegrationRequest(
+            "SMS",
+            "fixture",
+            "test-password",
+            "TEST",
+            "Sandbox",
+            1,
+            4,
+            200,
+            1000
+        );
+        var integration = await service.ConfigureUSenditIntegrationAsync(
+            "actor",
+            org.Id,
+            null,
+            request,
+            default
+        );
+        var messageId = Guid.NewGuid();
+        repository.OrganizationsWithUnresolvedSms.Add(org.Id);
+        repository.OpenUnknownSms[org.Id] = [messageId];
+
+        var first = await service.CloseUnknownSmsWithoutResendAsync("operator", org.Id, default);
+        var second = await service.CloseUnknownSmsWithoutResendAsync("operator", org.Id, default);
+        await service.ConfigureUSenditIntegrationAsync(
+            "actor",
+            org.Id,
+            integration.Id,
+            request with
+            {
+                Username = "replacement",
+            },
+            default
+        );
+
+        Assert.Equal(1, first);
+        Assert.Equal(0, second);
+        var audit = Assert.Single(
+            await repository.ListAuditEntriesAsync(org.Id, 50, default),
+            x => x.Action == "Integration.SmsClosedWithoutResend"
+        );
+        Assert.Equal("operator", audit.ActorId);
+        Assert.Contains(messageId.ToString(), audit.Details);
+    }
+
     [Theory]
     [InlineData("Sandbox", "https://apitest.usendit.pt/v2/remoteusendit.asmx")]
     [InlineData("Live", "https://api.usendit.pt/v2/remoteusendit.asmx")]

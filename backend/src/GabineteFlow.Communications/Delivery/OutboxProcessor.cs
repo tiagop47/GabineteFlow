@@ -181,7 +181,7 @@ internal sealed partial class OutboxProcessor(
                 WHERE "Id" IN (
                     SELECT "Id" FROM communications.outbox_messages
                     WHERE "Status" = {(int)OutboxMessageStatus.Unknown}
-                      AND "Channel" = 'sms'
+                      AND "Channel" = 'sms' AND "OperatorClosedAt" IS NULL
                       AND "NextAttemptAt" <= {now - ReconcileEvery}
                     ORDER BY "NextAttemptAt" LIMIT {BatchSize}
                     FOR UPDATE SKIP LOCKED)
