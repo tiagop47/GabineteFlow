@@ -267,15 +267,7 @@ export class BookingEditor implements OnInit {
       });
   }
   async submit(): Promise<void> {
-    if (
-      this.busy() ||
-      this.pendingBooking() ||
-      this.loading() ||
-      this.catalogError() ||
-      !this.services().length ||
-      !this.practitioners().length
-    )
-      return;
+    if (!this.canSubmitBooking()) return;
     this.error.set('');
     this.form.markAllAsTouched();
     if (this.form.invalid || !this.selected()) {
@@ -303,6 +295,17 @@ export class BookingEditor implements OnInit {
       administrativeNotes: values.administrativeNotes.trim() || null,
     };
     await this.sendBooking({ body, key: crypto.randomUUID() });
+  }
+
+  private canSubmitBooking(): boolean {
+    return (
+      !this.busy() &&
+      !this.pendingBooking() &&
+      !this.loading() &&
+      !this.catalogError() &&
+      this.services().length > 0 &&
+      this.practitioners().length > 0
+    );
   }
 
   protected async confirmPendingBooking(): Promise<void> {

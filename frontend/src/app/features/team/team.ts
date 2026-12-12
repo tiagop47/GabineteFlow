@@ -230,22 +230,22 @@ export class Team {
       const list = orgId ? all.filter((e) => e.organizationId === orgId) : all;
       this.establishments.set(list);
       this.establishmentsError.set('');
-      if (!this.createForm.controls.establishmentId.value) {
-        this.createForm.controls.establishmentId.setValue(
-          list.find((e) => e.id === this.session.user()?.clinicId && e.active)?.id ??
-            list.find((e) => e.active)?.id ??
-            '',
-        );
-      }
-      if (!this.assignmentForm.controls.establishmentId.value && list.length > 0) {
-        this.assignmentForm.controls.establishmentId.setValue(
-          this.session.user()?.clinicId ?? list[0].id,
-        );
-      }
+      this.selectDefaultEstablishments(list);
     } catch (e) {
       if (request === this.establishmentsRequest) this.establishmentsError.set(errorMessage(e));
     } finally {
       if (request === this.establishmentsRequest) this.establishmentsLoading.set(false);
+    }
+  }
+  private selectDefaultEstablishments(list: CreatedEstablishment[]): void {
+    const clinicId = this.session.user()?.clinicId;
+    if (!this.createForm.controls.establishmentId.value) {
+      const currentActive = list.find((e) => e.id === clinicId && e.active);
+      const firstActive = list.find((e) => e.active);
+      this.createForm.controls.establishmentId.setValue(currentActive?.id ?? firstActive?.id ?? '');
+    }
+    if (!this.assignmentForm.controls.establishmentId.value && list.length > 0) {
+      this.assignmentForm.controls.establishmentId.setValue(clinicId ?? list[0].id);
     }
   }
   protected retryEstablishments(): void {

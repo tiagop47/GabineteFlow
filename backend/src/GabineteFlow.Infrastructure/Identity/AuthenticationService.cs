@@ -75,9 +75,7 @@ public sealed class AuthenticationService(
     public async Task<SessionView> GetSessionAsync(ClinicContext context, CancellationToken ct)
     {
         var user = await users.FindByIdAsync(context.ActorId) ?? throw new NotFoundException();
-        var tenant = httpContextAccessor.HttpContext?.Features.Get<EstablishmentExecutionContext>();
-        if (tenant is null || tenant.UserId != user.Id || tenant.EstablishmentId != context.ClinicId)
-            throw new NotFoundException();
+        var tenant = RequireTenantOf(user, context);
         var clinic = await db.Clinics.AsNoTracking().SingleAsync(c => c.Id == context.ClinicId, ct);
         var activeModules = tenant
             .ActiveModules.Where(code =>
@@ -87,12 +85,7 @@ public sealed class AuthenticationService(
         var profile = await profiles.ResolveAsync(user.Id, context.ClinicId, tenant.OrganizationId, ct);
         var staffMemberId = profile?.StaffMemberId ?? await FindActiveStaffMemberIdAsync(tenant, ct);
         var hasSigningPin = await ReadSigningPinStatusAsync(tenant, staffMemberId, ct);
-        // Platform support is for whoever manages: the company leader and gabinete managers (Admin).
-        // Reception and employees do not receive the field at all.
-        var supportContact =
-            tenant.OrganizationRole == "Leader" || tenant.UserRole == "Admin"
-                ? await support.GetAsync(tenant.OrganizationId, ct)
-                : null;
+        var supportContact = await ReadSupportContactAsync(tenant, ct);
         return new(
             user.Id,
             user.UserName,
@@ -112,6 +105,25 @@ public sealed class AuthenticationService(
             supportContact
         );
     }
+
+    // The tenant resolved for this request must belong to the same user and gabinete; otherwise the session is denied.
+    private EstablishmentExecutionContext RequireTenantOf(AppUser user, ClinicContext context)
+    {
+        var tenant = httpContextAccessor.HttpContext?.Features.Get<EstablishmentExecutionContext>();
+        if (tenant is null || tenant.UserId != user.Id || tenant.EstablishmentId != context.ClinicId)
+            throw new NotFoundException();
+        return tenant;
+    }
+
+    // Platform support is for whoever manages: the company leader and gabinete managers (Admin).
+    // Reception and employees do not receive the field at all.
+    private async Task<SupportContactView?> ReadSupportContactAsync(
+        EstablishmentExecutionContext tenant,
+        CancellationToken ct
+    ) =>
+        tenant.OrganizationRole == "Leader" || tenant.UserRole == "Admin"
+            ? await support.GetAsync(tenant.OrganizationId, ct)
+            : null;
 
     private Task<Guid?> FindActiveStaffMemberIdAsync(
         EstablishmentExecutionContext tenant,
