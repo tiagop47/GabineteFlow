@@ -418,6 +418,24 @@ describe('Separadores de tipos de catálogo', () => {
     return { fixture, services, specialties, panel, input, button, openForm, submit };
   }
 
+  it('recupera os tipos após erro de carga sem mostrar o estado vazio', async () => {
+    api.catalogTypes.mockReturnValueOnce(
+      throwError(() => new HttpErrorResponse({ status: 500 })) as never,
+    );
+    const { fixture, panel } = await render();
+    fixture.detectChanges();
+    expect(panel.textContent).not.toContain('Ainda não tem tipos de serviço criados.');
+    const retry = Array.from(fixture.nativeElement.querySelectorAll('gf-alert button')).find((b) =>
+      (b as HTMLElement).textContent?.includes('Atualizar tipos'),
+    ) as HTMLButtonElement;
+    expect(retry).toBeDefined();
+    retry.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Atualizar tipos');
+    expect(panel.textContent).toContain('Consulta');
+  });
+
   it('filtra os tipos e muda a seleção e o foco com as setas', async () => {
     const { fixture, services, specialties, panel } = await render();
     expect(panel.textContent).toContain('Consulta');
