@@ -94,6 +94,8 @@ public sealed partial class OnlineBookingRepository
     )
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Before the establishment row share: an establishment edit takes this lock and then that row.
+        await AvailabilityRepository.LockClinicAsync(db, target.ClinicId, ct);
         await RequireActiveEstablishmentAsync(target.ClinicId, ct);
         var staff = await LockOwnedProposalScheduleAsync(target, ownerId, appointmentId, ct);
         now = FreshNow(now);
@@ -302,7 +304,6 @@ public sealed partial class OnlineBookingRepository
         CancellationToken ct
     )
     {
-        await AvailabilityRepository.LockClinicAsync(db, target.ClinicId, ct);
         var (_, staff) = await AppointmentScheduleLocks.AcquireAsync(
             db,
             target.ClinicId,
