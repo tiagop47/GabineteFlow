@@ -68,9 +68,10 @@ public sealed class EstablishmentResolutionMiddleware(
         Guid? requested
     )
     {
+        EstablishmentAccessResult? resolution;
         try
         {
-            return await entitlements.ResolveContextAsync(userId, requested, http.RequestAborted);
+            resolution = await entitlements.ResolveContextAsync(userId, requested, http.RequestAborted);
         }
         catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
         {
@@ -83,6 +84,9 @@ public sealed class EstablishmentResolutionMiddleware(
             await Reject(http, 503, "TenantAuthorizationUnavailable");
             return null;
         }
+        // null means "503 already written"; a provider that returns nothing must still fail loudly.
+        return resolution
+            ?? throw new InvalidOperationException("Establishment resolution returned no result.");
     }
 
     private async Task<bool> ApplyResolutionAsync(
