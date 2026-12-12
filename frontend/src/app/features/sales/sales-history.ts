@@ -9,6 +9,8 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { DraftDeparture } from '../../core/pos-draft.guard';
+import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -35,6 +37,7 @@ import {
 @Component({
   selector: 'gf-sales-history',
   imports: [
+    UnsavedLeaveDialog,
     UiCard,
     FormsModule,
     RouterLink,
@@ -233,6 +236,7 @@ import {
         (closed)="ticket.set(null)"
       />
     }
+    <gf-unsaved-leave-dialog [departure]="departure" />
   `,
   styleUrl: './sales.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -253,6 +257,16 @@ export class SalesHistory implements OnInit {
   protected readonly ticket = signal<Sale | null>(null);
   protected readonly voiding = signal<Sale | null>(null);
   protected readonly confirmVoidDiscard = signal(false);
+  protected readonly departure = new DraftDeparture();
+
+  hasUnsavedChanges(): boolean {
+    return this.voiding() !== null && this.reason().length > 0;
+  }
+
+  requestLeaveConfirmation() {
+    return this.departure.request();
+  }
+
   protected readonly reason = signal('');
   protected readonly voidError = signal('');
   private readonly cancelVoidButton = viewChild<ElementRef<HTMLButtonElement>>('cancelVoidButton');

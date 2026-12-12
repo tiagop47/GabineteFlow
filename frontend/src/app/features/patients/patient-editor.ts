@@ -213,9 +213,13 @@ export class PatientEditor implements OnInit {
     this.contactConflict.set(null);
   }
 
+  hasUnsavedChanges(): boolean {
+    return this.form.dirty;
+  }
+
   protected requestClose(): void {
     if (this.busy()) return;
-    if (this.form.dirty) {
+    if (this.hasUnsavedChanges()) {
       this.confirmDiscard.set(true);
       return;
     }
@@ -259,11 +263,11 @@ export class PatientEditor implements OnInit {
     const patient = this.latestPatient ?? this.patient();
     try {
       const value = this.buildPatientPayload(patient);
-      this.saved.emit(
-        await firstValueFrom(
-          patient ? this.api.updatePatient(patient, value) : this.api.createPatient(value),
-        ),
+      const saved = await firstValueFrom(
+        patient ? this.api.updatePatient(patient, value) : this.api.createPatient(value),
       );
+      this.form.markAsPristine();
+      this.saved.emit(saved);
     } catch (error) {
       if (patient && error instanceof HttpErrorResponse && error.status === 412) {
         this.refreshRequired.set(true);
