@@ -46,10 +46,13 @@ docker_version=$(docker version --format '{{.Server.Version}}')
     { echo "É necessário Docker Engine 28 ou posterior (instalado: ${docker_version:-desconhecido})." >&2; exit 1; }
 compose=(docker compose --project-name gabineteflow-vps --env-file "$directory/.env" -f "$directory/compose.yaml")
 "${compose[@]}" config --quiet
-app_id=$("${compose[@]}" ps -q app)
-admin_id=$("${compose[@]}" ps -q admin)
+# ps -q lists only running containers: after a failed update app/admin stay stopped, so the
+# inspection uses ps -a and the rerun resumes like a fresh update on the same revision.
+app_id=$("${compose[@]}" ps -a -q app)
+admin_id=$("${compose[@]}" ps -a -q admin)
 database_id=$("${compose[@]}" ps -q postgres)
-[[ -n $app_id && -n $admin_id && -n $database_id ]] || { echo 'A aplicação, o painel Admin e PostgreSQL têm de estar em execução.' >&2; exit 1; }
+[[ -n $app_id && -n $admin_id ]] || { echo 'A aplicação e o painel Admin têm de existir.' >&2; exit 1; }
+[[ -n $database_id ]] || { echo 'O PostgreSQL tem de estar em execução.' >&2; exit 1; }
 previous_image=$(docker inspect --format '{{.Image}}' "$app_id")
 previous_admin_image=$(docker inspect --format '{{.Image}}' "$admin_id")
 previous_revision=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$app_id" | sed -n 's/^Deployment__Revision=//p')
@@ -91,6 +94,11 @@ recover() {
             write_state
         fi
     elif [[ $migration_started == true ]]; then
+        # The recovery below promises stopped services: make it true even when the failure or
+        # signal arrived after the new API had already started.
+        if ! "${compose[@]}" stop --timeout 45 app admin backup; then
+            echo 'Aviso: não foi possível parar a aplicação, o painel e o backup.' >&2
+        fi
         echo 'Falha após iniciar migrations: não foi reposta uma versão que possa ser incompatível com o esquema.' >&2
         echo 'Os serviços ficam parados. Estado: '$state >&2
         echo 'Conserve a base de dados e o backup; verifique o esquema e os logs antes de retomar.' >&2
