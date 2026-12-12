@@ -530,6 +530,7 @@ public sealed partial class ClinicRepository
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var appointments = AppointmentForScheduleChange(context.ClinicId, id);
+        await AvailabilityRepository.LockClinicAsync(db, context.ClinicId, ct);
         await AppointmentScheduleLocks.LockScheduleResourcesAsync(
             db,
             context.ClinicId,

@@ -94,6 +94,60 @@ public sealed partial class SchedulingConcurrencyTests
     }
 
     [PostgresFact]
+    public async Task Public_booking_request_waits_for_the_clinic_schedule_lock_and_then_completes()
+    {
+        var (clinicId, _) = await CreateIsolatedClinicAsync("tz-online");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var ct = timeout.Token;
+        await using var holderDb = Database();
+        await using var requestDb = Database();
+        await using var monitor = Database();
+        await holderDb.Database.OpenConnectionAsync(ct);
+        await requestDb.Database.OpenConnectionAsync(ct);
+        var holderPid = ((NpgsqlConnection)holderDb.Database.GetDbConnection()).ProcessID;
+        var requestPid = ((NpgsqlConnection)requestDb.Database.GetDbConnection()).ProcessID;
+
+        // Stand-in for an in-flight zone change holding the shared clinic lock.
+        await using var holdTransaction = await holderDb.Database.BeginTransactionAsync(ct);
+        await AvailabilityRepository.LockClinicAsync(holderDb, clinicId, ct);
+
+        var now = DateTimeOffset.UtcNow;
+        var key = $"tz-online-{Guid.NewGuid():N}";
+        var request = new OnlineBookingRepository(requestDb).ExecuteRequestAsync(
+            clinicId,
+            key,
+            $"hash-{key}",
+            now,
+            () => Task.FromResult(key),
+            _ =>
+                Task.FromResult(
+                    new OnlineBookingReceipt(
+                        "REF",
+                        now.AddDays(1),
+                        now.AddDays(1).AddMinutes(30),
+                        "Consulta",
+                        "Ana"
+                    )
+                ),
+            ct
+        );
+        try
+        {
+            await WaitForBlockingBackendAsync(monitor, requestPid, holderPid, request, ct);
+        }
+        finally
+        {
+            await holdTransaction.CommitAsync(ct);
+        }
+
+        Assert.Equal("REF", (await request.WaitAsync(ct)).Reference);
+        await using var check = Database();
+        Assert.True(
+            await check.PublicBookingSubmissions.AnyAsync(x => x.ClinicId == clinicId && x.Key == key)
+        );
+    }
+
+    [PostgresFact]
     public async Task Appointment_creation_waits_for_the_clinic_schedule_lock()
     {
         var (clinicId, organizationId) = await CreateIsolatedClinicAsync("tz-book");
