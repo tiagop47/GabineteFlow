@@ -91,6 +91,13 @@ case "$action" in
         ;;
     stop)
         [[ $* == '--timeout 45 app admin backup' ]] || exit 92
+        if [[ $TEST_DIRECTORY == */pause-* ]]; then
+            grep -q '^GF_DELIVERY_OVERRIDE=Off$' "$TEST_DIRECTORY/deploy/vps/.env" || exit 89
+            /bin/sleep 1.1
+            date -u +%Y-%m-%dT%H:%M:%SZ > "$TEST_DIRECTORY/stopped-at"
+            [[ $TEST_DIRECTORY != */pause-stop-fails ]] || exit 1
+            [[ $TEST_DIRECTORY != */pause-still-running ]] || exit 0
+        fi
         echo stop-app >> "$TEST_LOG"
         touch "$TEST_DIRECTORY/stopped-services"
         ;;
@@ -148,7 +155,7 @@ run_case() {
     mkdir -p "$TEST_DIRECTORY/deploy/vps/secrets" "$TEST_DIRECTORY/deploy/vps/.local"
     cp /source/deploy/vps/atualizar.sh "$TEST_DIRECTORY/deploy/vps/"
     cp /source/deploy/vps/compose.yaml "$TEST_DIRECTORY/deploy/vps/"
-    printf 'DOMAIN=review.invalid\n' > "$TEST_DIRECTORY/deploy/vps/.env"
+    printf 'DOMAIN=review.invalid\n%s' "${ENV_LINES:-}" > "$TEST_DIRECTORY/deploy/vps/.env"
     if [[ $name == restore-hold ]]; then
         cp /source/deploy/vps/pausar-restauro.sh "$TEST_DIRECTORY/deploy/vps/"
         bash "$TEST_DIRECTORY/deploy/vps/pausar-restauro.sh" >/dev/null
@@ -191,8 +198,42 @@ BACKUP
     if [[ $expected == failure ]]; then ! grep -q '^prune-' "$TEST_LOG"; fi
     [[ $(sha256sum "$TEST_DIRECTORY/data") == "$before" ]]
 }
+# Effective value after every appended line, as bash and Compose read the file.
+persisted() { (set -a; . "$TEST_DIRECTORY/deploy/vps/.env"; printf '%s' "${!1:-}"); }
+full_instant='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
+
 run_case legacy-restore-hold success
 run_case restore-hold success
+# A run interrupted between the two writes left the pause without its limit.
+ENV_LINES=$'GF_DELIVERY_OVERRIDE=Off\n' run_case half-hold/legacy-restore-hold success
+[[ $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) =~ $full_instant ]]
+ENV_LINES=$'GF_DELIVERY_OVERRIDE=Off\n' run_case half-hold-new-containers success
+[[ $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) =~ $full_instant ]]
+# A partial instant would be completed with the current day: keep the pause and write a full one.
+ENV_LINES=$'GF_SMS_RESTORE_BLOCK_THROUGH=07:00\n' run_case partial-limit success
+[[ $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) =~ $full_instant && $(persisted GF_DELIVERY_OVERRIDE) == Off ]]
+ENV_LINES=$'GF_DELIVERY_OVERRIDE=Off\nGF_SMS_RESTORE_BLOCK_THROUGH=2026-01-01T08:00:00+01:00\n' run_case complete-hold success
+[[ $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) == 2026-01-01T08:00:00+01:00 ]]
+
+# The manual restore pause stops the sender and only then fixes the limit.
+prepare_pause() {
+    export TEST_DIRECTORY="/tmp/update-tests/$1"
+    export TEST_LOG="$TEST_DIRECTORY/events"
+    mkdir -p "$TEST_DIRECTORY/deploy/vps"
+    cp /source/deploy/vps/pausar-restauro.sh /source/deploy/vps/compose.yaml "$TEST_DIRECTORY/deploy/vps/"
+    printf 'DOMAIN=review.invalid\n' > "$TEST_DIRECTORY/deploy/vps/.env"
+    : > "$TEST_LOG"
+}
+prepare_pause pause-order
+bash "$TEST_DIRECTORY/deploy/vps/pausar-restauro.sh" >/dev/null
+[[ -f $TEST_DIRECTORY/stopped-services ]]
+[[ ! $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) < $(cat "$TEST_DIRECTORY/stopped-at") ]]
+for case_name in pause-stop-fails pause-still-running; do
+    prepare_pause "$case_name"
+    if bash "$TEST_DIRECTORY/deploy/vps/pausar-restauro.sh" > "$TEST_DIRECTORY/output" 2>&1; then exit 1; fi
+    [[ $(persisted GF_DELIVERY_OVERRIDE) == Off && $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) =~ $full_instant ]]
+done
+
 run_case patch success
 ! grep -Eq '^(stop-app|migrate|permissions|rollback)$' "$TEST_LOG"
 [[ $(grep -c '^backup$' "$TEST_LOG") == 1 ]]
@@ -286,6 +327,28 @@ stop_line=$(grep -n '^stop-app$' "$TEST_LOG" | tail -n 1 | cut -d: -f1)
 grep -q '^migration_started=true$' "$TEST_DIRECTORY"/deploy/vps/.local/updates/*.state
 grep -q 'ficam parados' "$TEST_DIRECTORY/output"
 
+# Stopped after the migrations and before the grants: the rerun finds the schema current, grants anyway
+# and never brings back an image older than the schema.
+rerun() {
+    : > "$TEST_LOG"
+    env DEPLOY_REVISION=0000000000000000000000000000000000000002 SCHEMA_STATUS=0 "$@" \
+        bash "$TEST_DIRECTORY/deploy/vps/atualizar.sh" > "$TEST_DIRECTORY/output" 2>&1
+}
+run_case interrupted-then-current failure SCHEMA_STATUS=2 SIGNAL_TERM_ON_MIGRATE=1
+if rerun FAIL_VERIFY=1; then exit 1; fi
+grep -q '^permissions$' "$TEST_LOG"
+! grep -Eq '^(rollback|start-existing|migrate)$' "$TEST_LOG"
+[[ -f $TEST_DIRECTORY/stopped-services ]]
+if rerun FAIL_BACKUP=1; then exit 1; fi
+! grep -Eq '^(rollback|start-existing|up-app)$' "$TEST_LOG"
+grep -q 'ainda não foi verificada' "$TEST_DIRECTORY/output"
+rerun
+[[ $(paste -sd, "$TEST_LOG") == config,build,check,backup,permissions,up-app,up-backup,prune-app,prune-admin,prune-backup ]]
+# Once verified, the next update is an ordinary one again.
+if rerun FAIL_VERIFY=1; then exit 1; fi
+grep -q '^rollback$' "$TEST_LOG"
+! grep -q '^permissions$' "$TEST_LOG"
+
 run_case locked failure
 [[ ! -s $TEST_LOG ]]
 run_case failed-prune success FAIL_PRUNE=1
@@ -299,4 +362,4 @@ run_case local-images success LOCAL_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
 run_case unlabeled-images success UNLABELED_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
-echo 'Atualizador: 24 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
+echo 'Atualizador: 32 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
