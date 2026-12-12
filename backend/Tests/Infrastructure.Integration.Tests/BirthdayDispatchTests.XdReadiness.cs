@@ -95,6 +95,8 @@ public sealed partial class BirthdayDispatchTests
     {
         public Guid ConnectionId { get; set; } = connectionId;
         public bool Unavailable { get; set; }
+        public bool Ambiguous { get; set; }
+        public int CustomerIdOffset { get; set; }
         public bool NotConfigured { get; set; }
         public Dictionary<string, DateOnly?> Dates { get; } = [];
 
@@ -108,7 +110,14 @@ public sealed partial class BirthdayDispatchTests
             : Task.FromResult(
                 new BirthdaySourceSnapshot(
                     ConnectionId,
-                    keys.Where(Dates.ContainsKey).Select(x => new CustomerBirthday(x, Dates[x])).ToArray()
+                    keys.Where(Dates.ContainsKey)
+                        .SelectMany(x =>
+                            Enumerable.Repeat(
+                                new CustomerBirthday(x, Dates[x], int.Parse(x[4..]) + CustomerIdOffset),
+                                Ambiguous ? 2 : 1
+                            )
+                        )
+                        .ToArray()
                 )
             );
     }

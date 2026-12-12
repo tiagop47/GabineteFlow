@@ -289,30 +289,35 @@ grep -q 'reverse_proxy app-beta' "$state/sites/beta.caddy"
 # Put beta into suspended + delivery-off and fail health while delivery=Off -> rolls back safely in phase=quiesce.
 run suspender beta
 touch "$state/clientes/beta/delivery-off"
+# Confirmation alone cannot reopen delivery, even with no surviving outbox evidence.
+: > "$log"
+must_fail retomar beta --confirmar-envios
+[[ -f $state/clientes/beta/delivery-off ]]
+if grep -Fq 'delivery=active' "$log"; then exit 1; fi
 for quarantine_failure in quarantine old-quarantine-revision; do
     printf '%s\n' "$quarantine_failure" > "$failure"
     : > "$log"
-    must_fail retomar beta --confirmar-envios
+    must_fail retomar beta --confirmar-envios --periodo-reconciliado
     [[ -f $state/clientes/beta/suspended && -f $state/clientes/beta/delivery-off ]]
     if grep -Fq 'delivery=active' "$log"; then exit 1; fi
 done
 printf 'health-off:beta.example.test:%040d\n' 1 > "$failure"
 : > "$log"
-must_fail retomar beta --confirmar-envios
+must_fail retomar beta --confirmar-envios --periodo-reconciliado
 [[ -f $state/clientes/beta/suspended && -f $state/clientes/beta/delivery-off && ! -e $state/clientes/beta/operation ]]
 grep -q 'respond 503' "$state/sites/beta.caddy"
 if grep -Fq 'app-start gf-cliente-beta rev=0000000000000000000000000000000000000001 delivery=active' "$log"; then exit 1; fi
 # Fail health AFTER delivery=active (phase=verified) -> must NOT rollback; preserves operation and delivery-off!
 printf 'health-active:beta.example.test:%040d\n' 1 > "$failure"
 : > "$log"
-must_fail retomar beta --confirmar-envios
+must_fail retomar beta --confirmar-envios --periodo-reconciliado
 [[ -f $state/clientes/beta/operation && -f $state/clientes/beta/delivery-off ]]
 grep -q 'respond 503' "$state/sites/beta.caddy"
 grep -Fq 'Revisão verificada; reabertura incompleta.' "$fixture/stderr"
 # Manual operator reconciliation clears operation, then retomar --confirmar-envios succeeds.
 rm -- "$failure" "$state/clientes/beta/operation"
 : > "$log"
-run retomar beta --confirmar-envios
+run retomar beta --confirmar-envios --periodo-reconciliado
 [[ ! -e $state/clientes/beta/delivery-off && ! -e $state/clientes/beta/suspended && ! -e $state/clientes/beta/operation ]]
 grep -q 'reverse_proxy app-beta' "$state/sites/beta.caddy"
 awk '/^quarantine gf-cliente-beta$/ { quarantined = 1 }
