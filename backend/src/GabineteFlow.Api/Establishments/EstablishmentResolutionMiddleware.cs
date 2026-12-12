@@ -14,12 +14,7 @@ public sealed class EstablishmentResolutionMiddleware(
 
     public async Task InvokeAsync(HttpContext http, IEstablishmentAccessService entitlements)
     {
-        // Resolve only tenant-authorized endpoints, including readiness and OpenAPI.
-        var tenantEndpoint =
-            http.GetEndpoint()
-                ?.Metadata.GetOrderedMetadata<IAuthorizeData>()
-                .Any(a => a.Policy is "Clinic" or "Admin") == true;
-        if (!tenantEndpoint || http.User.Identity?.IsAuthenticated != true)
+        if (!IsTenantRequest(http))
         {
             await next(http);
             return;
@@ -32,22 +27,50 @@ public sealed class EstablishmentResolutionMiddleware(
             return;
         }
 
-        Guid? requested = null;
-        if (http.Request.Headers.TryGetValue(HeaderName, out var values))
+        var header = await TryReadRequestedEstablishment(http);
+        if (!header.Allowed)
+            return;
+        var requested = header.Requested;
+
+        var resolution = await ResolveTenantAsync(http, entitlements, userId, requested);
+        if (resolution is null)
+            return;
+
+        if (!await ApplyResolutionAsync(http, resolution, userId, requested))
+            return;
+
+        await next(http);
+    }
+
+    // Resolve only tenant-authorized endpoints, including readiness and OpenAPI.
+    private static bool IsTenantRequest(HttpContext http) =>
+        http.User.Identity?.IsAuthenticated == true
+        && http.GetEndpoint()
+            ?.Metadata.GetOrderedMetadata<IAuthorizeData>()
+            .Any(a => a.Policy is "Clinic" or "Admin") == true;
+
+    private async Task<(bool Allowed, Guid? Requested)> TryReadRequestedEstablishment(HttpContext http)
+    {
+        if (!http.Request.Headers.TryGetValue(HeaderName, out var values))
+            return (true, null);
+        if (values.Count != 1 || !Guid.TryParse(values[0], out var id) || id == Guid.Empty)
         {
-            if (values.Count != 1 || !Guid.TryParse(values[0], out var id) || id == Guid.Empty)
-            {
-                await Reject(http, 400, "InvalidEstablishmentId");
-                return;
-            }
-
-            requested = id;
+            await Reject(http, 400, "InvalidEstablishmentId");
+            return (false, null);
         }
+        return (true, id);
+    }
 
-        EstablishmentAccessResult resolution;
+    private async Task<EstablishmentAccessResult?> ResolveTenantAsync(
+        HttpContext http,
+        IEstablishmentAccessService entitlements,
+        string userId,
+        Guid? requested
+    )
+    {
         try
         {
-            resolution = await entitlements.ResolveContextAsync(userId, requested, http.RequestAborted);
+            return await entitlements.ResolveContextAsync(userId, requested, http.RequestAborted);
         }
         catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
         {
@@ -58,9 +81,17 @@ public sealed class EstablishmentResolutionMiddleware(
             // Provider errors may contain credentials; log the type only.
             logger.LogWarning("Tenant resolution unavailable type={ErrorType}", ex.GetType().Name);
             await Reject(http, 503, "TenantAuthorizationUnavailable");
-            return;
+            return null;
         }
+    }
 
+    private async Task<bool> ApplyResolutionAsync(
+        HttpContext http,
+        EstablishmentAccessResult resolution,
+        string userId,
+        Guid? requested
+    )
+    {
         if (resolution.Status != EstablishmentAccessStatus.Authorized)
         {
             var (status, code) = resolution.Status switch
@@ -77,32 +108,43 @@ public sealed class EstablishmentResolutionMiddleware(
                     ? resolution.Reason
                     : null
             );
-            return;
+            return false;
         }
 
         var tenant = resolution.Context;
-        if (
-            tenant is null
-            || tenant.OrganizationId == Guid.Empty
-            || tenant.EstablishmentId == Guid.Empty
-            || tenant.UserId != userId
-            || (requested.HasValue && requested != tenant.EstablishmentId)
-            || tenant.UserRole is not ("Admin" or "Reception" or "Practitioner")
-            || tenant.OrganizationRole is not ("Member" or "Leader")
-        )
+        if (!IsConsistentContext(tenant, userId, requested))
         {
             await Reject(http, 403, "EstablishmentAccessDenied");
-            return;
+            return false;
         }
 
-        if (!tenant.ActiveModules.Contains("Core"))
+        if (!tenant!.ActiveModules.Contains("Core"))
         {
             await Reject(http, 403, "ModuleNotLicensed");
-            return;
+            return false;
         }
 
         http.Features.Set(tenant);
-        // Replace role claims for this request; never persist establishment roles in the cookie.
+        ScopePrincipal(http, tenant);
+        return true;
+    }
+
+    private static bool IsConsistentContext(
+        EstablishmentExecutionContext? tenant,
+        string userId,
+        Guid? requested
+    ) =>
+        tenant is not null
+        && tenant.OrganizationId != Guid.Empty
+        && tenant.EstablishmentId != Guid.Empty
+        && tenant.UserId == userId
+        && (!requested.HasValue || requested == tenant.EstablishmentId)
+        && tenant.UserRole is "Admin" or "Reception" or "Practitioner"
+        && tenant.OrganizationRole is "Member" or "Leader";
+
+    // Replace role claims for this request; never persist establishment roles in the cookie.
+    private static void ScopePrincipal(HttpContext http, EstablishmentExecutionContext tenant)
+    {
         var principal = http.User.Clone();
         foreach (var identity in principal.Identities)
         {
@@ -120,7 +162,6 @@ public sealed class EstablishmentResolutionMiddleware(
         scopedIdentity.AddClaim(new Claim(scopedIdentity.RoleClaimType, tenant.UserRole));
         scopedIdentity.AddClaim(new Claim("clinic_id", tenant.EstablishmentId.ToString()));
         http.User = principal;
-        await next(http);
     }
 
     private static Task Reject(HttpContext http, int status, string code, string? reason = null) =>
