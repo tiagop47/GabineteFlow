@@ -12,6 +12,7 @@ new_database_created=false
 new_roles_created=false
 backup_path=
 migrate_db=
+admin_session=
 client_subnet=
 client_gateway=
 proxy_ip=
@@ -388,10 +389,20 @@ migrate() {
 quarantine_restored_sms() {
     local result
     # Older revisions exit via --check-migrations without supporting the quarantine command.
-    result=$(client run --rm -T --no-deps migrate --quarantine-restored-sms --check-migrations) &&
+    # migrate does not inherit the app's GF_DELIVERY_OVERRIDE: the command requires it inside the container.
+    result=$(client run --rm -T --no-deps -e GF_DELIVERY_OVERRIDE=Off migrate \
+        --quarantine-restored-sms --check-migrations) &&
         grep -Eq '^SMS restaurados em quarentena: [0-9]+$' <<< "$result" ||
         fail 'Falhou a quarentena de SMS restaurados. Mantenha os envios em pausa e verifique a revisão e a base.'
     grep -E '^SMS restaurados em quarentena: [0-9]+$' <<< "$result"
+}
+# Older images print the same quarantine result but ignore GF_SMS_RESTORE_BLOCK_THROUGH.
+require_sms_restore_block() {
+    local supported
+    supported=$(docker image inspect --format '{{index .Config.Labels "pt.gabineteflow.sms-restore-block"}}' \
+        "gabineteflow-client-app:$revision" 2>/dev/null) || supported=
+    [[ $supported == 1 ]] ||
+        fail "A revisão de $slug não reconhece o bloqueio de planeamento do restauro. Atualize o cliente antes de retomar os envios."
 }
 swap_databases() {
     # Both renames commit together. If an unexpected session still uses either base, neither rename takes effect.
@@ -729,6 +740,7 @@ resume_client() {
     if $confirm_deliveries && [[ -e $client_dir/delivery-off ]] && ! $reconciled; then
         fail "Reconcilie todo o período entre a cópia e o restauro com o fornecedor e a base preservada, incluindo envios ausentes, recusas e apagamentos perdidos. Só depois use --confirmar-envios --periodo-reconciliado."
     fi
+    if $confirm_deliveries && [[ -e $client_dir/delivery-off ]]; then require_sms_restore_block; fi
     prepare_change retomar
     if $confirm_deliveries && $had_delivery_hold; then
         if [[ -z $(env_value GF_SMS_RESTORE_BLOCK_THROUGH "$client_env") ]]; then
@@ -804,8 +816,12 @@ admin_open() {
         "https://localhost:$admin_port/health/live" >/dev/null
     # SSH keeps stdin open for the lifetime of the tunnel. The global lock is only needed at startup.
     exec 9>&-
+    # Bash only runs signal traps between foreground commands, so the session is awaited instead.
+    # A background command reads /dev/null unless stdin is passed explicitly.
+    timeout 4h cat <&0 >/dev/null &
+    admin_session=$!
     printf 'Admin pronto\n'
-    timeout 4h cat >/dev/null
+    wait "$admin_session"
 }
 on_exit() {
     local result=$?
@@ -839,6 +855,10 @@ on_exit() {
         esac
     fi
     if [[ $phase == admin ]]; then
+        if [[ -n $admin_session ]]; then
+            kill "$admin_session" 2>/dev/null || true
+            wait "$admin_session" 2>/dev/null || true
+        fi
         client stop admin >&2 || result=1
     fi
     if $stage_owned; then drop_database "$standby" || result=1; fi
