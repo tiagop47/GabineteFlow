@@ -112,7 +112,7 @@ for certificate in admin-tls.pfx admin-tls.crt; do
     fi
 done
 members=(database.dump data-protection-keys.tar.gz config.env data-protection.pfx "${extra_files[@]}")
-archive="$backups/gabineteflow-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+suffix=.tar.gz
 encrypt_archive() {
     tar -czf - -C "$work" "${members[@]}" \
         | "${compose[@]}" run --rm -T --no-deps --entrypoint age backup "${recipients[@]}"
@@ -123,13 +123,24 @@ if (( ${#recipients[@]} > 0 )); then
     run_interruptible encrypt_archive > "$work/archive" \
         || stop 'A cifra age falhou.'
     [[ $(head -c 21 "$work/archive") == age-encryption.org/v1 ]] || stop 'A cifra age nao produziu um arquivo valido.'
-    archive+=.age
+    suffix+=.age
 else
     run_interruptible tar -czf "$work/archive" -C "$work" "${members[@]}"
     echo 'AVISO: sem chaves de cifra age na politica de backup; copia local NAO cifrada.' >&2
     echo 'Configure as chaves publicas no painel Admin, em Backups, para cifrar as copias seguintes.' >&2
 fi
-mv -- "$work/archive" "$archive"
+# The backup agent publishes into this folder too: a hard link reserves the name and never replaces a copy.
+publish_archive() {
+    local attempt
+    for attempt in {1..5}; do
+        archive="$backups/gabineteflow-$(date -u +%Y%m%dT%H%M%SZ)$suffix"
+        ln -- "$work/archive" "$archive" 2>/dev/null && return 0
+        [[ -e $archive ]] || return 1
+        sleep 1
+    done
+    return 1
+}
+publish_archive || stop 'Nao foi possivel guardar o arquivo.'
 # Retention shares the agent's guard file and lock. Only unencrypted copies are removed here: the backup
 # service removes .age copies according to the Admin policy. A failed restore test, an unreadable state or
 # no verified copy in this directory keeps everything.

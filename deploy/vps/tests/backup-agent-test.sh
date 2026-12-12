@@ -46,14 +46,32 @@ run_scheduled
 
 # Not being able to store the archive is a failure, not a success with a missing file.
 rm -f -- "$state/last-scheduled" "$state/retry-after" "$BACKUP_DIR"/gabineteflow-*
-real_mv=$(command -v mv)
-mv() { return 1; }
+real_ln=$(command -v ln)
+ln() { return 1; }
 run_scheduled
 [[ $last_status == Failed ]] || fail "disco cheio devia falhar: $last_status"
 [[ $(archives) == 0 ]] || fail 'nao deve ficar arquivo incompleto'
 [[ ! -e $state/last-scheduled ]] || fail 'disco cheio nao pode contar para hoje'
-unset -f mv
-[[ -x $real_mv ]] || fail 'mv em falta'
+unset -f ln
+[[ -x $real_ln ]] || fail 'ln em falta'
+
+# A manual copy published in the same second is never replaced.
+taken=$BACKUP_DIR/gabineteflow-20300101T000000Z.tar.gz
+printf 'copia manual' > "$taken"
+rm -f -- "$root/stamps"
+date() {
+    if [[ $* == '-u +%Y%m%dT%H%M%SZ' ]]; then
+        echo x >> "$root/stamps"
+        if (( $(wc -l < "$root/stamps") <= 2 )); then echo 20300101T000000Z; return; fi
+    fi
+    command date "$@"
+}
+run_backup ""
+unset -f date
+[[ $last_status == Succeeded ]] || fail "a colisao de nomes devia ser resolvida: $last_status"
+[[ $(cat "$taken") == 'copia manual' ]] || fail 'o agente substituiu uma copia publicada'
+[[ $(archives) == 2 ]] || fail 'o agente nao publicou com outro nome'
+rm -f -- "$BACKUP_DIR"/gabineteflow-*
 
 # The work folder cannot be created.
 mktemp() { return 1; }
@@ -558,6 +576,26 @@ manual_backup failure
 ! grep -q 'pg_dump' "$STUB_LOG" || fail 'uma politica ilegivel devia parar antes do dump'
 STUB_PSQL=ok STUB_SCHEMA=''
 manual_backup failure
+
+# An archive the agent published in the same second is never replaced.
+rm -rf -- "$manual" "$root/stamp-used"
+mkdir -p "$manual"
+printf 'copia do agente' > "$manual/gabineteflow-20300101T000000Z.tar.gz"
+cat > "$root/bin/date" <<'DATE'
+#!/usr/bin/env bash
+if [[ $* == '-u +%Y%m%dT%H%M%SZ' && ! -e $STUB_STAMP_USED ]]; then
+    touch "$STUB_STAMP_USED"
+    echo 20300101T000000Z
+else
+    exec /usr/bin/date "$@"
+fi
+DATE
+chmod +x "$root/bin/date"
+STUB_STAMP_USED="$root/stamp-used" STUB_PSQL=ok STUB_SCHEMA=f STUB_RECIPIENTS='' \
+    PATH="$root/bin:$PATH" bash "$vps/backup.sh" > "$root/out" 2> "$root/err" || fail "colisao de nomes: $(cat "$root/err")"
+rm -- "$root/bin/date"
+[[ $(cat "$manual/gabineteflow-20300101T000000Z.tar.gz") == 'copia do agente' ]] || fail 'o backup manual substituiu uma copia publicada'
+[[ $(find "$manual" -maxdepth 1 -type f -name 'gabineteflow-*.tar.gz' | wc -l) == 2 ]] || fail 'o backup manual nao publicou com outro nome'
 
 # SIGTERM during manual backup removes the work folder and stale backup.* dirs without publishing an archive.
 rm -rf -- "$manual" "$root/manual-dump-ready"

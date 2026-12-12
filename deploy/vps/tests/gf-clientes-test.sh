@@ -33,6 +33,9 @@ case ${1:-} in
         printf '28.1.0\n'
         exit 0 ;;
     image)
+        if [[ $* == *pt.gabineteflow.sms-restore-block* ]]; then
+            if [[ $(cat "$root/failure" 2>/dev/null || :) == unlabeled-image ]]; then echo '<no value>'; else echo 1; fi
+        fi
         exit 0 ;;
     inspect)
         cid=${@: -1}
@@ -82,8 +85,9 @@ case "$*" in
     'ps -q postgres') printf 'cid-postgres\n' ;;
     'ps -q proxy') printf 'cid-proxy\n' ;;
     *--hash-admin-password) read -r password; [[ ${#password} -ge 15 ]]; printf 'ExampleHash=\n' ;;
-    *'run --rm -T --no-deps migrate --quarantine-restored-sms --check-migrations')
-        [[ ${GF_DELIVERY_OVERRIDE:-} == Off ]]
+    *'migrate --quarantine-restored-sms --check-migrations')
+        # compose.cliente.yaml does not pass GF_DELIVERY_OVERRIDE to migrate: only `run -e` reaches it.
+        [[ $* == *' -e GF_DELIVERY_OVERRIDE=Off migrate '* ]]
         case $(cat "$root/failure" 2>/dev/null || :) in
             quarantine) exit 1 ;;
             old-quarantine-revision) printf 'Database schema is current.\n' ;;
@@ -310,6 +314,13 @@ done
 must_fail retomar beta --confirmar-envios
 [[ -f $state/clientes/beta/delivery-off ]]
 if grep -Fq 'delivery=active' "$log"; then exit 1; fi
+printf 'unlabeled-image\n' > "$failure"
+: > "$log"
+must_fail retomar beta --confirmar-envios --periodo-reconciliado
+grep -Fq 'não reconhece o bloqueio de planeamento' "$fixture/stderr"
+[[ -f $state/clientes/beta/suspended && -f $state/clientes/beta/delivery-off && ! -e $state/clientes/beta/operation ]]
+if grep -Eq 'app-start|^quarantine ' "$log"; then exit 1; fi
+grep -Fq 'pt.gabineteflow.sms-restore-block: "1"' "$source_directory/compose.cliente.yaml"
 for quarantine_failure in quarantine old-quarantine-revision; do
     printf '%s\n' "$quarantine_failure" > "$failure"
     : > "$log"
@@ -410,6 +421,35 @@ for signal_case in 'hup-admin 129' 'int-admin 130' 'term-admin 143'; do
     [[ $signal_rc == "$signal_expected" ]] ||
         { printf 'sinal %s: saída %s, esperado %s\n' "$signal_rule" "$signal_rc" "$signal_expected" >&2; exit 1; }
     grep -Fxq 'docker gf-cliente-beta stop admin' "$log"
+done
+# A signal aimed only at the manager, after the Admin is ready and with the SSH stdin still open.
+for signal_case in 'HUP 129' 'TERM 143'; do
+    read -r signal_name signal_expected <<< "$signal_case"
+    rm -f -- "$fixture/admin-stdin"
+    mkfifo "$fixture/admin-stdin"
+    exec 6<> "$fixture/admin-stdin"
+    : > "$log"
+    : > "$fixture/stdout"
+    bash "$vps/gf-clientes" admin-abrir beta < "$fixture/admin-stdin" > "$fixture/stdout" 2> "$fixture/stderr" 6>&- &
+    manager=$!
+    for _ in {1..100}; do grep -Fxq 'Admin pronto' "$fixture/stdout" && break; sleep 0.1; done
+    grep -Fxq 'Admin pronto' "$fixture/stdout"
+    sleep 0.5
+    kill -0 "$manager"
+    kill -"$signal_name" "$manager"
+    for _ in {1..50}; do kill -0 "$manager" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$manager" 2>/dev/null; then
+        exec 6>&-
+        printf 'admin-abrir ignorou %s depois de Admin pronto\n' "$signal_name" >&2
+        exit 1
+    fi
+    signal_rc=0
+    wait "$manager" || signal_rc=$?
+    [[ $signal_rc == "$signal_expected" ]]
+    grep -Fxq 'docker gf-cliente-beta stop admin' "$log"
+    # The session reader is gone too: it held the client lock.
+    if $has_real_flock; then flock -n "$state/clientes/beta/admin.lock" true; fi
+    exec 6>&-
 done
 printf 'OK    atualizar bloqueia downgrade (--check-migrations), reverte pré-verificação e preserva phase=verified; sinais seguem o rollback e os códigos 129/130/143\n'
 
