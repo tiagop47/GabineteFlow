@@ -1259,6 +1259,51 @@ describe('Preparar a marcação online', () => {
     fixture.destroy();
   });
 
+  it('recupera os serviços após falha de carga sem os apresentar como inexistentes', async () => {
+    readiness.mockReturnValue(of({ bookablePractitioners: [], unavailablePractitioners: [] }));
+    const api = TestBed.inject(OnlineBookingApi) as unknown as {
+      settings: ReturnType<typeof vi.fn>;
+    };
+    api.settings = vi
+      .fn()
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })))
+      .mockReturnValue(
+        of({
+          enabled: false,
+          slug: 'teste',
+          minNoticeHours: 0,
+          maxDaysAhead: 30,
+          serviceIds: ['s1'],
+          intro: null,
+          version: 1,
+        }),
+      );
+    const clinic = TestBed.inject(ClinicApi) as unknown as { services: ReturnType<typeof vi.fn> };
+    clinic.services = vi
+      .fn()
+      .mockReturnValue(
+        of([{ id: 's1', name: 'Consulta fictícia', active: true, durationMinutes: 30 }]),
+      );
+    const fixture = await openSettings();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('#online-booking-tab-servicos-equipa')!.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root.textContent).not.toContain('Ainda não há serviços ativos');
+    const retry = Array.from(root.querySelectorAll('gf-alert button')).find(
+      (item) => item.textContent?.trim() === 'Tentar novamente' && !item.closest('[hidden]'),
+    ) as HTMLButtonElement;
+    expect(retry).toBeDefined();
+    retry.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(root.textContent).toContain('Consulta fictícia');
+    expect(root.textContent).not.toContain('Tentar novamente');
+    fixture.destroy();
+  });
+
   it('pede confirmação ao ativar a marcação com pontos essenciais em falta', async () => {
     readiness.mockReturnValue(
       of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
