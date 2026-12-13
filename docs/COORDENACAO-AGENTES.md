@@ -24,7 +24,14 @@ Prova: 170 testes Vitest dos 5 specs, 23+6 testes .NET filtrados, build 0/0, CSh
 Âmbito libertado: referências NuGet do backend, pesquisa de pacientes, atividade e atribuições da equipa, atualização de marcações e `AppointmentPreIntakeAsync`. O executor deixou `PUT /api/workspace` para alteração conjunta com o formulário «Gabinete».
 Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria NuGet.org sem resultados, 42 testes da aplicação + 2 do modelo + 40 da API passaram. A regressão unitária da pré-ficha falhou antes e passou depois. Ficaram por executar 17 casos PostgreSQL, incluindo as regressões de pesquisa e agenda. O orquestrador valida o conjunto no gate integral e acompanha as pendências de runtime e configuração em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).
 
-### 2026-12-12 — Modo noturno (via Claude) — Lote 2 (merge local; push pendente)
+### 2026-12-13 — Revisão antes do push (via Claude) — Lote 3 (concluído; gate no push)
+
+- **Revisão do Astra 6.2 sobre `origin/main..main`:** HOLD com 13 achados. Fechados com regressões que falham antes: quarentena multi-instância, retoma do atualizador com esquema migrado, pausa do restauro manual, hash fiscal de rascunhos de `origin/main`, deadlock aceitação/edição do gabinete, vaga retirada durante a pesquisa, `Down` de `BirthdaySubmissionEvidence`, retenção de SMS fechados pelo operador, limite de restauro inválido, sinais no `admin-abrir`, colisão de backups, duplo envio no Admin e rascunho recolhido na Agenda Inteligente (Sonnet, Claude).
+- **Revisão final (Claude, Carbon, Neon):** 13/13 fechados. Corrigido o que apontaram: uma única linha de pausa e de limite no `.env`, temporário com segredos removido em falha, `backup` recriado após trocar o `.env`, `Off` sem distinção de maiúsculas, limite validado no `gf-clientes retomar` (Devin); controlos de envio e confirmação no Admin, linhas fiscais nulas (Zen); pedido online revalidado sob os locks de profissional, serviço, máquina e colaborador (Neon).
+- **Provas:** build sem avisos, CSharpier, Application 517, Api.Integration filtrado 273, Infrastructure.Integration filtrado 247, Admin 292, suites VPS em contentores (atualizador 33 cenários), ESLint/Prettier.
+- **Pendências baixas:** downgrade recusado deixa `SmsOperatorDisposition` já revertido (voltar a aplicar `migrate`); restauro manual noutro servidor depende do README; `SaveSettingsAsync` da marcação online não toma `clinic-schedule`.
+
+### 2026-12-12 — Modo noturno (via Claude) — Lote 2 (concluído; gate no push)
 
 - **Guardas de saída (Codex):** 18 rotas com formulário pedem confirmação; «Voltar» cancelado mantém o histórico (`canceledNavigationResolution: 'computed'`, Sonnet). Falta confirmar num browser real.
 - **Dívida técnica (Sonnet, Devin):** resíduos do lote 1 (gabinete suspenso nos formulários, proposta obsoleta, PNG com IDAT vazio, ESLint `complexity` como erro); quatro métodos longos do backend divididos. Revisão do Codex: dois caminhos de falha repostos (resolução sem resultado, âmbito sem perfil).
@@ -32,7 +39,6 @@ Prova: build isolado com 0 avisos/erros, CSharpier em 19 ficheiros, auditoria Nu
 - **Marcação online (Sonnet):** pedido público, contraproposta, aceitação e aprovação tomam o lock `clinic-schedule`.
 - **`gf-clientes` (Devin):** sem o defeito de retoma do `atualizar.sh`; SIGHUP sai com 129.
 - **SMS (Codex 6.1, duas revisões do Codex 6.2):** fecho sem reenvio com confirmação das mensagens exatas, reconciliação presa ao lock da empresa, pausa persistente após restauro, data XD só com identidade única, `Down` com lock. Em aberto (decisão de produto): um SMS enviado depois da cópia com outra janela ou data pode repetir-se após o restauro; troca de servidor XD na mesma ligação.
-- **Bloqueio:** o gate completo foi parado três vezes pelo Claude Code por falta de memória; push a correr pelo utilizador.
 - **Adiado:** índice da pesquisa por telefone (as correções SMS já trouxeram duas migrations nesta noite).
 
 ### 2026-12-12 — Modo noturno (via Claude) — Lote 1 (concluído; gate no push)
