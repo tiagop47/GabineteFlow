@@ -79,6 +79,65 @@ test('a second submit while the form is busy is cancelled, including typeless bu
   dom.window.close();
 });
 
+test('a busy form does not ask for confirmation a second time', () => {
+  const dom = render(
+    '<form data-confirm="Eliminar o registo?"><button type="submit">Eliminar</button></form>',
+  );
+  const form = dom.window.document.querySelector('form');
+  const prompts = [];
+  dom.window.confirm = (message) => {
+    prompts.push(message);
+    return true;
+  };
+  const submit = () => {
+    const event = new dom.window.Event('submit', { bubbles: true, cancelable: true });
+    form.dispatchEvent(event);
+    return event;
+  };
+
+  assert.equal(submit().defaultPrevented, false);
+  assert.equal(submit().defaultPrevented, true);
+
+  assert.deepEqual(prompts, ['Eliminar o registo?']);
+  dom.window.close();
+});
+
+test('submit controls are found by their normalised type', () => {
+  const dom = render(
+    '<form>' +
+      '<button type="">Guardar</button>' +
+      '<button type="SUBMIT">Testar</button>' +
+      '<button type="button">Cancelar</button>' +
+      '<input type="submit" value="Enviar" />' +
+      '</form>',
+  );
+  const form = dom.window.document.querySelector('form');
+  const [typeless, uppercase, plainButton, input] = form.querySelectorAll('button, input');
+
+  form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+
+  assert.ok(typeless.disabled);
+  assert.ok(uppercase.disabled);
+  assert.ok(input.disabled);
+  assert.equal(plainButton.disabled, false);
+  dom.window.close();
+});
+
+test('pageshow restores submit inputs disabled by a submit', () => {
+  const dom = render('<form><input type="submit" value="Enviar" /></form>');
+  const form = dom.window.document.querySelector('form');
+  const input = form.querySelector('input');
+
+  form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal(input.disabled, true);
+
+  dom.window.dispatchEvent(new dom.window.Event('pageshow'));
+
+  assert.equal(input.disabled, false);
+  assert.equal(input.hasAttribute('data-disabled-by-submit'), false);
+  dom.window.close();
+});
+
 test('arrow keys move focus and activate the next tab', () => {
   const dom = render(
     '<div role="tablist">' +

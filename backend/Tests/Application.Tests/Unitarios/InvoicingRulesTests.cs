@@ -163,6 +163,36 @@ public sealed class InvoicingRulesTests
     }
 
     [Fact]
+    public void Corrupted_payload_without_lines_is_rejected_instead_of_failing_the_comparison()
+    {
+        const string nullLinesJson =
+            "{\"Type\":0,\"Total\":10,\"PaymentMethod\":2,\"Lines\":null,\"RelatedProviderDocumentId\":null}";
+        var document = new FiscalDocument
+        {
+            ConnectionId = Guid.NewGuid(),
+            ProviderCompanyId = 1,
+            DocumentSetId = 2,
+            DocumentType = FiscalDocumentType.InvoiceReceipt,
+            PayloadJson = nullLinesJson,
+            PayloadHash = new string('0', 64),
+        };
+        var remote = new ProviderDocument(
+            42,
+            document.Scope,
+            "GF-synthetic",
+            new FiscalPayload(
+                FiscalDocumentType.InvoiceReceipt,
+                10m,
+                PaymentMethod.Card,
+                [new("Artigo", 1, 10m, 0m, "M07", 10m)]
+            ),
+            ProviderDocumentStatus.Draft,
+            new(2031, 5, 1)
+        );
+        Assert.False(document.Matches(remote, remote.Reference));
+    }
+
+    [Fact]
     public async Task Simulated_provider_can_lose_a_successful_response_after_the_effect()
     {
         var provider = new SimulatedFiscalDocumentProvider

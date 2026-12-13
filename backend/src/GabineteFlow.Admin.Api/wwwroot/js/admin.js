@@ -55,6 +55,8 @@
   });
 
   listen("[data-confirm]", "submit", (element, event) => {
+    // A form already submitting is cancelled by the busy guard; asking again would mislead.
+    if (element.getAttribute("aria-busy") === "true") return;
     if (!window.confirm(element.dataset.confirm)) event.preventDefault();
   });
   // Confirmation attached to a submit button must also work when clicked directly.
@@ -108,7 +110,7 @@
     window.updateEstCount(element.dataset.estCount),
   );
 
-  // A second submit while the first request is in flight is not accepted. Buttons the server
+  // A second submit while the first request is in flight is not accepted. Controls the server
   // rendered disabled stay disabled; only those disabled here are restored on return.
   listen("form", "submit", (form, event) => {
     if (event.defaultPrevented) return;
@@ -117,15 +119,13 @@
       return;
     }
     form.setAttribute("aria-busy", "true");
-    // A button without a type attribute submits too.
-    form
-      .querySelectorAll(
-        'button:not([type]), button[type="submit"], input[type="submit"]',
-      )
-      .forEach((button) => {
-        if (button.disabled) return;
-        button.dataset.disabledBySubmit = "";
-        button.disabled = true;
+    // The DOM normalises the type, so buttons without one or with another case still count.
+    Array.from(form.elements)
+      .filter((control) => control.type === "submit")
+      .forEach((control) => {
+        if (control.disabled) return;
+        control.dataset.disabledBySubmit = "";
+        control.disabled = true;
       });
   });
 
@@ -133,12 +133,10 @@
   window.addEventListener("pageshow", () => {
     document.querySelectorAll('form[aria-busy="true"]').forEach((form) => {
       form.removeAttribute("aria-busy");
-      form
-        .querySelectorAll("button[data-disabled-by-submit]")
-        .forEach((button) => {
-          delete button.dataset.disabledBySubmit;
-          button.disabled = false;
-        });
+      form.querySelectorAll("[data-disabled-by-submit]").forEach((control) => {
+        delete control.dataset.disabledBySubmit;
+        control.disabled = false;
+      });
     });
   });
 })();
