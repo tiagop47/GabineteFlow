@@ -67,24 +67,57 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
             key,
             hash,
             (patient, service, practitioner) =>
-            {
-                var appointment = Appointment.Schedule(
-                    context.ClinicId,
-                    patient,
-                    service,
-                    practitioner,
-                    start,
-                    request.DurationMinutes,
-                    request.ExpectedPrice,
-                    request.AdministrativeNotes
-                );
-                // Unverified online requests do not reserve capacity. Approval acquires the same booking locks and constraints.
-                if (onlineRequest)
-                    appointment.MarkOnlineRequest(clock.GetUtcNow(), portalOwnerId);
-                return appointment;
-            },
+                onlineRequest
+                    ? ScheduleOnlineRequest(
+                        context.ClinicId,
+                        patient,
+                        service,
+                        practitioner,
+                        start,
+                        request,
+                        portalOwnerId
+                    )
+                    : Appointment.Schedule(
+                        context.ClinicId,
+                        patient,
+                        service,
+                        practitioner,
+                        start,
+                        request.DurationMinutes,
+                        request.ExpectedPrice,
+                        request.AdministrativeNotes
+                    ),
             ct
         );
+    }
+
+    private Appointment ScheduleOnlineRequest(
+        Guid clinicId,
+        Patient patient,
+        Service service,
+        Practitioner practitioner,
+        DateTimeOffset start,
+        ScheduleAppointment request,
+        string? portalOwnerId
+    )
+    {
+        if (!service.Active)
+            throw new ConflictException("Este serviço já não está ativo.");
+        if (!practitioner.Active)
+            throw new ConflictException("O profissional já não está disponível para marcação online.");
+        var appointment = Appointment.Schedule(
+            clinicId,
+            patient,
+            service,
+            practitioner,
+            start,
+            request.DurationMinutes,
+            request.ExpectedPrice,
+            request.AdministrativeNotes
+        );
+        // Unverified online requests do not reserve capacity. Approval acquires the same booking locks and constraints.
+        appointment.MarkOnlineRequest(clock.GetUtcNow(), portalOwnerId);
+        return appointment;
     }
 
     public Task<AppointmentView> TransitionAsync(

@@ -7,6 +7,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -158,20 +159,67 @@ public sealed partial class ClinicRepository
                 .AnyAsync(x => x.Id == appointment.PractitionerId, ct)
         )
             throw new NotFoundException();
-        if (
-            appointment.PendingApproval
-            && !await TeamPractitioners
-                .Active(db, clinic)
-                .AnyAsync(x => x.Id == appointment.PractitionerId, ct)
-        )
-            throw new ConflictException("O profissional já não está disponível para marcação online.");
+        if (appointment.PendingApproval)
+        {
+            await ValidatePendingOnlineSlotAsync(clinic, appointment, staff, ct);
+            return;
+        }
         if (staff is not null)
         {
             if (!staff.Active)
                 throw new ConflictException("O colaborador está inativo.");
-            if (!appointment.PendingApproval)
-                await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
+            await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
         }
+    }
+
+    // Revalidate the chosen online slot once practitioner, service, equipment and staff locks are held,
+    // so concurrent service edits, machine cleanup changes or cross-clinic bookings cannot leave an
+    // unapprovable PendingApproval request behind.
+    private async Task ValidatePendingOnlineSlotAsync(
+        Guid clinic,
+        Appointment appointment,
+        StaffMember? staff,
+        CancellationToken ct
+    )
+    {
+        if (!await TeamPractitioners.Active(db, clinic).AnyAsync(x => x.Id == appointment.PractitionerId, ct))
+            throw new ConflictException("O profissional já não está disponível para marcação online.");
+        if (staff is { Active: false })
+            throw new ConflictException("O colaborador está inativo.");
+        if (
+            !await db.PractitionerAvailability.AnyAsync(
+                x =>
+                    x.ClinicId == clinic
+                    && x.PractitionerId == appointment.PractitionerId
+                    && x.Enforced
+                    && x.WindowsJson != "[]",
+                ct
+            )
+        )
+            throw new ConflictException("Esse horário acabou de ser ocupado. Escolha outro.");
+
+        SlotSearchResult found;
+        try
+        {
+            found = await new SlotRepository(db, new AgendaAccessContext()).SearchForAppointmentAsync(
+                clinic,
+                appointment,
+                appointment.StartsAt,
+                appointment.EndsAt,
+                OnlineBookingService.StepMinutes,
+                ct
+            );
+        }
+        catch (NotFoundException)
+        {
+            throw new ConflictException("Esse horário acabou de ser ocupado. Escolha outro.");
+        }
+        if (
+            !found.Items.Any(slot =>
+                slot.StartsAt == appointment.StartsAt && slot.EndsAt == appointment.EndsAt
+            )
+        )
+            throw new ConflictException("Esse horário acabou de ser ocupado. Escolha outro.");
     }
 
     private void StageNewAppointment(ClinicContext context, Appointment appointment, string key, string hash)
