@@ -405,7 +405,8 @@ public sealed class OnlineBookingPublicCatalogService(
                 "Já tem pedidos à espera de confirmação. O gabinete vai contactá-lo."
             );
 
-        // The hours may have been withdrawn since the search; now the clinic schedule lock is held.
+        // Fast pre-check under clinic-schedule before creating the unverified patient; ScheduleAsync
+        // revalidates the slot again once practitioner, service, equipment and staff locks are held.
         await RequireFreePractitionerAsync(
             target,
             request.ServiceId,

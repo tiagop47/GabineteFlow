@@ -20,7 +20,13 @@ public sealed partial class TeamAndOwnAgendaTests
 {
     private const string PortalOwner = "portal-lock-owner";
 
-    private sealed record OnlinePage(string Slug, Guid Service, Guid Practitioner, DateTimeOffset[] Slots);
+    private sealed record OnlinePage(
+        string Slug,
+        Guid Service,
+        Guid Practitioner,
+        Guid StaffMember,
+        DateTimeOffset[] Slots
+    );
 
     [PostgresFact]
     public async Task Accepting_a_proposal_while_the_leader_renames_the_establishment_completes_both()
@@ -103,7 +109,184 @@ public sealed partial class TeamAndOwnAgendaTests
         Assert.False(await db.PublicBookingSubmissions.AnyAsync(x => x.ClinicId == world.Clinic));
     }
 
-    private async Task<OnlinePage> PublishOnlinePage(World world, HttpClient leader)
+    [PostgresFact]
+    public async Task Online_request_refuses_slot_taken_concurrently_for_the_same_staff_in_another_clinic()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        using var otherClinic = await Login(world, clinic: world.SecondClinic);
+        var page = await PublishOnlinePage(world, leader);
+        using var assigned = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{page.StaffMember}/assignments/{world.SecondClinic}",
+            new AssignTeamMember("Practitioner")
+        );
+        Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
+        var otherPractitioner = (await assigned.Content.ReadFromJsonAsync<TeamMemberView>())!
+            .Assignments.Single(x => x.EstablishmentId == world.SecondClinic)
+            .PractitionerId!.Value;
+        var otherResources = await Resources(world.SecondClinic);
+
+        // Hold the organization-wide staff lock so Clinic B commits between Clinic A's initial check and save.
+        await using var held = await HoldLock(db =>
+            StaffConcurrency.LockAsync(db, world.Organization, page.StaffMember, default)
+        );
+        var otherBooking = Send(
+            otherClinic,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking(otherResources, otherPractitioner, page.Slots[0].ToString("O")),
+            Guid.NewGuid().ToString("N")
+        );
+        await held.WaitForQueued(1, otherBooking);
+        var request = RequestOnline(world, page, page.Slots[0]);
+        await held.WaitForQueued(2, request);
+        await held.Release();
+
+        using var booked = await otherBooking;
+        Assert.Equal(HttpStatusCode.Created, booked.StatusCode);
+        await Assert.ThrowsAsync<ConflictException>(() => request);
+        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic);
+    }
+
+    [PostgresFact]
+    public async Task Online_request_refuses_slot_invalidated_by_concurrent_service_duration_increase()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var page = await PublishOnlinePage(world, leader);
+
+        // The last 45-minute slot fits until 12:00; lengthening the service to 60 minutes pushes it past closing.
+        await using var held = await HoldLock(db =>
+            AvailabilityRepository.LockServiceAsync(db, world.Clinic, page.Service, default)
+        );
+        var durationChange = Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/services/{page.Service}",
+            new UpdateService("Appointment service", 60, 35, null, 1)
+        );
+        await held.WaitForQueued(1, durationChange);
+        var request = RequestOnline(world, page, page.Slots[^1]);
+        await held.WaitForQueued(2, request);
+        await held.Release();
+
+        using var updated = await durationChange;
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        await Assert.ThrowsAsync<ConflictException>(() => request);
+        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic);
+    }
+
+    [PostgresFact]
+    public async Task Online_request_refuses_slot_overlapped_by_concurrent_equipment_cleanup_increase()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var (equipmentId, serviceId) = await CreateMachineService(leader);
+        var page = await PublishOnlinePage(world, leader, serviceId);
+        var colleague = (await Employee(world, leader)).Practitioner;
+        var patientId = (await Resources(world.Clinic)).Patient;
+        // Occupy the machine right after the first 30-minute slot; zero cleanup leaves 09:00-09:30 free.
+        using var nextSession = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/appointments",
+            Booking((patientId, serviceId), colleague, page.Slots[2].ToString("O")),
+            Guid.NewGuid().ToString("N")
+        );
+        Assert.Equal(HttpStatusCode.Created, nextSession.StatusCode);
+
+        await using var held = await HoldLock(db =>
+            AvailabilityRepository.LockEquipmentAsync(db, world.Clinic, equipmentId, default)
+        );
+        var cleanupChange = Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/equipment/{equipmentId}",
+            new UpdateEquipment("Laser lock test", true, 1) { CleanupMinutes = 15 }
+        );
+        await held.WaitForQueued(1, cleanupChange);
+        var request = RequestOnline(world, page, page.Slots[0]);
+        await held.WaitForQueued(2, request);
+        await held.Release();
+
+        using var updated = await cleanupChange;
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        await Assert.ThrowsAsync<ConflictException>(() => request);
+        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic, expectedAcceptedBookings: 1);
+    }
+
+    [PostgresFact]
+    public async Task Online_request_refuses_slot_when_service_is_deactivated_concurrently()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var page = await PublishOnlinePage(world, leader);
+
+        await using var held = await HoldLock(db =>
+            AvailabilityRepository.LockServiceAsync(db, world.Clinic, page.Service, default)
+        );
+        var deactivate = Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/services/{page.Service}/active",
+            new ChangeActive(false, 1)
+        );
+        await held.WaitForQueued(1, deactivate);
+        var request = RequestOnline(world, page, page.Slots[0]);
+        await held.WaitForQueued(2, request);
+        await held.Release();
+
+        using var deactivated = await deactivate;
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        await Assert.ThrowsAsync<ConflictException>(() => request);
+        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic);
+    }
+
+    private async Task<(Guid EquipmentId, Guid ServiceId)> CreateMachineService(HttpClient leader)
+    {
+        using var createdEquipment = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/equipment",
+            new CreateEquipment("Laser lock test", CleanupMinutes: 0)
+        );
+        Assert.Equal(HttpStatusCode.Created, createdEquipment.StatusCode);
+        var equipmentId = (await createdEquipment.Content.ReadFromJsonAsync<EquipmentView>())!.Id;
+        using var createdService = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/services",
+            new CreateService("Sessão laser", 30, 40, null, equipmentId)
+        );
+        Assert.Equal(HttpStatusCode.Created, createdService.StatusCode);
+        var serviceId = (await createdService.Content.ReadFromJsonAsync<ServiceView>())!.Id;
+        return (equipmentId, serviceId);
+    }
+
+    private static async Task AssertNoOnlineRequestWritten(
+        Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> factory,
+        Guid clinic,
+        int expectedAcceptedBookings = 0
+    )
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.False(await db.Appointments.AnyAsync(x => x.ClinicId == clinic && x.PendingApproval));
+        Assert.Equal(
+            expectedAcceptedBookings,
+            await db.Appointments.CountAsync(x => x.ClinicId == clinic && !x.PendingApproval)
+        );
+        Assert.False(await db.Patients.AnyAsync(x => x.Phone == "918200001"));
+        Assert.False(await db.PublicBookingSubmissions.AnyAsync(x => x.ClinicId == clinic));
+    }
+
+    private async Task<OnlinePage> PublishOnlinePage(
+        World world,
+        HttpClient leader,
+        Guid? existingServiceId = null
+    )
     {
         await using (
             var admin = new AdminDbContext(
@@ -126,15 +309,15 @@ public sealed partial class TeamAndOwnAgendaTests
             );
             await admin.SaveChangesAsync();
         }
-        var practitioner = (await Employee(world, leader)).Practitioner;
-        var service = (await Resources(world.Clinic)).Service;
+        var employee = await Employee(world, leader);
+        var service = existingServiceId ?? (await Resources(world.Clinic)).Service;
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
             day = day.AddDays(1);
         using var hours = await Send(
             leader,
             HttpMethod.Put,
-            $"/api/practitioners/{practitioner}/availability",
+            $"/api/practitioners/{employee.Practitioner}/availability",
             new AvailabilityDefinition(true, [new WeeklyWindow(1, 9 * 60, 12 * 60)], [], 0)
         );
         Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
@@ -152,7 +335,8 @@ public sealed partial class TeamAndOwnAgendaTests
         return new(
             slug,
             service,
-            practitioner,
+            employee.Practitioner,
+            employee.Member.Id,
             slots!.Select(x => x.GetProperty("startsAt").GetDateTimeOffset()).Order().ToArray()
         );
     }
@@ -194,18 +378,21 @@ public sealed partial class TeamAndOwnAgendaTests
         return await action(portal, await portal.ResolveAsync(slug, default));
     }
 
-    private async Task<HeldClinicSchedule> HoldClinicSchedule(Guid clinic)
+    private Task<HeldAdvisoryLock> HoldClinicSchedule(Guid clinic) =>
+        HoldLock(db => AvailabilityRepository.LockClinicAsync(db, clinic, default));
+
+    private async Task<HeldAdvisoryLock> HoldLock(Func<ApplicationDbContext, Task> acquire)
     {
         var db = new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options
         );
         await db.Database.BeginTransactionAsync();
-        await AvailabilityRepository.LockClinicAsync(db, clinic, default);
+        await acquire(db);
         return new(db);
     }
 
-    // A third connection that holds clinic-schedule so the test decides who queues for it first.
-    private sealed class HeldClinicSchedule(ApplicationDbContext db) : IAsyncDisposable
+    // A third connection that holds a scheduling lock so the test decides who queues for it first.
+    private sealed class HeldAdvisoryLock(ApplicationDbContext db) : IAsyncDisposable
     {
         public async Task WaitForQueued(int writers, Task writer)
         {
@@ -213,7 +400,7 @@ public sealed partial class TeamAndOwnAgendaTests
             {
                 var queued = await db
                     .Database.SqlQuery<int>(
-                        $"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+                        $"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND pg_backend_pid() = ANY(pg_blocking_pids(pid))"
                     )
                     .SingleAsync();
                 if (queued >= writers)
@@ -221,7 +408,7 @@ public sealed partial class TeamAndOwnAgendaTests
                 Assert.False(writer.IsCompleted, "The writer finished without queueing for the lock.");
                 await Task.Delay(50);
             }
-            Assert.Fail($"Expected {writers} writers queued for clinic-schedule.");
+            Assert.Fail($"Expected {writers} writers queued for the advisory lock.");
         }
 
         public Task Release() => db.Database.CommitTransactionAsync();
