@@ -105,8 +105,10 @@ public sealed class FiscalDocument : IFiscalHistory
 
     // Drafts keep the hash of the shape they were stored with: without the line reference (before credit
     // notes) or with it written as null (credit notes until 12/12/2026); jsonb storage rules out hashing the text.
+    // A corrupted payload without lines is rejected instead of failing while it is rewritten for hashing.
     private bool HasIntactPayload(FiscalPayload payload) =>
-        PayloadHash == Hash(payload) || PayloadHash == HashWithNullLineReferences(payload);
+        payload.Lines is not null
+        && (PayloadHash == Hash(payload) || PayloadHash == HashWithNullLineReferences(payload));
 
     private static string HashWithNullLineReferences(FiscalPayload payload)
     {
