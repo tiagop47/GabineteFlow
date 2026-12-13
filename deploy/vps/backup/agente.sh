@@ -21,7 +21,6 @@ active_known=""
 active_batch=""
 active_sftp_out=""
 active_probe=""
-active_partial=""
 active_restore_db=""
 active_verify=""
 # Restore guard shared with backup.sh through the backups directory: it records the newest archive
