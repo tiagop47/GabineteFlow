@@ -48,6 +48,7 @@ if [[ $1 == inspect ]]; then
     elif [[ $3 == '{{.Image}}' ]]; then
         if [[ ${@: -1} == admin-id ]]; then printf 'sha256:%064d\n' 3; else printf 'sha256:%064d\n' 1; fi
     else
+        if [[ $TEST_DIRECTORY == */legacy-restore-hold ]]; then printf 'GF_DELIVERY_OVERRIDE=Off\n'; fi
         printf 'Deployment__Revision=%040d\n' 1
     fi
     exit 0
@@ -144,6 +145,14 @@ else
 fi
 CURL
 printf '#!/usr/bin/env bash\nexit 0\n' > /tmp/update-tests/bin/sleep
+cat > /tmp/update-tests/bin/mv <<'MV'
+#!/usr/bin/env bash
+if [[ ${FAIL_MV:-0} == 1 && ${*: -1} == *.env ]]; then exit 1; fi
+for real in /usr/bin/mv /bin/mv; do
+    if [[ -x $real ]]; then exec "$real" "$@"; fi
+done
+exit 127
+MV
 chmod +x /tmp/update-tests/bin/*
 export PATH="/tmp/update-tests/bin:$PATH"
 
@@ -204,16 +213,41 @@ full_instant='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 
 run_case legacy-restore-hold success
 run_case restore-hold success
+# Repeated holds replace the lines: exactly one pause and one limit may remain.
+for held_case in legacy-restore-hold restore-hold; do
+    TEST_DIRECTORY="/tmp/update-tests/$held_case"
+    [[ $(grep -c '^GF_DELIVERY_OVERRIDE=Off$' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+    [[ $(grep -c '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+done
 # A run interrupted between the two writes left the pause without its limit.
 ENV_LINES=$'GF_DELIVERY_OVERRIDE=Off\n' run_case half-hold/legacy-restore-hold success
 [[ $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) =~ $full_instant ]]
+TEST_DIRECTORY=/tmp/update-tests/half-hold/legacy-restore-hold
+[[ $(grep -c '^GF_DELIVERY_OVERRIDE=Off$' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+[[ $(grep -c '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
 ENV_LINES=$'GF_DELIVERY_OVERRIDE=Off\n' run_case half-hold-new-containers success
 [[ $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) =~ $full_instant ]]
+TEST_DIRECTORY=/tmp/update-tests/half-hold-new-containers
+[[ $(grep -c '^GF_DELIVERY_OVERRIDE=Off$' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+[[ $(grep -c '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+# The running backup container mounts .env as a single file: it is recreated so it never keeps
+# reading the replaced inode, before the rest of the update continues.
+[[ $(sed -n '2p' "$TEST_DIRECTORY/events") == up-backup ]]
 # A partial instant would be completed with the current day: keep the pause and write a full one.
 ENV_LINES=$'GF_SMS_RESTORE_BLOCK_THROUGH=07:00\n' run_case partial-limit success
 [[ $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) =~ $full_instant && $(persisted GF_DELIVERY_OVERRIDE) == Off ]]
+TEST_DIRECTORY=/tmp/update-tests/partial-limit
+[[ $(grep -c '^GF_DELIVERY_OVERRIDE=Off$' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+[[ $(grep -c '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+grep -q 'pausa de envios persistida' "$TEST_DIRECTORY/output"
 ENV_LINES=$'GF_DELIVERY_OVERRIDE=Off\nGF_SMS_RESTORE_BLOCK_THROUGH=2026-01-01T08:00:00+01:00\n' run_case complete-hold success
 [[ $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) == 2026-01-01T08:00:00+01:00 ]]
+TEST_DIRECTORY=/tmp/update-tests/complete-hold
+[[ $(grep -c '^GF_DELIVERY_OVERRIDE=Off$' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+[[ $(grep -c '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+# A failed hold write removes the staged copy: it holds secrets and must not linger in deploy/vps.
+ENV_LINES=$'GF_DELIVERY_OVERRIDE=Off\n' run_case hold-write-fails failure FAIL_MV=1
+[[ -z $(find "$TEST_DIRECTORY/deploy/vps" -mindepth 1 -maxdepth 1 -name '.env.*' -print -quit) ]]
 
 # The manual restore pause stops the sender and only then fixes the limit.
 prepare_pause() {
@@ -233,6 +267,11 @@ for case_name in pause-stop-fails pause-still-running; do
     if bash "$TEST_DIRECTORY/deploy/vps/pausar-restauro.sh" > "$TEST_DIRECTORY/output" 2>&1; then exit 1; fi
     [[ $(persisted GF_DELIVERY_OVERRIDE) == Off && $(persisted GF_SMS_RESTORE_BLOCK_THROUGH) =~ $full_instant ]]
 done
+# A repeated pause still leaves one line of each key.
+export TEST_DIRECTORY=/tmp/update-tests/pause-order
+bash "$TEST_DIRECTORY/deploy/vps/pausar-restauro.sh" >/dev/null
+[[ $(grep -c '^GF_DELIVERY_OVERRIDE=Off$' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
+[[ $(grep -c '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$TEST_DIRECTORY/deploy/vps/.env") == 1 ]]
 
 run_case patch success
 ! grep -Eq '^(stop-app|migrate|permissions|rollback)$' "$TEST_LOG"
@@ -362,4 +401,4 @@ run_case local-images success LOCAL_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
 run_case unlabeled-images success UNLABELED_IMAGES=1
 [[ $(grep -c '^prune-' "$TEST_LOG") == 3 ]]
-echo 'Atualizador: 32 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'
+echo 'Atualizador: 33 cenários verificados; PostgreSQL/proxy/volumes nunca parados ou removidos.'

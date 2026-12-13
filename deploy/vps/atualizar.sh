@@ -32,9 +32,22 @@ persist_restore_hold() {
     local target staged
     target=$(readlink -f -- .env)
     staged=$(mktemp "$target.XXXXXX")
-    cp -p -- "$target" "$staged"
-    printf '\nGF_DELIVERY_OVERRIDE=Off\nGF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$1" >> "$staged"
-    mv -f -- "$staged" "$target"
+    # Earlier lines for the same keys are dropped: repeated runs must leave exactly one of each.
+    # The staged copy holds secrets: it must not survive a failed write.
+    if ! {
+        sed -e '/^GF_DELIVERY_OVERRIDE=/d' -e '/^GF_SMS_RESTORE_BLOCK_THROUGH=/d' "$target" > "$staged" &&
+            chmod --reference="$target" "$staged" &&
+            printf '\nGF_DELIVERY_OVERRIDE=Off\nGF_SMS_RESTORE_BLOCK_THROUGH=%s\n' "$1" >> "$staged" &&
+            mv -f -- "$staged" "$target"
+    }; then
+        rm -f -- "$staged"
+        return 1
+    fi
+    echo 'Aviso: pausa de envios persistida no .env; o serviço só a remove depois de reconciliar o restauro.' >&2
+    # backup mounts ./.env as a single file: a running container would keep reading the replaced inode.
+    if [[ -n $("${compose[@]}" ps -q backup) ]]; then
+        "${compose[@]}" up -d --no-deps --no-build --force-recreate backup
+    fi
     export GF_DELIVERY_OVERRIDE=Off GF_SMS_RESTORE_BLOCK_THROUGH=$1
 }
 requested_revision=${DEPLOY_REVISION:-}
@@ -70,22 +83,25 @@ database_id=$("${compose[@]}" ps -q postgres)
 [[ -n $database_id ]] || { echo 'O PostgreSQL tem de estar em execução.' >&2; exit 1; }
 # Preserve holds created by the older one-command manual restore procedure. The pause and its limit are
 # checked apart: an earlier interrupted run may have left only the pause.
-previous_delivery=$(docker inspect --format '{{range .Config.Env}}{{if eq . "GF_DELIVERY_OVERRIDE=Off"}}Off{{end}}{{end}}' "$app_id")
+app_env=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$app_id")
+previous_delivery=$(sed -n 's/^GF_DELIVERY_OVERRIDE=//p' <<< "$app_env" | tail -n 1)
+delivery_env=${GF_DELIVERY_OVERRIDE:-}
 restore_limit=${GF_SMS_RESTORE_BLOCK_THROUGH:-}
 held=false
-if [[ $previous_delivery == Off || ${GF_DELIVERY_OVERRIDE:-} == Off ]]; then held=true; fi
+# The backend honours the override in any casing: "off" still pauses sends.
+if [[ ${previous_delivery,,} == off || ${delivery_env,,} == off ]]; then held=true; fi
 # A malformed limit cannot be trusted: keep sends paused.
 if [[ -n $restore_limit ]] && ! complete_instant "$restore_limit"; then held=true; fi
 if [[ $held == true ]]; then
     if ! complete_instant "$restore_limit"; then
         persist_restore_hold "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    elif [[ ${GF_DELIVERY_OVERRIDE:-} != Off ]]; then
+    elif [[ ${delivery_env,,} != off ]]; then
         persist_restore_hold "$restore_limit"
     fi
 fi
 previous_image=$(docker inspect --format '{{.Image}}' "$app_id")
 previous_admin_image=$(docker inspect --format '{{.Image}}' "$admin_id")
-previous_revision=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$app_id" | sed -n 's/^Deployment__Revision=//p')
+previous_revision=$(sed -n 's/^Deployment__Revision=//p' <<< "$app_env")
 [[ $previous_image =~ ^sha256:[0-9a-f]{64}$ && $previous_admin_image =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'Imagem anterior inválida.' >&2; exit 1; }
 [[ $previous_revision =~ ^[a-zA-Z0-9._-]+$ ]] || previous_revision=development
 mkdir -p .local/updates

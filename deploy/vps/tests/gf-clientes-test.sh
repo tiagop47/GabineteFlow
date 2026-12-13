@@ -356,6 +356,17 @@ awk '/^quarantine gf-cliente-beta$/ { quarantined = 1 }
      /app-start gf-cliente-beta.*delivery=active/ { active = 1; if (!quarantined) exit 1 }
      END { if (!active || !quarantined) exit 1 }' "$log"
 grep -q '^GF_SMS_RESTORE_BLOCK_THROUGH=' "$state/clientes/beta/cliente.env"
+# A malformed persisted limit refuses the resume before any service is touched.
+cp -p "$state/clientes/beta/cliente.env" "$fixture/beta.env.limit-check"
+touch "$state/clientes/beta/delivery-off"
+printf '\nGF_SMS_RESTORE_BLOCK_THROUGH=07:00\n' >> "$state/clientes/beta/cliente.env"
+: > "$log"
+must_fail retomar beta --confirmar-envios --periodo-reconciliado
+grep -Fq 'GF_SMS_RESTORE_BLOCK_THROUGH' "$fixture/stderr"
+[[ -f $state/clientes/beta/delivery-off && ! -e $state/clientes/beta/operation ]]
+if grep -Eq 'app-start|quarantine| stop ' "$log"; then exit 1; fi
+mv -f -- "$fixture/beta.env.limit-check" "$state/clientes/beta/cliente.env"
+rm -f -- "$state/clientes/beta/delivery-off"
 printf 'OK    retomar --confirmar-envios valida em Off e protege reconciliação em phase=verified\n'
 
 # 5. Update: --check-migrations downgrade block, rollback on migrate/health, phase=verified protection, batch stop.
@@ -451,6 +462,22 @@ for signal_case in 'HUP 129' 'TERM 143'; do
     if $has_real_flock; then flock -n "$state/clientes/beta/admin.lock" true; fi
     exec 6>&-
 done
+# SIGKILL skips every trap: the session reader must not keep admin.lock through fd 8.
+rm -f -- "$fixture/admin-stdin"
+mkfifo "$fixture/admin-stdin"
+exec 6<> "$fixture/admin-stdin"
+: > "$log"
+bash "$vps/gf-clientes" admin-abrir beta < "$fixture/admin-stdin" > "$fixture/stdout" 2> "$fixture/stderr" 6>&- &
+manager=$!
+for _ in {1..100}; do grep -Fxq 'Admin pronto' "$fixture/stdout" && break; sleep 0.1; done
+grep -Fxq 'Admin pronto' "$fixture/stdout"
+kill -9 "$manager"
+wait "$manager" 2>/dev/null || true
+if $has_real_flock; then
+    flock -n "$state/clientes/beta/admin.lock" true ||
+        { printf 'admin.lock ficou preso pelo leitor de sessão\n' >&2; exit 1; }
+fi
+exec 6>&-
 printf 'OK    atualizar bloqueia downgrade (--check-migrations), reverte pré-verificação e preserva phase=verified; sinais seguem o rollback e os códigos 129/130/143\n'
 
 # 6. Restore: foreign copy rejected, --check-migrations downgrade block, rollback on migrate failure, ownership/perms.
