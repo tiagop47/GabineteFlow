@@ -127,7 +127,7 @@ public sealed class AdminAccessibilityTests(AdminApiFixture factory) : IClassFix
         Assert.Contains("navigator.clipboard", script);
         Assert.Contains("data-copy", script);
         Assert.Contains("form[aria-busy=\"true\"]", script);
-        Assert.Contains("button.disabled = true", script);
+        Assert.Contains("disabledBySubmit", script);
         Assert.Contains("ArrowRight", script);
     }
 
