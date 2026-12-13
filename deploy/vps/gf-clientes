@@ -45,6 +45,11 @@ env_value() {
     fi
     printf '%s\n' "$value"
 }
+# Full date, time and explicit offset: anything shorter would be completed with the day it is read.
+complete_instant() {
+    [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,7})?(Z|[+-][0-9]{2}:[0-9]{2})$ ]] &&
+        date -d "$1" >/dev/null 2>&1
+}
 platform() {
     env -i PATH="$PATH" HOME="${HOME:-/root}" GF_VPS_STATE="$state" docker compose --project-name gf-plataforma \
         --env-file "$platform_env" -f "$directory/compose.plataforma.yaml" "$@"
@@ -740,7 +745,14 @@ resume_client() {
     if $confirm_deliveries && [[ -e $client_dir/delivery-off ]] && ! $reconciled; then
         fail "Reconcilie todo o período entre a cópia e o restauro com o fornecedor e a base preservada, incluindo envios ausentes, recusas e apagamentos perdidos. Só depois use --confirmar-envios --periodo-reconciliado."
     fi
-    if $confirm_deliveries && [[ -e $client_dir/delivery-off ]]; then require_sms_restore_block; fi
+    if $confirm_deliveries && [[ -e $client_dir/delivery-off ]]; then
+        require_sms_restore_block
+        local persisted_limit
+        persisted_limit=$(env_value GF_SMS_RESTORE_BLOCK_THROUGH "$client_env")
+        if [[ -n $persisted_limit ]] && ! complete_instant "$persisted_limit"; then
+            fail "O limite GF_SMS_RESTORE_BLOCK_THROUGH de $slug é inválido; corrija $client_env antes de retomar os envios."
+        fi
+    fi
     prepare_change retomar
     if $confirm_deliveries && $had_delivery_hold; then
         if [[ -z $(env_value GF_SMS_RESTORE_BLOCK_THROUGH "$client_env") ]]; then
@@ -817,11 +829,16 @@ admin_open() {
     # SSH keeps stdin open for the lifetime of the tunnel. The global lock is only needed at startup.
     exec 9>&-
     # Bash only runs signal traps between foreground commands, so the session is awaited instead.
-    # A background command reads /dev/null unless stdin is passed explicitly.
-    timeout 4h cat <&0 >/dev/null &
+    # A background command reads /dev/null unless stdin is passed explicitly. fd 8 is the admin
+    # lock: the session reader must not keep it after this process is gone.
+    timeout 4h cat <&0 >/dev/null 8>&- &
     admin_session=$!
     printf 'Admin pronto\n'
-    wait "$admin_session"
+    local session_status=0
+    wait "$admin_session" || session_status=$?
+    # wait reaped the PID: on_exit must not signal a recycled one.
+    admin_session=
+    return "$session_status"
 }
 on_exit() {
     local result=$?
