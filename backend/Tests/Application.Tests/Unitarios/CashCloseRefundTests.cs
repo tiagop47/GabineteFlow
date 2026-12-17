@@ -89,6 +89,7 @@ public sealed class CashCloseRefundTests
 
         var result = await new ClinicApplication(
             store.Object,
+            Mock.Of<IXdCustomerLinkRepository>(),
             xd.Object,
             clock.Object
         ).PerformBlindCashCloseAsync(
@@ -126,7 +127,12 @@ public sealed class CashCloseRefundTests
     {
         var store = new Mock<IClinicRepository>(MockBehavior.Strict);
         var xd = new Mock<IXdIntegrationService>(MockBehavior.Strict);
-        var service = new ClinicApplication(store.Object, xd.Object, TimeProvider.System);
+        var service = new ClinicApplication(
+            store.Object,
+            Mock.Of<IXdCustomerLinkRepository>(),
+            xd.Object,
+            TimeProvider.System
+        );
         await Assert.ThrowsAsync<DomainException>(() =>
             service.PerformBlindCashCloseAsync(
                 new(Guid.NewGuid(), "operator"),

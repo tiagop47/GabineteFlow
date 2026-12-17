@@ -13,8 +13,31 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class ClinicRepository
+public sealed class XdCustomerLinkRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    IHttpContextAccessor? http = null
+) : IXdCustomerLinkRepository
 {
+    internal const string ErasedXdCustomerMessage =
+        "Os dados deste cliente XD foram anonimizados a pedido do titular e não podem ser importados.";
+
+    private ClinicOrganizationScope? scope;
+
+    private ClinicOrganizationScope Scope => scope ??= new(db, http);
+
+    private IQueryable<Guid> OrganizationScope(Guid clinic) => Scope.Organizations(clinic);
+
+    private IQueryable<Patient> OrganizationPatients(Guid clinic) => Scope.Patients(clinic);
+
+    private Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
+        Scope.RequireOrganizationIdAsync(clinic, ct);
+
+    private void Audit(Guid clinic, string actor, string action, Guid resource) =>
+        db.AuditEntries.Add(new(clinic, actor, action, resource, clock.GetUtcNow()));
+
+    private Task Save(CancellationToken ct) => ClinicRepository.SaveAsync(db, ct);
+
     public async Task<IReadOnlySet<int>> GetLinkedCustomerIdsAsync(
         Guid clinic,
         Guid connectionId,
@@ -446,7 +469,7 @@ public sealed partial class ClinicRepository
             )
         )
             throw new ConflictException(ErasedXdCustomerMessage);
-        var current = await GetReferenceAsync(reference.ClinicId, reference.PatientId, ct);
+        var current = await Scope.FindReferenceAsync(reference.ClinicId, reference.PatientId, ct);
         if (current is not null)
         {
             if (
@@ -464,7 +487,7 @@ public sealed partial class ClinicRepository
             }
             throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
         }
-        await EnsureReferenceDoesNotCollideAsync(reference, ct);
+        await EnsureReferenceDoesNotCollideAsync(db, reference, ct);
         db.CustomerReferences.Add(reference);
         Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
         await Save(ct);
@@ -522,7 +545,8 @@ public sealed partial class ClinicRepository
         return true;
     }
 
-    private async Task EnsureReferenceDoesNotCollideAsync(
+    internal static async Task EnsureReferenceDoesNotCollideAsync(
+        ApplicationDbContext db,
         ExternalCustomerReference reference,
         CancellationToken ct
     )

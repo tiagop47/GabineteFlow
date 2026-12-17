@@ -19,6 +19,7 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 public sealed class ClinicApplicationTests
 {
     private readonly Mock<IClinicRepository> repository = new();
+    private readonly Mock<IXdCustomerLinkRepository> xdLinks = new();
     private readonly Mock<IXdIntegrationService> xd = new();
     private readonly ClinicContext context = new(Guid.NewGuid(), "actor");
     private static readonly DateTimeOffset Now = new(2026, 10, 4, 12, 0, 0, TimeSpan.Zero);
@@ -40,7 +41,7 @@ public sealed class ClinicApplicationTests
         repository
             .Setup(r => r.GetOrganizationIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(context.ClinicId);
-        service = new(repository.Object, xd.Object, new FixedClock());
+        service = new(repository.Object, xdLinks.Object, xd.Object, new FixedClock());
     }
 
     private void NoXdWrites() =>
@@ -511,7 +512,7 @@ public sealed class ClinicApplicationTests
         xd.SetupGet(x => x.ConnectionId).Returns(connection);
         xd.Setup(x => x.GetCustomerAsync(42, default))
             .ReturnsAsync(new XdCustomer(42, "key", "Ana", null, null, null, false));
-        repository
+        xdLinks
             .Setup(r => r.GetErasedCustomerIdsAsync(context.ClinicId, connection, default))
             .ReturnsAsync(new HashSet<int>());
         repository

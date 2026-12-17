@@ -80,19 +80,7 @@ public sealed partial class ClinicRepository
         Guid clinic,
         Guid patient,
         CancellationToken ct
-    ) =>
-        db
-            .CustomerReferences.AsNoTracking()
-            .SingleOrDefaultAsync(
-                x =>
-                    x.ClinicId == clinic
-                    && x.PatientId == patient
-                    && OrganizationScope(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")),
-                ct
-            );
-
-    private const string ErasedXdCustomerMessage =
-        "Os dados deste cliente XD foram anonimizados a pedido do titular e não podem ser importados.";
+    ) => Scope.FindReferenceAsync(clinic, patient, ct);
 
     public async Task AddPatientAsync(
         Patient patient,
@@ -120,8 +108,8 @@ public sealed partial class ClinicRepository
                     ct
                 )
             )
-                throw new ConflictException(ErasedXdCustomerMessage);
-            await EnsureReferenceDoesNotCollideAsync(reference, ct);
+                throw new ConflictException(XdCustomerLinkRepository.ErasedXdCustomerMessage);
+            await XdCustomerLinkRepository.EnsureReferenceDoesNotCollideAsync(db, reference, ct);
         }
         db.Patients.Add(patient);
         if (reference is not null)

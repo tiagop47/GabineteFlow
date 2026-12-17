@@ -41,7 +41,12 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
             Scope = scope,
             Context = new(fixture.ClinicId, "xd-contact-test"),
             Xd = xd,
-            App = new(services.GetRequiredService<IClinicRepository>(), xd.Object, TimeProvider.System),
+            App = new(
+                services.GetRequiredService<IClinicRepository>(),
+                services.GetRequiredService<IXdCustomerLinkRepository>(),
+                xd.Object,
+                TimeProvider.System
+            ),
             Db = services.GetRequiredService<ApplicationDbContext>(),
             Connection = connection,
         };

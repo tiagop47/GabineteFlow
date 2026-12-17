@@ -40,6 +40,7 @@ public static class DependencyInjection
         services.AddScoped<IDocumentSigningService, Services.DocumentSigningService>();
         services.AddScoped<IBilledTeamAgendaFilter, Services.BilledTeamAgendaFilter>();
         services.AddScoped<IClinicRepository, ClinicRepository>();
+        services.AddScoped<IXdCustomerLinkRepository, XdCustomerLinkRepository>();
         services.AddScoped<IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<IDatabaseReadiness, DatabaseReadiness>();
         services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();

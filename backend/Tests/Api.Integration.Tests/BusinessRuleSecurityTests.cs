@@ -5,6 +5,7 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Api.Team;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
@@ -635,6 +636,7 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
         var application = new GabineteFlow.Application.Services.ClinicApplication(
             repo.Object,
+            Mock.Of<IXdCustomerLinkRepository>(),
             xd.Object,
             TimeProvider.System
         );

@@ -24,30 +24,22 @@ public sealed partial class ClinicRepository(
     FiscalPlanner? fiscalPlanner = null
 ) : IClinicRepository
 {
-    public async Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
-        await OrganizationScope(clinic).Select(x => (Guid?)x).SingleOrDefaultAsync(ct)
-        ?? throw new DomainException("O gabinete não tem organização operacional definida.");
+    private ClinicOrganizationScope? scope;
+
+    public Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
+        Scope.RequireOrganizationIdAsync(clinic, ct);
 
     private bool CanAuthorizeClinicalAccess =>
         http?.HttpContext?.User.IsInRole("Admin") == true
         || http?.HttpContext?.User.IsInRole("Reception") == true;
 
-    private Guid? SessionOrganization =>
-        http?.HttpContext?.Features.Get<EstablishmentExecutionContext>()?.OrganizationId;
+    private ClinicOrganizationScope Scope => scope ??= new(db, http);
 
-    private IQueryable<Guid> OrganizationScope(Guid clinic)
-    {
-        var authorizedOrganization = SessionOrganization;
-        return db
-            .ClinicOrganizations.Where(c =>
-                c.ClinicId == clinic
-                && (authorizedOrganization == null || c.OrganizationId == authorizedOrganization)
-            )
-            .Select(c => c.OrganizationId);
-    }
+    private Guid? SessionOrganization => Scope.SessionOrganization;
 
-    private IQueryable<Patient> OrganizationPatients(Guid clinic) =>
-        db.Patients.Where(p => OrganizationScope(clinic).Contains(p.OrganizationId));
+    private IQueryable<Guid> OrganizationScope(Guid clinic) => Scope.Organizations(clinic);
+
+    private IQueryable<Patient> OrganizationPatients(Guid clinic) => Scope.Patients(clinic);
 
     private static string TaxSearch(string query) =>
         query.Length <= 30 ? Patient.NormalizeTaxNumber(query) ?? query : query;
@@ -261,7 +253,10 @@ public sealed partial class ClinicRepository(
             throw new DomainException("A máquina selecionada não existe neste gabinete ou está desativada.");
     }
 
-    private async Task Save(CancellationToken ct)
+    private Task Save(CancellationToken ct) => SaveAsync(db, ct);
+
+    /// <summary>Saves and maps database constraint violations to domain conflicts; shared with the XD link repository.</summary>
+    internal static async Task SaveAsync(ApplicationDbContext db, CancellationToken ct)
     {
         try
         {
@@ -280,7 +275,7 @@ public sealed partial class ClinicRepository(
                     }
             )
         {
-            throw new ConflictException(ErasedXdCustomerMessage);
+            throw new ConflictException(XdCustomerLinkRepository.ErasedXdCustomerMessage);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
         {
