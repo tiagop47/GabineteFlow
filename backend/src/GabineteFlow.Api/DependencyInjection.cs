@@ -478,7 +478,7 @@ public static class DependencyInjection
         app.UseRequestCorrelation();
         app.UseInternalReadiness();
         app.UseForwardedHeaders();
-        app.UseMiddleware<ExcecoesMiddleware>();
+        app.UseMiddleware<ExceptionMiddleware>();
         app.UseWhen(
             ctx => ctx.Request.Path.StartsWithSegments("/api"),
             branch =>
