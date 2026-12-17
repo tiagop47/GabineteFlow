@@ -35,7 +35,7 @@ public sealed class RequestBodyLimitKestrelTests
                 await next();
             }
         );
-        app.UseMiddleware<ExcecoesMiddleware>();
+        app.UseMiddleware<ExceptionMiddleware>();
         app.UseMiddleware<RequestBodyLimitMiddleware>();
         app.MapPost(
             "/read",

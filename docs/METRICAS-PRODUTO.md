@@ -54,7 +54,7 @@ Mapeamento determinístico:
 
 Emissão só pela interface `ITaskTelemetryCollector` e catálogo tipado `ProductMetricEventCatalog`: 26 descritores imutáveis (`EventName`, `Module`, `AllowedCoarseRoles`, `AllowedChannels`, elegibilidade de duração). HTTP por filtro/atributo `[TrackProductMetric(...)]`; workers por chamadas tipadas em `OutboxProcessor`/`XdCustomerImportService`. Proibidos literais dispersos; testes de contrato obrigatórios.
 
-Além dos dados já excluídos, proibir `TraceId` persistido, `slug` não resolvido, `query`/`search` e exceções não sanitizadas. Reutilizar pontos de `ExcecoesMiddleware`, `RequestErrorDiagnostics` (`admin.platform_errors`/`PlatformErrorSanitizer`), `AppointmentNotificationInterceptor`, `OutboxProcessor`, `ReminderRecovery`, `XdReadAdapter`. A ponte só lê padrão de rota (`RoutePattern.RawText`), estado, tipo sem mensagem, papel, âmbito e duração; retira `TraceId`, IDs de entidade e `ConnectionId` antes da fila.
+Além dos dados já excluídos, proibir `TraceId` persistido, `slug` não resolvido, `query`/`search` e exceções não sanitizadas. Reutilizar pontos de `ExceptionMiddleware`, `RequestErrorDiagnostics` (`admin.platform_errors`/`PlatformErrorSanitizer`), `AppointmentNotificationInterceptor`, `OutboxProcessor`, `ReminderRecovery`, `XdReadAdapter`. A ponte só lê padrão de rota (`RoutePattern.RawText`), estado, tipo sem mensagem, papel, âmbito e duração; retira `TraceId`, IDs de entidade e `ConnectionId` antes da fila.
 
 ### Eventos do catálogo (26 eventos)
 
