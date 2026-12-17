@@ -24,22 +24,20 @@ public sealed partial class ClinicRepository(
     FiscalPlanner? fiscalPlanner = null
 ) : IClinicRepository
 {
-    private ClinicOrganizationScope? scope;
+    private readonly ClinicOrganizationScope scope = new(db, http);
 
     public Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
-        Scope.RequireOrganizationIdAsync(clinic, ct);
+        scope.RequireOrganizationIdAsync(clinic, ct);
 
     private bool CanAuthorizeClinicalAccess =>
         http?.HttpContext?.User.IsInRole("Admin") == true
         || http?.HttpContext?.User.IsInRole("Reception") == true;
 
-    private ClinicOrganizationScope Scope => scope ??= new(db, http);
+    private Guid? SessionOrganization => scope.SessionOrganization;
 
-    private Guid? SessionOrganization => Scope.SessionOrganization;
+    private IQueryable<Guid> OrganizationScope(Guid clinic) => scope.Organizations(clinic);
 
-    private IQueryable<Guid> OrganizationScope(Guid clinic) => Scope.Organizations(clinic);
-
-    private IQueryable<Patient> OrganizationPatients(Guid clinic) => Scope.Patients(clinic);
+    private IQueryable<Patient> OrganizationPatients(Guid clinic) => scope.Patients(clinic);
 
     private static string TaxSearch(string query) =>
         query.Length <= 30 ? Patient.NormalizeTaxNumber(query) ?? query : query;
@@ -253,61 +251,5 @@ public sealed partial class ClinicRepository(
             throw new DomainException("A máquina selecionada não existe neste gabinete ou está desativada.");
     }
 
-    private Task Save(CancellationToken ct) => SaveAsync(db, ct);
-
-    /// <summary>Saves and maps database constraint violations to domain conflicts; shared with the XD link repository.</summary>
-    internal static async Task SaveAsync(ApplicationDbContext db, CancellationToken ct)
-    {
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            throw new StaleVersionException();
-        }
-        catch (DbUpdateException ex)
-            when (ex.InnerException
-                    is PostgresException
-                    {
-                        SqlState: "23514",
-                        ConstraintName: "customer_reference_not_erased"
-                    }
-            )
-        {
-            throw new ConflictException(XdCustomerLinkRepository.ErasedXdCustomerMessage);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
-        {
-            throw new ConflictException(UniqueConstraintMessage(ex));
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23P01" })
-        {
-            throw new ConflictException(AppointmentConflictMessage(ex));
-        }
-    }
-
-    internal const string ClinicalRecordIdempotencyConflictMessage =
-        "Idempotency-Key já usada com dados diferentes.";
-
-    internal static bool IsClinicalRecordSubmissionConflict(DbUpdateException exception) =>
-        exception.InnerException
-            is PostgresException { SqlState: "23505", ConstraintName: "PK_ClinicalRecordSubmissions" };
-
-    internal static string UniqueConstraintMessage(DbUpdateException exception) =>
-        IsClinicalRecordSubmissionConflict(exception)
-            ? ClinicalRecordIdempotencyConflictMessage
-            : "Já existe uma associação para esta ficha ou cliente XD.";
-
-    private static string AppointmentConflictMessage(DbUpdateException exception) =>
-        (exception.InnerException as PostgresException)?.ConstraintName switch
-        {
-            "appointment_patient_overlap" =>
-                "Este cliente já tem outra marcação neste horário na organização.",
-            "appointment_practitioner_overlap" or "appointment_staff_overlap" =>
-                "Este funcionário já tem outra marcação neste horário.",
-            "appointment_equipment_overlap" => "A máquina deste serviço já está ocupada neste horário.",
-            _ =>
-                "Não foi possível guardar a marcação devido a um conflito. Atualize a agenda antes de tentar novamente.",
-        };
+    private Task Save(CancellationToken ct) => ClinicPersistence.SaveAsync(db, ct);
 }
