@@ -81,6 +81,7 @@ public sealed class CashAndConcurrencyUnitTests
 
         var result = await new ClinicApplication(
             store.Object,
+            Mock.Of<IXdCustomerLinkRepository>(),
             xd.Object,
             clock.Object
         ).PerformBlindCashCloseAsync(context, new("2031-04-15", 0, 0, 0, null), default);
@@ -97,11 +98,12 @@ public sealed class CashAndConcurrencyUnitTests
         var connectionId = Guid.NewGuid();
         var context = new ClinicContext(clinicId, "operator");
         var store = new Mock<IClinicRepository>();
+        var xdLinks = new Mock<IXdCustomerLinkRepository>();
         var xd = new Mock<IXdIntegrationService>();
         xd.SetupGet(x => x.ConnectionId).Returns(connectionId);
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true));
         store.Setup(x => x.GetOrganizationIdAsync(clinicId, default)).ReturnsAsync(orgId);
-        store
+        xdLinks
             .Setup(x =>
                 x.TryAcquireXdSyncLeaseAsync(
                     orgId,
@@ -113,12 +115,12 @@ public sealed class CashAndConcurrencyUnitTests
             )
             .ReturnsAsync(false);
 
-        var app = new ClinicApplication(store.Object, xd.Object, TimeProvider.System);
+        var app = new ClinicApplication(store.Object, xdLinks.Object, xd.Object, TimeProvider.System);
         await Assert.ThrowsAsync<ConflictException>(() => app.SyncAllXdCustomersAsync(context, default));
         xd.Verify(x => x.GetAllCustomersAsync(It.IsAny<CancellationToken>()), Times.Never);
 
         // When lease is acquired and XD fails, the lease must still be released in finally.
-        store
+        xdLinks
             .Setup(x =>
                 x.TryAcquireXdSyncLeaseAsync(
                     orgId,
@@ -132,7 +134,7 @@ public sealed class CashAndConcurrencyUnitTests
         xd.Setup(x => x.GetAllCustomersAsync(default)).ThrowsAsync(new XdUnavailableException());
 
         await Assert.ThrowsAsync<XdUnavailableException>(() => app.SyncAllXdCustomersAsync(context, default));
-        store.Verify(
+        xdLinks.Verify(
             x =>
                 x.ReleaseXdSyncLeaseAsync(
                     orgId,

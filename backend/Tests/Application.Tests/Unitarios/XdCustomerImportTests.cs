@@ -12,6 +12,7 @@ public sealed class XdCustomerImportTests
 {
     private static readonly Guid Connection = Guid.NewGuid();
     private readonly Mock<IClinicRepository> store = new();
+    private readonly Mock<IXdCustomerLinkRepository> xdLinks = new();
     private readonly Mock<IXdIntegrationService> xd = new();
     private readonly ClinicContext context = new(Guid.NewGuid(), "actor");
     private readonly List<(Patient patient, ExternalCustomerReference reference)> created = [];
@@ -30,7 +31,7 @@ public sealed class XdCustomerImportTests
         store
             .Setup(x => x.GetOrganizationIdAsync(context.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Guid.NewGuid());
-        store
+        xdLinks
             .Setup(x =>
                 x.TryAcquireXdSyncLeaseAsync(
                     It.IsAny<Guid>(),
@@ -41,7 +42,7 @@ public sealed class XdCustomerImportTests
                 )
             )
             .ReturnsAsync(true);
-        store
+        xdLinks
             .Setup(x =>
                 x.ReleaseXdSyncLeaseAsync(
                     It.IsAny<Guid>(),
@@ -51,28 +52,28 @@ public sealed class XdCustomerImportTests
                 )
             )
             .Returns(Task.CompletedTask);
-        store
+        xdLinks
             .Setup(x =>
                 x.GetLinkedCustomerIdsAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new HashSet<int>());
-        store
+        xdLinks
             .Setup(x =>
                 x.GetLinkedCustomerKeysAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new HashSet<string>());
-        store
+        xdLinks
             .Setup(x =>
                 x.GetErasedCustomerIdsAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(() => erased);
-        store
+        xdLinks
             .Setup(x => x.GetXdContactLinksAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() => links);
-        store
+        xdLinks
             .Setup(x => x.XdContactIssuesAsync(context.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        store
+        xdLinks
             .Setup(x =>
                 x.ApplyXdContactAsync(
                     context,
@@ -99,7 +100,7 @@ public sealed class XdCustomerImportTests
                     return true;
                 }
             );
-        store
+        xdLinks
             .Setup(x =>
                 x.AuditXdContactWriteAsync(
                     context,
@@ -112,7 +113,7 @@ public sealed class XdCustomerImportTests
                 (_, patientId, field, _) => auditedWrites.Add((patientId, field))
             )
             .Returns(Task.CompletedTask);
-        store
+        xdLinks
             .Setup(x =>
                 x.AddPatientsBatchAsync(
                     It.IsAny<IReadOnlyList<(Patient, ExternalCustomerReference)>>(),
@@ -124,7 +125,7 @@ public sealed class XdCustomerImportTests
                 (items, _, _) => created.AddRange(items)
             )
             .Returns(Task.CompletedTask);
-        store
+        xdLinks
             .Setup(x =>
                 x.LinkCustomersAsync(
                     It.IsAny<IReadOnlyCollection<ExternalCustomerReference>>(),
@@ -136,7 +137,7 @@ public sealed class XdCustomerImportTests
                 (references, _, _) => linked.AddRange(references)
             )
             .Returns(Task.CompletedTask);
-        service = new(store.Object, xd.Object, TimeProvider.System);
+        service = new(store.Object, xdLinks.Object, xd.Object, TimeProvider.System);
     }
 
     private static XdCustomer Customer(int id, string? tax = null, string? phone = null) =>
@@ -145,7 +146,7 @@ public sealed class XdCustomerImportTests
     private async Task<XdSyncResult> Import(XdMatchCandidate[] local, params XdCustomer[] customers)
     {
         xd.Setup(x => x.GetAllCustomersAsync(It.IsAny<CancellationToken>())).ReturnsAsync(customers);
-        store
+        xdLinks
             .Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(local);
         return await service.SyncAllXdCustomersAsync(context, CancellationToken.None);
@@ -174,7 +175,7 @@ public sealed class XdCustomerImportTests
         Assert.Equal(1, page.TotalCount);
         Assert.Equal(local, Assert.Single(matches));
         NoWrites();
-        store.Verify(
+        xdLinks.Verify(
             x =>
                 x.AddPatientsBatchAsync(
                     It.IsAny<IReadOnlyList<(Patient, ExternalCustomerReference)>>(),
@@ -295,7 +296,7 @@ public sealed class XdCustomerImportTests
         WritingOn();
         var link = Linked("912000002", "912000001");
         var savedBeforeCall = false;
-        store
+        xdLinks
             .Setup(x =>
                 x.SaveXdContactStatesAsync(
                     It.IsAny<IReadOnlyCollection<XdContactState>>(),
@@ -392,7 +393,7 @@ public sealed class XdCustomerImportTests
 
         NoWrites();
         Assert.Equal("912000001", link.States[0].Synced);
-        store.Verify(
+        xdLinks.Verify(
             x =>
                 x.ApplyXdContactAsync(
                     It.IsAny<ClinicContext>(),
@@ -420,10 +421,10 @@ public sealed class XdCustomerImportTests
         xd.Setup(x => x.GetAllCustomersAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([Customer(1), Customer(2, "123456789")]);
         var patient = Guid.NewGuid();
-        store
+        xdLinks
             .Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new(patient, "123456789", null, true, false)]);
-        store
+        xdLinks
             .Setup(x =>
                 x.PatientsNotInXdAsync(context.ClinicId, Connection, 1, 1, It.IsAny<CancellationToken>())
             )
@@ -435,7 +436,7 @@ public sealed class XdCustomerImportTests
         Assert.Equal(64, preview.PlanToken.Length);
         Assert.Empty(created);
         Assert.Empty(linked);
-        store.Verify(
+        xdLinks.Verify(
             x =>
                 x.AddPatientsBatchAsync(
                     It.IsAny<IReadOnlyList<(Patient, ExternalCustomerReference)>>(),
@@ -454,8 +455,8 @@ public sealed class XdCustomerImportTests
         links[0] = link with { Email = null };
         xd.Setup(x => x.GetAllCustomersAsync(default))
             .ReturnsAsync([Customer(1, phone: "912000001") with { Email = "teste@example.test" }]);
-        store.Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, default)).ReturnsAsync([]);
-        store
+        xdLinks.Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, default)).ReturnsAsync([]);
+        xdLinks
             .Setup(x => x.PatientsNotInXdAsync(context.ClinicId, Connection, 1, 1, default))
             .ReturnsAsync(new PagedResult<PatientView>([], 1, 1, 0));
         var stateBefore = link.States[0].Fingerprint();
@@ -476,8 +477,8 @@ public sealed class XdCustomerImportTests
         WriteWill(XdContactWriteOutcome.Written);
         var link = Linked("912000002", "912000001");
         xd.Setup(x => x.GetAllCustomersAsync(default)).ReturnsAsync([Customer(1, phone: "912000001")]);
-        store.Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, default)).ReturnsAsync([]);
-        store
+        xdLinks.Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, default)).ReturnsAsync([]);
+        xdLinks
             .Setup(x => x.PatientsNotInXdAsync(context.ClinicId, Connection, 1, 1, default))
             .ReturnsAsync(new PagedResult<PatientView>([], 1, 1, 0));
 
@@ -488,7 +489,7 @@ public sealed class XdCustomerImportTests
         );
         Assert.Equal("XdSyncPlanChanged", error.Code);
         NoWrites();
-        store.Verify(
+        xdLinks.Verify(
             x =>
                 x.SaveXdContactStatesAsync(
                     It.IsAny<IReadOnlyCollection<XdContactState>>(),
@@ -588,7 +589,7 @@ public sealed class XdCustomerImportTests
     [Fact]
     public async Task Repeating_the_import_with_everything_linked_writes_nothing()
     {
-        store
+        xdLinks
             .Setup(x =>
                 x.GetLinkedCustomerIdsAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
             )
@@ -617,7 +618,7 @@ public sealed class XdCustomerImportTests
     [Fact]
     public async Task Colliding_or_already_linked_xd_keys_are_skipped_for_review_instead_of_fabricating_keys()
     {
-        store
+        xdLinks
             .Setup(x =>
                 x.GetLinkedCustomerKeysAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
             )
@@ -656,12 +657,12 @@ public sealed class XdCustomerImportTests
     [Fact]
     public async Task Manual_import_and_link_reject_already_linked_customer_id_or_key_with_conflict()
     {
-        store
+        xdLinks
             .Setup(x =>
                 x.GetLinkedCustomerIdsAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new HashSet<int> { 50 });
-        store
+        xdLinks
             .Setup(x =>
                 x.GetLinkedCustomerKeysAsync(context.ClinicId, Connection, It.IsAny<CancellationToken>())
             )
@@ -699,7 +700,7 @@ public sealed class XdCustomerImportTests
                 ),
             Times.Never
         );
-        store.Verify(
+        xdLinks.Verify(
             x =>
                 x.LinkCustomerAsync(
                     It.IsAny<ExternalCustomerReference>(),
@@ -738,7 +739,7 @@ public sealed class XdCustomerImportTests
         await Assert.ThrowsAsync<ConflictException>(() =>
             service.LinkPatientAsync(context, patient.Id, 61, CancellationToken.None)
         );
-        store.Verify(
+        xdLinks.Verify(
             x =>
                 x.LinkCustomerAsync(
                     It.IsAny<ExternalCustomerReference>(),

@@ -649,8 +649,8 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
 
         await using var dbA = AppDb();
         await using var dbB = AppDb();
-        var repoA = new ClinicRepository(dbA, clock);
-        var repoB = new ClinicRepository(dbB, clock);
+        var repoA = new XdCustomerLinkRepository(dbA, clock);
+        var repoB = new XdCustomerLinkRepository(dbB, clock);
 
         var acquired = await Task.WhenAll(
             repoA.TryAcquireXdSyncLeaseAsync(orgId, connId, "worker-a", TimeSpan.FromMinutes(5), default),
@@ -723,7 +723,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             now
         );
         var importTask = Record.ExceptionAsync(() =>
-            new ClinicRepository(importDb, clock).AddPatientsBatchAsync(
+            new XdCustomerLinkRepository(importDb, clock).AddPatientsBatchAsync(
                 [(duplicate, duplicateRef)],
                 "xd-sync",
                 default
@@ -808,7 +808,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         await using (var resolveDb2 = AppDb())
         {
             var r1 = Record.ExceptionAsync(() =>
-                new ClinicRepository(resolveDb1, clock).ResolveXdContactIssueAsync(
+                new XdCustomerLinkRepository(resolveDb1, clock).ResolveXdContactIssueAsync(
                     context,
                     contactState.Id,
                     useXd: true,
@@ -818,7 +818,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             );
             await resolvePause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
             var r2 = Record.ExceptionAsync(() =>
-                new ClinicRepository(resolveDb2, clock).ResolveXdContactIssueAsync(
+                new XdCustomerLinkRepository(resolveDb2, clock).ResolveXdContactIssueAsync(
                     context,
                     contactState.Id,
                     useXd: false,
@@ -838,7 +838,10 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         await using (var staleSaveDb = AppDb())
         {
             await Assert.ThrowsAsync<StaleVersionException>(() =>
-                new ClinicRepository(staleSaveDb, clock).SaveXdContactStatesAsync([syncSnapshot], default)
+                new XdCustomerLinkRepository(staleSaveDb, clock).SaveXdContactStatesAsync(
+                    [syncSnapshot],
+                    default
+                )
             );
         }
 
