@@ -12,6 +12,7 @@ namespace GabineteFlow.Application.Services;
 public sealed partial class ClinicApplication : IClinicApplicationService
 {
     private readonly IClinicRepository store;
+    private readonly IXdCustomerLinkRepository xdLinks;
     private readonly IXdIntegrationService xd;
     private readonly TimeProvider clock;
     private readonly IOrganizationModules? modules;
@@ -30,6 +31,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     )
         : this(
             store,
+            xdLinks,
             xd,
             clock,
             modules,
@@ -41,6 +43,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
 
     public ClinicApplication(
         IClinicRepository store,
+        IXdCustomerLinkRepository xdLinks,
         IXdIntegrationService xd,
         TimeProvider clock,
         IOrganizationModules? modules,
@@ -51,6 +54,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     )
     {
         this.store = store;
+        this.xdLinks = xdLinks;
         this.xd = xd;
         this.clock = clock;
         this.modules = modules;
@@ -249,7 +253,9 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         CancellationToken ct
     )
     {
-        var customer = await xdCustomerSync.UnlinkedCustomerAsync(context.ClinicId, customerId, ct);
+        var customer = await VerifiedCustomer(context.ClinicId, customerId, ct);
+        var key = Rules.Text(customer.Key, 50, "Chave XD");
+        await EnsureXdCustomerNotLinkedAsync(context.ClinicId, customer.Id, key, ct);
         var patient = await NewPatient(
             context.ClinicId,
             new(customer.Name, customer.Email, customer.Phone, customer.TaxNumber),
@@ -259,12 +265,87 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         return patient.ToDto();
     }
 
-    public Task LinkPatientAsync(
+    public async Task LinkPatientAsync(
         ClinicContext context,
         Guid patientId,
         int customerId,
         CancellationToken ct
-    ) => xdCustomerSync.LinkPatientAsync(context, patientId, customerId, ct);
+    )
+    {
+        Rules.Identifier(patientId, "Cliente");
+        if (customerId <= 0)
+            throw new DomainException("Identificador XD inválido.");
+        var patient =
+            await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
+        if (!patient.Active)
+            throw new DomainException("O cliente está inativo.");
+        var customer = await VerifiedCustomer(context.ClinicId, customerId, ct);
+        var key = Rules.Text(customer.Key, 50, "Chave XD");
+        if (
+            !string.IsNullOrEmpty(patient.TaxNumber)
+            && !string.IsNullOrEmpty(customer.TaxNumber)
+            && !string.Equals(
+                patient.TaxNumber.Trim(),
+                customer.TaxNumber.Trim(),
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            throw new ConflictException(
+                "O NIF do cliente difere do registo XD. Reveja a identificação antes de associar."
+            );
+        var current = await store.GetReferenceAsync(context.ClinicId, patientId, ct);
+        if (current is not null)
+        {
+            if (
+                current.ConnectionId == xd.ConnectionId
+                && current.CustomerId == customer.Id
+                && string.Equals(current.CustomerKey, key, StringComparison.OrdinalIgnoreCase)
+            )
+                return;
+            throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
+        }
+        await EnsureXdCustomerNotLinkedAsync(context.ClinicId, customer.Id, key, ct);
+        await xdLinks.LinkCustomerAsync(
+            Reference(context.ClinicId, patientId, customer),
+            context.ActorId,
+            ct
+        );
+    }
+
+    private async Task EnsureXdCustomerNotLinkedAsync(
+        Guid clinicId,
+        int customerId,
+        string customerKey,
+        CancellationToken ct
+    )
+    {
+        var linkedIds = await xdLinks.GetLinkedCustomerIdsAsync(clinicId, xd.ConnectionId, ct);
+        if (linkedIds is not null && linkedIds.Contains(customerId))
+            throw new ConflictException("Este cliente XD já está associado a uma ficha neste gabinete.");
+        var linkedKeys = await xdLinks.GetLinkedCustomerKeysAsync(clinicId, xd.ConnectionId, ct);
+        if (
+            linkedKeys is not null
+            && linkedKeys.Any(x => string.Equals(x, customerKey, StringComparison.OrdinalIgnoreCase))
+        )
+            throw new ConflictException(
+                "Já existe uma ficha associada à mesma chave de cliente XD neste gabinete."
+            );
+    }
+
+    private async Task<XdCustomer> VerifiedCustomer(Guid clinicId, int id, CancellationToken ct)
+    {
+        if (id <= 0)
+            throw new DomainException("Identificador XD inválido.");
+        var customer = await xd.GetCustomerAsync(id, ct) ?? throw new NotFoundException();
+        if (customer.Inactive)
+            throw new ConflictException("O cliente XD está inativo.");
+        var erased = await xdLinks.GetErasedCustomerIdsAsync(clinicId, xd.ConnectionId, ct);
+        if (erased.Contains(id))
+            throw new ConflictException(
+                "Os dados deste cliente XD foram anonimizados a pedido do titular e não podem ser importados."
+            );
+        return customer;
+    }
 
     public Task<XdSyncResult> SyncAllXdCustomersAsync(
         ClinicContext context,
