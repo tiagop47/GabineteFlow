@@ -52,20 +52,20 @@ public sealed class ModelTests
             )
         );
 
-        Assert.True(ClinicRepository.IsClinicalRecordSubmissionConflict(clinicalViolation));
+        Assert.True(ClinicPersistence.IsClinicalRecordSubmissionConflict(clinicalViolation));
         Assert.Equal(
-            ClinicRepository.ClinicalRecordIdempotencyConflictMessage,
-            ClinicRepository.UniqueConstraintMessage(clinicalViolation)
+            ClinicPersistence.ClinicalRecordIdempotencyConflictMessage,
+            ClinicPersistence.UniqueConstraintMessage(clinicalViolation)
         );
         Assert.DoesNotContain(
             "ficha ou cliente XD",
-            ClinicRepository.UniqueConstraintMessage(clinicalViolation)
+            ClinicPersistence.UniqueConstraintMessage(clinicalViolation)
         );
 
-        Assert.False(ClinicRepository.IsClinicalRecordSubmissionConflict(otherViolation));
+        Assert.False(ClinicPersistence.IsClinicalRecordSubmissionConflict(otherViolation));
         Assert.Equal(
             "Já existe uma associação para esta ficha ou cliente XD.",
-            ClinicRepository.UniqueConstraintMessage(otherViolation)
+            ClinicPersistence.UniqueConstraintMessage(otherViolation)
         );
     }
 }
