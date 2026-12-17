@@ -80,7 +80,7 @@ public sealed partial class ClinicRepository
         Guid clinic,
         Guid patient,
         CancellationToken ct
-    ) => Scope.FindReferenceAsync(clinic, patient, ct);
+    ) => XdCustomerReferenceGuard.FindAsync(db, scope, clinic, patient, ct);
 
     public async Task AddPatientAsync(
         Patient patient,
@@ -108,8 +108,8 @@ public sealed partial class ClinicRepository
                     ct
                 )
             )
-                throw new ConflictException(XdCustomerLinkRepository.ErasedXdCustomerMessage);
-            await XdCustomerLinkRepository.EnsureReferenceDoesNotCollideAsync(db, reference, ct);
+                throw new ConflictException(XdCustomerReferenceGuard.ErasedXdCustomerMessage);
+            await XdCustomerReferenceGuard.EnsureNoCollisionAsync(db, reference, ct);
         }
         db.Patients.Add(patient);
         if (reference is not null)
