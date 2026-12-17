@@ -3,38 +3,20 @@ using GabineteFlow.Domain.Entities;
 
 namespace GabineteFlow.Application.Abstractions;
 
-/// <summary>Persistence of the links between local patients and XD customers, contact sync state and the sync lease.</summary>
+/// <summary>Persistence of links between patients and XD customers, XD contact sync state and the sync lease.</summary>
 public interface IXdCustomerLinkRepository
 {
-    /// <summary>
-    /// Obtém o conjunto de IDs numéricos de clientes XD já vinculados a pacientes deste gabinete.
-    /// Utilizado para evitar importações em duplicado.
-    /// </summary>
-    /// <param name="clinic">Identificador do gabinete.</param>
-    /// <param name="connectionId">Identificador da ligação XD.</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Conjunto de IDs de clientes já vinculados.</returns>
+    /// <summary>XD customer ids already linked to a patient of this clinic on this connection.</summary>
     Task<IReadOnlySet<int>> GetLinkedCustomerIdsAsync(Guid clinic, Guid connectionId, CancellationToken ct);
 
-    /// <summary>
-    /// Obtém o conjunto de chaves textuais de clientes XD já vinculados.
-    /// </summary>
-    /// <param name="clinic">Identificador do gabinete.</param>
-    /// <param name="connectionId">Identificador da ligação XD.</param>
-    /// <param name="ct">Token de cancelamento.</param>
-    /// <returns>Conjunto de chaves de clientes já vinculados.</returns>
+    /// <summary>Same as the ids, by customer key (compared case-insensitively).</summary>
     Task<IReadOnlySet<string>> GetLinkedCustomerKeysAsync(
         Guid clinic,
         Guid connectionId,
         CancellationToken ct
     );
 
-    /// <summary>
-    /// Insere múltiplos pacientes e respetivas referências externas em lote (batch insert transacional).
-    /// </summary>
-    /// <param name="items">Lista de pares contendo paciente e referência externa.</param>
-    /// <param name="actor">Identificador do utilizador executor.</param>
-    /// <param name="ct">Token de cancelamento.</param>
+    /// <summary>Inserts patients and their XD references in one transaction: all or none.</summary>
     Task AddPatientsBatchAsync(
         IReadOnlyList<(Patient patient, ExternalCustomerReference reference)> items,
         string actor,
@@ -42,11 +24,9 @@ public interface IXdCustomerLinkRepository
     );
 
     /// <summary>
-    /// Cria ou atualiza o vínculo de um paciente local a um cliente externo do XD.
+    /// Links a patient to an XD customer. Repeating the same link is a no-op; a patient already linked to
+    /// another customer, or a customer already linked elsewhere, throws <c>ConflictException</c>.
     /// </summary>
-    /// <param name="reference">Referência com identificadores locais e remotos.</param>
-    /// <param name="actor">Identificador do utilizador executor.</param>
-    /// <param name="ct">Token de cancelamento.</param>
     Task LinkCustomerAsync(ExternalCustomerReference reference, string actor, CancellationToken ct);
 
     /// <summary>Links many patients in one write: nothing here may depend on the number of links.</summary>
@@ -67,8 +47,10 @@ public interface IXdCustomerLinkRepository
 
     Task SaveXdContactStatesAsync(IReadOnlyCollection<XdContactState> states, CancellationToken ct);
 
-    /// <summary>Copies a value from the XD to the record, with its state, unless reception changed the record
-    /// meanwhile; then nothing is saved and the next pass decides again.</summary>
+    /// <summary>
+    /// Copies a value from the XD to the record, with its state, unless reception changed the record
+    /// meanwhile; then nothing is saved and the next pass decides again.
+    /// </summary>
     Task<bool> ApplyXdContactAsync(
         ClinicContext context,
         Guid patientId,
@@ -98,6 +80,7 @@ public interface IXdCustomerLinkRepository
         CancellationToken ct
     );
 
+    /// <summary>Takes the sync lease for the connection; false while another owner holds it.</summary>
     Task<bool> TryAcquireXdSyncLeaseAsync(
         Guid organizationId,
         Guid connectionId,

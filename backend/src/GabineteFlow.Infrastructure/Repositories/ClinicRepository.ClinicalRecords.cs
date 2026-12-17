@@ -125,7 +125,7 @@ public sealed partial class ClinicRepository
         if (existing is not null)
         {
             if (existing.RequestHash != requestHash)
-                throw new ConflictException(ClinicalRecordIdempotencyConflictMessage);
+                throw new ConflictException(ClinicPersistence.ClinicalRecordIdempotencyConflictMessage);
             var replay =
                 await GetClinicalRecordAsync(context.ClinicId, existing.ClinicalRecordId, ct)
                 ?? throw new NotFoundException();
@@ -144,10 +144,10 @@ public sealed partial class ClinicRepository
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateException ex) when (IsClinicalRecordSubmissionConflict(ex))
+        catch (DbUpdateException ex) when (ClinicPersistence.IsClinicalRecordSubmissionConflict(ex))
         {
             if (transaction is null)
-                throw new ConflictException(ClinicalRecordIdempotencyConflictMessage);
+                throw new ConflictException(ClinicPersistence.ClinicalRecordIdempotencyConflictMessage);
             await transaction.RollbackAsync(ct);
             db.ChangeTracker.Clear();
             var raced = await FindClinicalRecordSubmissionAsync(context, keyHash, ct);
@@ -156,7 +156,7 @@ public sealed partial class ClinicRepository
                 return await GetClinicalRecordAsync(context.ClinicId, raced.ClinicalRecordId, ct)
                     ?? throw new NotFoundException();
             }
-            throw new ConflictException(ClinicalRecordIdempotencyConflictMessage);
+            throw new ConflictException(ClinicPersistence.ClinicalRecordIdempotencyConflictMessage);
         }
 
         var record =

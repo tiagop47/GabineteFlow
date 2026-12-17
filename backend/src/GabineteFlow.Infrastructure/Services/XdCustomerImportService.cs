@@ -79,8 +79,8 @@ public sealed class XdCustomerImportService(
         // The first import is a person's decision, after seeing the preview: until a record is linked, wait.
         if ((await links.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct)).Count == 0)
             return false;
-        var application = new ClinicApplication(store, links, xd, clock);
-        return await TrySyncAsync(() => application.SyncAllXdCustomersAsync(context, ct));
+        var sync = new XdCustomerSyncApplicationService(store, links, xd, clock);
+        return await TrySyncAsync(() => sync.SyncAllXdCustomersAsync(context, ct));
     }
 
     internal static async Task<bool> TrySyncAsync(Func<Task> sync)

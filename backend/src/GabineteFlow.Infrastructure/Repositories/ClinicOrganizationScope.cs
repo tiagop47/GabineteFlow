@@ -33,19 +33,4 @@ internal sealed class ClinicOrganizationScope(ApplicationDbContext db, IHttpCont
 
     public IQueryable<Patient> Patients(Guid clinic) =>
         db.Patients.Where(p => Organizations(clinic).Contains(p.OrganizationId));
-
-    public Task<ExternalCustomerReference?> FindReferenceAsync(
-        Guid clinic,
-        Guid patient,
-        CancellationToken ct
-    ) =>
-        db
-            .CustomerReferences.AsNoTracking()
-            .SingleOrDefaultAsync(
-                x =>
-                    x.ClinicId == clinic
-                    && x.PatientId == patient
-                    && Organizations(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")),
-                ct
-            );
 }

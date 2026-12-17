@@ -311,6 +311,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(
             sp.GetRequiredService<IClinicRepository>(),
+            sp.GetRequiredService<IXdCustomerLinkRepository>(),
             sp.GetRequiredService<IXdIntegrationService>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetService<IOrganizationModules>(),
