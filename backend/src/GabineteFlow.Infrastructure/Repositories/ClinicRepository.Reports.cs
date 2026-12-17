@@ -104,8 +104,24 @@ public sealed partial class ClinicRepository
             System.Data.IsolationLevel.RepeatableRead,
             ct
         );
-        // Only movements that feed CashRegisterSummary.TotalIncome: incomes and sale refunds.
-        var movements = await (
+        var movements = await LoadDailySummaryMovementsAsync(clinic, date, from, to, ct);
+        var sales = await LoadDailySummarySalesAsync(clinic, movements, ct);
+        var appointments = await LoadDailySummaryAppointmentsAsync(clinic, movements, ct);
+        var netPackSessions = await SumNetPackSessionsAsync(clinic, from, to, ct);
+
+        await transaction.CommitAsync(ct);
+        return new DailySummarySnapshot(movements, sales, appointments, netPackSessions);
+    }
+
+    // Only movements that feed CashRegisterSummary.TotalIncome: incomes and sale refunds.
+    private Task<List<DailySummaryMovementRow>> LoadDailySummaryMovementsAsync(
+        Guid clinic,
+        DateOnly date,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct
+    ) =>
+        (
             from m in db.CashMovements.AsNoTracking()
             where
                 m.ClinicId == clinic
@@ -140,83 +156,101 @@ public sealed partial class ClinicRepository
             )
         ).ToListAsync(ct);
 
+    private async Task<List<DailySummarySale>> LoadDailySummarySalesAsync(
+        Guid clinic,
+        List<DailySummaryMovementRow> movements,
+        CancellationToken ct
+    )
+    {
         var saleIds = movements
             .Where(m => m.SaleId is not null)
             .Select(m => m.SaleId!.Value)
             .Distinct()
             .ToList();
-        var sales = new List<DailySummarySale>();
-        if (saleIds.Count > 0)
-        {
-            var packLines = await db
-                .PatientSessionPacks.AsNoTracking()
-                .Where(x => x.ClinicId == clinic && saleIds.Contains(x.SaleId))
-                .Select(x => new { x.SaleId, x.SaleLineId })
-                .ToListAsync(ct);
-            var packLineKeys = packLines.Select(x => (x.SaleId, x.SaleLineId)).ToHashSet();
-            var rows = await db
-                .Sales.AsNoTracking()
-                .Where(s => s.ClinicId == clinic && saleIds.Contains(s.Id))
-                .Select(s => new
-                {
-                    s.Id,
-                    Lines = s
-                        .Lines.OrderBy(l => l.Name)
-                        .Select(l => new
-                        {
-                            l.Id,
-                            l.Name,
-                            l.Quantity,
-                            l.LineTotal,
-                        })
-                        .ToList(),
-                })
-                .AsSplitQuery()
-                .ToListAsync(ct);
-            sales.AddRange(
-                rows.Select(s => new DailySummarySale(
-                    s.Id,
-                    s.Lines.Select(l => new DailySummarySaleLine(
-                            l.Id,
-                            l.Name,
-                            l.Quantity,
-                            l.LineTotal,
-                            packLineKeys.Contains((s.Id, l.Id))
-                        ))
-                        .ToList()
-                ))
-            );
-        }
+        if (saleIds.Count == 0)
+            return [];
 
+        var packLines = await db
+            .PatientSessionPacks.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && saleIds.Contains(x.SaleId))
+            .Select(x => new { x.SaleId, x.SaleLineId })
+            .ToListAsync(ct);
+        var packLineKeys = packLines.Select(x => (x.SaleId, x.SaleLineId)).ToHashSet();
+        var rows = await db
+            .Sales.AsNoTracking()
+            .Where(s => s.ClinicId == clinic && saleIds.Contains(s.Id))
+            .Select(s => new
+            {
+                s.Id,
+                Lines = s
+                    .Lines.OrderBy(l => l.Name)
+                    .Select(l => new
+                    {
+                        l.Id,
+                        l.Name,
+                        l.Quantity,
+                        l.LineTotal,
+                    })
+                    .ToList(),
+            })
+            .AsSplitQuery()
+            .ToListAsync(ct);
+        return rows.Select(s => new DailySummarySale(
+                s.Id,
+                s.Lines.Select(l => new DailySummarySaleLine(
+                        l.Id,
+                        l.Name,
+                        l.Quantity,
+                        l.LineTotal,
+                        packLineKeys.Contains((s.Id, l.Id))
+                    ))
+                    .ToList()
+            ))
+            .ToList();
+    }
+
+    private async Task<List<DailySummaryAppointment>> LoadDailySummaryAppointmentsAsync(
+        Guid clinic,
+        List<DailySummaryMovementRow> movements,
+        CancellationToken ct
+    )
+    {
         var appointmentIds = movements
             .Where(m => m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income)
             .Select(m => m.AppointmentId)
             .OfType<Guid>()
             .Distinct()
             .ToList();
-        var appointments =
-            appointmentIds.Count == 0
-                ? new List<DailySummaryAppointment>()
-                : await (
-                    from a in db.Appointments.AsNoTracking()
-                    where a.ClinicId == clinic && appointmentIds.Contains(a.Id)
-                    join p in db.Patients.AsNoTracking()
-                        on new { OrganizationId = a.OrganizationId, Id = a.PatientId } equals new
-                        {
-                            p.OrganizationId,
-                            Id = p.Id,
-                        }
-                        into pGroup
-                    from patient in pGroup.DefaultIfEmpty()
-                    select new DailySummaryAppointment(
-                        a.Id,
-                        a.ServiceName,
-                        a.PatientId,
-                        patient != null ? patient.Name : null
-                    )
-                ).ToListAsync(ct);
+        if (appointmentIds.Count == 0)
+            return [];
 
-        var netPackSessions = await db
+        return await (
+            from a in db.Appointments.AsNoTracking()
+            where a.ClinicId == clinic && appointmentIds.Contains(a.Id)
+            join p in db.Patients.AsNoTracking()
+                on new { OrganizationId = a.OrganizationId, Id = a.PatientId } equals new
+                {
+                    p.OrganizationId,
+                    Id = p.Id,
+                }
+                into pGroup
+            from patient in pGroup.DefaultIfEmpty()
+            select new DailySummaryAppointment(
+                a.Id,
+                a.ServiceName,
+                a.PatientId,
+                patient != null ? patient.Name : null
+            )
+        ).ToListAsync(ct);
+    }
+
+    private Task<int> SumNetPackSessionsAsync(
+        Guid clinic,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        CancellationToken ct
+    ) =>
+        db
             .SessionPackLedgerEntries.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinic
@@ -230,8 +264,4 @@ public sealed partial class ClinicRepository
                 )
             )
             .SumAsync(x => -x.Delta, ct);
-
-        await transaction.CommitAsync(ct);
-        return new DailySummarySnapshot(movements, sales, appointments, netPackSessions);
-    }
 }
