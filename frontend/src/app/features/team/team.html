@@ -1,6 +1,18 @@
 <gf-page-header
-  [title]="mode === 'employees' ? 'Funcionários' : mode === 'establishments' ? 'Gabinetes' : 'Equipa e gabinetes'"
-  [description]="mode === 'employees' ? 'Contas de acesso e papel de cada pessoa em cada gabinete.' : mode === 'establishments' ? 'Gabinetes e espaços de trabalho da sua empresa.' : 'Gabinetes da empresa e papel de cada colaborador.'"
+  [title]="
+    mode === 'employees'
+      ? 'Funcionários'
+      : mode === 'establishments'
+        ? 'Gabinetes'
+        : 'Equipa e gabinetes'
+  "
+  [description]="
+    mode === 'employees'
+      ? 'Contas de acesso e papel de cada pessoa em cada gabinete.'
+      : mode === 'establishments'
+        ? 'Gabinetes e espaços de trabalho da sua empresa.'
+        : 'Gabinetes da empresa e papel de cada colaborador.'
+  "
 >
   @if (mode !== 'establishments') {
   <button
@@ -15,154 +27,16 @@
   }
 </gf-page-header>
 @if (mode !== 'employees') {
-<section
-  gfCard
-  class="establishments-panel panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
->
-  <div class="panel-header flex flex-wrap items-start justify-between gap-3">
-    <h2>Gabinetes da empresa</h2>
-    <button
-      gfButton
-      type="button"
-      [variant]="mode === 'establishments' && !showEstablishmentForm() ? 'primary' : 'secondary'"
-      [attr.aria-expanded]="showEstablishmentForm()"
-      aria-controls="new-establishment-form"
-      (click)="showEstablishmentForm.set(!showEstablishmentForm())"
-    >
-      {{ showEstablishmentForm() ? 'Fechar formulário' : 'Novo gabinete' }}
-    </button>
-  </div>
-  @if (establishmentsError(); as failure) {
-  <div class="mb-4 flex flex-wrap items-center gap-3">
-    <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="establishmentsLoading()"
-      (click)="retryEstablishments()"
-    >
-      {{ establishmentsLoading() ? 'A carregar…' : 'Tentar novamente' }}
-    </button>
-  </div>
-  }
-  <div class="establishments-grid">
-    <div class="establishments-list">
-      @if (establishmentsLoading()) {
-      <h3>Todos os gabinetes</h3>
-      <p class="sr-only" role="status">A carregar os gabinetes.</p>
-      <gf-skeleton shape="block" />
-      } @else if (!establishmentsError()) {
-      <h3>Todos os gabinetes ({{ establishments().length }})</h3>
-      @for (est of establishments(); track est.id) {
-      <div class="establishment-chip">
-        <div class="est-info">
-          <strong>{{ est.name }}</strong>
-          <small
-            >{{ est.active ? 'Ativo' : 'Suspenso' }} · {{ timeZoneLabels[est.timeZone] ||
-            est.timeZone }}</small
-          >
-          @if (est.id === session.user()?.clinicId) {
-          <gf-badge tone="info" class="mt-1 self-start">Gabinete em uso</gf-badge>
-          }
-        </div>
-        <button
-          gfButton
-          type="button"
-          variant="quiet"
-          [disabled]="busy()"
-          (click)="editEstablishment(est)"
-        >
-          Editar
-        </button>
-      </div>
-      } @empty {
-      <gf-empty-state title="Nenhum gabinete registado para a organização" />
-      } }
-    </div>
-    @if (showEstablishmentForm()) {
-    <div class="new-establishment-box" id="new-establishment-form">
-      <h3>Novo gabinete</h3>
-      <form [formGroup]="establishmentForm" (ngSubmit)="createEstablishment()">
-        <label
-          >Nome do gabinete<input
-            gfField
-            formControlName="name"
-            maxlength="100"
-            required
-            placeholder="Ex.: Gabinete Chiado, Sala 2"
-        /></label>
-        <label
-          >Fuso horário
-          <select gfField formControlName="timeZone">
-            <option value="Europe/Lisbon">{{ timeZoneLabels['Europe/Lisbon'] }}</option>
-            <option value="Atlantic/Madeira">{{ timeZoneLabels['Atlantic/Madeira'] }}</option>
-            <option value="Atlantic/Azores">{{ timeZoneLabels['Atlantic/Azores'] }}</option>
-          </select>
-        </label>
-        @if (establishmentForm.touched && establishmentForm.invalid) {
-        <p class="error" role="alert">Indique o nome do gabinete (até 100 caracteres).</p>
-        }
-        <button
-          gfButton
-          type="submit"
-          [variant]="mode === 'establishments' ? 'primary' : 'secondary'"
-          [disabled]="busy() || creatingEstablishment() || establishmentForm.invalid"
-        >
-          {{ creatingEstablishment() ? 'A criar gabinete…' : 'Criar gabinete' }}
-        </button>
-      </form>
-    </div>
-    }
-  </div>
-  @if (editingEstablishment(); as est) {
-  <form
-    #establishmentEdit
-    class="edit-grid establishment-edit"
-    [formGroup]="establishmentEditForm"
-    (ngSubmit)="saveEstablishment()"
-  >
-    <label>Nome do gabinete<input gfField formControlName="name" maxlength="100" required /></label>
-    <label
-      >Fuso horário<select gfField formControlName="timeZone">
-        <option value="Europe/Lisbon">{{ timeZoneLabels['Europe/Lisbon'] }}</option>
-        <option value="Atlantic/Madeira">{{ timeZoneLabels['Atlantic/Madeira'] }}</option>
-        <option value="Atlantic/Azores">{{ timeZoneLabels['Atlantic/Azores'] }}</option>
-        @if (!timeZoneLabels[est.timeZone]) {
-        <option [value]="est.timeZone">{{ est.timeZone }}</option>
-        }
-      </select></label
-    >
-    <label
-      >Estado<select gfField formControlName="active">
-        <option [ngValue]="true">Ativo</option>
-        <option [ngValue]="false" [disabled]="est.id === session.user()?.clinicId">Suspenso</option>
-      </select></label
-    >
-    <button
-      gfButton
-      type="submit"
-      variant="secondary"
-      [disabled]="busy() || establishmentEditForm.invalid"
-    >
-      {{ busy() ? 'A guardar…' : 'Guardar gabinete' }}
-    </button>
-    <button
-      type="button"
-      gfButton
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="editingEstablishment.set(null)"
-    >
-      Cancelar
-    </button>
-  </form>
-  <p class="subtle text-sm/copy text-muted">
-    Para suspender o gabinete em uso, selecione primeiro outro gabinete ativo. A suspensão bloqueia
-    o acesso e conserva os dados e as marcações.
-  </p>
-  }
-</section>
+<gf-team-establishments-panel
+  [mode]="mode"
+  [establishments]="establishments()"
+  [loading]="establishmentsLoading()"
+  [error]="establishmentsError()"
+  [externalBusy]="establishmentsBusy()"
+  [reloadEstablishments]="reloadEstablishmentsList"
+  (retryRequested)="retryEstablishments()"
+  (establishmentUpdated)="onEstablishmentUpdated($event)"
+/>
 } @if (mode !== 'establishments') {
 <div class="team-grid" [class.team-grid-single]="!showCreateForm()">
   <section
@@ -215,10 +89,10 @@
           >
           @if (memberRoles(member); as memberRole) {
           <span class="member-meta">{{ memberRole }}</span>
-          } @if (member.userId === session.user()?.id && session.user()?.organizationRole ===
-          'Leader') {
-          <gf-badge tone="info" class="member-badge">Líder da organização</gf-badge> } @if
-          (member.active) {
+          } @if ( member.userId === session.user()?.id && session.user()?.organizationRole ===
+          'Leader' ) {
+          <gf-badge tone="info" class="member-badge">Líder da organização</gf-badge>
+          } @if (member.active) {
           <span class="member-meta"
             >{{ hasAgenda(member) ? 'Com agenda neste gabinete' : 'Sem agenda neste gabinete'
             }}</span
@@ -325,8 +199,8 @@
               autocomplete="off"
               [attr.aria-invalid]="createFieldInvalid('username') ? 'true' : null"
               [attr.aria-describedby]="
-                createFieldInvalid('username') ? 'create-username-error' : null
-              "
+                  createFieldInvalid('username') ? 'create-username-error' : null
+                "
             />
             @if (createFieldInvalid('username')) {
             <p class="m-0 text-xs/copy text-danger" id="create-username-error" role="alert">
@@ -345,8 +219,8 @@
               autocomplete="email"
               [attr.aria-invalid]="createFieldInvalid('email') ? 'true' : null"
               [attr.aria-describedby]="
-                'create-email-help' + (createFieldInvalid('email') ? ' create-email-error' : '')
-              "
+                  'create-email-help' + (createFieldInvalid('email') ? ' create-email-error' : '')
+                "
             />
             <small id="create-email-help"
               >Será necessário confirmar este endereço. A recuperação por email ainda não está
@@ -372,8 +246,8 @@
                 autocomplete="new-password"
                 [attr.aria-invalid]="createFieldInvalid('password') ? 'true' : null"
                 [attr.aria-describedby]="
-                  createFieldInvalid('password') ? 'create-password-error' : null
-                "
+                    createFieldInvalid('password') ? 'create-password-error' : null
+                  "
               />
             </gf-password-field>
             <small>Mínimo 15 e máximo 512 caracteres, com uma maiúscula e 3 números.</small>
@@ -391,8 +265,8 @@
               formControlName="establishmentId"
               [attr.aria-invalid]="createFieldInvalid('establishmentId') ? 'true' : null"
               [attr.aria-describedby]="
-                createFieldInvalid('establishmentId') ? 'create-establishment-error' : null
-              "
+                  createFieldInvalid('establishmentId') ? 'create-establishment-error' : null
+                "
             >
               @for (est of establishments(); track est.id) { @if (est.active) {
               <option [value]="est.id">{{ est.name }}</option>
@@ -413,8 +287,8 @@
               required
               [attr.aria-invalid]="createFieldInvalid('role') ? 'true' : null"
               [attr.aria-describedby]="
-                'create-role-help' + (createFieldInvalid('role') ? ' create-role-error' : '')
-              "
+                  'create-role-help' + (createFieldInvalid('role') ? ' create-role-error' : '')
+                "
             >
               <option value="Practitioner">Funcionário</option>
               <option value="Reception">Receção</option>
@@ -445,10 +319,10 @@
               required
               [attr.aria-invalid]="createFieldInvalid('transferBufferMinutes') ? 'true' : null"
               [attr.aria-describedby]="
-                createFieldInvalid('transferBufferMinutes')
-                  ? 'create-transfer-buffer-error'
-                  : null
-              "
+                  createFieldInvalid('transferBufferMinutes')
+                    ? 'create-transfer-buffer-error'
+                    : null
+                "
             />
             @if (createFieldInvalid('transferBufferMinutes')) {
             <p class="m-0 text-xs/copy text-danger" id="create-transfer-buffer-error" role="alert">
@@ -467,368 +341,19 @@
     </div>
   </section>
 </div>
-@if (selected(); as member) {
-<section
-  gfCard
-  class="details panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
-  #memberDetails
->
-  <h2 tabindex="-1">{{ member.name }}</h2>
-  <gf-team-agenda-setup [member]="member" (changed)="select($event); load(page())" />
-  <p class="subtle text-sm/copy text-muted">
-    Email: {{ member.email || 'Não definido' }} @if (member.email) { · {{ member.emailConfirmed ?
-    'Confirmado' : 'Por confirmar' }} }
-  </p>
-  <form class="edit-grid" [formGroup]="editForm" (ngSubmit)="save()">
-    <label>Nome<input gfField formControlName="name" maxlength="100" required /></label>
-    <label
-      >Deslocação (minutos)<input
-        gfField
-        type="number"
-        formControlName="transferBufferMinutes"
-        min="0"
-        max="180"
-        required
-    /></label>
-    <label class="check"
-      ><input type="checkbox" formControlName="active" /> Funcionário ativo</label
-    >
-    <button gfButton type="submit" variant="secondary" [disabled]="busy()">
-      {{ busy() ? 'A guardar…' : 'Guardar funcionário' }}
-    </button>
-  </form>
-  <h3>Acessos aos gabinetes</h3>
-  @if (mode === 'employees' && establishmentsError(); as failure) {
-  <div class="mb-4 flex flex-wrap items-center gap-3">
-    <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      [disabled]="establishmentsLoading()"
-      (click)="retryEstablishments()"
-    >
-      {{ establishmentsLoading() ? 'A carregar…' : 'Tentar novamente' }}
-    </button>
-  </div>
-  } @if (member.active && !hasAgenda(member)) {
-  <p class="subtle text-sm/copy text-muted">
-    Esta pessoa pertence à equipa, mas ainda não tem agenda no gabinete em uso. Para realizar
-    marcações aqui, escolha este gabinete e o papel Funcionário no formulário abaixo. A atribuição
-    cria o perfil de agenda ligado à conta, sem criar outra pessoa.
-  </p>
-  } @if (member.userId === session.user()?.id && session.user()?.organizationRole === 'Leader') {
-  <p class="subtle text-sm/copy text-muted">
-    Tem acesso aos gabinetes pela liderança da organização. Se também atende clientes, pode associar
-    um perfil de Funcionário ao gabinete para ter agenda, mantendo a liderança.
-  </p>
-  } @for (assignment of member.assignments; track assignment.establishmentId) {
-  <div class="assignment">
-    <span
-      ><strong>{{ assignment.establishmentName }}</strong> · {{ roles[assignment.role] ||
-      assignment.role }} · {{ assignment.active ? 'Ativo' : 'Revogado' }}</span
-    >
-    @if (assignment.active) {
-    <button gfButton type="button" variant="quiet" [disabled]="busy()" (click)="revoke(assignment)">
-      Revogar acesso
-    </button>
-    }
-  </div>
-  } @empty {
-  <gf-empty-state title="Sem atribuições individuais de acesso aos gabinetes" />
-  }
-  <form class="edit-grid" [formGroup]="assignmentForm" (ngSubmit)="assign()">
-    <label
-      >Gabinete<select gfField formControlName="establishmentId">
-        @for (est of establishments(); track est.id) { @if (est.active) {
-        <option [value]="est.id">{{ est.name }}</option>
-        } }
-      </select></label
-    >
-    <label
-      >Papel<select gfField formControlName="role">
-        <option value="Practitioner">Funcionário</option>
-        <option value="Reception">Receção</option>
-        <option value="Admin">Responsável do gabinete</option>
-      </select></label
-    >
-    @if (roleChoice() === 'Practitioner') { @let profile = currentProfile();
-    <label
-      >Perfil de agenda<select
-        gfField
-        formControlName="practitionerId"
-        [attr.aria-describedby]="profile && profile.name !== member.name ? 'team-profile-name-warning' : null"
-      >
-        @if (profile) {
-        <option value="">Manter {{ profileLabel(profile) }}</option>
-        }
-        <option [value]="profile ? createProfileOption : ''" [disabled]="!!profile?.appointments">
-          Criar perfil novo com o nome da pessoa
-        </option>
-        @for (profile of availableProfiles(); track profile.id) {
-        <option [value]="profile.id">Usar perfil antigo: {{ profileLabel(profile) }}</option>
-        }
-      </select></label
-    >
-    }
-    <button
-      gfButton
-      type="submit"
-      variant="secondary"
-      [disabled]="busy() || !member.active || assignmentForm.invalid"
-    >
-      {{ busy() ? 'A guardar…' : 'Guardar acesso' }}
-    </button>
-  </form>
-  @if (roleChoice() === 'Practitioner') { @if (currentProfile(); as profile) { @if (profile.name !==
-  member.name) {
-  <p class="subtle text-sm/copy text-muted" id="team-profile-name-warning">
-    O perfil tem um nome antigo. Ao guardar o funcionário, fica com o nome da pessoa.
-  </p>
-  } } @if (availableProfiles().length) {
-  <p class="subtle text-sm/copy text-muted">
-    Há perfis de agenda neste gabinete sem funcionário. Ao escolher um, as marcações desse perfil
-    passam para esta pessoa e o perfil fica com o nome dela.
-  </p>
-  } @if (currentProfile()) {
-  <p class="subtle text-sm/copy text-muted">
-    Só é possível trocar o perfil atual enquanto não tiver marcações, registos clínicos ou horários.
-  </p>
-  } }
-  <p class="subtle text-sm/copy text-muted">
-    O perfil de Funcionário dá acesso apenas à própria agenda e aos dados permitidos do gabinete.
-    Outros papéis devem ser atribuídos explicitamente.
-  </p>
-  @if (canManageTeam()) {
-  <gf-staff-pin-section
-    [staffMemberId]="member.id"
-    [memberName]="member.name"
-    [canSetPin]="member.canHoldSigningPin === true"
-    [disabled]="busy()"
-  />
-  } @if (!isLeaderSelf(member) || member.userId !== session.user()?.id) {
-  <details class="advanced">
-    <summary>Avançado</summary>
-    <div class="advanced-body">
-      @if (!isLeaderSelf(member)) {
-      <h3>O que pode ver</h3>
-      <p class="subtle text-sm/copy text-muted">
-        Por omissão, cada funcionário vê e gere apenas a própria agenda; as opções abaixo alargam-no
-        em todos os gabinetes da empresa.
-      </p>
-      @if (permissionError(); as failure) {
-      <gf-alert tone="danger">{{ failure }}</gf-alert>
-      }
-      <div class="permissions">
-        <label class="check"
-          ><input type="checkbox" checked disabled /> Ver e gerir a própria agenda</label
-        >
-        @for (option of permissionOptions; track option.code) {
-        <label class="check"
-          ><input
-            #box
-            type="checkbox"
-            [checked]="hasPermission(member, option.code)"
-            [disabled]="busy() || !member.active"
-            (change)="togglePermission(option.code, box)"
-          />
-          {{ option.label }}</label
-        >
-        <details class="permission-help">
-          <summary>Saber mais</summary>
-          <p class="subtle text-sm/copy text-muted">{{ option.hint }}</p>
-        </details>
-        }
-      </div>
-      } @if (member.userId !== session.user()?.id && member.active) {
-      <div class="danger-zone">
-        <div>
-          <strong>Repor palavra-passe</strong>
-          <p class="subtle text-sm/copy text-muted">
-            Gera uma palavra-passe temporária, mostrada uma só vez. A pessoa tem de a substituir ao
-            entrar e as sessões abertas terminam. Não se aplica a líderes.
-          </p>
-        </div>
-        <button
-          gfButton
-          type="button"
-          variant="secondary"
-          [disabled]="busy()"
-          (click)="askReset(member)"
-        >
-          Repor palavra-passe
-        </button>
-      </div>
-      } @if (member.userId !== session.user()?.id) {
-      <div class="danger-zone">
-        <div>
-          <strong>Remover colaborador da organização</strong>
-          <p class="subtle text-sm/copy text-muted">
-            Revoga todos os acessos imediatamente e impede o início de sessão. O histórico de
-            marcações e dados clínicos é conservado para conformidade legal.
-          </p>
-        </div>
-        <button
-          gfButton
-          type="button"
-          variant="danger"
-          [disabled]="busy()"
-          (click)="delete(member)"
-        >
-          Remover funcionário
-        </button>
-      </div>
-      }
-    </div>
-  </details>
-  }
-</section>
-} } @if (revoking(); as pending) {
-<gf-dialog title="Revogar acesso" [busy]="busy()" (closed)="revoking.set(null)">
-  <p>
-    Revogar o acesso de <strong>{{ pending.member.name }}</strong> a
-    <strong>{{ pending.assignment.establishmentName }}</strong>? Esta ação retira a atribuição de
-    acesso a este gabinete, sem remover a pessoa da equipa. O perfil de agenda e o histórico de
-    marcações são conservados.
-  </p>
-  @if (revokeError()) {
-  <p class="error" role="alert">{{ revokeError() }}</p>
-  }
-  <div class="actions">
-    <button
-      gfButton
-      type="button"
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="revoking.set(null)"
-    >
-      Manter acesso
-    </button>
-    <button gfButton type="button" variant="danger" [disabled]="busy()" (click)="confirmRevoke()">
-      {{ busy() ? 'A revogar…' : 'Revogar acesso' }}
-    </button>
-  </div>
-</gf-dialog>
-} @if (resetting(); as member) {
-<gf-dialog title="Repor palavra-passe" [busy]="busy()" (closed)="resetting.set(null)">
-  <p>
-    Repor a palavra-passe de <strong>{{ member.name }}</strong>? A atual deixa de funcionar e as
-    sessões abertas terminam.
-  </p>
-  @if (resetError()) {
-  <p class="error" role="alert">{{ resetError() }}</p>
-  }
-  <div class="actions">
-    <button
-      gfButton
-      type="button"
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="resetting.set(null)"
-    >
-      Cancelar
-    </button>
-    <button gfButton type="button" variant="danger" [disabled]="busy()" (click)="confirmReset()">
-      {{ busy() ? 'A repor…' : 'Repor palavra-passe' }}
-    </button>
-  </div>
-</gf-dialog>
-} @if (reset(); as done) {
-<gf-dialog title="Palavra-passe temporária" (closed)="reset.set(null)">
-  <p>
-    Entregue a <strong>{{ done.name }}</strong> esta palavra-passe por um canal privado. Não volta a
-    ser mostrada e terá de ser substituída no primeiro acesso.
-  </p>
-  <p class="temporary-password" role="status">{{ done.password }}</p>
-  <div class="actions">
-    <button gfButton type="button" variant="primary" (click)="reset.set(null)">Já anotei</button>
-  </div>
-</gf-dialog>
-} @if (removing(); as member) {
-<gf-dialog title="Remover funcionário" [busy]="busy()" (closed)="removing.set(null)">
-  <p>
-    Remover <strong>{{ member.name }}</strong> da organização? Todos os acessos aos gabinetes são
-    revogados e a conta deixa de poder entrar. O histórico de marcações e dados clínicos é
-    conservado.
-  </p>
-  @if (removalError()) {
-  <p class="error" role="alert">{{ removalError() }}</p>
-  }
-  <div class="actions">
-    <button
-      gfButton
-      type="button"
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="removing.set(null)"
-    >
-      Cancelar
-    </button>
-    <button gfButton type="button" variant="danger" [disabled]="busy()" (click)="confirmRemoval()">
-      {{ busy() ? 'A remover…' : 'Remover funcionário' }}
-    </button>
-  </div>
-</gf-dialog>
-} @if (deactivating(); as member) {
-<gf-dialog title="Desativar conta" [busy]="busy()" (closed)="deactivating.set(null)">
-  <p>
-    Desativar a conta de <strong>{{ member.name }}</strong>? A pessoa perde o acesso à agenda e aos
-    gabinetes e deixa de poder entrar. Pode ser reativada mais tarde sem perder o histórico.
-  </p>
-  @if (deactivationError()) {
-  <p class="error" role="alert">{{ deactivationError() }}</p>
-  }
-  <div class="actions">
-    <button
-      gfButton
-      type="button"
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="deactivating.set(null)"
-    >
-      Manter ativa
-    </button>
-    <button
-      gfButton
-      type="button"
-      variant="danger"
-      [disabled]="busy()"
-      (click)="confirmDeactivation()"
-    >
-      {{ busy() ? 'A desativar…' : 'Desativar conta' }}
-    </button>
-  </div>
-</gf-dialog>
-} @if (suspending(); as est) {
-<gf-dialog title="Suspender gabinete" [busy]="busy()" (closed)="suspending.set(null)">
-  <p>
-    Suspender o gabinete <strong>{{ est.name }}</strong>? A equipa deixa de ter acesso e a página e
-    os novos pedidos online ficam indisponíveis. Os dados e as marcações mantêm-se e os clientes
-    continuam a consultar os seus pedidos.
-  </p>
-  @if (suspensionError()) {
-  <p class="error" role="alert">{{ suspensionError() }}</p>
-  }
-  <div class="actions">
-    <button
-      gfButton
-      type="button"
-      variant="secondary"
-      [disabled]="busy()"
-      (click)="suspending.set(null)"
-    >
-      Manter ativo
-    </button>
-    <button
-      gfButton
-      type="button"
-      variant="danger"
-      [disabled]="busy()"
-      (click)="confirmSuspension()"
-    >
-      {{ busy() ? 'A suspender…' : 'Suspender gabinete' }}
-    </button>
-  </div>
-</gf-dialog>
+<gf-team-member-panel
+  [member]="selected()"
+  [mode]="mode"
+  [establishments]="establishments()"
+  [establishmentsError]="establishmentsError()"
+  [establishmentsLoading]="establishmentsLoading()"
+  [defaultEstablishmentId]="defaultActiveEstablishmentId()"
+  [externalBusy]="memberBusy()"
+  [reloadMembers]="reloadMembersList"
+  (retryEstablishments)="retryEstablishments()"
+  (memberReplaced)="onMemberReplaced($event)"
+  (memberRefreshed)="onMemberRefreshed($event)"
+  (selectionCleared)="selected.set(null)"
+/>
 }
 <gf-unsaved-leave-dialog [departure]="departure" />

@@ -1,0 +1,180 @@
+<section
+  gfCard
+  class="establishments-panel panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+>
+  <div class="panel-header flex flex-wrap items-start justify-between gap-3">
+    <h2>Gabinetes da empresa</h2>
+    <button
+      gfButton
+      type="button"
+      [variant]="mode() === 'establishments' && !showEstablishmentForm() ? 'primary' : 'secondary'"
+      [attr.aria-expanded]="showEstablishmentForm()"
+      aria-controls="new-establishment-form"
+      (click)="showEstablishmentForm.set(!showEstablishmentForm())"
+    >
+      {{ showEstablishmentForm() ? 'Fechar formulário' : 'Novo gabinete' }}
+    </button>
+  </div>
+  @if (error(); as failure) {
+  <div class="mb-4 flex flex-wrap items-center gap-3">
+    <gf-alert tone="danger" class="min-w-0 flex-1">{{ failure }}</gf-alert>
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="loading()"
+      (click)="retryRequested.emit()"
+    >
+      {{ loading() ? 'A carregar…' : 'Tentar novamente' }}
+    </button>
+  </div>
+  }
+  <div class="establishments-grid">
+    <div class="establishments-list">
+      @if (loading()) {
+      <h3>Todos os gabinetes</h3>
+      <p class="sr-only" role="status">A carregar os gabinetes.</p>
+      <gf-skeleton shape="block" />
+      } @else if (!error()) {
+      <h3>Todos os gabinetes ({{ establishments().length }})</h3>
+      @for (est of establishments(); track est.id) {
+      <div class="establishment-chip">
+        <div class="est-info">
+          <strong>{{ est.name }}</strong>
+          <small
+            >{{ est.active ? 'Ativo' : 'Suspenso' }} · {{ timeZoneLabels[est.timeZone] ||
+            est.timeZone }}</small
+          >
+          @if (est.id === session.user()?.clinicId) {
+          <gf-badge tone="info" class="mt-1 self-start">Gabinete em uso</gf-badge>
+          }
+        </div>
+        <button
+          gfButton
+          type="button"
+          variant="quiet"
+          [disabled]="busy()"
+          (click)="editEstablishment(est)"
+        >
+          Editar
+        </button>
+      </div>
+      } @empty {
+      <gf-empty-state title="Nenhum gabinete registado para a organização" />
+      } }
+    </div>
+    @if (showEstablishmentForm()) {
+    <div class="new-establishment-box" id="new-establishment-form">
+      <h3>Novo gabinete</h3>
+      <form [formGroup]="establishmentForm" (ngSubmit)="createEstablishment()">
+        <label
+          >Nome do gabinete<input
+            gfField
+            formControlName="name"
+            maxlength="100"
+            required
+            placeholder="Ex.: Gabinete Chiado, Sala 2"
+        /></label>
+        <label
+          >Fuso horário
+          <select gfField formControlName="timeZone">
+            <option value="Europe/Lisbon">{{ timeZoneLabels['Europe/Lisbon'] }}</option>
+            <option value="Atlantic/Madeira">{{ timeZoneLabels['Atlantic/Madeira'] }}</option>
+            <option value="Atlantic/Azores">{{ timeZoneLabels['Atlantic/Azores'] }}</option>
+          </select>
+        </label>
+        @if (establishmentForm.touched && establishmentForm.invalid) {
+        <p class="error" role="alert">Indique o nome do gabinete (até 100 caracteres).</p>
+        }
+        <button
+          gfButton
+          type="submit"
+          [variant]="mode() === 'establishments' ? 'primary' : 'secondary'"
+          [disabled]="busy() || creatingEstablishment() || establishmentForm.invalid"
+        >
+          {{ creatingEstablishment() ? 'A criar gabinete…' : 'Criar gabinete' }}
+        </button>
+      </form>
+    </div>
+    }
+  </div>
+  @if (editingEstablishment(); as est) {
+  <form
+    #establishmentEdit
+    class="edit-grid establishment-edit"
+    [formGroup]="establishmentEditForm"
+    (ngSubmit)="saveEstablishment()"
+  >
+    <label>Nome do gabinete<input gfField formControlName="name" maxlength="100" required /></label>
+    <label
+      >Fuso horário<select gfField formControlName="timeZone">
+        <option value="Europe/Lisbon">{{ timeZoneLabels['Europe/Lisbon'] }}</option>
+        <option value="Atlantic/Madeira">{{ timeZoneLabels['Atlantic/Madeira'] }}</option>
+        <option value="Atlantic/Azores">{{ timeZoneLabels['Atlantic/Azores'] }}</option>
+        @if (!timeZoneLabels[est.timeZone]) {
+        <option [value]="est.timeZone">{{ est.timeZone }}</option>
+        }
+      </select></label
+    >
+    <label
+      >Estado<select gfField formControlName="active">
+        <option [ngValue]="true">Ativo</option>
+        <option [ngValue]="false" [disabled]="est.id === session.user()?.clinicId">Suspenso</option>
+      </select></label
+    >
+    <button
+      gfButton
+      type="submit"
+      variant="secondary"
+      [disabled]="busy() || establishmentEditForm.invalid"
+    >
+      {{ busy() ? 'A guardar…' : 'Guardar gabinete' }}
+    </button>
+    <button
+      type="button"
+      gfButton
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="editingEstablishment.set(null)"
+    >
+      Cancelar
+    </button>
+  </form>
+  <p class="subtle text-sm/copy text-muted">
+    Para suspender o gabinete em uso, selecione primeiro outro gabinete ativo. A suspensão bloqueia
+    o acesso e conserva os dados e as marcações.
+  </p>
+  }
+</section>
+@if (suspending(); as est) {
+<gf-dialog title="Suspender gabinete" [busy]="busy()" (closed)="suspending.set(null)">
+  <p>
+    Suspender o gabinete <strong>{{ est.name }}</strong>? A equipa deixa de ter acesso e a página e
+    os novos pedidos online ficam indisponíveis. Os dados e as marcações mantêm-se e os clientes
+    continuam a consultar os seus pedidos.
+  </p>
+  @if (suspensionError()) {
+  <p class="error" role="alert">{{ suspensionError() }}</p>
+  }
+  <div class="actions">
+    <button
+      gfButton
+      type="button"
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="suspending.set(null)"
+    >
+      Manter ativo
+    </button>
+    <button
+      gfButton
+      type="button"
+      variant="danger"
+      [disabled]="busy()"
+      (click)="confirmSuspension()"
+    >
+      {{ busy() ? 'A suspender…' : 'Suspender gabinete' }}
+    </button>
+  </div>
+</gf-dialog>
+}

@@ -1,11 +1,14 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Auth } from '../../core/auth';
 import { Session } from '../../core/auth';
 import { TeamApi, TeamMember } from '../../core/team-api';
 import { Team } from './team';
+import { TeamEstablishmentsPanel } from './team-establishments-panel';
+import { TeamMemberPanel } from './team-member-panel';
 import { ToastService } from '../../shared/ui/toast';
 import { ClinicApi } from '../../core/clinic-api';
 import { provideRouter, ActivatedRoute } from '@angular/router';
@@ -41,6 +44,24 @@ describe('Equipa e Gabinetes da organização', () => {
   });
 
   let toast: ToastService;
+  const memberPanel = (fixture: ComponentFixture<Team>): TeamMemberPanel => {
+    const debug = fixture.debugElement.query(By.directive(TeamMemberPanel));
+    if (!debug) {
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.directive(TeamMemberPanel))
+        .componentInstance as TeamMemberPanel;
+    }
+    return debug.componentInstance as TeamMemberPanel;
+  };
+  const establishmentsPanel = (fixture: ComponentFixture<Team>): TeamEstablishmentsPanel => {
+    const debug = fixture.debugElement.query(By.directive(TeamEstablishmentsPanel));
+    if (!debug) {
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.directive(TeamEstablishmentsPanel))
+        .componentInstance as TeamEstablishmentsPanel;
+    }
+    return debug.componentInstance as TeamEstablishmentsPanel;
+  };
   const toastMessages = () =>
     toast
       .toasts()
@@ -252,11 +273,12 @@ describe('Equipa e Gabinetes da organização', () => {
       'Criar perfil novo com o nome da pessoa',
       'Usar perfil antigo: Tiago Peixoto — 21 marcações, 2 futuras',
     ]);
-    instance['assignmentForm'].controls.practitionerId.setValue('old');
-    await instance['assign']();
+    const panel = memberPanel(fixture);
+    panel['assignmentForm'].controls.practitionerId.setValue('old');
+    await panel['assign']();
     expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', 'Practitioner', 'old', false);
     expect(toastMessages()).toContain('Perfil de agenda associado');
-    expect(instance['assignmentForm'].controls.practitionerId.value).toBe('');
+    expect(panel['assignmentForm'].controls.practitionerId.value).toBe('');
   });
 
   it('atualiza o seletor e retira o aviso ao guardar a pessoa com o mesmo nome', async () => {
@@ -302,7 +324,8 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(profiles.selectedOptions[0]?.textContent).toContain(staleProfile.name);
 
     mockTeamApi.agendaProfiles.mockReturnValue(of([{ ...staleProfile, name: member.name }]));
-    await instance['save']();
+    const panel = memberPanel(fixture);
+    await panel['save']();
     fixture.detectChanges();
     expect(page.textContent).not.toContain(warning);
     expect(profiles.selectedOptions[0]?.textContent).toContain(member.name);
@@ -311,8 +334,8 @@ describe('Equipa e Gabinetes da organização', () => {
     const create = Array.from(profiles.options).find((option) =>
       option.textContent?.includes('Criar perfil novo com o nome da pessoa'),
     )!;
-    instance['assignmentForm'].controls.practitionerId.setValue(create.value);
-    await instance['assign']();
+    panel['assignmentForm'].controls.practitionerId.setValue(create.value);
+    await panel['assign']();
     expect(mockTeamApi.assign).toHaveBeenCalledWith(
       expect.objectContaining({ id: member.id }),
       'est-1',
@@ -354,9 +377,10 @@ describe('Equipa e Gabinetes da organização', () => {
         '.details select[formControlName=role]',
       );
       expect(select?.value).toBe(role);
-      await instance['assign']();
+      const panel = memberPanel(fixture);
+      await panel['assign']();
       expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-1', role, '', false);
-      expect(instance['assignmentForm'].controls.practitionerId.value).toBe('');
+      expect(panel['assignmentForm'].controls.practitionerId.value).toBe('');
     },
   );
 
@@ -393,9 +417,11 @@ describe('Equipa e Gabinetes da organização', () => {
     await fixture.whenStable();
     const instance = fixture.componentInstance;
     instance['select'](member);
-    instance['assignmentForm'].controls.practitionerId.setValue('old-profile');
-    instance['assignmentForm'].controls.establishmentId.setValue('est-2');
-    await instance['assign']();
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+    panel['assignmentForm'].controls.practitionerId.setValue('old-profile');
+    panel['assignmentForm'].controls.establishmentId.setValue('est-2');
+    await panel['assign']();
     expect(mockTeamApi.assign).toHaveBeenCalledWith(member, 'est-2', 'Reception', '', false);
   });
 
@@ -445,11 +471,11 @@ describe('Equipa e Gabinetes da organização', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const instance = fixture.componentInstance;
-    instance['establishmentForm'].controls.name.setValue('Gabinete Porto');
-    instance['establishmentForm'].controls.timeZone.setValue('Europe/Lisbon');
+    const estPanel = establishmentsPanel(fixture);
+    estPanel['establishmentForm'].controls.name.setValue('Gabinete Porto');
+    estPanel['establishmentForm'].controls.timeZone.setValue('Europe/Lisbon');
 
-    await instance['createEstablishment']();
+    await estPanel['createEstablishment']();
     fixture.detectChanges();
 
     expect(mockTeamApi.createEstablishment).toHaveBeenCalledWith({
@@ -465,12 +491,12 @@ describe('Equipa e Gabinetes da organização', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const instance = fixture.componentInstance;
-    instance['establishmentForm'].controls.name.setValue('');
+    const estPanel = establishmentsPanel(fixture);
+    estPanel['establishmentForm'].controls.name.setValue('');
 
-    await instance['createEstablishment']();
+    await estPanel['createEstablishment']();
     expect(mockTeamApi.createEstablishment).not.toHaveBeenCalled();
-    expect(instance['establishmentForm'].invalid).toBe(true);
+    expect(estPanel['establishmentForm'].invalid).toBe(true);
   });
 
   it('cria conta com palavra-passe e gabinete inicial no mesmo pedido', async () => {
@@ -609,9 +635,10 @@ describe('Equipa e Gabinetes da organização', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Suspenso');
     const instance = fixture.componentInstance;
-    instance['editEstablishment'](suspended);
-    instance['establishmentEditForm'].controls.active.setValue(true);
-    await instance['saveEstablishment']();
+    const estPanel = establishmentsPanel(fixture);
+    estPanel['editEstablishment'](suspended);
+    estPanel['establishmentEditForm'].controls.active.setValue(true);
+    await estPanel['saveEstablishment']();
     expect(mockTeamApi.updateEstablishment).toHaveBeenCalledWith(suspended, {
       name: suspended.name,
       timeZone: suspended.timeZone,
@@ -645,16 +672,17 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(compiled.textContent).toContain('Remover colaborador da organização');
 
     // Asks in the app's own dialog; nothing is removed until confirmed, and cancelling removes nothing.
-    instance['delete'](employee);
+    const panel = memberPanel(fixture);
+    panel['delete'](employee);
     fixture.detectChanges();
     expect(compiled.querySelector('gf-dialog')?.textContent).toContain('Dra. Sofia Mendes');
     expect(mockTeamApi.delete).not.toHaveBeenCalled();
-    instance['removing'].set(null);
-    instance['delete'](employee);
-    await instance['confirmRemoval']();
+    panel['removing'].set(null);
+    panel['delete'](employee);
+    await panel['confirmRemoval']();
     expect(nativeConfirm).not.toHaveBeenCalled();
     expect(mockTeamApi.delete).toHaveBeenCalledWith('emp-1');
-    expect(instance['removing']()).toBeNull();
+    expect(panel['removing']()).toBeNull();
     expect(instance['selected']()).toBeNull();
     expect(toastMessages()).toContain('removido com sucesso');
   });
@@ -702,14 +730,15 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(compiled.textContent).toContain('Repor palavra-passe');
 
     // Nothing is reset until the leader confirms in the app's own dialog.
-    instance['resetting'].set(employee);
+    const panel = memberPanel(fixture);
+    panel['resetting'].set(employee);
     fixture.detectChanges();
     expect(mockTeamApi.resetPassword).not.toHaveBeenCalled();
-    await instance['confirmReset']();
+    await panel['confirmReset']();
     fixture.detectChanges();
     expect(mockTeamApi.resetPassword).toHaveBeenCalledWith('emp-1');
     expect(compiled.querySelector('.temporary-password')?.textContent).toContain('Gf!TEMP-0001a9');
-    instance['reset'].set(null);
+    panel['reset'].set(null);
     fixture.detectChanges();
     expect(compiled.textContent).not.toContain('Gf!TEMP-0001a9');
   });
@@ -1005,13 +1034,15 @@ describe('Equipa e Gabinetes da organização', () => {
     await fixture.whenStable();
     const instance = fixture.componentInstance;
     instance['select'](employee);
-    instance['delete'](employee);
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+    panel['delete'](employee);
     fixture.detectChanges();
 
-    await instance['confirmRemoval']();
+    await panel['confirmRemoval']();
     fixture.detectChanges();
 
-    expect(instance['removing']()).not.toBeNull();
+    expect(panel['removing']()).not.toBeNull();
     const dialog = (fixture.nativeElement as HTMLElement).querySelector('gf-dialog');
     expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
       'Não foi possível concluir a ação',
@@ -1025,13 +1056,15 @@ describe('Equipa e Gabinetes da organização', () => {
     await fixture.whenStable();
     const instance = fixture.componentInstance;
     instance['select'](employee);
-    instance['resetting'].set(employee);
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+    panel['resetting'].set(employee);
     fixture.detectChanges();
 
-    await instance['confirmReset']();
+    await panel['confirmReset']();
     fixture.detectChanges();
 
-    expect(instance['resetting']()).not.toBeNull();
+    expect(panel['resetting']()).not.toBeNull();
     const dialog = (fixture.nativeElement as HTMLElement).querySelector('gf-dialog');
     expect(dialog?.querySelector('[role="alert"]')?.textContent).toContain(
       'Não foi possível concluir a ação',
@@ -1045,23 +1078,24 @@ describe('Equipa e Gabinetes da organização', () => {
     const instance = fixture.componentInstance;
     instance['select'](employee);
     fixture.detectChanges();
-    instance['editForm'].controls.active.setValue(false);
+    const panel = memberPanel(fixture);
+    panel['editForm'].controls.active.setValue(false);
 
-    await instance['save']();
+    await panel['save']();
     expect(mockTeamApi.update).not.toHaveBeenCalled();
-    expect(instance['deactivating']()).not.toBeNull();
+    expect(panel['deactivating']()).not.toBeNull();
     fixture.detectChanges();
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('gf-dialog')?.textContent,
     ).toContain('Desativar conta');
 
-    await instance['confirmDeactivation']();
+    await panel['confirmDeactivation']();
     expect(mockTeamApi.update).toHaveBeenCalledWith(employee, {
       name: employee.name,
       active: false,
       transferBufferMinutes: 0,
     });
-    expect(instance['deactivating']()).toBeNull();
+    expect(panel['deactivating']()).toBeNull();
   });
 
   it('guarda a ficha sem confirmação quando a conta se mantém ativa', async () => {
@@ -1070,9 +1104,11 @@ describe('Equipa e Gabinetes da organização', () => {
     await fixture.whenStable();
     const instance = fixture.componentInstance;
     instance['select'](employee);
-    await instance['save']();
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+    await panel['save']();
     expect(mockTeamApi.update).toHaveBeenCalledOnce();
-    expect(instance['deactivating']()).toBeNull();
+    expect(panel['deactivating']()).toBeNull();
   });
 
   it('pede confirmação antes de suspender um gabinete ativo', async () => {
@@ -1087,25 +1123,25 @@ describe('Equipa e Gabinetes da organização', () => {
     mockTeamApi.updateEstablishment.mockReturnValue(of({ ...establishment, active: false }));
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
-    const instance = fixture.componentInstance;
-    instance['editEstablishment'](establishment);
-    instance['establishmentEditForm'].controls.active.setValue(false);
+    const estPanel = establishmentsPanel(fixture);
+    estPanel['editEstablishment'](establishment);
+    estPanel['establishmentEditForm'].controls.active.setValue(false);
 
-    await instance['saveEstablishment']();
+    await estPanel['saveEstablishment']();
     expect(mockTeamApi.updateEstablishment).not.toHaveBeenCalled();
-    expect(instance['suspending']()).not.toBeNull();
+    expect(estPanel['suspending']()).not.toBeNull();
     fixture.detectChanges();
     expect(
       (fixture.nativeElement as HTMLElement).querySelector('gf-dialog')?.textContent,
     ).toContain('Suspender gabinete');
 
-    await instance['confirmSuspension']();
+    await estPanel['confirmSuspension']();
     expect(mockTeamApi.updateEstablishment).toHaveBeenCalledWith(establishment, {
       name: establishment.name,
       timeZone: establishment.timeZone,
       active: false,
     });
-    expect(instance['suspending']()).toBeNull();
+    expect(estPanel['suspending']()).toBeNull();
   });
 
   it('nunca deixa um gabinete suspenso escolhido nos formulários de conta e atribuição', async () => {
@@ -1122,17 +1158,20 @@ describe('Equipa e Gabinetes da organização', () => {
     mockTeamApi.updateEstablishment.mockReturnValue(of({ ...south, active: false }));
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
+    fixture.detectChanges();
     const instance = fixture.componentInstance;
+    const panel = memberPanel(fixture);
+    const estPanel = establishmentsPanel(fixture);
     instance['createForm'].controls.establishmentId.setValue('est-9');
-    instance['assignmentForm'].controls.establishmentId.setValue('est-9');
+    panel['assignmentForm'].controls.establishmentId.setValue('est-9');
 
-    instance['editEstablishment'](south);
-    instance['establishmentEditForm'].controls.active.setValue(false);
-    await instance['saveEstablishment']();
-    await instance['confirmSuspension']();
+    estPanel['editEstablishment'](south);
+    estPanel['establishmentEditForm'].controls.active.setValue(false);
+    await estPanel['saveEstablishment']();
+    await estPanel['confirmSuspension']();
 
     expect(instance['createForm'].controls.establishmentId.value).toBe('est-1');
-    expect(instance['assignmentForm'].controls.establishmentId.value).toBe('est-1');
+    expect(panel['assignmentForm'].controls.establishmentId.value).toBe('est-1');
   });
 
   it('mostra carga e erro dos gabinetes sem anunciar uma lista vazia', async () => {
@@ -1325,13 +1364,15 @@ describe('Equipa e Gabinetes da organização', () => {
     await fixture.whenStable();
     const instance = fixture.componentInstance;
     instance['select'](employee);
-    instance['delete'](employee);
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+    panel['delete'](employee);
     fixture.detectChanges();
     const confirm = Array.from(
       (fixture.nativeElement as HTMLElement).querySelectorAll('gf-dialog button'),
     ).find((b) => b.textContent?.includes('Remover funcionário')) as HTMLButtonElement;
 
-    const removal = instance['confirmRemoval']();
+    const removal = panel['confirmRemoval']();
     fixture.detectChanges();
     expect(confirm.textContent).toContain('A remover…');
     expect(confirm.disabled).toBe(true);
@@ -1512,9 +1553,10 @@ describe('Equipa e Gabinetes da organização', () => {
     const saveButton = Array.from(compiled.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Guardar funcionário'),
     )!;
+    const panel = memberPanel(fixture);
     saveButton.click();
     fixture.detectChanges();
-    expect(instance['deactivating']()).not.toBeNull();
+    expect(panel['deactivating']()).not.toBeNull();
 
     const confirm = () =>
       Array.from(compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
@@ -1523,7 +1565,7 @@ describe('Equipa e Gabinetes da organização', () => {
     confirm().click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
-    expect(instance['deactivating']()).not.toBeNull();
+    expect(panel['deactivating']()).not.toBeNull();
     expect(compiled.querySelector('gf-dialog [role="alert"]')?.textContent).toContain(
       'Não foi possível concluir a ação',
     );
@@ -1534,7 +1576,7 @@ describe('Equipa e Gabinetes da organização', () => {
     confirm().click();
     fixture.detectChanges();
     // A new attempt clears the previous inline error and shows the busy state.
-    expect(instance['deactivationError']()).toBe('');
+    expect(panel['deactivationError']()).toBe('');
     expect(compiled.querySelector('gf-dialog [role="alert"]')).toBeNull();
     const busyConfirm = Array.from(
       compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button'),
@@ -1546,7 +1588,7 @@ describe('Equipa e Gabinetes da organização', () => {
     pendingUpdate.complete();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
-    expect(instance['deactivating']()).toBeNull();
+    expect(panel['deactivating']()).toBeNull();
     expect(compiled.querySelector('gf-dialog')).toBeNull();
   });
 
@@ -1563,10 +1605,10 @@ describe('Equipa e Gabinetes da organização', () => {
     mockTeamApi.updateEstablishment.mockReturnValue(throwError(() => new Error('falhou')));
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
-    const instance = fixture.componentInstance;
-    instance['editEstablishment'](establishment);
+    const estPanel = establishmentsPanel(fixture);
+    estPanel['editEstablishment'](establishment);
     fixture.detectChanges();
-    instance['establishmentEditForm'].controls.active.setValue(false);
+    estPanel['establishmentEditForm'].controls.active.setValue(false);
     fixture.detectChanges();
     const compiled = fixture.nativeElement as HTMLElement;
     const saveButton = Array.from(compiled.querySelectorAll('button')).find((b) =>
@@ -1574,7 +1616,7 @@ describe('Equipa e Gabinetes da organização', () => {
     )!;
     saveButton.click();
     fixture.detectChanges();
-    expect(instance['suspending']()).not.toBeNull();
+    expect(estPanel['suspending']()).not.toBeNull();
 
     const confirm = () =>
       Array.from(compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button')).find((b) =>
@@ -1583,7 +1625,7 @@ describe('Equipa e Gabinetes da organização', () => {
     confirm().click();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
-    expect(instance['suspending']()).not.toBeNull();
+    expect(estPanel['suspending']()).not.toBeNull();
     expect(compiled.querySelector('gf-dialog [role="alert"]')?.textContent).toContain(
       'Não foi possível concluir a ação',
     );
@@ -1593,7 +1635,7 @@ describe('Equipa e Gabinetes da organização', () => {
     confirm().click();
     fixture.detectChanges();
     // A new attempt clears the previous inline error and shows the busy state.
-    expect(instance['suspensionError']()).toBe('');
+    expect(estPanel['suspensionError']()).toBe('');
     expect(compiled.querySelector('gf-dialog [role="alert"]')).toBeNull();
     const busyConfirm = Array.from(
       compiled.querySelectorAll<HTMLButtonElement>('gf-dialog button'),
@@ -1605,7 +1647,7 @@ describe('Equipa e Gabinetes da organização', () => {
     pendingUpdate.complete();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
-    expect(instance['suspending']()).toBeNull();
+    expect(estPanel['suspending']()).toBeNull();
     expect(compiled.querySelector('gf-dialog')).toBeNull();
   });
 
@@ -1621,17 +1663,18 @@ describe('Equipa e Gabinetes da organização', () => {
     instance['members'].set([employee]);
     instance['select'](employee);
     fixture.detectChanges();
-    instance['editForm'].controls.name.setValue('Nome em rascunho');
-    instance['editForm'].controls.active.setValue(false);
-    await instance['save']();
-    await instance['confirmDeactivation']();
+    const panel = memberPanel(fixture);
+    panel['editForm'].controls.name.setValue('Nome em rascunho');
+    panel['editForm'].controls.active.setValue(false);
+    await panel['save']();
+    await panel['confirmDeactivation']();
     fixture.detectChanges();
 
     expect(mockTeamApi.list).toHaveBeenCalled();
     expect(instance['selected']()?.version).toBe(2);
-    expect(instance['deactivating']()?.version).toBe(2);
-    expect(instance['editForm'].controls.name.value).toBe('Nome em rascunho');
-    expect(instance['deactivating']()).not.toBeNull();
+    expect(panel['deactivating']()?.version).toBe(2);
+    expect(panel['editForm'].controls.name.value).toBe('Nome em rascunho');
+    expect(panel['deactivating']()).not.toBeNull();
   });
 
   it('aceita palavras-passe com maiúsculas e dígitos unicode como o servidor', () => {
@@ -1684,8 +1727,8 @@ describe('Equipa e Gabinetes da organização', () => {
     };
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
-    const instance = fixture.componentInstance;
-    instance['editEstablishment'](establishment);
+    const estPanel = establishmentsPanel(fixture);
+    estPanel['editEstablishment'](establishment);
     fixture.detectChanges();
     await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
