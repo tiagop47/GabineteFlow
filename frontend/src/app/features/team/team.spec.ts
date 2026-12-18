@@ -1220,38 +1220,56 @@ describe('Equipa e Gabinetes da organização', () => {
     expect(document.activeElement).toBe(panel.querySelector('input'));
   });
 
-  it('mantém o formulário de criação recolhido até ser pedido e preserva o rascunho', async () => {
+  it('mantém o formulário de criação fechado até ser pedido e preserva o rascunho', async () => {
     const fixture = TestBed.createComponent(Team);
     await fixture.whenStable();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    const body = page.querySelector<HTMLElement>('#create-employee-body')!;
-    expect(body.hidden).toBe(true);
+    const panel = page.querySelector<HTMLElement>('#create-employee-panel')!;
+    expect(panel.hidden).toBe(true);
 
-    const toggle = Array.from(page.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Mostrar formulário'),
-    )!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    toggle.click();
+    const open = () =>
+      Array.from(page.querySelectorAll('gf-page-header button'))
+        .find((b) => b.textContent?.includes('Novo funcionário'))!
+        .dispatchEvent(new MouseEvent('click'));
+    open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
-    expect(body.hidden).toBe(false);
+    expect(panel.hidden).toBe(false);
 
-    const name = body.querySelector<HTMLInputElement>('input')!;
+    const name = panel.querySelector<HTMLInputElement>('input')!;
     name.value = 'Rascunho';
     name.dispatchEvent(new Event('input'));
-    const hide = Array.from(page.querySelectorAll('button')).find((b) =>
+    const hide = Array.from(panel.querySelectorAll('button')).find((b) =>
       b.textContent?.includes('Ocultar formulário'),
     )!;
+    expect(hide.getAttribute('aria-expanded')).toBe('true');
     hide.click();
     fixture.detectChanges();
-    expect(body.hidden).toBe(true);
+    expect(panel.hidden).toBe(true);
 
-    const show = Array.from(page.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Mostrar formulário'),
-    )!;
-    show.click();
+    open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     fixture.detectChanges();
-    expect(fixture.componentInstance['createForm'].controls.name.value).toBe('Rascunho');
+    expect(panel.querySelector<HTMLInputElement>('input')!.value).toBe('Rascunho');
+  });
+
+  it('pesquisa por nome enquanto se escreve, sem botão Pesquisar', async () => {
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(
+      Array.from(page.querySelectorAll('button')).some(
+        (b) => b.textContent?.trim() === 'Pesquisar',
+      ),
+    ).toBe(false);
+
+    const search = page.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'Rui';
+    search.dispatchEvent(new Event('input'));
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    expect(mockTeamApi.list).toHaveBeenLastCalledWith('Rui', 1, true);
   });
 
   it('resume os papéis do funcionário a partir das atribuições', () => {

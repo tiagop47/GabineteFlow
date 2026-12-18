@@ -24,7 +24,14 @@ import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import { firstValueFrom } from 'rxjs';
-import { addDays, dateLabel, instantDateLabel, timeLabel, today } from '../../core/clinic-time';
+import {
+  addDays,
+  dateLabel,
+  instantDateLabel,
+  timeLabel,
+  timeZoneLabel,
+  today,
+} from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
@@ -49,7 +56,6 @@ import {
 import {
   buildBookingRequestBody,
   createBookingContactForm,
-  formatTimeZoneLabel,
   isBookingContactComplete,
   normalizeBookingContactForm,
   prefillBookingContactForm,
@@ -192,7 +198,7 @@ export class PublicBooking implements OnInit, OnChanges {
   protected readonly timeZoneNote = computed(() => publicTimeZoneNote(this.page()?.timeZone));
   protected readonly timeZoneLabel = computed(() => {
     const zone = this.page()?.timeZone;
-    return zone ? formatTimeZoneLabel(zone) : '';
+    return zone ? timeZoneLabel(zone) : '';
   });
   protected readonly serviceSearch = signal('');
   protected readonly showAllServices = signal(false);

@@ -11,7 +11,7 @@ import {
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Session } from '../../core/auth';
-import { today } from '../../core/clinic-time';
+import { numericDateLabel, timeZoneLabel, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -115,8 +115,10 @@ export class Personal {
     (this.schedule()?.closedDates ?? [])
       .filter((date) => date >= today(this.session.timeZone()))
       .sort()
-      .slice(0, 3),
+      .slice(0, 3)
+      .map(numericDateLabel),
   );
+  protected readonly timeZoneLabel = timeZoneLabel;
   protected minute(value: number): string {
     return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`;
   }
