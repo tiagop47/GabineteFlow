@@ -1,0 +1,44 @@
+.section-title {
+  flex-wrap: wrap;
+}
+#service-create-form form {
+  margin: 18px 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--color-line);
+}
+#workspace-services {
+  scroll-margin-top: 24px;
+}
+
+/* Quick type creation */
+.field-with-action {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.field-header label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  margin: 0;
+}
+.quick-type-inline {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--color-subtle);
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  margin-top: 4px;
+}
+.quick-type-inline input {
+  flex: 1;
+  min-width: 0;
+}
