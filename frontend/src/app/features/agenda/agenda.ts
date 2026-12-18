@@ -37,12 +37,14 @@ import { StatusBadge } from '../../shared/status-badge';
 import { BookingEditor } from './booking-editor';
 import { AppointmentDetail } from './appointment-detail';
 import { ListPages, paged } from '../../shared/paged';
+import { LoadError } from '../../shared/load-error';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 import { Dialog } from '../../shared/dialog';
 import { placeAgendaEntries } from './agenda-layout';
 import { OnlineRequests } from './online-requests';
 import { ReceptionActions } from './reception-actions';
+import { countLabel } from '../../core/format';
 
 type AgendaLayout = 'grid' | 'list';
 type ToolbarPanel = 'search' | 'more';
@@ -63,6 +65,7 @@ const shortDate = new Intl.DateTimeFormat('pt-PT', {
     AppointmentDetail,
     Dialog,
     ListPages,
+    LoadError,
     OnlineRequests,
     ReceptionActions,
     RouterLink,
@@ -74,6 +77,7 @@ const shortDate = new Intl.DateTimeFormat('pt-PT', {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Agenda {
+  protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
@@ -104,7 +108,7 @@ export class Agenda {
   protected readonly moreOptionsLabel = computed(() => {
     const count = this.pendingOnlineCount();
     if (!count) return null;
-    return `Mais opções, ${count} ${count === 1 ? 'pedido online por responder' : 'pedidos online por responder'}`;
+    return `Mais opções, ${countLabel(count, 'pedido online por responder', 'pedidos online por responder')}`;
   });
   protected readonly layout = computed<AgendaLayout>(() => {
     if (this.linkedList()) return 'list';

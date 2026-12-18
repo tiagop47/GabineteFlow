@@ -35,7 +35,8 @@ import {
   Practitioner,
 } from '../../core/models';
 import { errorMessage } from '../../core/errors';
-import { dateLabel, euros, localDate, localInput, timeLabel } from '../../core/clinic-time';
+import { dateLabel, dateTimeLabel, localDate, localInput, timeLabel } from '../../core/clinic-time';
+import { euros } from '../../core/format';
 import { Dialog } from '../../shared/dialog';
 import { StatusBadge } from '../../shared/status-badge';
 import { ThermalTicket } from '../../shared/thermal-ticket';
@@ -950,9 +951,7 @@ export class AppointmentDetail {
       amount: payment.amount,
       paymentMethod: payment.method,
       notes: payment.description,
-      date: new Date(payment.createdAt).toLocaleString('pt-PT', {
-        timeZone: this.session.timeZone(),
-      }),
+      date: dateTimeLabel(payment.createdAt, this.session.timeZone()),
       operator: this.session.operatorName(payment.createdBy),
     });
   }

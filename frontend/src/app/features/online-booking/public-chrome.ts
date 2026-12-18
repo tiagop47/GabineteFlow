@@ -17,6 +17,7 @@ import { RouterLink } from '@angular/router';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { safePublicBookingImageUrl } from './public-presentation';
+import { timeZoneLabel } from '../../core/clinic-time';
 
 // Titles such as "Dra." must not become the monogram's first letter.
 const HONORIFICS = /^(?:dr|dra|enf|prof|ft)\.?$/i;
@@ -31,20 +32,6 @@ export function initials(name: string): string {
     .toLocaleUpperCase('pt-PT');
 }
 
-const FRIENDLY_ZONES: Readonly<Record<string, string>> = {
-  'Europe/Lisbon': 'Horas de Lisboa',
-  'Atlantic/Madeira': 'Horas da Madeira',
-  'Atlantic/Azores': 'Horas dos Açores',
-  UTC: 'Horas UTC',
-};
-
-function friendlyTimeZone(zone: string): string {
-  const known = FRIENDLY_ZONES[zone];
-  if (known) return known;
-  const city = zone.split('/').pop()?.replace(/_/g, ' ').trim();
-  return city ? `Horas de ${city}` : 'Hora local do estabelecimento';
-}
-
 export function capitalizeLabel(value: string): string {
   return value ? `${value.charAt(0).toLocaleUpperCase('pt-PT')}${value.slice(1)}` : value;
 }
@@ -57,7 +44,7 @@ export function publicTimeZoneNote(zone: string | null | undefined): string | nu
   } catch {
     // Fall back to showing the clinic time zone if the browser cannot resolve its own.
   }
-  return friendlyTimeZone(targetZone);
+  return timeZoneLabel(targetZone);
 }
 
 @Component({

@@ -379,8 +379,9 @@ describe('Sales', () => {
     TestBed.inject(Session).user.update((user) => ({ ...user!, timeZone: 'Asia/Tokyo' }));
     const { fixture } = await start();
     const timestamp = '2026-11-01T22:15:00Z';
+    // 22:15 UTC is already the next morning in Tokyo.
     expect(fixture.componentInstance['ticketDate']({ ...sold, createdAt: timestamp })).toBe(
-      new Date(timestamp).toLocaleString('pt-PT', { timeZone: 'Asia/Tokyo' }),
+      '02/11/2026, 07:15',
     );
   });
 

@@ -17,12 +17,14 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
-import { euros, today } from '../../core/clinic-time';
+import { dateTimeLabel, timeLabel, today } from '../../core/clinic-time';
+import { euros, countLabel } from '../../core/format';
 import { errorMessage } from '../../core/errors';
 import { PAYMENT_METHOD_LABELS, Sale } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
+import { LoadError } from '../../shared/load-error';
 import { ThermalTicket } from '../../shared/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
 import {
@@ -44,6 +46,7 @@ import {
     Dialog,
     Icon,
     ListPages,
+    LoadError,
     PageHeader,
     ThermalTicket,
     UiAlert,
@@ -85,12 +88,9 @@ import {
         <gf-alert tone="success">{{ notice() }}</gf-alert>
       }
       @if (error()) {
-        <div class="mb-4 flex flex-wrap items-center gap-3">
-          <gf-alert tone="danger" class="min-w-0 flex-1">{{ error() }}</gf-alert>
-          <button gfButton variant="secondary" [disabled]="loading()" (click)="load()">
-            {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
-          </button>
-        </div>
+        <gf-load-error class="mb-4" [busy]="loading()" (retry)="load()">{{
+          error()
+        }}</gf-load-error>
       }
       @if (loading()) {
         <p class="sr-only" role="status">A carregar vendas.</p>
@@ -102,9 +102,7 @@ import {
         </div>
       } @else if (sales().length) {
         <p class="sales-due">
-          <span
-            >Total do dia ({{ activeCount() }} {{ activeCount() === 1 ? 'venda' : 'vendas' }})</span
-          >
+          <span>Total do dia ({{ countLabel(activeCount(), 'venda', 'vendas') }})</span>
           <strong>{{ euros(dayTotal()) }}</strong>
         </p>
         <ul class="sales-families">
@@ -244,6 +242,7 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SalesHistory implements OnInit {
+  protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
   protected readonly session = inject(Session);
 
@@ -389,11 +388,7 @@ export class SalesHistory implements OnInit {
   }
 
   protected time(instant: string): string {
-    return new Date(instant).toLocaleTimeString('pt-PT', {
-      timeZone: this.session.timeZone(),
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return timeLabel(instant, this.session.timeZone());
   }
 
   protected dateTime(instant: string): string {
@@ -406,5 +401,5 @@ export class SalesHistory implements OnInit {
 }
 
 export function saleTicketDate(instant: string, timeZone: string): string {
-  return new Date(instant).toLocaleString('pt-PT', { timeZone });
+  return dateTimeLabel(instant, timeZone);
 }

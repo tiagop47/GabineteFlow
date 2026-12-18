@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { Session } from '../../core/auth';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
+import { dateTimeLabel } from '../../core/clinic-time';
 
 let nextPreIntakeId = 0;
 
@@ -98,11 +99,7 @@ export class AppointmentPreIntake {
   protected readonly updatedAtLabel = computed(() => {
     const current = this.view();
     if (!current) return '';
-    return new Intl.DateTimeFormat('pt-PT', {
-      dateStyle: 'short',
-      timeStyle: 'short',
-      timeZone: this.session.timeZone(),
-    }).format(new Date(current.updatedAtUtc));
+    return dateTimeLabel(current.updatedAtUtc, this.session.timeZone());
   });
 
   protected readonly filledFields = computed<PreIntakeField[]>(() => {

@@ -280,7 +280,7 @@
   <ng-container [ngTemplateOutlet]="gridPractitioners" />
   } @if (search().trim() && !loading() && !error()) {
   <p class="m-0 pt-1 text-sm" role="status">
-    {{ searchCount() }} {{ searchCount() === 1 ? 'marcação encontrada' : 'marcações encontradas' }}
+    {{ countLabel(searchCount(), 'marcação encontrada', 'marcações encontradas') }}
   </p>
   } @else if (layout() === 'grid' && !loading() && !error() && !filtered().length) {
   <p class="m-0 pt-1 text-sm text-muted" role="status">Sem marcações neste período</p>
@@ -309,8 +309,7 @@
 >
   @if (error()) {
   <div class="agenda-pane p-4">
-    <gf-alert tone="danger">{{ error() }}</gf-alert
-    ><button gfButton class="mt-3" (click)="reload()">Tentar novamente</button>
+    <gf-load-error (retry)="reload()">{{ error() }}</gf-load-error>
   </div>
   } @else if (loading()) {
   <p class="sr-only" role="status">A carregar a agenda.</p>
@@ -468,8 +467,7 @@
           >
           @switch (resourceState(person)) { @case ('active') {
           <small class="block text-xs text-muted"
-            >{{ dayLoad().get(person.id) ?? 0 }} marcaç{{ (dayLoad().get(person.id) ?? 0) === 1 ?
-            'ão' : 'ões' }}</small
+            >{{ countLabel(dayLoad().get(person.id) ?? 0, 'marcação', 'marcações') }}</small
           >
           } @case ('unlinked') {
           <small class="block text-xs text-warning"

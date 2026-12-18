@@ -28,6 +28,7 @@ public sealed class RetentionTests
         var service = new AdminApplicationService(repository, TimeProvider.System);
         await service.DeleteIntegrationAsync("operator", connection.Id, default);
         await service.DeleteIntegrationAsync("operator", connection.Id, default);
+
         Assert.Equal("Archived", Assert.Single(repository.IntegrationConnections).Status);
         Assert.Single(repository.EstablishmentIntegrations);
         Assert.Null(await repository.GetIntegrationByEstablishmentAsync(establishment, default));
