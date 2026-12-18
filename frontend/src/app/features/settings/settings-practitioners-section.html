@@ -1,0 +1,248 @@
+<section gfCard class="p-6" id="workspace-practitioners" aria-labelledby="practitioners-heading">
+  @if (availabilityPractitioner(); as selected) {
+  <gf-availability-editor [practitioner]="selected" (closed)="availabilityPractitioner.set(null)" />
+  }
+  <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
+    <h2 id="practitioners-heading">Perfis de agenda</h2>
+    <div class="flex flex-wrap items-center gap-2">
+      @if (session.canManageTeam()) {
+      <a gfButton variant="secondary" routerLink="/funcionarios">
+        <gf-icon name="people" />Gerir funcionários
+      </a>
+      }
+      <button
+        type="button"
+        gfButton
+        [variant]="showPractitionerForm() ? 'secondary' : 'primary'"
+        [disabled]="savingPractitioner()"
+        [attr.aria-expanded]="showPractitionerForm()"
+        aria-controls="practitioner-create-form"
+        (click)="showPractitionerForm() ? showPractitionerForm.set(false) : editPractitioner(null)"
+      >
+        <gf-icon name="plus" />{{ showPractitionerForm() ? 'Fechar formulário' : 'Novo profissional'
+        }}
+      </button>
+    </div>
+  </div>
+  @if (notice()) {
+  <p
+    class="mb-3 rounded-xl border border-success bg-success-soft px-4 py-3 text-sm text-success"
+    data-section-notice="equipa"
+  >
+    {{ notice() }}
+  </p>
+  } @if (practitionersError()) {
+  <gf-alert tone="danger" class="mb-3">
+    {{ practitionersError() }}
+    <gf-error-reference [reference]="practitionersErrorRef()" />
+  </gf-alert>
+  }
+  <div id="practitioner-create-form">
+    @if (showPractitionerForm()) {
+    <form [formGroup]="practitionerForm" (ngSubmit)="savePractitioner()">
+      <h3>{{ editingPractitioner() ? 'Editar profissional' : 'Novo profissional' }}</h3>
+      <div class="field-with-action col-span-full">
+        <div class="field-header">
+          <label for="practitioner-type-select">Especialidade (opcional)</label>
+          <button
+            type="button"
+            gfButton
+            variant="quiet"
+            (click)="showQuickPractitionerType.set(!showQuickPractitionerType())"
+          >
+            {{ showQuickPractitionerType() ? 'Fechar' : 'Criar especialidade' }}
+          </button>
+        </div>
+        <select
+          gfField
+          id="practitioner-type-select"
+          formControlName="typeId"
+          (change)="onPractitionerTypeSelect($any($event.target).value)"
+        >
+          <option value="">Sem especialidade</option>
+          @for (t of practitionerTypes(editingPractitioner()?.typeId); track t.id) {
+          <option [value]="t.id">
+            {{ t.active === false ? t.name + ' (arquivado)' : t.name }}
+          </option>
+          }
+          <option value="__NEW__">+ Criar especialidade...</option>
+        </select>
+
+        @if (showQuickPractitionerType()) {
+        <div class="quick-type-inline">
+          <input
+            gfField
+            type="text"
+            placeholder="Nome da especialidade (ex.: Fisioterapia, Medicina dentária)"
+            [value]="newPractitionerTypeName()"
+            (input)="newPractitionerTypeName.set($any($event.target).value)"
+            (keydown.enter)="$event.preventDefault(); addQuickPractitionerType()"
+            maxlength="100"
+          />
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            [disabled]="savingQuickType() || !newPractitionerTypeName().trim()"
+            (click)="addQuickPractitionerType()"
+          >
+            {{ savingQuickType() ? 'A criar…' : 'Criar e selecionar' }}
+          </button>
+          <button
+            type="button"
+            gfButton
+            variant="quiet"
+            (click)="showQuickPractitionerType.set(false)"
+          >
+            Cancelar
+          </button>
+        </div>
+        }
+      </div>
+      <label class="col-span-full"
+        >Nome<input
+          gfField
+          formControlName="name"
+          required
+          maxlength="100"
+          placeholder="Nome do profissional"
+          [attr.aria-invalid]="
+            practitionerForm.controls.name.touched && practitionerForm.controls.name.invalid
+              ? 'true'
+              : null
+          "
+          [attr.aria-describedby]="
+            practitionerForm.controls.name.touched && practitionerForm.controls.name.invalid
+              ? 'practitioner-name-error'
+              : null
+          "
+        />@if (practitionerForm.controls.name.touched && practitionerForm.controls.name.invalid) {
+        <span class="text-xs text-danger" id="practitioner-name-error" role="alert">
+          Indique o nome do profissional.
+        </span>
+        }</label
+      >
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button
+          type="button"
+          gfButton
+          [disabled]="savingPractitioner()"
+          (click)="showPractitionerForm.set(false)"
+        >
+          Cancelar
+        </button>
+        <button gfButton variant="primary" type="submit" [disabled]="savingPractitioner()">
+          <gf-icon name="plus" />{{ savingPractitioner() ? 'A guardar…' : (editingPractitioner() ?
+          'Guardar profissional' : 'Adicionar profissional') }}
+        </button>
+      </div>
+    </form>
+    }
+  </div>
+  <label class="list-search"
+    >Pesquisar profissionais
+    <input
+      gfField
+      type="search"
+      [formControl]="practitioners.query"
+      maxlength="100"
+      placeholder="Nome do profissional"
+    />
+  </label>
+  <gf-pagination
+    label="Paginação de profissionais"
+    [page]="practitioners.page()"
+    [totalCount]="practitioners.totalCount()"
+    [disabled]="practitioners.loading()"
+    (pageChange)="practitioners.move($event)"
+  />
+  @if (practitioners.error()) {
+  <gf-alert tone="danger">
+    {{ practitioners.error() }}
+    <button gfButton variant="secondary" class="mt-2 block" (click)="practitioners.reload()">
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else if (practitioners.loading()) {
+  <p class="sr-only" role="status">A carregar profissionais.</p>
+  <div aria-hidden="true">
+    @for (row of skeletonRows; track row) {
+    <div
+      class="flex items-center gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+    >
+      <div class="grid flex-1 gap-2">
+        <gf-skeleton width="half" />
+        <gf-skeleton width="quarter" />
+      </div>
+    </div>
+    }
+  </div>
+  } @else {
+  <div>
+    @for (p of practitioners.items(); track p.id) {
+    <div
+      class="flex items-center gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+    >
+      <span
+        class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
+        >{{ p.name.slice(0, 1) }}</span
+      >
+      <div>
+        <strong>{{ p.name }}</strong
+        ><small>{{ p.typeId ? typeName(p.typeId) : 'Sem especialidade' }}</small>
+      </div>
+      <button type="button" gfButton variant="secondary" (click)="availabilityPractitioner.set(p)">
+        Horário
+      </button>
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        class="ml-auto text-xs"
+        [disabled]="savingPractitioner()"
+        (click)="editPractitioner(p)"
+      >
+        Editar
+      </button>
+    </div>
+    } @empty { @if (practitioners.query.value) {
+    <gf-empty-state title="Sem resultados" description="Não encontrámos perfis com esse nome." />
+    } @else {
+    <gf-empty-state
+      title="Ainda não existem perfis de agenda neste gabinete"
+      description="Associe um profissional à agenda deste gabinete."
+    >
+      <button
+        type="button"
+        gfButton
+        variant="secondary"
+        class="mt-3"
+        (click)="editPractitioner(null)"
+      >
+        Novo profissional
+      </button>
+    </gf-empty-state>
+    } }
+  </div>
+  }
+  <p class="text-xs/copy font-normal text-muted">
+    A conta é criada em Funcionários; aqui associa-se a pessoa à agenda do gabinete.
+  </p>
+  <details class="group">
+    <summary
+      class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+    >
+      <gf-icon
+        name="chevron"
+        class="transition-transform duration-150 ease-out group-open:rotate-90"
+      />
+      <span>Saber mais</span>
+    </summary>
+    <p class="mt-1 text-xs/copy font-normal text-muted">
+      A especialidade é opcional. O líder faz parte da equipa e só precisa de perfil de agenda se
+      também atender clientes.
+    </p>
+  </details>
+</section>
