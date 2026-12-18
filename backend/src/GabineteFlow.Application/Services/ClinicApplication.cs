@@ -12,6 +12,7 @@ namespace GabineteFlow.Application.Services;
 public sealed partial class ClinicApplication : IClinicApplicationService
 {
     private readonly IClinicRepository store;
+    private readonly IXdCustomerLinkRepository xdLinks;
     private readonly IXdIntegrationService xd;
     private readonly TimeProvider clock;
     private readonly IOrganizationModules? modules;
@@ -23,23 +24,26 @@ public sealed partial class ClinicApplication : IClinicApplicationService
 
     public ClinicApplication(
         IClinicRepository store,
+        IXdCustomerLinkRepository xdLinks,
         IXdIntegrationService xd,
         TimeProvider clock,
         IOrganizationModules? modules = null
     )
         : this(
             store,
+            xdLinks,
             xd,
             clock,
             modules,
             new CashRegisterApplicationService(store, xd, clock),
             new ClinicalRecordsApplicationService(store, clock),
-            new XdCustomerSyncApplicationService(store, xd, clock),
+            new XdCustomerSyncApplicationService(store, xdLinks, xd, clock),
             new ClinicCatalogApplicationService(store)
         ) { }
 
     public ClinicApplication(
         IClinicRepository store,
+        IXdCustomerLinkRepository xdLinks,
         IXdIntegrationService xd,
         TimeProvider clock,
         IOrganizationModules? modules,
@@ -50,6 +54,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     )
     {
         this.store = store;
+        this.xdLinks = xdLinks;
         this.xd = xd;
         this.clock = clock;
         this.modules = modules;
@@ -300,7 +305,11 @@ public sealed partial class ClinicApplication : IClinicApplicationService
             throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
         }
         await EnsureXdCustomerNotLinkedAsync(context.ClinicId, customer.Id, key, ct);
-        await store.LinkCustomerAsync(Reference(context.ClinicId, patientId, customer), context.ActorId, ct);
+        await xdLinks.LinkCustomerAsync(
+            Reference(context.ClinicId, patientId, customer),
+            context.ActorId,
+            ct
+        );
     }
 
     private async Task EnsureXdCustomerNotLinkedAsync(
@@ -310,10 +319,10 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         CancellationToken ct
     )
     {
-        var linkedIds = await store.GetLinkedCustomerIdsAsync(clinicId, xd.ConnectionId, ct);
+        var linkedIds = await xdLinks.GetLinkedCustomerIdsAsync(clinicId, xd.ConnectionId, ct);
         if (linkedIds is not null && linkedIds.Contains(customerId))
             throw new ConflictException("Este cliente XD já está associado a uma ficha neste gabinete.");
-        var linkedKeys = await store.GetLinkedCustomerKeysAsync(clinicId, xd.ConnectionId, ct);
+        var linkedKeys = await xdLinks.GetLinkedCustomerKeysAsync(clinicId, xd.ConnectionId, ct);
         if (
             linkedKeys is not null
             && linkedKeys.Any(x => string.Equals(x, customerKey, StringComparison.OrdinalIgnoreCase))
@@ -330,7 +339,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         var customer = await xd.GetCustomerAsync(id, ct) ?? throw new NotFoundException();
         if (customer.Inactive)
             throw new ConflictException("O cliente XD está inativo.");
-        var erased = await store.GetErasedCustomerIdsAsync(clinicId, xd.ConnectionId, ct);
+        var erased = await xdLinks.GetErasedCustomerIdsAsync(clinicId, xd.ConnectionId, ct);
         if (erased.Contains(id))
             throw new ConflictException(
                 "Os dados deste cliente XD foram anonimizados a pedido do titular e não podem ser importados."

@@ -511,6 +511,7 @@ public sealed class ControllerTests
         private readonly HttpContextAccessor _requestContext = new();
         public Guid ClinicId { get; } = Guid.NewGuid();
         public Mock<IClinicRepository> Repository { get; } = new(MockBehavior.Strict);
+        private Mock<IXdCustomerLinkRepository> XdLinks { get; } = new(MockBehavior.Strict);
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -540,6 +541,8 @@ public sealed class ControllerTests
                 services.Configure<HttpsRedirectionOptions>(options => options.HttpsPort = 443);
                 services.RemoveAll<IClinicRepository>();
                 services.AddSingleton(Repository.Object);
+                services.RemoveAll<IXdCustomerLinkRepository>();
+                services.AddSingleton(XdLinks.Object);
                 var rights = new Mock<IEstablishmentAccessService>();
                 rights
                     .Setup(x =>

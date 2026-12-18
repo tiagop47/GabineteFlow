@@ -20,7 +20,7 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 
 // A transient database failure must never look like a scheduling conflict to the user, and an unexpected
 // write error must stay visible as a server error instead of hiding behind 409.
-public sealed class ExcecoesMiddlewareTests
+public sealed class ExceptionMiddlewareTests
 {
     [Fact]
     public async Task Antiforgery_failure_returns_a_recoverable_problem_without_exception_details()
@@ -32,7 +32,7 @@ public sealed class ExcecoesMiddlewareTests
         var logger = new CapturingLogger();
         const string detail = "synthetic-csrf-detail";
 
-        await new ExcecoesMiddleware(
+        await new ExceptionMiddleware(
             _ => throw new AntiforgeryValidationException(detail),
             logger,
             new PersistenceFailureClassifier()
@@ -125,9 +125,9 @@ public sealed class ExcecoesMiddlewareTests
         );
         context.Request.Method = "POST";
         context.Response.Body = new MemoryStream();
-        await new ExcecoesMiddleware(
+        await new ExceptionMiddleware(
             _ => ThrowSynthetic(),
-            NullLogger<ExcecoesMiddleware>.Instance,
+            NullLogger<ExceptionMiddleware>.Instance,
             new PersistenceFailureClassifier()
         ).InvokeAsync(context);
         recorder.VerifyAll();
@@ -174,7 +174,7 @@ public sealed class ExcecoesMiddlewareTests
         };
         context.Request.Path = "/api/test";
         context.Response.Body = new MemoryStream();
-        await new ExcecoesMiddleware(
+        await new ExceptionMiddleware(
             _ => throw failure,
             logger,
             new PersistenceFailureClassifier()
@@ -199,7 +199,7 @@ public sealed class ExcecoesMiddlewareTests
         );
     }
 
-    private sealed class CapturingLogger : ILogger<ExcecoesMiddleware>
+    private sealed class CapturingLogger : ILogger<ExceptionMiddleware>
     {
         public List<(Exception? Exception, string Message)> Entries { get; } = [];
 
@@ -270,7 +270,7 @@ public sealed class ExcecoesMiddlewareTests
         };
         context.Request.Path = "/api/test";
         context.Response.Body = new MemoryStream();
-        await new ExcecoesMiddleware(
+        await new ExceptionMiddleware(
             _ => throw failure,
             logger,
             new PersistenceFailureClassifier()
@@ -332,9 +332,9 @@ public sealed class ExcecoesMiddlewareTests
         context.Request.Method = method;
         context.Request.Path = path;
         context.Response.Body = new MemoryStream();
-        await new ExcecoesMiddleware(
+        await new ExceptionMiddleware(
             _ => throw new PostgresException("synthetic failure", "ERROR", "ERROR", sqlState),
-            NullLogger<ExcecoesMiddleware>.Instance,
+            NullLogger<ExceptionMiddleware>.Instance,
             new PersistenceFailureClassifier()
         ).InvokeAsync(context);
 
@@ -370,9 +370,9 @@ public sealed class ExcecoesMiddlewareTests
         context.Request.Method = "GET";
         context.Request.Path = "/g/desconhecido";
         context.Response.Body = new MemoryStream();
-        await new ExcecoesMiddleware(
+        await new ExceptionMiddleware(
             _ => throw new NotFoundException(),
-            NullLogger<ExcecoesMiddleware>.Instance,
+            NullLogger<ExceptionMiddleware>.Instance,
             new PersistenceFailureClassifier()
         ).InvokeAsync(context);
 
@@ -407,9 +407,9 @@ public sealed class ExcecoesMiddlewareTests
         context.Request.Method = method;
         context.Request.Path = path;
         context.Response.Body = new MemoryStream();
-        var middleware = new ExcecoesMiddleware(
+        var middleware = new ExceptionMiddleware(
             _ => throw failure,
-            NullLogger<ExcecoesMiddleware>.Instance,
+            NullLogger<ExceptionMiddleware>.Instance,
             new PersistenceFailureClassifier()
         );
         await middleware.InvokeAsync(context);
