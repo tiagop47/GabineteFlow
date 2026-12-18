@@ -8,16 +8,6 @@ import {
 import { OnlineBookingReceipt, PublicSlot } from './online-booking-api';
 import { BookingRequestBody, BookingSessionContact } from './public-booking-session';
 
-const TIME_ZONE_LABELS = new Map([
-  ['Europe/Lisbon', 'Hora de Lisboa'],
-  ['Atlantic/Azores', 'Hora dos Açores'],
-  ['Atlantic/Madeira', 'Hora da Madeira'],
-]);
-
-export function formatTimeZoneLabel(zone: string): string {
-  return TIME_ZONE_LABELS.get(zone) ?? zone;
-}
-
 /**
  * National numbers are validated against the selected dial code (9 digits for +351,
  * 6–14 for the others); a pasted "+…" international number is checked on its own.

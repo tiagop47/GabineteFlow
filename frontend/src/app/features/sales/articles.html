@@ -221,29 +221,33 @@
           @for (template of packTemplates(); track template.id) {
           <tr>
             <td data-label="Pack">{{ template.articleName }}</td>
-            <td data-label="Sessões" class="tabular-nums">{{ template.sessionCount }} sessões</td>
+            <td data-label="Sessões" class="tabular-nums">
+              {{ template.sessionCount }} {{ template.sessionCount === 1 ? 'sessão' : 'sessões' }}
+            </td>
             <td data-label="Serviço">{{ packServiceName(template) }}</td>
             <td data-label="Validade" class="tabular-nums">
               {{ template.validityDays ? template.validityDays + ' dias' : 'Sem validade' }}
             </td>
             <td data-label="Estado">{{ template.active ? 'Ativo' : 'Inativo' }}</td>
-            <td class="article-actions">
-              <button type="button" gfButton variant="quiet" (click)="openPackForm(template)">
-                Editar
-              </button>
-              <button
-                type="button"
-                gfButton
-                variant="quiet"
-                [disabled]="busy()"
-                [attr.aria-busy]="!template.active && activatingPackId() === template.id"
-                (click)="
+            <td class="article-actions" data-label="Ações">
+              <div class="flex flex-wrap gap-x-4 md:justify-end">
+                <button type="button" gfButton variant="quiet" (click)="openPackForm(template)">
+                  Editar
+                </button>
+                <button
+                  type="button"
+                  gfButton
+                  variant="quiet"
+                  [disabled]="busy()"
+                  [attr.aria-busy]="!template.active && activatingPackId() === template.id"
+                  (click)="
                 template.active ? requestDeactivatePack(template) : setPackActive(template, true)
               "
-              >
-                {{ template.active ? 'Desativar' : activatingPackId() === template.id ? 'A ativar…'
-                : 'Ativar' }}
-              </button>
+                >
+                  {{ template.active ? 'Desativar' : activatingPackId() === template.id ? 'A
+                  ativar…' : 'Ativar' }}
+                </button>
+              </div>
             </td>
           </tr>
           }
@@ -309,9 +313,11 @@
         @for (article of articlePages.items(); track article.id) {
         <tr>
           <td data-label="Artigo">
-            {{ article.name }} @if (article.fromXd) {
-            <small>(XD)</small>
-            }
+            <span
+              >{{ article.name }} @if (article.fromXd) {
+              <small class="text-muted">(XD)</small>
+              }</span
+            >
           </td>
           <td data-label="Família">{{ familyLabel(article.familyId) }}</td>
           <td data-label="Preço">{{ euros(article.price) }}</td>
@@ -320,23 +326,25 @@
             {{ article.sellable ? 'À venda' : !article.active ? 'Inativo' : article.price > 0 ?
             'Descontinuado no XD' : 'Sem preço' }}
           </td>
-          <td class="article-actions">
-            @if (!article.fromXd) {
-            <button type="button" gfButton variant="quiet" (click)="openForm(article)">
-              Editar
-            </button>
-            }
-            <button
-              type="button"
-              gfButton
-              variant="quiet"
-              [disabled]="busy()"
-              [attr.aria-busy]="!article.active && activatingArticleId() === article.id"
-              (click)="article.active ? requestDeactivateArticle(article) : setActive(article, true)"
-            >
-              {{ article.active ? 'Desativar' : activatingArticleId() === article.id ? 'A ativar…' :
-              'Ativar' }}
-            </button>
+          <td class="article-actions" data-label="Ações">
+            <div class="flex flex-wrap gap-x-4 md:justify-end">
+              @if (!article.fromXd) {
+              <button type="button" gfButton variant="quiet" (click)="openForm(article)">
+                Editar
+              </button>
+              }
+              <button
+                type="button"
+                gfButton
+                variant="quiet"
+                [disabled]="busy()"
+                [attr.aria-busy]="!article.active && activatingArticleId() === article.id"
+                (click)="article.active ? requestDeactivateArticle(article) : setActive(article, true)"
+              >
+                {{ article.active ? 'Desativar' : activatingArticleId() === article.id ? 'A ativar…'
+                : 'Ativar' }}
+              </button>
+            </div>
           </td>
         </tr>
         }
@@ -788,7 +796,8 @@
     poder ser vendido como pack no POS.
   </p>
   <p class="wrap-anywhere">
-    {{ target.template.sessionCount }} sessões · {{ packServiceName(target.template) }}
+    {{ target.template.sessionCount }} {{ target.template.sessionCount === 1 ? 'sessão' : 'sessões'
+    }} · {{ packServiceName(target.template) }}
   </p>
   } @case ('article') {
   <p class="wrap-anywhere">

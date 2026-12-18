@@ -82,7 +82,8 @@ describe('Configuração de contas da organização', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('gf-page-header h1')?.textContent).toContain('Configuração');
-    expect(page.querySelector('gf-page-header a[href="/agenda"]')).not.toBeNull();
+    // The header carries no shortcut unrelated to the screen; each tab has its own main action.
+    expect(page.querySelector('gf-page-header a, gf-page-header button')).toBeNull();
     expect(page.querySelector('#workspace-services gf-empty-state')?.textContent).toContain(
       'Ainda não existem serviços',
     );

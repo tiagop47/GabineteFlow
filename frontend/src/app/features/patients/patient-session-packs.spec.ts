@@ -274,7 +274,7 @@ describe('Packs de sessões do cliente', () => {
     fixture.destroy();
   });
 
-  it('mostra ligação «Vender pack» para /vendas?cliente=<id> no cabeçalho e no estado vazio para quem pode vender', async () => {
+  it('mostra uma só ligação «Vender pack» para /vendas?cliente=<id>, no cabeçalho, mesmo sem packs', async () => {
     const { fixture } = setup(['Reception'], ['Patients.Manage', 'Finance.Read']);
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/session-packs/patients/patient-1').flush([]);
@@ -286,12 +286,12 @@ describe('Packs de sessões do cliente', () => {
     const links = Array.from(el.querySelectorAll<HTMLAnchorElement>('a')).filter(
       (a) => a.textContent?.trim() === 'Vender pack',
     );
-    expect(links.length).toBe(2);
+    expect(links.length).toBe(1);
     for (const link of links) {
       expect(link.getAttribute('href')).toBe('/vendas?cliente=patient-1');
     }
     expect(el.querySelector('header a[href="/vendas?cliente=patient-1"]')).not.toBeNull();
-    expect(el.querySelector('gf-empty-state a[href="/vendas?cliente=patient-1"]')).not.toBeNull();
+    expect(el.querySelector('gf-empty-state')?.textContent).toContain('Sem packs de sessões.');
     http.verify();
     fixture.destroy();
   });

@@ -84,6 +84,35 @@ describe('O meu gabinete', () => {
     ])
       expect(html.querySelector(`a[href="${path}"]`)).toBeNull();
   });
+  it('mostra o fuso e as próximas ausências em linguagem corrente, sem códigos técnicos', () => {
+    get.mockReturnValue(
+      of({
+        practitionerId: 'ana',
+        timeZone: 'Europe/Lisbon',
+        enforced: true,
+        windows: [{ dayOfWeek: 1, startMinute: 480, endMinute: 780 }],
+        closedDates: ['2099-12-25', '2099-01-02'],
+        version: 1,
+      }),
+    );
+    TestBed.inject(Session).user.set({
+      id: 'employee',
+      name: 'Ana',
+      roles: ['Practitioner'],
+      practitionerId: 'ana',
+      clinicId: 'clinic',
+      clinicName: 'Principal',
+      timeZone: 'Europe/Lisbon',
+      capabilities: ['Agenda.ReadOwn', 'Availability.ReadOwn'],
+    });
+    const fixture = TestBed.createComponent(Personal);
+    fixture.detectChanges();
+    const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(text).toContain('Hora de Lisboa');
+    expect(text).toContain('Próximas ausências: 02/01/2099 · 25/12/2099');
+    expect(text).not.toContain('Europe/Lisbon');
+    expect(text).not.toContain('2099-12-25');
+  });
   it('não oferece Configuração a quem gere horários sem ser administrador', () => {
     TestBed.inject(Session).user.set({
       id: 'manager',

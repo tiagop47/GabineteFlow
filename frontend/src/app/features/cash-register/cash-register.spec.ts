@@ -124,6 +124,29 @@ describe('Cash register availability', () => {
     expect(protection.blocked()).toBe(false);
   });
 
+  it.each([
+    { modules: [], mentionsXd: false },
+    { modules: ['XdSync'], mentionsXd: true },
+  ])(
+    'só diz que as faturas são emitidas no XD quando o módulo XD está ativo ($modules)',
+    ({ modules, mentionsXd }) => {
+      TestBed.inject(Session).user.set({
+        id: 'op-1',
+        name: 'Ana',
+        roles: ['Reception'],
+        clinicId: 'clinic-1',
+        clinicName: 'Gabinete',
+        timeZone: 'Europe/Lisbon',
+        activeModules: modules,
+      });
+      const fixture = TestBed.createComponent(CashRegister);
+      fixture.detectChanges();
+      const header = (fixture.nativeElement as HTMLElement).querySelector('gf-page-header')!;
+      expect(header.textContent).toContain('Movimentos de caixa do dia.');
+      expect(header.textContent?.includes('As faturas são emitidas no XD.')).toBe(mentionsXd);
+    },
+  );
+
   it('usa o fuso do gabinete para a tabela e ambos os talões, incluindo a mudança de dia', async () => {
     TestBed.inject(Session).user.set({
       id: 'op-1',

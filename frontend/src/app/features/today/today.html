@@ -98,7 +98,8 @@
             }
           </div>
         </div>
-        <gf-status [status]="appointment.status" />
+        <!-- Below sm the row stacks: line the status up with the name, past the time column. -->
+        <gf-status class="ml-17 sm:ml-0" [status]="appointment.status" />
       </button>
     </li>
     }

@@ -166,7 +166,7 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
               }
               <div class="receipt-divider">--------------------------------</div>
               <div class="receipt-row">
-                <span>Fundo de Maneio:</span>
+                <span>Fundo de maneio:</span>
                 <span>{{ summary()!.totalFloat | number: '1.2-2' }} €</span>
               </div>
               <div class="receipt-row">

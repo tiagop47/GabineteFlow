@@ -18,7 +18,7 @@
       <div>
         <h3>Fecho de caixa cego com dupla conferência</h3>
         <p>
-          Obriga a contagem física de numerário, multibanco e MBWay sem exibição prévia dos valores
+          Obriga a contagem física de numerário, multibanco e MB Way sem exibição prévia dos valores
           do sistema, evitando quebras e discrepâncias de caixa.
         </p>
       </div>
@@ -255,28 +255,40 @@
         O fecho deste dia está registado e não pode ser refeito sem ser reaberto.
       </p>
       @if (session.isAdmin()) {
-      <div class="mt-4 flex flex-wrap items-end gap-3">
-        <label class="min-w-48 flex-1">
-          <span>Motivo da reabertura *</span>
-          <input
-            #reason
-            type="text"
-            maxlength="500"
-            [value]="reopenReason()"
-            [disabled]="!cashConfirmed()"
-            (input)="reopenReason.set(reason.value)"
-          />
-        </label>
-        <button
-          type="button"
-          gfButton
-          variant="secondary"
-          [disabled]="!cashConfirmed() || !reopenReason().trim()"
-          (click)="reopenCashClose()"
+      <!-- Reopening is rare: keep it folded so the saved result reads first. -->
+      <details class="group mt-2">
+        <summary
+          class="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
         >
-          Reabrir fecho
-        </button>
-      </div>
+          <gf-icon
+            name="chevron"
+            class="transition-transform duration-150 ease-out group-open:rotate-90"
+          />
+          <span>Reabrir este fecho</span>
+        </summary>
+        <div class="mt-2 flex flex-wrap items-end gap-3">
+          <label class="min-w-48 flex-1">
+            <span>Motivo da reabertura *</span>
+            <input
+              #reason
+              type="text"
+              maxlength="500"
+              [value]="reopenReason()"
+              [disabled]="!cashConfirmed()"
+              (input)="reopenReason.set(reason.value)"
+            />
+          </label>
+          <button
+            type="button"
+            gfButton
+            variant="secondary"
+            [disabled]="!cashConfirmed() || !reopenReason().trim()"
+            (click)="reopenCashClose()"
+          >
+            Reabrir fecho
+          </button>
+        </div>
+      </details>
       } }
       <form
         [formGroup]="blindForm"
@@ -425,7 +437,7 @@
         }
       </h2>
       <p class="m-0 mt-1 text-sm">
-        Diferença total (dinheiro + TPA + MBWay):
+        Diferença total (dinheiro + TPA + MB Way):
         <strong
           >{{ res.totalDifference >= 0 ? '+' : '' }}{{ res.totalDifference | number: '1.2-2' }}
           €</strong
@@ -487,7 +499,7 @@
           </td>
         </tr>
         <tr>
-          <td><strong>MBWay</strong></td>
+          <td><strong>MB Way</strong></td>
           <td class="num" data-label="Contagem física">
             <strong>{{ res.countedMbWay | number: '1.2-2' }} €</strong>
           </td>

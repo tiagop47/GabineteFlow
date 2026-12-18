@@ -52,7 +52,7 @@ test('POS pede confirmação antes de sair ou mudar de gabinete', async ({ page 
   await porto.click();
   await discard.click();
   await expect(switcher).toContainText('Porto');
-  await expect(main.getByText('Toque num artigo para o adicionar.')).toBeVisible();
+  await expect(main.getByText('Escolha um artigo para o adicionar.')).toBeVisible();
 
   await article.click();
   await cash.click();

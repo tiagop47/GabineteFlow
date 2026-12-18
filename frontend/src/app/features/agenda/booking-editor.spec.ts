@@ -665,11 +665,14 @@ describe('Criar cliente durante uma marcação', () => {
     const more = html.querySelector<HTMLElement>('#booking-more-options')!;
     expect(more.hidden).toBe(true);
     expect(html.textContent).not.toContain('antes das 08:00 ou depois das 20:00');
+    // Before a service is chosen the toggle shows no made-up duration or price.
+    expect(html.textContent).not.toMatch(/\d+ min · /);
 
     fill('serviceId', 'machine');
     expect(input('practitionerId').value).toBe('');
     expect(input('durationMinutes').value).toBe('20');
     expect(input('expectedPrice').value).toBe('30');
+    expect(html.textContent?.replace(/\s+/g, ' ')).toContain('20 min · 30,00 €');
 
     // Outside 08:00–20:00 reveals the overtime note.
     fill('startsAt', '2026-11-10T21:30');

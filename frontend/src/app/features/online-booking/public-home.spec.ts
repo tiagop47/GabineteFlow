@@ -537,8 +537,8 @@ describe('Página pública (/g/:slug)', () => {
       services.slice(0, 3).map((service) => `/marcar/gabinete-exemplo?servico=${service.id}`),
     );
     expect(links[0].textContent).toContain('Sessão 1 · 45 min');
-    expect(card.querySelector('a[href="/g/gabinete-exemplo#servicos"]')?.textContent).toContain(
-      '+1 serviços',
+    expect(card.querySelector('a[href="/g/gabinete-exemplo#servicos"]')?.textContent?.trim()).toBe(
+      '+1 serviço',
     );
   });
 

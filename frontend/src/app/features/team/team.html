@@ -20,12 +20,7 @@
   class="establishments-panel panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
 >
   <div class="panel-header flex flex-wrap items-start justify-between gap-3">
-    <div>
-      <h2>Gabinetes da empresa</h2>
-      <p class="subtle text-sm/copy text-muted">
-        Espaços de trabalho e consultórios pertencentes à sua organização.
-      </p>
-    </div>
+    <h2>Gabinetes da empresa</h2>
     <button
       gfButton
       type="button"
@@ -67,10 +62,10 @@
             >{{ est.active ? 'Ativo' : 'Suspenso' }} · {{ timeZoneLabels[est.timeZone] ||
             est.timeZone }}</small
           >
+          @if (est.id === session.user()?.clinicId) {
+          <gf-badge tone="info" class="mt-1 self-start">Gabinete em uso</gf-badge>
+          }
         </div>
-        @if (est.id === session.user()?.clinicId) {
-        <gf-badge tone="info">Gabinete em uso</gf-badge>
-        }
         <button
           gfButton
           type="button"
@@ -169,21 +164,16 @@
   }
 </section>
 } @if (mode !== 'establishments') {
-<div class="team-grid">
+<div class="team-grid" [class.team-grid-single]="!showCreateForm()">
   <section
     gfCard
     class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
   >
     <h2>Equipa da organização</h2>
-    <p class="subtle text-sm/copy text-muted">
-      Todas as organizações têm equipa. O líder também faz parte dela; as especialidades são
-      opcionais.
-    </p>
-    <form class="search-form" (submit)="$event.preventDefault(); load()">
+    <form class="search-form" role="search" (submit)="$event.preventDefault(); load()">
       <label class="search-field"
-        >Pesquisar por nome<input gfField [formControl]="query" maxlength="100"
+        >Pesquisar por nome<input gfField type="search" [formControl]="query" maxlength="100"
       /></label>
-      <button gfButton variant="secondary" type="submit" [disabled]="loading()">Pesquisar</button>
     </form>
     <div class="team-filter-bar">
       <label class="check">
@@ -268,6 +258,7 @@
     class="create-panel panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
     #createPanel
     id="create-employee-panel"
+    [hidden]="!showCreateForm()"
   >
     <div class="panel-header flex flex-wrap items-start justify-between gap-3">
       <div>
@@ -281,7 +272,7 @@
         aria-controls="create-employee-body"
         (click)="toggleCreateForm()"
       >
-        {{ showCreateForm() ? 'Ocultar formulário' : 'Mostrar formulário' }}
+        Ocultar formulário
       </button>
     </div>
     @if (mode === 'employees' && establishmentsError(); as failure) {

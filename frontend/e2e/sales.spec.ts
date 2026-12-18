@@ -92,7 +92,7 @@ test('abrir a caixa, criar artigos, vender e ver o saldo da gaveta', async ({ pa
   await expect(ticket.getByText(`Cliente ${suffix}`)).toBeVisible();
   await shot(page, '5-talao');
   await ticket.getByRole('button', { name: 'Fechar' }).first().click();
-  await expect(basket.getByText('Toque num artigo para o adicionar.')).toBeVisible();
+  await expect(basket.getByText('Escolha um artigo para o adicionar.')).toBeVisible();
 
   await page.goto('/caixa');
   await expect(page.getByText(/Venda [0-9A-F]{8}/)).toBeVisible();

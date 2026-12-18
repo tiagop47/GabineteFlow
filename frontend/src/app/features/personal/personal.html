@@ -33,8 +33,8 @@
       <dd class="m-0 mt-1">{{ session.user()?.name }}</dd>
     </div>
     <div>
-      <dt class="text-muted">Horas apresentadas em</dt>
-      <dd class="m-0 mt-1">{{ session.timeZone() }}</dd>
+      <dt class="text-muted">Fuso horário</dt>
+      <dd class="m-0 mt-1">{{ timeZoneLabel(session.timeZone()) }}</dd>
     </div>
     <div>
       <dt class="text-muted">Marcações</dt>
@@ -100,8 +100,9 @@
     O meu horário habitual
   </h2>
   <p class="mt-2 text-sm text-muted">
-    Referência para sugestões de vagas. Pode combinar marcações fora deste horário. Horas em {{
-    availability.timeZone }}.
+    Referência para sugestões de vagas. Pode combinar marcações fora deste horário. @if
+    (availability.timeZone !== session.timeZone()) { Horas indicadas: {{
+    timeZoneLabel(availability.timeZone) }}. }
   </p>
   @if (availability.windows.length) {
   <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
@@ -111,7 +112,7 @@
       <dd class="m-0 mt-1">
         @for (window of day.windows; track window.startMinute) {<span class="mr-3 inline-block"
           >{{ minute(window.startMinute) }}–{{ minute(window.endMinute) }}</span
-        >} @empty {<span class="text-muted">Sem intervalo definido</span>}
+        >} @empty {<span class="text-muted">Sem horário</span>}
       </dd>
     </div>
     }

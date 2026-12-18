@@ -102,7 +102,9 @@ import {
         </div>
       } @else if (sales().length) {
         <p class="sales-due">
-          <span>Total do dia ({{ activeCount() }} vendas)</span>
+          <span
+            >Total do dia ({{ activeCount() }} {{ activeCount() === 1 ? 'venda' : 'vendas' }})</span
+          >
           <strong>{{ euros(dayTotal()) }}</strong>
         </p>
         <ul class="sales-families">

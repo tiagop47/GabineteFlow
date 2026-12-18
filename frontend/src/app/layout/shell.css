@@ -77,8 +77,10 @@
   margin-bottom: 8px;
   padding: 8px 18px;
   border-radius: 999px;
-  /* Tonal: always at the top, but the solid green stays for the page's own primary action. */
-  background: var(--color-brand-100);
+  /* An outlined action, not a filled pill: only the current destination is filled, so POS never
+     reads as selected. The solid green stays for the page's own primary action. */
+  border: 1px solid var(--color-brand-200);
+  background: var(--color-surface);
   color: var(--color-brand-800);
   font-weight: 600;
   transition: background var(--duration-micro) var(--ease-motion);
@@ -86,9 +88,11 @@
 .main-nav a.nav-pos-cta gf-icon {
   color: var(--color-brand-700);
 }
-.main-nav a.nav-pos-cta:hover,
+.main-nav a.nav-pos-cta:hover {
+  background: var(--color-brand-50);
+}
 .main-nav a.nav-pos-cta.active {
-  background: var(--color-brand-200);
+  background: var(--color-brand-100);
   color: var(--color-brand-900);
 }
 .nav-divider {
