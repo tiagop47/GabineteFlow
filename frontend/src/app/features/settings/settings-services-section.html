@@ -1,0 +1,410 @@
+@if (pendingServiceAction(); as pending) {
+<gf-dialog
+  title="Descartar alterações?"
+  [busy]="savingService()"
+  (closed)="pendingServiceAction.set(null)"
+>
+  <p class="m-0">
+    Tem alterações por guardar no formulário do serviço. Se continuar, essas alterações serão
+    perdidas.
+  </p>
+  <div class="mt-6 flex flex-wrap justify-end gap-2">
+    <button
+      type="button"
+      gfButton
+      variant="secondary"
+      [disabled]="savingService()"
+      (click)="pendingServiceAction.set(null)"
+    >
+      Continuar a editar
+    </button>
+    <button
+      type="button"
+      gfButton
+      variant="danger"
+      [disabled]="savingService()"
+      (click)="confirmDiscardServiceChanges()"
+    >
+      Descartar alterações
+    </button>
+  </div>
+</gf-dialog>
+}
+
+<section gfCard class="p-6" id="workspace-services" aria-labelledby="services-heading">
+  <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
+    <h2 id="services-heading">Serviços</h2>
+    <button
+      gfButton
+      type="button"
+      [variant]="showServiceForm() ? 'secondary' : 'primary'"
+      [disabled]="savingService()"
+      [attr.aria-expanded]="showServiceForm()"
+      aria-controls="service-create-form"
+      (click)="showServiceForm() ? requestCloseServiceForm() : editService(null)"
+    >
+      <gf-icon name="plus" />{{ showServiceForm() ? 'Fechar formulário' : 'Novo serviço' }}
+    </button>
+  </div>
+  @if (notice()) {
+  <p
+    class="mb-3 rounded-xl border border-success bg-success-soft px-4 py-3 text-sm text-success"
+    data-section-notice="servicos"
+  >
+    {{ notice() }}
+  </p>
+  } @if (servicesError()) {
+  <gf-alert tone="danger" class="mb-3">
+    {{ servicesError() }}
+    <gf-error-reference [reference]="servicesErrorRef()" />
+    <button gfButton variant="secondary" class="mt-2 block" (click)="reloadServices()">
+      Atualizar serviços
+    </button>
+  </gf-alert>
+  }
+  <div id="service-create-form">
+    @if (showServiceForm()) {
+    <form [formGroup]="serviceForm" (ngSubmit)="saveService()">
+      <h3>{{ editingService() ? 'Editar serviço' : 'Novo serviço' }}</h3>
+      <fieldset
+        class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
+        [disabled]="savingService()"
+      >
+        <label class="col-span-full"
+          >Nome do serviço<input
+            gfField
+            formControlName="name"
+            required
+            maxlength="100"
+            placeholder="Nome do serviço"
+            [attr.aria-invalid]="
+              serviceForm.controls.name.touched && serviceForm.controls.name.invalid ? 'true' : null
+            "
+            [attr.aria-describedby]="
+              serviceForm.controls.name.touched && serviceForm.controls.name.invalid
+                ? 'service-name-error'
+                : null
+            "
+          />@if (serviceForm.controls.name.touched && serviceForm.controls.name.invalid) {
+          <span class="text-xs text-danger" id="service-name-error" role="alert">
+            Indique o nome do serviço (até 100 caracteres).
+          </span>
+          }</label
+        >
+        <label
+          >Duração (minutos)<input
+            gfField
+            type="number"
+            formControlName="durationMinutes"
+            required
+            min="5"
+            max="480"
+            [attr.aria-invalid]="
+              serviceForm.controls.durationMinutes.touched &&
+              serviceForm.controls.durationMinutes.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              serviceForm.controls.durationMinutes.touched &&
+              serviceForm.controls.durationMinutes.invalid
+                ? 'service-duration-error'
+                : null
+            "
+          />@if (serviceForm.controls.durationMinutes.touched &&
+          serviceForm.controls.durationMinutes.invalid) {
+          <span class="text-xs text-danger" id="service-duration-error" role="alert">
+            Indique uma duração entre 5 e 480 minutos.
+          </span>
+          }</label
+        ><label
+          >Valor padrão (€)<input
+            gfField
+            type="number"
+            formControlName="price"
+            required
+            min="0"
+            max="999999.99"
+            step="0.01"
+            [attr.aria-invalid]="
+              serviceForm.controls.price.touched && serviceForm.controls.price.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              serviceForm.controls.price.touched && serviceForm.controls.price.invalid
+                ? 'service-price-error'
+                : null
+            "
+          />@if (serviceForm.controls.price.touched && serviceForm.controls.price.invalid) {
+          <span class="text-xs text-danger" id="service-price-error" role="alert">
+            Indique um valor igual ou superior a 0 €.
+          </span>
+          }</label
+        >
+        <div class="field-with-action col-span-full">
+          <div class="field-header">
+            <label for="service-type-select">Tipo de serviço</label>
+            <button
+              type="button"
+              gfButton
+              variant="quiet"
+              (click)="showQuickServiceType.set(!showQuickServiceType())"
+            >
+              {{ showQuickServiceType() ? 'Fechar' : 'Criar novo tipo' }}
+            </button>
+          </div>
+          <select gfField id="service-type-select" formControlName="typeId">
+            <option value="">Sem tipo</option>
+            @for (t of serviceTypes(editingService()?.typeId); track t.id) {
+            <option [value]="t.id">
+              {{ t.active === false ? t.name + ' (arquivado)' : t.name }}
+            </option>
+            }
+          </select>
+
+          @if (showQuickServiceType()) {
+          <div class="quick-type-inline">
+            <input
+              gfField
+              type="text"
+              placeholder="Nome do tipo (ex.: Sessão, Tratamento, Avaliação)"
+              [value]="newServiceTypeName()"
+              (input)="newServiceTypeName.set($any($event.target).value)"
+              (keydown.enter)="$event.preventDefault(); addQuickServiceType()"
+              maxlength="100"
+            />
+            <button
+              type="button"
+              gfButton
+              variant="secondary"
+              [disabled]="savingQuickType() || !newServiceTypeName().trim()"
+              (click)="addQuickServiceType()"
+            >
+              {{ savingQuickType() ? 'A criar…' : 'Criar e selecionar' }}
+            </button>
+            <button
+              type="button"
+              gfButton
+              variant="quiet"
+              (click)="showQuickServiceType.set(false)"
+            >
+              Cancelar
+            </button>
+          </div>
+          }
+        </div>
+        <label class="col-span-full"
+          >Máquina necessária<select gfField formControlName="equipmentId">
+            <option value="">Nenhuma</option>
+            @for (m of equipmentOptions(); track m.id) {
+            <option [value]="m.id">{{ m.active ? m.name : m.name + ' (desativada)' }}</option>
+            }
+          </select></label
+        >
+        @if (serviceForm.controls.equipmentId.value) {
+        <label
+          class="col-span-full flex min-h-11 cursor-pointer flex-row items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 hover:bg-subtle"
+        >
+          <input
+            type="checkbox"
+            formControlName="machineOnly"
+            class="size-5 shrink-0 accent-brand-700"
+          />
+          <span class="text-sm font-medium text-ink"
+            >Ocupa só a máquina (o profissional fica livre)</span
+          >
+        </label>
+        }
+        <label class="col-span-full"
+          >Descrição (opcional)<textarea
+            gfField
+            rows="3"
+            maxlength="500"
+            formControlName="description"
+            placeholder="Breve descrição apresentada na página pública (até 500 caracteres)…"
+            [attr.aria-invalid]="
+              serviceForm.controls.description.touched && serviceForm.controls.description.invalid
+                ? 'true'
+                : null
+            "
+            [attr.aria-describedby]="
+              serviceForm.controls.description.touched && serviceForm.controls.description.invalid
+                ? 'service-description-error'
+                : null
+            "
+          ></textarea
+          >@if (serviceForm.controls.description.touched &&
+          serviceForm.controls.description.invalid) {
+          <span class="text-xs text-danger" id="service-description-error" role="alert">
+            A descrição não pode exceder 500 caracteres.
+          </span>
+          }</label
+        >
+      </fieldset>
+      <div
+        class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button
+          type="button"
+          gfButton
+          [disabled]="savingService()"
+          (click)="requestCloseServiceForm()"
+        >
+          Cancelar
+        </button>
+        <button gfButton variant="primary" type="submit" [disabled]="savingService()">
+          @if (!editingService()) { <gf-icon name="plus" /> } {{ savingService() ? 'A guardar…' :
+          (editingService() ? 'Guardar serviço' : 'Adicionar serviço') }}
+        </button>
+      </div>
+    </form>
+    }
+  </div>
+  <div class="mt-4 flex flex-wrap items-end justify-between gap-3">
+    <label class="min-w-0 flex-1 basis-64"
+      >Pesquisar serviços
+      <input
+        gfField
+        type="search"
+        [formControl]="services.query"
+        maxlength="100"
+        placeholder="Nome do serviço"
+      />
+    </label>
+    <div
+      class="flex flex-wrap items-center gap-1.5"
+      role="group"
+      aria-label="Filtrar serviços por estado"
+    >
+      @for (opt of serviceStatusOptions; track opt.value) {
+      <button
+        gfButton
+        type="button"
+        [variant]="serviceStatus() === opt.value ? 'secondary' : 'quiet'"
+        [attr.aria-pressed]="serviceStatus() === opt.value"
+        [class.border-brand-700]="serviceStatus() === opt.value"
+        [class.bg-brand-50]="serviceStatus() === opt.value"
+        (click)="setServiceStatus(opt.value)"
+      >
+        {{ opt.label }}
+      </button>
+      }
+    </div>
+  </div>
+  <gf-pagination
+    label="Paginação de serviços"
+    [page]="services.page()"
+    [totalCount]="services.totalCount()"
+    [disabled]="services.loading()"
+    (pageChange)="services.move($event)"
+  />
+  @if (services.error()) {
+  <gf-alert tone="danger">
+    {{ services.error() }}
+    <button gfButton variant="secondary" class="mt-2 block" (click)="services.reload()">
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else if (services.loading()) {
+  <p class="sr-only" role="status">A carregar serviços.</p>
+  <div aria-hidden="true">
+    @for (row of skeletonRows; track row) {
+    <div
+      class="flex items-center gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+    >
+      <div class="grid flex-1 gap-2">
+        <gf-skeleton width="half" />
+        <gf-skeleton width="quarter" />
+      </div>
+    </div>
+    }
+  </div>
+  } @else {
+  <div>
+    @for (s of services.items(); track s.id) {
+    <div
+      class="flex flex-wrap items-start justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+    >
+      <div class="min-w-0 flex-1 basis-64 wrap-anywhere">
+        <div class="flex flex-wrap items-center gap-2">
+          <strong>{{ s.name }}</strong>
+          <gf-badge [tone]="s.active ? 'success' : 'neutral'">
+            {{ s.active ? 'Ativo' : 'Inativo' }}
+          </gf-badge>
+        </div>
+        <small class="tabular-nums">
+          {{ s.durationMinutes }} min · {{ typeName(s.typeId) }}{{ s.equipmentId ? ' · ' +
+          equipmentName(s.equipmentId) : '' }} ·
+          <span class="whitespace-nowrap">{{ euros(s.price) }}</span>
+        </small>
+        @if (s.description) {
+        <small class="wrap-anywhere">{{ s.description }}</small>
+        }
+      </div>
+      <div class="flex max-w-full flex-wrap items-center gap-2">
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="savingService() || togglingServiceId() === s.id"
+          (click)="editService(s)"
+        >
+          Editar
+        </button>
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="savingService() || togglingServiceId() === s.id"
+          (click)="requestToggleService(s)"
+        >
+          {{ s.active ? 'Desativar' : 'Reativar' }}
+        </button>
+      </div>
+    </div>
+    @if (confirmDeactivateService()?.id === s.id) {
+    <gf-alert tone="warning" class="my-2">
+      <p class="m-0 font-medium">
+        Desativar «{{ s.name }}»? As marcações existentes mantêm-se, mas o serviço deixa de aparecer
+        para novas marcações e na página pública.
+      </p>
+      <div class="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          gfButton
+          variant="danger"
+          [disabled]="togglingServiceId() === s.id"
+          (click)="confirmServiceDeactivation()"
+        >
+          {{ togglingServiceId() === s.id ? 'A desativar…' : 'Confirmar desativação' }}
+        </button>
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="togglingServiceId() === s.id"
+          (click)="confirmDeactivateService.set(null)"
+        >
+          Cancelar
+        </button>
+      </div>
+    </gf-alert>
+    } } @empty { @if (services.query.value || serviceStatus() !== 'all') {
+    <gf-empty-state
+      title="Sem resultados"
+      description="Não encontrámos serviços com estes critérios."
+    />
+    } @else {
+    <gf-empty-state
+      title="Ainda não existem serviços"
+      description="Crie o primeiro serviço para começar a marcar."
+    >
+      <button type="button" gfButton variant="secondary" class="mt-3" (click)="editService(null)">
+        Novo serviço
+      </button>
+    </gf-empty-state>
+    } }
+  </div>
+  }
+</section>

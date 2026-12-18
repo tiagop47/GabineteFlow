@@ -1,0 +1,245 @@
+<section gfCard class="p-6" aria-labelledby="catalog-types-heading">
+  <div class="section-title mb-5 flex items-center justify-between gap-3.75 [&_h2]:mb-0">
+    <h2 id="catalog-types-heading">Tipos de serviços e especialidades</h2>
+    <button
+      gfButton
+      type="button"
+      [variant]="typeFormOpen() ? 'secondary' : 'primary'"
+      [disabled]="savingType()"
+      [attr.aria-expanded]="typeFormOpen()"
+      aria-controls="catalog-types-form"
+      (click)="typeFormOpen() ? cancelType() : newType()"
+    >
+      <gf-icon name="plus" />{{ typeFormOpen() ? 'Fechar formulário' : 'Novo tipo' }}
+    </button>
+  </div>
+  <p class="text-xs/copy font-normal text-muted">
+    Tipos agrupam serviços; especialidades como Fisioterapia são opcionais.
+  </p>
+  <details class="group">
+    <summary
+      class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-brand-700 [&::-webkit-details-marker]:hidden"
+    >
+      <gf-icon
+        name="chevron"
+        class="transition-transform duration-150 ease-out group-open:rotate-90"
+      />
+      <span>Saber mais</span>
+    </summary>
+    <p class="mt-1 text-xs/copy font-normal text-muted">
+      Funcionários e líder fazem parte da organização independentemente destas classificações.
+    </p>
+  </details>
+  @if (notice()) {
+  <p
+    class="mt-3 rounded-xl border border-success bg-success-soft px-4 py-3 text-sm text-success"
+    data-section-notice="tipos"
+  >
+    {{ notice() }}
+  </p>
+  } @if (typesError()) {
+  <gf-alert tone="danger" class="mt-3">
+    {{ typesError() }}
+    <gf-error-reference [reference]="typesErrorRef()" />
+    <button gfButton variant="secondary" class="mt-2 block" (click)="retryLoadTypes()">
+      Atualizar tipos
+    </button>
+  </gf-alert>
+  }
+  <div class="kind-tabs" role="tablist" aria-label="Selecionar tipo de catálogo">
+    <button
+      #serviceTab
+      id="service-types-tab"
+      gfButton
+      type="button"
+      role="tab"
+      [attr.aria-selected]="selectedKind() === 'Service'"
+      [attr.tabindex]="selectedKind() === 'Service' ? 0 : -1"
+      aria-controls="catalog-types-panel"
+      (click)="selectKind('Service')"
+      (keydown)="onKindTabKeydown($event, serviceTab, practitionerTab)"
+    >
+      Tipos de serviço
+    </button>
+    <button
+      #practitionerTab
+      id="practitioner-types-tab"
+      gfButton
+      type="button"
+      role="tab"
+      [attr.aria-selected]="selectedKind() === 'Practitioner'"
+      [attr.tabindex]="selectedKind() === 'Practitioner' ? 0 : -1"
+      aria-controls="catalog-types-panel"
+      (click)="selectKind('Practitioner')"
+      (keydown)="onKindTabKeydown($event, serviceTab, practitionerTab)"
+    >
+      Especialidades
+    </button>
+  </div>
+
+  <div
+    id="catalog-types-panel"
+    role="tabpanel"
+    [attr.aria-labelledby]="selectedKind() === 'Service' ? 'service-types-tab' : 'practitioner-types-tab'"
+  >
+    <div id="catalog-types-form">
+      @if (typeFormOpen()) {
+      <form [formGroup]="typeForm" (ngSubmit)="saveType()">
+        <fieldset
+          class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
+          [disabled]="savingType()"
+        >
+          @if (editingType(); as type) {
+          <p class="text-xs/copy font-normal text-muted">
+            {{ type.kind === 'Service' ? 'Tipo de serviço' : 'Especialidade' }}
+          </p>
+          }
+          <label class="col-span-full"
+            >Nome do tipo<input
+              gfField
+              formControlName="name"
+              required
+              maxlength="100"
+              placeholder="Ex.: Sessão ou Fisioterapeuta"
+              [attr.aria-invalid]="
+                typeForm.controls.name.touched && typeForm.controls.name.invalid ? 'true' : null
+              "
+              [attr.aria-describedby]="
+                typeForm.controls.name.touched && typeForm.controls.name.invalid
+                  ? 'type-name-error'
+                  : null
+              "
+            />@if (typeForm.controls.name.touched && typeForm.controls.name.invalid) {
+            <span class="text-xs text-danger" id="type-name-error" role="alert">
+              Indique o nome do tipo (até 100 caracteres).
+            </span>
+            }</label
+          >
+        </fieldset>
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button type="button" gfButton [disabled]="savingType()" (click)="cancelType()">
+            Cancelar
+          </button>
+          <button gfButton variant="primary" type="submit" [disabled]="savingType()">
+            <gf-icon name="plus" />{{ savingType() ? 'A guardar…' : (editingType() ? 'Guardar tipo'
+            : 'Adicionar tipo') }}
+          </button>
+        </div>
+      </form>
+      }
+    </div>
+
+    @for (t of filteredTypes(); track t.id) {
+    <div
+      class="flex flex-wrap items-center justify-between gap-3.25 border-b border-line py-4.25 last:border-b-0 compact:flex-wrap [&_small]:mt-1.25 [&_small]:block [&_small]:text-xs [&_small]:text-muted [&_strong]:block [&_strong]:text-sm"
+    >
+      <div class="min-w-0 flex-1 basis-52 wrap-anywhere">
+        <div class="flex flex-wrap items-center gap-2">
+          <strong>{{ t.name }}</strong>
+          <gf-badge [tone]="t.active === false ? 'neutral' : 'success'">
+            {{ t.active === false ? 'Arquivado' : 'Ativo' }}
+          </gf-badge>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button gfButton [disabled]="savingType()" (click)="editType(t)">Editar tipo</button>
+        <button
+          type="button"
+          gfButton
+          variant="secondary"
+          [disabled]="savingType() || togglingTypeId() === t.id"
+          (click)="toggleTypeActive(t)"
+        >
+          {{ togglingTypeId() === t.id ? (t.active === false ? 'A restaurar…' : 'A arquivar…') :
+          (t.active === false ? 'Restaurar' : 'Arquivar') }}
+        </button>
+      </div>
+    </div>
+    } @empty { @if (!typesError()) {
+    <div class="empty-types-box">
+      @if (selectedKind() === 'Service') {
+      <p class="mt-0 text-xs/copy font-normal text-muted">
+        Ainda não tem tipos de serviço criados.
+      </p>
+      } @else {
+      <p class="mt-0 text-xs/copy font-normal text-muted">
+        Ainda não tem especialidades criadas. As especialidades são opcionais.
+      </p>
+      }
+      <div class="preset-group">
+        @if (selectedKind() === 'Service') {
+        <span class="preset-label">Para serviços:</span>
+        <button
+          type="button"
+          class="chip-preset min-h-11"
+          [disabled]="savingType()"
+          (click)="createPresetType('Service', 'Sessão')"
+        >
+          + Sessão
+        </button>
+        <button
+          type="button"
+          class="chip-preset min-h-11"
+          [disabled]="savingType()"
+          (click)="createPresetType('Service', 'Tratamento')"
+        >
+          + Tratamento
+        </button>
+        <button
+          type="button"
+          class="chip-preset min-h-11"
+          [disabled]="savingType()"
+          (click)="createPresetType('Service', 'Fisioterapia')"
+        >
+          + Fisioterapia
+        </button>
+        <button
+          type="button"
+          class="chip-preset min-h-11"
+          [disabled]="savingType()"
+          (click)="createPresetType('Service', 'Avaliação inicial')"
+        >
+          + Avaliação inicial
+        </button>
+        } @else {
+        <span class="preset-label">Especialidades opcionais:</span>
+        <button
+          type="button"
+          class="chip-preset min-h-11"
+          [disabled]="savingType()"
+          (click)="createPresetType('Practitioner', 'Fisioterapeuta')"
+        >
+          + Fisioterapeuta
+        </button>
+        <button
+          type="button"
+          class="chip-preset min-h-11"
+          [disabled]="savingType()"
+          (click)="createPresetType('Practitioner', 'Médico dentista')"
+        >
+          + Médico dentista
+        </button>
+        <button
+          type="button"
+          class="chip-preset min-h-11"
+          [disabled]="savingType()"
+          (click)="createPresetType('Practitioner', 'Osteopata')"
+        >
+          + Osteopata
+        </button>
+        <button
+          type="button"
+          class="chip-preset min-h-11"
+          [disabled]="savingType()"
+          (click)="createPresetType('Practitioner', 'Terapeuta')"
+        >
+          + Terapeuta
+        </button>
+        }
+      </div>
+    </div>
+    } }
+  </div>
+</section>
