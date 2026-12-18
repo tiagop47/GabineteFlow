@@ -7,7 +7,9 @@ import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { ActivityReport, DailySummaryReport } from '../../core/models';
-import { buildDailySummaryCsv, Reports } from './reports';
+import { Reports } from './reports';
+import { ReportsActivity } from './reports-activity';
+import { buildDailySummaryCsv } from './reports-daily-summary';
 import { ReloadProtection } from '../../core/app-update';
 import { ToastService } from '../../shared/ui/toast';
 
@@ -123,9 +125,10 @@ describe('Datas dos relatórios no fuso do gabinete', () => {
 
     it('inicia a caixa e a atividade com datas civis do gabinete', () => {
       const reports = TestBed.createComponent(Reports).componentInstance;
+      const activity = TestBed.createComponent(ReportsActivity).componentInstance;
       expect(reports['cashDate']()).toBe(scenario.date);
-      expect(reports['actFrom']()).toBe(scenario.month);
-      expect(reports['actTo']()).toBe(scenario.date);
+      expect(activity['actFrom']()).toBe(scenario.month);
+      expect(activity['actTo']()).toBe(scenario.date);
       expect(api.cashClosure).toHaveBeenCalledExactlyOnceWith(scenario.date);
     });
 
@@ -136,12 +139,12 @@ describe('Datas dos relatórios no fuso do gabinete', () => {
     ] as const)(
       '%s usa limites civis sem deslocar o início em UTC',
       async (method, from, start) => {
-        const fixture = TestBed.createComponent(Reports);
-        const reports = fixture.componentInstance;
-        reports[method]();
+        const fixture = TestBed.createComponent(ReportsActivity);
+        const activity = fixture.componentInstance;
+        activity[method]();
         await fixture.whenStable();
-        expect(reports['actFrom']()).toBe(scenario[from]);
-        expect(reports['actTo']()).toBe(scenario.date);
+        expect(activity['actFrom']()).toBe(scenario[from]);
+        expect(activity['actTo']()).toBe(scenario.date);
         expect(api.activityReport).toHaveBeenCalledExactlyOnceWith(scenario[start], scenario.end);
       },
     );
@@ -623,12 +626,16 @@ describe('Período dos resultados de atividade', () => {
 
     const fixture = TestBed.createComponent(Reports);
     const component = fixture.componentInstance;
-    component['actFrom'].set('2026-11-16');
-    component['actTo'].set('2026-11-17');
-    const previous = component.loadActivity();
-    component['actFrom'].set('2026-11-17');
-    const latest = component.loadActivity();
     component['activeTab'].set('activity');
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const [fromInput, toInput] = Array.from(
+      page.querySelectorAll<HTMLInputElement>('input[type="date"]'),
+    );
+    enterValue(fromInput, '2026-11-17', 'change');
+    enterValue(toInput, '2026-11-17', 'change');
+    fixture.detectChanges();
+    button(page, 'Atualizar relatório').click();
     const report: ActivityReport = {
       from: '2026-11-17T00:00:00Z',
       to: '2026-11-18T00:00:00Z',
@@ -643,12 +650,11 @@ describe('Período dos resultados de atividade', () => {
       byService: [],
     };
     current.next(report);
-    await latest;
+    await fixture.whenStable();
     old.next({ ...report, from: '2026-11-16T00:00:00Z', totalAppointments: 7 });
-    await previous;
+    await fixture.whenStable();
     fixture.detectChanges();
 
-    const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('.kpi-value')?.textContent).toBe('1');
     expect(page.querySelector('[class~="print:block!"]')?.textContent).toContain(
       '2026-11-17 a 2026-11-17',
@@ -1082,6 +1088,8 @@ describe('Estados de leitura dos relatórios', () => {
   });
 
   it('mantém os indicadores durante o recálculo e só imprime após uma leitura bem-sucedida', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-02T12:00:00Z'));
     const first = new Subject<ActivityReport>();
     const second = new Subject<ActivityReport>();
     const recovery = new Subject<ActivityReport>();
@@ -1092,8 +1100,6 @@ describe('Estados de leitura dos relatórios', () => {
       .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
     const fixture = TestBed.createComponent(Reports);
     const component = fixture.componentInstance;
-    component['actFrom'].set('2026-11-01');
-    component['actTo'].set('2026-11-02');
     component['activeTab'].set('activity');
     fixture.detectChanges();
     fixture.detectChanges();
@@ -1163,54 +1169,59 @@ describe('Estados de leitura dos relatórios', () => {
       expect(printButton.disabled).toBe(true);
     } finally {
       print.mockRestore();
+      vi.useRealTimers();
     }
   });
 
   it('permite substituir pedidos pendentes pelos filtros e deduplica toques no mesmo período', async () => {
-    const first = new Subject<ActivityReport>();
-    const todayReport = new Subject<ActivityReport>();
-    const custom = new Subject<ActivityReport>();
-    api.activityReport
-      .mockReturnValueOnce(first)
-      .mockReturnValueOnce(todayReport)
-      .mockReturnValueOnce(custom);
-    const fixture = TestBed.createComponent(Reports);
-    fixture.componentInstance['actFrom'].set('2026-11-01');
-    fixture.componentInstance['actTo'].set('2026-11-02');
-    fixture.detectChanges();
-    const page = fixture.nativeElement as HTMLElement;
-    button(page, 'Produtividade e vendas').click();
-    fixture.detectChanges();
-    expect(api.activityReport).toHaveBeenCalledTimes(1);
-    expect(first.observed).toBe(true);
-    for (const label of ['Hoje', 'Esta semana', 'Este mês']) {
-      expect(button(page, label).disabled).toBe(false);
-    }
-    button(page, 'Hoje').click();
-    button(page, 'Hoje').click();
-    fixture.detectChanges();
-    expect(first.observed).toBe(false);
-    expect(api.activityReport).toHaveBeenCalledTimes(2);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-02T12:00:00Z'));
+    try {
+      const first = new Subject<ActivityReport>();
+      const todayReport = new Subject<ActivityReport>();
+      const custom = new Subject<ActivityReport>();
+      api.activityReport
+        .mockReturnValueOnce(first)
+        .mockReturnValueOnce(todayReport)
+        .mockReturnValueOnce(custom);
+      const fixture = TestBed.createComponent(Reports);
+      fixture.detectChanges();
+      const page = fixture.nativeElement as HTMLElement;
+      button(page, 'Produtividade e vendas').click();
+      fixture.detectChanges();
+      expect(api.activityReport).toHaveBeenCalledTimes(1);
+      expect(first.observed).toBe(true);
+      for (const label of ['Hoje', 'Esta semana', 'Este mês']) {
+        expect(button(page, label).disabled).toBe(false);
+      }
+      button(page, 'Hoje').click();
+      button(page, 'Hoje').click();
+      fixture.detectChanges();
+      expect(first.observed).toBe(false);
+      expect(api.activityReport).toHaveBeenCalledTimes(2);
 
-    const [from, to] = Array.from(page.querySelectorAll<HTMLInputElement>('input[type="date"]'));
-    expect(from.disabled).toBe(false);
-    expect(to.disabled).toBe(false);
-    enterValue(from, '2026-10-18', 'change');
-    enterValue(to, '2026-10-19', 'change');
-    fixture.detectChanges();
-    button(page, 'Atualizar relatório').click();
-    button(page, 'Atualizar relatório').click();
-    expect(todayReport.observed).toBe(false);
-    expect(api.activityReport).toHaveBeenCalledTimes(3);
-    expect(from.value).toBe('2026-10-18');
-    expect(to.value).toBe('2026-10-19');
-    custom.next(report(3));
-    first.next(report(1));
-    todayReport.next(report(2));
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(page.querySelector('.kpi-value')?.textContent).toBe('3');
-    expect(page.querySelector('section[aria-busy="true"]')).toBeNull();
+      const [from, to] = Array.from(page.querySelectorAll<HTMLInputElement>('input[type="date"]'));
+      expect(from.disabled).toBe(false);
+      expect(to.disabled).toBe(false);
+      enterValue(from, '2026-10-18', 'change');
+      enterValue(to, '2026-10-19', 'change');
+      fixture.detectChanges();
+      button(page, 'Atualizar relatório').click();
+      button(page, 'Atualizar relatório').click();
+      expect(todayReport.observed).toBe(false);
+      expect(api.activityReport).toHaveBeenCalledTimes(3);
+      expect(from.value).toBe('2026-10-18');
+      expect(to.value).toBe('2026-10-19');
+      custom.next(report(3));
+      first.next(report(1));
+      todayReport.next(report(2));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page.querySelector('.kpi-value')?.textContent).toBe('3');
+      expect(page.querySelector('section[aria-busy="true"]')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
