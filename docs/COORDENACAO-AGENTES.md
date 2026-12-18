@@ -13,6 +13,10 @@
 
 ## Reservas e pedidos
 
+### 2026-12-18 — Claude Code (Opus 5.5) + Neon — Frontend fácil de alterar, lote F1 (concluído)
+
+Sem redesenho nem mudança de regras. Árvore principal: formatadores num só sítio (`core/format.ts`, `core/clinic-time.ts`), componente partilhado `<gf-load-error>` (`shared/load-error.ts`, 25 blocos migrados em 15 componentes) e mapa «onde mudar o quê» em `frontend/README.md`. Worktrees integradas em `main`: `fe/split-reports` (`features/reports`), `fe/split-settings` (`features/settings`) e `fe/split-team` (`features/team`), divisão em componentes sem mudança visual. Reservas libertadas. Prova: `npm run lint`, `npm run lint:ui`, `npm run format:check`, `npm run build` (0 erros/avisos), Vitest e gate integral (`scripts/Validar.ps1 -Auto`) no `pre-push`.
+
 ### 2026-12-12 — Claude (Opus 5.5, orquestrador) + Claude Sonnet + Neon — Dívida técnica, lote 1 (validação local concluída; gate pendente)
 
 Lote 1, sem alteração de comportamento. Neon: `agenda.ts` (`positionGrid`, `onSlotKeydown`), `booking-editor.ts` (`submit`), `online-requests.ts` (`submitProposal`), `team.ts` (`loadEstablishments`) e teto do lint 5 → 0. Claude Sonnet: `PublicPhotoPng.Normalize`, `XdArticleCatalogMapper.Map`, `AuthenticationService.GetSessionAsync`.
