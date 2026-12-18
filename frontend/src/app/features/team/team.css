@@ -118,27 +118,9 @@ small {
   margin-top: 0.2rem;
   align-self: flex-start;
 }
-.actions,
-.assignment {
-  display: flex;
-  gap: 1rem;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 1rem;
-}
-.details {
-  margin-top: 1.5rem;
-}
 /* Scroll targets keep clear of the shell's sticky topbar when scrollIntoView runs. */
-.details,
-.create-panel,
-.establishment-edit {
+.create-panel {
   scroll-margin-top: 5rem;
-}
-.edit-grid {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  align-items: end;
-  margin: 1rem 0;
 }
 /* 44px target with the mouse too (UI-GUIDELINES §7). */
 .check {
@@ -150,102 +132,18 @@ small {
 .check input {
   width: auto;
 }
-.permissions {
-  display: grid;
-  gap: 0.4rem;
-}
-.permissions .subtle {
-  margin: 0 0 0.4rem 1.6rem;
-}
-.permission-help {
-  margin: -0.2rem 0 0.4rem 1.6rem;
-}
-.permission-help summary,
-.advanced > summary {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--color-ink);
-}
-.permission-help summary {
-  font-size: 0.8rem;
-  font-weight: 500;
-  color: var(--color-brand-700);
-}
-.advanced {
-  margin-top: 1.5rem;
-}
-.advanced-body {
-  margin-top: 0.75rem;
-}
-.advanced-body h3 {
-  margin-top: 1.25rem;
-}
 .notice {
   padding: 1rem;
   background: var(--color-success-soft);
   border: 1px solid var(--color-brand-200);
   border-radius: var(--radius-md);
 }
-.assignment {
-  padding: 0.8rem 0;
-  border-bottom: 1px solid var(--color-line);
-}
-.establishments-panel {
-  margin-bottom: 1.5rem;
-}
-.establishments-grid > :only-child {
-  grid-column: 1 / -1;
-}
-.establishments-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
-  margin-top: 1rem;
-}
-.establishments-list {
-  display: flex;
-  flex-direction: column;
-}
-.establishment-chip {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.8rem 0.25rem;
-  border-bottom: 1px solid var(--color-line);
-}
-.establishment-chip:last-child {
-  border-bottom: 0;
-}
-.est-info {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  flex: 1;
-  min-width: 0;
-}
-.est-info small {
-  color: var(--color-muted);
-}
-.new-establishment-box {
-  padding-top: 1rem;
-}
 #create-employee-body {
   margin-top: 1rem;
 }
-.new-establishment-box h3,
-.establishments-list h3 {
-  margin: 0 0 0.25rem;
-  font-size: 1rem;
-  color: var(--color-ink);
-}
 @media (max-width: 800px) {
-  .team-grid,
-  .establishments-grid {
+  .team-grid {
     grid-template-columns: 1fr;
-  }
-  .actions,
-  .assignment {
-    flex-wrap: wrap;
   }
   .panel {
     padding: 1rem;
@@ -255,39 +153,6 @@ small {
   margin-top: 0.75rem;
   margin-bottom: 0.5rem;
 }
-.danger-zone {
-  margin-top: 2rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--color-line);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1.5rem;
-  flex-wrap: wrap;
-}
-.danger-zone strong {
-  color: var(--color-danger);
-}
-.danger-zone p {
-  margin: 0.25rem 0 0;
-  font-size: 0.85rem;
-}
-.details h3 {
-  margin: 1.5rem 0 0.75rem;
-  font-size: 1rem;
-}
 .panel-header h2 {
   margin-bottom: 0.25rem;
-}
-.temporary-password {
-  margin: 1rem 0;
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--color-line-strong);
-  border-radius: 12px;
-  background: var(--color-brand-50);
-  font-size: 1.15rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  word-break: break-all;
-  user-select: all;
 }
