@@ -14,7 +14,8 @@ public sealed class ReviewRegressionTests
     private readonly Mock<IClinicRepository> store = new();
     private readonly Mock<IXdIntegrationService> xd = new();
 
-    private ClinicApplication Service(DateTimeOffset now) => new(store.Object, xd.Object, new Clock(now));
+    private ClinicApplication Service(DateTimeOffset now) =>
+        new(store.Object, Mock.Of<IXdCustomerLinkRepository>(), xd.Object, new Clock(now));
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {

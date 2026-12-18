@@ -1,20 +1,34 @@
-using System.Globalization;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
-using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
-using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class ClinicRepository
+public sealed class XdCustomerLinkRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    IHttpContextAccessor? http = null
+) : IXdCustomerLinkRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, http);
+
+    private IQueryable<Guid> OrganizationScope(Guid clinic) => scope.Organizations(clinic);
+
+    private IQueryable<Patient> OrganizationPatients(Guid clinic) => scope.Patients(clinic);
+
+    private Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
+        scope.RequireOrganizationIdAsync(clinic, ct);
+
+    private void Audit(Guid clinic, string actor, string action, Guid resource) =>
+        db.AuditEntries.Add(new(clinic, actor, action, resource, clock.GetUtcNow()));
+
+    private Task Save(CancellationToken ct) => ClinicPersistence.SaveAsync(db, ct);
+
     public async Task<IReadOnlySet<int>> GetLinkedCustomerIdsAsync(
         Guid clinic,
         Guid connectionId,
@@ -445,8 +459,14 @@ public sealed partial class ClinicRepository
                 ct
             )
         )
-            throw new ConflictException(ErasedXdCustomerMessage);
-        var current = await GetReferenceAsync(reference.ClinicId, reference.PatientId, ct);
+            throw new ConflictException(XdCustomerReferenceGuard.ErasedXdCustomerMessage);
+        var current = await XdCustomerReferenceGuard.FindAsync(
+            db,
+            scope,
+            reference.ClinicId,
+            reference.PatientId,
+            ct
+        );
         if (current is not null)
         {
             if (
@@ -464,7 +484,7 @@ public sealed partial class ClinicRepository
             }
             throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
         }
-        await EnsureReferenceDoesNotCollideAsync(reference, ct);
+        await XdCustomerReferenceGuard.EnsureNoCollisionAsync(db, reference, ct);
         db.CustomerReferences.Add(reference);
         Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
         await Save(ct);
@@ -520,43 +540,6 @@ public sealed partial class ClinicRepository
         reservation.CustomerKeys.Add(textKey);
         reservation.Patients.Add(patientKey);
         return true;
-    }
-
-    private async Task EnsureReferenceDoesNotCollideAsync(
-        ExternalCustomerReference reference,
-        CancellationToken ct
-    )
-    {
-        var normalizedKey = reference.CustomerKey.ToLowerInvariant();
-        if (
-            await db.CustomerReferences.AnyAsync(
-                x =>
-                    x.ClinicId == reference.ClinicId
-                    && x.ConnectionId == reference.ConnectionId
-                    && x.CustomerId == reference.CustomerId,
-                ct
-            )
-        )
-            throw new ConflictException("Este cliente XD já está associado a uma ficha neste gabinete.");
-        if (
-            await db.CustomerReferences.AnyAsync(
-                x =>
-                    x.ClinicId == reference.ClinicId
-                    && x.ConnectionId == reference.ConnectionId
-                    && x.CustomerKey.ToLower() == normalizedKey,
-                ct
-            )
-        )
-            throw new ConflictException(
-                "Já existe uma ficha associada à mesma chave de cliente XD neste gabinete."
-            );
-        if (
-            await db.CustomerReferences.AnyAsync(
-                x => x.ClinicId == reference.ClinicId && x.PatientId == reference.PatientId,
-                ct
-            )
-        )
-            throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
     }
 
     private async Task<HashSet<(Guid OrgId, Guid ConnectionId, int CustomerId)>> LoadErasedCustomerSetAsync(

@@ -311,6 +311,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(
             sp.GetRequiredService<IClinicRepository>(),
+            sp.GetRequiredService<IXdCustomerLinkRepository>(),
             sp.GetRequiredService<IXdIntegrationService>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetService<IOrganizationModules>(),
@@ -478,7 +479,7 @@ public static class DependencyInjection
         app.UseRequestCorrelation();
         app.UseInternalReadiness();
         app.UseForwardedHeaders();
-        app.UseMiddleware<ExcecoesMiddleware>();
+        app.UseMiddleware<ExceptionMiddleware>();
         app.UseWhen(
             ctx => ctx.Request.Path.StartsWithSegments("/api"),
             branch =>
