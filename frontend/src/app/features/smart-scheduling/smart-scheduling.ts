@@ -31,6 +31,7 @@ import { Patient, Practitioner, Service } from '../../core/models';
 import { errorDetails } from '../../core/errors';
 import { localDate, toInstant } from '../../core/clinic-time';
 import { ListPages, paged } from '../../shared/paged';
+import { LoadError } from '../../shared/load-error';
 import { Dialog } from '../../shared/dialog';
 import { ErrorReference } from '../../shared/error-reference';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -55,6 +56,7 @@ interface WaitlistFormErrors {
     RouterLink,
     WhatsappContact,
     ListPages,
+    LoadError,
     PageHeader,
     ...UI_PRIMITIVES,
   ],

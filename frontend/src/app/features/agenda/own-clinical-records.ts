@@ -5,6 +5,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
 import { CLINICAL_RECORD_TYPE_LABELS, ClinicalRecord } from '../../core/models';
 import { ListPages, paged } from '../../shared/paged';
+import { LoadError } from '../../shared/load-error';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
 
@@ -12,7 +13,7 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
  * the practitioner treats and hides colleagues' confidential notes; only the practitioner's records are editable. */
 @Component({
   selector: 'gf-own-clinical-records',
-  imports: [DatePipe, ClinicalRecordEditor, ListPages, ...UI_PRIMITIVES],
+  imports: [DatePipe, ClinicalRecordEditor, ListPages, LoadError, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section
@@ -24,12 +25,7 @@ import { ClinicalRecordEditor } from '../patients/clinical-record-editor';
         <button gfButton variant="secondary" (click)="edit(null)">Novo registo</button>
       </div>
       @if (error(); as message) {
-        <gf-alert tone="danger">
-          <p class="m-0">{{ message }}</p>
-          <button gfButton variant="secondary" class="mt-2" (click)="retry()">
-            Tentar novamente
-          </button>
-        </gf-alert>
+        <gf-load-error (retry)="retry()">{{ message }}</gf-load-error>
       }
       @if (loading() && !records().length) {
         <p class="sr-only" role="status">A carregar registos clínicos.</p>

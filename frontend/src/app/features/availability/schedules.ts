@@ -15,8 +15,9 @@ import { Practitioner } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { Dialog } from '../../shared/dialog';
+import { LoadError } from '../../shared/load-error';
 import { PageHeader } from '../../shared/ui/page-header';
-import { UiAlert, UiButton, UiCard, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
+import { UiButton, UiCard, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
 import { AvailabilityEditor } from './availability-editor';
 
 @Component({
@@ -25,9 +26,9 @@ import { AvailabilityEditor } from './availability-editor';
     UiCard,
     AvailabilityEditor,
     Dialog,
+    LoadError,
     PageHeader,
     RouterLink,
-    UiAlert,
     UiButton,
     UiEmptyState,
     UiSkeleton,
@@ -43,8 +44,7 @@ import { AvailabilityEditor } from './availability-editor';
       "
     />
     @if (error()) {
-      <gf-alert tone="danger">{{ error() }}</gf-alert>
-      <button gfButton type="button" (click)="load()">Tentar novamente</button>
+      <gf-load-error class="mb-4" (retry)="load()">{{ error() }}</gf-load-error>
     }
     <section
       gfCard
