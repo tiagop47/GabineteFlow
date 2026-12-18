@@ -11,7 +11,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Meta, Title } from '@angular/platform-browser';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { catchError, EMPTY, startWith, Subject, switchMap } from 'rxjs';
-import { euros } from '../../core/clinic-time';
+import { euros } from '../../core/format';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -25,6 +25,7 @@ import {
 import { PublicAvatar } from './public-chrome';
 import { PublicEquipmentCard } from './public-equipment-card';
 import { PublicState } from './public-state';
+import { localDate, numericDateLabel } from '../../core/clinic-time';
 
 /** Public establishment chooser (/lojas): anonymous, lists only the published pages of the installation. */
 @Component({
@@ -195,12 +196,7 @@ export class PublicStores {
 
   protected formatNewsDate(instant: string, zone: string): string {
     try {
-      return new Intl.DateTimeFormat('pt-PT', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        timeZone: zone,
-      }).format(new Date(instant));
+      return numericDateLabel(localDate(instant, zone));
     } catch {
       return instant;
     }

@@ -1,6 +1,6 @@
 # Interface GabineteFlow
 
-Angular 21, componentes standalone, OnPush, signals, formulários reativos e rotas por funcionalidade. A interface usa a API real com cookies/CSRF; não guarda credenciais ou dados de pacientes no localStorage.
+Angular 22, componentes standalone, OnPush, signals, formulários reativos e rotas por funcionalidade. A interface usa a API real com cookies/CSRF; não guarda credenciais ou dados de pacientes no localStorage.
 
 ## Executar
 
@@ -23,6 +23,25 @@ Para interface na mesma origem da API: `npm run publish:api` em `frontend/`, seg
 - Signals para estado local e RxJS para cancelar pesquisas e ignorar respostas antigas. Não repetir mutações automaticamente; conservar a chave idempotente da intenção e versões/ETags.
 - Guards/capacidades organizam a UI; a autorização é repetida no backend. Trocar gabinete limpa contexto/vistas; conta, pessoa e perfil clínico são entidades diferentes.
 - Datas no fuso do gabinete; Temporal rejeita horas ambíguas/inexistentes. Tipos e números mantêm o contrato da API.
+
+## Onde mudar o quê
+
+Cada ecrã é uma pasta em `src/app/features/`; o componente principal tem o nome da pasta (`.ts` com a lógica, `.html` com o que se vê, `.spec.ts` com os testes). Secções grandes de um ecrã vivem em componentes ao lado, com o nome do ecrã como prefixo (por exemplo `online-booking-quality-card`).
+
+Rota (`app.routes.ts`) → pasta: `/hoje` today · `/agenda` agenda · `/pacientes` patients · `/caixa` cash-register · `/vendas` e `/artigos` sales · `/relatorios` reports · `/comunicacoes` communications · `/marcacao-online` e páginas públicas online-booking · `/configuracao` settings · `/funcionarios`, `/gabinetes` e `/equipa` team · `/horarios` availability · `/meu-gabinete` personal.
+
+| Quero mudar…                            | Onde                                                                                                                                               |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| O menu lateral                          | `layout/shell.ts` (entradas) e `layout/shell.css`.                                                                                                 |
+| Dinheiro ou plurais («1 sessão»)        | `core/format.ts`: `euros` e `countLabel`. Não escrever `n === 1 ? …` nos ecrãs.                                                                    |
+| Datas, horas e fusos                    | `core/clinic-time.ts`: sempre no fuso do gabinete (`session.timeZone()`); `dateTimeLabel` dá «25/12/2026, 14:30».                                  |
+| Botões, cartões, campos, avisos, badges | `shared/ui/primitives.ts` (`gfButton`, `gfCard`, `gfField`, `gf-alert`, `gf-badge`) e regras em [UI-GUIDELINES](../docs/UI-GUIDELINES.md).         |
+| Falha ao carregar com nova tentativa    | `shared/load-error.ts` (`<gf-load-error>`): aviso de erro, referência para o suporte e botão «Tentar novamente».                                   |
+| Cores, espaçamentos e tipografia        | `src/tokens.css`; nos ecrãs, classes Tailwind. `src/responsive.css` é CSS antigo com `!important` que vence as classes: não acrescentar regras lá. |
+| Mensagens de erro da API                | `core/errors.ts` (`errorMessage`).                                                                                                                 |
+| Quem vê o quê                           | Capacidades em `core/auth.ts` (`Session`) e guards nas rotas; a regra verdadeira está no backend.                                                  |
+
+Ao alterar um ecrã: correr os testes da pasta (`npx ng test --watch=false --include "src/app/features/<pasta>/**/*.spec.ts"`) e, se mudou o aspeto, a suite visual (`npx playwright test -c playwright.visual.config.ts`; ver [TESTES](../docs/TESTES.md)).
 
 ## Aplicação instalável (PWA)
 

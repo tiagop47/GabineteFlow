@@ -21,6 +21,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { Dialog } from '../../shared/dialog';
 import { ListPages, paged } from '../../shared/paged';
+import { LoadError } from '../../shared/load-error';
 import { Pagination } from '../../shared/pagination';
 import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PatientPrivacy } from './patient-privacy';
@@ -32,7 +33,15 @@ import {
   PatientAppointmentHistoryItem,
   Sale,
 } from '../../core/models';
-import { addDays, dateLabel, euros, localDate, timeLabel, today } from '../../core/clinic-time';
+import {
+  addDays,
+  dateLabel,
+  dateTimeLabel,
+  localDate,
+  timeLabel,
+  today,
+} from '../../core/clinic-time';
+import { euros } from '../../core/format';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { StatusBadge } from '../../shared/status-badge';
@@ -51,6 +60,7 @@ import { ToastService } from '../../shared/ui/toast';
   imports: [
     PatientPrivacy,
     ListPages,
+    LoadError,
     Pagination,
     RouterLink,
     Icon,
@@ -467,7 +477,7 @@ export class PatientDetail {
   }
 
   protected purchaseDate(instant: string): string {
-    return new Date(instant).toLocaleString('pt-PT', { timeZone: this.session.timeZone() });
+    return dateTimeLabel(instant, this.session.timeZone());
   }
 
   protected reloadRecords(): void {

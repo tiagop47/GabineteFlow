@@ -22,18 +22,7 @@
   } @if (profileLoading()) {
   <p class="m-0 text-sm text-muted" role="status">A carregar perfil público…</p>
   } @else if (!profileLoaded() && profileError()) {
-  <gf-alert tone="danger">
-    {{ profileError() }}
-    <button
-      gfButton
-      variant="secondary"
-      type="button"
-      class="mt-2 block"
-      (click)="reloadRequested.emit()"
-    >
-      Tentar novamente
-    </button>
-  </gf-alert>
+  <gf-load-error (retry)="reloadRequested.emit()">{{ profileError() }}</gf-load-error>
   } @else {
   <form [formGroup]="form()" (ngSubmit)="saveRequested.emit()" class="flex flex-col gap-6">
     <!-- Estado e visibilidade -->

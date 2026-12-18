@@ -15,7 +15,13 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { finalize, of, Subscription, take } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
-import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
+import {
+  dateLabel,
+  dateTimeLabel,
+  localDate,
+  numericDateLabel,
+  timeLabel,
+} from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { TodayAppointment, TodayAttention, TodayAttentionKind, TodayView } from '../../core/models';
 import { Icon } from '../../shared/icon';
@@ -24,6 +30,7 @@ import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { AppointmentDetail } from '../agenda/appointment-detail';
 import { FirstSteps } from './first-steps';
+import { countLabel } from '../../core/format';
 
 interface AttentionPresentation {
   title: string;
@@ -84,6 +91,7 @@ const DAY_ROLL_RETRY_MS = 5_000;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Today {
+  protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
   private readonly zone = inject(NgZone);
   protected readonly session = inject(Session);
@@ -129,12 +137,7 @@ export class Today {
     if (!data) return '';
     const time = timeLabel(data.now, data.timeZone);
     if (!this.previousDay()) return `Atualizado às ${time}`;
-    const day = new Intl.DateTimeFormat('pt-PT', {
-      timeZone: data.timeZone,
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    }).format(new Date(data.now));
+    const day = numericDateLabel(localDate(data.now, data.timeZone));
     return `Atualizado em ${day} às ${time}`;
   });
   protected readonly summaryDate = computed(() => {
@@ -367,14 +370,7 @@ export class Today {
   }
 
   protected expiresLabel(instant: string): string {
-    return new Intl.DateTimeFormat('pt-PT', {
-      timeZone: this.data()?.timeZone ?? this.session.timeZone(),
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    }).format(new Date(instant));
+    return dateTimeLabel(instant, this.data()?.timeZone ?? this.session.timeZone());
   }
 
   protected time(instant: string): string {
@@ -422,19 +418,17 @@ export class Today {
   private detail(item: TodayAttention): string {
     switch (item.kind) {
       case 'online-requests':
-        return item.count === 1 ? '1 pedido por aceitar' : `${item.count} pedidos por aceitar`;
+        return countLabel(item.count, 'pedido por aceitar', 'pedidos por aceitar');
       case 'appointments-to-confirm':
-        return item.count === 1
-          ? '1 marcação por confirmar'
-          : `${item.count} marcações por confirmar`;
+        return countLabel(item.count, 'marcação por confirmar', 'marcações por confirmar');
       case 'communication-problems':
-        return item.count === 1
-          ? '1 mensagem por resolver'
-          : `${item.count} mensagens por resolver`;
+        return countLabel(item.count, 'mensagem por resolver', 'mensagens por resolver');
       case 'xd-contacts':
-        return item.count === 1
-          ? '1 contacto por confirmar no XD'
-          : `${item.count} contactos por confirmar no XD`;
+        return countLabel(
+          item.count,
+          'contacto por confirmar no XD',
+          'contactos por confirmar no XD',
+        );
       case 'cash-not-open':
         return 'A caixa de hoje ainda não foi aberta';
     }
