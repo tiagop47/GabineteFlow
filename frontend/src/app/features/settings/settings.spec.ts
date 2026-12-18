@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { NEVER, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Settings } from './settings';
+import { SettingsCatalogTypesSection } from './settings-catalog-types-section';
 import { ClinicApi } from '../../core/clinic-api';
 import { Equipment } from '../../core/models';
 import { Session } from '../../core/auth';
@@ -728,7 +730,10 @@ describe('Serviços ativos/inativos, descrição e tipos arquivados', () => {
     button(el, 'Arquivar').click();
     await fixture.whenStable();
     expect(api['setCatalogTypeActive']).toHaveBeenCalledWith(activeType, false);
-    expect(fixture.componentInstance['editingType']()?.version).toBe(2);
+    const catalogTypesSection = fixture.debugElement.query(
+      By.directive(SettingsCatalogTypesSection),
+    ).componentInstance as SettingsCatalogTypesSection;
+    expect(catalogTypesSection['editingType']()?.version).toBe(2);
 
     button(el, 'Restaurar').click();
     await fixture.whenStable();
