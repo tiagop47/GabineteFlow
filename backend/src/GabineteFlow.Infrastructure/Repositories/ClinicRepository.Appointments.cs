@@ -85,13 +85,13 @@ public sealed partial class ClinicRepository
             when (ex.InnerException is PostgresException { SqlState: "23505" or "23P01" })
         {
             if (transaction is null)
-                throw new ConflictException(AppointmentConflictMessage(ex));
+                throw new ConflictException(ClinicPersistence.AppointmentConflictMessage(ex));
             await transaction.RollbackAsync(ct);
             db.ChangeTracker.Clear();
             var replay = await ReplayAsync(context, key, hash, ct);
             if (replay is not null)
                 return replay;
-            throw new ConflictException(AppointmentConflictMessage(ex));
+            throw new ConflictException(ClinicPersistence.AppointmentConflictMessage(ex));
         }
         if (transaction is not null)
             await transaction.CommitAsync(ct);

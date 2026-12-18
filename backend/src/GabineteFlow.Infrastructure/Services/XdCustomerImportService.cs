@@ -75,11 +75,12 @@ public sealed class XdCustomerImportService(
         if (!xd.Capabilities.CustomerRead)
             return false;
         var store = services.GetRequiredService<IClinicRepository>();
+        var links = services.GetRequiredService<IXdCustomerLinkRepository>();
         // The first import is a person's decision, after seeing the preview: until a record is linked, wait.
-        if ((await store.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct)).Count == 0)
+        if ((await links.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct)).Count == 0)
             return false;
-        var application = new ClinicApplication(store, xd, clock);
-        return await TrySyncAsync(() => application.SyncAllXdCustomersAsync(context, ct));
+        var sync = new XdCustomerSyncApplicationService(store, links, xd, clock);
+        return await TrySyncAsync(() => sync.SyncAllXdCustomersAsync(context, ct));
     }
 
     internal static async Task<bool> TrySyncAsync(Func<Task> sync)

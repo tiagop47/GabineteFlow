@@ -637,7 +637,12 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
                 default
             );
 
-            var clinicApp = new ClinicApplication(repo, new NoOpXd(), TimeProvider.System);
+            var clinicApp = new ClinicApplication(
+                repo,
+                new XdCustomerLinkRepository(setup, TimeProvider.System),
+                new NoOpXd(),
+                TimeProvider.System
+            );
             var modules = new AssertOutsideTransactionModules(setup);
             var smart = new SmartSchedulingService(
                 setup,
@@ -664,7 +669,12 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
 
         await using var approveDb = Database();
         var approveRepo = new ClinicRepository(approveDb, TimeProvider.System);
-        var approveClinic = new ClinicApplication(approveRepo, new NoOpXd(), TimeProvider.System);
+        var approveClinic = new ClinicApplication(
+            approveRepo,
+            new XdCustomerLinkRepository(approveDb, TimeProvider.System),
+            new NoOpXd(),
+            TimeProvider.System
+        );
         var guardModules = new AssertOutsideTransactionModules(approveDb);
         var approveSmart = new SmartSchedulingService(
             approveDb,
