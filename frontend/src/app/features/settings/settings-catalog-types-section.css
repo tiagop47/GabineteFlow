@@ -1,0 +1,80 @@
+.section-title {
+  flex-wrap: wrap;
+}
+#catalog-types-form form {
+  margin: 18px 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--color-line);
+}
+
+/* Presets */
+.empty-types-box {
+  background: var(--color-surface);
+  border: 1px dashed var(--color-line);
+  border-radius: 10px;
+  padding: 16px 18px;
+  margin-top: 14px;
+}
+.preset-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.preset-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--color-muted);
+  margin-right: 4px;
+}
+.chip-preset {
+  background: var(--color-surface);
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  padding: 4px 11px;
+  font-size: 0.75rem;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.chip-preset:hover {
+  background: var(--color-subtle);
+  border-color: var(--color-ink);
+  color: var(--color-ink);
+}
+
+.kind-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 4px;
+  --gf-button-height: 40px;
+  --gf-button-min-width: 80px;
+}
+
+.kind-tabs [gfButton] {
+  flex: 1;
+  min-width: unset;
+}
+
+.kind-tabs [gfButton]:focus-visible {
+  outline: 2px solid var(--color-brand-700);
+  outline-offset: 2px;
+}
+
+.kind-tabs [gfButton][aria-selected='true'] {
+  position: relative;
+  background: var(--color-surface);
+  border-color: var(--color-brand-700);
+}
+
+.kind-tabs [gfButton][aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--color-brand-700);
+  border-radius: 0 0 4px 4px;
+}
