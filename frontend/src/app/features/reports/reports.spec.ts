@@ -213,6 +213,12 @@ describe('Operador na conferência de caixa', () => {
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('form')!.hidden).toBe(true);
     expect(page.querySelector('.diff-banner')).not.toBeNull();
+    // Reopening is folded away so the saved result reads first.
+    const reopenFold = page.querySelector<HTMLDetailsElement>(
+      'details:has(input[maxlength="500"])',
+    )!;
+    expect(reopenFold.open).toBe(false);
+    expect(reopenFold.querySelector('summary')?.textContent).toContain('Reabrir este fecho');
     const reopen = () =>
       Array.from(page.querySelectorAll('button')).find((b) =>
         b.textContent?.includes('Reabrir fecho'),

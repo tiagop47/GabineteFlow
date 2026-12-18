@@ -330,7 +330,7 @@
       cliente para continuar.' : 'Selecione um cliente para vender um pack de sessões.' }}
     </gf-alert>
     } @if (!cart().length) {
-    <p class="sales-empty">Toque num artigo para o adicionar.</p>
+    <p class="sales-empty">Escolha um artigo para o adicionar.</p>
     }
     <ul class="sales-lines">
       @for (line of cart(); track line.article.id) {

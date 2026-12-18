@@ -94,7 +94,7 @@ describe('Sales history', () => {
   it('adds up only the sales that stand', async () => {
     const { fixture } = await start();
     const text = fixture.nativeElement.textContent;
-    expect(text).toContain('Total do dia (1 vendas)');
+    expect(text).toContain('Total do dia (1 venda)');
     expect(text).toContain('Anulada: Engano');
     expect(text.replace(/\s/g, ' ')).toContain('10,00');
   });

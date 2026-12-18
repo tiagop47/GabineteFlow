@@ -116,7 +116,7 @@
         <tr>
           <td>
             <a
-              class="flex min-h-10 items-center gap-3 font-semibold text-ink no-underline"
+              class="flex min-h-11 items-center gap-3 font-semibold text-ink no-underline"
               [routerLink]="updatingResults() ? null : ['/pacientes', patient.id]"
               ><span
                 class="grid size-9.5 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700"
@@ -136,7 +136,10 @@
               @if (patient.phone) {
               <span class="wrap-anywhere">{{ patient.phone }}</span>
               } @if (patient.email) {
-              <span class="text-sm wrap-anywhere">{{ patient.email }}</span>
+              <!-- On a phone the card shows one contact: the email only when there is no phone. -->
+              <span class="text-sm wrap-anywhere" [class]="patient.phone ? 'max-md:hidden' : ''"
+                >{{ patient.email }}</span
+              >
               }
             </div>
             } @else { Por preencher }

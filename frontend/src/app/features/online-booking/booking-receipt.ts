@@ -12,11 +12,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { instantDateLabel, timeLabel } from '../../core/clinic-time';
+import { instantDateLabel, timeLabel, timeZoneLabel } from '../../core/clinic-time';
 import { UiBadge, UiButton, UiCard } from '../../shared/ui/primitives';
 import { BookingContactLine } from './booking-contact-line';
 import type { OnlineBookingReceipt } from './online-booking-api';
-import { downloadBookingReceiptFile, formatTimeZoneLabel } from './public-booking-contact';
+import { downloadBookingReceiptFile } from './public-booking-contact';
 import { capitalizeLabel } from './public-chrome';
 
 @Component({
@@ -105,7 +105,7 @@ export class BookingReceipt {
     const { startsAt, endsAt } = this.receipt();
     return `${timeLabel(startsAt, this.timeZone())}–${timeLabel(endsAt, this.timeZone())}`;
   });
-  protected readonly zoneLabel = computed(() => formatTimeZoneLabel(this.timeZone()));
+  protected readonly zoneLabel = computed(() => timeZoneLabel(this.timeZone()));
 
   constructor() {
     afterNextRender(() => this.heading().nativeElement.focus());

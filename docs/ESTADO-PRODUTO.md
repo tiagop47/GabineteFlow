@@ -100,6 +100,7 @@
 - **UX-03 — Navegação móvel.** O foco regressa à gaveta ao passar de 1024 para 768 px, com regressão aprovada em Edge. Falta validar gestos do sistema e área segura em Android/iOS reais ([checklist](ACEITACAO-TELEMOVEL.md)).
 - **UX-09:** confirmar recuperação transversal após erro nos estados de carga, vazio e erro, incluindo Comunicações e Módulos.
 - **Configuração → Máquinas/Serviços:** confirmar aceitação visual da gestão e do seletor, incluindo regressão a 390/1024 px.
+- **Auditoria UX de 17/12 (lotes A e B entregues).** Pendentes: decisão do glossário «Loja» vs «Gabinete» (a UI mistura gabinete, estabelecimento, espaço de trabalho, empresa e organização); ferramentas XD em Clientes no telemóvel; «Anular» ao lado de «Reimprimir» no histórico de vendas; descrição da Configuração vs separador «Funcionários»; telemóvel real.
 - **Admin:** no launcher, avaliar confiança TLS/terminal SSH/ligação/DPI; web: teclado, contraste, copiar comandos, evitar duplo envio. Multi-instância: identidade do cliente/processo de cópias gf-clientes; alerta/ações atuais assumem agente de backup. Coordenar com operação multi-instância.
 
 [Contrato visual](UI-GUIDELINES.md).

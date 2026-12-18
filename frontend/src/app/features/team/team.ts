@@ -14,7 +14,7 @@ import {
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { firstValueFrom } from 'rxjs';
+import { debounceTime, distinctUntilChanged, firstValueFrom } from 'rxjs';
 import { ActivatedRoute } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
 import { DraftDeparture } from '../../core/pos-draft.guard';
@@ -114,7 +114,7 @@ export class Team {
     read: ElementRef<HTMLElement>,
   });
   /** The create form stays mounted while collapsed so an unsent draft is never lost. */
-  protected readonly showCreateForm = signal(this.mode === 'employees');
+  protected readonly showCreateForm = signal(false);
   protected readonly establishmentEdit =
     viewChild<ElementRef<HTMLFormElement>>('establishmentEdit');
   protected readonly selected = signal<TeamMember | null>(null);
@@ -193,6 +193,10 @@ export class Team {
   constructor() {
     if (this.mode !== 'establishments') void this.load();
     void this.loadEstablishments();
+    // Filter as the name is typed, like Clientes; load() drops answers to older queries.
+    this.query.valueChanges
+      .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed())
+      .subscribe(() => void this.load());
     this.assignmentForm.controls.establishmentId.valueChanges
       .pipe(takeUntilDestroyed())
       .subscribe(() => this.synchronizeAssignment());
@@ -425,6 +429,7 @@ export class Team {
       panel?.scrollIntoView?.({ block: 'start' });
       const body = panel?.querySelector<HTMLElement>('#create-employee-body');
       // Change detection may not have run yet (unit tests); the signal already asked for it open.
+      if (panel) panel.hidden = false;
       if (body) body.hidden = false;
       body?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
     });
@@ -559,9 +564,10 @@ export class Team {
     if (!firstInvalid) return;
     const panel = this.createPanel()?.nativeElement;
     const body = panel?.querySelector<HTMLElement>('#create-employee-body');
-    if (body && body.hidden) {
+    if (panel?.hidden || body?.hidden) {
       this.showCreateForm.set(true);
-      body.hidden = false;
+      if (panel) panel.hidden = false;
+      if (body) body.hidden = false;
     }
     panel
       ?.querySelector<HTMLElement>(`[formControlName="${firstInvalid}"]`)

@@ -99,6 +99,8 @@ export class BookingEditor implements OnInit {
     () => this.services().find((s) => s.id === this.serviceIdValue()) ?? null,
   );
   protected readonly optionsSummary = computed(() => {
+    // Duration and price come from the service: before one is chosen they are only defaults.
+    if (!this.selectedService()) return '';
     const minutes = this.durationValue();
     const price = this.priceValue();
     return `${minutes} min · ${euros(price)}`;

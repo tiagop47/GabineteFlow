@@ -408,14 +408,14 @@ export type CashMovementType = 'Income' | 'Expense' | 'Float' | 'Withdrawal';
 export const CASH_MOVEMENT_TYPE_LABELS: Record<CashMovementType, string> = {
   Income: 'Entrada / Recebimento',
   Expense: 'Saída / Despesa',
-  Float: 'Fundo de Maneio',
+  Float: 'Fundo de maneio',
   Withdrawal: 'Sangria / Retirada',
 };
 
 export const CASH_MOVEMENT_TYPE_OPTIONS: { value: CashMovementType; label: string }[] = [
   { value: 'Income', label: 'Entrada / Recebimento' },
   { value: 'Expense', label: 'Saída / Despesa' },
-  { value: 'Float', label: 'Fundo de Maneio' },
+  { value: 'Float', label: 'Fundo de maneio' },
   { value: 'Withdrawal', label: 'Sangria / Retirada' },
 ];
 
