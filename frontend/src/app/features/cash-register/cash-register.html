@@ -1,7 +1,11 @@
 <gf-page-header
   class="md:flex-col! md:items-stretch! xl:flex-row! xl:items-end!"
   title="Caixa"
-  description="Movimentos de caixa do dia. As faturas são emitidas no XD."
+  [description]="
+    session.hasModule('XdSync')
+      ? 'Movimentos de caixa do dia. As faturas são emitidas no XD.'
+      : 'Movimentos de caixa do dia.'
+  "
 >
   <div actions class="cash-actions print:hidden!">
     <a gfButton variant="secondary" routerLink="/relatorios">Fechar caixa</a>

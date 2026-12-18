@@ -1098,14 +1098,23 @@ describe('Preparar a marcação online', () => {
     );
     expect(card.textContent).toContain('Editar');
     expect(card.textContent).toContain('Corrigir');
-    // Todos os controlos «Editar» têm min-h-10 (>= 40 px).
+    // Os pontos concluídos ficam recolhidos; os seus «Editar» têm o alvo de toque de 44 px.
+    const folded = card.querySelector<HTMLDetailsElement>('details')!;
+    expect(folded.open).toBe(false);
+    expect(folded.querySelector('summary')?.textContent).toContain('Pontos concluídos (9)'); // 7 essenciais + 2 que não se aplicam
     const editControls = Array.from(card.querySelectorAll('a, button')).filter(
       (el) => el.textContent?.trim() === 'Editar',
     );
     expect(editControls.length).toBeGreaterThan(0);
     for (const control of editControls) {
-      expect(control.className).toContain('min-h-10');
+      expect(folded.contains(control)).toBe(true);
+      expect(control.className).toContain('min-h-11');
     }
+    // O que ainda falta (recomendações) continua visível fora da secção recolhida.
+    const corrigir = Array.from(card.querySelectorAll('a, button')).find(
+      (el) => el.textContent?.trim() === 'Corrigir',
+    );
+    expect(corrigir && folded.contains(corrigir)).toBe(false);
     // Sem chamadas N+1 de fotografias ao abrir o ecrã.
     expect(photo).not.toHaveBeenCalled();
     expect(equipmentPhoto).not.toHaveBeenCalled();

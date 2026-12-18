@@ -26,7 +26,7 @@ Máquinas (`/equipamentos`): `published` desligado por omissão; `publicDescript
 
 ### Qualidade da página pública
 
-Cartão «Qualidade da página pública»: calculado no frontend com dados carregados, sem endpoint novo. Itens OK/Recomendado/Em falta com texto/«Corrigir» (muda separador e foca via scroll); OK com «Editar» discreto. Ordem: Em falta → Recomendado → OK → não aplicáveis.
+Cartão «Qualidade da página pública»: calculado no frontend com dados carregados, sem endpoint novo. Itens Em falta/Recomendado/Erro visíveis, com texto e «Corrigir» (muda separador e foca via scroll); OK e não aplicáveis recolhidos em «Pontos concluídos (n)», com «Editar». Ordem: Em falta → Recomendado → OK → não aplicáveis.
 
 Essenciais: capa, apresentação 20–120 caracteres, morada completa, telefone/email público, horário, privacidade, ≥1 serviço online descrito e máquinas publicadas com foto/descrição (falhas parciais: recomendação). Fotos da equipa/destaques: recomendações. «x de y pontos essenciais»/barra só contam aplicáveis; todos: «Pronta a publicar». Não bloqueia: publicar com falhas pede confirmação/lista e «Publicar mesmo assim». Pré-visualização abre `/g/:slug` em novo separador.
 

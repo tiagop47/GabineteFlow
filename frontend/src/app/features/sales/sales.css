@@ -504,10 +504,6 @@
   text-align: right;
 }
 
-.article-actions button + button {
-  margin-left: 0.75rem;
-}
-
 @media (min-width: 1024px) {
   .sales-mobile-bar {
     display: none;

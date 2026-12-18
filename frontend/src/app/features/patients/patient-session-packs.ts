@@ -88,19 +88,7 @@ interface SessionPack {
         <gf-empty-state
           title="Sem packs de sessões."
           description="Este cliente ainda não tem packs de sessões ativos."
-        >
-          @if (canSellPack()) {
-            <a
-              gfButton
-              variant="secondary"
-              class="mt-3"
-              routerLink="/vendas"
-              [queryParams]="{ cliente: resolvedPatientId() }"
-            >
-              Vender pack
-            </a>
-          }
-        </gf-empty-state>
+        />
       } @else {
         <div class="flex flex-col divide-y divide-line">
           @for (pack of packs(); track pack.id) {
