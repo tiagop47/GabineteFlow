@@ -1,0 +1,211 @@
+<section
+  gfCard
+  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+>
+  <!-- Filtros de Período -->
+  <div class="blind-box print:hidden!">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h3 class="m-0 mb-1">Filtrar período de atividade</h3>
+        <p class="m-0 text-sm/copy text-muted">
+          Consulte o volume de marcações e faturação por profissional e especialidade.
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" gfButton variant="secondary" (click)="setRangeToday()">Hoje</button>
+        <button type="button" gfButton variant="secondary" (click)="setRangeThisWeek()">
+          Esta semana
+        </button>
+        <button type="button" gfButton variant="secondary" (click)="setRangeThisMonth()">
+          Este mês
+        </button>
+      </div>
+    </div>
+
+    <div class="mt-4 flex flex-wrap items-end gap-4">
+      <label>
+        <span class="text-sm font-medium">De:</span>
+        <input type="date" [value]="actFrom()" (change)="onActFromChange($event)" />
+      </label>
+      <label>
+        <span class="text-sm font-medium">Até:</span>
+        <input type="date" [value]="actTo()" (change)="onActToChange($event)" />
+      </label>
+      <button
+        type="button"
+        gfButton
+        variant="primary"
+        [disabled]="loadingActivity()"
+        (click)="loadActivity()"
+      >
+        {{ loadingActivity() ? 'A calcular…' : 'Atualizar relatório' }}
+      </button>
+    </div>
+    @if (activityError(); as failure) {
+    <gf-alert tone="danger" class="mt-4 block">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span>
+          Período {{ failure.from | date: 'dd/MM/yyyy' }} a {{ failure.to | date: 'dd/MM/yyyy' }}.
+          {{ failure.message }}
+        </span>
+        @if (failure.canRetry) {
+        <button gfButton variant="secondary" (click)="loadActivity()">Tentar novamente</button>
+        }
+      </div>
+    </gf-alert>
+    }
+  </div>
+
+  <p class="m-0 text-sm/copy text-muted print:hidden!" role="status">
+    @if (activity(); as previous) { Última atualização: {{ previous.updatedAt }}. @if (!canPrint())
+    { Dados da última consulta. } } @else if (loadingActivity()) { A calcular o relatório de
+    atividade. }
+  </p>
+  <section [attr.aria-busy]="loadingActivity()" [class.no-print]="!canPrint()">
+    @if (loadingActivity() && !activity()) {
+    <div class="kpi-grid mx-0 my-6">
+      <gf-skeleton shape="block" />
+      <gf-skeleton shape="block" />
+      <gf-skeleton shape="block" />
+      <gf-skeleton shape="block" />
+    </div>
+    <div class="flex flex-col gap-3">
+      <gf-skeleton />
+      <gf-skeleton />
+      <gf-skeleton width="half" />
+    </div>
+    } @if (activity()?.report; as act) {
+    <!-- KPIs do Período -->
+    <div class="kpi-grid mx-0 my-6">
+      <div class="kpi-card">
+        <span class="kpi-label">Total de marcações</span>
+        <span class="kpi-value">{{ act.totalAppointments }}</span>
+        <span class="kpi-sub"
+          >{{ act.completedAppointments }} concluídas · {{ act.cancelledAppointments }}
+          canceladas</span
+        >
+      </div>
+
+      <div class="kpi-card">
+        <span class="kpi-label">Faturação concluída</span>
+        <span class="kpi-value">{{ act.totalCompletedRevenue | number: '1.2-2' }} €</span>
+        <span class="kpi-sub">Valor de marcações já realizadas</span>
+      </div>
+
+      <div class="kpi-card">
+        <span class="kpi-label">Faturação prevista</span>
+        <span class="kpi-value">{{ act.totalExpectedRevenue | number: '1.2-2' }} €</span>
+        <span class="kpi-sub">Total incluindo agendadas</span>
+      </div>
+
+      <div class="kpi-card highlight">
+        <span class="kpi-label">Taxa de comparência</span>
+        <span class="kpi-value text-brand-700"
+          >{{ act.attendanceRatePercent | number: '1.1-1' }}%</span
+        >
+        <span class="kpi-sub">{{ act.noShowAppointments }} faltas não justificadas</span>
+      </div>
+    </div>
+
+    <!-- Tabela por Profissional -->
+    <h3 class="m-0 mt-8 mb-2 text-ink">Desempenho por profissional</h3>
+    <div class="overflow-x-auto">
+      <table class="report-table table-cards">
+        <thead>
+          <tr>
+            <th>Profissional</th>
+            <th class="num">Total de marcações</th>
+            <th class="num">Concluídas</th>
+            <th class="num">Faltas</th>
+            <th class="num">Faturação concluída</th>
+            <th class="num">Faturação prevista</th>
+            <th class="num">% da clínica</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of act.byPractitioner; track p.practitionerId) {
+          <tr>
+            <td><strong>{{ p.practitionerName }}</strong></td>
+            <td class="num" data-label="Total de marcações">{{ p.totalAppointments }}</td>
+            <td class="num" data-label="Concluídas">{{ p.completedAppointments }}</td>
+            <td
+              class="num"
+              data-label="Faltas"
+              [style.fontWeight]="p.noShowAppointments > 0 ? '700' : 'normal'"
+            >
+              {{ p.noShowAppointments }}
+            </td>
+            <td class="num font-semibold" data-label="Faturação concluída">
+              {{ p.completedRevenue | number: '1.2-2' }} €
+            </td>
+            <td class="num" data-label="Faturação prevista">
+              {{ p.expectedRevenue | number: '1.2-2' }} €
+            </td>
+            <td class="num" data-label="% da clínica">
+              {{ act.totalCompletedRevenue > 0 ? ((p.completedRevenue / act.totalCompletedRevenue) *
+              100 | number: '1.1-1') : '0.0' }}%
+            </td>
+          </tr>
+          } @empty {
+          <tr>
+            <td colspan="7" class="p-8 text-center text-muted">
+              Nenhuma marcação encontrada no período selecionado.
+            </td>
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Tabela por Serviço -->
+    <h3 class="m-0 mt-8 mb-2 text-ink">Desempenho por tipo de serviço</h3>
+    <div class="overflow-x-auto">
+      <table class="report-table table-cards">
+        <thead>
+          <tr>
+            <th>Serviço / procedimento</th>
+            <th class="num">Total de marcações</th>
+            <th class="num">Concluídas</th>
+            <th class="num">Faturação concluída</th>
+            <th class="num">Preço médio praticado</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (s of act.byService; track s.serviceId) {
+          <tr>
+            <td><strong>{{ s.serviceName }}</strong></td>
+            <td class="num" data-label="Total de marcações">{{ s.totalAppointments }}</td>
+            <td class="num" data-label="Concluídas">{{ s.completedAppointments }}</td>
+            <td class="num font-semibold" data-label="Faturação concluída">
+              {{ s.completedRevenue | number: '1.2-2' }} €
+            </td>
+            <td class="num" data-label="Preço médio praticado">
+              {{ s.completedAppointments > 0 ? (s.completedRevenue / s.completedAppointments |
+              number: '1.2-2') : '0.00' }} €
+            </td>
+          </tr>
+          } @empty {
+          <tr>
+            <td colspan="5" class="p-8 text-center text-muted">
+              Nenhum serviço registado no período selecionado.
+            </td>
+          </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Assinaturas para Relatório A4 Impresso -->
+    <div class="signature-row">
+      <div class="signature-box">
+        <p class="m-0"><strong>Direção clínica</strong></p>
+        <p class="m-0 mt-1 text-muted">Aprovação de atividade</p>
+      </div>
+      <div class="signature-box">
+        <p class="m-0"><strong>Administração / gerência</strong></p>
+        <p class="m-0 mt-1 text-muted">Visto de auditoria</p>
+      </div>
+    </div>
+    }
+  </section>
+</section>
