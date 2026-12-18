@@ -1,0 +1,190 @@
+<section
+  gfCard
+  class="panel p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none!"
+  [class.no-print]="!canPrint()"
+>
+  <div class="blind-box print:hidden!">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div class="min-w-0">
+        <h2 class="m-0 mb-1 text-lg font-semibold text-ink">Resumo do dia</h2>
+        <p class="m-0 text-sm text-muted">
+          Gabinete ativo:
+          <strong class="text-ink">{{ session.user()?.clinicName || 'GabineteFlow' }}</strong>
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <label for="daily-summary-date" class="text-sm font-medium text-ink">Data:</label>
+        <input
+          id="daily-summary-date"
+          gfField
+          type="date"
+          class="min-h-11 w-auto"
+          [value]="dailyDate()"
+          [disabled]="loadingDailySummary()"
+          (change)="onDailyDateChange($event)"
+        />
+      </div>
+    </div>
+
+    @if (dailySummaryError(); as failure) {
+    <gf-alert tone="danger" class="mt-4 block">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span>{{ failure.message }}</span>
+        @if (failure.canRetry) {
+        <button gfButton variant="secondary" class="min-h-11" (click)="loadDailySummary()">
+          Tentar novamente
+        </button>
+        }
+      </div>
+    </gf-alert>
+    }
+  </div>
+
+  <p class="sr-only print:hidden!" role="status">
+    @if (loadingDailySummary()) { A carregar o resumo do dia. } @else if (dailySummary(); as loaded)
+    { Resumo do dia atualizado às {{ loaded.updatedAt }}. }
+  </p>
+
+  <div [attr.aria-busy]="loadingDailySummary()">
+    @if (loadingDailySummary() && !dailySummary()) {
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <gf-skeleton shape="block" />
+      <gf-skeleton shape="block" />
+      <gf-skeleton shape="block" />
+    </div>
+    <div class="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <gf-skeleton shape="block" />
+      <gf-skeleton shape="block" />
+    </div>
+    <div class="mt-6 flex flex-col gap-3">
+      <gf-skeleton />
+      <gf-skeleton width="three-quarters" />
+      <gf-skeleton width="half" />
+    </div>
+    } @else if (dailySummary()?.report; as summary) {
+    <!-- KPIs do dia -->
+    <div class="daily-kpi-grid grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <div>
+        <p class="m-0 text-sm font-medium text-muted">Total do dia</p>
+        <p class="mt-1 mb-0 text-2xl font-semibold text-ink tabular-nums">
+          {{ summary.revenue.total | currency: 'EUR' }}
+        </p>
+        <p class="mt-1 mb-0 text-xs text-muted">Data: {{ summary.date | date: 'dd/MM/yyyy' }}</p>
+      </div>
+
+      <div>
+        <p class="m-0 text-sm font-medium text-muted">Sessões</p>
+        <p class="mt-1 mb-0 text-2xl font-semibold text-ink tabular-nums">
+          {{ summary.sessions.total }}
+        </p>
+        <p class="mt-1 mb-0 text-xs text-muted tabular-nums">
+          {{ summary.sessions.individual }} avulsas · {{ summary.sessions.pack }} de pack
+        </p>
+      </div>
+
+      <div>
+        <p class="m-0 text-sm font-medium text-muted">Clientes</p>
+        <p class="mt-1 mb-0 text-2xl font-semibold text-ink tabular-nums">
+          {{ dailyNamedClientsCount() }}
+        </p>
+        <p class="mt-1 mb-0 text-xs text-muted">
+          @if (dailyHasAnonymousClient() && dailyNamedClientsCount() === 0) { Apenas vendas sem
+          cliente } @else if (dailyHasAnonymousClient()) { Inclui vendas sem cliente } @else { Com
+          movimento no dia }
+        </p>
+      </div>
+    </div>
+
+    <!-- 2 Donuts -->
+    <div class="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <section class="daily-donut-card p-4 md:p-6">
+        <h3 class="m-0 mb-4 text-lg font-semibold text-ink">Receita (€): artigos vs. sessões</h3>
+        <gf-donut
+          [slices]="dailyRevenueSlices()"
+          [total]="summary.revenue.total"
+          totalLabel="Total"
+          valueFormat="currency"
+          emptyText="Sem receita registada neste dia."
+        />
+      </section>
+
+      <section class="daily-donut-card p-4 md:p-6">
+        <h3 class="m-0 mb-4 text-lg font-semibold text-ink">Sessões: avulsas vs. packs</h3>
+        <gf-donut
+          [slices]="dailySessionsSlices()"
+          [total]="summary.sessions.total"
+          totalLabel="Sessões"
+          valueFormat="integer"
+          emptyText="Sem sessões registadas neste dia."
+        />
+      </section>
+    </div>
+
+    <!-- Tabela por cliente -->
+    <div class="mt-6">
+      <h3 class="m-0 mb-3 text-lg font-semibold text-ink">Movimentos por cliente</h3>
+      @if (dailyClients().length === 0) {
+      <section>
+        <gf-empty-state
+          title="Sem movimentos neste dia"
+          description="Não existem vendas nem sessões registadas para a data selecionada."
+        />
+      </section>
+      } @else {
+      <div class="overflow-x-auto rounded-xl border border-line bg-surface">
+        <table gfTable class="table-cards daily-summary-table">
+          <caption class="sr-only">
+            Movimentos do dia por cliente
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Cliente</th>
+              <th scope="col">Conteúdo</th>
+              <th scope="col" class="text-right">Valor</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (client of dailyClients(); track client.patientId ?? 'anonymous') {
+            <tr>
+              <td class="font-medium text-ink">{{ client.patientName }}</td>
+              <td data-label="Conteúdo">
+                <ul class="m-0 list-none space-y-1 p-0">
+                  @for (line of client.lines; track $index) {
+                  <li>{{ line.description }} ×{{ line.quantity }}</li>
+                  }
+                </ul>
+              </td>
+              <td data-label="Valor" class="text-right font-semibold tabular-nums">
+                {{ client.total | currency: 'EUR' }}
+              </td>
+            </tr>
+            }
+          </tbody>
+          <tfoot>
+            <tr class="bg-subtle font-semibold">
+              <td>Total do dia</td>
+              <td></td>
+              <td data-label="Valor" class="text-right font-semibold tabular-nums">
+                {{ summary.revenue.total | currency: 'EUR' }}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      }
+    </div>
+
+    <!-- Assinaturas para Relatório A4 Impresso -->
+    <div class="signature-row">
+      <div class="signature-box">
+        <p class="m-0"><strong>Gerência / direção</strong></p>
+        <p class="m-0 mt-1 text-muted">{{ session.user()?.name || 'Operador' }}</p>
+      </div>
+      <div class="signature-box">
+        <p class="m-0"><strong>Conferência</strong></p>
+        <p class="m-0 mt-1 text-muted">Visto de auditoria</p>
+      </div>
+    </div>
+    }
+  </div>
+</section>

@@ -121,59 +121,6 @@
   pointer-events: none;
 }
 
-/* Daily summary KPIs sit flat on the panel, separated by space instead of nested cards. */
-.daily-kpi-grid {
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--color-line);
-}
-
-.daily-donut-card {
-  min-width: 0;
-}
-
-/* ==========================================================================
-   KPI CARDS GRID (ULTRA-POLIDO & MODULAR)
-   ========================================================================== */
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1.25rem;
-  margin: 1.5rem 0 2rem 0;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--color-line);
-}
-
-.kpi-card {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-}
-
-.kpi-card.highlight .kpi-label {
-  color: var(--color-brand-700);
-}
-
-.kpi-label {
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--color-muted);
-  margin-bottom: 0.35rem;
-}
-
-.kpi-value {
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1.2;
-  font-variant-numeric: tabular-nums;
-}
-
-.kpi-sub {
-  font-size: 0.8125rem;
-  color: var(--color-muted);
-  margin-top: 0.45rem;
-  line-height: 1.4;
-}
-
 /* Difference / Status Banners */
 .diff-banner {
   padding: 1rem 1.25rem;
@@ -300,16 +247,6 @@
 
   .report-table tr.total-row {
     border-top: 2px solid var(--color-ink) !important;
-  }
-
-  .daily-donut-card {
-    break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
-  .daily-summary-table tfoot {
-    break-inside: avoid;
-    page-break-inside: avoid;
   }
 
   .signature-row {
