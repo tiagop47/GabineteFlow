@@ -66,10 +66,7 @@
   @if (updatingResults()) {
   <p class="sr-only" role="status">A procurar clientes.</p>
   } @if (list.error()) {
-  <gf-alert tone="danger" class="mt-4">{{ list.error() }}</gf-alert>
-  <button gfButton variant="secondary" type="button" class="mt-3" (click)="list.reload()">
-    Tentar novamente
-  </button>
+  <gf-load-error class="mt-4" (retry)="list.reload()">{{ list.error() }}</gf-load-error>
   } @else if (initialLoad() || (list.loading() && !list.items().length)) {
   <table
     gfTable

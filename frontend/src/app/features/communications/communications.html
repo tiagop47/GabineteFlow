@@ -17,18 +17,9 @@
 
   @let summaryState = summaryRead(); @let templatesState = templatesRead(); @let settingsState =
   settingsRead(); @let logsState = logsRead(); @if (summaryState.status === 'error') {
-  <gf-alert tone="danger">
+  <gf-load-error [busy]="pendingReads().has('summary')" (retry)="loadSummary()">
     Não foi possível confirmar o estado dos envios. {{ summaryState.message }}
-    <button
-      gfButton
-      variant="secondary"
-      class="mt-2 block"
-      [disabled]="pendingReads().has('summary')"
-      (click)="loadSummary()"
-    >
-      {{ pendingReads().has('summary') ? 'A tentar…' : 'Tentar novamente' }}
-    </button>
-  </gf-alert>
+  </gf-load-error>
   } @else if (summaryState.status === 'loading') {
   <p class="sr-only" role="status">A carregar o estado dos envios.</p>
   <div aria-hidden="true" class="space-y-6">
@@ -148,19 +139,9 @@
   </nav>
 
   @switch (activeTab()) { @case ('templates') { @if (templatesState.status === 'error') {
-  <gf-alert tone="danger">
+  <gf-load-error [busy]="pendingReads().has('templates')" (retry)="reloadTemplates()">
     Não foi possível carregar os modelos. {{ templatesState.message }}
-    <button
-      gfButton
-      variant="secondary"
-      class="mt-2 block"
-      type="button"
-      [disabled]="pendingReads().has('templates')"
-      (click)="reloadTemplates()"
-    >
-      {{ pendingReads().has('templates') ? 'A tentar…' : 'Tentar novamente' }}
-    </button>
-  </gf-alert>
+  </gf-load-error>
   } @else if (templatesState.status !== 'ready') {
   <p class="sr-only" role="status">A carregar modelos de mensagem.</p>
   <div class="grid items-start gap-6 md:grid-cols-12" aria-hidden="true">
@@ -411,33 +392,13 @@
     </form>
   </div>
   } } @case ('automatic') { @if (settingsState.status === 'error') {
-  <gf-alert tone="danger">
+  <gf-load-error [busy]="pendingReads().has('settings')" (retry)="reloadSettings()">
     Não foi possível carregar as definições de envio. {{ settingsState.message }}
-    <button
-      gfButton
-      variant="secondary"
-      class="mt-2 block"
-      type="button"
-      [disabled]="pendingReads().has('settings')"
-      (click)="reloadSettings()"
-    >
-      {{ pendingReads().has('settings') ? 'A tentar…' : 'Tentar novamente' }}
-    </button>
-  </gf-alert>
+  </gf-load-error>
   } @else if (templatesState.status === 'error') {
-  <gf-alert tone="danger">
+  <gf-load-error [busy]="pendingReads().has('templates')" (retry)="reloadTemplates()">
     Não foi possível carregar os modelos dos envios automáticos. {{ templatesState.message }}
-    <button
-      gfButton
-      variant="secondary"
-      class="mt-2 block"
-      type="button"
-      [disabled]="pendingReads().has('templates')"
-      (click)="reloadTemplates()"
-    >
-      {{ pendingReads().has('templates') ? 'A tentar…' : 'Tentar novamente' }}
-    </button>
-  </gf-alert>
+  </gf-load-error>
   } @else if (settingsState.status !== 'ready' || templatesState.status !== 'ready') {
   <p class="sr-only" role="status">A carregar definições e modelos dos envios automáticos.</p>
   <div gfCard class="flex flex-col gap-4 p-4" aria-hidden="true">
@@ -679,19 +640,9 @@
     }
   </form>
   } } @case ('logs') { @if (logsState.status === 'error') {
-  <gf-alert tone="danger">
+  <gf-load-error [busy]="pendingReads().has('logs')" (retry)="loadLogs()">
     Não foi possível carregar o histórico de envios. {{ logsState.message }}
-    <button
-      gfButton
-      variant="secondary"
-      class="mt-2 block"
-      type="button"
-      [disabled]="pendingReads().has('logs')"
-      (click)="loadLogs()"
-    >
-      {{ pendingReads().has('logs') ? 'A tentar…' : 'Tentar novamente' }}
-    </button>
-  </gf-alert>
+  </gf-load-error>
   } @else if (logsState.status !== 'ready') {
   <p class="sr-only" role="status">A carregar o histórico de envios.</p>
   <div gfCard class="p-4" aria-hidden="true">

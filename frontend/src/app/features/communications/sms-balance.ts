@@ -12,7 +12,7 @@ import {
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { firstValueFrom, map, Observable, of, switchMap, timer } from 'rxjs';
 import { Session } from '../../core/auth';
-import { localDate, timeLabel } from '../../core/clinic-time';
+import { localDate, numericDateLabel, timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
 export interface SmsBalanceView {
@@ -96,14 +96,7 @@ export class SmsBalance implements OnInit {
     const zone = this.session.timeZone();
     const time = timeLabel(readAt, zone);
     const sameDay = localDate(readAt, zone) === localDate(new Date(this.now()).toISOString(), zone);
-    const day = sameDay
-      ? 'hoje'
-      : new Intl.DateTimeFormat('pt-PT', {
-          timeZone: zone,
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-        }).format(new Date(readAt));
+    const day = sameDay ? 'hoje' : numericDateLabel(localDate(readAt, zone));
     if (status !== 'ok' || this.requestError())
       return `Último saldo conhecido de ${day} às ${time}`;
     if (!sameDay) return `Lido em ${day} às ${time}`;

@@ -199,13 +199,7 @@
   }
 </div>
 } @else if (error() && !report()) {
-<gf-alert tone="danger">
-  {{ error() }}
-  <gf-error-reference [reference]="errorRef()" />
-  <button gfButton variant="secondary" class="mt-2 block" type="button" (click)="retry()">
-    Tentar novamente
-  </button>
-</gf-alert>
+<gf-load-error [reference]="errorRef()" (retry)="retry()">{{ error() }}</gf-load-error>
 } @else if (report(); as report) { @if (error()) {
 <gf-alert tone="danger" class="mb-4">
   @if (showingStalePeriod()) {

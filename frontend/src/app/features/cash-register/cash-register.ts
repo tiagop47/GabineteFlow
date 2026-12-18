@@ -22,14 +22,8 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
-import {
-  dateLabel,
-  euros,
-  instantDateLabel,
-  localDate,
-  timeLabel,
-  today,
-} from '../../core/clinic-time';
+import { dateLabel, instantDateLabel, localDate, timeLabel, today } from '../../core/clinic-time';
+import { euros } from '../../core/format';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../shared/thermal-ticket';

@@ -24,6 +24,7 @@ import {
 import { dateLabel, instantDateLabel, timeLabel } from '../../core/clinic-time';
 import { ErrorReference } from '../../shared/error-reference';
 import { Icon } from '../../shared/icon';
+import { LoadError } from '../../shared/load-error';
 import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -55,6 +56,7 @@ const CREATE_STATE_OPTIONS = STATE_OPTIONS.filter((option) => option.value !== '
     DecimalPipe,
     ErrorReference,
     Icon,
+    LoadError,
     PageHeader,
     UI_PRIMITIVES,
     OnlineBookingPhotoEditor,

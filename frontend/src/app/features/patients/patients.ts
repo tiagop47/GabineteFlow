@@ -18,6 +18,7 @@ import { DraftDeparture } from '../../core/pos-draft.guard';
 import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
 import { Icon } from '../../shared/icon';
+import { LoadError } from '../../shared/load-error';
 import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PatientEditor } from './patient-editor';
 import { PatientListState } from './patient-list-state';
@@ -33,6 +34,7 @@ import { UI_PRIMITIVES } from '../../shared/ui/primitives';
     ReactiveFormsModule,
     RouterLink,
     Icon,
+    LoadError,
     PatientEditor,
     XdImport,
     XdSync,

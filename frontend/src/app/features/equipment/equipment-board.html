@@ -102,8 +102,8 @@
     >
     }
     <span class="text-sm text-muted tabular-nums"
-      >{{ item.sessions.length === 1 ? '1 sessão hoje' : item.sessions.length + ' sessões hoje' }}{{
-      item.cleanupMinutes > 0 ? ' · limpeza ' + item.cleanupMinutes + ' min' : '' }}</span
+      >{{ countLabel(item.sessions.length, 'sessão hoje', 'sessões hoje') }}{{ item.cleanupMinutes >
+      0 ? ' · limpeza ' + item.cleanupMinutes + ' min' : '' }}</span
     >
   </button>
   }

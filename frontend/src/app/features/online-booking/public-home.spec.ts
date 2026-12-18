@@ -813,7 +813,7 @@ describe('Página pública (/g/:slug)', () => {
     expect(root().textContent).toContain('---');
     expect(root().textContent).toContain('teste@exemplo.pt?subject=injetado');
     expect(root().textContent).not.toContain('Atlantic/Azores');
-    expect(root().textContent).toContain('Horas dos Açores');
+    expect(root().textContent).toContain('Hora dos Açores');
   });
 
   it('reutiliza gf-booking-privacy, cancela pedidos de privacidade ao mudar slug e permite tentar novamente após erro', () => {

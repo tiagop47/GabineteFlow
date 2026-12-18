@@ -16,7 +16,7 @@ import { Session } from '../../core/auth';
 import type { PosDraft } from '../../core/pos-draft.guard';
 import { ReloadProtection } from '../../core/app-update';
 import { ClinicApi } from '../../core/clinic-api';
-import { euros } from '../../core/clinic-time';
+import { euros, countLabel } from '../../core/format';
 import { errorMessage } from '../../core/errors';
 import {
   DEFAULT_COUNTRY_CODE,
@@ -36,6 +36,7 @@ import {
 } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
+import { LoadError } from '../../shared/load-error';
 import { compactScreen } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
 import { ThermalTicket } from '../../shared/thermal-ticket';
@@ -76,6 +77,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
     RouterLink,
     Dialog,
     Icon,
+    LoadError,
     PageHeader,
     Pagination,
     ThermalTicket,
@@ -92,6 +94,7 @@ const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toL
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Sales implements OnInit, PosDraft {
+  protected readonly countLabel = countLabel;
   private readonly reloadProtection = inject(ReloadProtection);
   private readonly toast = inject(ToastService);
   private readonly api = inject(ClinicApi);

@@ -48,6 +48,7 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         var global = await Html(client, "/admin/metrics");
         Assert.Contains("Métricas", global);
         Assert.Contains(">37<", global.Replace(" ", ""));
+
         foreach (var invented in new[] { "99.98", "32.4 ms", "28 ms", "19 ms", "P95", "REGRESSÃO" })
             Assert.DoesNotContain(invented, global);
 

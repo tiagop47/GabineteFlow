@@ -9,6 +9,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
+import { LoadError } from '../../shared/load-error';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import {
   OnlineBookingApi,
@@ -36,7 +37,7 @@ function trimmedRequired(maxLength: number) {
 /** Backoffice leader editor for public establishment news (draft, preview, publish, withdraw). */
 @Component({
   selector: 'gf-online-booking-news-editor',
-  imports: [ReactiveFormsModule, Dialog, ...UI_PRIMITIVES],
+  imports: [ReactiveFormsModule, Dialog, LoadError, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section gfCard class="flex flex-col gap-5 p-5 md:p-6" aria-labelledby="public-news-title">
@@ -58,18 +59,7 @@ function trimmedRequired(maxLength: number) {
       @if (loading()) {
         <p class="m-0 text-sm text-muted" role="status">A carregar novidades…</p>
       } @else if (!loaded() && loadError()) {
-        <gf-alert tone="danger">
-          {{ loadError() }}
-          <button
-            gfButton
-            variant="secondary"
-            type="button"
-            class="mt-2 block"
-            (click)="loadNews()"
-          >
-            Tentar novamente
-          </button>
-        </gf-alert>
+        <gf-load-error (retry)="loadNews()">{{ loadError() }}</gf-load-error>
       } @else {
         @if (actionError()) {
           <gf-alert tone="danger">

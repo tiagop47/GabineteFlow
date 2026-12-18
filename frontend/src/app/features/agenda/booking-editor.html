@@ -25,11 +25,10 @@
     </div>
   </div>
   } @else if (catalogError()) {
-  <gf-alert tone="danger">
+  <gf-load-error (retry)="retryCatalogs()">
     <p>Não foi possível carregar os serviços e profissionais.</p>
     <p>{{ catalogError() }}</p>
-    <button gfButton variant="secondary" (click)="retryCatalogs()">Tentar novamente</button>
-  </gf-alert>
+  </gf-load-error>
   } @else if (services().length === 0 || practitioners().length === 0) {
   <gf-alert tone="warning">
     É necessário configurar pelo menos um serviço e um profissional. Peça ao líder da empresa.

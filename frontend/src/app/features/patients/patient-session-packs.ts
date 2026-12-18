@@ -15,8 +15,10 @@ import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
 import { Patient } from '../../core/models';
 import { Icon } from '../../shared/icon';
+import { LoadError } from '../../shared/load-error';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
+import { dateTimeLabel } from '../../core/clinic-time';
 
 interface PackLedgerEntry {
   kind: string;
@@ -45,7 +47,7 @@ interface SessionPack {
 
 @Component({
   selector: 'gf-patient-session-packs',
-  imports: [...UI_PRIMITIVES, FormsModule, Icon, RouterLink],
+  imports: [...UI_PRIMITIVES, FormsModule, Icon, LoadError, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The primitive's p-6 reads as a large void inside the card; keep the empty state compact.
   styles: ['gf-empty-state{padding-block:0.5rem;padding-inline:0}'],
@@ -80,10 +82,7 @@ interface SessionPack {
           }
         </div>
       } @else if (error()) {
-        <gf-alert tone="danger" class="mt-4">{{ error() }}</gf-alert>
-        <button gfButton variant="secondary" type="button" class="mt-3" (click)="reload()">
-          Tentar novamente
-        </button>
+        <gf-load-error class="mt-4" (retry)="reload()">{{ error() }}</gf-load-error>
       } @else if (packs().length === 0) {
         <gf-empty-state
           title="Sem packs de sessões."
@@ -463,11 +462,6 @@ export class PatientSessionPacks {
   }
 
   formatDateTime(value: string): string {
-    const tz = this.session?.timeZone() ?? 'Europe/Lisbon';
-    try {
-      return new Date(value).toLocaleString('pt-PT', { timeZone: tz });
-    } catch {
-      return value;
-    }
+    return dateTimeLabel(value, this.session?.timeZone() ?? 'Europe/Lisbon');
   }
 }

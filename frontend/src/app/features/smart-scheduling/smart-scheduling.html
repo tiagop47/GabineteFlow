@@ -123,19 +123,14 @@
             A carregar serviços…
           </span>
           } @else if (servicesStatus() === 'error') {
-          <gf-alert id="waitlist-service-status" tone="danger" class="mt-2">
+          <gf-load-error
+            id="waitlist-service-status"
+            class="mt-2"
+            [reference]="servicesErrorRef()"
+            (retry)="loadServices()"
+          >
             Não foi possível carregar os serviços. {{ servicesError() }}
-            <gf-error-reference [reference]="servicesErrorRef()" />
-            <button
-              gfButton
-              variant="secondary"
-              type="button"
-              class="mt-2 block"
-              (click)="loadServices()"
-            >
-              Tentar novamente
-            </button>
-          </gf-alert>
+          </gf-load-error>
           } @else if (!services().length) {
           <span id="waitlist-service-status" class="mt-1 block text-sm text-muted" role="status">
             Ainda não existem serviços ativos configurados neste gabinete.
@@ -282,17 +277,13 @@
         <p class="sr-only" role="status">A procurar sugestões…</p>
         <gf-skeleton shape="block" />
         } @else if (suggestionError()) {
-        <gf-alert tone="danger">
-          Não foi possível carregar as sugestões. {{ suggestionError() }}
-          <gf-error-reference [reference]="suggestionErrorRef()" />
-        </gf-alert>
-        <button
-          gfButton
-          [disabled]="busy()"
-          (click)="chooseVacancy(selectedVacancy()!, suggestionsHeading)"
+        <gf-load-error
+          [reference]="suggestionErrorRef()"
+          [busy]="busy()"
+          (retry)="chooseVacancy(selectedVacancy()!, suggestionsHeading)"
         >
-          Tentar novamente
-        </button>
+          Não foi possível carregar as sugestões. {{ suggestionError() }}
+        </gf-load-error>
         } @else if (selectedSuggestion(); as suggestion) {
         <h4
           #confirmation
@@ -383,17 +374,13 @@
     <p class="sr-only" role="status">A carregar a lista de espera…</p>
     <gf-skeleton shape="block" />
     } @else if (waitlistError()) {
-    <gf-alert tone="danger">
-      Não foi possível carregar a lista de espera. {{ waitlistError() }}
-      <gf-error-reference [reference]="waitlistErrorRef()" />
-    </gf-alert>
-    <button
-      gfButton
-      [disabled]="busy() || loadingWaitlist()"
-      (click)="retryWaitlist(waitlistHeading)"
+    <gf-load-error
+      [reference]="waitlistErrorRef()"
+      [busy]="busy() || loadingWaitlist()"
+      (retry)="retryWaitlist(waitlistHeading)"
     >
-      Tentar novamente
-    </button>
+      Não foi possível carregar a lista de espera. {{ waitlistError() }}
+    </gf-load-error>
     } @else if (!entries().length) {
     <gf-empty-state
       title="Sem pedidos na lista de espera"

@@ -1,8 +1,10 @@
 import {
+  dateTimeLabel,
   dayRange,
   instantDateLabel,
   localInput,
   timeLabel,
+  timeZoneLabel,
   toInstant,
   weekStart,
 } from './clinic-time';
@@ -40,6 +42,14 @@ describe('Horários do gabinete', () => {
     } finally {
       formatter.mockRestore();
     }
+  });
+  it('escreve data e hora no fuso do gabinete, sem segundos', () => {
+    expect(dateTimeLabel('2026-11-01T22:15:30Z', 'Europe/Lisbon')).toBe('01/11/2026, 22:15');
+    expect(dateTimeLabel('2026-11-01T22:15:30Z', 'Asia/Tokyo')).toBe('02/11/2026, 07:15');
+  });
+  it('nomeia o fuso em linguagem corrente, também fora de Portugal', () => {
+    expect(timeZoneLabel('Atlantic/Azores')).toBe('Hora dos Açores');
+    expect(timeZoneLabel('America/Sao_Paulo')).toBe('Hora de Sao Paulo');
   });
   it('começa a semana à segunda, mesmo atravessando o ano', () =>
     expect(weekStart('2027-01-01')).toBe('2026-12-28'));

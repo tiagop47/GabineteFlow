@@ -540,12 +540,7 @@ export class OnlineRequests implements OnInit {
     return timeLabel(instant, this.timeZone());
   }
   protected day(instant: string): string {
-    return new Intl.DateTimeFormat('pt-PT', {
-      timeZone: this.timeZone(),
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-    }).format(new Date(instant));
+    return dateLabel(localDate(instant, this.timeZone()), true);
   }
 
   protected whatsappUrl(request: PendingOnlineRequest): string | null {

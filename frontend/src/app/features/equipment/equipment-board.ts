@@ -25,6 +25,7 @@ import {
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { BookingEditor } from '../agenda/booking-editor';
+import { countLabel } from '../../core/format';
 
 type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info';
 
@@ -49,6 +50,7 @@ const REFRESH_MS = 60_000;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class EquipmentBoardPage {
+  protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
   private readonly zone = inject(NgZone);
   protected readonly session = inject(Session);

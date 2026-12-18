@@ -21,7 +21,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
-import { euros } from '../../core/clinic-time';
+import { euros, countLabel } from '../../core/format';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorDetails } from '../../core/errors';
 import { Article, ArticleFamily, ArticleKind, Service } from '../../core/models';
@@ -29,6 +29,7 @@ import { Dialog } from '../../shared/dialog';
 import { ErrorReference } from '../../shared/error-reference';
 import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
+import { LoadError } from '../../shared/load-error';
 import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import {
@@ -62,6 +63,7 @@ const integer = (control: AbstractControl): ValidationErrors | null => {
     ErrorReference,
     Icon,
     ListPages,
+    LoadError,
     PageHeader,
     UiAlert,
     UiButton,
@@ -76,6 +78,7 @@ const integer = (control: AbstractControl): ValidationErrors | null => {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Articles implements OnInit {
+  protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
   private readonly packs = inject(SessionPacksApi);
   protected readonly departure = new DraftDeparture();

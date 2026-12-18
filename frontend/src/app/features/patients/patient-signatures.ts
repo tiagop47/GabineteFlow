@@ -16,6 +16,7 @@ import { errorMessage } from '../../core/errors';
 import { Patient } from '../../core/models';
 import { TeamApi } from '../../core/team-api';
 import { Dialog } from '../../shared/dialog';
+import { LoadError } from '../../shared/load-error';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PRINT_ISOLATION_CLASS, SignedDocumentCopyView } from '../signing/signed-document-copy';
 import {
@@ -50,7 +51,7 @@ const STATUS_TONES: Record<
 
 @Component({
   selector: 'gf-patient-signatures',
-  imports: [Dialog, SignedDocumentCopyView, ...UI_PRIMITIVES],
+  imports: [Dialog, LoadError, SignedDocumentCopyView, ...UI_PRIMITIVES],
   templateUrl: './patient-signatures.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

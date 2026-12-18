@@ -3,6 +3,13 @@ import { Temporal } from '@js-temporal/polyfill';
 const dateTimeOptions = {
   time: { hour: '2-digit', minute: '2-digit' },
   longDate: { weekday: 'long', day: 'numeric', month: 'long' },
+  numericDateTime: {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  },
 } as const satisfies Record<string, Intl.DateTimeFormatOptions>;
 const dateTimeFormatters = new Map<string, Intl.DateTimeFormat>();
 
@@ -58,6 +65,10 @@ export function timeLabel(instant: string, zone: string): string {
 export function instantDateLabel(instant: string, zone: string): string {
   return dateTimeFormatter('pt-PT', zone, 'longDate').format(new Date(instant));
 }
+/** An instant as people write it in Portugal, in the clinic zone: 25/12/2026, 14:30. */
+export function dateTimeLabel(instant: string, zone: string): string {
+  return dateTimeFormatter('pt-PT', zone, 'numericDateTime').format(new Date(instant));
+}
 export function dateLabel(date: string, short = false): string {
   return Temporal.PlainDate.from(date).toLocaleString(
     'pt-PT',
@@ -79,16 +90,13 @@ const TIME_ZONE_LABELS = new Map([
   ['Europe/Lisbon', 'Hora de Lisboa'],
   ['Atlantic/Azores', 'Hora dos Açores'],
   ['Atlantic/Madeira', 'Hora da Madeira'],
+  ['UTC', 'Hora UTC'],
 ]);
 
-/** Plain-language name of the clinic time zone; unknown zones keep their IANA id. */
+/** Plain-language name of a time zone: "Hora de Lisboa"; other zones use their city. */
 export function timeZoneLabel(zone: string): string {
-  return TIME_ZONE_LABELS.get(zone) ?? zone;
-}
-
-export function euros(value: number): string {
-  return new Intl.NumberFormat('pt-PT', {
-    style: 'currency',
-    currency: 'EUR',
-  }).format(value);
+  const known = TIME_ZONE_LABELS.get(zone);
+  if (known) return known;
+  const city = zone.split('/').pop()?.replace(/_/g, ' ').trim();
+  return city ? `Hora de ${city}` : zone;
 }

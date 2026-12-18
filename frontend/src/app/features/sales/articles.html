@@ -45,15 +45,9 @@
 } @if (notice()) {
 <gf-alert tone="success" class="mb-4">{{ notice() }}</gf-alert>
 } @if (error()) {
-<div class="mb-4 flex flex-wrap items-center gap-3">
-  <gf-alert tone="danger" class="min-w-0 flex-1">
-    {{ error() }}
-    <gf-error-reference [reference]="errorRef()" />
-  </gf-alert>
-  <button gfButton variant="secondary" [disabled]="loading()" (click)="load()">
-    {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
-  </button>
-</div>
+<gf-load-error class="mb-4" [reference]="errorRef()" [busy]="loading()" (retry)="load()">
+  {{ error() }}
+</gf-load-error>
 } @if (initialLoading()) {
 <p class="sr-only" role="status">A carregar artigos.</p>
 <div aria-hidden="true">
@@ -188,14 +182,9 @@
       marcação do cliente.
     </p>
     @if (packTemplatesFailed()) {
-    <div class="flex flex-wrap items-center gap-3">
-      <gf-alert tone="danger" class="min-w-0 flex-1"
-        >Não foi possível carregar os packs de sessões.</gf-alert
-      >
-      <button type="button" gfButton variant="secondary" [disabled]="loading()" (click)="load()">
-        {{ loading() ? 'A tentar…' : 'Tentar novamente' }}
-      </button>
-    </div>
+    <gf-load-error [busy]="loading()" (retry)="load()">
+      Não foi possível carregar os packs de sessões.
+    </gf-load-error>
     } @else { @if (!packTemplates().length) { @if (!error()) {
     <gf-empty-state
       title="Ainda não há packs de sessões"
@@ -222,7 +211,7 @@
           <tr>
             <td data-label="Pack">{{ template.articleName }}</td>
             <td data-label="Sessões" class="tabular-nums">
-              {{ template.sessionCount }} {{ template.sessionCount === 1 ? 'sessão' : 'sessões' }}
+              {{ countLabel(template.sessionCount, 'sessão', 'sessões') }}
             </td>
             <td data-label="Serviço">{{ packServiceName(template) }}</td>
             <td data-label="Validade" class="tabular-nums">
@@ -665,19 +654,14 @@
           Escolha um serviço ou selecione «Qualquer serviço».
         </p>
         } @if (servicesStatus() === 'error') {
-        <gf-alert id="pack-services-load-error" tone="danger" class="mt-2">
+        <gf-load-error
+          id="pack-services-load-error"
+          class="mt-2"
+          [reference]="servicesErrorRef()"
+          (retry)="reloadServices()"
+        >
           Não foi possível carregar os serviços. {{ servicesError() }}
-          <gf-error-reference [reference]="servicesErrorRef()" />
-          <button
-            gfButton
-            variant="secondary"
-            type="button"
-            class="mt-2 block"
-            (click)="reloadServices()"
-          >
-            Tentar novamente
-          </button>
-        </gf-alert>
+        </gf-load-error>
         }
       </label>
       <label>
@@ -796,8 +780,8 @@
     poder ser vendido como pack no POS.
   </p>
   <p class="wrap-anywhere">
-    {{ target.template.sessionCount }} {{ target.template.sessionCount === 1 ? 'sessão' : 'sessões'
-    }} · {{ packServiceName(target.template) }}
+    {{ countLabel(target.template.sessionCount, 'sessão', 'sessões') }} · {{
+    packServiceName(target.template) }}
   </p>
   } @case ('article') {
   <p class="wrap-anywhere">

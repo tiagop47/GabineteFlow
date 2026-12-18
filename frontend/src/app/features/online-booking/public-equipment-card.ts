@@ -13,6 +13,7 @@ import {
   safePublicBookingImageUrl,
   sanitizeTelHref,
 } from './public-presentation';
+import { countLabel } from '../../core/format';
 
 /** Public equipment card (Material 3): full-bleed media, 7-day status badge, clickable card to booking. */
 @Component({
@@ -23,6 +24,7 @@ import {
   templateUrl: './public-equipment-card.html',
 })
 export class PublicEquipmentCard {
+  protected readonly countLabel = countLabel;
   readonly equipment = input.required<PublicHomeEquipment>();
   readonly slug = input.required<string>();
   readonly timeZone = input.required<string>();

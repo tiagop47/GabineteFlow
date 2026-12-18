@@ -78,6 +78,7 @@ public sealed class SalesRepository(
         Audit(context, "ArticleFamily.Created", family.Id);
         await Save(ct);
         await transaction.CommitAsync(ct);
+
         return View(family);
     }
 

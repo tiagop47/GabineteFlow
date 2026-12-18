@@ -11,6 +11,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient } from '@angular/common/http';
 import { Subscription } from 'rxjs';
 import { Session } from '../../core/auth';
+import { LoadError } from '../../shared/load-error';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
@@ -44,7 +45,7 @@ const DEPENDENCY_NAMES: Record<string, string> = {
 
 @Component({
   selector: 'gf-modules',
-  imports: [PageHeader, ...UI_PRIMITIVES],
+  imports: [LoadError, PageHeader, ...UI_PRIMITIVES],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="mx-auto max-w-4xl space-y-6">
@@ -53,18 +54,9 @@ const DEPENDENCY_NAMES: Record<string, string> = {
         description="As licenças aplicam-se a todos os gabinetes da empresa. Para ativar um módulo, contacte a administração da plataforma."
       />
       @if (failed()) {
-        <gf-alert tone="danger">
+        <gf-load-error [busy]="loading()" busyLabel="A verificar…" (retry)="load()">
           Não foi possível verificar as licenças.
-          <button
-            gfButton
-            variant="secondary"
-            class="mt-2 block"
-            [disabled]="loading()"
-            (click)="load()"
-          >
-            {{ loading() ? 'A verificar…' : 'Tentar novamente' }}
-          </button>
-        </gf-alert>
+        </gf-load-error>
       }
       @if (loading() && !failed()) {
         <p class="sr-only" role="status">A verificar licenças…</p>

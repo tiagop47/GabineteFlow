@@ -23,17 +23,27 @@ import { Session } from '../../core/auth';
 import { ToastService } from '../../shared/ui/toast';
 import { Booking, Patient, Practitioner, Service } from '../../core/models';
 import { errorMessage } from '../../core/errors';
-import { dateLabel, euros } from '../../core/clinic-time';
+import { dateLabel } from '../../core/clinic-time';
+import { euros } from '../../core/format';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
+import { LoadError } from '../../shared/load-error';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PatientEditor } from '../patients/patient-editor';
 import { focusFirstInvalidField, resolveAppointmentStart } from './appointment-form-validation';
 
 @Component({
   selector: 'gf-booking-editor',
-  imports: [ReactiveFormsModule, Dialog, Icon, RouterLink, PatientEditor, ...UI_PRIMITIVES],
+  imports: [
+    ReactiveFormsModule,
+    Dialog,
+    Icon,
+    LoadError,
+    RouterLink,
+    PatientEditor,
+    ...UI_PRIMITIVES,
+  ],
   templateUrl: './booking-editor.html',
   styles:
     '.form-actions{position:sticky;bottom:calc(var(--dialog-padding) * -1);z-index:1;margin-bottom:calc(var(--dialog-padding) * -1);background:var(--color-surface);padding-block:16px var(--dialog-padding)}',

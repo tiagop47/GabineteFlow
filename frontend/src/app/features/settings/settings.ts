@@ -18,7 +18,7 @@ import { Workspace, Service, Practitioner, CatalogType, Equipment } from '../../
 import { PagedList } from '../../core/paged-list';
 import { Pagination } from '../../shared/pagination';
 import { errorDetails } from '../../core/errors';
-import { euros } from '../../core/clinic-time';
+import { euros } from '../../core/format';
 import { Icon } from '../../shared/icon';
 import { Dialog } from '../../shared/dialog';
 import { ErrorReference } from '../../shared/error-reference';

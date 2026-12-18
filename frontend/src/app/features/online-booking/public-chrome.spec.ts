@@ -128,7 +128,7 @@ describe('Utilitários públicos (public-chrome)', () => {
     expect(publicTimeZoneNote(localZone)).toBeNull();
     const otherZone = localZone === 'Atlantic/Azores' ? 'Europe/Lisbon' : 'Atlantic/Azores';
     expect(publicTimeZoneNote(otherZone)).toBe(
-      otherZone === 'Europe/Lisbon' ? 'Horas de Lisboa' : 'Horas dos Açores',
+      otherZone === 'Europe/Lisbon' ? 'Hora de Lisboa' : 'Hora dos Açores',
     );
   });
 
@@ -136,8 +136,8 @@ describe('Utilitários públicos (public-chrome)', () => {
     vi.spyOn(Intl, 'DateTimeFormat').mockImplementation(() => {
       throw new RangeError('Intl indisponível');
     });
-    expect(publicTimeZoneNote('Europe/Lisbon')).toBe('Horas de Lisboa');
-    expect(publicTimeZoneNote('America/Sao_Paulo')).toBe('Horas de Sao Paulo');
+    expect(publicTimeZoneNote('Europe/Lisbon')).toBe('Hora de Lisboa');
+    expect(publicTimeZoneNote('America/Sao_Paulo')).toBe('Hora de Sao Paulo');
   });
 
   it('capitaliza rótulos de data isolados em pt-PT', () => {

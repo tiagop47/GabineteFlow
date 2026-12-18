@@ -31,12 +31,14 @@ import { CommunicationsHealth } from '../../core/models';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
 import { ListPages, paged } from '../../shared/paged';
+import { LoadError } from '../../shared/load-error';
 import { Dialog } from '../../shared/dialog';
 import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { estimateSms } from './sms-segments';
 import { SmsBalance, SmsBalanceView } from './sms-balance';
+import { dateTimeLabel } from '../../core/clinic-time';
 
 /** Stored in the database (MessageTemplates); the page never holds templates of its own. */
 export interface MessageTemplate {
@@ -180,6 +182,7 @@ function nonBlank(control: AbstractControl): ValidationErrors | null {
     DecimalPipe,
     ReactiveFormsModule,
     ListPages,
+    LoadError,
     PageHeader,
     Dialog,
     SmsBalance,
@@ -713,27 +716,9 @@ export class Communications implements OnInit {
     return type ? (TYPES[type] ?? 'Outro') : '—';
   }
 
-  private clinicDateTime: { zone: string; format: Intl.DateTimeFormat } | null = null;
-
   /** Short date and time in the clinic zone; DatePipe only accepts fixed offsets, not IANA zones. */
   protected clinicDateTimeLabel(instant: string | null | undefined): string {
-    if (!instant) return '—';
-    const zone = this.session.timeZone();
-    if (this.clinicDateTime?.zone !== zone) {
-      this.clinicDateTime = {
-        zone,
-        format: new Intl.DateTimeFormat('pt-PT', {
-          timeZone: zone,
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-          hour12: false,
-        }),
-      };
-    }
-    return this.clinicDateTime.format.format(new Date(instant));
+    return instant ? dateTimeLabel(instant, this.session.timeZone()) : '—';
   }
 
   /** Templates offered for an event: active ones whose channel is switched on in the form. */

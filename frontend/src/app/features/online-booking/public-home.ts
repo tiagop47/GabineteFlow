@@ -30,7 +30,8 @@ import {
   switchMap,
   takeUntil,
 } from 'rxjs';
-import { dateLabel, euros, localDate, timeLabel } from '../../core/clinic-time';
+import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
+import { euros } from '../../core/format';
 import { PublicCrashState } from '../../core/public-error-handler';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';

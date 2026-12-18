@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { UiButton } from './ui/primitives';
+import { countLabel } from '../core/format';
 
 @Component({
   selector: 'gf-pagination',
@@ -11,7 +12,7 @@ import { UiButton } from './ui/primitives';
       [attr.aria-label]="label()"
     >
       <span role="status"
-        >{{ totalCount() }} {{ totalCount() === 1 ? 'registo' : 'registos' }}
+        >{{ countLabel(totalCount(), 'registo', 'registos') }}
         @if (paged()) {
           · Página {{ page() }} de {{ pages() }}
         }
@@ -38,6 +39,7 @@ import { UiButton } from './ui/primitives';
     '.pagination{margin:12px 0 18px;flex-wrap:wrap;gap:8px}.pagination>span{margin-right:auto}@media (max-width:640px){.pagination>span{flex-basis:100%}.pagination>button{flex:1}}',
 })
 export class Pagination {
+  protected readonly countLabel = countLabel;
   readonly page = input.required<number>();
   readonly totalCount = input.required<number>();
   readonly pageSize = input(10);
