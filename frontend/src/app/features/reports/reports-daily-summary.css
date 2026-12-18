@@ -1,0 +1,67 @@
+:host {
+  display: block;
+}
+
+.blind-box {
+  margin-bottom: 1.5rem;
+}
+
+/* Daily summary KPIs sit flat on the panel, separated by space instead of nested cards. */
+.daily-kpi-grid {
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-line);
+}
+
+.daily-donut-card {
+  min-width: 0;
+}
+
+.signature-row {
+  display: none;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  .panel {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    background: transparent !important;
+  }
+
+  .daily-donut-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .daily-summary-table tfoot {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .signature-row {
+    display: flex !important;
+    justify-content: space-between;
+    margin-top: 3.5rem;
+    padding-top: 1rem;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .signature-box {
+    width: 45%;
+    border-top: 1px solid var(--color-ink);
+    text-align: center;
+    font-size: 0.875rem;
+    padding-top: 0.5rem;
+  }
+}
+
+@media screen and (max-width: 720px) {
+  .panel {
+    padding: 1rem;
+  }
+}
