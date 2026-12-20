@@ -87,6 +87,7 @@ deploy/vps/.install.lock
 !.vscode/tasks.json
 !.vscode/launch.json
 .idea/
+.claude/
 *.sln.DotSettings.user
 *.DotSettings.user
 

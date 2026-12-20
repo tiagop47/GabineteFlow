@@ -3,8 +3,6 @@
 ## Começar
 
 - [Estado e aceitação de produção](ESTADO-PRODUTO.md): épico multi-instância e presença pública, bloqueios e provas pendentes.
-- [Regras para agentes](../AGENTS.md): decisões obrigatórias e forma de trabalhar no repositório.
-- [Coordenação](COORDENACAO-AGENTES.md): protocolo, reservas e pedidos abertos.
 - [Próximas funcionalidades de retenção](ESTADO-PRODUTO.md#próximas-funcionalidades-de-retenção).
 - Aceitação com pessoas e aparelhos reais: [receção em 30 minutos](ACEITACAO-RECECAO.md) e [telemóvel (Android e iPhone)](ACEITACAO-TELEMOVEL.md).
 
@@ -54,4 +52,4 @@
 
 ## Manter esta documentação
 
-Atualizar a fonte existente e ligar aqui contratos genuinamente novos. Conservar pendências no estado do produto e reservas na coordenação. Antes de apagar ou renomear, transferir regras e pendências válidas, corrigir referências e seguir [AGENTS.md](../AGENTS.md#documentação). O histórico fica no Git.
+Atualizar a fonte existente e ligar aqui contratos genuinamente novos. Conservar pendências no estado do produto. Antes de apagar ou renomear, transferir regras e pendências válidas e corrigir referências. O histórico fica no Git.
