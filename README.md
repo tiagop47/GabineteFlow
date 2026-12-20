@@ -1,61 +1,125 @@
 # GabineteFlow
 
-Plataforma para clínicas com agenda, pacientes, equipa, POS/caixa, marcação online e comunicações. Cada [instalação](docs/INSTALACAO-EMPRESA-UNICA.md) tem uma empresa e vários gabinetes. A [VPS partilhada](docs/PLATAFORMA-MULTI-INSTANCIA.md) aguarda aceitação numa VPS de teste. ASP.NET Core 10, EF Core, PostgreSQL 18 e Angular 22. O [XD](docs/XD-VALIDACAO.md) é opcional; a emissão pelo módulo [Invoicing/Moloni](docs/FATURACAO-MOLONI.md) está em implementação.
+[![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](backend/global.json)
+[![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)](frontend/package.json)
+[![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](compose.yaml)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](Dockerfile)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**[Documentação por área](docs/README.md)** · **[Estado e aceitação de produção](docs/ESTADO-PRODUTO.md)** · **[Regras do repositório](AGENTS.md)**
+Plataforma full-stack de gestão para clínicas e gabinetes de saúde, concebida para operação real em produção com foco em **segurança**, **RGPD**, **concorrência** e **fiabilidade de integrações**.
 
-## Instalar na VPS
+Cada [instalação](docs/INSTALACAO-EMPRESA-UNICA.md) serve uma empresa com múltiplos gabinetes, com suporte planeado para [VPS partilhada multi-instância](docs/PLATAFORMA-MULTI-INSTANCIA.md) (uma base de dados e pilha isolada por cliente).
 
-Numa VPS Ubuntu/Debian, com domínio já apontado e portas 80/443 livres, disponibilizar o código e executar:
+**[Documentação por área](docs/README.md)** · **[Arquitetura](docs/ARQUITETURA.md)** · **[Estado do produto](docs/ESTADO-PRODUTO.md)** · **[Guia de testes](docs/TESTES.md)**
 
-```bash
-sudo bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
+---
+
+## Funcionalidades principais
+
+- **Agenda e Marcação Online:** gestão multi-gabinete com regras de sobreposição, deslocação entre gabinetes, disponibilidade opcional, máquinas/equipamentos e páginas públicas de marcação (`/marcar/:slug`) com aprovação pela receção.
+- **Pacientes e Conformidade RGPD:** fichas clínicas com acesso restrito por papel e âmbito, auditoria de leituras clínicas, exportação de dados e anonimização com preservação de integridade de auditoria/reconciliação.
+- **POS / Caixa e Faturação Certificada:** registo de vendas, packs de sessões, abertura/fecho de caixa, integração opcional com [XD Software](docs/XD-VALIDACAO.md) e módulo de faturação certificada ([Invoicing / Moloni](docs/FATURACAO-MOLONI.md)).
+- **Comunicações Críticas (SMS e Email):** módulo isolado (`GabineteFlow.Communications`) para lembretes 24 h antes e mensagens de aniversário com agendamento persistente, gestão de créditos/saldo por empresa, consentimentos e proteção contra reenvios duplicados.
+- **Equipa e Controlo de Acessos:** gestão de gabinetes, funcionários e profissionais com permissões granulares sempre validadas no backend (`EmployeeAccessFilter` por omissão).
+- **Administração e Operação:** painel Admin isolado (apenas em loopback, acessível por túnel SSH), backups cifrados com verificação de restauro e deploy automatizado em VPS com Docker e Caddy.
+
+---
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    User["Equipa / Pacientes"] --> Caddy["Caddy (HTTPS / Reverse Proxy)"]
+    Caddy --> Api["GabineteFlow.Api (.NET 10) + Angular 22 SPA"]
+    Operator["Operador (Túnel SSH)"] --> Admin["GabineteFlow.Admin.Api (Loopback)"]
+
+    Api --> Pg[("PostgreSQL 18")]
+    Admin --> Pg
+
+    Api -. "SMS / Email" .-> Comms["uSendit / Resend"]
+    Api -. "Faturação (opcional)" .-> Moloni["Moloni API"]
+    Api -. "ERP (opcional)" .-> Xd["XD Software"]
 ```
 
-Configurar a empresa e o líder no Admin por túnel SSH. O líder gere gabinetes e funcionários. Ver o [provisionamento](docs/INSTALACAO-EMPRESA-UNICA.md#provisionamento-e-acesso).
+### Decisões técnicas de destaque
 
-Consultar o [manual da VPS](deploy/vps/README.md) para instalar, atualizar e recuperar a instalação. O [estado do produto](docs/ESTADO-PRODUTO.md) reúne a aceitação em falta.
+- **Isolamento explícito por instalação:** sem RLS nem filtros globais implícitos; todas as consultas filtram explicitamente por gabinete (`ClinicId`) ou empresa, e a aplicação recusa arrancar se detetar dados ambíguos de múltiplas empresas.
+- **Idempotência e concorrência:** reservas de créditos SMS, marcações e emissão de documentos fiscais usam transações, locks e controlo de versão — um resultado desconhecido numa chamada externa nunca origina reenvio automático cego.
+- **Privacidade por defeito:** logs estruturados apenas com identificadores técnicos e códigos de erro, sem PII, dados clínicos, NIFs ou credenciais.
+- **Testes orientados ao comportamento:** suites unitárias, HTTP e de integração contra PostgreSQL real descartável (xUnit no backend e Vitest no frontend).
 
-## Desenvolvimento
+### Estrutura do repositório
 
-| Pasta                          | Conteúdo                                                                  |
-| ------------------------------ | ------------------------------------------------------------------------- |
-| `backend/src/`                 | Domínio, aplicação, Scheduling, persistência, API, Admin e Communications |
-| `backend/Tests/`               | Suites unitárias, HTTP e integrações                                      |
-| `frontend/`                    | Interface Angular                                                         |
-| `deploy/vps/`, `deploy/local/` | Procedimentos de instalação e operação                                    |
-| `docs/`                        | Contratos e guias atuais                                                  |
+| Pasta | Conteúdo |
+| --- | --- |
+| `backend/src/` | `Domain`, `Application`, `Infrastructure`, `Scheduling`, `Communications`, `Api` e `Admin.Api` |
+| `backend/Tests/` | Suites unitárias, HTTP e de integração (PostgreSQL / MariaDB) |
+| `frontend/` | Aplicação Angular 22 + TypeScript + Tailwind CSS |
+| `deploy/vps/`, `deploy/local/` | Scripts e Compose de instalação, atualização e recuperação |
+| `scripts/` | Automação de validação, auditoria de dependências, demo e túnel SSH |
+| `docs/` | Contratos de domínio, arquitetura, segurança e operação |
 
-Usar o SDK de `backend/global.json` e Node.js 24. A configuração de desenvolvimento lê o `.env` da raiz; não publicar credenciais. Preparar o PostgreSQL de desenvolvimento conforme o Compose, quando autorizado. A configuração inicial de contas é explícita no [Admin](docs/AUTENTICACAO-ADMIN.md).
+---
 
-Em terminais separados:
+## Desenvolvimento local
+
+Pré-requisitos: SDK definido em [`backend/global.json`](backend/global.json) (.NET 10), Node.js 24 e PostgreSQL 18 (ou Docker Compose).
+
+1. Copiar `.env.example` para `.env` e configurar as variáveis locais (nunca commitar `.env`).
+2. Iniciar o PostgreSQL de desenvolvimento (`docker compose up -d`).
+3. Arrancar a API e o Admin em terminais separados:
 
 ```powershell
 dotnet run --project backend/src/GabineteFlow.Admin.Api
 dotnet run --project backend/src/GabineteFlow.Api
 ```
 
-API: `https://localhost:7240`; Admin: `https://localhost:7241`. Interface em desenvolvimento: [frontend/README.md](frontend/README.md). Para interface na mesma origem da API, executar `npm ci` e `npm run publish:api` em `frontend/` antes do publish .NET.
+- **API / App:** `https://localhost:7240`
+- **Admin:** `https://localhost:7241`
+- **Frontend em desenvolvimento:** ver [`frontend/README.md`](frontend/README.md). Para servir o Angular na mesma origem da API, correr `npm ci` e `npm run publish:api` em `frontend/` antes do publish .NET.
+- **Stack local equivalente à VPS:** ver [`deploy/local/README.md`](deploy/local/README.md).
 
-## Stack local
+### Dados de demonstração
 
-- [Stack local de produção](deploy/local/README.md): configuração equivalente à VPS, com base isolada; o script inicia contentores, pelo que não o executar sem intenção de os arrancar.
-
-## Dados de demonstração
-
-`scripts/Popular-Demo.ps1` enche uma instalação **de demonstração** com catálogo, máquinas, um pack de sessões, clientes e marcações fictícios, usando apenas a API. É idempotente (salta pelo nome/email o que já existe; nunca altera dados) e pede a palavra-passe de forma segura. **Nunca correr em instalações com dados reais.**
+`scripts/Popular-Demo.ps1` preenche uma instalação **de demonstração** com catálogo, máquinas, packs de sessões, clientes e marcações fictícios através da API (idempotente; nunca correr em instalações com dados reais):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Popular-Demo.ps1 `
     -BaseUrl https://gabinete.exemplo.pt -Utilizador lider@exemplo.pt
-# -Ensaio: só mostra o que faria · -SemClientes: só catálogo · -Gabinete "Nome": escolher o gabinete
+# -Ensaio: mostra o que faria · -SemClientes: só catálogo · -Gabinete "Nome"
 ```
 
-## Verificar alterações
+---
+
+## Deploy em VPS
+
+Numa VPS Ubuntu/Debian com domínio apontado e portas 80/443 livres:
+
+```bash
+sudo bash deploy/vps/instalar.sh gabinete.exemplo.pt admin@exemplo.pt
+```
+
+A configuração inicial da empresa e do líder é feita no Admin por túnel SSH. Ver o [manual completo da VPS](deploy/vps/README.md) para instalação, atualização e recuperação.
+
+---
+
+## Verificação e testes
 
 ```powershell
+# Backend
 dotnet build GabineteFlow.slnx --artifacts-path .local/build
 dotnet test backend/Tests/Application.Tests --artifacts-path .local/application-tests
+
+# Frontend (dentro de frontend/)
+npm test
+npm run lint
+npm run build
 ```
 
-[Suites e gate local](docs/TESTES.md) · [Contentores e hook pre-push](AGENTS.md#comandos).
+Para o gate completo (incluindo testes de integração com PostgreSQL descartável e verificação de formatação), consultar [`docs/TESTES.md`](docs/TESTES.md).
+
+---
+
+## Licença
+
+Distribuído sob a licença **MIT**. Ver [`LICENSE`](LICENSE) para mais detalhes.
