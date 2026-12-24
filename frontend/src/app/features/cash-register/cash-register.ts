@@ -20,6 +20,7 @@ import { ReloadProtection } from '../../core/app-update';
 import { firstValueFrom, of } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { CashState } from '../../core/cash-state';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
 import { dateLabel, instantDateLabel, localDate, timeLabel, today } from '../../core/clinic-time';
@@ -102,6 +103,7 @@ function definitelyRejectedMovement(error: unknown): boolean {
 })
 export class CashRegister {
   private readonly api = inject(ClinicApi);
+  private readonly cashState = inject(CashState);
   private readonly recoveryStore = inject(CashMovementRecoveryStore);
   private readonly destroyRef = inject(DestroyRef);
   private readonly toast = inject(ToastService);
@@ -123,8 +125,8 @@ export class CashRegister {
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
   protected readonly openingError = signal('');
-  protected readonly openingReadFailed = signal(false);
-  protected readonly openingLoading = signal(false);
+  protected readonly openingReadFailed = this.cashState.openingReadFailed;
+  protected readonly openingLoading = this.cashState.openingLoading;
   protected readonly openingDayNotice = signal('');
   protected readonly recoveryError = signal('');
   protected readonly movementError = signal('');
@@ -144,7 +146,7 @@ export class CashRegister {
   protected readonly movementPages = paged(() => this.summary()?.movements ?? [], {
     resetWhen: () => this.selectedDate(),
   });
-  protected readonly opening = signal<CashOpeningStatus | null>(null);
+  protected readonly opening = this.cashState.opening;
   protected readonly showOpening = signal(false);
   protected readonly confirmOpeningDiscard = signal(false);
   protected readonly openingAmount = signal<number | null>(null);
@@ -237,18 +239,8 @@ export class CashRegister {
   }
 
   // Never blocks the screen: the cash register works the same if this cannot be read.
-  protected async loadOpening(): Promise<void> {
-    if (this.openingLoading()) return;
-    this.openingLoading.set(true);
-    try {
-      this.opening.set(await firstValueFrom(this.api.cashOpening()));
-      this.openingReadFailed.set(false);
-    } catch {
-      this.opening.set(null);
-      this.openingReadFailed.set(true);
-    } finally {
-      this.openingLoading.set(false);
-    }
+  protected async loadOpening(force = true): Promise<void> {
+    await this.cashState.loadOpening({ force });
   }
 
   protected startOpening(status: CashOpeningStatus): void {
@@ -316,7 +308,8 @@ export class CashRegister {
         await this.refreshAfterOpeningDayChange(date, opened);
         return;
       }
-      this.opening.set(opened);
+      this.cashState.setOpening(opened);
+      this.cashState.notifyFinancialMutation();
       this.showOpening.set(false);
       this.notice.set('Caixa aberta.');
       await this.loadData();
@@ -342,8 +335,9 @@ export class CashRegister {
       return;
     }
     if (!refreshed) return;
-    this.opening.set(refreshed);
+    this.cashState.setOpening(refreshed);
     if (refreshed.opened) {
+      this.cashState.notifyFinancialMutation();
       this.openingError.set('');
       await this.loadData();
     }
@@ -365,7 +359,7 @@ export class CashRegister {
     this.showOpening.set(false);
     this.openingAmount.set(null);
     this.openingError.set('');
-    await this.loadOpening();
+    await this.loadOpening(true);
     if (this.destroyed) return;
     const current = this.opening();
     if (current) this.selectedDate.set(current.date);

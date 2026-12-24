@@ -166,8 +166,10 @@ it('permite terminar sessão e descartar alterações a partir do diálogo de re
   session.reauthenticationRequired.set(true);
   fixture.detectChanges();
   const element: HTMLElement = fixture.nativeElement;
-  const signOutButton = element.querySelector<HTMLButtonElement>('dialog button[type="button"]')!;
-  expect(signOutButton.textContent).toContain('Terminar sessão');
+  const signOutButton = Array.from(
+    element.querySelectorAll<HTMLButtonElement>('dialog button[type="button"]'),
+  ).find((button) => button.textContent?.includes('Terminar sessão'))!;
+  expect(signOutButton).toBeTruthy();
 
   signOutButton.click();
   await fixture.whenStable();

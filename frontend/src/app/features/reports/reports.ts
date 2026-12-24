@@ -16,6 +16,7 @@ import { ReloadProtection } from '../../core/app-update';
 import { firstValueFrom, of } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { CashState } from '../../core/cash-state';
 import { timeLabel, today, localDate } from '../../core/clinic-time';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { ToastService } from '../../shared/ui/toast';
@@ -58,6 +59,7 @@ function accessDenied(error: unknown): boolean {
 })
 export class Reports {
   private readonly api = inject(ClinicApi);
+  private readonly cashState = inject(CashState);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
 
@@ -215,6 +217,8 @@ export class Reports {
     try {
       await firstValueFrom(this.api.reopenCashClosure(this.cashDate(), reason));
       this.setCashClosure(null);
+      this.cashState.notifyFinancialMutation();
+      void this.cashState.loadOpening({ force: true });
     } catch (err) {
       this.setCashError(err, true);
     } finally {
@@ -266,6 +270,8 @@ export class Reports {
         }),
       );
       this.setCashClosure(res);
+      this.cashState.notifyFinancialMutation();
+      void this.cashState.loadOpening({ force: true });
     } catch (err) {
       this.setCashError(err, true);
     } finally {

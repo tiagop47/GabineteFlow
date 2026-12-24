@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Security;
@@ -29,7 +30,14 @@ public sealed class AuthenticationService(
             || request.Password.Length > 512
         )
             return false;
-        var user = await users.FindByNameAsync(request.Username);
+        var normalized = users.NormalizeName(request.Username);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        // Serialize concurrent login and password-change attempts on the same account so AccessFailedCount
+        // and LockoutEnd cannot race across parallel requests or multiple API instances.
+        var user = await db
+            .Users.Where(x => x.NormalizedUserName == normalized)
+            .ForUpdate()
+            .SingleOrDefaultAsync();
         if (
             user is null
             || await users.IsInRoleAsync(user, IPatientPortalIdentity.Role)
@@ -37,6 +45,7 @@ public sealed class AuthenticationService(
         )
             return false;
         var result = await signIn.PasswordSignInAsync(user, request.Password, false, lockoutOnFailure: true);
+        await transaction.CommitAsync();
         return result.Succeeded;
     }
 
@@ -52,21 +61,32 @@ public sealed class AuthenticationService(
             || request.NewPassword == request.CurrentPassword
         )
             return false;
-        var user = await users.FindByIdAsync(userId);
-        if (user is null)
-            return false;
-        // A wrong current password counts towards the lockout like a failed login.
-        if (!await users.CheckPasswordAsync(user, request.CurrentPassword))
+        AppUser? user;
+        await using (var transaction = await db.Database.BeginTransactionAsync())
         {
-            await users.AccessFailedAsync(user);
-            return false;
+            user = await db.Users.Where(x => x.Id == userId).ForUpdate().SingleOrDefaultAsync();
+            if (user is null)
+                return false;
+            // A wrong current password counts towards the lockout like a failed login.
+            if (!await users.CheckPasswordAsync(user, request.CurrentPassword))
+            {
+                await users.AccessFailedAsync(user);
+                await transaction.CommitAsync();
+                return false;
+            }
+
+            if (
+                !(
+                    await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)
+                ).Succeeded
+            )
+                return false;
+            var claims = await users.GetClaimsAsync(user);
+            foreach (var claim in claims.Where(x => x.Type == PasswordPolicy.MustChangeClaim))
+                await users.RemoveClaimAsync(user, claim);
+            await users.ResetAccessFailedCountAsync(user);
+            await transaction.CommitAsync();
         }
-        if (!(await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)).Succeeded)
-            return false;
-        var claims = await users.GetClaimsAsync(user);
-        foreach (var claim in claims.Where(x => x.Type == PasswordPolicy.MustChangeClaim))
-            await users.RemoveClaimAsync(user, claim);
-        await users.ResetAccessFailedCountAsync(user);
         // ChangePasswordAsync rotated the security stamp: keep this session, drop the others.
         await signIn.RefreshSignInAsync(user);
         return true;
@@ -186,6 +206,7 @@ public sealed class AuthenticationService(
             else if (profile.Has(StaffPermissions.TeamAgendaBilled))
                 capabilities.AddRange(["Agenda.ReadBoard", "Agenda.ReadBoardBilledOnly"]);
         }
+
         return capabilities;
     }
 }
