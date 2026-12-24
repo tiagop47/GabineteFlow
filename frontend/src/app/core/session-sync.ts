@@ -7,24 +7,42 @@ const maxRememberedEvents = 32;
 export type SessionSyncEvent =
   | { id: string; senderId: string; type: 'lock' }
   | { id: string; senderId: string; type: 'logout' }
-  | { id: string; senderId: string; type: 'login'; userId: string };
+  | { id: string; senderId: string; type: 'login'; userId: string }
+  | { id: string; senderId: string; type: 'reauthenticated'; userId: string }
+  | { id: string; senderId: string; type: 'signing-mode'; active: boolean }
+  | { id: string; senderId: string; type: 'default-establishment'; establishmentId: string | null };
 
 type SyncListener = (event: SessionSyncEvent) => void;
+
+function parseUserEvent(
+  id: string,
+  senderId: string,
+  type: 'login' | 'reauthenticated',
+  userId: unknown,
+): SessionSyncEvent | null {
+  return typeof userId === 'string' && userId ? { id, senderId, type, userId } : null;
+}
 
 function parseEvent(raw: unknown): SessionSyncEvent | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const record = raw as Record<string, unknown>;
-  if (typeof record['id'] !== 'string' || typeof record['senderId'] !== 'string') return null;
-  if (record['type'] === 'lock' || record['type'] === 'logout') {
-    return { id: record['id'], senderId: record['senderId'], type: record['type'] };
+  const id = record['id'];
+  const senderId = record['senderId'];
+  if (typeof id !== 'string' || typeof senderId !== 'string') return null;
+
+  const type = record['type'];
+  if (type === 'lock' || type === 'logout') return { id, senderId, type };
+  if (type === 'login' || type === 'reauthenticated') {
+    return parseUserEvent(id, senderId, type, record['userId']);
   }
-  if (record['type'] === 'login' && typeof record['userId'] === 'string' && record['userId']) {
-    return {
-      id: record['id'],
-      senderId: record['senderId'],
-      type: 'login',
-      userId: record['userId'],
-    };
+  if (type === 'signing-mode' && typeof record['active'] === 'boolean') {
+    return { id, senderId, type, active: record['active'] };
+  }
+  if (
+    type === 'default-establishment' &&
+    (typeof record['establishmentId'] === 'string' || record['establishmentId'] === null)
+  ) {
+    return { id, senderId, type, establishmentId: record['establishmentId'] };
   }
   return null;
 }
@@ -91,6 +109,34 @@ export class SessionSync {
   broadcastLogin(userId: string): void {
     if (!userId) return;
     this.publish({ id: crypto.randomUUID(), senderId: this.senderId, type: 'login', userId });
+  }
+
+  broadcastReauthenticated(userId: string): void {
+    if (!userId) return;
+    this.publish({
+      id: crypto.randomUUID(),
+      senderId: this.senderId,
+      type: 'reauthenticated',
+      userId,
+    });
+  }
+
+  broadcastSigningMode(active: boolean): void {
+    this.publish({
+      id: crypto.randomUUID(),
+      senderId: this.senderId,
+      type: 'signing-mode',
+      active,
+    });
+  }
+
+  broadcastDefaultEstablishment(establishmentId: string | null): void {
+    this.publish({
+      id: crypto.randomUUID(),
+      senderId: this.senderId,
+      type: 'default-establishment',
+      establishmentId,
+    });
   }
 
   private readonly onMessage = (event: MessageEvent): void => {

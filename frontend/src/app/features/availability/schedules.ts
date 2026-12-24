@@ -59,34 +59,37 @@ import { AvailabilityEditor } from './availability-editor';
           <gf-skeleton width="quarter" />
         </div>
       }
-      @for (person of practitioners(); track person.id) {
-        <button
-          type="button"
-          gfButton
-          variant="secondary"
-          [attr.aria-pressed]="selected()?.id === person.id"
-          (click)="choose(person)"
-        >
-          {{ person.name }}
-        </button>
-      } @empty {
-        @if (!loading() && !error()) {
-          <gf-empty-state
-            title="Sem perfis de agenda"
-            [description]="
-              session.canManageTeam()
-                ? 'Ainda não existem perfis de agenda neste gabinete. Crie um funcionário ou atribua-lhe acesso a este gabinete.'
-                : 'Ainda não existem perfis de agenda neste gabinete. Peça ao responsável da equipa para criar um funcionário ou atribuir-lhe acesso a este gabinete.'
-            "
+      <div class="mt-3 flex flex-wrap gap-2">
+        @for (person of practitioners(); track person.id) {
+          <button
+            type="button"
+            gfButton
+            [variant]="selected()?.id === person.id ? 'primary' : 'secondary'"
+            [attr.aria-pressed]="selected()?.id === person.id"
+            (click)="choose(person)"
           >
-            @if (session.canManageTeam()) {
-              <a gfButton variant="primary" routerLink="/funcionarios" class="mt-4">
-                Gerir funcionários
-              </a>
-            }
-          </gf-empty-state>
+            {{ person.name }}
+          </button>
+        } @empty {
+          @if (!loading() && !error()) {
+            <gf-empty-state
+              class="w-full"
+              title="Sem perfis de agenda"
+              [description]="
+                session.canManageTeam()
+                  ? 'Ainda não existem perfis de agenda neste gabinete. Crie um funcionário ou atribua-lhe acesso a este gabinete.'
+                  : 'Ainda não existem perfis de agenda neste gabinete. Peça ao responsável da equipa para criar um funcionário ou atribuir-lhe acesso a este gabinete.'
+              "
+            >
+              @if (session.canManageTeam()) {
+                <a gfButton variant="primary" routerLink="/funcionarios" class="mt-4">
+                  Gerir funcionários
+                </a>
+              }
+            </gf-empty-state>
+          }
         }
-      }
+      </div>
     </section>
     @if (selected(); as person) {
       <section
@@ -130,9 +133,6 @@ import { AvailabilityEditor } from './availability-editor';
     [gfCard] {
       padding: 1.5rem;
       margin-top: 1rem;
-    }
-    button {
-      margin: 0.4rem;
     }
     [gfCard] h2 {
       margin-top: 0;

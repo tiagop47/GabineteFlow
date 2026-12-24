@@ -21,6 +21,7 @@ import { Icon } from './icon';
     <dialog
       #dialog
       [attr.aria-labelledby]="titleId"
+      [class.drawer]="variant() === 'drawer'"
       [class.obscure]="obscureBackground()"
       (cancel)="cancel($event)"
       (pointerdown)="onPointerDown($event)"
@@ -32,7 +33,7 @@ import { Icon } from './icon';
         @if (dismissible()) {
           <button
             type="button"
-            class="inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle"
+            class="inline-grid size-11 shrink-0 place-items-center rounded-full border border-line bg-transparent text-ink transition-colors duration-150 hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
             aria-label="Fechar"
             [disabled]="busy()"
             (click)="closed.emit()"
@@ -69,6 +70,15 @@ import { Icon } from './icon';
     dialog::backdrop {
       background: color-mix(in srgb, var(--color-brand-900) 40%, transparent);
       backdrop-filter: blur(3px);
+      animation: gf-backdrop-in var(--duration-panel) var(--ease-motion);
+    }
+    @keyframes gf-backdrop-in {
+      from {
+        opacity: 0;
+      }
+      to {
+        opacity: 1;
+      }
     }
     dialog.obscure::backdrop {
       background: var(--color-canvas);
@@ -77,6 +87,31 @@ import { Icon } from './icon';
       display: flex;
       flex-direction: column;
       animation: gf-dialog-in var(--duration-panel) var(--ease-motion);
+    }
+    dialog.drawer {
+      inset: 0 0 0 auto;
+      margin: 0;
+      width: min(100%, 34rem);
+      height: 100dvh;
+      max-height: none;
+      border-top: 0;
+      border-right: 0;
+      border-bottom: 0;
+      border-radius: var(--radius-xl) 0 0 var(--radius-xl);
+      padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+    }
+    dialog.drawer[open] {
+      animation: gf-drawer-in var(--duration-panel) var(--ease-motion);
+    }
+    dialog.drawer .dialog-header {
+      padding-top: max(var(--dialog-padding), env(safe-area-inset-top, 0px));
+      padding-bottom: 16px;
+      margin-bottom: 0;
+      border-bottom: 1px solid var(--color-line);
+    }
+    dialog.drawer .dialog-surface {
+      padding-top: 20px;
+      padding-bottom: max(var(--dialog-padding), env(safe-area-inset-bottom, 0px));
     }
     @keyframes gf-dialog-in {
       from {
@@ -88,8 +123,20 @@ import { Icon } from './icon';
         transform: translateY(var(--gf-vv-shift, 0px));
       }
     }
+    @keyframes gf-drawer-in {
+      from {
+        opacity: 0;
+        transform: translateX(24px);
+      }
+      to {
+        opacity: 1;
+        transform: translateX(0);
+      }
+    }
     @media (prefers-reduced-motion: reduce) {
-      dialog[open] {
+      dialog[open],
+      dialog.drawer[open],
+      dialog::backdrop {
         animation: none;
       }
     }
@@ -129,6 +176,14 @@ import { Icon } from './icon';
         );
         transform: translateY(var(--gf-vv-shift, 0px));
       }
+      dialog.drawer {
+        width: 100%;
+        height: 100dvh;
+        max-height: none;
+        border-left: 0;
+        border-radius: 0;
+        transform: none;
+      }
       .dialog-header {
         margin-bottom: 16px;
       }
@@ -143,6 +198,14 @@ import { Icon } from './icon';
         overflow: visible;
         padding: 0;
       }
+      dialog.drawer {
+        width: 100%;
+        height: 100dvh;
+        max-height: none;
+        border-left: 0;
+        border-radius: 0;
+        transform: none;
+      }
       .dialog-header {
         margin-bottom: 0;
         padding: 0;
@@ -155,6 +218,7 @@ export class Dialog implements AfterViewInit, OnDestroy {
   private readonly document = inject(DOCUMENT);
   protected readonly titleId = `gf-dialog-title-${++Dialog.nextId}`;
   readonly title = input.required<string>();
+  readonly variant = input<'modal' | 'drawer'>('modal');
   readonly busy = input(false);
   readonly dismissible = input(true);
   readonly backdropDismiss = input(true);
@@ -257,7 +321,15 @@ export class Dialog implements AfterViewInit, OnDestroy {
     dialog?.removeEventListener('focusin', this.onFocusIn);
     if (dialog?.open) dialog.close();
     // Native dialog already restores focus in most browsers; keep it explicit for the ones that do not.
-    this.previouslyFocused?.focus();
+    if (
+      this.previouslyFocused?.isConnected &&
+      !(this.previouslyFocused as HTMLButtonElement).disabled
+    ) {
+      this.previouslyFocused.focus();
+    } else {
+      const main = this.document.getElementById('main');
+      if (main instanceof HTMLElement) main.focus();
+    }
   }
 
   cancel(event: Event): void {

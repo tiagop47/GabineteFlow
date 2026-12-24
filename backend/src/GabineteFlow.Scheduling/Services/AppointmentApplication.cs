@@ -43,10 +43,13 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         Rules.Identifier(request.PatientId, "Cliente");
         Rules.Identifier(request.ServiceId, "Serviço");
         Rules.Identifier(request.PractitionerId, "Profissional");
+
         if (request.DurationMinutes is int minutes)
             Rules.Duration(minutes);
+
         if (request.ExpectedPrice is decimal price)
             Rules.Price(price);
+
         if (request.AdministrativeNotes?.Length > 1000)
             throw new DomainException("Observações administrativas: máximo 1000 caracteres.");
         key = Rules.Text(key, 100, "Idempotency-Key");
