@@ -19,6 +19,7 @@ using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Integrations;
+using GabineteFlow.Infrastructure.Security;
 using GabineteFlow.Invoicing;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
@@ -307,6 +308,11 @@ public static class DependencyInjection
     {
         builder.Services.AddScoped<CashRegisterApplicationService>();
         builder.Services.AddScoped<ClinicalRecordsApplicationService>();
+        builder.Services.AddSingleton<IXdSyncPlanKeyProvider>(sp => new PersistedXdSyncPlanKeyProvider(
+            sp.GetRequiredService<IDataProtectionProvider>(),
+            sp.GetRequiredService<IConfiguration>(),
+            Path.Combine(builder.Environment.ContentRootPath, "keys")
+        ));
         builder.Services.AddScoped<XdCustomerSyncApplicationService>();
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(

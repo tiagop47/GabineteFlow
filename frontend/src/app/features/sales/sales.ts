@@ -13,6 +13,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { EMPTY, Subject, catchError, firstValueFrom, switchMap, timer } from 'rxjs';
 import { Session } from '../../core/auth';
+import { CashState } from '../../core/cash-state';
 import type { PosDraft } from '../../core/pos-draft.guard';
 import { ReloadProtection } from '../../core/app-update';
 import { ClinicApi } from '../../core/clinic-api';
@@ -98,6 +99,7 @@ export class Sales implements OnInit, PosDraft {
   private readonly reloadProtection = inject(ReloadProtection);
   private readonly toast = inject(ToastService);
   private readonly api = inject(ClinicApi);
+  private readonly cashState = inject(CashState);
   private readonly packs = inject(SessionPacksApi);
   private readonly store = inject(SaleRecoveryStore);
   private readonly route = inject(ActivatedRoute);
@@ -133,9 +135,9 @@ export class Sales implements OnInit, PosDraft {
   protected readonly paying = signal(false);
   protected readonly method = signal<PaymentMethod>('Cash');
   protected readonly ticket = signal<Sale | null>(null);
-  protected readonly cashClosedToday = signal(false);
-  protected readonly openingReadFailed = signal(false);
-  protected readonly openingLoading = signal(false);
+  protected readonly cashClosedToday = this.cashState.cashClosedToday;
+  protected readonly openingReadFailed = this.cashState.openingReadFailed;
+  protected readonly openingLoading = this.cashState.openingLoading;
   protected readonly confirmDeparture = signal(false);
   protected readonly establishmentChanging = signal(false);
   private switchFromClinic: string | null | undefined;
@@ -155,6 +157,7 @@ export class Sales implements OnInit, PosDraft {
   private readonly compact = compactScreen();
   private readonly requestedPage = signal(1);
   private preselectRequestId = 0;
+  private loadVersion = 0;
   private destroyed = false;
 
   // Kept until the sale is confirmed, so a retry after a lost response cannot charge twice.
@@ -440,6 +443,7 @@ export class Sales implements OnInit, PosDraft {
   }
 
   protected async load(): Promise<void> {
+    const version = ++this.loadVersion;
     this.loading.set(true);
     this.packTemplatesLoading.set(true);
     void this.loadOpening();
@@ -449,45 +453,44 @@ export class Sales implements OnInit, PosDraft {
       const templatesRequest = firstValueFrom(this.packs.templates())
         .then(
           (templates) => {
+            if (this.destroyed || version !== this.loadVersion) return;
             this.packTemplatesFailed.set(false);
             this.packTemplates.set(templates);
           },
           () => {
+            if (this.destroyed || version !== this.loadVersion) return;
             this.packTemplatesFailed.set(true);
             this.packTemplates.set([]);
           },
         )
-        .finally(() => this.packTemplatesLoading.set(false));
+        .finally(() => {
+          if (!this.destroyed && version === this.loadVersion) {
+            this.packTemplatesLoading.set(false);
+          }
+        });
       const [families, articles] = await Promise.all([
         firstValueFrom(this.api.articleFamilies()),
         firstValueFrom(this.api.articles()),
         templatesRequest,
       ]);
+      if (this.destroyed || version !== this.loadVersion) return;
       this.error.set('');
       this.families.set(families);
       this.articles.set(articles.filter((x) => x.sellable));
       const attempt = this.pending();
       if (attempt) this.restoreBasket(attempt);
     } catch (error) {
+      if (this.destroyed || version !== this.loadVersion) return;
       this.error.set(errorMessage(error));
     } finally {
-      this.loading.set(false);
+      if (!this.destroyed && version === this.loadVersion) {
+        this.loading.set(false);
+      }
     }
   }
 
-  protected async loadOpening(): Promise<void> {
-    if (this.openingLoading()) return;
-    this.openingLoading.set(true);
-    try {
-      const status = await firstValueFrom(this.api.cashOpening());
-      this.cashClosedToday.set(!status.opened);
-      this.openingReadFailed.set(false);
-    } catch {
-      this.cashClosedToday.set(false);
-      this.openingReadFailed.set(true);
-    } finally {
-      this.openingLoading.set(false);
-    }
+  protected async loadOpening(force = false): Promise<void> {
+    await this.cashState.loadOpening({ force });
   }
 
   protected selectFamily(familyId: string | null): void {

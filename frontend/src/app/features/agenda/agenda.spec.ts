@@ -97,7 +97,7 @@ describe('Agenda partilhada por funcionário', () => {
   it('abre um dia futuro às 08:00 em vez da primeira marcação', async () => {
     const fixture = await mount();
     const html = fixture.nativeElement as HTMLElement;
-    expect(html.querySelector<HTMLElement>('.resource-scroll')?.scrollTop).toBe(32 * 44);
+    expect(html.querySelector<HTMLElement>('.resource-scroll')?.scrollTop).toBe(32 * 28);
   });
 
   it('abre o seletor nativo ao ativar a data da barra e aplica o dia escolhido', async () => {
@@ -1089,8 +1089,43 @@ describe('Agenda partilhada por funcionário', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
-    // 10:15 -> 41 quartos de hora * 2.75rem * 16px; Bruno é a 2.ª coluna (índice 1 * 240px).
-    expect(grid.scrollTop).toBe(41 * 2.75 * 16);
+    // 10:15 -> 41 quartos de hora * 1.75rem * 16px; Bruno é a 2.ª coluna (índice 1 * 240px).
+    expect(grid.scrollTop).toBe(41 * 1.75 * 16);
     expect(grid.scrollLeft).toBe(240);
+  });
+
+  it('suporta atalhos de teclado (D/W, G/L, J/K, /) e ignora teclas dentro de campos de texto', async () => {
+    const fixture = await mount();
+    const html = fixture.nativeElement as HTMLElement;
+    const press = (key: string, target: EventTarget = document) => {
+      target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+    };
+
+    press('w');
+    expect(html.querySelector('.calendar.week')).not.toBeNull();
+
+    press('d');
+    expect(html.querySelector('.resource-grid')).not.toBeNull();
+
+    press('l');
+    expect(html.querySelector('table[gfTable]')).not.toBeNull();
+
+    press('g');
+    expect(html.querySelector('.resource-grid')).not.toBeNull();
+
+    const dateBefore = html.querySelector<HTMLInputElement>('input[type=date]')!.value;
+    press('j');
+    expect(html.querySelector<HTMLInputElement>('input[type=date]')!.value).not.toBe(dateBefore);
+    press('k');
+    expect(html.querySelector<HTMLInputElement>('input[type=date]')!.value).toBe(dateBefore);
+
+    const searchInput = html.querySelector<HTMLInputElement>('input[type=search]')!;
+    press('/');
+    expect(document.activeElement).toBe(searchInput);
+
+    // Typing inside the search input must not trigger agenda shortcuts.
+    press('w', searchInput);
+    expect(html.querySelector('.calendar.week')).toBeNull();
   });
 });

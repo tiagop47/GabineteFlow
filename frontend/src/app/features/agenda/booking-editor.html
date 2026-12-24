@@ -352,11 +352,11 @@
   <div
     class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-auto"
   >
+    <button #continueButton gfButton variant="secondary" type="button" (click)="continueEditing()">
+      Continuar a editar
+    </button>
     <button gfButton variant="danger" type="button" (click)="discardBooking()">
       Descartar marcação
-    </button>
-    <button #continueButton gfButton variant="primary" type="button" (click)="continueEditing()">
-      Continuar a editar
     </button>
   </div>
   }

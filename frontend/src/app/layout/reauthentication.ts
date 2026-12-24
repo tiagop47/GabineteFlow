@@ -12,19 +12,21 @@ import { Router } from '@angular/router';
 import { Auth, Session } from '../core/auth';
 import { errorMessage } from '../core/errors';
 import { Dialog } from '../shared/dialog';
+import { PasswordField } from '../shared/ui/password-field';
 import { UiAlert, UiButton, UiField } from '../shared/ui/primitives';
 
 @Component({
   selector: 'gf-reauthentication',
-  imports: [Dialog, ReactiveFormsModule, UiAlert, UiButton, UiField],
+  imports: [Dialog, ReactiveFormsModule, PasswordField, UiAlert, UiButton, UiField],
   template: `
     <gf-dialog title="A sessão terminou" [dismissible]="false" [obscureBackground]="true">
       <p class="mb-4">Volte a entrar com {{ session.user()?.name }} para retomar o seu trabalho.</p>
       <form class="grid gap-4" novalidate (submit)="submit($event)">
-        <div>
-          <label>
-            Palavra-passe
+        <div class="grid gap-1.5">
+          <label for="reauth-password" class="text-sm font-medium text-ink">Palavra-passe</label>
+          <gf-password-field [disabled]="busy()">
             <input
+              id="reauth-password"
               #passwordInput
               gfField
               type="password"
@@ -36,7 +38,7 @@ import { UiAlert, UiButton, UiField } from '../shared/ui/primitives';
               [attr.aria-describedby]="passwordError() ? 'reauth-password-error' : null"
               (input)="clearPasswordError()"
             />
-          </label>
+          </gf-password-field>
           @if (passwordError()) {
             <span id="reauth-password-error" class="mt-1 block text-sm text-danger" role="alert">
               {{ passwordError() }}

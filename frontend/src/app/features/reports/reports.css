@@ -112,6 +112,10 @@
   align-items: center;
 }
 
+.field-currency input {
+  padding-right: 2.5rem;
+}
+
 .field-currency .curr-symbol {
   position: absolute;
   right: 1rem;

@@ -14,6 +14,7 @@ import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { finalize, of, Subscription, take } from 'rxjs';
 import { Session } from '../../core/auth';
+import { OperationalSync } from '../../core/operational-sync';
 import { ClinicApi } from '../../core/clinic-api';
 import {
   dateLabel,
@@ -93,6 +94,7 @@ const DAY_ROLL_RETRY_MS = 5_000;
 export class Today {
   protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
+  private readonly operationalSync = inject(OperationalSync);
   private readonly zone = inject(NgZone);
   protected readonly session = inject(Session);
   private readonly editorDraft = viewChild(AppointmentDetail);
@@ -234,6 +236,7 @@ export class Today {
   }
 
   protected reloadAfterAppointmentChange(): void {
+    this.operationalSync.notifyAppointmentsChanged();
     if (this.refreshing()) this.pendingReload = true;
     else this.load();
   }

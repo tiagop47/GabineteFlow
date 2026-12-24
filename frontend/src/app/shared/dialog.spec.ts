@@ -9,6 +9,7 @@ import { Dialog } from './dialog';
     @if (open()) {
       <gf-dialog
         title="Detalhes"
+        [variant]="variant()"
         [dismissible]="dismissible()"
         [backdropDismiss]="backdropDismiss()"
         [busy]="busy()"
@@ -26,6 +27,7 @@ import { Dialog } from './dialog';
 })
 class DialogHost {
   readonly open = signal(true);
+  readonly variant = signal<'modal' | 'drawer'>('modal');
   readonly nestedOpen = signal(false);
   readonly dismissible = signal(true);
   readonly backdropDismiss = signal(true);
@@ -217,5 +219,15 @@ describe('gf-dialog', () => {
     host.open.set(false);
     fixture.detectChanges();
     expect(document.body.classList.contains('overflow-hidden')).toBe(false);
+  });
+
+  it('aplica a variante drawer quando pedida', () => {
+    const fixture = TestBed.createComponent(DialogHost);
+    const host = fixture.componentInstance;
+    host.variant.set('drawer');
+    fixture.detectChanges();
+    const dialog = (fixture.nativeElement as HTMLElement).querySelector('dialog')!;
+    expect(dialog.classList.contains('drawer')).toBe(true);
+    fixture.destroy();
   });
 });

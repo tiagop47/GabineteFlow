@@ -225,7 +225,7 @@
     marcações são conservados.
   </p>
   @if (revokeError()) {
-  <p class="error" role="alert">{{ revokeError() }}</p>
+  <gf-alert tone="danger" class="my-3">{{ revokeError() }}</gf-alert>
   }
   <div class="actions">
     <button
@@ -249,7 +249,7 @@
     sessões abertas terminam.
   </p>
   @if (resetError()) {
-  <p class="error" role="alert">{{ resetError() }}</p>
+  <gf-alert tone="danger" class="my-3">{{ resetError() }}</gf-alert>
   }
   <div class="actions">
     <button
@@ -285,7 +285,7 @@
     conservado.
   </p>
   @if (removalError()) {
-  <p class="error" role="alert">{{ removalError() }}</p>
+  <gf-alert tone="danger" class="my-3">{{ removalError() }}</gf-alert>
   }
   <div class="actions">
     <button
@@ -309,7 +309,7 @@
     gabinetes e deixa de poder entrar. Pode ser reativada mais tarde sem perder o histórico.
   </p>
   @if (deactivationError()) {
-  <p class="error" role="alert">{{ deactivationError() }}</p>
+  <gf-alert tone="danger" class="my-3">{{ deactivationError() }}</gf-alert>
   }
   <div class="actions">
     <button

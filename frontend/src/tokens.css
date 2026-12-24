@@ -108,4 +108,45 @@
     --placeholder-accent: var(--color-danger);
     --placeholder-accent-soft: color-mix(in srgb, var(--color-danger) 24%, var(--color-surface));
   }
+
+  @keyframes gf-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .gf-toast-enter {
+    animation: gf-toast-in var(--duration-panel) var(--ease-motion);
+  }
+
+  .gf-btn-motion {
+    transition-property: background-color, border-color, color, box-shadow, transform;
+    transition-duration: var(--duration-micro);
+    transition-timing-function: var(--ease-motion);
+  }
+
+  .gf-btn-motion:active:not(:disabled) {
+    transform: scale(0.985);
+    transition-duration: 0ms;
+  }
+
+  .gf-field-motion {
+    transition-property: border-color, background-color, box-shadow;
+    transition-duration: var(--duration-micro);
+    transition-timing-function: var(--ease-motion);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .gf-toast-enter {
+      animation: none;
+    }
+    .gf-btn-motion:active:not(:disabled) {
+      transform: none;
+    }
+  }
 }

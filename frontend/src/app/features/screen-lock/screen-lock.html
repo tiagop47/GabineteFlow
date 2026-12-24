@@ -1,7 +1,7 @@
 <main class="login-layout">
   <section class="intro">
     <div class="login-brand">
-      <span class="brand-mark" aria-hidden="true">+</span>
+      <span class="brand-mark" aria-hidden="true"><img src="/favicon.svg" alt="" /></span>
       @if (branding.custom()) { {{ branding.name() }} } @else {
       <span>gabinete<b>flow</b></span>
       }
@@ -34,16 +34,18 @@
       }
       <div class="field">
         <label for="lock-password" class="text-sm font-medium text-ink">Palavra-passe</label>
-        <input
-          id="lock-password"
-          #passwordInput
-          gfField
-          type="password"
-          formControlName="password"
-          autocomplete="current-password"
-          required
-          maxlength="512"
-        />
+        <gf-password-field [disabled]="busy()">
+          <input
+            id="lock-password"
+            #passwordInput
+            gfField
+            type="password"
+            formControlName="password"
+            autocomplete="current-password"
+            required
+            maxlength="512"
+          />
+        </gf-password-field>
       </div>
       @if (error()) {
       <gf-alert tone="danger" class="my-4">

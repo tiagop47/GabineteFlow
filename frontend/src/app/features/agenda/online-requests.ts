@@ -180,7 +180,7 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
                   <div class="flex flex-wrap gap-2">
                     <button
                       gfButton
-                      variant="secondary"
+                      variant="danger"
                       [disabled]="isBusy(r.id)"
                       (click)="decline(r)"
                     >
@@ -221,11 +221,11 @@ import { capitalizeLabel } from '../online-booking/public-chrome';
                     }
                     <button
                       gfButton
-                      variant="secondary"
+                      variant="primary"
                       [disabled]="!canApprove(r)"
                       (click)="approve(r)"
                     >
-                      Aceitar
+                      <gf-icon name="check" /> Aceitar
                     </button>
                   </div>
                 </li>

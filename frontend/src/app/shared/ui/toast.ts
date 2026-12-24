@@ -52,7 +52,7 @@ export class ToastService {
   show(message: string, options: ToastOptions = {}): number {
     const id = ++this.nextId;
     this.items.update((items) => [
-      ...items,
+      ...items.slice(-2),
       {
         id,
         message,
@@ -82,7 +82,7 @@ export class ToastService {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div
-      class="flex items-start gap-3 rounded-md border p-4 shadow-overlay"
+      class="gf-toast-enter flex items-center gap-3 rounded-xl border px-4 py-3 shadow-overlay"
       [class]="toneClass(toast().tone)"
     >
       <svg
@@ -95,17 +95,24 @@ export class ToastService {
         aria-hidden="true"
         data-toast-icon
         [attr.data-tone]="toast().tone"
-        class="mt-0.5 size-5 shrink-0"
+        class="size-5 shrink-0"
       >
         <path [attr.d]="iconPath(toast().tone)" />
       </svg>
-      <p class="m-0 flex-1 text-sm">{{ toast().message }}</p>
+      <p class="m-0 flex-1 text-sm font-medium">{{ toast().message }}</p>
       @if (toast().actionLabel) {
-        <button gfButton variant="quiet" (click)="acted.emit()">{{ toast().actionLabel }}</button>
+        <button
+          gfButton
+          variant="quiet"
+          class="text-current! hover:bg-surface/60! active:bg-surface/80!"
+          (click)="acted.emit()"
+        >
+          {{ toast().actionLabel }}
+        </button>
       }
       <button
         type="button"
-        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-sm text-current hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-current transition-colors duration-150 hover:bg-surface/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
         aria-label="Fechar aviso"
         (click)="closed.emit()"
       >
@@ -162,10 +169,10 @@ export class ToastItem implements OnInit, OnDestroy {
 
   protected toneClass(tone: ToastTone): string {
     return {
-      success: 'border-success bg-success-soft text-success',
-      info: 'border-info bg-info-soft text-info',
-      warning: 'border-warning bg-warning-soft text-warning',
-      danger: 'border-danger bg-danger-soft text-danger',
+      success: 'border-success/35 bg-success-soft text-success',
+      info: 'border-info/35 bg-info-soft text-info',
+      warning: 'border-warning/35 bg-warning-soft text-warning',
+      danger: 'border-danger/35 bg-danger-soft text-danger',
     }[tone];
   }
 

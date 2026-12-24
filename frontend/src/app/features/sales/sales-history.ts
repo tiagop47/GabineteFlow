@@ -16,6 +16,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
+import { CashState } from '../../core/cash-state';
 import { ClinicApi } from '../../core/clinic-api';
 import { dateTimeLabel, timeLabel, today } from '../../core/clinic-time';
 import { euros, countLabel } from '../../core/format';
@@ -244,6 +245,7 @@ import {
 export class SalesHistory implements OnInit {
   protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
+  private readonly cashState = inject(CashState);
   protected readonly session = inject(Session);
 
   protected readonly euros = euros;
@@ -365,6 +367,7 @@ export class SalesHistory implements OnInit {
     this.voidError.set('');
     try {
       await firstValueFrom(this.api.voidSale(sale.id, reason));
+      this.cashState.notifyFinancialMutation();
       this.notice.set(`Venda ${sale.reference} anulada.`);
       this.reason.set('');
       this.voidError.set('');

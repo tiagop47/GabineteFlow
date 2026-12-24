@@ -16,11 +16,12 @@ import { Branding } from '../../core/branding';
 import { errorMessage } from '../../core/errors';
 import { ScreenLock } from '../../core/screen-lock';
 import { Icon } from '../../shared/icon';
+import { PasswordField } from '../../shared/ui/password-field';
 import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';
 
 @Component({
   selector: 'gf-screen-lock',
-  imports: [ReactiveFormsModule, Icon, UiAlert, UiButton, UiField],
+  imports: [ReactiveFormsModule, Icon, PasswordField, UiAlert, UiButton, UiField],
   templateUrl: './screen-lock.html',
   styleUrls: ['../login/login.css', './screen-lock.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,

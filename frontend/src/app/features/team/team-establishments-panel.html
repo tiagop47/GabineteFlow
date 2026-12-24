@@ -84,7 +84,9 @@
           </select>
         </label>
         @if (establishmentForm.touched && establishmentForm.invalid) {
-        <p class="error" role="alert">Indique o nome do gabinete (até 100 caracteres).</p>
+        <gf-alert tone="danger" class="my-2">
+          Indique o nome do gabinete (até 100 caracteres).
+        </gf-alert>
         }
         <button
           gfButton
@@ -154,7 +156,7 @@
     continuam a consultar os seus pedidos.
   </p>
   @if (suspensionError()) {
-  <p class="error" role="alert">{{ suspensionError() }}</p>
+  <gf-alert tone="danger" class="my-3">{{ suspensionError() }}</gf-alert>
   }
   <div class="actions">
     <button

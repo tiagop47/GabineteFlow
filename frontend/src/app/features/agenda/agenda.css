@@ -89,10 +89,24 @@ gf-agenda .calendar.week {
   min-width: calc(3.5rem + 7 * 7.5rem);
   grid-template-columns: 3.5rem repeat(7, minmax(7.5rem, 1fr));
 }
+gf-agenda .week-cell .week-slot-add {
+  opacity: 0;
+  transition: opacity var(--duration-micro) var(--ease-motion);
+}
+gf-agenda .week-cell:hover .week-slot-add,
+gf-agenda .week-cell:focus-within .week-slot-add,
+gf-agenda .week-cell .week-slot-add:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  gf-agenda .week-cell .week-slot-add {
+    opacity: 1;
+  }
+}
 
-/* Day view: a header row and 96 quarter-hour rows of 44px; the corner cell sits over both sticky edges. */
+/* Day view: a header row and 96 quarter-hour rows of 28px (~7h visible without scrolling); the corner cell sits over both sticky edges. */
 gf-agenda .day-rows {
-  grid-template-rows: 3.5rem repeat(96, 2.75rem);
+  grid-template-rows: 3.5rem repeat(96, 1.75rem);
 }
 gf-agenda .day-rows > .corner-cell {
   grid-area: 1 / 1;

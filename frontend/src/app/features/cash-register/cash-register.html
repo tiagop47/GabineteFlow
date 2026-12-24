@@ -8,7 +8,13 @@
   "
 >
   <div actions class="cash-actions print:hidden!">
-    <a gfButton variant="secondary" routerLink="/relatorios">Fechar caixa</a>
+    <a
+      gfButton
+      variant="secondary"
+      routerLink="/relatorios"
+      [queryParams]="{ date: selectedDate() }"
+      >Fechar caixa</a
+    >
 
     <div class="relative" (focusout)="onMoreActionsFocusOut($event)">
       <button
@@ -553,18 +559,29 @@
       </div>
 
       <div class="grid grid-cols-2 gap-4.5 compact:grid-cols-1">
-        <label>
-          Valor (€)
-          <input
-            gfField
-            type="number"
-            inputmode="decimal"
-            step="0.01"
-            min="0.01"
-            formControlName="amount"
-            required
-          />
-        </label>
+        @let amount = manualForm.controls.amount; @let amountInvalid = amount.touched &&
+        amount.invalid;
+        <div>
+          <label>
+            Valor (€)
+            <input
+              gfField
+              type="number"
+              inputmode="decimal"
+              step="0.01"
+              min="0.01"
+              formControlName="amount"
+              required
+              [attr.aria-invalid]="amountInvalid ? 'true' : null"
+              [attr.aria-describedby]="amountInvalid ? 'cash-movement-amount-error' : null"
+            />
+          </label>
+          @if (amountInvalid) {
+          <p id="cash-movement-amount-error" class="mt-1 text-xs/copy text-danger" role="alert">
+            Preencha um valor válido superior a zero.
+          </p>
+          }
+        </div>
 
         @let notes = manualForm.controls.notes; @let notesInvalid = notes.touched && notes.invalid;
         <div>
@@ -595,9 +612,7 @@
       </div>
     </fieldset>
 
-    @if (manualForm.controls.amount.touched && manualForm.controls.amount.invalid) {
-    <p class="text-xs/copy text-danger">Preencha um valor válido superior a zero.</p>
-    } @if (movementError()) {
+    @if (movementError()) {
     <gf-alert tone="danger">{{ movementError() }}</gf-alert>
     }
 

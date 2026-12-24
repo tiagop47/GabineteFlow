@@ -49,6 +49,8 @@ import { countLabel } from '../../core/format';
 type AgendaLayout = 'grid' | 'list';
 type ToolbarPanel = 'search' | 'more';
 const OPENING_HOUR = 8;
+/** Must match `grid-template-rows: 3.5rem repeat(96, 1.75rem)` in agenda.css. */
+const QUARTER_ROW_REM = 1.75;
 const shortDate = new Intl.DateTimeFormat('pt-PT', {
   day: '2-digit',
   month: '2-digit',
@@ -75,6 +77,9 @@ const shortDate = new Intl.DateTimeFormat('pt-PT', {
   styleUrl: './agenda.css',
   encapsulation: ViewEncapsulation.None,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(document:keydown)': 'onGlobalKeydown($event)',
+  },
 })
 export class Agenda {
   protected readonly countLabel = countLabel;
@@ -266,6 +271,11 @@ export class Agenda {
   );
   /** Ticks every minute (with the refresh timer) so the "now" line moves. */
   protected readonly now = signal(Date.now());
+  /** Current calendar date in the clinic timezone; updates automatically on minute ticks. */
+  protected readonly todayDate = computed(() => {
+    this.now();
+    return today(this.session.timeZone());
+  });
   /** Appointments that still occupy each professional on the selected day (cancelled ones free the slot). */
   protected readonly dayLoad = computed(() => {
     const range = dayRange(this.date(), 1, this.session.timeZone());
@@ -558,7 +568,7 @@ export class Agenda {
     const rootSize =
       parseFloat(getComputedStyle(grid.ownerDocument.documentElement).fontSize) || 16;
     const firstQuarter = match ? Math.floor(minute / 15) : Math.floor(minute / 60) * 4;
-    grid.scrollTop = firstQuarter * 2.75 * rootSize;
+    grid.scrollTop = firstQuarter * QUARTER_ROW_REM * rootSize;
     if (!match) return;
     const index = this.resourceGrid().resources.findIndex(
       (person) => person.id === match.practitionerId,
@@ -869,6 +879,92 @@ export class Agenda {
   }
   protected goToday(): void {
     this.date.set(today(this.session.timeZone()));
+  }
+  private readonly shortcutActions: Record<string, () => boolean> = {
+    t: () => {
+      this.goToday();
+      return true;
+    },
+    n: () => {
+      if (!this.session.can('Appointments.Manage')) return false;
+      this.openNewBooking();
+      return true;
+    },
+    d: () => {
+      if (this.narrow()) return false;
+      this.mode.set('day');
+      return true;
+    },
+    w: () => {
+      if (this.narrow()) return false;
+      this.mode.set('week');
+      return true;
+    },
+    g: () => {
+      this.setLayout('grid');
+      return true;
+    },
+    l: () => {
+      this.setLayout('list');
+      return true;
+    },
+    k: () => {
+      this.move(-1);
+      return true;
+    },
+    '[': () => {
+      this.move(-1);
+      return true;
+    },
+    j: () => {
+      this.move(1);
+      return true;
+    },
+    ']': () => {
+      this.move(1);
+      return true;
+    },
+    '/': () => {
+      this.focusSearch();
+      return true;
+    },
+  };
+  /** Keyboard shortcuts (Google Calendar style) active only when no dialog or text input is focused. */
+  protected onGlobalKeydown(event: KeyboardEvent): void {
+    if (this.shouldIgnoreShortcut(event)) return;
+    const action = this.shortcutActions[event.key.toLowerCase()];
+    if (action?.()) event.preventDefault();
+  }
+  private shouldIgnoreShortcut(event: KeyboardEvent): boolean {
+    return (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      Boolean(this.session.user()?.staffProfileRequired) ||
+      this.isEditableTarget(event.target) ||
+      this.hasOpenDialog()
+    );
+  }
+  private focusSearch(): void {
+    if (this.compactToolbar()) {
+      if (this.toolbarPanel() !== 'search') {
+        this.toggleToolbarPanel('search');
+        return;
+      }
+    }
+    this.searchField()?.nativeElement.focus();
+  }
+  private isEditableTarget(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
+  }
+  private hasOpenDialog(): boolean {
+    return (
+      Boolean(this.editor() || this.detail() || this.preview() || this.cancelledGroup().length) ||
+      (typeof document !== 'undefined' && Boolean(document.querySelector('dialog[open]')))
+    );
   }
   protected openSlot(day: string, hour: number): void {
     this.openSlotMinute(day, hour * 60);

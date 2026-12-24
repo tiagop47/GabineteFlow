@@ -15,9 +15,10 @@
   </button>
 </div>
 } @else if (cashClosedToday()) {
-<p class="sales-note sales-reminder" role="status">
-  A caixa de hoje ainda não foi aberta. <a routerLink="/caixa">Abrir caixa</a>
-</p>
+<gf-alert tone="warning" class="mb-4">
+  A caixa de hoje ainda não foi aberta.
+  <a routerLink="/caixa" class="ml-1 font-semibold text-current underline">Abrir caixa</a>
+</gf-alert>
 } @if (error()) {
 <gf-load-error class="mb-4" [busy]="loading()" (retry)="load()">{{ error() }}</gf-load-error>
 } @if (recoveryUnreadable()) {

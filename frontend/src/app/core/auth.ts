@@ -22,6 +22,7 @@ import { User } from './models';
 import { isPublicPageRoute } from './public-route';
 import { ScreenLock } from './screen-lock';
 import { SessionSync, SessionSyncEvent } from './session-sync';
+import { SigningHandoff } from '../features/signing/signing-handoff';
 
 const LOGOUT_FAILED_NOTICE =
   'Não foi possível terminar a sessão no servidor. Os dados foram ocultados, mas a sessão pode continuar aberta: desbloqueie e volte a sair quando houver ligação.';
@@ -99,6 +100,13 @@ export class Session {
   readonly selectionRequired = signal(false);
   readonly reauthenticationRequired = signal(false);
   readonly signingModeActive = signal(false);
+  /** Monotonic epoch incremented whenever the active user or establishment context changes. */
+  readonly contextEpoch = signal(0);
+  private readonly sessionSync = inject(SessionSync);
+
+  bumpContextEpoch(): void {
+    this.contextEpoch.update((v) => v + 1);
+  }
   operatorName(actorId: string): string {
     const user = this.user();
     if (user?.id === actorId) return user.name || 'Operador';
@@ -106,16 +114,19 @@ export class Session {
       ? 'Operador não identificado'
       : actorId || 'Operador';
   }
-  setDefaultEstablishment(id: string): void {
+  setDefaultEstablishment(id: string, broadcast = true): void {
     this.defaultEstablishmentId.set(id);
     try {
       localStorage.setItem(defaultStorageKey, id);
     } catch {
       /* Selection works when browser storage is unavailable. */
     }
+    if (broadcast) this.sessionSync.broadcastDefaultEstablishment(id);
   }
   selectEstablishment(id: string | null): void {
+    const changed = this.establishmentId() !== id;
     this.establishmentId.set(id);
+    if (changed) this.bumpContextEpoch();
     try {
       if (id) sessionStorage.setItem(selectionStorageKey, id);
       else sessionStorage.removeItem(selectionStorageKey);
@@ -176,9 +187,11 @@ export class Auth {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly sessionSync = inject(SessionSync);
+  private readonly signingHandoff = inject(SigningHandoff);
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private selectionRevision = 0;
+  private restoreInFlight: { epoch: number; promise: Promise<boolean> } | null = null;
 
   constructor() {
     const unsubscribe = this.sessionSync.onEvent((event) => this.handleSyncEvent(event));
@@ -190,6 +203,25 @@ export class Auth {
     if (event.type === 'lock') this.applyLockSync(url);
     else if (event.type === 'logout') this.applyLogoutSync(url);
     else if (event.type === 'login') this.applyLoginSync(event.userId, url);
+    else if (event.type === 'reauthenticated') this.applyReauthenticatedSync(event.userId);
+    else if (event.type === 'signing-mode') this.applySigningModeSync(event.active, url);
+    else if (event.type === 'default-establishment') {
+      this.session.defaultEstablishmentId.set(event.establishmentId);
+    }
+  }
+
+  private applyReauthenticatedSync(userId: string): void {
+    const current = this.session.user();
+    if (current && current.id === userId && this.session.reauthenticationRequired()) {
+      this.session.reauthenticationRequired.set(false);
+    }
+  }
+
+  private applySigningModeSync(active: boolean, url: string): void {
+    this.session.signingModeActive.set(active);
+    if (active && !url.startsWith('/assinar') && !isPublicPageRoute(url)) {
+      void this.router.navigate(['/assinar'], { replaceUrl: true });
+    }
   }
 
   private applyLockSync(url: string): void {
@@ -239,6 +271,19 @@ export class Auth {
   }
   async restore(): Promise<boolean> {
     if (this.session.user()) return true;
+    const epoch = this.session.contextEpoch();
+    if (this.restoreInFlight && this.restoreInFlight.epoch === epoch) {
+      return this.restoreInFlight.promise;
+    }
+    const promise = this.performRestore().finally(() => {
+      if (this.restoreInFlight?.promise === promise) this.restoreInFlight = null;
+    });
+    this.restoreInFlight = { epoch, promise };
+    return promise;
+  }
+
+  private async performRestore(): Promise<boolean> {
+    if (this.session.user()) return true;
     if (!this.session.establishmentId()) {
       const def = this.session.defaultEstablishmentId();
       if (def) this.session.selectEstablishment(def);
@@ -259,6 +304,7 @@ export class Auth {
         this.session.user.set(null);
         this.session.selectionRequired.set(false);
         this.session.signingModeActive.set(true);
+        this.sessionSync.broadcastSigningMode(true);
         return false;
       }
       if (needsSelection(error)) {
@@ -336,6 +382,7 @@ export class Auth {
     }
     this.acceptSession(user);
     this.session.reauthenticationRequired.set(false);
+    this.sessionSync.broadcastReauthenticated(user.id);
   }
 
   private postLogin(username: string, password: string): Promise<void> {
@@ -350,10 +397,13 @@ export class Auth {
 
   clearContext(): void {
     this.selectionRevision++;
+    this.restoreInFlight = null;
+    this.signingHandoff.clearAll();
     this.session.reauthenticationRequired.set(false);
     this.session.user.set(null);
     this.session.selectEstablishment(null);
     this.session.selectionRequired.set(false);
+    this.session.bumpContextEpoch();
   }
   async establishments(): Promise<EstablishmentChoice[]> {
     return firstValueFrom(this.http.get<EstablishmentChoice[]>('/api/auth/establishments'));
@@ -388,6 +438,9 @@ export class Auth {
     if (sameContext() && identityChanged) this.session.reauthenticationRequired.set(true);
     if (!sameContext() || this.session.reauthenticationRequired() || user.clinicId !== id) {
       throw new HttpErrorResponse({ status: 403, error: { code: 'WorkspaceAccessChanged' } });
+    }
+    if (previousId && previousId !== id) {
+      this.signingHandoff.clearAll();
     }
     this.acceptSession(user);
   }
@@ -440,6 +493,7 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
   const direct = new HttpClient(inject(HttpBackend));
   const csrfLoader = inject(CsrfTokenLoader);
   const session = inject(Session);
+  const sessionSync = inject(SessionSync);
   const router = inject(Router);
   const quiet = request.context.get(QUIET_AUTH);
   if (session.reauthenticationRequired() && !quiet)
@@ -504,6 +558,7 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
           quiet,
           quietAuth: request.context.get(QUIET_AUTH),
           session,
+          sessionSync,
           router,
         });
       }
@@ -557,6 +612,7 @@ function reactToSessionHttpError(
     quiet: boolean;
     quietAuth: boolean;
     session: Session;
+    sessionSync: SessionSync;
     router: Router;
   },
 ): void {
@@ -570,7 +626,7 @@ function reactToSessionHttpError(
     reactToUnauthorized(ctx.requestUser, ctx.session, ctx.router);
   }
   if (error.status === 423 && errorCode === 'SigningModeActive') {
-    reactToSigningModeLocked(ctx.quiet, ctx.session, ctx.router);
+    reactToSigningModeLocked(ctx.quiet, ctx.session, ctx.router, ctx.sessionSync);
   }
   if (
     currentContext &&
@@ -590,8 +646,14 @@ function reactToEstablishmentSelectionRequired(session: Session, router: Router)
   });
 }
 
-function reactToSigningModeLocked(quiet: boolean, session: Session, router: Router): void {
+function reactToSigningModeLocked(
+  quiet: boolean,
+  session: Session,
+  router: Router,
+  sessionSync: SessionSync,
+): void {
   session.signingModeActive.set(true);
+  sessionSync.broadcastSigningMode(true);
   if (!quiet && !isPublicPageRoute(router.url ?? '')) {
     void router.navigate(['/assinar'], { replaceUrl: true });
   }
