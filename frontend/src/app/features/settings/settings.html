@@ -210,7 +210,8 @@
       </div>
       @if (workspaceNotice()) {
       <p
-        class="mb-3 rounded-xl border border-success bg-success-soft px-4 py-3 text-sm text-success"
+        class="mb-3 rounded-xl border border-success/30 bg-success-soft px-4 py-3 text-sm text-success"
+        role="status"
         data-section-notice="gabinete"
       >
         {{ workspaceNotice() }}
@@ -221,18 +222,6 @@
         gabinetes da organização.
       </p>
       <form [formGroup]="workspaceForm" (ngSubmit)="saveWorkspace()">
-        <div
-          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
-        >
-          <button
-            type="submit"
-            gfButton
-            variant="primary"
-            [disabled]="savingWorkspace() || !workspace()"
-          >
-            {{ savingWorkspace() ? 'A guardar…' : 'Guardar espaço de trabalho' }}
-          </button>
-        </div>
         <fieldset
           class="m-0 grid min-w-0 grid-cols-2 gap-4.5 border-0 p-0 compact:grid-cols-1"
           [disabled]="savingWorkspace() || !workspace()"
@@ -330,6 +319,18 @@
             apresentada. A altura do talão adapta-se ao conteúdo.
           </p>
         </details>
+        <div
+          class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+        >
+          <button
+            type="submit"
+            gfButton
+            variant="primary"
+            [disabled]="savingWorkspace() || !workspace()"
+          >
+            {{ savingWorkspace() ? 'A guardar…' : 'Guardar espaço de trabalho' }}
+          </button>
+        </div>
       </form>
     </section>
 

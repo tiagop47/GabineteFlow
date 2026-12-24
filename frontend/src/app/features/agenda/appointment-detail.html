@@ -1,4 +1,4 @@
-<gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="requestClose()">
+<gf-dialog title="Detalhes da marcação" variant="drawer" [busy]="busy()" (closed)="requestClose()">
   @if (error(); as message) {
   <gf-alert tone="danger" class="mb-4">
     <p #errorMessageElement tabindex="-1" class="m-0 wrap-anywhere">{{ message }}</p>
@@ -29,15 +29,20 @@
   } @else if (data(); as details) {
   <p class="sr-only" role="status">{{ announcement() }}</p>
   <div
-    class="detail-title flex items-start justify-between gap-3.75 [&_a]:text-sm [&_h3]:mb-2.5 [&_h3]:text-xl [&_h3]:font-medium"
+    class="detail-title flex items-start justify-between gap-3.75 [&_a]:text-sm [&_h3]:mb-1 [&_h3]:text-xl [&_h3]:font-semibold"
   >
-    <div>
-      <h3 #detailHeading tabindex="-1">{{ details.appointment.serviceName }}</h3>
-      @if (session.can('Patients.Manage') && !hasUncertainPayment()) {<a
-        [href]="patientHref()"
-        (click)="openPatient($event, details.appointment.patientId)"
-        >{{ details.appointment.patientName }}</a
-      >} @else {<span>{{ details.appointment.patientName }}</span>}
+    <div class="min-w-0">
+      <h3 #detailHeading tabindex="-1" class="m-0 wrap-anywhere">
+        @if (session.can('Patients.Manage') && !hasUncertainPayment()) {
+        <a
+          class="text-xl! font-semibold text-ink no-underline hover:text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          [href]="patientHref()"
+          (click)="openPatient($event, details.appointment.patientId)"
+          >{{ details.appointment.patientName }}</a
+        >
+        } @else { {{ details.appointment.patientName }} }
+      </h3>
+      <p class="m-0 text-sm wrap-anywhere text-muted">{{ details.appointment.serviceName }}</p>
     </div>
     <div class="flex flex-wrap justify-end gap-2">
       <gf-status [status]="details.appointment.status" />
@@ -91,9 +96,7 @@
     }
   </div>
   } @case ('loaded') { @if (eligiblePacks().length === 0) {
-  <p class="text-xs/copy font-normal text-muted" role="status">
-    Sem packs elegíveis para esta marcação.
-  </p>
+  <p class="sr-only" role="status">Sem packs elegíveis para esta marcação.</p>
   } } @case ('noAccess') {
   <p class="text-xs/copy font-normal text-muted" role="status">
     Sem acesso aos packs deste cliente.

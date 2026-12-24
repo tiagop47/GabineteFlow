@@ -69,6 +69,11 @@
               : null
           "
       /></label>
+      @if (form.controls.name.touched && form.controls.name.invalid) {
+      <p class="col-span-full text-xs/copy text-danger" id="equipment-name-error" role="alert">
+        Indique o nome da máquina (até 100 caracteres).
+      </p>
+      }
       <label class="col-span-full"
         >Estado<select gfField formControlName="state">
           @for (option of stateOptions(); track option.value) {
@@ -134,20 +139,21 @@
           "
         ></textarea>
       </label>
+      @if (form.controls.publicDescription.touched && form.controls.publicDescription.invalid) {
+      <p
+        class="col-span-full text-xs/copy text-danger"
+        id="equipment-description-error"
+        role="alert"
+      >
+        A descrição pública não pode exceder 300 caracteres.
+      </p>
+      }
     </fieldset>
     @if (formError()) {
     <gf-alert tone="danger" class="my-3">
       {{ formError() }}
       <gf-error-reference [reference]="formErrorRef()" />
     </gf-alert>
-    } @if (form.controls.name.touched && form.controls.name.invalid) {
-    <p class="text-xs/copy text-danger" id="equipment-name-error" role="alert">
-      Indique o nome da máquina (até 100 caracteres).
-    </p>
-    } @if (form.controls.publicDescription.touched && form.controls.publicDescription.invalid) {
-    <p class="text-xs/copy text-danger" id="equipment-description-error" role="alert">
-      A descrição pública não pode exceder 300 caracteres.
-    </p>
     } @if (deactivationConfirm()) {
     <gf-alert tone="warning" class="my-3">
       <p class="m-0 font-medium">
@@ -179,10 +185,10 @@
     <div
       class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
     >
+      <button gfButton type="button" [disabled]="saving()" (click)="cancelForm()">Cancelar</button>
       <button gfButton variant="primary" type="submit" [disabled]="saving()">
         {{ submitLabel() }}
       </button>
-      <button gfButton type="button" [disabled]="saving()" (click)="cancelForm()">Cancelar</button>
     </div>
   </form>
 </section>

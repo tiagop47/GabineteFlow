@@ -43,6 +43,7 @@ public sealed class EquipmentUtilizationService(
             "month" => (new DateOnly(today.Year, today.Month, 1), today),
             _ => throw new DomainException("Período inválido. Use 7d, 30d ou month."),
         };
+
         var periodStartUtc = ToUtc(fromDate, zone);
         var periodEndUtc = publicEquipmentIds is null ? ToUtc(toDate.AddDays(1), zone) : now;
         var items = await store.GetUtilizationAsync(

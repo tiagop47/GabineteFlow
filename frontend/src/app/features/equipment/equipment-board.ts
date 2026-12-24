@@ -13,6 +13,7 @@ import {
 import { HttpErrorResponse } from '@angular/common/http';
 import { finalize, of, Subscription, take } from 'rxjs';
 import { Session } from '../../core/auth';
+import { OperationalSync } from '../../core/operational-sync';
 import { ClinicApi } from '../../core/clinic-api';
 import { localInput, timeLabel } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
@@ -52,6 +53,7 @@ const REFRESH_MS = 60_000;
 export class EquipmentBoardPage {
   protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
+  private readonly operationalSync = inject(OperationalSync);
   private readonly zone = inject(NgZone);
   protected readonly session = inject(Session);
   protected readonly data = signal<EquipmentBoard | null>(null);
@@ -80,6 +82,7 @@ export class EquipmentBoardPage {
   private lastRequest = Number.NEGATIVE_INFINITY;
   private denied = false;
   private destroyed = false;
+  private pendingReload = false;
   private request?: Subscription;
   private timer?: ReturnType<typeof setInterval>;
   private establishment: string | null = null;
@@ -109,6 +112,13 @@ export class EquipmentBoardPage {
         this.load();
       });
     });
+    effect(() => {
+      const revision = this.operationalSync.equipmentRevision();
+      untracked(() => {
+        if (revision === 0 || !this.data()) return;
+        this.requestReload();
+      });
+    });
     this.zone.runOutsideAngular(() => {
       this.timer = setInterval(() => this.zone.run(() => this.tick()), 1000);
     });
@@ -135,6 +145,14 @@ export class EquipmentBoardPage {
           if (establishment !== this.establishment) return;
           this.loading.set(false);
           this.refreshing.set(false);
+          if (this.pendingReload) {
+            this.pendingReload = false;
+            queueMicrotask(() => {
+              if (!this.destroyed && !this.denied && establishment === this.establishment) {
+                this.load();
+              }
+            });
+          }
         }),
       )
       .subscribe({
@@ -245,9 +263,15 @@ export class EquipmentBoardPage {
     });
   }
 
+  private requestReload(): void {
+    this.lastRequest = Number.NEGATIVE_INFINITY;
+    if (this.refreshing()) this.pendingReload = true;
+    else this.load();
+  }
+
   protected saved(): void {
     this.editor.set(null);
-    this.lastRequest = Number.NEGATIVE_INFINITY;
-    this.load();
+    this.operationalSync.notifyAppointmentsChanged();
+    this.requestReload();
   }
 }

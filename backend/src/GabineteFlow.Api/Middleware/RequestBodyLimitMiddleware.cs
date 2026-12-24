@@ -21,6 +21,7 @@ public sealed class RequestBodyLimitMiddleware(RequestDelegate next)
             await HttpProblems.WriteAsync(ctx, StatusCodes.Status413PayloadTooLarge);
             return;
         }
+
         if (ctx.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
             limit.MaxRequestBodySize = MaxBytes;
         await next(ctx);

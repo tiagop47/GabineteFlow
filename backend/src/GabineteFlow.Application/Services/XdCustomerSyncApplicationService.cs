@@ -12,11 +12,15 @@ public sealed class XdCustomerSyncApplicationService(
     IClinicRepository store,
     IXdCustomerLinkRepository xdLinks,
     IXdIntegrationService xd,
-    TimeProvider clock
+    TimeProvider clock,
+    IXdSyncPlanKeyProvider? planKeys = null
 )
 {
     // A browser can compare plans without receiving any contact values or a guessable digest of them.
-    private static readonly byte[] PlanKey = RandomNumberGenerator.GetBytes(32);
+    // Production injects a persisted key; tests without DI fall back to an in-process key.
+    private static readonly byte[] FallbackPlanKey = RandomNumberGenerator.GetBytes(32);
+
+    private byte[] ResolvePlanKey() => planKeys?.GetKey() ?? FallbackPlanKey;
 
     /// <summary>
     /// Brings XD customers in without duplicating or merging records: a matching NIF links the existing
@@ -411,7 +415,7 @@ public sealed class XdCustomerSyncApplicationService(
         bool canWrite
     )
     {
-        using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, PlanKey);
+        using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, ResolvePlanKey());
         void Add(object value) => hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(value));
         Add(
             new

@@ -1,5 +1,14 @@
 import { Branding } from '../../core/branding';
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
@@ -30,6 +39,14 @@ export class Login {
   });
   protected readonly busy = signal(false);
   protected readonly error = signal('');
+  private readonly injector = inject(Injector);
+  private readonly usernameInput = viewChild<ElementRef<HTMLInputElement>>('usernameInput');
+
+  constructor() {
+    afterNextRender(() => this.usernameInput()?.nativeElement.focus(), {
+      injector: this.injector,
+    });
+  }
   async submit(): Promise<void> {
     if (this.form.invalid || this.busy()) {
       this.form.markAllAsTouched();
