@@ -1,0 +1,166 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+jobs:
+  backend-unit:
+    name: Backend · Format, Build & Unit/Architecture Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore tools & check CSharpier formatting
+        working-directory: backend
+        run: |
+          dotnet tool restore
+          dotnet csharpier check .
+
+      - name: Build solution (Release)
+        run: dotnet build GabineteFlow.slnx --configuration Release
+
+      - name: Run Domain, Application, Architecture & Infrastructure unit tests
+        run: |
+          dotnet test backend/Tests/Domain.Tests/Domain.Tests.csproj --configuration Release --no-build
+          dotnet test backend/Tests/Application.Tests/Application.Tests.csproj --configuration Release --no-build
+          dotnet test backend/Tests/Infrastructure.Tests/Infrastructure.Tests.csproj --configuration Release --no-build
+
+  backend-integration:
+    name: Backend · Integration Tests (PostgreSQL 18 + MariaDB 10.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Start ephemeral PostgreSQL 18 & MariaDB 10.11 on tmpfs
+        run: |
+          docker run -d --name ci-pg -p 127.0.0.1:5432:5432 \
+            --tmpfs /var/lib/postgresql:rw \
+            -e POSTGRES_PASSWORD='CiDisposablePassword123!' \
+            postgres:18 \
+            -c max_connections=400 \
+            -c fsync=off \
+            -c synchronous_commit=off \
+            -c full_page_writes=off
+
+          docker run -d --name ci-mariadb -p 127.0.0.1:3306:3306 \
+            --tmpfs /var/lib/mysql:rw \
+            -e MARIADB_ROOT_PASSWORD='CiDisposablePassword123!' \
+            mariadb:10.11 \
+            --innodb-flush-log-at-trx-commit=0 \
+            --innodb-doublewrite=0
+
+      - name: Build solution (Release)
+        run: dotnet build GabineteFlow.slnx --configuration Release
+
+      - name: Wait for PostgreSQL & MariaDB readiness
+        run: |
+          for i in $(seq 1 60); do
+            docker exec ci-pg pg_isready -U postgres >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker exec ci-pg pg_isready -U postgres
+
+          for i in $(seq 1 90); do
+            docker exec ci-mariadb healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker exec ci-mariadb healthcheck.sh --connect --innodb_initialized
+
+      - name: Run API, Infrastructure & Admin integration tests
+        env:
+          GABINETEFLOW_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=CiDisposablePassword123!;Include Error Detail=false
+          GABINETEFLOW_TEST_XD_MARIADB: Server=127.0.0.1;Port=3306;User ID=root;Password=CiDisposablePassword123!;SslMode=Preferred
+        run: |
+          dotnet test backend/Tests/Admin.Tests/Admin.Tests.csproj --configuration Release --no-build
+          dotnet test backend/Tests/Infrastructure.Integration.Tests/Infrastructure.Integration.Tests.csproj --configuration Release --no-build
+          dotnet test backend/Tests/Api.Integration.Tests/Api.Integration.Tests.csproj --configuration Release --no-build
+
+      - name: Teardown ephemeral containers
+        if: always()
+        run: docker rm -fv ci-pg ci-mariadb >/dev/null 2>&1 || true
+
+  frontend:
+    name: Frontend · Lint, Boundaries, Contrast, Build & Vitest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: 'frontend/package-lock.json'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting, ESLint boundaries, UI tokens & WCAG contrast
+        run: |
+          npm run format:check
+          npm run lint
+          npm run lint:ui
+          npm run lint:contrast
+
+      - name: Build Angular application
+        run: npm run build
+
+      - name: Run Vitest & admin JS test suites
+        run: npm test
+
+  vps-scripts:
+    name: Ops · VPS Deployment & Backup Regression Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: instalar
+            image: postgres:18
+          - target: atualizar
+            image: postgres:18
+          - target: publicar
+            image: postgres:18
+          - target: backup-agent
+            image: postgres:18
+          - target: gf-clientes
+            image: python:3.13-slim
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run deploy/vps/tests/${{ matrix.target }}-test.sh
+        run: |
+          docker run --rm --network none --entrypoint bash \
+            -e GF_PUBLISH_TEST_CONTAINER=1 \
+            --mount type=bind,source="${{ github.workspace }}",target=/source,readonly \
+            "${{ matrix.image }}" "/source/deploy/vps/tests/${{ matrix.target }}-test.sh"
