@@ -12,7 +12,8 @@ public sealed partial class IntegrationAdminService(
     TimeProvider clock,
     IHttpClientFactory? httpClients = null,
     IntegrationSecretProtection? secretProtection = null,
-    IConfiguration? configuration = null
+    IConfiguration? configuration = null,
+    IXdConnectionTester? xdConnectionTester = null
 )
 {
     // Integrations

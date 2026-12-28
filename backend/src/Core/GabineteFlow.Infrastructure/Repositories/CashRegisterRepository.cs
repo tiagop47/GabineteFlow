@@ -7,13 +7,30 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Invoicing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class ClinicRepository
+public sealed class CashRegisterRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    ICallerContextAccessor? caller = null,
+    IFiscalPlanner? fiscalPlanner = null
+) : ICashRegisterRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+
+    private Guid? SessionOrganization => scope.SessionOrganization;
+
+    private IQueryable<Patient> OrganizationPatients(Guid clinic) => scope.Patients(clinic);
+
+    private Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
+        scope.RequireOrganizationIdAsync(clinic, ct);
+
+    private void Audit(Guid clinic, string actor, string action, Guid resource) =>
+        ClinicRepositorySupport.Audit(db, clock, clinic, actor, action, resource);
     public async Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
         CashMovement movement,

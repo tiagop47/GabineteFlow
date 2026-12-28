@@ -10,7 +10,9 @@ namespace GabineteFlow.Application.Services;
 /// cash-opening and communications services so the dashboard never invents a parallel source of truth.
 /// </summary>
 public sealed class TodayService(
-    IClinicApplicationService clinic,
+    IWorkspaceCatalogApplicationService workspace,
+    IAppointmentApplicationService appointments,
+    IXdCustomerApplicationService xdCustomers,
     OnlineBookingService booking,
     CashOpeningService cash,
     ICommunicationHealthReader communications,
@@ -18,6 +20,16 @@ public sealed class TodayService(
     ITodayQueries? todayQueries = null
 )
 {
+    public TodayService(
+        IClinicApplicationService clinic,
+        OnlineBookingService booking,
+        CashOpeningService cash,
+        ICommunicationHealthReader communications,
+        TimeProvider clock,
+        ITodayQueries? todayQueries = null
+    )
+        : this(clinic, clinic, clinic, booking, cash, communications, clock, todayQueries) { }
+
     public async Task<TodayView> GetAsync(
         Guid clinicId,
         string role,
@@ -25,14 +37,14 @@ public sealed class TodayService(
         CancellationToken ct
     )
     {
-        var workspace = await clinic.GetWorkspaceAsync(clinicId, ct);
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone);
+        var workspaceView = await workspace.GetWorkspaceAsync(clinicId, ct);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(workspaceView.TimeZone);
         var now = clock.GetUtcNow();
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var from = StartOfDay(date, zone);
         var to = StartOfDay(date.AddDays(1), zone);
 
-        var appointments = await clinic.ListAppointmentsAsync(
+        var dayAppointments = await appointments.ListAppointmentsAsync(
             clinicId,
             from.ToString("O"),
             to.ToString("O"),
@@ -41,16 +53,16 @@ public sealed class TodayService(
         );
         var onlineBookingLicensed = ModuleCatalog.IsLicensed(activeModules, ModuleCatalog.OnlineBooking);
         var preIntakeFlags =
-            todayQueries is not null && appointments.Count > 0
+            todayQueries is not null && dayAppointments.Count > 0
                 ? await todayQueries.GetPreIntakeFlagsAsync(
                     clinicId,
-                    appointments.Select(x => x.Id).ToArray(),
+                    dayAppointments.Select(x => x.Id).ToArray(),
                     now,
                     onlineBookingLicensed,
                     ct
                 )
                 : null;
-        var agenda = Summarize(appointments, now, preIntakeFlags);
+        var agenda = Summarize(dayAppointments, now, preIntakeFlags);
         var attention = new List<TodayAttentionView>();
         var staff = role is "Admin" or "Reception";
 
@@ -79,7 +91,7 @@ public sealed class TodayService(
         {
             var issueCount = todayQueries is not null
                 ? await todayQueries.CountXdContactIssuesAsync(clinicId, ct)
-                : (await clinic.XdContactIssuesAsync(clinicId, ct)).Count;
+                : (await xdCustomers.XdContactIssuesAsync(clinicId, ct)).Count;
             if (issueCount > 0)
                 attention.Add(new TodayAttentionView("xd-contacts", issueCount));
 
@@ -100,7 +112,7 @@ public sealed class TodayService(
             );
         }
 
-        return new TodayView(date, workspace.TimeZone, now, agenda, attention, expiringPacks);
+        return new TodayView(date, workspaceView.TimeZone, now, agenda, attention, expiringPacks);
     }
 
     private static TodayAgendaView Summarize(

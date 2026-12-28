@@ -123,44 +123,13 @@ public sealed partial class IntegrationAdminService
         return prevConfig.Password ?? "";
     }
 
-    public async Task<TestIntegrationResult> TestXdIntegrationAsync(
+    public Task<TestIntegrationResult> TestXdIntegrationAsync(
         ConfigureXdIntegrationRequest request,
         CancellationToken ct
-    )
-    {
-        try
-        {
-            var builder = new MySqlConnector.MySqlConnectionStringBuilder
-            {
-                Server = request.Host.Trim(),
-                Port = (uint)(request.Port > 0 ? request.Port : 3308),
-                Database = string.IsNullOrWhiteSpace(request.Database) ? "xd" : request.Database.Trim(),
-                UserID = request.User.Trim(),
-                Password = request.Password ?? "",
-                ConnectionTimeout = 3,
-                DefaultCommandTimeout = 3,
-                SslMode = MySqlConnector.MySqlSslMode.Preferred,
-            };
-
-            await using var conn = new MySqlConnector.MySqlConnection(builder.ConnectionString);
-            await conn.OpenAsync(ct);
-            var version = conn.ServerVersion;
-            await conn.CloseAsync();
-            return new TestIntegrationResult(
-                true,
-                $"Ligação bem-sucedida! Servidor XD: MariaDB/MySQL {version}",
-                version
-            );
-        }
-        catch (Exception) when (!ct.IsCancellationRequested)
-        {
-            return new TestIntegrationResult(
-                false,
-                "Não foi possível ligar ao XD. Verifique os dados de ligação e tente novamente.",
-                null
-            );
-        }
-    }
+    ) =>
+        xdConnectionTester is not null
+            ? xdConnectionTester.TestConnectionAsync(request, ct)
+            : throw new InvalidOperationException("IXdConnectionTester não está registado.");
 
     private async Task AuditPriorIntegrationAssignmentsAsync(
         string actorId,

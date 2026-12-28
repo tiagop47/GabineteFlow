@@ -18,7 +18,7 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/signing/session")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SigningSessionOpenController(
-    IDocumentSigningService signing,
+    ISigningSessionService signing,
     IOptionsMonitor<CookieAuthenticationOptions> cookieOptions,
     TimeProvider clock
 ) : ControllerBase

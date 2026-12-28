@@ -11,8 +11,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-public sealed partial class TeamAdministrationService
+/// <summary>Coordinates establishment assignments, revocations, agenda profile linking/replacement,
+/// and future-booking staff updates for team members (SRP).</summary>
+internal sealed class TeamAssignmentCoordinator(
+    ApplicationDbContext db,
+    TeamAdminScope scope,
+    TimeProvider clock,
+    Action<string, Guid> audit,
+    Func<AdminDbContext, StaffMember, CancellationToken, Task<TeamMemberView>> buildView
+)
 {
+    private EstablishmentExecutionContext Workspace => scope.Workspace;
+
     public async Task<TeamMemberView> AssignAsync(
         Guid id,
         Guid establishmentId,
@@ -22,18 +32,23 @@ public sealed partial class TeamAdministrationService
     {
         var role = ParseAndValidateAssignRole(request);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await using var admin = await AdminAsync(ct);
-        await LockOrganizationAsync(admin, ct);
+        await using var admin = await scope.AdminAsync(ct);
+        await scope.LockOrganizationAsync(admin, ct);
         var member =
             await db.StaffMembers.SingleOrDefaultAsync(
                 x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             ) ?? throw new NotFoundException();
-        if (!await IsActiveOrganizationEstablishmentAsync(admin, establishmentId, ct))
+        if (
+            !await admin.Establishments.AnyAsync(
+                x => x.Id == establishmentId && x.OrganizationId == Workspace.OrganizationId && x.Active,
+                ct
+            )
+        )
             throw new NotFoundException();
 
         await EnsureClinicOwnershipAsync(establishmentId, ct);
-        EnsureMemberWasNotRemoved(member);
+        TeamMemberService.EnsureMemberWasNotRemoved(member);
         if (!member.Active)
             throw new NotFoundException();
         var access = await admin.EstablishmentAccesses.SingleOrDefaultAsync(
@@ -51,11 +66,39 @@ public sealed partial class TeamAdministrationService
 
         access = UpsertEstablishmentAccess(admin, access, member, establishmentId, role);
         await admin.SaveChangesAsync(ct);
-        Audit("Team.AssignmentUpdated", access.Id);
+        audit("Team.AssignmentUpdated", access.Id);
         await db.SaveChangesAsync(ct);
-        var view = await ViewAsync(admin, member, ct);
+        var view = await buildView(admin, member, ct);
         await transaction.CommitAsync(ct);
         return view;
+    }
+
+    public async Task RevokeAsync(Guid id, Guid establishmentId, int version, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var admin = await scope.AdminAsync(ct);
+        await scope.LockOrganizationAsync(admin, ct);
+        var member =
+            await db.StaffMembers.SingleOrDefaultAsync(
+                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
+                ct
+            ) ?? throw new NotFoundException();
+        var access =
+            await admin.EstablishmentAccesses.SingleOrDefaultAsync(
+                x =>
+                    x.OrganizationId == member.OrganizationId
+                    && x.EstablishmentId == establishmentId
+                    && x.UserId == member.UserId,
+                ct
+            ) ?? throw new NotFoundException();
+        TeamMemberService.EnsureMemberWasNotRemoved(member);
+        if (access.Version != version)
+            throw new StaleVersionException();
+        access.Revoke();
+        await admin.SaveChangesAsync(ct);
+        audit("Team.AssignmentRevoked", access.Id);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     internal static EstablishmentRole ParseRole(string? role)
@@ -204,7 +247,7 @@ public sealed partial class TeamAdministrationService
                 ct
             )
         ).Deactivate();
-        Audit("Team.AgendaProfileReplaced", priorPractitionerId);
+        audit("Team.AgendaProfileReplaced", priorPractitionerId);
     }
 
     private async Task AssignFutureBookingsToStaffAsync(
@@ -256,34 +299,6 @@ public sealed partial class TeamAdministrationService
 
         access.Restore(role);
         return access;
-    }
-
-    public async Task RevokeAsync(Guid id, Guid establishmentId, int version, CancellationToken ct)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await using var admin = await AdminAsync(ct);
-        await LockOrganizationAsync(admin, ct);
-        var member =
-            await db.StaffMembers.SingleOrDefaultAsync(
-                x => x.Id == id && x.OrganizationId == Workspace.OrganizationId,
-                ct
-            ) ?? throw new NotFoundException();
-        var access =
-            await admin.EstablishmentAccesses.SingleOrDefaultAsync(
-                x =>
-                    x.OrganizationId == member.OrganizationId
-                    && x.EstablishmentId == establishmentId
-                    && x.UserId == member.UserId,
-                ct
-            ) ?? throw new NotFoundException();
-        EnsureMemberWasNotRemoved(member);
-        if (access.Version != version)
-            throw new StaleVersionException();
-        access.Revoke();
-        await admin.SaveChangesAsync(ct);
-        Audit("Team.AssignmentRevoked", access.Id);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
     }
 
     private async Task<bool> ProfileUsedAsync(Guid clinic, Guid practitioner, CancellationToken ct) =>

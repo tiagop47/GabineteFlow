@@ -1,19 +1,25 @@
-using System.Globalization;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
-using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
-using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class ClinicRepository
+public sealed class ClinicalRecordsRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    AgendaAccessContext? access = null,
+    ICallerContextAccessor? caller = null,
+    IEstablishmentDirectory? directory = null,
+    IEstablishmentAccessService? entitlements = null
+) : IClinicalRecordsRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+
     public Task<ClinicalRecord?> GetClinicalRecordAsync(Guid clinic, Guid id, CancellationToken ct) =>
         db
             .ClinicalRecords.AsNoTracking()
@@ -21,7 +27,7 @@ public sealed partial class ClinicRepository
                 x =>
                     x.ClinicId == clinic
                     && x.Id == id
-                    && OrganizationScope(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")),
+                    && scope.Organizations(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")),
                 ct
             );
 
@@ -32,9 +38,17 @@ public sealed partial class ClinicRepository
         CancellationToken ct
     )
     {
-        if (await GetPatientAsync(clinic, patientId, ct) is null)
+        if (await scope.Patients(clinic).AsNoTracking().SingleOrDefaultAsync(x => x.Id == patientId, ct) is null)
             throw new NotFoundException();
-        var allowed = await AuthorizedHistoryClinicsAsync(clinic, ct, clinical: true);
+        var allowed = await ClinicRepositorySupport.AuthorizedHistoryClinicsAsync(
+            clinic,
+            caller,
+            access,
+            directory,
+            entitlements,
+            ct,
+            clinical: true
+        );
         var query = db
             .ClinicalRecords.AsNoTracking()
             .Where(x => allowed.Contains(x.ClinicId) && x.PatientId == patientId);
@@ -57,7 +71,15 @@ public sealed partial class ClinicRepository
         CancellationToken ct
     )
     {
-        var allowed = await AuthorizedHistoryClinicsAsync(clinic, ct, clinical: true);
+        var allowed = await ClinicRepositorySupport.AuthorizedHistoryClinicsAsync(
+            clinic,
+            caller,
+            access,
+            directory,
+            entitlements,
+            ct,
+            clinical: true
+        );
         return await db
             .AppointmentPreIntakes.AsNoTracking()
             .Where(x => allowed.Contains(x.ClinicId) && x.PatientId == patientId)
@@ -88,8 +110,8 @@ public sealed partial class ClinicRepository
     )
     {
         db.ClinicalRecords.Add(record);
-        Audit(record.ClinicId, actor, "ClinicalRecord.Created", record.Id);
-        await Save(ct);
+        ClinicRepositorySupport.Audit(db, clock, record.ClinicId, actor, "ClinicalRecord.Created", record.Id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         return record;
     }
 
@@ -138,7 +160,7 @@ public sealed partial class ClinicRepository
             new(context.ClinicId, context.ActorId, keyHash, requestHash, created.Id, clock.GetUtcNow())
         );
         db.ClinicalRecords.Add(created);
-        Audit(created.ClinicId, context.ActorId, "ClinicalRecord.Created", created.Id);
+        ClinicRepositorySupport.Audit(db, clock, created.ClinicId, context.ActorId, "ClinicalRecord.Created", created.Id);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -173,8 +195,8 @@ public sealed partial class ClinicRepository
     {
         db.ClinicalRecords.Update(record);
         db.Entry(record).Property(x => x.Version).OriginalValue = record.Version - 1;
-        Audit(record.ClinicId, actor, "ClinicalRecord.Updated", record.Id);
-        await Save(ct);
+        ClinicRepositorySupport.Audit(db, clock, record.ClinicId, actor, "ClinicalRecord.Updated", record.Id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         return record;
     }
 }

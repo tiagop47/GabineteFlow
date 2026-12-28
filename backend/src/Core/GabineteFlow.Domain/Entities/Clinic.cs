@@ -1,6 +1,6 @@
 namespace GabineteFlow.Domain.Entities;
 
-public sealed class Clinic
+public sealed class Clinic : INonDeletableEntity
 {
     private Clinic() { }
 

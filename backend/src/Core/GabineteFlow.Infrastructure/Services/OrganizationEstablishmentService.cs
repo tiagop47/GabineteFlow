@@ -1,4 +1,6 @@
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
@@ -8,8 +10,22 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-public sealed partial class TeamAdministrationService
+public sealed class OrganizationEstablishmentService(
+    ApplicationDbContext db,
+    ICallerContextAccessor caller,
+    TimeProvider clock
+) : IOrganizationEstablishmentService
 {
+    private readonly TeamAdminScope scope = new(db, caller, clock);
+
+    private EstablishmentExecutionContext Workspace => scope.Workspace;
+
+    private Task<AdminDbContext> AdminAsync(CancellationToken ct) => scope.AdminAsync(ct);
+
+    private Task<Subscription> LockOrganizationAsync(AdminDbContext admin, CancellationToken ct) =>
+        scope.LockOrganizationAsync(admin, ct);
+
+    private void Audit(string action, Guid id) => scope.Audit(action, id);
     public async Task<OrganizationEstablishmentView> CreateEstablishmentAsync(
         CreateOrganizationEstablishment request,
         CancellationToken ct

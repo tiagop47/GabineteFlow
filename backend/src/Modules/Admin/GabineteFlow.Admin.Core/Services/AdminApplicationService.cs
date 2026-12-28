@@ -4,7 +4,6 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Domain.Commercial;
-using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Admin.Core.Services;
 
@@ -569,68 +568,55 @@ public sealed class AdminApplicationService(
             ct
         );
 
-    public async Task<bool> UpdateInstallationSupportContactAsync(
+    public Task<bool> UpdateInstallationSupportContactAsync(
         string actorId,
         UpdateSupportContactRequest request,
         CancellationToken ct
-    )
-    {
-        try
-        {
-            return await repository.ExecuteInTransactionAsync(
-                async () =>
-                {
-                    var company = InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct));
-                    if (company is null)
-                        return false;
-                    // Same lock as the other company edits, so two saves never interleave.
-                    await repository.GetSubscriptionForUpdateAsync(company.Id, ct);
-                    var organization =
-                        await repository.GetOrganizationAsync(company.Id, ct)
-                        ?? throw new AdminNotFoundException();
-                    if (organization.Version != request.Version)
-                        throw new AdminConflictException(
-                            "A empresa foi alterada entretanto. Recarregue a página e repita."
-                        );
-                    organization.UpdateSupportContact(
-                        request.DisplayName,
-                        request.Phone,
-                        request.WhatsApp,
-                        request.Email,
-                        request.Schedule
+    ) =>
+        repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var company = InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct));
+                if (company is null)
+                    return false;
+                // Same lock as the other company edits, so two saves never interleave.
+                await repository.GetSubscriptionForUpdateAsync(company.Id, ct);
+                var organization =
+                    await repository.GetOrganizationAsync(company.Id, ct)
+                    ?? throw new AdminNotFoundException();
+                if (organization.Version != request.Version)
+                    throw new AdminConflictException(
+                        "A empresa foi alterada entretanto. Recarregue a página e repita."
                     );
-                    await repository.UpdateOrganizationAsync(organization, ct);
-                    // Flags only: the contact itself stays out of the audit trail.
-                    await repository.AddAuditEntryAsync(
-                        new(
-                            Guid.NewGuid(),
-                            actorId,
-                            "Organization.SupportContactUpdated",
-                            "Organization",
-                            organization.Id,
-                            $"Configured={organization.SupportDisplayName is not null};"
-                                + $"Phone={organization.SupportPhone is not null};"
-                                + $"WhatsApp={organization.SupportWhatsApp is not null};"
-                                + $"Email={organization.SupportEmail is not null};"
-                                + $"Schedule={organization.SupportSchedule is not null}",
-                            clock.GetUtcNow()
-                        ),
-                        ct
-                    );
-                    return true;
-                },
-                ct
-            );
-        }
-        catch (DbUpdateConcurrencyException concurrency)
-        {
-            foreach (var entry in concurrency.Entries)
-                await entry.ReloadAsync(ct);
-            throw new AdminConflictException(
-                "A empresa foi alterada entretanto. Recarregue a página e repita."
-            );
-        }
-    }
+                organization.UpdateSupportContact(
+                    request.DisplayName,
+                    request.Phone,
+                    request.WhatsApp,
+                    request.Email,
+                    request.Schedule
+                );
+                await repository.UpdateOrganizationAsync(organization, ct);
+                // Flags only: the contact itself stays out of the audit trail.
+                await repository.AddAuditEntryAsync(
+                    new(
+                        Guid.NewGuid(),
+                        actorId,
+                        "Organization.SupportContactUpdated",
+                        "Organization",
+                        organization.Id,
+                        $"Configured={organization.SupportDisplayName is not null};"
+                            + $"Phone={organization.SupportPhone is not null};"
+                            + $"WhatsApp={organization.SupportWhatsApp is not null};"
+                            + $"Email={organization.SupportEmail is not null};"
+                            + $"Schedule={organization.SupportSchedule is not null}",
+                        clock.GetUtcNow()
+                    ),
+                    ct
+                );
+                return true;
+            },
+            ct
+        );
 
     private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b) =>
         a is null ? b

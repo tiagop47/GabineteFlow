@@ -15,9 +15,9 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class OnlineBookingRepository
+internal sealed class OnlineBookingPendingRequestsStore(ApplicationDbContext db)
 {
-    private async Task<PendingOnlineRequest> ProjectPendingSingleAsync(
+    internal async Task<PendingOnlineRequest> ProjectPendingSingleAsync(
         Guid clinic,
         Guid appointmentId,
         CancellationToken ct
@@ -120,7 +120,7 @@ public sealed partial class OnlineBookingRepository
     }
 
     // Only suggestions for the reception: the request stays on its own record until a person chooses.
-    private async Task<IReadOnlyList<PendingOnlineRequest>> WithPossibleDuplicatesAsync(
+    internal async Task<IReadOnlyList<PendingOnlineRequest>> WithPossibleDuplicatesAsync(
         Guid clinic,
         List<PendingOnlineRequest> pending,
         CancellationToken ct

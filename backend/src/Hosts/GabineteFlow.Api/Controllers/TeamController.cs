@@ -9,7 +9,7 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/team/members")]
 [Authorize(Policy = "Clinic")]
-public sealed class TeamController(ITeamAdministrationService team) : ControllerBase
+public sealed class TeamController(ITeamMemberService team) : ControllerBase
 {
     [HttpPost("self")]
     public async Task<ActionResult<TeamMemberView>> EnsureLeader(CancellationToken ct) =>
