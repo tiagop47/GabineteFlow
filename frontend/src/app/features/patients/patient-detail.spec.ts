@@ -38,6 +38,7 @@ function setup(
   const clinicalTimeline = vi.fn(() => of<ClinicalRecord[]>([]));
   const session = {
     user: signal<User | null>(userWith(roles)),
+    onContextCleared: () => () => undefined,
     can: (capability: string) =>
       access?.capabilities ? access.capabilities.includes(capability) : true,
     hasModule: (moduleCode: string) =>
@@ -446,6 +447,7 @@ describe('Estados do histórico de consultas', () => {
           provide: Session,
           useValue: {
             user: signal<User | null>(userWith(['Reception'])),
+            onContextCleared: () => () => undefined,
             can: () => false,
             isAdmin: () => false,
             timeZone: () => 'Europe/Lisbon',
@@ -542,6 +544,7 @@ describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
           provide: Session,
           useValue: {
             user: signal<User | null>(userWith(['Reception'])),
+            onContextCleared: () => () => undefined,
             can: (cap: string) => cap === 'Finance.Read',
             isAdmin: () => false,
             timeZone: () => 'Europe/Lisbon',
@@ -672,6 +675,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
           provide: Session,
           useValue: {
             user: signal<User | null>(userWith(roles)),
+            onContextCleared: () => () => undefined,
             can: () => true,
             isAdmin: () => roles.includes('Admin'),
             timeZone: () => 'Europe/Lisbon',

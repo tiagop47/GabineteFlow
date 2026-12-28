@@ -5,6 +5,7 @@ using GabineteFlow.Admin.Api.Middleware;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Domain.Exceptions;
+using GabineteFlow.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
@@ -40,7 +41,7 @@ public sealed class AdminExceptionHandlerTests
     {
         using var services = new ServiceCollection()
             .AddLogging()
-            .AddSingleton(errorService.Object)
+            .AddSingleton<IRequestErrorRecorder>(errorService.Object)
             .BuildServiceProvider();
         var context = new DefaultHttpContext();
         context.RequestServices = services;
@@ -120,7 +121,7 @@ public sealed class AdminExceptionHandlerTests
         var log = new Mock<ILogger<AdminExceptionHandler>>();
         using var services = new ServiceCollection()
             .AddLogging()
-            .AddSingleton(errorService.Object)
+            .AddSingleton<IRequestErrorRecorder>(errorService.Object)
             .BuildServiceProvider();
         var context = new DefaultHttpContext
         {

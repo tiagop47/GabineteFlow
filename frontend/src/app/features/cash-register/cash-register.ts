@@ -27,7 +27,7 @@ import { dateLabel, instantDateLabel, localDate, timeLabel, today } from '../../
 import { euros } from '../../core/format';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
-import { ThermalTicket } from '../../shared/thermal-ticket';
+import { ThermalTicket } from '../../domain/thermal-ticket';
 import {
   CashMovementType,
   CashMovementView,
@@ -309,7 +309,6 @@ export class CashRegister {
         return;
       }
       this.cashState.setOpening(opened);
-      this.cashState.notifyFinancialMutation();
       this.showOpening.set(false);
       this.notice.set('Caixa aberta.');
       await this.loadData();
@@ -337,7 +336,6 @@ export class CashRegister {
     if (!refreshed) return;
     this.cashState.setOpening(refreshed);
     if (refreshed.opened) {
-      this.cashState.notifyFinancialMutation();
       this.openingError.set('');
       await this.loadData();
     }

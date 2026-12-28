@@ -826,7 +826,7 @@ public sealed class ClinicApplicationTests
         var privacy = new PatientPrivacyService(
             clinicService.Object,
             new Mock<IPatientPrivacyRepository>().Object,
-            new Mock<IRecipientPreferencesService>().Object,
+            new Mock<IPatientContactPreferencesPort>().Object,
             new FixedClock(),
             new AgendaAccessContext(),
             new Mock<ISalesRepository>().Object,
@@ -898,7 +898,7 @@ public sealed class ClinicApplicationTests
         var privacy = new PatientPrivacyService(
             clinicService.Object,
             new Mock<IPatientPrivacyRepository>().Object,
-            new Mock<IRecipientPreferencesService>().Object,
+            new Mock<IPatientContactPreferencesPort>().Object,
             new FixedClock(),
             new AgendaAccessContext(),
             new Mock<ISalesRepository>().Object,

@@ -305,7 +305,7 @@ exit 0
     #    - Exits 0 even when docker rm -fv returns exit code 1 (anomaly regression)
     #    - Writes .local/validar/last-completo.json
     Invoke-Scenario 'completo-sem-flags-corre-vps-e-auditoria-antes-docker' @() -ExpectedExit 0 `
-        -StateFiles @{ 'changed.txt' = "backend/src/GabineteFlow.Api/Program.cs`n"; 'docker-rm-fail.txt' = '1' } `
+        -StateFiles @{ 'changed.txt' = "backend/src/Hosts/GabineteFlow.Api/Program.cs`n"; 'docker-rm-fail.txt' = '1' } `
         -OutputContains @('Validacao local concluida', 'Tempos por passo', 'sem alteracoes em scripts/') `
         -CallsContain @(
             'audit-deps', 'docker run -d', 'npm ci --no-audit --no-fund', 'npm run build',
@@ -334,7 +334,7 @@ exit 0
 
     # 4. Full gate when dependency audit fails: must exit 1 and NEVER start containers (Finding 3 regression).
     Invoke-Scenario 'completo-falha-auditoria-sem-contentores' @() -ExpectedExit 1 `
-        -StateFiles @{ 'changed.txt' = "backend/src/GabineteFlow.Api/Program.cs`n"; 'fail-audit.txt' = '1' } `
+        -StateFiles @{ 'changed.txt' = "backend/src/Hosts/GabineteFlow.Api/Program.cs`n"; 'fail-audit.txt' = '1' } `
         -OutputContains @('Falha na validacao', 'Auditoria de dependencias') `
         -CallsContain @('audit-deps') `
         -CallsMustNotContain @('docker run')

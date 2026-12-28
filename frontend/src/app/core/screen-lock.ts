@@ -1,16 +1,15 @@
 import { Injectable, inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { Auth, Session } from './auth';
+import {
+  LockedAccount,
+  clearScreenLockReturn,
+  readScreenLockReturn,
+  saveScreenLockReturn,
+} from './screen-lock-storage';
 import { SessionSync } from './session-sync';
 
-const storageKey = 'gabineteflow.screen-lock';
-export interface LockedAccount {
-  username: string;
-  returnUrl: string;
-  establishmentId: string;
-  /** Shown on the lock screen, e.g. when a failed logout left the server session open. */
-  notice?: string;
-}
+export type { LockedAccount };
 
 @Injectable({ providedIn: 'root' })
 export class ScreenLock {
@@ -20,34 +19,19 @@ export class ScreenLock {
   private readonly sessionSync = inject(SessionSync);
 
   read(): LockedAccount | null {
-    try {
-      const stored = JSON.parse(sessionStorage.getItem(storageKey) ?? 'null');
-      return typeof stored?.username === 'string' &&
-        typeof stored?.returnUrl === 'string' &&
-        typeof stored?.establishmentId === 'string'
-        ? stored
-        : null;
-    } catch {
-      return null;
-    }
+    return readScreenLockReturn();
   }
 
   clear(): void {
-    sessionStorage.removeItem(storageKey);
+    clearScreenLockReturn();
   }
 
   async lock(notice?: string): Promise<void> {
     const user = this.session.user();
     if (!user) return;
-    const account: LockedAccount = {
-      username: user.name,
-      returnUrl: this.router.url,
-      establishmentId: user.clinicId,
-      ...(notice ? { notice } : {}),
-    };
-    // Hide the workspace even when the server cannot be reached: persist the return context, drop the
-    // in-memory session and open the lock before waiting for any network response.
-    sessionStorage.setItem(storageKey, JSON.stringify(account));
+    // Hide the workspace even when the server cannot be reached or storage throws: persist the return
+    // context best-effort, drop the in-memory session and open the lock before waiting for network I/O.
+    saveScreenLockReturn(user.name, this.router.url, user.clinicId, notice);
     this.auth.clearContext();
     this.sessionSync.broadcastLock();
     // Ending the server session is best effort; a failure keeps the lock and never restores the session.

@@ -30,6 +30,7 @@ public sealed class AttendanceTests
         var appointment = Create();
         if (confirmed)
             appointment.Transition(AppointmentStatus.Confirmed, appointment.StartsAt);
+
         var version = appointment.Version;
         var start = appointment.StartsAt;
         var end = appointment.EndsAt;
@@ -41,10 +42,13 @@ public sealed class AttendanceTests
         Assert.Equal(start, appointment.StartsAt);
         Assert.Equal(end, appointment.EndsAt);
         Assert.Equal(status, appointment.Status);
+
         Assert.Throws<DomainException>(() => appointment.RecordAttendance("Expected"));
         Assert.Equal(version + 2, appointment.Version);
+
         appointment.RecordAttendance("Arrived");
         appointment.RecordAttendance("InService");
+
         Assert.Throws<DomainException>(() => appointment.RecordAttendance("Expected"));
         Assert.Equal("InService", appointment.Attendance);
         Assert.Equal(version + 4, appointment.Version);

@@ -2,13 +2,16 @@ import {
   afterNextRender,
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   ElementRef,
   inject,
   Injector,
   signal,
   viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import { Practitioner } from '../../core/models';
@@ -149,6 +152,8 @@ export class Schedules {
   protected readonly departure = new DraftDeparture();
   private readonly api = inject(ClinicApi);
   private readonly injector = inject(Injector);
+  private readonly destroyRef = inject(DestroyRef);
+  private loadSubscription: Subscription | null = null;
   private readonly editor = viewChild(AvailabilityEditor);
   private readonly keepEditingBtn = viewChild<ElementRef<HTMLButtonElement>>('keepEditingBtn');
 
@@ -201,17 +206,21 @@ export class Schedules {
 
   /** A failed read must be retryable and must never look like an empty clinic. */
   protected load(): void {
+    this.loadSubscription?.unsubscribe();
     this.loading.set(true);
     this.error.set('');
-    this.api.practitioners().subscribe({
-      next: (rows) => {
-        this.practitioners.set(rows.filter((p) => p.active));
-        this.loading.set(false);
-      },
-      error: (e) => {
-        this.error.set(errorMessage(e));
-        this.loading.set(false);
-      },
-    });
+    this.loadSubscription = this.api
+      .practitioners()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (rows) => {
+          this.practitioners.set(rows.filter((p) => p.active));
+          this.loading.set(false);
+        },
+        error: (e) => {
+          this.error.set(errorMessage(e));
+          this.loading.set(false);
+        },
+      });
   }
 }

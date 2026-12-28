@@ -19,7 +19,7 @@ import { filter, firstValueFrom } from 'rxjs';
 import { Auth, EstablishmentChoice, Session } from '../core/auth';
 import type { PosDraft } from '../core/pos-draft.guard';
 import { ReloadProtection } from '../core/app-update';
-import type { UnsavedChangesLeave } from '../features/online-booking/online-booking-leave.guard';
+import type { UnsavedChangesLeave } from '../core/unsaved-changes-leave';
 import { errorMessage } from '../core/errors';
 import { Branding } from '../core/branding';
 import { supportContactLinks } from '../core/contact-links';

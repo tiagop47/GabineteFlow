@@ -4,6 +4,7 @@ using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Api.Middleware;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Hosting;
 using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Http;
@@ -108,7 +109,7 @@ public sealed class ExceptionMiddlewareTests
         {
             RequestServices = new ServiceCollection()
                 .AddLogging()
-                .AddSingleton(recorder.Object)
+                .AddSingleton<IRequestErrorRecorder>(recorder.Object)
                 .BuildServiceProvider(),
             TraceIdentifier = "synthetic-trace",
         };

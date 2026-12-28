@@ -26,7 +26,7 @@ import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { ListPages, paged } from '../../shared/paged';
 import { LoadError } from '../../shared/load-error';
-import { ThermalTicket } from '../../shared/thermal-ticket';
+import { ThermalTicket } from '../../domain/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
 import {
   UiAlert,
@@ -367,7 +367,6 @@ export class SalesHistory implements OnInit {
     this.voidError.set('');
     try {
       await firstValueFrom(this.api.voidSale(sale.id, reason));
-      this.cashState.notifyFinancialMutation();
       this.notice.set(`Venda ${sale.reference} anulada.`);
       this.reason.set('');
       this.voidError.set('');

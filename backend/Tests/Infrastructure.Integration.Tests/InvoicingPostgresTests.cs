@@ -23,7 +23,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         public void Advance(int minutes) => now = now.AddMinutes(minutes);
     }
 
-    private sealed class Licence : IOrganizationModules
+    private sealed class Licence : IInvoicingLicensing
     {
         public bool Active { get; set; } = true;
 
