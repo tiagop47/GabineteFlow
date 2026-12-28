@@ -58,7 +58,7 @@ O instalador gera as passwords no `.env` e executa `permissoes-runtime.sh` depoi
 
 ## Atualizar e operar
 
-O GitHub Actions foi retirado em 31/10/2026; push já não publica na VPS. Executar a validação local (`scripts/Validar.ps1`) antes de enviar código e atualizar a instalação explicitamente pelo procedimento abaixo. O publicador de revisões exatas continua disponível para operação manual, conforme o procedimento seguinte.
+A validação integral corre no GitHub Actions (`.github/workflows/ci.yml`), mas o push não publica automaticamente na VPS: atualizar a instalação explicitamente pelo procedimento abaixo. O publicador de revisões exatas continua disponível para operação manual, conforme o procedimento seguinte.
 
 Para aplicar patches numa instalação existente com checkout Git, obtenha a nova revisão e execute o atualizador dedicado:
 
