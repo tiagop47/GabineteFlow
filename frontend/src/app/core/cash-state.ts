@@ -21,8 +21,6 @@ export class CashState {
     const status = this.opening();
     return status !== null && !status.opened;
   });
-  /** Monotonic revision incremented on any cash open/close/reopen, movement, sale, or void. */
-  readonly financeRevision = signal(0);
 
   private openingVersion = 0;
   private inFlightOpening: { epoch: number; promise: Promise<CashOpeningStatus | null> } | null =
@@ -113,9 +111,5 @@ export class CashState {
     this.opening.set(status);
     this.openingReadFailed.set(false);
     this.openingLoading.set(false);
-  }
-
-  notifyFinancialMutation(): void {
-    this.financeRevision.update((v) => v + 1);
   }
 }

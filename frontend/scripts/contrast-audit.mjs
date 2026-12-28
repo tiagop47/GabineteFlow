@@ -74,7 +74,7 @@ for (const [label, fg, bg, min] of pairs) {
 /** Every stylesheet in src/, legacy CSS included: text below 12px is never acceptable. */
 // Print-only exceptions: a thermal receipt must fit 80mm paper, so its type stays at 10–11px.
 // Anything rendered on screen has no exemption.
-const printOnly = new Set(['app/shared/thermal-ticket.ts']);
+const printOnly = new Set(['app/domain/thermal-ticket.ts']);
 const walk = (dir) =>
   readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);

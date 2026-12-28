@@ -232,7 +232,12 @@ export class ReportsDailySummary implements OnInit {
     const link = document.createElement('a');
     link.href = url;
     link.download = `resumo-dia-${current.report.date}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    try {
+      document.body.appendChild(link);
+      link.click();
+    } finally {
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
   }
 }

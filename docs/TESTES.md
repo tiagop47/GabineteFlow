@@ -85,6 +85,6 @@ Na pasta `frontend/` (ou com `npm --prefix frontend`):
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/E2E-Local.ps1
 ```
 
-O E2E usa uma base própria PostgreSQL 18, aplica migrations, provisiona no Admin, executa `frontend/e2e/*.spec.ts` e remove o contentor no fim. A compilação corre `npm run publish:api`, que apaga e substitui `backend/src/GabineteFlow.Api/wwwroot` antes da compilação .NET. `-SkipBuild` reutiliza os artefactos quando todos existem.
+O E2E usa uma base própria PostgreSQL 18, aplica migrations, provisiona no Admin, executa `frontend/e2e/*.spec.ts` e remove o contentor no fim. A compilação corre `npm run publish:api`, que apaga e substitui `backend/src/Hosts/GabineteFlow.Api/wwwroot` antes da compilação .NET. `-SkipBuild` reutiliza os artefactos quando todos existem.
 
 Estado de aceitação em [ESTADO-PRODUTO.md](ESTADO-PRODUTO.md).

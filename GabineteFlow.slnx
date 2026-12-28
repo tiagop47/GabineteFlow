@@ -3,16 +3,30 @@
     <File Path="backend/Directory.Build.props" />
     <File Path="backend/global.json" />
     <File Path="backend/.config/dotnet-tools.json" />
-    <Project Path="backend/src/GabineteFlow.Admin.Domain/GabineteFlow.Admin.Domain.csproj" />
-    <Project Path="backend/src/GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
-    <Project Path="backend/src/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj" />
-    <Project Path="backend/src/GabineteFlow.Api/GabineteFlow.Api.csproj" />
-    <Project Path="backend/src/GabineteFlow.Application/GabineteFlow.Application.csproj" />
-    <Project Path="backend/src/GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
-    <Project Path="backend/src/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj" />
-    <Project Path="backend/src/GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
-    <Project Path="backend/src/GabineteFlow.Invoicing/GabineteFlow.Invoicing.csproj" />
-    <Project Path="backend/src/GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/Backend/Hosts/">
+    <Project Path="backend/src/Hosts/GabineteFlow.Api/GabineteFlow.Api.csproj" />
+    <Project Path="backend/src/Hosts/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj" />
+    <Project Path="backend/src/Hosts/GabineteFlow.Hosting/GabineteFlow.Hosting.csproj" />
+  </Folder>
+  <Folder Name="/Backend/Modules/Admin/">
+    <Project Path="backend/src/Modules/Admin/GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
+    <Project Path="backend/src/Modules/Admin/GabineteFlow.Admin.Domain/GabineteFlow.Admin.Domain.csproj" />
+  </Folder>
+  <Folder Name="/Backend/Modules/Communications/">
+    <Project Path="backend/src/Modules/Communications/GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
+  </Folder>
+  <Folder Name="/Backend/Modules/Invoicing/">
+    <Project Path="backend/src/Modules/Invoicing/GabineteFlow.Invoicing/GabineteFlow.Invoicing.csproj" />
+  </Folder>
+  <Folder Name="/Backend/Modules/Scheduling/">
+    <Project Path="backend/src/Modules/Scheduling/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj" />
+  </Folder>
+  <Folder Name="/Backend/Core/">
+    <Project Path="backend/src/Core/GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
+    <Project Path="backend/src/Core/GabineteFlow.Application/GabineteFlow.Application.csproj" />
+    <Project Path="backend/src/Core/GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
+    <Project Path="backend/src/Core/GabineteFlow.Persistence.Postgres/GabineteFlow.Persistence.Postgres.csproj" />
   </Folder>
   <Folder Name="/Backend/Tests/">
     <Project Path="backend/Tests/Domain.Tests/Domain.Tests.csproj" />

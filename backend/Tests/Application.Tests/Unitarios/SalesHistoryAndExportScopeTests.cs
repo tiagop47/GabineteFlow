@@ -109,7 +109,7 @@ public sealed class SalesHistoryAndExportScopeTests
         var privacy = new PatientPrivacyService(
             clinic.Object,
             store.Object,
-            new Mock<IRecipientPreferencesService>().Object,
+            new Mock<IPatientContactPreferencesPort>().Object,
             TimeProvider.System,
             new AgendaAccessContext(),
             sales.Object,

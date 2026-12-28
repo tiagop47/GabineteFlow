@@ -26,11 +26,12 @@ import {
   withXhr,
 } from '@angular/common/http';
 import { routes } from './app.routes';
-import { Auth, apiInterceptor } from './core/auth';
+import { ACCESS_DENIED_NOTIFIER, Auth, apiInterceptor } from './core/auth';
 import { httpReadTimeoutInterceptor } from './core/http-timeout';
 import { PublicErrorHandler } from './core/public-error-handler';
 import { isPublicPageRoute } from './core/public-route';
 import { updateProtectionInterceptor } from './core/app-update';
+import { ToastService } from './shared/ui/toast';
 
 // Numbers, currency and dates in Portuguese format everywhere (1 234,50 €, 89,7 %).
 registerLocaleData(localePt);
@@ -71,6 +72,19 @@ export const appConfig: ApplicationConfig = {
       withNavigationErrorHandler((event) => inject(ErrorHandler).handleError(event.error)),
     ),
     { provide: TitleStrategy, useClass: BrandedTitleStrategy },
+    {
+      provide: ACCESS_DENIED_NOTIFIER,
+      useFactory: () => {
+        const toast = inject(ToastService);
+        return (notice: { message: string; actionLabel: string; action: () => void }) => {
+          toast.show(notice.message, {
+            tone: 'warning',
+            actionLabel: notice.actionLabel,
+            action: notice.action,
+          });
+        };
+      },
+    },
     provideAppInitializer(loadBranding),
     provideAppInitializer(() => {
       inject(Auth);

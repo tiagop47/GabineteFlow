@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/postcss';
 const frontend = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.resolve(
   frontend,
-  '../backend/src/GabineteFlow.Admin.Api/wwwroot/css/admin.css',
+  '../backend/src/Hosts/GabineteFlow.Admin.Api/wwwroot/css/admin.css',
 );
 const source = path.join(frontend, 'scripts/admin.css');
 const result = await postcss([tailwindcss({ base: frontend, optimize: true })]).process(

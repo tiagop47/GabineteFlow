@@ -205,7 +205,10 @@ export class PortalRequestsState {
           .post<PortalRequestItem | null>(
             `${this.ctx.endpoint()}/requests/${encodeURIComponent(item.id)}/proposal/${action}`,
             { proposalVersion: item.proposalVersion },
-            { headers: { 'X-CSRF-TOKEN': token } },
+            {
+              headers: { 'X-CSRF-TOKEN': token },
+              context: this.ctx.anonymousContext(),
+            },
           )
           .pipe(takeUntilDestroyed(this.ctx.destroy)),
       );
@@ -335,7 +338,10 @@ export class PortalRequestsState {
     try {
       const result = await firstValueFrom(
         ctx.http
-          .get<PortalRequests>(ctx.endpoint() + '/requests', { params: { page } })
+          .get<PortalRequests>(ctx.endpoint() + '/requests', {
+            params: { page },
+            context: ctx.anonymousContext(),
+          })
           .pipe(takeUntilDestroyed(ctx.destroy)),
       );
       if (!isCurrent()) return;

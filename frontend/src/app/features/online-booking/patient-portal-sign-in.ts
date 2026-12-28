@@ -124,7 +124,7 @@ export class PortalAccessState {
         ctx.http.post<void>(
           endpoint + '/link',
           bookingResume ? { email, bookingResume } : { email },
-          { headers },
+          { headers, context: ctx.anonymousContext() },
         ),
       );
       if (!ctx.isCurrentSession(generation, slug)) return;
@@ -161,7 +161,13 @@ export class PortalAccessState {
     try {
       const headers = await this.anonymousHeaders();
       if (!ctx.isCurrentSession(generation, slug)) return;
-      await firstValueFrom(ctx.http.post<void>(ctx.endpoint() + '/redeem', { token }, { headers }));
+      await firstValueFrom(
+        ctx.http.post<void>(
+          ctx.endpoint() + '/redeem',
+          { token },
+          { headers, context: ctx.anonymousContext() },
+        ),
+      );
       ctx.portalSync.broadcastSessionChanged(slug);
       if (ctx.destroy.destroyed) return;
       this.linkToken = null;
@@ -202,7 +208,11 @@ export class PortalAccessState {
   }
 
   private async anonymousHeaders(): Promise<Record<string, string>> {
-    const { token } = await firstValueFrom(this.ctx.http.get<{ token: string }>('/api/auth/csrf'));
+    const { token } = await firstValueFrom(
+      this.ctx.http.get<{ token: string }>('/api/auth/csrf', {
+        context: this.ctx.anonymousContext(),
+      }),
+    );
     return { 'X-CSRF-TOKEN': token };
   }
 

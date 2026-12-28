@@ -1,10 +1,10 @@
-using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
+using GabineteFlow.Persistence.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 

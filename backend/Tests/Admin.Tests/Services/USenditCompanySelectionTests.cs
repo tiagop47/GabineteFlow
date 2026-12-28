@@ -38,7 +38,7 @@ public sealed class USenditCompanySelectionTests
             new SubscriptionAdminService(repository, TimeProvider.System),
             new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection)
         );
-        var page = new IndexModel(repository, application, protection);
+        var page = new IndexModel(new AdminReadService(repository, protection), application);
 
         await page.OnGetAsync("usendit", default);
 
@@ -53,7 +53,10 @@ public sealed class USenditCompanySelectionTests
     {
         var repository = new InMemoryAdminRepository();
         var connection = AddCompany(repository, "B", "user-b", "SenderB", "Live");
-        var page = new IndexModel(repository, new AdminApplicationService(repository, TimeProvider.System));
+        var page = new IndexModel(
+            new AdminReadService(repository),
+            new AdminApplicationService(repository, TimeProvider.System)
+        );
 
         await page.OnGetAsync("usendit", default);
 
@@ -70,7 +73,10 @@ public sealed class USenditCompanySelectionTests
     public async Task Opening_the_form_without_a_company_does_not_choose_someone_elses_account()
     {
         var repository = new InMemoryAdminRepository();
-        var page = new IndexModel(repository, new AdminApplicationService(repository, TimeProvider.System));
+        var page = new IndexModel(
+            new AdminReadService(repository),
+            new AdminApplicationService(repository, TimeProvider.System)
+        );
 
         await page.OnGetAsync("usendit", default);
 
@@ -247,7 +253,7 @@ public sealed class USenditCompanySelectionTests
         );
         using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = services };
-        var page = new IndexModel(repository, application, protection)
+        var page = new IndexModel(new AdminReadService(repository, protection), application)
         {
             PageContext = new PageContext { HttpContext = context },
             TempData = new TempDataDictionary(context, Mock.Of<ITempDataProvider>()),
@@ -343,7 +349,7 @@ public sealed class USenditCompanySelectionTests
             new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection)
         );
         var context = new DefaultHttpContext();
-        return new IndexModel(repository, application, protection)
+        return new IndexModel(new AdminReadService(repository, protection), application)
         {
             PageContext = new PageContext { HttpContext = context },
             TempData = new TempDataDictionary(context, Mock.Of<ITempDataProvider>()),

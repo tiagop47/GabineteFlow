@@ -439,6 +439,7 @@ export class OnlineBookingApi {
     });
   }
   request(slug: string, body: OnlineBookingRequest, key: string) {
+    // Public POSTs rely on apiInterceptor to fetch an antiforgery token before submission.
     return this.http.post<OnlineBookingReceipt>(
       `/api/public/booking/${encodeURIComponent(slug)}/requests`,
       body,
@@ -480,11 +481,7 @@ export class OnlineBookingApi {
           observe: 'response',
         },
       )
-      .pipe(
-        map((response) =>
-          response.status === 204 ? null : (response.body as PortalPreIntakeView),
-        ),
-      );
+      .pipe(map((response) => (response.status === 204 || !response.body ? null : response.body)));
   }
 
   savePortalPreIntake(

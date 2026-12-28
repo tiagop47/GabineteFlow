@@ -12,7 +12,7 @@ import { firstValueFrom } from 'rxjs';
 import { Auth, internalReturn, Session } from '../../core/auth';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
-import { StaffPinSection } from '../../shared/staff-pin-section';
+import { StaffPinSection } from '../../domain/staff-pin-section';
 import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PasswordField } from '../../shared/ui/password-field';
 import { UiAlert, UiButton, UiField } from '../../shared/ui/primitives';

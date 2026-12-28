@@ -3,14 +3,14 @@ WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
-COPY backend/src/GabineteFlow.Admin.Api/Pages/ /backend/src/GabineteFlow.Admin.Api/Pages/
+COPY backend/src/Hosts/GabineteFlow.Admin.Api/Pages/ /backend/src/Hosts/GabineteFlow.Admin.Api/Pages/
 ARG DEPLOY_REVISION=development
 RUN DEPLOY_REVISION=$DEPLOY_REVISION npm run build
 
 FROM mcr.microsoft.com/dotnet/sdk:10.0.405 AS build
 WORKDIR /source/backend
 COPY backend/ ./
-RUN dotnet publish src/GabineteFlow.Api/GabineteFlow.Api.csproj -c Release --no-self-contained -p:UseAppHost=false -o /publish --nologo
+RUN dotnet publish src/Hosts/GabineteFlow.Api/GabineteFlow.Api.csproj -c Release --no-self-contained -p:UseAppHost=false -o /publish --nologo
 COPY --from=frontend /web/dist/web/browser/ /publish/wwwroot/
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.16 AS runtime

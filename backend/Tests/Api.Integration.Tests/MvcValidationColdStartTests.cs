@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Reflection;
-using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Api.Controllers;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Abstractions;
