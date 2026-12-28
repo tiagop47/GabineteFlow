@@ -1,5 +1,6 @@
 # GabineteFlow
 
+[![CI](https://github.com/tiagop47/GabineteFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/tiagop47/GabineteFlow/actions/workflows/ci.yml)
 [![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)](backend/global.json)
 [![Angular 22](https://img.shields.io/badge/Angular-22-DD0031?logo=angular&logoColor=white)](frontend/package.json)
 [![PostgreSQL 18](https://img.shields.io/badge/PostgreSQL-18-4169E1?logo=postgresql&logoColor=white)](compose.yaml)
@@ -10,7 +11,7 @@ Plataforma full-stack de gestão para clínicas e gabinetes de saúde, concebida
 
 Cada [instalação](docs/INSTALACAO-EMPRESA-UNICA.md) serve uma empresa com múltiplos gabinetes, com suporte planeado para [VPS partilhada multi-instância](docs/PLATAFORMA-MULTI-INSTANCIA.md) (uma base de dados e pilha isolada por cliente).
 
-**[Documentação por área](docs/README.md)** · **[Arquitetura](docs/ARQUITETURA.md)** · **[Estado do produto](docs/ESTADO-PRODUTO.md)** · **[Guia de testes](docs/TESTES.md)**
+**[Documentação por área](docs/README.md)** · **[Arquitetura](docs/ARQUITETURA.md)** · **[ADRs](docs/adr/README.md)** · **[Estado do produto](docs/ESTADO-PRODUTO.md)** · **[Guia de testes](docs/TESTES.md)**
 
 ---
 
