@@ -801,7 +801,8 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
     {
         await using var firstDb = Database();
         await using var secondDb = Database();
-        var barrier = new Barrier(2);
+        var arrived = 0;
+        var bothPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var now = DateTimeOffset.UtcNow;
 
         Task<OnlineBookingReceipt> RunAsync(ApplicationDbContext db, string key) =>
@@ -810,11 +811,14 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
                 key,
                 $"hash-{key}",
                 now,
-                () =>
+                async () =>
                 {
                     // Both requests must meet inside prepare() simultaneously; holding the clinic lock here would deadlock.
-                    Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(5)));
-                    return Task.FromResult(key);
+                    // Use an async rendezvous instead of blocking a ThreadPool thread with Barrier.SignalAndWait.
+                    if (Interlocked.Increment(ref arrived) == 2)
+                        bothPrepared.TrySetResult();
+                    await bothPrepared.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    return key;
                 },
                 prepared =>
                     Task.FromResult(
