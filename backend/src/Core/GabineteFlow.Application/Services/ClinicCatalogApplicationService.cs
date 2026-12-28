@@ -5,7 +5,7 @@ using GabineteFlow.Domain.Entities;
 
 namespace GabineteFlow.Application.Services;
 
-public sealed class ClinicCatalogApplicationService(IClinicRepository store)
+public sealed class ClinicCatalogApplicationService(IWorkspaceCatalogRepository store)
 {
     public async Task<ServiceView> UpdateServiceAsync(
         ClinicContext context,

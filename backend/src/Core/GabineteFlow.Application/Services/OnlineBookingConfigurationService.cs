@@ -7,7 +7,7 @@ namespace GabineteFlow.Application.Services;
 
 public sealed class OnlineBookingConfigurationService(
     IOnlineBookingRepository booking,
-    IClinicRepository store
+    IWorkspaceCatalogRepository store
 )
 {
     public async Task<OnlineBookingReadiness> GetReadinessAsync(Guid clinic, CancellationToken ct)

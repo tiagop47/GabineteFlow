@@ -350,6 +350,7 @@ public sealed class AppointmentNoticeAndRescheduleTests
         var access = new AgendaAccessContext { OwnAgendaOnly = true, PractitionerId = view.PractitionerId };
         var controller = new AppointmentsController(
             clinicService.Object,
+            clinicService.Object,
             new ClinicContext(clinicId, "actor"),
             null!,
             null!,

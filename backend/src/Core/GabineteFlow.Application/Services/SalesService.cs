@@ -11,7 +11,11 @@ namespace GabineteFlow.Application.Services;
 /// Articles and the till. Works the same with or without the XD: a sale is local and never writes to the
 /// XD, and it is not a tax document.
 /// </summary>
-public sealed class SalesService(ISalesRepository store, IClinicRepository clinics, TimeProvider clock)
+public sealed class SalesService(
+    ISalesRepository store,
+    IWorkspaceCatalogRepository clinics,
+    TimeProvider clock
+)
 {
     public Task<IReadOnlyList<ArticleFamilyView>> ListFamiliesAsync(Guid clinic, CancellationToken ct) =>
         store.ListFamiliesAsync(clinic, ct);

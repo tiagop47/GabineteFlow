@@ -11,15 +11,18 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/reports")]
 [Authorize(Policy = "Clinic")]
 [RequireModule("Reports")]
-public sealed class ReportsController(IClinicApplicationService service, ClinicContext context)
-    : ControllerBase
+public sealed class ReportsController(
+    IReportsApplicationService reports,
+    ICashRegisterApplicationService cashRegister,
+    ClinicContext context
+) : ControllerBase
 {
     [HttpGet("activity")]
     public async Task<ActionResult<ActivityReport>> GetActivity(
         [FromQuery] string from,
         [FromQuery] string to,
         CancellationToken ct
-    ) => Ok(await service.GetActivityReportAsync(context.ClinicId, from, to, ct));
+    ) => Ok(await reports.GetActivityReportAsync(context.ClinicId, from, to, ct));
 
     /// <summary>Resumo do dia para o líder (receita por origem, sessões e valores por cliente).
     /// Só Admin; os totais usam a mesma base do resumo de caixa do dia.</summary>
@@ -31,12 +34,12 @@ public sealed class ReportsController(IClinicApplicationService service, ClinicC
     )
     {
         Response.Headers.CacheControl = "no-store";
-        return Ok(await service.GetDailySummaryAsync(context.ClinicId, date, ct));
+        return Ok(await reports.GetDailySummaryAsync(context.ClinicId, date, ct));
     }
 
     [HttpPost("blind-close")]
     public async Task<ActionResult<BlindCashCloseResult>> BlindClose(
         [FromBody] BlindCashCloseRequest request,
         CancellationToken ct
-    ) => Ok(await service.PerformBlindCashCloseAsync(context, request, ct));
+    ) => Ok(await cashRegister.PerformBlindCashCloseAsync(context, request, ct));
 }

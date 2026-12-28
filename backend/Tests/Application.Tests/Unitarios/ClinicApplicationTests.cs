@@ -832,7 +832,7 @@ public sealed class ClinicApplicationTests
             new Mock<ISalesRepository>().Object,
             new Mock<ISessionPacksRepository>().Object
         );
-        var controller = new PatientsController(clinicService.Object, privacy, context)
+        var controller = new PatientsController(clinicService.Object, clinicService.Object, privacy, context)
         {
             ControllerContext = new ControllerContext
             {
@@ -904,7 +904,7 @@ public sealed class ClinicApplicationTests
             new Mock<ISalesRepository>().Object,
             new Mock<ISessionPacksRepository>().Object
         );
-        var controller = new PatientsController(clinicService.Object, privacy, context)
+        var controller = new PatientsController(clinicService.Object, clinicService.Object, privacy, context)
         {
             ControllerContext = new ControllerContext
             {
