@@ -9,7 +9,7 @@
 
 Plataforma full-stack de gestão para clínicas e gabinetes de saúde (.NET 10, Angular 22, PostgreSQL 18), desenhada para operação real com isolamento por empresa/gabinete, conformidade RGPD, concorrência otimista e deploys automatizados em VPS.
 
-**[Arquitetura](docs/ARQUITETURA.md)** · **[ADRs](docs/adr/README.md)** · **[Guia de testes](docs/TESTES.md)** · **[Documentação](docs/README.md)**
+**[Arquitetura](docs/ARQUITETURA.md)** · **[Guia de testes](docs/TESTES.md)** · **[Documentação](docs/README.md)**
 
 ---
 
@@ -40,8 +40,8 @@ flowchart LR
 ```
 
 - **Monólito modular com fronteiras em CI:** testes de arquitetura `.NET` validam direção de dependências e proíbem acoplamento HTTP em `Infrastructure/Repositories`; ESLint valida `core/ → shared/ → domain/ → features/` com `--max-warnings 0`.
-- **Concorrência & Idempotência:** controlo otimista (`409`/`412`), `Idempotency-Key` ponta a ponta e locks transacionais no PostgreSQL ([ADR-0002](docs/adr/0002-concorrencia-otimista-e-idempotencia.md)).
-- **Privacidade por defeito:** isolamento explícito por `ClinicId` sem RLS implícito ([ADR-0001](docs/adr/0001-isolamento-explicito-por-instalacao.md)) e logs sem PII ou credenciais.
+- **Concorrência & Idempotência:** controlo otimista (`409`/`412`), `Idempotency-Key` ponta a ponta e locks transacionais no PostgreSQL.
+- **Privacidade por defeito:** isolamento explícito por `ClinicId` sem RLS implícito e logs sem PII ou credenciais.
 
 ### Estrutura
 
