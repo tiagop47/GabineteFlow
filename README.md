@@ -46,15 +46,18 @@ flowchart LR
 - **Isolamento explícito por instalação:** sem RLS nem filtros globais implícitos; todas as consultas filtram explicitamente por gabinete (`ClinicId`) ou empresa, e a aplicação recusa arrancar se detetar dados ambíguos de múltiplas empresas.
 - **Idempotência e concorrência:** reservas de créditos SMS, marcações e emissão de documentos fiscais usam transações, locks e controlo de versão — um resultado desconhecido numa chamada externa nunca origina reenvio automático cego.
 - **Privacidade por defeito:** logs estruturados apenas com identificadores técnicos e códigos de erro, sem PII, dados clínicos, NIFs ou credenciais.
+- **Fronteiras arquiteturais verificadas em CI:** testes de arquitetura `.NET` impõem direção estrita de dependências (e ausência de acoplamento HTTP nos repositórios de `Infrastructure`) e o ESLint aplica fronteiras entre camadas no Angular (`core/` → `shared/` → `domain/` → `features/`) com `--max-warnings 0`.
 - **Testes orientados ao comportamento:** suites unitárias, HTTP e de integração contra PostgreSQL real descartável (xUnit no backend e Vitest no frontend).
 
 ### Estrutura do repositório
 
 | Pasta | Conteúdo |
 | --- | --- |
-| `backend/src/` | `Domain`, `Application`, `Infrastructure`, `Scheduling`, `Communications`, `Api` e `Admin.Api` |
-| `backend/Tests/` | Suites unitárias, HTTP e de integração (PostgreSQL / MariaDB) |
-| `frontend/` | Aplicação Angular 22 + TypeScript + Tailwind CSS |
+| `backend/src/Hosts/` | Pontos de entrada e hosting partilhado (`Api`, `Admin.Api`, `Hosting`) |
+| `backend/src/Modules/` | Módulos de negócio isolados (`Admin`, `Communications`, `Invoicing`, `Scheduling`) |
+| `backend/src/Core/` | Núcleo partilhado (`Domain`, `Application`, `Infrastructure`, `Persistence.Postgres`) |
+| `backend/Tests/` | Suites unitárias, arquitetura, HTTP e integração (PostgreSQL / MariaDB) |
+| `frontend/` | Aplicação Angular 22 + TypeScript + Tailwind CSS (`core/`, `shared/`, `domain/`, `features/`) |
 | `deploy/vps/`, `deploy/local/` | Scripts e Compose de instalação, atualização e recuperação |
 | `scripts/` | Automação de validação, auditoria de dependências, demo e túnel SSH |
 | `docs/` | Contratos de domínio, arquitetura, segurança e operação |
@@ -114,9 +117,12 @@ dotnet test backend/Tests/Application.Tests --artifacts-path .local/application-
 npm test
 npm run lint
 npm run build
+# Gate local (rápido para iteração diária ou integral com PostgreSQL/MariaDB em RAM e testes VPS)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Rapido
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1
 ```
 
-Para o gate completo (incluindo testes de integração com PostgreSQL descartável e verificação de formatação), consultar [`docs/TESTES.md`](docs/TESTES.md).
+Para detalhes sobre todas as suites, regressão visual e E2E, consultar [`docs/TESTES.md`](docs/TESTES.md).
 
 ---
 
