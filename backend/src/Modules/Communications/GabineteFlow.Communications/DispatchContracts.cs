@@ -15,6 +15,13 @@ internal interface ISmsCredits
 
     /// <summary>null when the organization has no wallet yet.</summary>
     Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct);
+
+    /// <summary>Terminal failed/cancelled SMS messages that still hold an unrefunded wallet debit.</summary>
+    Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId)>> ListPendingRefundsAsync(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        int batchSize,
+        CancellationToken ct
+    ) => Task.FromResult<IReadOnlyList<(Guid OrganizationId, Guid MessageId)>>([]);
 }
 
 internal readonly record struct RecipientReservation(bool Acquired, TimeSpan? IntervalRemaining = null);

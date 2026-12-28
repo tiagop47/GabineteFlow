@@ -3,12 +3,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Communications;
 
-internal sealed partial class OutboxProcessor
+internal sealed class OutboxSendFence(
+    TimeProvider clock,
+    Action<OutboxProcessor.DispatchAttempt, DispatchContext, DateTimeOffset> postpone
+)
 {
-    private async Task<bool> PrepareProviderRequestAsync(
+    private void Postpone(OutboxProcessor.DispatchAttempt attempt, DispatchContext context, DateTimeOffset next) =>
+        postpone(attempt, context, next);
+
+    public async Task<bool> PrepareProviderRequestAsync(
         DbContext db,
-        Claimed item,
-        DispatchAttempt attempt,
+        OutboxProcessor.Claimed item,
+        OutboxProcessor.DispatchAttempt attempt,
         DispatchContext context,
         CancellationToken ct
     )
@@ -89,8 +95,11 @@ internal sealed partial class OutboxProcessor
             return "canal desativado";
         if (message.MessageType == BirthdaySchedule.MessageType && !settings.BirthdaySmsEnabled)
             return "aniversário desligado, inválido ou expirado";
-        if (UsesAutomationTemplate(message) && !HasAutomationEnabled(message, settings))
-            return AutomationDisabledReason;
+        if (
+            OutboxDispatchResolver.UsesAutomationTemplate(message)
+            && !OutboxDispatchResolver.HasAutomationEnabled(message, settings)
+        )
+            return OutboxDispatchResolver.AutomationDisabledReason;
 
         if (message.TemplateId is { } templateId)
         {
@@ -143,7 +152,7 @@ internal sealed partial class OutboxProcessor
 
     private async Task<bool> ConfirmDispatchRecipientAsync(
         DbContext db,
-        DispatchAttempt attempt,
+        OutboxProcessor.DispatchAttempt attempt,
         DispatchContext context,
         Guid patientId,
         CancellationToken ct
@@ -152,7 +161,7 @@ internal sealed partial class OutboxProcessor
         var message = attempt.Message;
         var now = clock.GetUtcNow();
         var recipient = message.AppointmentId is { } id
-            ? await ResolveAppointmentRecipientAsync(db, message, id, now, ct)
+            ? await OutboxDispatchResolver.ResolveAppointmentRecipientAsync(db, message, id, now, ct)
             : await ReloadBirthdayContactAsync(db, message, patientId, context.Birthday, ct);
         var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
         var purpose =
@@ -178,7 +187,7 @@ internal sealed partial class OutboxProcessor
         return true;
     }
 
-    private static async Task<ResolvedRecipient> ReloadBirthdayContactAsync(
+    private static async Task<OutboxDispatchResolver.ResolvedRecipient> ReloadBirthdayContactAsync(
         DbContext db,
         OutboxMessage message,
         Guid patientId,
@@ -190,11 +199,11 @@ internal sealed partial class OutboxProcessor
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.OrganizationId == message.OrganizationId && x.Id == patientId, ct);
         if (patient is not { Active: true, IsAnonymized: false })
-            return ResolvedRecipient.Deny("paciente inexistente ou inativo");
+            return OutboxDispatchResolver.ResolvedRecipient.Deny("paciente inexistente ou inativo");
         var dateError = await ConfirmBirthdaySourceAsync(db, message, patient, evidence, ct);
         return dateError is null
-            ? await ResolveBirthdayContactAsync(db, message, patient, ct)
-            : ResolvedRecipient.Deny(dateError);
+            ? await OutboxDispatchResolver.ResolveBirthdayContactAsync(db, message, patient, ct)
+            : OutboxDispatchResolver.ResolvedRecipient.Deny(dateError);
     }
 
     // The date or its source can change while credits and cooldown are reserved. Keep XD reads outside locks.
@@ -211,7 +220,7 @@ internal sealed partial class OutboxProcessor
         var links = db.Set<ExternalCustomerReference>().AsNoTracking();
         if (evidence.XdLinkId is { } linkId)
         {
-            var current = await OrderAuthoritativeLinks(
+            var current = await OutboxDispatchResolver.OrderAuthoritativeLinks(
                     links,
                     message.ClinicId,
                     patient.Id,
@@ -228,7 +237,7 @@ internal sealed partial class OutboxProcessor
             : "sem aniversário válido confirmado na origem da ficha";
     }
 
-    private void RejectBeforeProvider(DispatchAttempt attempt, string reason)
+    internal void RejectBeforeProvider(OutboxProcessor.DispatchAttempt attempt, string reason)
     {
         attempt.Message.MarkRejected("Não enviado: " + reason, clock.GetUtcNow());
         // CompleteDispatchAsync only compensates while this worker still owns the claim.
@@ -247,7 +256,7 @@ internal sealed partial class OutboxProcessor
             || (
                 context.RetryDeadline is not null
                 && message.AttemptCount > 0
-                && WithinSendingWindow(sendAt, context.TimeZone) != sendAt
+                && OutboxProcessor.WithinSendingWindow(sendAt, context.TimeZone) != sendAt
             )
         );
 }
