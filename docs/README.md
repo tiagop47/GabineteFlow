@@ -45,7 +45,6 @@
 ## Desenvolvimento
 
 - [Arquitetura e conservação de dados](ARQUITETURA.md).
-- [Architecture Decision Records (ADRs)](adr/README.md).
 - [Tipos, JSON e consultas da API](API-TIPOS-E-CONSULTAS.md).
 - [Testes e requisitos](TESTES.md).
 - [Guia de UI e componentes](UI-GUIDELINES.md).
