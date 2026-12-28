@@ -6,34 +6,34 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Communications;
 
+internal enum DispatchDenialKind
+{
+    Rejected,
+    FailedBeforeRetry,
+}
+
+/// <summary>PatientId: identity resolved by the server, so a changed contact cannot dodge the cooldown.
+/// CurrentRecipient: set when the patient's contact is no longer the one the message was planned for.</summary>
+internal sealed record DispatchContext(
+    string? Denied,
+    string ClinicName,
+    string? SmsSender,
+    Guid? PatientId = null,
+    string? CurrentRecipient = null,
+    string? TimeZone = null,
+    DateTimeOffset? RetryDeadline = null,
+    string? RetryReason = null,
+    DispatchDenialKind DenialKind = DispatchDenialKind.Rejected,
+    BirthdayEvidence? Birthday = null
+);
+
+internal sealed record BirthdayEvidence(DateOnly? LocalDate, Guid? XdLinkId);
+
 /// <summary>Send-time revalidation of clinic configuration, licence, appointment/birthday state,
 /// current patient contact, and communication policy.</summary>
-internal sealed partial class OutboxProcessor
+internal static class OutboxDispatchResolver
 {
-    private enum DispatchDenialKind
-    {
-        Rejected,
-        FailedBeforeRetry,
-    }
-
-    /// <summary>PatientId: identity resolved by the server, so a changed contact cannot dodge the cooldown.
-    /// CurrentRecipient: set when the patient's contact is no longer the one the message was planned for.</summary>
-    private sealed record DispatchContext(
-        string? Denied,
-        string ClinicName,
-        string? SmsSender,
-        Guid? PatientId = null,
-        string? CurrentRecipient = null,
-        string? TimeZone = null,
-        DateTimeOffset? RetryDeadline = null,
-        string? RetryReason = null,
-        DispatchDenialKind DenialKind = DispatchDenialKind.Rejected,
-        BirthdayEvidence? Birthday = null
-    );
-
-    private sealed record BirthdayEvidence(DateOnly? LocalDate, Guid? XdLinkId);
-
-    private sealed record ResolvedRecipient(
+    internal sealed record ResolvedRecipient(
         string? Denied,
         RecipientPreferences Preferences,
         Guid? PatientId = null,
@@ -64,7 +64,7 @@ internal sealed partial class OutboxProcessor
 
     /// <summary>Rules again at send time: a reminder planned days ago must respect today's settings,
     /// preferences, licence and appointment state.</summary>
-    private static async Task<DispatchContext> ResolveAsync(
+    public static async Task<DispatchContext> ResolveAsync(
         IServiceProvider services,
         DbContext db,
         OutboxMessage message,
@@ -178,16 +178,16 @@ internal sealed partial class OutboxProcessor
             ? accountConfiguration["USendit:Sender"]
             : settings?.SmsSender;
 
-    private const string AutomationDisabledReason = "automação desligada";
+    internal const string AutomationDisabledReason = "automação desligada";
 
-    private static bool UsesAutomationTemplate(OutboxMessage message) =>
+    internal static bool UsesAutomationTemplate(OutboxMessage message) =>
         message.MessageType
             is AppointmentNotificationPlanner.Confirmation
                 or AppointmentNotificationPlanner.Reminder
                 or AppointmentNotificationPlanner.Reschedule
                 or AppointmentNotificationPlanner.Cancellation;
 
-    private static bool HasAutomationEnabled(OutboxMessage message, CommunicationSettings settings)
+    internal static bool HasAutomationEnabled(OutboxMessage message, CommunicationSettings settings)
     {
         var selected = message.MessageType switch
         {
@@ -249,7 +249,7 @@ internal sealed partial class OutboxProcessor
         return (licensed, channelLicensed);
     }
 
-    private static async Task<ResolvedRecipient> ResolveAppointmentRecipientAsync(
+    internal static async Task<ResolvedRecipient> ResolveAppointmentRecipientAsync(
         DbContext db,
         OutboxMessage message,
         Guid appointmentId,
@@ -274,7 +274,7 @@ internal sealed partial class OutboxProcessor
         if (appointment is null)
             return ResolvedRecipient.Deny("consulta inexistente");
 
-        var retryDeadline = HasMandatorySmsDeadline(message) ? appointment.StartsAt : (DateTimeOffset?)null;
+        var retryDeadline = OutboxProcessor.HasMandatorySmsDeadline(message) ? appointment.StartsAt : (DateTimeOffset?)null;
         if (
             ValidateAppointmentState(message, appointment.Status, appointment.StartsAt, now) is { } stateError
         )
@@ -418,7 +418,7 @@ internal sealed partial class OutboxProcessor
         };
     }
 
-    private static async Task<ResolvedRecipient> ResolveBirthdayContactAsync(
+    internal static async Task<ResolvedRecipient> ResolveBirthdayContactAsync(
         DbContext db,
         OutboxMessage message,
         Patient patient,

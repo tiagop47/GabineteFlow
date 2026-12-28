@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -25,6 +27,31 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
     private sealed class OpenGate : IDeliveryGate
     {
         public bool SendingEnabled => true;
+    }
+
+    private static async Task<long> CountDispatchesAsync(Func<Task> process)
+    {
+        using var activity = new Activity("test.outbox").SetIdFormat(ActivityIdFormat.W3C).Start();
+        using var listener = new MeterListener();
+        long count = 0;
+        listener.InstrumentPublished = (instrument, source) =>
+        {
+            if (
+                instrument.Meter.Name == "GabineteFlow.Communications"
+                && instrument.Name == "gabineteflow.communications.outbox.dispatched"
+            )
+                source.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>(
+            (_, value, _, _) =>
+            {
+                if (Activity.Current?.TraceId == activity.TraceId)
+                    Interlocked.Add(ref count, value);
+            }
+        );
+        listener.Start();
+        await process();
+        return count;
     }
 
     private sealed class FakeSms : ISmsGateway
@@ -248,7 +275,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
 
         // Two workers at once: the confirmation leaves exactly once; the reminder is not due yet.
         var worker = open.Services.GetRequiredService<OutboxProcessor>();
-        await Task.WhenAll(worker.ProcessBatchAsync(default), worker.ProcessBatchAsync(default));
+        var dispatches = await CountDispatchesAsync(() =>
+            Task.WhenAll(worker.ProcessBatchAsync(default), worker.ProcessBatchAsync(default))
+        );
+        Assert.Equal(1, dispatches);
         Assert.Single(sms.Sent);
         Assert.Equal("Gabinete", sms.Sent[0].Sender);
         Assert.Equal("+351912000333", sms.Sent[0].Recipient);
@@ -626,7 +656,8 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         root["Communications:Delivery:Mode"] = "Sandbox";
         account.Enabled = false;
 
-        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        Assert.Equal(0, await CountDispatchesAsync(() => worker.ProcessBatchAsync(default)));
 
         Assert.Empty(sms.Sent);
         Assert.Contains("appointment.confirmation:Pending", await MessagesAsync(appointment));

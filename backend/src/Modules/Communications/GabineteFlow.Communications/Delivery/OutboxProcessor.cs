@@ -29,7 +29,26 @@ internal sealed partial class OutboxProcessor(
     private static readonly TimeSpan StaleProcessing = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ReconcileEvery = TimeSpan.FromMinutes(5);
 
-    private sealed record Claimed(Guid Id, Guid OrganizationId, DateTimeOffset NextAttemptAt, string Channel);
+    internal sealed record Claimed(
+        Guid Id,
+        Guid OrganizationId,
+        DateTimeOffset NextAttemptAt,
+        string Channel
+    );
+
+    private readonly OutboxWalletRefundReconciler walletRefunds = new(scopeFactory, logger, BatchSize);
+    private OutboxSendFence? sendFence;
+
+    private OutboxSendFence SendFence => sendFence ??= new(clock, Postpone);
+
+    internal static IQueryable<ExternalCustomerReference> OrderAuthoritativeLinks(
+        IQueryable<ExternalCustomerReference> links,
+        Guid clinicId,
+        Guid patientId,
+        Guid? birthdayConnectionId
+    ) => OutboxDispatchResolver.OrderAuthoritativeLinks(links, clinicId, patientId, birthdayConnectionId);
+
+    public Task ReconcileWalletRefundsAsync(CancellationToken ct) => walletRefunds.ReconcileAsync(ct);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -87,8 +106,14 @@ internal sealed partial class OutboxProcessor(
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
-        await RecoverInterruptedClaimsAsync(db, clock.GetUtcNow() - StaleProcessing, ct);
+        await OutboxClaimRecovery.RecoverInterruptedClaimsAsync(
+            db,
+            clock.GetUtcNow() - StaleProcessing,
+            BatchSize,
+            ct
+        );
 
+        using var activity = CommunicationsTelemetry.ActivitySource.StartActivity("outbox.process_batch");
         // Claim one row at a time so slow items (e.g. external XD birthday reads) or shutdowns never strand
         // unclaimed batch neighbours in Processing until StaleProcessing expires.
         var processed = 0;
@@ -103,6 +128,7 @@ internal sealed partial class OutboxProcessor(
                 await DispatchClaimAsync(services, claimed, acceptedSms, ct);
                 processed++;
             }
+            activity?.SetTag("outbox.processed", processed);
         }
         finally
         {
@@ -171,7 +197,7 @@ internal sealed partial class OutboxProcessor(
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var now = clock.GetUtcNow();
-        await ReconcileWalletRefundsAsync(services, db, ct);
+        await walletRefunds.ReconcileAsync(services, db, ct);
         // Claim atomically: bump NextAttemptAt under FOR UPDATE SKIP LOCKED so concurrent instances do not
         // query GetPartnerEvents or race Refund/Accepted on the same Unknown message.
         var due = await db
@@ -325,7 +351,7 @@ internal sealed partial class OutboxProcessor(
         }
     }
 
-    private static bool HasMandatorySmsDeadline(OutboxMessage message) =>
+    internal static bool HasMandatorySmsDeadline(OutboxMessage message) =>
         message.Channel == "sms"
         && message.MessageType is AppointmentNotificationPlanner.Reminder or BirthdaySchedule.MessageType;
 
@@ -403,7 +429,7 @@ internal sealed partial class OutboxProcessor(
     internal static DateTimeOffset AfterDailyLimit(DateTimeOffset now, string? timeZone) =>
         WithinSendingWindow(new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero), timeZone);
 
-    private static DateTimeOffset WithinSendingWindow(DateTimeOffset instant, string? timeZone)
+    internal static DateTimeOffset WithinSendingWindow(DateTimeOffset instant, string? timeZone)
     {
         TimeZoneInfo zone;
         try
