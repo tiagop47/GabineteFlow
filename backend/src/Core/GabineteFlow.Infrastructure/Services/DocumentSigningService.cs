@@ -85,8 +85,11 @@ public sealed class DocumentSigningService(
         CancellationToken ct
     ) => pins.SetPinAsync(tenant, staffMemberId, request, ct);
 
-    public Task RemovePinAsync(EstablishmentExecutionContext tenant, Guid staffMemberId, CancellationToken ct) =>
-        pins.RemovePinAsync(tenant, staffMemberId, ct);
+    public Task RemovePinAsync(
+        EstablishmentExecutionContext tenant,
+        Guid staffMemberId,
+        CancellationToken ct
+    ) => pins.RemovePinAsync(tenant, staffMemberId, ct);
 
     public Task<SigningSessionTicket> OpenSessionAsync(OpenSigningSession request, CancellationToken ct) =>
         sessions.OpenSessionAsync(request, ct);
@@ -117,8 +120,11 @@ public sealed class DocumentSigningService(
         CancellationToken ct
     ) => sessions.GetExitOptionsAsync(session, ct);
 
-    public Task UnlockAsync(SigningSessionClaims session, SigningUnlockRequest request, CancellationToken ct) =>
-        sessions.UnlockAsync(session, request, ct);
+    public Task UnlockAsync(
+        SigningSessionClaims session,
+        SigningUnlockRequest request,
+        CancellationToken ct
+    ) => sessions.UnlockAsync(session, request, ct);
 
     public Task AbandonAsync(SigningSessionClaims session, CancellationToken ct) =>
         sessions.AbandonAsync(session, ct);

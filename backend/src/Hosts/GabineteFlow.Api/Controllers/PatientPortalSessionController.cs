@@ -31,13 +31,18 @@ public sealed class PatientPortalSessionController(
     public async Task<IActionResult> RequestLink(string slug, LinkRequest request, CancellationToken ct)
     {
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
-        return await magicLinks.RequestLinkAsync(target, slug, request.Email, request.BookingResume, ct)
-            switch
-            {
-                PortalLinkRequestOutcome.InvalidInput => BadRequest(),
-                PortalLinkRequestOutcome.Unavailable => StatusCode(StatusCodes.Status503ServiceUnavailable),
-                _ => Accepted(),
-            };
+        return await magicLinks.RequestLinkAsync(
+            target,
+            slug,
+            request.Email,
+            request.BookingResume,
+            ct
+        ) switch
+        {
+            PortalLinkRequestOutcome.InvalidInput => BadRequest(),
+            PortalLinkRequestOutcome.Unavailable => StatusCode(StatusCodes.Status503ServiceUnavailable),
+            _ => Accepted(),
+        };
     }
 
     [HttpPost("{slug}/redeem")]

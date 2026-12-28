@@ -13,6 +13,7 @@ public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvide
 {
     private static void RequireLeader(EstablishmentExecutionContext tenant) =>
         SigningPolicy.RequireLeader(tenant);
+
     private const string SystemActor = "system";
 
     private const string DefaultTitle = SigningPolicy.DefaultRgpdTitle;

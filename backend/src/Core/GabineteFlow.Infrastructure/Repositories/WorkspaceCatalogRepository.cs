@@ -89,7 +89,14 @@ public sealed class WorkspaceCatalogRepository(
             );
         if (updated != 1)
             throw new StaleVersionException();
-        ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "Workspace.Updated", context.ClinicId);
+        ClinicRepositorySupport.Audit(
+            db,
+            clock,
+            context.ClinicId,
+            context.ActorId,
+            "Workspace.Updated",
+            context.ClinicId
+        );
         await ClinicRepositorySupport.SaveAsync(db, ct);
         await transaction.CommitAsync(ct);
         return await GetWorkspaceAsync(context.ClinicId, ct);
@@ -181,7 +188,12 @@ public sealed class WorkspaceCatalogRepository(
                 : null;
         await ValidateCatalogTypeAsync(service.ClinicId, service.TypeId, "Service", null, ct);
         await AvailabilityRepository.LockEquipmentAsync(db, service.ClinicId, service.EquipmentId, ct);
-        await ClinicRepositorySupport.EnsureActiveEquipmentAsync(db, service.ClinicId, service.EquipmentId, ct);
+        await ClinicRepositorySupport.EnsureActiveEquipmentAsync(
+            db,
+            service.ClinicId,
+            service.EquipmentId,
+            ct
+        );
         db.Services.Add(service);
         ClinicRepositorySupport.Audit(db, clock, service.ClinicId, actor, "Service.Created", service.Id);
         await ClinicRepositorySupport.SaveAsync(db, ct);
@@ -196,7 +208,14 @@ public sealed class WorkspaceCatalogRepository(
             : null;
         await ValidateCatalogTypeAsync(practitioner.ClinicId, practitioner.TypeId, "Practitioner", null, ct);
         db.Practitioners.Add(practitioner);
-        ClinicRepositorySupport.Audit(db, clock, practitioner.ClinicId, actor, "Practitioner.Created", practitioner.Id);
+        ClinicRepositorySupport.Audit(
+            db,
+            clock,
+            practitioner.ClinicId,
+            actor,
+            "Practitioner.Created",
+            practitioner.Id
+        );
         await ClinicRepositorySupport.SaveAsync(db, ct);
         if (transaction is not null)
             await transaction.CommitAsync(ct);
@@ -267,7 +286,12 @@ public sealed class WorkspaceCatalogRepository(
         {
             // A service cannot come back bookable while its machine is out of service.
             await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, entity.EquipmentId, ct);
-            await ClinicRepositorySupport.EnsureActiveEquipmentAsync(db, context.ClinicId, entity.EquipmentId, ct);
+            await ClinicRepositorySupport.EnsureActiveEquipmentAsync(
+                db,
+                context.ClinicId,
+                entity.EquipmentId,
+                ct
+            );
             entity.Activate();
         }
         else
@@ -317,7 +341,14 @@ public sealed class WorkspaceCatalogRepository(
                 "Altere o nome em Funcionários para atualizar todos os gabinetes da pessoa."
             );
         entity.Update(request.Name, request.TypeId);
-        ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "Practitioner.Updated", id);
+        ClinicRepositorySupport.Audit(
+            db,
+            clock,
+            context.ClinicId,
+            context.ActorId,
+            "Practitioner.Updated",
+            id
+        );
         await ClinicRepositorySupport.SaveAsync(db, ct);
         if (transaction is not null)
             await transaction.CommitAsync(ct);
@@ -337,7 +368,14 @@ public sealed class WorkspaceCatalogRepository(
         if (entity.Version != request.Version)
             throw new StaleVersionException();
         entity.Update(request.Name, request.DescriptionSpecified ? request.Description : entity.Description);
-        ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "CatalogType.Updated", id);
+        ClinicRepositorySupport.Audit(
+            db,
+            clock,
+            context.ClinicId,
+            context.ActorId,
+            "CatalogType.Updated",
+            id
+        );
         await ClinicRepositorySupport.SaveAsync(db, ct);
         return entity;
     }

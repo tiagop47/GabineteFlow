@@ -31,12 +31,7 @@ public interface IAppointmentApplication
         Guid? existingPatientId = null
     );
 
-    Task<AppointmentView> SettleFreeAsync(
-        ClinicContext context,
-        Guid id,
-        int version,
-        CancellationToken ct
-    );
+    Task<AppointmentView> SettleFreeAsync(ClinicContext context, Guid id, int version, CancellationToken ct);
 
     Task<AppointmentView> RescheduleAsync(
         ClinicContext context,
