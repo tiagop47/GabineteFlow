@@ -132,6 +132,15 @@ public sealed class ApiArchitectureTests
             Assert.DoesNotContain("Microsoft.AspNetCore.Http", code, StringComparison.Ordinal);
             Assert.DoesNotContain("IHttpContextAccessor", code, StringComparison.Ordinal);
         }
+
+        // ISP guard: API controllers must depend on segregated interfaces, never monolithic clinic facades/repositories.
+        var controllersDir = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api", "Controllers");
+        foreach (var path in Directory.EnumerateFiles(controllersDir, "*.cs", SearchOption.AllDirectories))
+        {
+            var code = File.ReadAllText(path);
+            Assert.DoesNotContain("IClinicApplicationService", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("IClinicRepository", code, StringComparison.Ordinal);
+        }
     }
 
     private static string FindRoot()
