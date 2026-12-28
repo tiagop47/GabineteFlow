@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-public sealed partial class DocumentSigningService
+public sealed partial class SigningSessionService
 {
     // ---------------------------------------------------------------- PIN exit (tablet)
 

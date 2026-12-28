@@ -9,11 +9,19 @@ using GabineteFlow.Scheduling.Services;
 namespace GabineteFlow.Application.Services;
 
 public sealed class CashRegisterApplicationService(
-    IClinicRepository store,
+    ICashRegisterRepository cash,
+    IWorkspaceCatalogRepository workspace,
+    IReportsRepository reports,
     IXdIntegrationService xd,
     TimeProvider clock
 )
 {
+    public CashRegisterApplicationService(
+        IClinicRepository store,
+        IXdIntegrationService xd,
+        TimeProvider clock
+    )
+        : this(store, store, store, xd, clock) { }
     public async Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
         CreateCashMovement request,
@@ -39,7 +47,7 @@ public sealed class CashRegisterApplicationService(
             request.PatientId,
             idempotencyKey: idempotencyKey
         );
-        return await store.AddCashMovementWithIdempotencyAsync(context, movement, ct);
+        return await cash.AddCashMovementWithIdempotencyAsync(context, movement, ct);
     }
 
     private DateOnly CashDate(string? value, TimeZoneInfo zone) =>
@@ -51,11 +59,11 @@ public sealed class CashRegisterApplicationService(
         CancellationToken ct
     )
     {
-        var ws = await store.GetWorkspaceAsync(clinic, ct);
+        var ws = await workspace.GetWorkspaceAsync(clinic, ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
         var date = CashDate(dateString, tz);
         var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(date, tz);
-        var movements = await store.ListCashMovementsAsync(clinic, date, fromUtc, toUtc, ct);
+        var movements = await cash.ListCashMovementsAsync(clinic, date, fromUtc, toUtc, ct);
         return CashRegisterCalculator.Summarize(date, movements);
     }
 
@@ -67,11 +75,11 @@ public sealed class CashRegisterApplicationService(
         CancellationToken ct
     )
     {
-        var ws = await store.GetWorkspaceAsync(clinic, ct);
+        var ws = await workspace.GetWorkspaceAsync(clinic, ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
         var date = CashDate(dateString, tz);
         var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(date, tz);
-        var snapshot = await store.GetDailySummarySnapshotAsync(clinic, date, fromUtc, toUtc, ct);
+        var snapshot = await reports.GetDailySummarySnapshotAsync(clinic, date, fromUtc, toUtc, ct);
         return DailySummaryCalculator.Build(snapshot, date);
     }
 
@@ -171,7 +179,7 @@ public sealed class CashRegisterApplicationService(
         CashRegisterCalculator.ValidateBlindCloseRequest(request);
         // Totals are read and the closure is saved inside one CashDayLock transaction;
         // external XD reconciliation runs only after commit so no lock/transaction spans MySQL I/O.
-        var (closure, summary) = await store.CloseCashDayAsync(
+        var (closure, summary) = await cash.CloseCashDayAsync(
             context,
             request,
             clock.GetUtcNow(),
@@ -192,7 +200,7 @@ public sealed class CashRegisterApplicationService(
     )
     {
         var day = await ClosureDayAsync(clinic, date, ct);
-        var closure = await store.GetOpenCashClosureAsync(clinic, day, ct);
+        var closure = await cash.GetOpenCashClosureAsync(clinic, day, ct);
         return closure is null
             ? null
             : ClosureResult(closure, await GetCashReconciliationAsync(clinic, date, ct));
@@ -208,13 +216,13 @@ public sealed class CashRegisterApplicationService(
         if (string.IsNullOrWhiteSpace(request.Reason))
             throw new DomainException("Indique o motivo da reabertura.");
         var day = await ClosureDayAsync(context.ClinicId, date, ct);
-        await store.ReopenCashClosureAsync(context, day, request.Reason.Trim(), clock.GetUtcNow(), ct);
+        await cash.ReopenCashClosureAsync(context, day, request.Reason.Trim(), clock.GetUtcNow(), ct);
     }
 
     private async Task<DateOnly> ClosureDayAsync(Guid clinic, string date, CancellationToken ct)
     {
-        var workspace = await store.GetWorkspaceAsync(clinic, ct);
-        return CashDate(date, TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone));
+        var ws = await workspace.GetWorkspaceAsync(clinic, ct);
+        return CashDate(date, TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone));
     }
 
     // Always the saved figures, even if movements changed afterwards; the reconciliation is today's reading.
@@ -253,7 +261,7 @@ public sealed class CashRegisterApplicationService(
         var end = AppointmentApplication.ParseInstant(to);
         if (end <= start || end - start > TimeSpan.FromDays(32))
             throw new DomainException("Indique um intervalo positivo até 32 dias.");
-        var result = await store.GetActivityReportAsync(clinic, start, end, ct);
+        var result = await reports.GetActivityReportAsync(clinic, start, end, ct);
         return result with { From = from, To = to };
     }
 }

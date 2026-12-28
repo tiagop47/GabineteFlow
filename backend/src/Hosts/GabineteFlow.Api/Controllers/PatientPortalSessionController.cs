@@ -1,18 +1,14 @@
-using System.Net.Mail;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using GabineteFlow.Api.PatientPortal;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
-using GabineteFlow.Communications;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace GabineteFlow.Api.Controllers;
 
@@ -20,11 +16,9 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/patient-portal/session")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class PatientPortalSessionController(
-    IPatientPortalIdentity identity,
+    PatientPortalMagicLinkService magicLinks,
     PublicBookingApplicationService booking,
-    PatientPortalPacksService packs,
-    IPatientPortalLinkDelivery delivery,
-    IConfiguration configuration
+    PatientPortalPacksService packs
 ) : ControllerBase
 {
     public sealed record LinkRequest(string? Email, string? BookingResume = null);
@@ -36,49 +30,14 @@ public sealed class PatientPortalSessionController(
     [EnableRateLimiting("patient-portal-link")]
     public async Task<IActionResult> RequestLink(string slug, LinkRequest request, CancellationToken ct)
     {
-        var email = request.Email?.Trim();
-        if (
-            email is not { Length: > 0 and <= 254 }
-            || !MailAddress.TryCreate(email, out var address)
-            || !string.Equals(address.Address, email, StringComparison.Ordinal)
-        )
-            return BadRequest();
-        var resume = request.BookingResume;
-        if (
-            !string.IsNullOrEmpty(resume)
-            && (resume.Length > 320 || !resume.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
-        )
-            return BadRequest();
-
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
-        if (
-            !delivery.IsReady(target.OrganizationId)
-            || !Uri.TryCreate(configuration["PatientPortal:PublicOrigin"], UriKind.Absolute, out var origin)
-            || origin.Scheme != Uri.UriSchemeHttps
-            || origin.PathAndQuery != "/"
-            || origin.UserInfo.Length != 0
-            || origin.Fragment.Length != 0
-        )
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-
-        var hashKey = configuration["Communications:RecipientHashKey"];
-        if (string.IsNullOrWhiteSpace(hashKey) || hashKey.Length < 32)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-
-        var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var fragment = $"link={token}";
-        if (!string.IsNullOrEmpty(resume))
-            fragment += $"&resume={resume}";
-        var link = new UriBuilder(new Uri(origin, $"/marcar/{slug.Trim().ToLowerInvariant()}/conta"))
-        {
-            Fragment = fragment,
-        }.Uri;
-        if (
-            await identity.IssueLinkAsync(target.ClinicId, email, token, ct)
-            && !await delivery.SendAsync(target.OrganizationId, email, link, ct, target.ClinicName)
-        )
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        return Accepted();
+        return await magicLinks.RequestLinkAsync(target, slug, request.Email, request.BookingResume, ct)
+            switch
+            {
+                PortalLinkRequestOutcome.InvalidInput => BadRequest(),
+                PortalLinkRequestOutcome.Unavailable => StatusCode(StatusCodes.Status503ServiceUnavailable),
+                _ => Accepted(),
+            };
     }
 
     [HttpPost("{slug}/redeem")]
@@ -86,29 +45,11 @@ public sealed class PatientPortalSessionController(
     [EnableRateLimiting("patient-portal-redeem")]
     public async Task<IActionResult> Redeem(string slug, RedeemRequest request, CancellationToken ct)
     {
-        if (
-            request.Token is not { Length: 43 } token
-            || !token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
-        )
-            return Unauthorized();
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
-        var credential = await identity.RedeemLinkAsync(target.ClinicId, token, ct);
-        if (credential is null)
+        var principal = await magicLinks.RedeemAsync(target, request.Token, ct);
+        if (principal is null)
             return Unauthorized();
-        var claims = new List<Claim>
-        {
-            new(ClaimTypes.NameIdentifier, credential.UserId),
-            new(ClaimTypes.Role, IPatientPortalIdentity.Role),
-            new(PatientPortalSession.Stamp, credential.SecurityStamp),
-            new(PatientPortalSession.Clinic, target.ClinicId.ToString()),
-        };
-        // The redeemed mailbox stays inside the protected cookie, separate from the generated username.
-        if (!string.IsNullOrEmpty(credential.VerifiedEmail))
-            claims.Add(new(PatientPortalSession.VerifiedEmail, credential.VerifiedEmail));
-        await HttpContext.SignInAsync(
-            PatientPortalSession.Scheme,
-            new ClaimsPrincipal(new ClaimsIdentity(claims, PatientPortalSession.Scheme))
-        );
+        await HttpContext.SignInAsync(PatientPortalSession.Scheme, principal);
         return NoContent();
     }
 

@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Builder;
@@ -6,7 +7,6 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
 
 namespace GabineteFlow.Hosting;
 
@@ -38,14 +38,15 @@ public static class HostingDefaults
     public static string LocalDevelopmentConnectionString(string contentRootPath)
     {
         var password = LocalDevelopmentSetting(contentRootPath, "POSTGRES_PASSWORD");
-        return new NpgsqlConnectionStringBuilder
+        var builder = new DbConnectionStringBuilder
         {
-            Host = "localhost",
-            Port = 55432,
-            Database = "gabineteflow",
-            Username = "gabineteflow",
-            Password = string.IsNullOrWhiteSpace(password) ? "password123" : password,
-        }.ConnectionString;
+            ["Host"] = "localhost",
+            ["Port"] = "55432",
+            ["Database"] = "gabineteflow",
+            ["Username"] = "gabineteflow",
+            ["Password"] = string.IsNullOrWhiteSpace(password) ? "password123" : password,
+        };
+        return builder.ConnectionString;
     }
 
     /// <summary>

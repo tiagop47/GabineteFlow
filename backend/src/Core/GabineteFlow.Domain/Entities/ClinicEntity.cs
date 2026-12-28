@@ -1,6 +1,6 @@
 namespace GabineteFlow.Domain.Entities;
 
-public abstract class ClinicEntity
+public abstract class ClinicEntity : INonDeletableEntity
 {
     protected ClinicEntity() { }
 

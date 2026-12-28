@@ -2,7 +2,8 @@ using GabineteFlow.Application.Dtos;
 
 namespace GabineteFlow.Application.Abstractions;
 
-public interface ITeamAdministrationService
+/// <summary>Segregated ISP contract for organization establishment management.</summary>
+public interface IOrganizationEstablishmentService
 {
     Task<OrganizationEstablishmentView> CreateEstablishmentAsync(
         CreateOrganizationEstablishment request,
@@ -14,6 +15,11 @@ public interface ITeamAdministrationService
         UpdateOrganizationEstablishment request,
         CancellationToken ct
     );
+}
+
+/// <summary>Segregated ISP contract for team member lifecycle, assignments and permissions.</summary>
+public interface ITeamMemberService
+{
     Task<PagedResult<TeamMemberView>> ListAsync(
         string? query,
         int page,
@@ -39,3 +45,7 @@ public interface ITeamAdministrationService
         CancellationToken ct
     );
 }
+
+/// <summary>Composed facade for organization team and establishment administration.
+/// New consumers should inject <see cref="IOrganizationEstablishmentService"/> or <see cref="ITeamMemberService"/> (ISP).</summary>
+public interface ITeamAdministrationService : IOrganizationEstablishmentService, ITeamMemberService;

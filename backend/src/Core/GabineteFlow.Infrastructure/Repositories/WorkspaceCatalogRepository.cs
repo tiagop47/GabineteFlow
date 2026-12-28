@@ -1,24 +1,155 @@
-using System.Globalization;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
-using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
-using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class ClinicRepository
+public sealed class WorkspaceCatalogRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    AgendaAccessContext? access = null,
+    ICallerContextAccessor? caller = null
+) : IWorkspaceCatalogRepository
 {
-    public Task<Service?> GetServiceAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        db.Services.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct);
+    private readonly ClinicOrganizationScope scope = new(db, caller);
 
-    public Task<Practitioner?> GetPractitionerAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        db.Practitioners.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct);
+    private Guid? SessionOrganization => scope.SessionOrganization;
+
+    public Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
+        scope.RequireOrganizationIdAsync(clinic, ct);
+
+    public async Task<WorkspaceView> GetWorkspaceAsync(Guid clinic, CancellationToken ct) =>
+        await db
+            .Clinics.AsNoTracking()
+            .Where(c => c.Id == clinic)
+            .Select(c => new WorkspaceView(
+                c.Id,
+                c.Name,
+                c.TimeZone,
+                c.TicketWidthMm,
+                c.Version,
+                db.OnlineBookingSettings.AsNoTracking()
+                    .Where(s => s.ClinicId == clinic && s.Enabled && !string.IsNullOrWhiteSpace(s.Slug))
+                    .Select(s => (string?)s.Slug)
+                    .SingleOrDefault()
+            ))
+            .SingleOrDefaultAsync(ct)
+        ?? throw new NotFoundException();
+
+    public async Task<WorkspaceView> UpdateWorkspaceAsync(
+        ClinicContext context,
+        UpdateWorkspace request,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Shared with availability and appointment writers so the guard cannot race a first schedule or booking.
+        await AvailabilityRepository.LockClinicAsync(db, context.ClinicId, ct);
+        var current =
+            await db
+                .Clinics.AsNoTracking()
+                .Where(c => c.Id == context.ClinicId)
+                .ForUpdate()
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        var matches = request.Version.HasValue
+            ? current.Version == request.Version.Value
+            : current.Name == request.OriginalName
+                && current.TimeZone == request.OriginalTimeZone
+                && (
+                    !request.OriginalTicketWidthMm.HasValue
+                    || current.TicketWidthMm == request.OriginalTicketWidthMm.Value
+                );
+        if (!matches)
+            throw new StaleVersionException();
+
+        await Services.ClinicTimeZoneChangeGuard.EnsureCanChangeAsync(
+            db,
+            context.ClinicId,
+            current.TimeZone,
+            request.TimeZone,
+            clock.GetUtcNow(),
+            ct
+        );
+
+        var updated = await db
+            .Clinics.Where(c => c.Id == context.ClinicId && c.Version == current.Version)
+            .ExecuteUpdateAsync(
+                set =>
+                    set.SetProperty(c => c.Name, request.Name)
+                        .SetProperty(c => c.TimeZone, request.TimeZone)
+                        .SetProperty(c => c.TicketWidthMm, c => request.TicketWidthMm ?? c.TicketWidthMm)
+                        .SetProperty(c => c.Version, c => c.Version + 1),
+                ct
+            );
+        if (updated != 1)
+            throw new StaleVersionException();
+        ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "Workspace.Updated", context.ClinicId);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
+        await transaction.CommitAsync(ct);
+        return await GetWorkspaceAsync(context.ClinicId, ct);
+    }
+
+    public Task<PagedResult<ServiceView>> ServicesPageAsync(
+        Guid clinic,
+        string query,
+        int page,
+        int pageSize,
+        bool? active,
+        CancellationToken ct
+    ) =>
+        ClinicRepositorySupport.PageAsync(
+            db.Services.AsNoTracking()
+                .Where(x =>
+                    x.ClinicId == clinic
+                    && (active == null || x.Active == active)
+                    && (
+                        query == ""
+                        || EF.Functions.ILike(
+                            ApplicationDbContext.Unaccent(x.Name),
+                            ApplicationDbContext.Unaccent($"%{query}%")
+                        )
+                    )
+                )
+                .OrderBy(x => x.Name)
+                .ThenBy(x => x.Id)
+                .Select(ClinicMappers.AsServiceView),
+            page,
+            pageSize,
+            ct
+        );
+
+    public Task<PagedResult<PractitionerView>> PractitionersPageAsync(
+        Guid clinic,
+        string query,
+        int page,
+        int pageSize,
+        CancellationToken ct
+    ) =>
+        ClinicRepositorySupport.PageAsync(
+            db.Practitioners.AsNoTracking()
+                .Where(x =>
+                    x.ClinicId == clinic
+                    && (
+                        query == ""
+                        || EF.Functions.ILike(
+                            ApplicationDbContext.Unaccent(x.Name),
+                            ApplicationDbContext.Unaccent($"%{query}%")
+                        )
+                    )
+                )
+                .OrderBy(x => x.Name)
+                .ThenBy(x => x.Id)
+                .Select(ClinicMappers.AsPractitionerView),
+            page,
+            pageSize,
+            ct
+        );
 
     public async Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct) =>
         await db
@@ -50,10 +181,10 @@ public sealed partial class ClinicRepository
                 : null;
         await ValidateCatalogTypeAsync(service.ClinicId, service.TypeId, "Service", null, ct);
         await AvailabilityRepository.LockEquipmentAsync(db, service.ClinicId, service.EquipmentId, ct);
-        await EnsureActiveEquipmentAsync(service.ClinicId, service.EquipmentId, ct);
+        await ClinicRepositorySupport.EnsureActiveEquipmentAsync(db, service.ClinicId, service.EquipmentId, ct);
         db.Services.Add(service);
-        Audit(service.ClinicId, actor, "Service.Created", service.Id);
-        await Save(ct);
+        ClinicRepositorySupport.Audit(db, clock, service.ClinicId, actor, "Service.Created", service.Id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         if (transaction is not null)
             await transaction.CommitAsync(ct);
     }
@@ -65,8 +196,8 @@ public sealed partial class ClinicRepository
             : null;
         await ValidateCatalogTypeAsync(practitioner.ClinicId, practitioner.TypeId, "Practitioner", null, ct);
         db.Practitioners.Add(practitioner);
-        Audit(practitioner.ClinicId, actor, "Practitioner.Created", practitioner.Id);
-        await Save(ct);
+        ClinicRepositorySupport.Audit(db, clock, practitioner.ClinicId, actor, "Practitioner.Created", practitioner.Id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         if (transaction is not null)
             await transaction.CommitAsync(ct);
     }
@@ -100,7 +231,7 @@ public sealed partial class ClinicRepository
         if (equipment != entity.EquipmentId)
         {
             await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, equipment, ct);
-            await EnsureActiveEquipmentAsync(context.ClinicId, equipment, ct);
+            await ClinicRepositorySupport.EnsureActiveEquipmentAsync(db, context.ClinicId, equipment, ct);
         }
         var description = request.DescriptionSpecified ? request.Description : entity.Description;
         entity.Update(
@@ -112,8 +243,8 @@ public sealed partial class ClinicRepository
             description,
             request.OccupiesPractitioner
         );
-        Audit(context.ClinicId, context.ActorId, "Service.Updated", id);
-        await Save(ct);
+        ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "Service.Updated", id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         await transaction.CommitAsync(ct);
         return entity;
     }
@@ -136,18 +267,20 @@ public sealed partial class ClinicRepository
         {
             // A service cannot come back bookable while its machine is out of service.
             await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, entity.EquipmentId, ct);
-            await EnsureActiveEquipmentAsync(context.ClinicId, entity.EquipmentId, ct);
+            await ClinicRepositorySupport.EnsureActiveEquipmentAsync(db, context.ClinicId, entity.EquipmentId, ct);
             entity.Activate();
         }
         else
             entity.Deactivate();
-        Audit(
+        ClinicRepositorySupport.Audit(
+            db,
+            clock,
             context.ClinicId,
             context.ActorId,
             request.Active ? "Service.Activated" : "Service.Deactivated",
             id
         );
-        await Save(ct);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         await transaction.CommitAsync(ct);
         return entity;
     }
@@ -184,8 +317,8 @@ public sealed partial class ClinicRepository
                 "Altere o nome em Funcionários para atualizar todos os gabinetes da pessoa."
             );
         entity.Update(request.Name, request.TypeId);
-        Audit(context.ClinicId, context.ActorId, "Practitioner.Updated", id);
-        await Save(ct);
+        ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "Practitioner.Updated", id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         if (transaction is not null)
             await transaction.CommitAsync(ct);
         return entity;
@@ -204,8 +337,8 @@ public sealed partial class ClinicRepository
         if (entity.Version != request.Version)
             throw new StaleVersionException();
         entity.Update(request.Name, request.DescriptionSpecified ? request.Description : entity.Description);
-        Audit(context.ClinicId, context.ActorId, "CatalogType.Updated", id);
-        await Save(ct);
+        ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "CatalogType.Updated", id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         return entity;
     }
 
@@ -224,13 +357,15 @@ public sealed partial class ClinicRepository
         if (entity.Version != request.Version)
             throw new StaleVersionException();
         entity.SetActive(request.Active);
-        Audit(
+        ClinicRepositorySupport.Audit(
+            db,
+            clock,
             context.ClinicId,
             context.ActorId,
             request.Active ? "CatalogType.Restored" : "CatalogType.Archived",
             id
         );
-        await Save(ct);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         await transaction.CommitAsync(ct);
         return entity;
     }
@@ -246,6 +381,13 @@ public sealed partial class ClinicRepository
             .ThenBy(x => x.Name)
             .Select(x => new CatalogTypeView(x.Id, x.Kind, x.Name, x.Version, x.Active, x.Description))
             .ToListAsync(ct);
+
+    public async Task AddCatalogTypeAsync(CatalogType type, string actor, CancellationToken ct)
+    {
+        db.CatalogTypes.Add(type);
+        ClinicRepositorySupport.Audit(db, clock, type.ClinicId, actor, "CatalogType.Created", type.Id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
+    }
 
     private Task LockCatalogTypeAsync(Guid clinic, Guid id, CancellationToken ct) =>
         db.Database.AdvisoryLockAsync($"catalog-type:{clinic}:{id}", ct);
@@ -270,12 +412,5 @@ public sealed partial class ClinicRepository
             throw new DomainException("O tipo selecionado não pertence a este catálogo do gabinete.");
         if (!type.Active && typeId != currentTypeId)
             throw new DomainException("O tipo selecionado está arquivado. Escolha outro tipo.");
-    }
-
-    public async Task AddCatalogTypeAsync(CatalogType type, string actor, CancellationToken ct)
-    {
-        db.CatalogTypes.Add(type);
-        Audit(type.ClinicId, actor, "CatalogType.Created", type.Id);
-        await Save(ct);
     }
 }

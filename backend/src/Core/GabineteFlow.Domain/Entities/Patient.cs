@@ -2,7 +2,7 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Domain.Entities;
 
-public sealed class Patient
+public sealed class Patient : INonDeletableEntity
 {
     private Patient() { }
 

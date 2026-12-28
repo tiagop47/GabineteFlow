@@ -3,9 +3,8 @@ using GabineteFlow.Domain.Entities;
 
 namespace GabineteFlow.Application.Abstractions;
 
-/// <summary>Documents signed on the reception tablet (slice A: RGPD/marketing consent). Team methods take the
-/// resolved workspace; session methods take only the isolated cookie claims and revalidate everything.</summary>
-public interface IDocumentSigningService
+/// <summary>Segregated ISP contract for document template administration.</summary>
+public interface IDocumentTemplateService
 {
     Task<IReadOnlyList<DocumentTemplateView>> ListTemplatesAsync(
         EstablishmentExecutionContext tenant,
@@ -19,7 +18,11 @@ public interface IDocumentSigningService
         PublishDocumentTemplate request,
         CancellationToken ct
     );
+}
 
+/// <summary>Segregated ISP contract for team-side signing requests, signed proofs, revocations and exports.</summary>
+public interface ISigningRequestService
+{
     Task<SigningRequestCreated> CreateRequestAsync(
         EstablishmentExecutionContext tenant,
         CreateSigningRequest request,
@@ -60,6 +63,17 @@ public interface IDocumentSigningService
         CancellationToken ct
     );
 
+    Task<IReadOnlyList<SignedDocumentExport>> ExportPatientAsync(
+        Guid organizationId,
+        IReadOnlyCollection<Guid> authorizedClinicIds,
+        Guid patientId,
+        CancellationToken ct
+    );
+}
+
+/// <summary>Segregated ISP contract for staff PIN credentials used to exit tablet signing mode.</summary>
+public interface IStaffPinService
+{
     Task SetPinAsync(
         EstablishmentExecutionContext tenant,
         Guid staffMemberId,
@@ -68,14 +82,11 @@ public interface IDocumentSigningService
     );
 
     Task RemovePinAsync(EstablishmentExecutionContext tenant, Guid staffMemberId, CancellationToken ct);
+}
 
-    Task<IReadOnlyList<SignedDocumentExport>> ExportPatientAsync(
-        Guid organizationId,
-        IReadOnlyCollection<Guid> authorizedClinicIds,
-        Guid patientId,
-        CancellationToken ct
-    );
-
+/// <summary>Segregated ISP contract for the isolated tablet signing session.</summary>
+public interface ISigningSessionService
+{
     Task<SigningSessionTicket> OpenSessionAsync(OpenSigningSession request, CancellationToken ct);
 
     Task<SigningSessionView> GetSessionAsync(
@@ -112,3 +123,11 @@ public interface IDocumentSigningService
     /// on that device until the PIN exit removes the cookie.</summary>
     Task<bool> IsTabletLockedAsync(SigningSessionClaims session, CancellationToken ct);
 }
+
+/// <summary>Composed facade for tablet document signatures (slice A: RGPD/marketing consent).
+/// New consumers should inject the narrow segregated contract(s) they require (ISP).</summary>
+public interface IDocumentSigningService
+    : IDocumentTemplateService,
+        ISigningRequestService,
+        IStaffPinService,
+        ISigningSessionService;

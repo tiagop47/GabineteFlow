@@ -33,6 +33,11 @@ public sealed class ExceptionMiddleware(
             var status = StatusFor(ex, persistence);
 
             await LogFailureAsync(ctx, ex, status);
+            PlatformTelemetry.RecordHttpError(
+                status,
+                ex.GetType().Name,
+                persistence == PersistenceFailure.Transient
+            );
 
             if (status == 503 && (persistence == PersistenceFailure.Transient))
             {

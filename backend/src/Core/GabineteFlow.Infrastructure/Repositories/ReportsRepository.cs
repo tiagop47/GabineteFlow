@@ -1,19 +1,21 @@
-using System.Globalization;
-using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Mappers;
-using GabineteFlow.Application.Services;
-using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
-using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class ClinicRepository
+public sealed class ReportsRepository(
+    ApplicationDbContext db,
+    AgendaAccessContext? access = null,
+    ICallerContextAccessor? caller = null
+) : IReportsRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+
+    private Guid? SessionOrganization => scope.SessionOrganization;
+
     public async Task<ActivityReport> GetActivityReportAsync(
         Guid clinic,
         DateTimeOffset from,
@@ -46,15 +48,11 @@ public sealed partial class ClinicRepository
                 g.Key.PractitionerId,
                 g.Key.Name,
                 g.Count(),
-                g.Count(a => a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Completed),
-                g.Count(a => a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled),
-                g.Count(a => a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.NoShow),
-                g.Sum(a =>
-                    a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Completed ? a.ExpectedPrice : 0m
-                ),
-                g.Sum(a =>
-                    a.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled ? a.ExpectedPrice : 0m
-                )
+                g.Count(a => a.Status == AppointmentStatus.Completed),
+                g.Count(a => a.Status == AppointmentStatus.Cancelled),
+                g.Count(a => a.Status == AppointmentStatus.NoShow),
+                g.Sum(a => a.Status == AppointmentStatus.Completed ? a.ExpectedPrice : 0m),
+                g.Sum(a => a.Status != AppointmentStatus.Cancelled ? a.ExpectedPrice : 0m)
             )
         ).ToListAsync(ct);
         var byService = await appointments
@@ -63,13 +61,9 @@ public sealed partial class ClinicRepository
                 g.Key.ServiceId,
                 g.Key.ServiceName,
                 g.Count(),
-                g.Count(a => a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Completed),
-                g.Sum(a =>
-                    a.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Completed ? a.ExpectedPrice : 0m
-                ),
-                g.Sum(a =>
-                    a.Status != GabineteFlow.Domain.Enums.AppointmentStatus.Cancelled ? a.ExpectedPrice : 0m
-                )
+                g.Count(a => a.Status == AppointmentStatus.Completed),
+                g.Sum(a => a.Status == AppointmentStatus.Completed ? a.ExpectedPrice : 0m),
+                g.Sum(a => a.Status != AppointmentStatus.Cancelled ? a.ExpectedPrice : 0m)
             ))
             .ToListAsync(ct);
         await transaction.CommitAsync(ct);
@@ -130,8 +124,8 @@ public sealed partial class ClinicRepository
                     || EF.Property<Guid>(m, "OrganizationId") == SessionOrganization
                 )
                 && (
-                    m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income
-                    || (m.Type == GabineteFlow.Domain.Enums.CashMovementType.Expense && m.SaleId != null)
+                    m.Type == CashMovementType.Income
+                    || (m.Type == CashMovementType.Expense && m.SaleId != null)
                 )
             orderby m.CreatedAt, m.Id
             join p in db.Patients.AsNoTracking()
@@ -215,7 +209,7 @@ public sealed partial class ClinicRepository
     )
     {
         var appointmentIds = movements
-            .Where(m => m.Type == GabineteFlow.Domain.Enums.CashMovementType.Income)
+            .Where(m => m.Type == CashMovementType.Income)
             .Select(m => m.AppointmentId)
             .OfType<Guid>()
             .Distinct()

@@ -75,6 +75,28 @@ public static class AdminDependencyInjection
     {
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<IAdminRepository, AdminRepository>();
+        builder.Services.AddScoped<IAdminOrganizationRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminSubscriptionRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminAuthorizationRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminAuditRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminIntegrationRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminTransactionRunner>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminTelemetryRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddSingleton<IXdConnectionTester, MySqlXdConnectionTester>();
         builder.Services.AddScoped<SubscriptionAdminService>();
         builder.Services.AddIntegrationSecretProtection(builder.Configuration, builder.Environment);
         builder.Services.AddScoped<IntegrationSecretUpgradeService>();

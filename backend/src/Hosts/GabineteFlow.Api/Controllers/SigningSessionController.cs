@@ -17,7 +17,7 @@ namespace GabineteFlow.Api.Controllers;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [Authorize(AuthenticationSchemes = SigningSession.Scheme)]
 [EnableRateLimiting("signing-session")]
-public sealed class SigningSessionController(IDocumentSigningService signing) : ControllerBase
+public sealed class SigningSessionController(ISigningSessionService signing) : ControllerBase
 {
     // Token bound to the signing identity, available whatever the request state (the PIN exit of an
     // expired or cancelled session still needs it).

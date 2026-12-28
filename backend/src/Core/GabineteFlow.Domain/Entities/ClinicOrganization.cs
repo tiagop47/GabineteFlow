@@ -1,7 +1,7 @@
 namespace GabineteFlow.Domain.Entities;
 
 // Operational ownership is immutable: a clinic cannot contain staff from two organizations.
-public sealed class ClinicOrganization
+public sealed class ClinicOrganization : INonDeletableEntity
 {
     private ClinicOrganization() { }
 

@@ -7,7 +7,7 @@ using GabineteFlow.Application.Dtos;
 
 namespace GabineteFlow.Admin.Core.Services;
 
-public sealed class EstablishmentAccessService(IAdminRepository repository, TimeProvider clock)
+public sealed class EstablishmentAccessService(IAdminAuthorizationRepository repository, TimeProvider clock)
     : IEstablishmentAccessService
 {
     private sealed record Memberships(

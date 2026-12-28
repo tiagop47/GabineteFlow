@@ -6,7 +6,7 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Application.Services;
 
 public sealed class OnlineBookingConfigurationService(
-    IOnlineBookingRepository booking,
+    IOnlineBookingConfigurationRepository booking,
     IWorkspaceCatalogRepository store
 )
 {

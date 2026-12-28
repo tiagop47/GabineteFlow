@@ -15,8 +15,14 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class OnlineBookingRepository
+internal sealed class OnlineBookingPortalStore(
+    ApplicationDbContext db,
+    OnlineBookingPublicCatalogStore catalog,
+    TimeProvider? clock
+)
 {
+    private Task<(string Name, string TimeZone)> GetClinicAsync(Guid clinic, CancellationToken ct) =>
+        catalog.GetClinicAsync(clinic, ct);
     public async Task<Guid> CreateUnverifiedPatientAsync(
         Guid clinic,
         string name,
@@ -94,7 +100,7 @@ public sealed partial class OnlineBookingRepository
             appointment.ProposalExpiresAt
         );
 
-    private async Task<PortalBookingRequest> ProjectPortalRequestAsync(
+    internal async Task<PortalBookingRequest> ProjectPortalRequestAsync(
         PublicBookingTarget target,
         string ownerId,
         Guid appointmentId,

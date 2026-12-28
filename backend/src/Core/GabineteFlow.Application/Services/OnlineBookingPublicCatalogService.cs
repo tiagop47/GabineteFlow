@@ -13,7 +13,7 @@ namespace GabineteFlow.Application.Services;
 
 public sealed class OnlineBookingPublicCatalogService(
     IOnlineBookingRepository booking,
-    IClinicRepository store,
+    IAppointmentApplication appointments,
     ISlotRepository slots,
     TimeProvider clock
 )
@@ -424,7 +424,7 @@ public sealed class OnlineBookingPublicCatalogService(
             now,
             ct
         );
-        var created = await new AppointmentApplication(store, clock).ScheduleAsync(
+        var created = await appointments.ScheduleAsync(
             context,
             new ScheduleAppointment(
                 patient,

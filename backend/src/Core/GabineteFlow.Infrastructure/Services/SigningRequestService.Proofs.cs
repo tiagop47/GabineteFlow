@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-public sealed partial class DocumentSigningService
+public sealed partial class SigningRequestService
 {
     // ---------------------------------------------------------------- proofs (leader)
 
@@ -324,26 +324,4 @@ public sealed partial class DocumentSigningService
 
     private static DocumentRevocationView RevocationView(DocumentRevocation x) =>
         new(x.Id, x.SignedDocumentId, x.Scope, x.RevokedAtUtc, x.RevokedByUserId);
-
-    private static SignedDocumentCopy Copy(SignedDocument x, string clinicName) =>
-        new(
-            1,
-            x.Id,
-            x.SigningRequestId,
-            x.Kind,
-            x.TemplateKey,
-            x.TemplateRevision,
-            x.RendererVersion,
-            x.DocumentTitle,
-            x.DocumentText,
-            x.DocumentSha256,
-            SigningDocumentRenderer.ParseChoices(x.OptionsJson),
-            x.SignerName,
-            x.StrokeFormatVersion,
-            SignatureStrokes.FromJson(x.StrokesJson),
-            x.SignedAtUtc,
-            x.WitnessStaffMemberId,
-            x.ClinicId,
-            clinicName
-        );
 }

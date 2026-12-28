@@ -12,7 +12,7 @@ namespace GabineteFlow.Admin.Core.Services;
 
 public sealed class DockerTelemetryService(
     IConfiguration configuration,
-    IAdminRepository repository,
+    IAdminTelemetryRepository repository,
     ILogger<DockerTelemetryService> logger,
     TimeProvider? clock = null
 ) : IDockerTelemetryService

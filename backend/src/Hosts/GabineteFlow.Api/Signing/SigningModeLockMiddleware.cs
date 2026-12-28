@@ -9,7 +9,7 @@ namespace GabineteFlow.Api.Signing;
 /// The request may already be expired or remotely cancelled when staff use the PIN to exit.</summary>
 public sealed class SigningModeLockMiddleware(RequestDelegate next)
 {
-    public async Task InvokeAsync(HttpContext context)
+    public async Task InvokeAsync(HttpContext context, ISigningSessionService signing)
     {
         var path = context.Request.Path;
         if (
@@ -27,9 +27,7 @@ public sealed class SigningModeLockMiddleware(RequestDelegate next)
         if (
             result.Succeeded
             && SigningSession.Claims(result.Principal) is { } claims
-            && await context
-                .RequestServices.GetRequiredService<IDocumentSigningService>()
-                .IsTabletLockedAsync(claims, context.RequestAborted)
+            && await signing.IsTabletLockedAsync(claims, context.RequestAborted)
         )
         {
             await HttpProblems.WriteAsync(

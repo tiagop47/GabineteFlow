@@ -1,5 +1,8 @@
 using System.Security.Cryptography;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Signing;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure.Repositories;
@@ -9,8 +12,51 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-public sealed partial class DocumentSigningService
+public sealed partial class SigningRequestService(
+    ApplicationDbContext db,
+    IRecipientPreferencesService preferences,
+    IEstablishmentAccessService access,
+    TimeProvider clock,
+    DocumentTemplateService templates
+) : ISigningRequestService
 {
+    private static TimeSpan RequestLifetime => DocumentSigningSupport.RequestLifetime;
+
+    private static void RequireLeader(EstablishmentExecutionContext tenant) =>
+        SigningPolicy.RequireLeader(tenant);
+
+    private static void RequireIssuer(EstablishmentExecutionContext tenant) =>
+        SigningPolicy.RequireIssuer(tenant);
+
+    private static string SecretHash(string secret) => DocumentSigningSupport.SecretHash(secret);
+
+    private Task EnsureDefaultTemplateAsync(Guid organizationId, CancellationToken ct) =>
+        templates.EnsureDefaultTemplateAsync(organizationId, ct);
+
+    private Task EnsureExitPinAvailableAsync(
+        Guid organizationId,
+        Guid clinicId,
+        Guid witnessStaffMemberId,
+        Guid? issuerStaffMemberId,
+        CancellationToken ct
+    ) =>
+        DocumentSigningSupport.EnsureExitPinAvailableAsync(
+            db,
+            access,
+            organizationId,
+            clinicId,
+            witnessStaffMemberId,
+            issuerStaffMemberId,
+            ct
+        );
+
+    private Task<string> ClinicNameAsync(Guid clinicId, CancellationToken ct) =>
+        DocumentSigningSupport.ClinicNameAsync(db, clinicId, ct);
+
+    private static SignedDocumentCopy Copy(SignedDocument x, string clinicName) =>
+        DocumentSigningSupport.Copy(x, clinicName);
+
+    private sealed record StaffRef(Guid Id, string UserId);
     // ---------------------------------------------------------------- requests (team)
 
     public async Task<SigningRequestCreated> CreateRequestAsync(

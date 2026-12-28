@@ -15,8 +15,12 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class OnlineBookingRepository
+internal sealed class OnlineBookingPreIntakeStore(ApplicationDbContext db, TimeProvider? clock)
 {
+    private DateTimeOffset FreshNow(DateTimeOffset initial) => OnlineBookingRepository.FreshNow(clock, initial);
+
+    private Task RequireActiveEstablishmentAsync(Guid clinic, CancellationToken ct) =>
+        OnlineBookingRepository.RequireActiveEstablishmentAsync(db, clinic, ct);
     // Pre-intake (RGPD art. 9): the patient owns the row through PortalRequestOwnerId; every read and write
     // re-verifies clinic, organization, owner and patient anonymization, and mutations run under the patient lock.
 
