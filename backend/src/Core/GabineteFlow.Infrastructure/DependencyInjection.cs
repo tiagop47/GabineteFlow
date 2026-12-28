@@ -40,15 +40,32 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.TryAddScoped<ICallerContextAccessor, NullCallerContextAccessor>();
         services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
+        services.AddScoped<IOrganizationEstablishmentService, Services.OrganizationEstablishmentService>();
+        services.AddScoped<ITeamMemberService, Services.TeamMemberService>();
         services.AddScoped<ITeamAdministrationService, Services.TeamAdministrationService>();
+        services.AddScoped<Services.DocumentTemplateService>();
+        services.AddScoped<IDocumentTemplateService>(sp =>
+            sp.GetRequiredService<Services.DocumentTemplateService>()
+        );
+        services.AddScoped<ISigningRequestService, Services.SigningRequestService>();
+        services.AddScoped<IStaffPinService, Services.StaffPinService>();
+        services.AddScoped<ISigningSessionService, Services.SigningSessionService>();
         services.AddScoped<IDocumentSigningService, Services.DocumentSigningService>();
         services.AddScoped<IBilledTeamAgendaFilter, Services.BilledTeamAgendaFilter>();
-        services.AddScoped<IClinicRepository, ClinicRepository>();
-        services.AddScoped<IWorkspaceCatalogRepository>(sp => sp.GetRequiredService<IClinicRepository>());
-        services.AddScoped<IPatientRepository>(sp => sp.GetRequiredService<IClinicRepository>());
-        services.AddScoped<ICashRegisterRepository>(sp => sp.GetRequiredService<IClinicRepository>());
-        services.AddScoped<IClinicalRecordsRepository>(sp => sp.GetRequiredService<IClinicRepository>());
-        services.AddScoped<IReportsRepository>(sp => sp.GetRequiredService<IClinicRepository>());
+        services.AddScoped<IWorkspaceCatalogRepository, WorkspaceCatalogRepository>();
+        services.AddScoped<IPatientRepository, PatientRepository>();
+        services.AddScoped<Scheduling.Abstractions.IAppointmentRepository, AppointmentRepository>();
+        services.AddScoped<ICashRegisterRepository, CashRegisterRepository>();
+        services.AddScoped<IClinicalRecordsRepository, ClinicalRecordsRepository>();
+        services.AddScoped<IReportsRepository, ReportsRepository>();
+        services.AddScoped<IClinicRepository>(sp => new ClinicRepository(
+            sp.GetRequiredService<IWorkspaceCatalogRepository>(),
+            sp.GetRequiredService<IPatientRepository>(),
+            sp.GetRequiredService<Scheduling.Abstractions.IAppointmentRepository>(),
+            sp.GetRequiredService<ICashRegisterRepository>(),
+            sp.GetRequiredService<IClinicalRecordsRepository>(),
+            sp.GetRequiredService<IReportsRepository>()
+        ));
         services.AddScoped<IXdCustomerLinkRepository, XdCustomerLinkRepository>();
         services.AddScoped<IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<IDatabaseReadiness, DatabaseReadiness>();
@@ -66,6 +83,18 @@ public static class DependencyInjection
         services.AddScoped<ITodayQueries, TodayQueries>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IOnlineBookingRepository, OnlineBookingRepository>();
+        services.AddScoped<IOnlineBookingConfigurationRepository>(sp =>
+            sp.GetRequiredService<IOnlineBookingRepository>()
+        );
+        services.AddScoped<IOnlineBookingPublicCatalogRepository>(sp =>
+            sp.GetRequiredService<IOnlineBookingRepository>()
+        );
+        services.AddScoped<IOnlineBookingRequestsRepository>(sp =>
+            sp.GetRequiredService<IOnlineBookingRepository>()
+        );
+        services.AddScoped<IOnlineBookingPortalRepository>(sp =>
+            sp.GetRequiredService<IOnlineBookingRepository>()
+        );
         services.AddScoped<IOnlineBookingPhotoRepository, OnlineBookingPhotoRepository>();
         services.AddScoped<IPublicNewsRepository, PublicNewsRepository>();
         services.AddScoped<IPatientPrivacyRepository, PatientPrivacyRepository>();

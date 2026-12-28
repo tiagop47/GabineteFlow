@@ -68,12 +68,31 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         Assert.Equal(AppointmentProposalStatus.None, queued.ProposalStatus);
         Assert.Equal(0, queued.ProposalVersion);
 
-        var proposalSlots = await staff.GetFromJsonAsync<PublicSlot[]>(
-            $"/api/online-booking/requests/{queued.Id}/proposal-slots?date={s.Day:yyyy-MM-dd}"
-        );
+        var proposalSlotPath =
+            $"/api/online-booking/requests/{queued.Id}/proposal-slots?date={s.Day:yyyy-MM-dd}";
+        var proposalSlots = await staff.GetFromJsonAsync<PublicSlot[]>(proposalSlotPath);
         Assert.NotNull(proposalSlots);
         Assert.Contains(proposalSlots, slot => slot.StartsAt == s.Slots[1]);
         Assert.Contains(proposalSlots, slot => slot.StartsAt == s.Slots[2]);
+
+        await using (var ownerScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var ownerDb = ownerScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await ownerDb.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE \"Appointments\" SET \"PortalRequestOwnerId\" = {"   "} WHERE \"Id\" = {queued.Id}"
+            );
+            try
+            {
+                using var whitespaceResponse = await staff.GetAsync(proposalSlotPath);
+                Assert.Equal(HttpStatusCode.Conflict, whitespaceResponse.StatusCode);
+            }
+            finally
+            {
+                await ownerDb.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE \"Appointments\" SET \"PortalRequestOwnerId\" = {owner} WHERE \"Id\" = {queued.Id}"
+                );
+            }
+        }
 
         var firstProposal = await ProposeAsync(staff, queued.Id, queued.Version, s.Slots[1]);
         Assert.Equal(AppointmentProposalStatus.Proposed, firstProposal.ProposalStatus);

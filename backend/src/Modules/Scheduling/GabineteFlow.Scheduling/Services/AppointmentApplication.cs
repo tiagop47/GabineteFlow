@@ -13,6 +13,7 @@ using GabineteFlow.Scheduling.Abstractions;
 namespace GabineteFlow.Scheduling.Services;
 
 public sealed class AppointmentApplication(IAppointmentRepository store, TimeProvider clock)
+    : IAppointmentApplication
 {
     public static DateTimeOffset ParseInstant(string? value)
     {

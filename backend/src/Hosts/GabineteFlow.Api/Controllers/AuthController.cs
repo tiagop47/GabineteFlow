@@ -11,7 +11,11 @@ namespace GabineteFlow.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IAuthenticationService service, ClinicContext context) : ControllerBase
+public sealed class AuthController(
+    IAuthenticationService service,
+    ClinicContext context,
+    IEstablishmentDirectory? directory = null
+) : ControllerBase
 {
     [HttpGet("csrf")]
     [AllowAnonymous]
@@ -68,7 +72,6 @@ public sealed class AuthController(IAuthenticationService service, ClinicContext
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(userId))
             return Forbid();
-        var directory = HttpContext.RequestServices.GetService<IEstablishmentDirectory>();
         if (directory is null)
             return StatusCode(503);
         try

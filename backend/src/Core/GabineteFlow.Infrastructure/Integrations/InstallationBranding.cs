@@ -1,16 +1,14 @@
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Infrastructure.Integrations;
 
 /// <summary>The one public fact about the installation: the name the clinic chose to show.</summary>
-public sealed class InstallationBranding(IServiceProvider services) : IInstallationBranding
+public sealed class InstallationBranding(AdminDbContext? admin = null) : IInstallationBranding
 {
     public async Task<string?> GetNameAsync(CancellationToken ct)
     {
-        var admin = services.GetService<AdminDbContext>();
         if (admin is null)
             return null;
         var names = await admin

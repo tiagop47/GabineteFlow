@@ -15,7 +15,7 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class OnlineBookingRepository
+internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
 {
     public async Task<PublicBookingTarget?> FindEnabledBySlugAsync(string slug, CancellationToken ct) =>
         await (

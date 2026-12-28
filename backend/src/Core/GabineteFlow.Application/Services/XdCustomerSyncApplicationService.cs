@@ -9,7 +9,7 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Application.Services;
 
 public sealed class XdCustomerSyncApplicationService(
-    IClinicRepository store,
+    IWorkspaceCatalogRepository store,
     IXdCustomerLinkRepository xdLinks,
     IXdIntegrationService xd,
     TimeProvider clock,

@@ -10,7 +10,7 @@ namespace GabineteFlow.Application.Services;
 
 public sealed class OnlineBookingRequestsService(
     IOnlineBookingRepository booking,
-    IClinicRepository store,
+    IAppointmentApplication appointments,
     ISlotRepository slots,
     TimeProvider clock
 )
@@ -187,12 +187,5 @@ public sealed class OnlineBookingRequestsService(
         int version,
         Guid? existingPatientId,
         CancellationToken ct
-    ) =>
-        new AppointmentApplication(store, clock).ApproveOnlineAsync(
-            context,
-            id,
-            version,
-            ct,
-            existingPatientId
-        );
+    ) => appointments.ApproveOnlineAsync(context, id, version, ct, existingPatientId);
 }

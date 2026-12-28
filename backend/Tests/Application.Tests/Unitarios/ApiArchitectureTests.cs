@@ -133,14 +133,31 @@ public sealed class ApiArchitectureTests
             Assert.DoesNotContain("IHttpContextAccessor", code, StringComparison.Ordinal);
         }
 
-        // ISP guard: API controllers must depend on segregated interfaces, never monolithic clinic facades/repositories.
+        // ISP & DIP guard: API controllers must depend on segregated interfaces and avoid service locator.
         var controllersDir = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api", "Controllers");
         foreach (var path in Directory.EnumerateFiles(controllersDir, "*.cs", SearchOption.AllDirectories))
         {
             var code = File.ReadAllText(path);
             Assert.DoesNotContain("IClinicApplicationService", code, StringComparison.Ordinal);
             Assert.DoesNotContain("IClinicRepository", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("IDocumentSigningService", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("ITeamAdministrationService", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("RequestServices.GetService", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("RequestServices.GetRequiredService", code, StringComparison.Ordinal);
         }
+
+        var signingLockPath = Path.Combine(
+            root,
+            "backend",
+            "src",
+            "Hosts",
+            "GabineteFlow.Api",
+            "Signing",
+            "SigningModeLockMiddleware.cs"
+        );
+        var signingLockCode = File.ReadAllText(signingLockPath);
+        Assert.DoesNotContain("RequestServices.GetRequiredService", signingLockCode, StringComparison.Ordinal);
+        Assert.DoesNotContain("IDocumentSigningService", signingLockCode, StringComparison.Ordinal);
     }
 
     private static string FindRoot()

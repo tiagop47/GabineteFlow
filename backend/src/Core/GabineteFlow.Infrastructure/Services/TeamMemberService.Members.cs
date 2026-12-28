@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-public sealed partial class TeamAdministrationService
+public sealed partial class TeamMemberService
 {
     public async Task<TeamMemberView> CreateAsync(CreateTeamMember request, CancellationToken ct)
     {
@@ -206,7 +206,7 @@ public sealed partial class TeamAdministrationService
         return view;
     }
 
-    private static void EnsureMemberWasNotRemoved(StaffMember member)
+    internal static void EnsureMemberWasNotRemoved(StaffMember member)
     {
         if (member.RemovedAtUtc.HasValue)
             throw new ConflictException(

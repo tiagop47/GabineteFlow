@@ -37,7 +37,7 @@ public sealed class IndexModel(
 
     public string ChartsJson { get; private set; } = "{}";
     public string LabelsJson { get; private set; } = "[]";
-    public AnalyticsSummary? Summary { get; private set; }
+    public AdminAnalyticsSummary? Summary { get; private set; }
     public int? ErrorsLast24Hours { get; private set; }
 
     public async Task OnGetAsync(CancellationToken ct)
@@ -55,7 +55,22 @@ public sealed class IndexModel(
                 ? telemetry.TakeLast(PeriodDays).ToList()
                 : await readService.GetDailyTelemetryAsync(Org, PeriodDays, ct);
 
-        BuildChartData();
+        if (AdminAnalyticsCalculator.Build(Series) is { } chartData)
+        {
+            LabelsJson = JsonSerializer.Serialize(chartData.Labels, CamelCase);
+            ChartsJson = JsonSerializer.Serialize(
+                new
+                {
+                    audit = chartData.Audit,
+                    appointments = chartData.Appointments,
+                    outbox = chartData.Outbox,
+                    patients = chartData.Patients,
+                    cash = chartData.Cash,
+                },
+                CamelCase
+            );
+            Summary = chartData.Summary;
+        }
         try
         {
             ErrorsLast24Hours = (await errorService.GetSummaryAsync(ct)).Last24HoursCount;
@@ -68,64 +83,4 @@ public sealed class IndexModel(
             );
         }
     }
-
-    private void BuildChartData()
-    {
-        if (Series.Count == 0)
-            return;
-
-        var ordered = Series.OrderBy(s => s.Date).ToList();
-
-        var labels = ordered.Select(s => s.Date.ToString("dd/MM")).ToArray();
-        LabelsJson = JsonSerializer.Serialize(labels, CamelCase);
-
-        var appointments = ordered.Select(s => (double)s.AppointmentsCount).ToArray();
-        var auditActions = ordered.Select(s => (double)s.AuditActionsCount).ToArray();
-        var outboxMessages = ordered.Select(s => (double)s.OutboxMessagesCount).ToArray();
-        var patientsCreated = ordered.Select(s => (double)s.PatientsCreatedCount).ToArray();
-        var cashMovements = ordered.Select(s => (double)s.CashMovementsCount).ToArray();
-
-        ChartsJson = JsonSerializer.Serialize(
-            new
-            {
-                audit = auditActions,
-                appointments = appointments,
-                outbox = outboxMessages,
-                patients = patientsCreated,
-                cash = cashMovements,
-            },
-            CamelCase
-        );
-
-        var totalActions = ordered.Sum(s => s.AuditActionsCount);
-        var peak = ordered.MaxBy(s => s.AuditActionsCount)!;
-        Summary = new AnalyticsSummary(
-            totalActions,
-            Math.Round(totalActions / (double)ordered.Count, 1),
-            peak.AuditActionsCount > 0 ? peak.Date : null,
-            peak.AuditActionsCount,
-            ComputeWeekOverWeekChange(auditActions)
-        );
-    }
-
-    private static double? ComputeWeekOverWeekChange(double[] values)
-    {
-        if (values.Length < 14)
-            return null;
-
-        var previousWeek = values[^14..^7].Sum();
-        if (previousWeek == 0)
-            return null;
-
-        var currentWeek = values[^7..].Sum();
-        return Math.Round((currentWeek - previousWeek) / previousWeek * 100, 1);
-    }
-
-    public sealed record AnalyticsSummary(
-        int TotalActions,
-        double AverageDailyActions,
-        DateOnly? PeakDay,
-        int PeakValue,
-        double? WeekOverWeekChange
-    );
 }

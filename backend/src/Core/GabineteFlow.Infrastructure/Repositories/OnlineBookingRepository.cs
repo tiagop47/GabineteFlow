@@ -1,30 +1,44 @@
-using System.Data;
 using System.Text.Json;
-using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Infrastructure.Integrations;
 using GabineteFlow.Persistence.Postgres;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Configuration;
-using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class OnlineBookingRepository(
-    ApplicationDbContext db,
-    ISlotRepository? slots = null,
-    TimeProvider? clock = null
-) : IOnlineBookingRepository
+/// <summary>
+/// Composes the five focused online-booking persistence stores (public catalog, pending requests,
+/// patient portal, pre-intake, and counter-proposals) behind <see cref="IOnlineBookingRepository"/>.
+/// </summary>
+public sealed class OnlineBookingRepository : IOnlineBookingRepository
 {
-    private ISlotRepository Slots => slots ?? new SlotRepository(db, new AgendaAccessContext());
+    private readonly ApplicationDbContext db;
+    private readonly OnlineBookingPublicCatalogStore catalog;
+    private readonly OnlineBookingPendingRequestsStore pending;
+    private readonly OnlineBookingPortalStore portal;
+    private readonly OnlineBookingPreIntakeStore preIntake;
+    private readonly OnlineBookingProposalsStore proposals;
 
-    private DateTimeOffset FreshNow(DateTimeOffset initial)
+    public OnlineBookingRepository(
+        ApplicationDbContext db,
+        ISlotRepository? slots = null,
+        TimeProvider? clock = null
+    )
+    {
+        this.db = db;
+        this.catalog = new OnlineBookingPublicCatalogStore(db);
+        this.pending = new OnlineBookingPendingRequestsStore(db);
+        this.portal = new OnlineBookingPortalStore(db, this.catalog, clock);
+        this.preIntake = new OnlineBookingPreIntakeStore(db, clock);
+        this.proposals = new OnlineBookingProposalsStore(db, slots, clock, this.pending, this.portal);
+    }
+
+    internal static DateTimeOffset FreshNow(TimeProvider? clock, DateTimeOffset initial)
     {
         if (clock is null)
             return initial;
@@ -59,7 +73,7 @@ public sealed partial class OnlineBookingRepository(
             return replay;
         // After the idempotency lock, before any practitioner lock: a time-zone change cannot race the request.
         await AvailabilityRepository.LockClinicAsync(db, clinic, ct);
-        await RequireActiveEstablishmentAsync(clinic, ct);
+        await RequireActiveEstablishmentAsync(db, clinic, ct);
         if (await db.Appointments.CountAsync(x => x.ClinicId == clinic && x.PendingApproval, ct) >= 200)
         {
             // Sweep only a bounded mini-batch when the cap is reached instead of scanning on every submission.
@@ -76,26 +90,11 @@ public sealed partial class OnlineBookingRepository(
         return receipt;
     }
 
-    // Suspension lives in the admin schema on the same database and the leader's update holds
-    // FOR UPDATE on the establishment row until commit. FOR SHARE here waits for that commit and
-    // then sees the new state; concurrent public writers share the lock and never block each other.
-    // A missing row belongs to a standalone clinic, which cannot be suspended; read errors propagate.
-    private async Task RequireActiveEstablishmentAsync(Guid clinic, CancellationToken ct)
-    {
-        await using var admin = new AdminDbContext(
-            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(db.Database.GetDbConnection()).Options
-        );
-        if (db.Database.CurrentTransaction is { } transaction)
-            await admin.Database.UseTransactionAsync(transaction.GetDbTransaction(), ct);
-        var active = await admin
-            .Establishments.AsNoTracking()
-            .Where(x => x.Id == clinic)
-            .ForShare()
-            .Select(x => (bool?)x.Active)
-            .SingleOrDefaultAsync(ct);
-        if (active == false)
-            throw new NotFoundException();
-    }
+    internal static Task RequireActiveEstablishmentAsync(
+        ApplicationDbContext db,
+        Guid clinic,
+        CancellationToken ct
+    ) => AdminEstablishmentStatusReader.RequireActiveAsync(db, clinic, ct);
 
     private async Task<OnlineBookingReceipt?> ReplaySubmissionAsync(
         Guid clinic,
@@ -179,4 +178,194 @@ public sealed partial class OnlineBookingRepository(
             await transaction.CommitAsync(ct);
         return cancelled;
     }
+
+    // Public catalog & settings
+    public Task<PublicBookingTarget?> FindEnabledBySlugAsync(string slug, CancellationToken ct) =>
+        catalog.FindEnabledBySlugAsync(slug, ct);
+
+    public Task<PublicBookingTarget?> FindPublicPageBySlugAsync(string slug, CancellationToken ct) =>
+        catalog.FindPublicPageBySlugAsync(slug, ct);
+
+    public Task<byte[]?> GetCoverImageAsync(Guid clinic, string slug, CancellationToken ct) =>
+        catalog.GetCoverImageAsync(clinic, slug, ct);
+
+    public Task<PublicBookingTarget?> FindPublicAccessBySlugAsync(string slug, CancellationToken ct) =>
+        catalog.FindPublicAccessBySlugAsync(slug, ct);
+
+    public Task<PublicBookingTarget?> FindPortalAccessBySlugAsync(string slug, CancellationToken ct) =>
+        catalog.FindPortalAccessBySlugAsync(slug, ct);
+
+    public Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct) =>
+        catalog.GetSettingsAsync(clinic, ct);
+
+    public Task<PublicHomeContent?> GetEnabledHomeAsync(Guid clinic, string slug, CancellationToken ct) =>
+        catalog.GetEnabledHomeAsync(clinic, slug, ct);
+
+    public Task<IReadOnlyList<PublicStoreRow>> ListPublishedStoresAsync(
+        Guid organizationId,
+        IReadOnlyCollection<Guid> clinicIds,
+        CancellationToken ct
+    ) => catalog.ListPublishedStoresAsync(organizationId, clinicIds, ct);
+
+    public Task SaveSettingsAsync(
+        OnlineBookingSettings settings,
+        bool isNew,
+        ClinicContext context,
+        CancellationToken ct
+    ) => catalog.SaveSettingsAsync(settings, isNew, context, ct);
+
+    public Task<(string Name, string TimeZone)> GetClinicAsync(Guid clinic, CancellationToken ct) =>
+        catalog.GetClinicAsync(clinic, ct);
+
+    public Task<IReadOnlyList<PublicService>> ListServicesAsync(
+        Guid clinic,
+        IReadOnlyList<Guid> ids,
+        CancellationToken ct
+    ) => catalog.ListServicesAsync(clinic, ids, ct);
+
+    public Task<PublicProfile?> GetProfileAsync(Guid clinic, CancellationToken ct) =>
+        catalog.GetProfileAsync(clinic, ct);
+
+    public Task<bool> HasCoverPhotoAsync(Guid clinic, CancellationToken ct) =>
+        catalog.HasCoverPhotoAsync(clinic, ct);
+
+    public Task SaveProfileAsync(
+        PublicProfile profile,
+        bool isNew,
+        ClinicContext context,
+        CancellationToken ct
+    ) => catalog.SaveProfileAsync(profile, isNew, context, ct);
+
+    public Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) => catalog.ListBookablePractitionersAsync(clinic, ct);
+
+    public Task<IReadOnlySet<Guid>> ListPublishedPhotoSubjectIdsAsync(
+        Guid clinic,
+        IReadOnlyCollection<Guid> subjectIds,
+        CancellationToken ct
+    ) => catalog.ListPublishedPhotoSubjectIdsAsync(clinic, subjectIds, ct);
+
+    public Task<IReadOnlyList<PublicPractitioner>> ListPublishedEquipmentForBookingAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) => catalog.ListPublishedEquipmentForBookingAsync(clinic, ct);
+
+    public Task<IReadOnlyList<PublicEquipmentAvailability>> ListPublishedEquipmentStateAsync(
+        Guid clinic,
+        CancellationToken ct
+    ) => catalog.ListPublishedEquipmentStateAsync(clinic, ct);
+
+    // Pending requests
+    public Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(
+        Guid clinic,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => pending.ListPendingAsync(clinic, now, ct);
+
+    public Task<int> CountPendingByPhoneAsync(
+        Guid clinic,
+        string phone,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => pending.CountPendingByPhoneAsync(clinic, phone, now, ct);
+
+    // Patient portal
+    public Task<Guid> CreateUnverifiedPatientAsync(
+        Guid clinic,
+        string name,
+        string phone,
+        string? email,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => portal.CreateUnverifiedPatientAsync(clinic, name, phone, email, now, ct);
+
+    public Task DeactivatePatientAsync(Guid patient, CancellationToken ct) =>
+        portal.DeactivatePatientAsync(patient, ct);
+
+    public Task<PortalBookingRequests> ListPortalRequestsAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        int page,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => portal.ListPortalRequestsAsync(target, ownerId, page, now, ct);
+
+    public Task<IReadOnlyList<PortalSessionPackView>> ListPortalPacksAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        string verifiedEmail,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => portal.ListPortalPacksAsync(target, ownerId, verifiedEmail, now, ct);
+
+    public Task<PortalOwnContact?> GetPortalOwnContactAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        CancellationToken ct
+    ) => portal.GetPortalOwnContactAsync(target, ownerId, ct);
+
+    // Pre-intake
+    public Task<PortalPreIntakeView?> GetPortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => preIntake.GetPortalPreIntakeAsync(target, ownerId, appointmentId, now, ct);
+
+    public Task<PortalPreIntakeView> SavePortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        SavePortalPreIntakeRequest request,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => preIntake.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, now, ct);
+
+    public Task<PortalPreIntakeView> RevokePortalPreIntakeAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int? version,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => preIntake.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, now, ct);
+
+    // Counter-proposals
+    public Task<OnlineRequestSlotTarget?> GetProposalSlotTargetAsync(
+        Guid clinic,
+        Guid appointmentId,
+        CancellationToken ct
+    ) => proposals.GetProposalSlotTargetAsync(clinic, appointmentId, ct);
+
+    public Task<PendingOnlineRequest> ProposeAsync(
+        ClinicContext context,
+        Guid appointmentId,
+        int version,
+        DateTimeOffset proposedStart,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => proposals.ProposeAsync(context, appointmentId, version, proposedStart, now, ct);
+
+    public Task<PortalBookingRequest> AcceptProposalAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int proposalVersion,
+        DateTimeOffset now,
+        Func<CancellationToken, Task<bool>> isLicensed,
+        CancellationToken ct
+    ) => proposals.AcceptProposalAsync(target, ownerId, appointmentId, proposalVersion, now, isLicensed, ct);
+
+    public Task<PortalBookingRequest> DeclineProposalAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        int proposalVersion,
+        DateTimeOffset now,
+        Func<CancellationToken, Task<bool>> isLicensed,
+        CancellationToken ct
+    ) => proposals.DeclineProposalAsync(target, ownerId, appointmentId, proposalVersion, now, isLicensed, ct);
 }

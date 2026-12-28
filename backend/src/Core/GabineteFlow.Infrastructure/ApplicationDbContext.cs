@@ -107,24 +107,12 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     {
         foreach (var entry in ChangeTracker.Entries())
         {
-            if (entry.Entity is AuditEntry && entry.State is EntityState.Modified or EntityState.Deleted)
-                throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    "A auditoria é imutável: não pode ser alterada nem eliminada."
-                );
             if (
-                entry.Entity is SessionPackLedgerEntry
+                entry.Entity is IImmutableRecord immutable
                 && entry.State is EntityState.Modified or EntityState.Deleted
             )
                 throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    "O extrato de sessões é imutável: não pode ser alterado nem eliminado."
-                );
-            // Signed proofs and revocation events are evidence: never changed after insertion.
-            if (
-                entry.Entity is SignedDocument or DocumentRevocation
-                && entry.State is EntityState.Modified or EntityState.Deleted
-            )
-                throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    "A prova assinada é imutável: não pode ser alterada nem eliminada."
+                    immutable.ImmutabilityViolationMessage
                 );
             if (
                 entry.Entity is IFiscalHistory && entry.State == EntityState.Deleted
@@ -133,24 +121,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
                 throw new GabineteFlow.Domain.Exceptions.DomainException(
                     "O histórico fiscal não pode ser eliminado e os seus eventos são imutáveis."
                 );
-            if (entry.Entity is DocumentTemplateVersion && entry.State == EntityState.Deleted)
+            if (entry.State == EntityState.Deleted && entry.Entity is INonDeletableEntity protectedEntity)
                 throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    "As versões publicadas de documentos não podem ser eliminadas."
-                );
-            if (
-                entry.State == EntityState.Deleted
-                && entry.Entity
-                    is ClinicEntity
-                        or Clinic
-                        or Patient
-                        or StaffMember
-                        or ClinicOrganization
-                        or PractitionerStaffLink
-                        or AppUser
-                        or GabineteFlow.Scheduling.Availability.PractitionerAvailability
-            )
-                throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    "A eliminação física de registos não é permitida. Desative ou arquive para conservar a rastreabilidade."
+                    protectedEntity.DeletionViolationMessage
                 );
         }
     }

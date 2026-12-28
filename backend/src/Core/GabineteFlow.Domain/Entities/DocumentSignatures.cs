@@ -33,8 +33,10 @@ public enum DocumentRevocationScope
 
 /// <summary>One immutable published revision of an organization's document text. Publishing a new revision
 /// retires the previous one; requests and proofs keep pointing at the exact revision they used.</summary>
-public sealed class DocumentTemplateVersion
+public sealed class DocumentTemplateVersion : INonDeletableEntity
 {
+    string INonDeletableEntity.DeletionViolationMessage =>
+        "As versões publicadas de documentos não podem ser eliminadas.";
     private DocumentTemplateVersion() { }
 
     public DocumentTemplateVersion(
@@ -241,8 +243,10 @@ public sealed class SigningRequest : ClinicEntity
 
 /// <summary>Immutable proof: exact rendered text, its SHA-256, the confirmed options, the signer's name and the
 /// drawn strokes. Revocation is a separate event; nothing here changes after insertion.</summary>
-public sealed class SignedDocument : ClinicEntity
+public sealed class SignedDocument : ClinicEntity, IImmutableRecord
 {
+    string IImmutableRecord.ImmutabilityViolationMessage =>
+        "A prova assinada é imutável: não pode ser alterada nem eliminada.";
     private SignedDocument() { }
 
     public SignedDocument(
@@ -317,8 +321,10 @@ public sealed class SignedDocument : ClinicEntity
 
 /// <summary>Revocation event of a signed consent. The proof stays intact; the effective state is proof minus
 /// revocations.</summary>
-public sealed class DocumentRevocation : ClinicEntity
+public sealed class DocumentRevocation : ClinicEntity, IImmutableRecord
 {
+    string IImmutableRecord.ImmutabilityViolationMessage =>
+        "A prova assinada é imutável: não pode ser alterada nem eliminada.";
     private DocumentRevocation() { }
 
     public DocumentRevocation(

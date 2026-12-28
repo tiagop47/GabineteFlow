@@ -51,12 +51,12 @@ public sealed class EquipmentAvailabilityCatalogTests
             .Setup(x => x.ListBookablePractitionersAsync(clinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync(practitioners);
 
-        var clinicRepo = new Mock<IClinicRepository>(MockBehavior.Loose);
+        var appointments = new Mock<IAppointmentApplication>(MockBehavior.Loose);
         var slots = new Mock<ISlotRepository>(MockBehavior.Strict);
 
         var sut = new OnlineBookingPublicCatalogService(
             booking.Object,
-            clinicRepo.Object,
+            appointments.Object,
             slots.Object,
             new FixedTime(now)
         );

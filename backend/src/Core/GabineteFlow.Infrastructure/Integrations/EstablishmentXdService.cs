@@ -1,5 +1,6 @@
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
+using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
@@ -7,6 +8,7 @@ using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -36,49 +38,46 @@ public sealed class EstablishmentXdService(
         }
     }
 
-    private IXdIntegrationService ResolveService()
+    private async Task<IXdIntegrationService> GetServiceAsync(CancellationToken ct)
     {
-        if (resolvedService is not null)
-            return resolvedService;
+        try
+        {
+            return await ResolveServiceAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Do not cache transient resolution failures as unconfigured for the rest of the scope.
+            LogResolutionFailure(ex);
+            return new UnavailableXdService();
+        }
+    }
 
-        if (context.ClinicId == Guid.Empty)
-            return resolvedService = new UnavailableXdService();
+    private IQueryable<IntegrationConnection> QueryIntegration(AdminDbContext adminDb) =>
+        from map in adminDb.EstablishmentIntegrations
+        join conn in adminDb.IntegrationConnections on map.IntegrationConnectionId equals conn.Id
+        join establishment in adminDb.Establishments on map.EstablishmentId equals establishment.Id
+        where
+            map.EstablishmentId == context.ClinicId
+            && conn.Provider == IntegrationProvider.Xd
+            && conn.Status != "Archived"
+            && conn.OrganizationId == establishment.OrganizationId
+            && establishment.Active
+        select conn;
 
-        using var scope = scopeFactory.CreateScope();
-        var adminDb = scope.ServiceProvider.GetService<AdminDbContext>();
-        var integration = adminDb is null
-            ? null
-            : (
-                from map in adminDb.EstablishmentIntegrations
-                join conn in adminDb.IntegrationConnections on map.IntegrationConnectionId equals conn.Id
-                join establishment in adminDb.Establishments on map.EstablishmentId equals establishment.Id
-                where
-                    map.EstablishmentId == context.ClinicId
-                    && conn.Provider == IntegrationProvider.Xd
-                    && conn.Status != "Archived"
-                    && conn.OrganizationId == establishment.OrganizationId
-                    && establishment.Active
-                select conn
-            ).FirstOrDefault();
-
-        if (integration is null)
-            return resolvedService = new UnavailableXdService();
-
-        var modules = scope.ServiceProvider.GetService<IOrganizationModules>();
-        if (
-            modules is null
-            || !modules
-                .HasModuleAsync(integration.OrganizationId, ModuleCatalog.XdSync, CancellationToken.None)
-                .GetAwaiter()
-                .GetResult()
-        )
-            return resolvedService = new UnavailableXdService();
-
+    private IXdIntegrationService BuildAdapter(
+        IntegrationConnection integration,
+        IntegrationSecretProtection secretProtection
+    )
+    {
         var config =
             IntegrationConfigSerializer.DeserializeXd(
                 integration.EncryptedConfiguration,
                 integration.OrganizationId,
-                scope.ServiceProvider.GetRequiredService<IntegrationSecretProtection>()
+                secretProtection
             ) ?? throw new InvalidOperationException("Stored XD configuration is unreadable.");
         if (string.IsNullOrWhiteSpace(config.Host) || string.IsNullOrWhiteSpace(config.User))
             return resolvedService = new UnavailableXdService();
@@ -100,6 +99,65 @@ public sealed class EstablishmentXdService(
         );
     }
 
+    private IXdIntegrationService ResolveService()
+    {
+        if (resolvedService is not null)
+            return resolvedService;
+
+        if (context.ClinicId == Guid.Empty)
+            return resolvedService = new UnavailableXdService();
+
+        using var scope = scopeFactory.CreateScope();
+        var adminDb = scope.ServiceProvider.GetService<AdminDbContext>();
+        var integration = adminDb is null ? null : QueryIntegration(adminDb).FirstOrDefault();
+
+        if (integration is null)
+            return resolvedService = new UnavailableXdService();
+
+        var modules = scope.ServiceProvider.GetService<IOrganizationModules>();
+        if (
+            modules is null
+            || !modules
+                .HasModuleAsync(integration.OrganizationId, ModuleCatalog.XdSync, CancellationToken.None)
+                .GetAwaiter()
+                .GetResult()
+        )
+            return resolvedService = new UnavailableXdService();
+
+        return BuildAdapter(
+            integration,
+            scope.ServiceProvider.GetRequiredService<IntegrationSecretProtection>()
+        );
+    }
+
+    private async Task<IXdIntegrationService> ResolveServiceAsync(CancellationToken ct)
+    {
+        if (resolvedService is not null)
+            return resolvedService;
+
+        if (context.ClinicId == Guid.Empty)
+            return resolvedService = new UnavailableXdService();
+
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var adminDb = scope.ServiceProvider.GetService<AdminDbContext>();
+        var integration = adminDb is null ? null : await QueryIntegration(adminDb).FirstOrDefaultAsync(ct);
+
+        if (integration is null)
+            return resolvedService = new UnavailableXdService();
+
+        var modules = scope.ServiceProvider.GetService<IOrganizationModules>();
+        if (
+            modules is null
+            || !await modules.HasModuleAsync(integration.OrganizationId, ModuleCatalog.XdSync, ct)
+        )
+            return resolvedService = new UnavailableXdService();
+
+        return BuildAdapter(
+            integration,
+            scope.ServiceProvider.GetRequiredService<IntegrationSecretProtection>()
+        );
+    }
+
     private void LogResolutionFailure(Exception ex) =>
         logger.LogWarning(
             "Falha ao resolver integração XD do estabelecimento {ClinicId}: {ErrorType}",
@@ -111,31 +169,39 @@ public sealed class EstablishmentXdService(
 
     public XdCapabilities Capabilities => GetService().Capabilities;
 
-    public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
-        GetService().GetArticleCatalogAsync(ct);
+    public async Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
+        await (await GetServiceAsync(ct)).GetArticleCatalogAsync(ct);
 
-    public Task<XdContactWriteResult> WriteCustomerContactAsync(
+    public async Task<XdContactWriteResult> WriteCustomerContactAsync(
         int customerId,
         string customerKey,
         XdContactField field,
         string? expected,
         string value,
         CancellationToken ct
-    ) => GetService().WriteCustomerContactAsync(customerId, customerKey, field, expected, value, ct);
+    ) =>
+        await (await GetServiceAsync(ct)).WriteCustomerContactAsync(
+            customerId,
+            customerKey,
+            field,
+            expected,
+            value,
+            ct
+        );
 
-    public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
+    public async Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,
         int afterId,
         CancellationToken ct
-    ) => GetService().SearchCustomersAsync(query, afterId, ct);
+    ) => await (await GetServiceAsync(ct)).SearchCustomersAsync(query, afterId, ct);
 
-    public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
-        GetService().GetAllCustomersAsync(ct);
+    public async Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
+        await (await GetServiceAsync(ct)).GetAllCustomersAsync(ct);
 
-    public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) =>
-        GetService().GetCustomerAsync(id, ct);
+    public async Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) =>
+        await (await GetServiceAsync(ct)).GetCustomerAsync(id, ct);
 
-    public Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
+    public async Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
         IReadOnlyCollection<string> customerKeys,
         CancellationToken ct
     )
@@ -144,7 +210,11 @@ public sealed class EstablishmentXdService(
         IXdIntegrationService xd;
         try
         {
-            xd = ResolveService();
+            xd = await ResolveServiceAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -153,24 +223,24 @@ public sealed class EstablishmentXdService(
             LogResolutionFailure(ex);
             throw new XdUnavailableException();
         }
-        return xd.GetCustomerBirthdaysAsync(customerKeys, ct);
+        return await xd.GetCustomerBirthdaysAsync(customerKeys, ct);
     }
 
-    public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
-        GetService().GetDailyTotalsAsync(date, ct);
+    public async Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
+        await (await GetServiceAsync(ct)).GetDailyTotalsAsync(date, ct);
 
-    public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct) =>
-        GetService().GetEmployeesAsync(ct);
+    public async Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct) =>
+        await (await GetServiceAsync(ct)).GetEmployeesAsync(ct);
 
-    public Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
+    public async Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
         DateOnly date,
         CancellationToken ct
-    ) => GetService().GetDailyTotalsByEmployeeAsync(date, ct);
+    ) => await (await GetServiceAsync(ct)).GetDailyTotalsByEmployeeAsync(date, ct);
 
-    public Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
+    public async Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
         IReadOnlyCollection<string> customerKeys,
         DateOnly from,
         DateOnly to,
         CancellationToken ct
-    ) => GetService().GetBilledDaysAsync(customerKeys, from, to, ct);
+    ) => await (await GetServiceAsync(ct)).GetBilledDaysAsync(customerKeys, from, to, ct);
 }

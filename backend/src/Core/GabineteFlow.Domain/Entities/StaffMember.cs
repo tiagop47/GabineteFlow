@@ -1,6 +1,6 @@
 namespace GabineteFlow.Domain.Entities;
 
-public sealed class StaffMember
+public sealed class StaffMember : INonDeletableEntity
 {
     private StaffMember() { }
 
