@@ -7,8 +7,7 @@ public sealed partial class TeamMemberService
 {
     private TeamAssignmentCoordinator? assignments;
 
-    private TeamAssignmentCoordinator Assignments =>
-        assignments ??= new(db, scope, clock, Audit, ViewAsync);
+    private TeamAssignmentCoordinator Assignments => assignments ??= new(db, scope, clock, Audit, ViewAsync);
 
     public Task<TeamMemberView> AssignAsync(
         Guid id,

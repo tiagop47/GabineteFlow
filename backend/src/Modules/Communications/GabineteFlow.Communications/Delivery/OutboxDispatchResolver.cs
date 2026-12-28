@@ -274,7 +274,9 @@ internal static class OutboxDispatchResolver
         if (appointment is null)
             return ResolvedRecipient.Deny("consulta inexistente");
 
-        var retryDeadline = OutboxProcessor.HasMandatorySmsDeadline(message) ? appointment.StartsAt : (DateTimeOffset?)null;
+        var retryDeadline = OutboxProcessor.HasMandatorySmsDeadline(message)
+            ? appointment.StartsAt
+            : (DateTimeOffset?)null;
         if (
             ValidateAppointmentState(message, appointment.Status, appointment.StartsAt, now) is { } stateError
         )

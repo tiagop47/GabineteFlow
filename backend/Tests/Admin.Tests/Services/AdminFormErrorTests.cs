@@ -136,9 +136,7 @@ public sealed class AdminFormErrorTests
                 x.ExecuteInTransactionAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>())
             )
             .ThrowsAsync(
-                new AdminConflictException(
-                    "A empresa foi alterada entretanto. Recarregue a página e repita."
-                )
+                new AdminConflictException("A empresa foi alterada entretanto. Recarregue a página e repita.")
             );
         var context = new DefaultHttpContext();
         var page = new SupportModel(

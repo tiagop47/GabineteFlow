@@ -41,6 +41,7 @@ public sealed class AppointmentRepository(
 
     public Task<Practitioner?> GetPractitionerAsync(Guid clinic, Guid id, CancellationToken ct) =>
         db.Practitioners.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct);
+
     public async Task<CreatedAppointment?> ReplayAsync(
         ClinicContext context,
         string key,

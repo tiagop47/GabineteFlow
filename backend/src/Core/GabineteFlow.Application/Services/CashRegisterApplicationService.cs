@@ -22,6 +22,7 @@ public sealed class CashRegisterApplicationService(
         TimeProvider clock
     )
         : this(store, store, store, xd, clock) { }
+
     public async Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
         CreateCashMovement request,

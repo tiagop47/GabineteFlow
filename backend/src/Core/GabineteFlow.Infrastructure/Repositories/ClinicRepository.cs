@@ -224,7 +224,8 @@ public sealed class ClinicRepository : IClinicRepository
         string hash,
         Func<Patient, Service, Practitioner, Appointment> build,
         CancellationToken ct
-    ) => appointments.AddAppointmentAsync(context, patientId, serviceId, practitionerId, key, hash, build, ct);
+    ) =>
+        appointments.AddAppointmentAsync(context, patientId, serviceId, practitionerId, key, hash, build, ct);
 
     public Task<AppointmentView> ApproveOnlineAppointmentAsync(
         ClinicContext context,

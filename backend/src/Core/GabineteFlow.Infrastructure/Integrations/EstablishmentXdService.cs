@@ -226,8 +226,10 @@ public sealed class EstablishmentXdService(
         return await xd.GetCustomerBirthdaysAsync(customerKeys, ct);
     }
 
-    public async Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
-        await (await GetServiceAsync(ct)).GetDailyTotalsAsync(date, ct);
+    public async Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(
+        DateOnly date,
+        CancellationToken ct
+    ) => await (await GetServiceAsync(ct)).GetDailyTotalsAsync(date, ct);
 
     public async Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct) =>
         await (await GetServiceAsync(ct)).GetEmployeesAsync(ct);

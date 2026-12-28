@@ -57,6 +57,7 @@ public sealed partial class SigningRequestService(
         DocumentSigningSupport.Copy(x, clinicName);
 
     private sealed record StaffRef(Guid Id, string UserId);
+
     // ---------------------------------------------------------------- requests (team)
 
     public async Task<SigningRequestCreated> CreateRequestAsync(

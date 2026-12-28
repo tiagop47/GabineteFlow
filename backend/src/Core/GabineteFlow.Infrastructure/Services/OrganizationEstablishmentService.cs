@@ -26,6 +26,7 @@ public sealed class OrganizationEstablishmentService(
         scope.LockOrganizationAsync(admin, ct);
 
     private void Audit(string action, Guid id) => scope.Audit(action, id);
+
     public async Task<OrganizationEstablishmentView> CreateEstablishmentAsync(
         CreateOrganizationEstablishment request,
         CancellationToken ct

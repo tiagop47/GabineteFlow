@@ -4,6 +4,7 @@ public sealed class AuditEntry : ClinicEntity, IImmutableRecord
 {
     string IImmutableRecord.ImmutabilityViolationMessage =>
         "A auditoria é imutável: não pode ser alterada nem eliminada.";
+
     private AuditEntry() { }
 
     public AuditEntry(Guid clinicId, string actorId, string action, Guid resourceId, DateTimeOffset at)

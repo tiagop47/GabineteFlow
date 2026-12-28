@@ -156,7 +156,11 @@ public sealed class ApiArchitectureTests
             "SigningModeLockMiddleware.cs"
         );
         var signingLockCode = File.ReadAllText(signingLockPath);
-        Assert.DoesNotContain("RequestServices.GetRequiredService", signingLockCode, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "RequestServices.GetRequiredService",
+            signingLockCode,
+            StringComparison.Ordinal
+        );
         Assert.DoesNotContain("IDocumentSigningService", signingLockCode, StringComparison.Ordinal);
     }
 
