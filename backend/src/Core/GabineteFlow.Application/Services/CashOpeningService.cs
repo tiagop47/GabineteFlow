@@ -6,7 +6,7 @@ namespace GabineteFlow.Application.Services;
 
 public sealed class CashOpeningService(
     ICashOpeningRepository store,
-    IClinicRepository clinics,
+    IWorkspaceCatalogRepository clinics,
     TimeProvider clock
 )
 {

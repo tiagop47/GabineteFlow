@@ -7,7 +7,7 @@ namespace GabineteFlow.Application.Services;
 /// <summary>Equipment usage over a recent period; the clinic timezone defines the day boundaries.</summary>
 public sealed class EquipmentUtilizationService(
     IEquipmentRepository store,
-    IClinicRepository clinicStore,
+    IWorkspaceCatalogRepository clinicStore,
     TimeProvider clock
 )
 {
