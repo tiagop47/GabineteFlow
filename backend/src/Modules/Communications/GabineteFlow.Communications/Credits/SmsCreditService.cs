@@ -88,6 +88,22 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         );
     }
 
+    public async Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId)>> ListPendingRefundsAsync(
+        DbContext db,
+        int batchSize,
+        CancellationToken ct
+    ) =>
+        (
+            await PendingRefunds(db)
+                .OrderBy(x => x.FailedAt ?? x.CreatedAt)
+                .ThenBy(x => x.Id)
+                .Select(x => new { x.OrganizationId, x.Id })
+                .Take(batchSize)
+                .ToListAsync(ct)
+        )
+            .Select(x => (x.OrganizationId, x.Id))
+            .ToArray();
+
     internal static IQueryable<OutboxMessage> PendingRefunds(DbContext db)
     {
         var ledger = db.Set<SmsLedgerEntry>();

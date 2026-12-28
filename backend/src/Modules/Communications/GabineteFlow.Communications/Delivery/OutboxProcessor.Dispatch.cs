@@ -63,7 +63,19 @@ internal sealed partial class OutboxProcessor
         }
         finally
         {
-            await CompleteDispatchAsync(db, item, attempt, attempted);
+            try
+            {
+                await CompleteDispatchAsync(db, item, attempt, attempted);
+            }
+            finally
+            {
+                // A failed persistence step does not undo a provider attempt.
+                if (attempted)
+                    CommunicationsTelemetry.DispatchAttempts.Add(
+                        1,
+                        new KeyValuePair<string, object?>("channel", item.Channel)
+                    );
+            }
         }
     }
 
@@ -88,7 +100,7 @@ internal sealed partial class OutboxProcessor
         );
     }
 
-    private sealed class DispatchAttempt(
+    internal sealed class DispatchAttempt(
         OutboxMessage message,
         ISmsCredits credits,
         IRecipientCooldown cooldown,
@@ -231,7 +243,14 @@ internal sealed partial class OutboxProcessor
             return null;
         }
 
-        var context = await ResolveAsync(services, db, message, clock.GetUtcNow(), channelReady, ct);
+        var context = await OutboxDispatchResolver.ResolveAsync(
+            services,
+            db,
+            message,
+            clock.GetUtcNow(),
+            channelReady,
+            ct
+        );
         if (context.Denied == "quiet_hours")
         {
             message.Postpone(clock.GetUtcNow().AddMinutes(30));
@@ -352,14 +371,14 @@ internal sealed partial class OutboxProcessor
             : 0;
         if (sms && cost is < 1 or > int.MaxValue)
         {
-            RejectBeforeProvider(attempt, "custo do SMS fora do intervalo");
+            SendFence.RejectBeforeProvider(attempt, "custo do SMS fora do intervalo");
             return null;
         }
         var reserved = (int)cost;
         var quotaUnits = sms ? reserved : 1;
         if (sms && attempt.Safeguards.ExceedsDailyLimit(message.Channel, quotaUnits))
         {
-            RejectBeforeProvider(attempt, "custo do SMS acima do limite diário");
+            SendFence.RejectBeforeProvider(attempt, "custo do SMS acima do limite diário");
             return null;
         }
         if (
