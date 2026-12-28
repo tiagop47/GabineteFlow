@@ -73,12 +73,15 @@ Para servir o frontend em desenvolvimento, consultar [`frontend/README.md`](fron
 
 ## Validação e testes
 
-```powershell
-# Gate rápido (alterações locais)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Rapido
+O pipeline completo corre automaticamente no GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): auditoria de dependências, formatação, lint, Vitest, integração PostgreSQL 18 / MariaDB 10.11 e testes VPS.
 
-# Gate integral (dependências, formatação, lint, Vitest, integração PostgreSQL/MariaDB em RAM e VPS)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1
+```powershell
+# Backend (unitários e arquitetura)
+dotnet test backend/Tests/Domain.Tests/Domain.Tests.csproj
+dotnet test backend/Tests/Application.Tests/Application.Tests.csproj
+
+# Frontend (dentro de frontend/)
+npm run lint && npm test
 ```
 
 ---
