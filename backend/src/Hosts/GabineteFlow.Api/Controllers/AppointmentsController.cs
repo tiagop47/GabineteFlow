@@ -15,7 +15,8 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/appointments")]
 [Authorize(Policy = "Clinic")]
 public sealed class AppointmentsController(
-    IClinicApplicationService service,
+    IAppointmentApplicationService appointments,
+    IPatientApplicationService patients,
     ClinicContext context,
     PatientPrivacyService privacy,
     SessionPacksApplicationService packs,
@@ -45,9 +46,9 @@ public sealed class AppointmentsController(
     {
         if (string.IsNullOrWhiteSpace(query) || query.Trim().Length < 2)
             return Ok(Array.Empty<PatientOptionView>());
-        var patients = await service.SearchPatientsAsync(context.ClinicId, query, 1, ct);
+        var patientsResult = await patients.SearchPatientsAsync(context.ClinicId, query, 1, ct);
         return Ok(
-            patients
+            patientsResult
                 .Where(x => x.Active)
                 .Take(20)
                 .Select(x => new PatientOptionView(x.Id, x.Name, x.Active))
@@ -62,7 +63,7 @@ public sealed class AppointmentsController(
         CancellationToken ct
     )
     {
-        var created = await service.ScheduleAsync(
+        var created = await appointments.ScheduleAsync(
             context,
             request,
             Request.Headers["Idempotency-Key"].ToString(),
@@ -89,7 +90,7 @@ public sealed class AppointmentsController(
             enrich
             && HttpContext.Features.Get<EstablishmentExecutionContext>() is { } tenant
             && ModuleCatalog.IsLicensed(tenant.ActiveModules, ModuleCatalog.XdSync);
-        var result = await service.GetAppointmentAsync(context.ClinicId, id, canEnrich, ct);
+        var result = await appointments.GetAppointmentAsync(context.ClinicId, id, canEnrich, ct);
         if (enrich && !canEnrich)
             result = result with { Xd = new("NotAvailable", null, null) };
         SetVersion(result.Appointment.Version);
@@ -113,7 +114,7 @@ public sealed class AppointmentsController(
         CancellationToken ct
     )
     {
-        var items = await service.ListAppointmentsAsync(context.ClinicId, from, to, patientId, ct);
+        var items = await appointments.ListAppointmentsAsync(context.ClinicId, from, to, patientId, ct);
         return access?.OwnAgendaOnly == true ? Ok(items.Select(PersonalView).ToArray()) : Ok(items);
     }
 
@@ -151,7 +152,7 @@ public sealed class AppointmentsController(
     [Authorize(Roles = "Admin,Reception")]
     public async Task<ActionResult<AppointmentView>> AuthorizeClinicalAccess(Guid id, CancellationToken ct)
     {
-        var result = await service.AuthorizeClinicalAccessAsync(context, id, Version(), ct);
+        var result = await appointments.AuthorizeClinicalAccessAsync(context, id, Version(), ct);
         SetVersion(result.Version);
         return Ok(result);
     }
@@ -160,7 +161,7 @@ public sealed class AppointmentsController(
     [Authorize(Roles = "Admin,Reception")]
     public async Task<ActionResult<AppointmentResponse>> SettleFree(Guid id, CancellationToken ct)
     {
-        var result = await service.SettleFreeAppointmentAsync(context, id, Version(), ct);
+        var result = await appointments.SettleFreeAppointmentAsync(context, id, Version(), ct);
         SetVersion(result.Version);
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
@@ -192,7 +193,14 @@ public sealed class AppointmentsController(
         CancellationToken ct
     )
     {
-        var result = await service.RecordAttendanceAsync(context, id, Version(), request.State, false, ct);
+        var result = await appointments.RecordAttendanceAsync(
+            context,
+            id,
+            Version(),
+            request.State,
+            false,
+            ct
+        );
         SetVersion(result.Version);
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
@@ -203,7 +211,7 @@ public sealed class AppointmentsController(
     [EmployeeAccess(EmployeeOperation.ReceiveClient)]
     public async Task<ActionResult<PersonalAppointmentView>> Arrival(Guid id, CancellationToken ct)
     {
-        var result = await service.RecordAttendanceAsync(context, id, Version(), "Arrived", true, ct);
+        var result = await appointments.RecordAttendanceAsync(context, id, Version(), "Arrived", true, ct);
         SetVersion(result.Version);
         // Reception assistance never discloses notes, prices or payment records to a colleague.
         return Ok(PersonalView(result));
@@ -235,7 +243,7 @@ public sealed class AppointmentsController(
         CancellationToken ct
     )
     {
-        var result = await service.TransitionAsync(context, id, Version(), status, ct);
+        var result = await appointments.TransitionAsync(context, id, Version(), status, ct);
         if (status == AppointmentStatus.Cancelled && notificationOutcome is not null)
         {
             var outcome = notificationOutcome.TakeCancelled(result.Id);
@@ -259,7 +267,7 @@ public sealed class AppointmentsController(
         CancellationToken ct
     )
     {
-        var result = await service.RescheduleAsync(context, id, Version(), request, ct);
+        var result = await appointments.RescheduleAsync(context, id, Version(), request, ct);
         if (notificationOutcome is not null)
         {
             var outcome = notificationOutcome.TakeRescheduled(result.Id);

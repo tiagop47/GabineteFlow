@@ -9,7 +9,7 @@ namespace GabineteFlow.Application.Services;
 /// the next free start reuses the internal slot search, so cleanup and practitioner rules stay identical.</summary>
 public sealed class EquipmentBoardService(
     IEquipmentRepository store,
-    IClinicRepository clinicStore,
+    IWorkspaceCatalogRepository clinicStore,
     ISlotRepository slots,
     AgendaAccessContext scope,
     TimeProvider clock

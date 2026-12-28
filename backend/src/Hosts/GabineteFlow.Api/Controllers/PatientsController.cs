@@ -13,7 +13,8 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/patients")]
 [Authorize(Policy = "Clinic")]
 public sealed class PatientsController(
-    IClinicApplicationService service,
+    IPatientApplicationService patients,
+    IXdCustomerApplicationService xdCustomers,
     PatientPrivacyService privacy,
     ClinicContext context
 ) : ControllerBase
@@ -27,7 +28,7 @@ public sealed class PatientsController(
         if (request.Archived && !User.IsInRole("Admin"))
             return Forbid();
         return Ok(
-            await service.PatientsPageAsync(
+            await patients.PatientsPageAsync(
                 context.ClinicId,
                 request.Query,
                 request.Page,
@@ -50,7 +51,7 @@ public sealed class PatientsController(
     {
         if (archived && !User.IsInRole("Admin"))
             return Forbid();
-        return Ok(await service.PatientsPageAsync(context.ClinicId, query, page, pageSize, ct, archived));
+        return Ok(await patients.PatientsPageAsync(context.ClinicId, query, page, pageSize, ct, archived));
     }
 
     // Deprecated for queries carrying personal data in URLs; kept for compatibility.
@@ -59,11 +60,11 @@ public sealed class PatientsController(
         [FromQuery] string? query,
         [FromQuery] int? page,
         CancellationToken ct
-    ) => Ok(await service.SearchPatientsAsync(context.ClinicId, query, page, ct));
+    ) => Ok(await patients.SearchPatientsAsync(context.ClinicId, query, page, ct));
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<PatientView>> Get(Guid id, CancellationToken ct) =>
-        Ok(await service.GetPatientAsync(context.ClinicId, id, ct));
+        Ok(await patients.GetPatientAsync(context.ClinicId, id, ct));
 
     [HttpGet("{id:guid}/appointments")]
     public async Task<ActionResult<PagedResult<PatientAppointmentHistoryItem>>> History(
@@ -71,14 +72,14 @@ public sealed class PatientsController(
         CancellationToken ct,
         int page = 1,
         int pageSize = 20
-    ) => Ok(await service.PatientAppointmentHistoryAsync(context.ClinicId, id, page, pageSize, ct));
+    ) => Ok(await patients.PatientAppointmentHistoryAsync(context.ClinicId, id, page, pageSize, ct));
 
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<PatientView>> Update(
         Guid id,
         UpdatePatient request,
         CancellationToken ct
-    ) => Ok(await service.UpdatePatientAsync(context, id, request, ct));
+    ) => Ok(await patients.UpdatePatientAsync(context, id, request, ct));
 
     [HttpPut("{id:guid}/active")]
     [Authorize(Policy = "Admin")]
@@ -86,13 +87,13 @@ public sealed class PatientsController(
         Guid id,
         ChangeActive request,
         CancellationToken ct
-    ) => Ok(await service.SetPatientActiveAsync(context, id, request, ct));
+    ) => Ok(await patients.SetPatientActiveAsync(context, id, request, ct));
 
     [HttpPost]
     [GabineteFlow.Api.Team.EmployeeAccess(GabineteFlow.Api.Team.EmployeeOperation.CreatePatient)]
     public async Task<ActionResult<PatientView>> Create(CreatePatient request, CancellationToken ct)
     {
-        var patient = await service.CreatePatientAsync(context, request, ct);
+        var patient = await patients.CreatePatientAsync(context, request, ct);
         return Created($"/api/patients/{patient.Id}", patient);
     }
 
@@ -100,7 +101,7 @@ public sealed class PatientsController(
     [RequireModule(ModuleCatalog.XdSync)]
     public async Task<ActionResult<PatientView>> Import(XdCustomerRequest request, CancellationToken ct)
     {
-        var patient = await service.ImportPatientAsync(context, request.CustomerId, ct);
+        var patient = await xdCustomers.ImportPatientAsync(context, request.CustomerId, ct);
         return Created($"/api/patients/{patient.Id}", patient);
     }
 
@@ -108,7 +109,7 @@ public sealed class PatientsController(
     [RequireModule(ModuleCatalog.XdSync)]
     public async Task<IActionResult> Link(Guid id, XdCustomerRequest request, CancellationToken ct)
     {
-        await service.LinkPatientAsync(context, id, request.CustomerId, ct);
+        await xdCustomers.LinkPatientAsync(context, id, request.CustomerId, ct);
         return NoContent();
     }
 
