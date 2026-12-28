@@ -44,7 +44,7 @@ id_rsa*
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
-backend/src/GabineteFlow.Api/wwwroot/
+backend/src/Hosts/GabineteFlow.Api/wwwroot/
 .e2e-config.json
 npm-debug.log*
 yarn-debug.log*

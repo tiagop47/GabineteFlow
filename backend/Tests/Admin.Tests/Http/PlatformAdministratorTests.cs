@@ -1,6 +1,6 @@
 using System.Security.Claims;
-using GabineteFlow.Admin.Api.Security;
 using GabineteFlow.Admin.Core.Persistence;
+using GabineteFlow.Admin.Core.Security;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 

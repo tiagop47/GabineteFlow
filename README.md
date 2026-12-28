@@ -70,8 +70,8 @@ Pré-requisitos: SDK definido em [`backend/global.json`](backend/global.json) (.
 3. Arrancar a API e o Admin em terminais separados:
 
 ```powershell
-dotnet run --project backend/src/GabineteFlow.Admin.Api
-dotnet run --project backend/src/GabineteFlow.Api
+dotnet run --project backend/src/Hosts/GabineteFlow.Admin.Api
+dotnet run --project backend/src/Hosts/GabineteFlow.Api
 ```
 
 - **API / App:** `https://localhost:7240`

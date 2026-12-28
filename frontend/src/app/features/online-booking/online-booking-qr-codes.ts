@@ -97,19 +97,25 @@ export class OnlineBookingQrCodes {
         path: `/marcar/${encoded}/conta`,
       },
     ];
-    return items.map((item) => {
+    return items.flatMap((item) => {
       const url = `${base}${item.path}`;
-      const svg = renderQrSvg(url, {
-        size: QR_PREVIEW_SIZE,
-        label: clinic ? `${item.title} — ${clinic}` : item.title,
-      });
-      return {
-        ...item,
-        url,
-        fileSlug: slug,
-        svg,
-        safeSvg: this.sanitizer.bypassSecurityTrustHtml(svg),
-      };
+      try {
+        const svg = renderQrSvg(url, {
+          size: QR_PREVIEW_SIZE,
+          label: clinic ? `${item.title} — ${clinic}` : item.title,
+        });
+        return [
+          {
+            ...item,
+            url,
+            fileSlug: slug,
+            svg,
+            safeSvg: this.sanitizer.bypassSecurityTrustHtml(svg),
+          },
+        ];
+      } catch {
+        return [];
+      }
     });
   });
 

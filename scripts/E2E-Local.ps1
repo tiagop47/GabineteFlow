@@ -11,8 +11,8 @@ $runId = [Guid]::NewGuid().ToString('N').Substring(0, 12)
 $pgContainer = "gf-e2e-pg-$runId"
 $artifactsDir = Join-Path $root '.local\e2e-build'
 $workDir = Join-Path $root ".local\ui-e1\runs\$runId"
-$apiProjectDir = Join-Path $root 'backend\src\GabineteFlow.Api'
-$adminProjectDir = Join-Path $root 'backend\src\GabineteFlow.Admin.Api'
+$apiProjectDir = Join-Path $root 'backend\src\Hosts\GabineteFlow.Api'
+$adminProjectDir = Join-Path $root 'backend\src\Hosts\GabineteFlow.Admin.Api'
 $frontendDir = Join-Path $root 'frontend'
 $apiUrl = 'https://localhost:7247'
 

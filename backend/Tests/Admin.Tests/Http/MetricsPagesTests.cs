@@ -152,6 +152,8 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
     [AdminPostgresFact]
     public async Task Admin_pages_show_unlimited_users()
     {
+        // The fixture is shared by the class; start with an empty installation so /admin/organizations/new renders.
+        factory.Repository.Organizations.Clear();
         using var client = await LoginAsync();
         var newOrgHtml = await Html(client, "/admin/organizations/new");
         Assert.Contains("Ilimitado", newOrgHtml);
@@ -161,8 +163,6 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
 
         var now = DateTimeOffset.UtcNow;
         var org = new Organization(Guid.NewGuid(), "Clínica de teste", null, null, now);
-        // The fixture is shared by the class; one company per installation.
-        factory.Repository.Organizations.Clear();
         factory.Repository.Organizations.Add(org);
         factory.Repository.Subscriptions.Add(
             new Subscription(Guid.NewGuid(), org.Id, SubscriptionStatus.Active, now, now.AddDays(30), 1)
@@ -223,7 +223,7 @@ public sealed class AnalyticsPageModelTests
             .ReturnsAsync(new PlatformErrorSummaryDto(3, 3, 2, null));
         var page = new AnalyticsPage(
             new AdminApplicationService(repository, TimeProvider.System),
-            repository,
+            new AdminReadService(repository),
             errors.Object,
             NullLogger<AnalyticsPage>.Instance
         )
@@ -255,7 +255,7 @@ public sealed class AnalyticsPageModelTests
         var logger = new Mock<ILogger<AnalyticsPage>>();
         var page = new AnalyticsPage(
             new AdminApplicationService(repository, TimeProvider.System),
-            repository,
+            new AdminReadService(repository),
             errors.Object,
             logger.Object
         );

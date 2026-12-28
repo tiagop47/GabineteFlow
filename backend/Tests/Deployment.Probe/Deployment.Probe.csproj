@@ -3,12 +3,12 @@
         <OutputType>Exe</OutputType>
     </PropertyGroup>
     <ItemGroup>
-        <ProjectReference Include="../../src/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj" />
-        <ProjectReference Include="../../src/GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
+        <ProjectReference Include="../../src/Hosts/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj" />
+        <ProjectReference Include="../../src/Core/GabineteFlow.Infrastructure/GabineteFlow.Infrastructure.csproj" />
     </ItemGroup>
     <ItemGroup>
         <Compile
-            Include="../../src/GabineteFlow.Api/Establishments/StoredSmsAccountSource.cs"
+            Include="../src/Hosts/GabineteFlow.Api/Establishments/StoredSmsAccountSource.cs"
             Link="StoredSmsAccountSource.cs"
         />
     </ItemGroup>

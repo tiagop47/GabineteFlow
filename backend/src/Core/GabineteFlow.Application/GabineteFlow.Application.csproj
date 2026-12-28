@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <ItemGroup>
+        <ProjectReference Include="../../Modules/Scheduling/GabineteFlow.Scheduling/GabineteFlow.Scheduling.csproj" />
+        <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
+    </ItemGroup>
+</Project>

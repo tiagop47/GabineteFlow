@@ -1,5 +1,5 @@
-using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Persistence.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;

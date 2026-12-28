@@ -36,7 +36,7 @@ public sealed class AppointmentPreIntakeScopeTests
         var service = new PatientPrivacyService(
             Mock.Of<IClinicApplicationService>(),
             store.Object,
-            Mock.Of<IRecipientPreferencesService>(),
+            Mock.Of<IPatientContactPreferencesPort>(),
             TimeProvider.System,
             new AgendaAccessContext { OwnAgendaOnly = true, PractitionerId = Guid.NewGuid() },
             Mock.Of<ISalesRepository>(),

@@ -1,8 +1,9 @@
 import { DOCUMENT } from '@angular/common';
-import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { computed, DestroyRef, inject, Signal, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { catchError, map, of, switchMap } from 'rxjs';
+import { PUBLIC_ANONYMOUS } from '../../core/auth';
 import { OnlineBookingApi } from './online-booking-api';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 
@@ -25,8 +26,13 @@ export class PortalContext {
   readonly window = inject(DOCUMENT).defaultView;
   readonly portalSync = inject(PatientPortalSessionSync);
   readonly api = inject(OnlineBookingApi);
-  // The portal has its own cookie and antiforgery identity.
-  readonly http = new HttpClient(inject(HttpBackend));
+  // The portal has its own cookie and antiforgery identity, so requests opt out of staff auth
+  // via PUBLIC_ANONYMOUS while retaining the shared read-timeout and update-protection interceptors.
+  readonly http = inject(HttpClient);
+
+  anonymousContext(): HttpContext {
+    return new HttpContext().set(PUBLIC_ANONYMOUS, true);
+  }
 
   readonly checking = signal(true);
   readonly sessionCheckFailed = signal(false);

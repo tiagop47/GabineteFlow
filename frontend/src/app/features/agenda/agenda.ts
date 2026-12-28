@@ -41,7 +41,12 @@ import { LoadError } from '../../shared/load-error';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 import { Dialog } from '../../shared/dialog';
-import { placeAgendaEntries } from './agenda-layout';
+import { OperationalSync } from '../../core/operational-sync';
+import {
+  buildAgendaResourceGrid,
+  buildAgendaResources,
+  computeAgendaDayLoad,
+} from './agenda-board-model';
 import { OnlineRequests } from './online-requests';
 import { ReceptionActions } from './reception-actions';
 import { countLabel } from '../../core/format';
@@ -84,6 +89,7 @@ const shortDate = new Intl.DateTimeFormat('pt-PT', {
 export class Agenda {
   protected readonly countLabel = countLabel;
   private readonly api = inject(ClinicApi);
+  private readonly operationalSync = inject(OperationalSync);
   private readonly toast = inject(ToastService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -209,37 +215,17 @@ export class Agenda {
         : !this.practitioner() || a.practitionerId === this.practitioner(),
     ),
   );
-  protected readonly resources = computed(() => {
-    if (this.error()) return [];
-    const all = new Map(
-      this.practitioners()
-        .filter((p) => p.active)
-        .map((p) => [p.id, p]),
-    );
-    // A profile that takes no bookings still gets its column while it has appointments; the board tells why
-    // (inactive, or nobody in the team owns it), so the known entry is kept instead of a bare one.
-    const known = new Map(this.practitioners().map((p) => [p.id, p]));
-    for (const appointment of this.filtered()) {
-      if (!all.has(appointment.practitionerId))
-        all.set(
-          appointment.practitionerId,
-          known.get(appointment.practitionerId) ?? {
-            id: appointment.practitionerId,
-            name: appointment.practitionerName,
-            active: false,
-          },
-        );
-    }
-    if (!this.canReadBoard() && this.session.user()?.practitionerId) {
-      const id = this.session.user()!.practitionerId!;
-      if (!all.has(id)) all.set(id, { id, name: this.session.user()!.name, active: true });
-    }
-    return [...all.values()].filter((p) =>
-      !this.canReadBoard() && this.session.ownAgendaOnly()
-        ? p.id === this.session.user()?.practitionerId
-        : !this.practitioner() || p.id === this.practitioner(),
-    );
-  });
+  protected readonly resources = computed(() =>
+    buildAgendaResources({
+      hasError: !!this.error(),
+      practitioners: this.practitioners(),
+      appointments: this.filtered(),
+      canReadBoard: this.canReadBoard(),
+      ownAgendaOnly: this.session.ownAgendaOnly(),
+      user: this.session.user(),
+      selectedPractitioner: this.practitioner(),
+    }),
+  );
   protected readonly matching = computed(() => this.filtered().filter((a) => this.matches(a)));
   protected readonly mobilePractitioner = signal('');
   protected readonly activeMobilePractitioner = computed(() => {
@@ -277,16 +263,9 @@ export class Agenda {
     return today(this.session.timeZone());
   });
   /** Appointments that still occupy each professional on the selected day (cancelled ones free the slot). */
-  protected readonly dayLoad = computed(() => {
-    const range = dayRange(this.date(), 1, this.session.timeZone());
-    const from = Date.parse(range.from),
-      to = Date.parse(range.to);
-    const load = new Map<string, number>();
-    for (const a of this.filtered())
-      if (a.status !== 'Cancelled' && Date.parse(a.startsAt) < to && Date.parse(a.endsAt) > from)
-        load.set(a.practitionerId, (load.get(a.practitionerId) ?? 0) + 1);
-    return load;
-  });
+  protected readonly dayLoad = computed(() =>
+    computeAgendaDayLoad(this.filtered(), this.date(), this.session.timeZone()),
+  );
   /** Where the current time falls in the day grid, only when the selected day is today. */
   protected readonly nowMarker = computed(() => {
     const instant = new Date(this.now()).toISOString();
@@ -299,44 +278,17 @@ export class Agenda {
     };
   });
   protected readonly isLeader = computed(() => this.session.user()?.organizationRole === 'Leader');
-  protected readonly resourceGrid = computed(() => {
-    const zone = this.session.timeZone();
-    const range = dayRange(this.date(), 1, zone);
-    const from = Date.parse(range.from),
-      to = Date.parse(range.to);
-    const entries = this.filtered().filter(
-      (a) => Date.parse(a.startsAt) < to && Date.parse(a.endsAt) > from,
-    );
-    const startMinute = (a: Appointment) =>
-      Date.parse(a.startsAt) < from ? 0 : this.localMinute(a.startsAt);
-    const endMinute = (a: Appointment) =>
-      Date.parse(a.endsAt) >= to ? 1440 : this.localMinute(a.endsAt);
-    const first = 0;
-    const last = 1440;
-    const slots = Array.from({ length: (last - first) / 15 }, (_, index) => first + index * 15);
-    const available = this.resources();
-    const resources = this.narrowGrid()
-      ? available.filter((person) => person.id === this.activeMobilePractitioner())
-      : available;
-    return {
-      slots,
-      resources,
-      entries: placeAgendaEntries(
-        entries
-          .map((a) => ({
-            appointment: a,
-            cancelled: a.status === 'Cancelled',
-            column: resources.findIndex((p) => p.id === a.practitionerId) + 2,
-            row: Math.floor((startMinute(a) - first) / 15) + 2,
-            span: Math.max(
-              1,
-              Math.ceil((endMinute(a) - first) / 15) - Math.floor((startMinute(a) - first) / 15),
-            ),
-          }))
-          .filter((entry) => entry.column >= 2),
-      ),
-    };
-  });
+  protected readonly resourceGrid = computed(() =>
+    buildAgendaResourceGrid({
+      date: this.date(),
+      timeZone: this.session.timeZone(),
+      appointments: this.filtered(),
+      availableResources: this.resources(),
+      narrowGrid: this.narrowGrid(),
+      activeMobilePractitioner: this.activeMobilePractitioner(),
+      localMinute: (instant) => this.localMinute(instant),
+    }),
+  );
   /** Columns that accept a new booking and can be reached from the keyboard. */
   protected readonly bookableResources = computed(() =>
     this.resourceGrid().resources.filter(
@@ -477,6 +429,7 @@ export class Agenda {
     effect((onCleanup) => {
       const range = dayRange(this.start(), this.days().length, this.session.timeZone());
       this.refresh();
+      this.operationalSync.appointmentsRevision();
       const user = this.session.user();
       const team = this.canReadBoard();
       const clinic = this.session.establishmentId() ?? user?.clinicId;

@@ -2,10 +2,10 @@ using System.Data.Common;
 using GabineteFlow.Admin.Api.Middleware;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Hosting;
-using GabineteFlow.Admin.Core.Safety;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Communications;
+using GabineteFlow.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -30,7 +30,7 @@ public sealed class AdminLoggingSecurityTests
         var logger = new Mock<ILogger<AdminExceptionHandler>>();
         using var provider = new ServiceCollection()
             .AddLogging()
-            .AddSingleton(new Mock<IPlatformErrorService>().Object)
+            .AddSingleton<IRequestErrorRecorder>(new Mock<IPlatformErrorService>().Object)
             .BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = provider };
         context.Response.Body = new MemoryStream();

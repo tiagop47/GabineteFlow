@@ -40,7 +40,7 @@ import { Icon } from '../../shared/icon';
 import { LoadError } from '../../shared/load-error';
 import { compactScreen } from '../../shared/paged';
 import { Pagination } from '../../shared/pagination';
-import { ThermalTicket } from '../../shared/thermal-ticket';
+import { ThermalTicket } from '../../domain/thermal-ticket';
 import { PageHeader } from '../../shared/ui/page-header';
 import {
   UiAlert,
@@ -56,11 +56,17 @@ import { ToastService } from '../../shared/ui/toast';
 import { saleTicketDate } from './sales-history';
 import { ChipsScrollCue } from './chips-scroll-cue';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
-
-interface CartLine {
-  article: Article;
-  quantity: number;
-}
+import {
+  CartLine,
+  NO_FAMILY_ID,
+  buildChildrenByParent,
+  buildDescendantsByFamily,
+  buildFamiliesWithStock,
+  buildSelectedFamilyBranch,
+  filterSalesArticles,
+  hasMultipleArticleKinds,
+  resolveSubfamilyFilter,
+} from './sales-catalog';
 
 type RecoveryContext = { userId: string; clinicId: string };
 
@@ -68,7 +74,6 @@ const MAX_QUANTITY = 999;
 // Few enough on a phone to stay within a screen or two, above the basket.
 const TILES_PER_PAGE_COMPACT = 8;
 const TILES_PER_PAGE_WIDE = 24;
-const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 @Component({
   selector: 'gf-sales',
@@ -120,7 +125,7 @@ export class Sales implements OnInit, PosDraft {
   // null shows everything; the noFamilyId sentinel groups articles without a family.
   protected readonly selectedFamilyId = signal<string | null>(null);
   protected readonly selectedKind = signal<'all' | ArticleKind>('all');
-  protected readonly noFamilyId = '__none__';
+  protected readonly noFamilyId = NO_FAMILY_ID;
   protected readonly cart = signal<CartLine[]>([]);
   protected readonly patient = signal<Patient | null>(null);
   protected readonly choosingPatient = signal(false);
@@ -207,62 +212,17 @@ export class Sales implements OnInit, PosDraft {
     () => new Map(this.families().map((family) => [family.id, family])),
   );
 
-  private readonly familiesWithStock = computed(() => {
-    const byId = this.familyById();
-    const shown = new Set<string>();
-    for (const article of this.articles()) {
-      let current = article.familyId ?? null;
-      const visited = new Set<string>();
-      while (current && !visited.has(current)) {
-        visited.add(current);
-        const family = byId.get(current);
-        if (!family || !family.active) break;
-        shown.add(current);
-        current = family.parentId ?? null;
-      }
-    }
-    return shown;
-  });
+  private readonly familiesWithStock = computed(() =>
+    buildFamiliesWithStock(this.articles(), this.familyById()),
+  );
 
-  private readonly childrenByParent = computed(() => {
-    const withStock = this.familiesWithStock();
-    const map = new Map<string | null, ArticleFamily[]>();
-    const sorted = [...this.families()]
-      .filter((family) => family.active && withStock.has(family.id))
-      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name, 'pt-PT'));
-    for (const family of sorted) {
-      const parentId = family.parentId && withStock.has(family.parentId) ? family.parentId : null;
-      const list = map.get(parentId) ?? [];
-      list.push(family);
-      map.set(parentId, list);
-    }
-    return map;
-  });
+  private readonly childrenByParent = computed(() =>
+    buildChildrenByParent(this.families(), this.familiesWithStock()),
+  );
 
-  private readonly descendantsByFamily = computed(() => {
-    const children = this.childrenByParent();
-    const result = new Map<string, Set<string>>();
-    const collect = (id: string, visited: Set<string>): Set<string> => {
-      const cached = result.get(id);
-      if (cached) return cached;
-      const set = new Set<string>([id]);
-      if (visited.has(id)) return set;
-      visited.add(id);
-      for (const child of children.get(id) ?? []) {
-        for (const desc of collect(child.id, visited)) {
-          set.add(desc);
-        }
-      }
-      result.set(id, set);
-      return set;
-    };
-    for (const family of this.families()) {
-      if (family.active && this.familiesWithStock().has(family.id)) {
-        collect(family.id, new Set<string>());
-      }
-    }
-    return result;
-  });
+  private readonly descendantsByFamily = computed(() =>
+    buildDescendantsByFamily(this.families(), this.familiesWithStock(), this.childrenByParent()),
+  );
 
   protected readonly rootFamilies = computed(() => this.childrenByParent().get(null) ?? []);
 
@@ -272,76 +232,29 @@ export class Sales implements OnInit, PosDraft {
 
   protected readonly showFamilyChips = computed(() => this.rootFamilies().length > 0);
 
-  protected readonly hasMultipleKinds = computed(() => {
-    let hasService = false;
-    let hasProduct = false;
-    for (const article of this.articles()) {
-      if (article.kind === 'Service') hasService = true;
-      else if (article.kind === 'Product') hasProduct = true;
-      if (hasService && hasProduct) return true;
-    }
-    return false;
-  });
+  protected readonly hasMultipleKinds = computed(() => hasMultipleArticleKinds(this.articles()));
 
-  private readonly selectedFamilyBranch = computed(() => {
-    const selected = this.selectedFamilyId();
-    if (!selected || selected === this.noFamilyId) return [];
-    const byId = this.familyById();
-    const branch: ArticleFamily[] = [];
-    let current: string | null = selected;
-    const visited = new Set<string>();
-    while (current && !visited.has(current)) {
-      visited.add(current);
-      const family = byId.get(current);
-      if (!family || !family.active) break;
-      branch.unshift(family);
-      current = family.parentId ?? null;
-    }
-    return branch;
-  });
+  private readonly selectedFamilyBranch = computed(() =>
+    buildSelectedFamilyBranch(this.selectedFamilyId(), this.familyById()),
+  );
 
   protected readonly selectedRootFamilyId = computed(
     () => this.selectedFamilyBranch()[0]?.id ?? null,
   );
 
-  protected readonly subfamilyFilter = computed<{
-    parent: ArticleFamily;
-    children: ArticleFamily[];
-  } | null>(() => {
-    const branch = this.selectedFamilyBranch();
-    if (!branch.length) return null;
-    const childrenMap = this.childrenByParent();
-    const current = branch[branch.length - 1];
-    const directChildren = childrenMap.get(current.id) ?? [];
-    if (directChildren.length > 0) {
-      return { parent: current, children: directChildren };
-    }
-    if (branch.length >= 2) {
-      const parent = branch[branch.length - 2];
-      const siblings = childrenMap.get(parent.id) ?? [];
-      if (siblings.length > 0) {
-        return { parent, children: siblings };
-      }
-    }
-    return null;
-  });
+  protected readonly subfamilyFilter = computed(() =>
+    resolveSubfamilyFilter(this.selectedFamilyBranch(), this.childrenByParent()),
+  );
 
-  protected readonly filteredArticles = computed(() => {
-    const query = plain(this.search().trim());
-    if (query) {
-      return this.articles().filter((x) => plain(`${x.name} ${x.code ?? ''}`).includes(query));
-    }
-    const kind = this.selectedKind();
-    const familyId = this.selectedFamilyId();
-    const allowedFamilies =
-      familyId && familyId !== this.noFamilyId ? this.descendantsByFamily().get(familyId) : null;
-    return this.articles().filter((article) => {
-      if (kind !== 'all' && article.kind !== kind) return false;
-      if (familyId === this.noFamilyId) return !article.familyId;
-      if (allowedFamilies) return !!article.familyId && allowedFamilies.has(article.familyId);
-      return true;
-    });
-  });
+  protected readonly filteredArticles = computed(() =>
+    filterSalesArticles(
+      this.articles(),
+      this.search(),
+      this.selectedKind(),
+      this.selectedFamilyId(),
+      this.descendantsByFamily(),
+    ),
+  );
 
   protected readonly tiles = computed(() => ({
     articles: this.filteredArticles(),

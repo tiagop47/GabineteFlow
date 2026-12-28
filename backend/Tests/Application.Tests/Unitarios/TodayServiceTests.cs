@@ -21,7 +21,7 @@ public sealed class TodayServiceTests
     private readonly Mock<IClinicRepository> clinics = new();
     private readonly Mock<IOnlineBookingRepository> booking = new();
     private readonly Mock<ICashOpeningRepository> cashStore = new();
-    private readonly Mock<ICommunicationsService> communications = new();
+    private readonly Mock<ICommunicationHealthReader> communications = new();
     private readonly FixedClock clock = new(Now);
 
     public TodayServiceTests()
@@ -57,7 +57,7 @@ public sealed class TodayServiceTests
             )
             .ReturnsAsync(Opened(true));
         communications
-            .Setup(x => x.GetHealthAsync(Clinic, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetAttentionCountsAsync(Clinic, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Health(failed: 5));
     }
 
@@ -150,7 +150,7 @@ public sealed class TodayServiceTests
     public async Task Admin_sees_message_problems_but_online_requests_need_the_licensed_module()
     {
         communications
-            .Setup(x => x.GetHealthAsync(Clinic, It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetAttentionCountsAsync(Clinic, It.IsAny<CancellationToken>()))
             .ReturnsAsync(Health(failed: 1, overdue: 2, unknown: 3));
 
         var result = await Service().GetAsync(Clinic, "Admin", Modules("Core", "Communications"), default);
@@ -361,19 +361,8 @@ public sealed class TodayServiceTests
     private static CashOpeningStatus Opened(bool opened) =>
         new(Day, opened, opened ? 100m : null, null, null, null, false);
 
-    private static CommunicationsHealthDto Health(int failed = 0, int overdue = 0, int unknown = 0) =>
-        new(
-            "Off",
-            false,
-            null,
-            null,
-            100,
-            overdue,
-            unknown,
-            failed,
-            Array.Empty<CommunicationFailureCount>(),
-            Array.Empty<string>()
-        );
+    private static CommunicationAttentionCounts Health(int failed = 0, int overdue = 0, int unknown = 0) =>
+        new(failed, overdue, unknown);
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {

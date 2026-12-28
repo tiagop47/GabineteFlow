@@ -295,6 +295,7 @@ export class PatientPortal implements OnInit, OnChanges {
       await firstValueFrom(
         ctx.http.post<void>('/api/patient-portal/session/logout', null, {
           headers: { 'X-CSRF-TOKEN': token },
+          context: ctx.anonymousContext(),
         }),
       );
       this.endSessionEverywhere();
@@ -330,7 +331,9 @@ export class PatientPortal implements OnInit, OnChanges {
     try {
       const response = await firstValueFrom(
         ctx.http
-          .get<{ token: string; contact?: { email?: string | null } | null }>(ctx.endpoint())
+          .get<{ token: string; contact?: { email?: string | null } | null }>(ctx.endpoint(), {
+            context: ctx.anonymousContext(),
+          })
           .pipe(takeUntilDestroyed(ctx.destroy)),
       );
       if (!ctx.isCurrentSession(generation, slug)) return;

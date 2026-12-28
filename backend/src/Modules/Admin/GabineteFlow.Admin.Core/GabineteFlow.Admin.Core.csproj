@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <ItemGroup>
+        <ProjectReference Include="../GabineteFlow.Admin.Domain/GabineteFlow.Admin.Domain.csproj" />
+        <ProjectReference Include="../../../Core/GabineteFlow.Application/GabineteFlow.Application.csproj" />
+        <ProjectReference Include="../../Communications/GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
+        <ProjectReference Include="../../../Hosts/GabineteFlow.Hosting/GabineteFlow.Hosting.csproj" />
+        <ProjectReference Include="../../../Core/GabineteFlow.Persistence.Postgres/GabineteFlow.Persistence.Postgres.csproj" />
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
+        <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+        <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.16" />
+        <PackageReference
+            Include="Microsoft.EntityFrameworkCore.Design"
+            Version="10.0.16"
+            PrivateAssets="all"
+        />
+        <PackageReference Include="MySqlConnector" Version="2.6.1" />
+    </ItemGroup>
+</Project>

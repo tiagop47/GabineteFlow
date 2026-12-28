@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 
 const source = await readFile(
-  new URL('../../backend/src/GabineteFlow.Admin.Api/wwwroot/js/admin.js', import.meta.url),
+  new URL('../../backend/src/Hosts/GabineteFlow.Admin.Api/wwwroot/js/admin.js', import.meta.url),
   'utf8',
 );
 

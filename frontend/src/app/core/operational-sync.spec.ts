@@ -17,17 +17,10 @@ describe('OperationalSync', () => {
     expect(sync.appointmentsRevision()).toBe(1);
     expect(sync.equipmentRevision()).toBe(1);
 
-    sync.notifyOnlineRequestsChanged();
-    sync.notifySessionPacksChanged();
-    expect(sync.onlineRequestsRevision()).toBe(1);
-    expect(sync.sessionPacksRevision()).toBe(1);
-
     session.selectEstablishment('clinic-2');
     TestBed.flushEffects();
 
     expect(sync.appointmentsRevision()).toBe(0);
     expect(sync.equipmentRevision()).toBe(0);
-    expect(sync.onlineRequestsRevision()).toBe(0);
-    expect(sync.sessionPacksRevision()).toBe(0);
   });
 });

@@ -480,36 +480,48 @@ function Get-RapidoPlan {
                 $backendFullFormat = $true
             }
 
-            if ($file -like 'backend/src/GabineteFlow.Domain/*') {
+            if ($file -like 'backend/src/Core/GabineteFlow.Domain/*') {
                 $broadBackendChange = $true
                 [void]$unitTestProjects.Add('backend/Tests/Domain.Tests/Domain.Tests.csproj')
                 [void]$unitTestProjects.Add('backend/Tests/Application.Tests/Application.Tests.csproj')
                 [void]$unitTestProjects.Add('backend/Tests/Infrastructure.Tests/Infrastructure.Tests.csproj')
             }
-            elseif ($file -like 'backend/src/GabineteFlow.Communications/*') {
+            elseif ($file -like 'backend/src/Modules/Communications/GabineteFlow.Communications/*') {
                 $broadBackendChange = $true
                 [void]$unitTestProjects.Add('backend/Tests/Domain.Tests/Domain.Tests.csproj')
                 [void]$unitTestProjects.Add('backend/Tests/Application.Tests/Application.Tests.csproj')
             }
-            elseif ($file -like 'backend/src/GabineteFlow.Scheduling/*' -or $file -like 'backend/src/GabineteFlow.Application/*') {
+            elseif ($file -like 'backend/src/Modules/Scheduling/GabineteFlow.Scheduling/*' -or $file -like 'backend/src/Core/GabineteFlow.Application/*') {
                 $broadBackendChange = $true
                 [void]$unitTestProjects.Add('backend/Tests/Application.Tests/Application.Tests.csproj')
             }
-            elseif ($file -like 'backend/src/GabineteFlow.Infrastructure/*') {
+            elseif ($file -like 'backend/src/Core/GabineteFlow.Infrastructure/*') {
                 $broadBackendChange = $true
                 [void]$unitTestProjects.Add('backend/Tests/Infrastructure.Tests/Infrastructure.Tests.csproj')
                 [void]$skippedIntegrationNotes.Add('Infrastructure.Integration.Tests requer contentores PostgreSQL/MariaDB')
             }
-            elseif ($file -like 'backend/src/GabineteFlow.Api/*') {
+            elseif ($file -like 'backend/src/Hosts/GabineteFlow.Api/*') {
                 $broadBackendChange = $true
-                [void]$buildProjects.Add('backend/src/GabineteFlow.Api/GabineteFlow.Api.csproj')
+                [void]$buildProjects.Add('backend/src/Hosts/GabineteFlow.Api/GabineteFlow.Api.csproj')
                 [void]$unitTestProjects.Add('backend/Tests/Application.Tests/Application.Tests.csproj')
                 [void]$skippedIntegrationNotes.Add('Api.Integration.Tests requer contentor PostgreSQL')
             }
-            elseif ($file -like 'backend/src/GabineteFlow.Admin.*') {
-                [void]$buildProjects.Add('backend/src/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj')
+            elseif ($file -like 'backend/src/Hosts/GabineteFlow.Admin.*' -or $file -like 'backend/src/Modules/Admin/*') {
+                [void]$buildProjects.Add('backend/src/Hosts/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj')
                 [void]$buildProjects.Add('backend/Tests/Admin.Tests/Admin.Tests.csproj')
                 [void]$skippedIntegrationNotes.Add('Admin.Tests requer PostgreSQL no fixture')
+            }
+            elseif ($file -like 'backend/src/Modules/Invoicing/*') {
+                $broadBackendChange = $true
+                [void]$unitTestProjects.Add('backend/Tests/Application.Tests/Application.Tests.csproj')
+                [void]$skippedIntegrationNotes.Add('Infrastructure.Integration.Tests requer contentores PostgreSQL/MariaDB')
+            }
+            elseif ($file -like 'backend/src/Hosts/GabineteFlow.Hosting/*' -or $file -like 'backend/src/Core/GabineteFlow.Persistence.Postgres/*') {
+                $broadBackendChange = $true
+                [void]$buildProjects.Add('backend/src/Hosts/GabineteFlow.Api/GabineteFlow.Api.csproj')
+                [void]$buildProjects.Add('backend/src/Hosts/GabineteFlow.Admin.Api/GabineteFlow.Admin.Api.csproj')
+                [void]$unitTestProjects.Add('backend/Tests/Application.Tests/Application.Tests.csproj')
+                [void]$unitTestProjects.Add('backend/Tests/Infrastructure.Tests/Infrastructure.Tests.csproj')
             }
             elseif ($file -like 'backend/Tests/Domain.Tests/*') {
                 [void]$unitTestProjects.Add('backend/Tests/Domain.Tests/Domain.Tests.csproj')
