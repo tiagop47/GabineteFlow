@@ -859,8 +859,9 @@ try {
                 }
 
                 $rapidoArtifacts = Join-Path (Join-Path $taskRoot '.local\validar-rapido') ([Guid]::NewGuid().ToString('N'))
+                $rapidoProcCount = if ($env:DOTNET_PROCESSOR_COUNT) { $env:DOTNET_PROCESSOR_COUNT } else { [string]([Math]::Max(2, [Math]::Min(4, [Environment]::ProcessorCount))) }
                 $dotnetEnv = @{
-                    DOTNET_PROCESSOR_COUNT  = if ($env:DOTNET_PROCESSOR_COUNT) { $env:DOTNET_PROCESSOR_COUNT } else { '2' }
+                    DOTNET_PROCESSOR_COUNT  = $rapidoProcCount
                     MSBUILDDISABLENODEREUSE = '1'
                 }
 
@@ -868,14 +869,14 @@ try {
                     $projName = [IO.Path]::GetFileNameWithoutExtension($proj)
                     $projPath = Join-Path $taskRoot ($proj -replace '/', [IO.Path]::DirectorySeparatorChar)
                     Invoke-TimedCheck -Name "dotnet build $projName" -Command $DotnetCommand -Arguments @(
-                        'build', $projPath, '--artifacts-path', $rapidoArtifacts, '--disable-build-servers', '-m:1'
+                        'build', $projPath, '--artifacts-path', $rapidoArtifacts, '--disable-build-servers', "-m:$rapidoProcCount"
                     ) -EnvironmentOverrides $dotnetEnv -QuietOnSuccess | Out-Null
                 }
 
                 foreach ($proj in $plan.UnitTestProjects) {
                     $projName = [IO.Path]::GetFileNameWithoutExtension($proj)
                     $projPath = Join-Path $taskRoot ($proj -replace '/', [IO.Path]::DirectorySeparatorChar)
-                    $testArgs = @('test', $projPath, '--artifacts-path', $rapidoArtifacts, '--disable-build-servers', '-m:1')
+                    $testArgs = @('test', $projPath, '--artifacts-path', $rapidoArtifacts, '--disable-build-servers', "-m:$rapidoProcCount")
                     if (-not [string]::IsNullOrWhiteSpace($plan.DotnetFilter)) {
                         $testArgs += @('--filter', $plan.DotnetFilter)
                     }
@@ -999,13 +1000,21 @@ try {
             $containerRequested = $true
             Invoke-TimedCheck -Name 'Arrancar PostgreSQL descartavel' -Command $DockerCommand -Arguments @(
                 'run', '-d', '--name', $ownedContainer, '-p', '127.0.0.1::5432',
+                '--tmpfs', '/var/lib/postgresql:rw',
                 '-e', "POSTGRES_PASSWORD=$testPassword", 'postgres:18',
                 # Integration tests run collections in parallel, each fixture cloning its own database.
-                '-c', 'max_connections=400'
+                # Ephemeral container: keep data in RAM and disable durability fsyncs for faster test execution.
+                '-c', 'max_connections=400',
+                '-c', 'fsync=off',
+                '-c', 'synchronous_commit=off',
+                '-c', 'full_page_writes=off'
             ) -QuietOnSuccess | Out-Null
             Invoke-TimedCheck -Name 'Arrancar MariaDB descartavel' -Command $DockerCommand -Arguments @(
                 'run', '-d', '--name', $ownedMariaDb, '-p', '127.0.0.1::3306',
-                '-e', "MARIADB_ROOT_PASSWORD=$testPassword", 'mariadb:10.11'
+                '--tmpfs', '/var/lib/mysql:rw',
+                '-e', "MARIADB_ROOT_PASSWORD=$testPassword", 'mariadb:10.11',
+                '--innodb-flush-log-at-trx-commit=0',
+                '--innodb-doublewrite=0'
             ) -QuietOnSuccess | Out-Null
 
     # Parallel Phase 1: frontend install+build (runs prebuild build:admin) vs backend format check (read-only on .cs).
@@ -1148,7 +1157,7 @@ try {
     # Parallel Phase 2: frontend lint vs backend build -> wait DB readiness -> backend tests (disjoint file trees).
     $artifacts = Join-Path (Join-Path $taskRoot '.local\tests') ([Guid]::NewGuid().ToString('N'))
     $solutionPath = Join-Path $taskRoot 'GabineteFlow.slnx'
-    $dotnetProcCount = if ($env:DOTNET_PROCESSOR_COUNT) { $env:DOTNET_PROCESSOR_COUNT } else { '2' }
+    $dotnetProcCount = if ($env:DOTNET_PROCESSOR_COUNT) { $env:DOTNET_PROCESSOR_COUNT } else { [string]([Math]::Max(2, [Math]::Min(4, [Environment]::ProcessorCount))) }
 
     $phase2Lanes = @(
         @{
@@ -1223,7 +1232,7 @@ try {
                 $swBuild = [Diagnostics.Stopwatch]::StartNew()
                 $buildRes = Invoke-ExternalProcess -Command $DotnetCmd -Arguments @(
                     'build', $SolutionPath, '--configuration', 'Release', '--no-incremental',
-                    '--artifacts-path', $ArtifactsPath, '--disable-build-servers', '-m:1'
+                    '--artifacts-path', $ArtifactsPath, '--disable-build-servers', "-m:$DotnetProcCount"
                 ) -WorkingDirectory $TaskRoot -EnvironmentOverrides $baseEnv
                 $swBuild.Stop()
                 $buildSecs = [Math]::Round($swBuild.Elapsed.TotalSeconds, 2)
@@ -1334,7 +1343,7 @@ try {
                 $swTest = [Diagnostics.Stopwatch]::StartNew()
                 $testRes = Invoke-ExternalProcess -Command $DotnetCmd -Arguments @(
                     'test', $SolutionPath, '--configuration', 'Release', '--no-build', '--no-restore',
-                    '--artifacts-path', $ArtifactsPath, '--disable-build-servers', '-m:1'
+                    '--artifacts-path', $ArtifactsPath, '--disable-build-servers', "-m:$DotnetProcCount"
                 ) -WorkingDirectory $TaskRoot -EnvironmentOverrides $testEnv
                 $swTest.Stop()
                 $testSecs = [Math]::Round($swTest.Elapsed.TotalSeconds, 2)
