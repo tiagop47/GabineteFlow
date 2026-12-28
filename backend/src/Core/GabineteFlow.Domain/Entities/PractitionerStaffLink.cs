@@ -1,6 +1,6 @@
 namespace GabineteFlow.Domain.Entities;
 
-public sealed class PractitionerStaffLink
+public sealed class PractitionerStaffLink : INonDeletableEntity
 {
     private PractitionerStaffLink() { }
 

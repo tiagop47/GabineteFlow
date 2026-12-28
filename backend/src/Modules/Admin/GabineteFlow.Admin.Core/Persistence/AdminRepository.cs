@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -201,7 +202,18 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     public async Task UpdateOrganizationAsync(Organization org, CancellationToken ct)
     {
         db.Organizations.Update(org);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException concurrency)
+        {
+            foreach (var entry in concurrency.Entries)
+                await entry.ReloadAsync(ct);
+            throw new AdminConflictException(
+                "A empresa foi alterada entretanto. Recarregue a página e repita."
+            );
+        }
     }
 
     // Establishments

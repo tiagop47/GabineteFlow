@@ -5,6 +5,7 @@ using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.Services;
 
 namespace GabineteFlow.Application.Services;
@@ -16,7 +17,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     private readonly IXdIntegrationService xd;
     private readonly TimeProvider clock;
     private readonly IOrganizationModules? modules;
-    private readonly AppointmentApplication appointments;
+    private readonly IAppointmentApplication appointments;
     private readonly CashRegisterApplicationService cashRegister;
     private readonly ClinicalRecordsApplicationService clinicalRecords;
     private readonly XdCustomerSyncApplicationService xdCustomerSync;
@@ -35,6 +36,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
             xd,
             clock,
             modules,
+            new AppointmentApplication(store, clock),
             new CashRegisterApplicationService(store, xd, clock),
             new ClinicalRecordsApplicationService(store, clock),
             new XdCustomerSyncApplicationService(store, xdLinks, xd, clock),
@@ -47,6 +49,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         IXdIntegrationService xd,
         TimeProvider clock,
         IOrganizationModules? modules,
+        IAppointmentApplication appointments,
         CashRegisterApplicationService cashRegister,
         ClinicalRecordsApplicationService clinicalRecords,
         XdCustomerSyncApplicationService xdCustomerSync,
@@ -58,7 +61,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         this.xd = xd;
         this.clock = clock;
         this.modules = modules;
-        this.appointments = new AppointmentApplication(store, clock);
+        this.appointments = appointments;
         this.cashRegister = cashRegister;
         this.clinicalRecords = clinicalRecords;
         this.xdCustomerSync = xdCustomerSync;

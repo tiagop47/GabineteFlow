@@ -12,7 +12,7 @@ public sealed class FiscalPlanner(
     IInvoicingDatabase database,
     IInvoicingLicensing modules,
     InvoicingWakeup wakeup
-)
+) : IFiscalPlanner
 {
     private DbContext Db => database.Context;
 

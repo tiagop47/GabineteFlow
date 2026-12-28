@@ -1,17 +1,46 @@
 using System.Security.Cryptography;
 using System.Text;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Signing;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Persistence.Postgres;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-public sealed partial class DocumentSigningService
+public sealed partial class SigningSessionService(
+    ApplicationDbContext db,
+    IRecipientPreferencesService preferences,
+    IEstablishmentAccessService access,
+    IOrganizationModules modules,
+    TimeProvider clock
+) : ISigningSessionService
 {
+    private const string SessionUnlocked = DocumentSigningSupport.SessionUnlocked;
+    private const string SessionAbandoned = DocumentSigningSupport.SessionAbandoned;
+    private const string Core = DocumentSigningSupport.Core;
+
+    private static PasswordHasher<StaffPinCredential> PinHasher => DocumentSigningSupport.PinHasher;
+
+    private static string SecretHash(string secret) => DocumentSigningSupport.SecretHash(secret);
+
+    private static SigningSessionException Session401() => DocumentSigningSupport.Session401();
+
+    private static SigningSessionException Session410() => DocumentSigningSupport.Session410();
+
+    private static UnauthorizedAccessException PinRefused() => DocumentSigningSupport.PinRefused();
+
+    private static SignedDocumentCopy Copy(SignedDocument x, string clinicName) =>
+        DocumentSigningSupport.Copy(x, clinicName);
+
+    private static bool CanUsePin(EstablishmentExecutionContext context) => SigningPolicy.CanUsePin(context);
+
+    private sealed record StaffRef(Guid Id, string UserId);
     // ---------------------------------------------------------------- isolated session
 
     public async Task<SigningSessionTicket> OpenSessionAsync(OpenSigningSession request, CancellationToken ct)
@@ -345,56 +374,29 @@ public sealed partial class DocumentSigningService
 
     // ---------------------------------------------------------------- exit PIN
 
-    private async Task EnsureExitPinAvailableAsync(
+    private Task EnsureExitPinAvailableAsync(
         Guid organizationId,
         Guid clinicId,
         Guid witnessStaffMemberId,
         Guid? issuerStaffMemberId,
         CancellationToken ct
-    )
-    {
-        if (await HasUsableExitPinAsync(organizationId, clinicId, witnessStaffMemberId, ct))
-            return;
-        if (
-            issuerStaffMemberId.HasValue
-            && issuerStaffMemberId.Value != witnessStaffMemberId
-            && await HasUsableExitPinAsync(organizationId, clinicId, issuerStaffMemberId.Value, ct)
-        )
-            return;
-        throw new ConflictException(
-            "Defina um PIN de assinatura antes de iniciar o modo assinatura no tablet.",
-            "SigningPinRequired"
+    ) =>
+        DocumentSigningSupport.EnsureExitPinAvailableAsync(
+            db,
+            access,
+            organizationId,
+            clinicId,
+            witnessStaffMemberId,
+            issuerStaffMemberId,
+            ct
         );
-    }
 
-    private async Task<bool> HasUsableExitPinAsync(
+    private Task<bool> HasUsableExitPinAsync(
         Guid organizationId,
         Guid clinicId,
         Guid staffMemberId,
         CancellationToken ct
-    )
-    {
-        var staff = await db
-            .StaffMembers.AsNoTracking()
-            .Where(x => x.OrganizationId == organizationId && x.Id == staffMemberId && x.Active)
-            .Select(x => new { x.UserId })
-            .SingleOrDefaultAsync(ct);
-        if (staff is null)
-            return false;
-        var staffAccess = await access.ResolveContextAsync(staff.UserId, clinicId, ct);
-        if (
-            staffAccess.Status != EstablishmentAccessStatus.Authorized
-            || staffAccess.Context is not { } context
-            || context.EstablishmentId != clinicId
-            || !CanUsePin(context)
-        )
-            return false;
-        var credential = await db
-            .StaffPinCredentials.AsNoTracking()
-            .Where(x => x.OrganizationId == organizationId && x.StaffMemberId == staffMemberId)
-            .SingleOrDefaultAsync(ct);
-        return credential is not null;
-    }
+    ) => DocumentSigningSupport.HasUsableExitPinAsync(db, access, organizationId, clinicId, staffMemberId, ct);
 
     // ---------------------------------------------------------------- lookups
 

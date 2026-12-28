@@ -1,57 +1,128 @@
-using System.Security.Cryptography;
-using System.Text;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Signing;
-using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
-using GabineteFlow.Infrastructure.Repositories;
-using Microsoft.AspNetCore.Identity;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-/// <summary>Slice A of tablet signatures: RGPD/marketing consent. Every query filters explicitly by workspace
-/// (ClinicId) or organization. Mutations on a request take the patient advisory lock first (global order in
-/// <see cref="AvailabilityRepository"/>) and then the request row FOR UPDATE.</summary>
-public sealed partial class DocumentSigningService(
-    ApplicationDbContext db,
-    IRecipientPreferencesService preferences,
-    IEstablishmentAccessService access,
-    IOrganizationModules modules,
-    TimeProvider clock
+/// <summary>
+/// Compatibility facade composing the four segregated document-signing services.
+/// New consumers should inject <see cref="IDocumentTemplateService"/>, <see cref="ISigningRequestService"/>,
+/// <see cref="IStaffPinService"/> or <see cref="ISigningSessionService"/> directly (ISP).
+/// </summary>
+public sealed class DocumentSigningService(
+    IDocumentTemplateService templates,
+    ISigningRequestService requests,
+    IStaffPinService pins,
+    ISigningSessionService sessions
 ) : IDocumentSigningService
 {
-    public static readonly TimeSpan RequestLifetime = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan RequestLifetime = DocumentSigningSupport.RequestLifetime;
 
-    private const string SessionUnlocked = "SigningSession.Unlocked";
-    private const string SessionAbandoned = "SigningSession.Abandoned";
+    public Task<IReadOnlyList<DocumentTemplateView>> ListTemplatesAsync(
+        EstablishmentExecutionContext tenant,
+        DocumentKind? kind,
+        CancellationToken ct
+    ) => templates.ListTemplatesAsync(tenant, kind, ct);
 
-    private const string Core = "Core";
-    private static readonly PasswordHasher<StaffPinCredential> PinHasher = new();
+    public Task<DocumentTemplateView> PublishTemplateAsync(
+        EstablishmentExecutionContext tenant,
+        string templateKey,
+        PublishDocumentTemplate request,
+        CancellationToken ct
+    ) => templates.PublishTemplateAsync(tenant, templateKey, request, ct);
 
-    /// <summary>Staff identity resolved for the witness of a request or for the PIN exit.</summary>
-    private sealed record StaffRef(Guid Id, string UserId);
+    public Task<SigningRequestCreated> CreateRequestAsync(
+        EstablishmentExecutionContext tenant,
+        CreateSigningRequest request,
+        CancellationToken ct
+    ) => requests.CreateRequestAsync(tenant, request, ct);
 
-    private static void RequireLeader(EstablishmentExecutionContext tenant)
-    {
-        if (tenant.OrganizationRole != "Leader")
-            throw new UnauthorizedAccessException(
-                "Só o líder pode consultar ou alterar documentos assinados."
-            );
-    }
+    public Task<IReadOnlyList<SigningRequestView>> ListRequestsAsync(
+        EstablishmentExecutionContext tenant,
+        Guid patientId,
+        CancellationToken ct
+    ) => requests.ListRequestsAsync(tenant, patientId, ct);
 
-    private static void RequireIssuer(EstablishmentExecutionContext tenant)
-    {
-        if (tenant.UserRole is not ("Admin" or "Reception") && tenant.OrganizationRole != "Leader")
-            throw new UnauthorizedAccessException("Sem permissão para recolher assinaturas.");
-    }
+    public Task<SigningRequestView> GetRequestAsync(
+        EstablishmentExecutionContext tenant,
+        Guid id,
+        CancellationToken ct
+    ) => requests.GetRequestAsync(tenant, id, ct);
 
-    private static string SecretHash(string secret) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.ASCII.GetBytes(secret)));
+    public Task CancelRequestAsync(EstablishmentExecutionContext tenant, Guid id, CancellationToken ct) =>
+        requests.CancelRequestAsync(tenant, id, ct);
 
-    private static SigningSessionException Session401() => new(401, "SigningSessionInvalid");
+    public Task<SignedDocumentView> GetDocumentAsync(
+        EstablishmentExecutionContext tenant,
+        Guid id,
+        CancellationToken ct
+    ) => requests.GetDocumentAsync(tenant, id, ct);
 
-    private static SigningSessionException Session410() => new(410, "SigningRequestExpired");
+    public Task<SignedDocumentCopy> GetDocumentCopyAsync(
+        EstablishmentExecutionContext tenant,
+        Guid id,
+        CancellationToken ct
+    ) => requests.GetDocumentCopyAsync(tenant, id, ct);
 
-    private static UnauthorizedAccessException PinRefused() => new("PIN inválido ou bloqueado.");
+    public Task<(DocumentRevocationView Revocation, bool Created)> RevokeAsync(
+        EstablishmentExecutionContext tenant,
+        Guid id,
+        RevokeSignedDocument request,
+        CancellationToken ct
+    ) => requests.RevokeAsync(tenant, id, request, ct);
+
+    public Task<IReadOnlyList<SignedDocumentExport>> ExportPatientAsync(
+        Guid organizationId,
+        IReadOnlyCollection<Guid> authorizedClinicIds,
+        Guid patientId,
+        CancellationToken ct
+    ) => requests.ExportPatientAsync(organizationId, authorizedClinicIds, patientId, ct);
+
+    public Task SetPinAsync(
+        EstablishmentExecutionContext tenant,
+        Guid staffMemberId,
+        SetStaffPin request,
+        CancellationToken ct
+    ) => pins.SetPinAsync(tenant, staffMemberId, request, ct);
+
+    public Task RemovePinAsync(EstablishmentExecutionContext tenant, Guid staffMemberId, CancellationToken ct) =>
+        pins.RemovePinAsync(tenant, staffMemberId, ct);
+
+    public Task<SigningSessionTicket> OpenSessionAsync(OpenSigningSession request, CancellationToken ct) =>
+        sessions.OpenSessionAsync(request, ct);
+
+    public Task<SigningSessionView> GetSessionAsync(
+        SigningSessionClaims session,
+        string csrfToken,
+        CancellationToken ct
+    ) => sessions.GetSessionAsync(session, csrfToken, ct);
+
+    public Task<SigningPreview> PreviewAsync(
+        SigningSessionClaims session,
+        SigningPreviewRequest request,
+        CancellationToken ct
+    ) => sessions.PreviewAsync(session, request, ct);
+
+    public Task<(SigningReceipt Receipt, bool Created)> SignAsync(
+        SigningSessionClaims session,
+        SignDocumentRequest request,
+        CancellationToken ct
+    ) => sessions.SignAsync(session, request, ct);
+
+    public Task<SignedDocumentCopy> GetSessionCopyAsync(SigningSessionClaims session, CancellationToken ct) =>
+        sessions.GetSessionCopyAsync(session, ct);
+
+    public Task<SigningSessionExitOptions> GetExitOptionsAsync(
+        SigningSessionClaims session,
+        CancellationToken ct
+    ) => sessions.GetExitOptionsAsync(session, ct);
+
+    public Task UnlockAsync(SigningSessionClaims session, SigningUnlockRequest request, CancellationToken ct) =>
+        sessions.UnlockAsync(session, request, ct);
+
+    public Task AbandonAsync(SigningSessionClaims session, CancellationToken ct) =>
+        sessions.AbandonAsync(session, ct);
+
+    public Task<bool> IsTabletLockedAsync(SigningSessionClaims session, CancellationToken ct) =>
+        sessions.IsTabletLockedAsync(session, ct);
 }

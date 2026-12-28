@@ -1,20 +1,74 @@
-using System.Globalization;
 using System.Text.RegularExpressions;
-using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
-using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
-using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class ClinicRepository
+public sealed class PatientRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    AgendaAccessContext? access = null,
+    ICallerContextAccessor? caller = null,
+    IEstablishmentDirectory? directory = null,
+    IEstablishmentAccessService? entitlements = null
+) : IPatientRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+
+    private Guid? SessionOrganization => scope.SessionOrganization;
+
+    private IQueryable<Patient> OrganizationPatients(Guid clinic) => scope.Patients(clinic);
+
+    private static string TaxSearch(string query) =>
+        query.Length <= 30 ? Patient.NormalizeTaxNumber(query) ?? query : query;
+
+    public Task<IReadOnlyList<Guid>> AuthorizedHistoryClinicsAsync(
+        Guid clinic,
+        CancellationToken ct,
+        bool clinical = false
+    ) =>
+        ClinicRepositorySupport.AuthorizedHistoryClinicsAsync(
+            clinic,
+            caller,
+            access,
+            directory,
+            entitlements,
+            ct,
+            clinical
+        );
+
+    public Task<PagedResult<PatientView>> PatientsPageAsync(
+        Guid clinic,
+        string query,
+        int page,
+        int pageSize,
+        CancellationToken ct,
+        bool archived = false
+    ) =>
+        ClinicRepositorySupport.PageAsync(
+            MatchingPatients(
+                    OrganizationPatients(clinic)
+                        .AsNoTracking()
+                        .Where(x =>
+                            archived
+                                ? !x.Active && !x.IsAnonymized && x.ArchivedUtc != null
+                                : x.ArchivedUtc == null
+                        ),
+                    query
+                )
+                .OrderBy(x => x.Name)
+                .ThenBy(x => x.Id)
+                .Select(ClinicMappers.AsPatientView),
+            page,
+            pageSize,
+            ct
+        );
+
     public Task<Patient?> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct) =>
         OrganizationPatients(clinic).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
 
@@ -88,7 +142,7 @@ public sealed partial class ClinicRepository
         CancellationToken ct
     )
     {
-        var orgId = await GetOrganizationIdAsync(context.ClinicId, ct);
+        var orgId = await scope.RequireOrganizationIdAsync(context.ClinicId, ct);
         if (patient.OrganizationId != orgId)
             throw new NotFoundException();
         await using var transaction =
@@ -113,13 +167,15 @@ public sealed partial class ClinicRepository
         db.Patients.Add(patient);
         if (reference is not null)
             db.CustomerReferences.Add(reference);
-        Audit(
+        ClinicRepositorySupport.Audit(
+            db,
+            clock,
             context.ClinicId,
             context.ActorId,
             reference is null ? "Patient.Created" : "Patient.ImportedFromXd",
             patient.Id
         );
-        await Save(ct);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         if (transaction is not null)
             await transaction.CommitAsync(ct);
     }
@@ -145,8 +201,8 @@ public sealed partial class ClinicRepository
             entity.ChangeBirthDate(request.BirthDate, DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime));
         }
         entity.Update(request.Name, request.Email, request.Phone, request.TaxNumber);
-        Audit(context.ClinicId, context.ActorId, "Patient.Updated", id);
-        await Save(ct);
+        ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "Patient.Updated", id);
+        await ClinicRepositorySupport.SaveAsync(db, ct);
         return entity;
     }
 
@@ -168,13 +224,15 @@ public sealed partial class ClinicRepository
         var changed = request.Active ? entity.Reactivate() : entity.Archive(clock.GetUtcNow());
         if (changed)
         {
-            Audit(
+            ClinicRepositorySupport.Audit(
+                db,
+                clock,
                 context.ClinicId,
                 context.ActorId,
                 request.Active ? "Patient.Reactivated" : "Patient.Archived",
                 id
             );
-            await Save(ct);
+            await ClinicRepositorySupport.SaveAsync(db, ct);
         }
         await transaction.CommitAsync(ct);
         return entity;

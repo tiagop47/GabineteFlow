@@ -313,13 +313,28 @@ public static class DependencyInjection
 
     public static void AddApplicationServices(this WebApplicationBuilder builder)
     {
-        builder.Services.AddScoped<CashRegisterApplicationService>();
-        builder.Services.AddScoped<ClinicalRecordsApplicationService>();
+        builder.Services.AddScoped(sp => new CashRegisterApplicationService(
+            sp.GetRequiredService<ICashRegisterRepository>(),
+            sp.GetRequiredService<IWorkspaceCatalogRepository>(),
+            sp.GetRequiredService<IReportsRepository>(),
+            sp.GetRequiredService<IXdIntegrationService>(),
+            sp.GetRequiredService<TimeProvider>()
+        ));
+        builder.Services.AddScoped(sp => new ClinicalRecordsApplicationService(
+            sp.GetRequiredService<IClinicalRecordsRepository>(),
+            sp.GetRequiredService<GabineteFlow.Scheduling.Abstractions.IAppointmentRepository>(),
+            sp.GetRequiredService<IPatientRepository>(),
+            sp.GetRequiredService<TimeProvider>()
+        ));
         builder.Services.AddSingleton<IXdSyncPlanKeyProvider>(sp => new PersistedXdSyncPlanKeyProvider(
             sp.GetRequiredService<IDataProtectionProvider>(),
             sp.GetRequiredService<IConfiguration>(),
             Path.Combine(builder.Environment.ContentRootPath, "keys")
         ));
+        builder.Services.AddScoped<
+            GabineteFlow.Scheduling.Abstractions.IAppointmentApplication,
+            GabineteFlow.Scheduling.Services.AppointmentApplication
+        >();
         builder.Services.AddScoped<XdCustomerSyncApplicationService>();
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(
@@ -328,6 +343,7 @@ public static class DependencyInjection
             sp.GetRequiredService<IXdIntegrationService>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetService<IOrganizationModules>(),
+            sp.GetRequiredService<GabineteFlow.Scheduling.Abstractions.IAppointmentApplication>(),
             sp.GetRequiredService<CashRegisterApplicationService>(),
             sp.GetRequiredService<ClinicalRecordsApplicationService>(),
             sp.GetRequiredService<XdCustomerSyncApplicationService>(),
@@ -374,6 +390,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<PublicBookingApplicationService>();
         builder.Services.AddScoped<PatientPortalPacksService>();
         builder.Services.AddScoped<PatientPortalEquipmentService>();
+        builder.Services.AddScoped<GabineteFlow.Api.PatientPortal.PatientPortalMagicLinkService>();
         builder.Services.AddScoped<PublicPageMetadata>();
         builder.Services.AddSingleton<IPublicPageTemplate, WwwrootPublicPageTemplate>();
         builder.Services.AddMemoryCache(o =>
@@ -389,11 +406,30 @@ public static class DependencyInjection
         builder.Services.AddHostedService(sp =>
             sp.GetRequiredService<GabineteFlow.Infrastructure.Services.XdCustomerImportService>()
         );
-        builder.Services.AddScoped<PatientPrivacyService>();
+        builder.Services.AddScoped(sp => new PatientPrivacyService(
+            sp.GetRequiredService<IPatientApplicationService>(),
+            sp.GetRequiredService<IClinicalRecordsApplicationService>(),
+            sp.GetRequiredService<IPatientPrivacyRepository>(),
+            sp.GetRequiredService<IPatientContactPreferencesPort>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<GabineteFlow.Scheduling.Abstractions.AgendaAccessContext>(),
+            sp.GetRequiredService<ISalesRepository>(),
+            sp.GetRequiredService<ISessionPacksRepository>(),
+            sp.GetService<ISigningRequestService>()
+        ));
         builder.Services.AddScoped<SalesService>();
         builder.Services.AddScoped<SessionPacksApplicationService>();
         builder.Services.AddScoped<CashOpeningService>();
-        builder.Services.AddScoped<TodayService>();
+        builder.Services.AddScoped(sp => new TodayService(
+            sp.GetRequiredService<IWorkspaceCatalogApplicationService>(),
+            sp.GetRequiredService<IAppointmentApplicationService>(),
+            sp.GetRequiredService<IXdCustomerApplicationService>(),
+            sp.GetRequiredService<OnlineBookingService>(),
+            sp.GetRequiredService<CashOpeningService>(),
+            sp.GetRequiredService<ICommunicationHealthReader>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetService<ITodayQueries>()
+        ));
         builder.Services.AddScoped<XdArticleImportService>();
         // Only the running API cleans technical rows; Infrastructure itself registers no background work.
         builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.DataRetentionService>();

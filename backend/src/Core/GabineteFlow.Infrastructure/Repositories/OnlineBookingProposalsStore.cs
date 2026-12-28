@@ -15,8 +15,42 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class OnlineBookingRepository
+internal sealed class OnlineBookingProposalsStore(
+    ApplicationDbContext db,
+    ISlotRepository? slots,
+    TimeProvider? clock,
+    OnlineBookingPendingRequestsStore pending,
+    OnlineBookingPortalStore portal
+)
 {
+    private ISlotRepository Slots => slots ?? new SlotRepository(db, new AgendaAccessContext());
+
+    private DateTimeOffset FreshNow(DateTimeOffset initial) =>
+        OnlineBookingRepository.FreshNow(clock, initial);
+
+    private Task RequireActiveEstablishmentAsync(Guid clinic, CancellationToken ct) =>
+        OnlineBookingRepository.RequireActiveEstablishmentAsync(db, clinic, ct);
+
+    private Task<PendingOnlineRequest> ProjectPendingSingleAsync(
+        Guid clinic,
+        Guid appointmentId,
+        CancellationToken ct
+    ) => pending.ProjectPendingSingleAsync(clinic, appointmentId, ct);
+
+    private Task<IReadOnlyList<PendingOnlineRequest>> WithPossibleDuplicatesAsync(
+        Guid clinic,
+        List<PendingOnlineRequest> items,
+        CancellationToken ct
+    ) => pending.WithPossibleDuplicatesAsync(clinic, items, ct);
+
+    private Task<PortalBookingRequest> ProjectPortalRequestAsync(
+        PublicBookingTarget target,
+        string ownerId,
+        Guid appointmentId,
+        DateTimeOffset now,
+        CancellationToken ct
+    ) => portal.ProjectPortalRequestAsync(target, ownerId, appointmentId, now, ct);
+
     public Task<OnlineRequestSlotTarget?> GetProposalSlotTargetAsync(
         Guid clinic,
         Guid appointmentId,
@@ -32,12 +66,14 @@ public sealed partial class OnlineBookingRepository
                 x.PendingApproval,
                 x.Status,
                 x.Origin,
-                x.PortalRequestOwnerId != null,
+                Appointment.HasPortalRequestOwner(x.PortalRequestOwnerId),
                 x.Patient.Active,
                 x.Patient.IsAnonymized,
-                x.ProposalStatus == AppointmentProposalStatus.Proposed
-                    ? x.ProposalExpiresAt
-                    : x.OnlineRequestExpiresAt
+                Appointment.ResolveProposalOfferExpiresAt(
+                    x.ProposalStatus,
+                    x.ProposalExpiresAt,
+                    x.OnlineRequestExpiresAt
+                )
             ))
             .SingleOrDefaultAsync(ct);
 
@@ -217,7 +253,7 @@ public sealed partial class OnlineBookingRepository
             || appointment.Status != AppointmentStatus.Scheduled
         )
             throw new ConflictException("Este pedido já não aceita contrapropostas.");
-        if (string.IsNullOrWhiteSpace(appointment.PortalRequestOwnerId) || patient.IsAnonymized)
+        if (!Appointment.HasPortalRequestOwner(appointment.PortalRequestOwnerId) || patient.IsAnonymized)
             throw new ConflictException(
                 "Apenas pedidos associados à Área de cliente aceitam contrapropostas."
             );

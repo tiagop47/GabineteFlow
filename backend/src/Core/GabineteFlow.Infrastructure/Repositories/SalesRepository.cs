@@ -14,7 +14,7 @@ namespace GabineteFlow.Infrastructure.Repositories;
 public sealed class SalesRepository(
     ApplicationDbContext db,
     TimeProvider clock,
-    FiscalPlanner? fiscalPlanner = null
+    IFiscalPlanner? fiscalPlanner = null
 ) : ISalesRepository
 {
     private const int MaxCatalogRows = 5000;

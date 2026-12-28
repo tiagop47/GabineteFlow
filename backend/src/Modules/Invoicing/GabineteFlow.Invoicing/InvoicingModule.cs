@@ -22,6 +22,7 @@ public static class InvoicingModule
     {
         services.TryAddSingleton<InvoicingWakeup>();
         services.AddScoped<FiscalPlanner>();
+        services.AddScoped<IFiscalPlanner>(sp => sp.GetRequiredService<FiscalPlanner>());
         services.AddScoped<FiscalProcessor>();
         services.AddHostedService<InvoicingWorker>();
         return services;

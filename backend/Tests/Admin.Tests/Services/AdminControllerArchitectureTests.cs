@@ -73,6 +73,66 @@ public sealed class AdminControllerArchitectureTests
         }
     }
 
+    [Fact]
+    public void Core_admin_application_services_do_not_depend_on_EntityFrameworkCore()
+    {
+        var root = FindRoot();
+        var servicesDir = Path.Combine(
+            root,
+            "backend",
+            "src",
+            "Modules",
+            "Admin",
+            "GabineteFlow.Admin.Core",
+            "Services"
+        );
+        foreach (
+            var file in new[]
+            {
+                "AdminApplicationService.cs",
+                "AdminReadService.cs",
+                "SubscriptionAdminService.cs",
+                "IntegrationAdminService.cs",
+                "IntegrationAdminService.Resend.cs",
+                "IntegrationAdminService.USendit.cs",
+                "IntegrationAdminService.Xd.cs",
+                "EstablishmentAccessService.cs",
+            }
+        )
+        {
+            var code = File.ReadAllText(Path.Combine(servicesDir, file));
+            Assert.DoesNotContain("Microsoft.EntityFrameworkCore", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("AdminDbContext", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("MySqlConnector", code, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Admin_domain_and_hosting_respect_strict_dependency_boundaries()
+    {
+        var adminDomainRefs = typeof(GabineteFlow.Admin.Domain.Entities.Organization)
+            .Assembly.GetReferencedAssemblies()
+            .Select(x => x.Name!)
+            .Where(name =>
+                name.StartsWith("GabineteFlow", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
+                || name.StartsWith("Npgsql", StringComparison.Ordinal)
+            )
+            .ToArray();
+        Assert.Empty(adminDomainRefs);
+
+        var hostingRefs = typeof(GabineteFlow.Hosting.HostingDefaults)
+            .Assembly.GetReferencedAssemblies()
+            .Select(x => x.Name!)
+            .Where(name =>
+                name.StartsWith("Npgsql", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+            )
+            .ToArray();
+        Assert.Empty(hostingRefs);
+    }
+
     private static string FindRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

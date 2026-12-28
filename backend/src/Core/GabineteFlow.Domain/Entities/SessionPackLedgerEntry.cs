@@ -7,8 +7,10 @@ namespace GabineteFlow.Domain.Entities;
 /// Immutable movement of a patient session pack. Entries are never updated or deleted:
 /// <see cref="ApplicationDbContext"/> rejects both in <c>ProtectHistory</c>.
 /// </summary>
-public sealed class SessionPackLedgerEntry : ClinicEntity
+public sealed class SessionPackLedgerEntry : ClinicEntity, IImmutableRecord
 {
+    string IImmutableRecord.ImmutabilityViolationMessage =>
+        "O extrato de sessões é imutável: não pode ser alterado nem eliminado.";
     public const int MaxIdempotencyKeyLength = 128;
     public const int MaxReasonLength = 300;
 

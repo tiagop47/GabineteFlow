@@ -1,3 +1,4 @@
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Signing;
 using GabineteFlow.Domain.Entities;
@@ -7,22 +8,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-public sealed partial class DocumentSigningService
+public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvider clock)
+    : IDocumentTemplateService
 {
+    private static void RequireLeader(EstablishmentExecutionContext tenant) =>
+        SigningPolicy.RequireLeader(tenant);
     private const string SystemActor = "system";
 
-    private const string DefaultTitle = "Proteção de dados e comunicações promocionais";
-    private const string DefaultBody =
-        "Os seus dados pessoais são tratados por este gabinete para prestar os serviços que solicita, gerir as "
-        + "marcações e cumprir obrigações legais. Pode pedir o acesso, a retificação, a portabilidade ou o "
-        + "apagamento dos seus dados e apresentar reclamação à CNPD.\n\n"
-        + "As opções abaixo são facultativas e independentes. Pode recusar ou retirar o consentimento a qualquer "
-        + "momento, sem afetar os serviços prestados.";
-    private static readonly DocumentTemplateOption[] DefaultOptions =
-    [
-        new(SigningDocumentRenderer.PromotionalSms, "Aceito receber comunicações promocionais por SMS."),
-        new(SigningDocumentRenderer.PromotionalEmail, "Aceito receber comunicações promocionais por email."),
-    ];
+    private const string DefaultTitle = SigningPolicy.DefaultRgpdTitle;
+    private const string DefaultBody = SigningPolicy.DefaultRgpdBody;
+    private static readonly IReadOnlyList<DocumentTemplateOption> DefaultOptions =
+        SigningPolicy.DefaultRgpdOptions;
 
     // ---------------------------------------------------------------- templates
 
@@ -99,7 +95,7 @@ public sealed partial class DocumentSigningService
         return TemplateView(published);
     }
 
-    private async Task EnsureDefaultTemplateAsync(Guid organizationId, CancellationToken ct)
+    internal async Task EnsureDefaultTemplateAsync(Guid organizationId, CancellationToken ct)
     {
         var key = SigningDocumentRenderer.RgpdMarketingKey;
         if (

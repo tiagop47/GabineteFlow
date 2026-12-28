@@ -23,7 +23,7 @@ public sealed record AvailabilityView(
     int Version
 );
 
-public sealed class PractitionerAvailability
+public sealed class PractitionerAvailability : GabineteFlow.Domain.Entities.INonDeletableEntity
 {
     private PractitionerAvailability() { }
 

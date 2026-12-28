@@ -98,9 +98,28 @@ public sealed class Appointment : ClinicEntity
     public bool PendingApproval { get; private set; }
 
     public DateTimeOffset? EffectiveRequestExpiresAt =>
-        ProposalStatus == AppointmentProposalStatus.Proposed && ProposalExpiresAt.HasValue
-            ? ProposalExpiresAt
-            : OnlineRequestExpiresAt;
+        ResolveEffectiveRequestExpiresAt(ProposalStatus, ProposalExpiresAt, OnlineRequestExpiresAt);
+
+    public static bool HasPortalRequestOwner(string? portalRequestOwnerId) =>
+        !string.IsNullOrWhiteSpace(portalRequestOwnerId);
+
+    public static DateTimeOffset? ResolveProposalOfferExpiresAt(
+        AppointmentProposalStatus proposalStatus,
+        DateTimeOffset? proposalExpiresAt,
+        DateTimeOffset? onlineRequestExpiresAt
+    ) =>
+        proposalStatus == AppointmentProposalStatus.Expired
+            ? null
+            : ResolveEffectiveRequestExpiresAt(proposalStatus, proposalExpiresAt, onlineRequestExpiresAt);
+
+    private static DateTimeOffset? ResolveEffectiveRequestExpiresAt(
+        AppointmentProposalStatus proposalStatus,
+        DateTimeOffset? proposalExpiresAt,
+        DateTimeOffset? onlineRequestExpiresAt
+    ) =>
+        proposalStatus == AppointmentProposalStatus.Proposed && proposalExpiresAt.HasValue
+            ? proposalExpiresAt
+            : onlineRequestExpiresAt;
 
     public void MarkOnlineRequest(DateTimeOffset? now = null, string? portalOwnerId = null)
     {
@@ -121,7 +140,7 @@ public sealed class Appointment : ClinicEntity
     {
         if (Origin != "Online" || !PendingApproval || Status != AppointmentStatus.Scheduled)
             throw new ConflictException("Este pedido já não aceita contrapropostas.");
-        if (string.IsNullOrWhiteSpace(PortalRequestOwnerId))
+        if (!HasPortalRequestOwner(PortalRequestOwnerId))
             throw new ConflictException(
                 "Apenas pedidos associados à Área de cliente aceitam contrapropostas."
             );

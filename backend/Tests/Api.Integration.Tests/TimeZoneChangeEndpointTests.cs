@@ -17,8 +17,9 @@ public sealed class TimeZoneChangeEndpointTests
     [Fact]
     public async Task Both_workspace_and_establishment_endpoints_surface_409_domain_rule_on_blocked_time_zone_change()
     {
-        var team = new Mock<ITeamAdministrationService>();
-        team.Setup(x =>
+        var establishments = new Mock<IOrganizationEstablishmentService>();
+        establishments
+            .Setup(x =>
                 x.UpdateEstablishmentAsync(
                     It.IsAny<Guid>(),
                     It.IsAny<UpdateOrganizationEstablishment>(),
@@ -41,8 +42,8 @@ public sealed class TimeZoneChangeEndpointTests
         using var factory = baseFactory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
-                services.RemoveAll<ITeamAdministrationService>();
-                services.AddSingleton(team.Object);
+                services.RemoveAll<IOrganizationEstablishmentService>();
+                services.AddSingleton(establishments.Object);
             })
         );
         using var admin = factory.CreateClient(
@@ -81,6 +82,15 @@ public sealed class TimeZoneChangeEndpointTests
         Assert.Equal(
             ClinicTimeZoneChangeGuard.BlockedMessage,
             establishmentProblem.GetProperty("title").GetString()
+        );
+        establishments.Verify(
+            x =>
+                x.UpdateEstablishmentAsync(
+                    baseFactory.ClinicId,
+                    It.IsAny<UpdateOrganizationEstablishment>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Once
         );
     }
 

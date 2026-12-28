@@ -13,8 +13,34 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed partial class ClinicRepository
+public sealed class AppointmentRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    AgendaAccessContext? access = null,
+    ICallerContextAccessor? caller = null
+) : IAppointmentRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+
+    private bool CanAuthorizeClinicalAccess => caller?.CanAuthorizeClinicalAccess == true;
+
+    private Guid? SessionOrganization => scope.SessionOrganization;
+
+    private IQueryable<Patient> OrganizationPatients(Guid clinic) => scope.Patients(clinic);
+
+    private void Audit(Guid clinic, string actor, string action, Guid resource) =>
+        ClinicRepositorySupport.Audit(db, clock, clinic, actor, action, resource);
+
+    private Task Save(CancellationToken ct) => ClinicRepositorySupport.SaveAsync(db, ct);
+
+    public Task<Patient?> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct) =>
+        OrganizationPatients(clinic).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task<Service?> GetServiceAsync(Guid clinic, Guid id, CancellationToken ct) =>
+        db.Services.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct);
+
+    public Task<Practitioner?> GetPractitionerAsync(Guid clinic, Guid id, CancellationToken ct) =>
+        db.Practitioners.AsNoTracking().SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct);
     public async Task<CreatedAppointment?> ReplayAsync(
         ClinicContext context,
         string key,
