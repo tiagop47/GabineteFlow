@@ -411,7 +411,7 @@ rm -f -- "$BACKUP_DIR"/.restore-guard* "$BACKUP_DIR"/gabineteflow-*
 echo 'Agente de backup: sucesso, falha, repeticao espaçada, disco cheio, SIGTERM, limpeza de .work.* e guarda de restauro verificados.'
 
 # Manual backup (backup.sh) with docker replaced by a stub: age policy, safe failure and compatibility.
-[[ $EUID == 0 ]] || fail 'o backup manual exige root: execute no contentor de scripts/Validar.ps1'
+[[ $EUID == 0 ]] || fail 'o backup manual exige root: execute no contentor de CI (.github/workflows/ci.yml)'
 vps=$root/vps manual=$root/vps/.local/backups
 mkdir -p "$vps/secrets" "$root/bin"
 cp -- "$(dirname "$(readlink -f "$0")")/../backup.sh" "$vps/backup.sh"
