@@ -337,25 +337,25 @@ public static class DependencyInjection
             sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<IWorkspaceCatalogApplicationService>(sp =>
-            sp.GetRequiredService<ClinicApplication>()
+            sp.GetRequiredService<IClinicApplicationService>()
         );
         builder.Services.AddScoped<IPatientApplicationService>(sp =>
-            sp.GetRequiredService<ClinicApplication>()
+            sp.GetRequiredService<IClinicApplicationService>()
         );
         builder.Services.AddScoped<IXdCustomerApplicationService>(sp =>
-            sp.GetRequiredService<ClinicApplication>()
+            sp.GetRequiredService<IClinicApplicationService>()
         );
         builder.Services.AddScoped<IAppointmentApplicationService>(sp =>
-            sp.GetRequiredService<ClinicApplication>()
+            sp.GetRequiredService<IClinicApplicationService>()
         );
         builder.Services.AddScoped<ICashRegisterApplicationService>(sp =>
-            sp.GetRequiredService<ClinicApplication>()
+            sp.GetRequiredService<IClinicApplicationService>()
         );
         builder.Services.AddScoped<IClinicalRecordsApplicationService>(sp =>
-            sp.GetRequiredService<ClinicApplication>()
+            sp.GetRequiredService<IClinicApplicationService>()
         );
         builder.Services.AddScoped<IReportsApplicationService>(sp =>
-            sp.GetRequiredService<ClinicApplication>()
+            sp.GetRequiredService<IClinicApplicationService>()
         );
         builder.Services.AddScoped<EquipmentService>();
         builder.Services.AddScoped<EquipmentUtilizationService>();
