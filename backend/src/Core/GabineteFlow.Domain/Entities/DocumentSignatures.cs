@@ -37,6 +37,7 @@ public sealed class DocumentTemplateVersion : INonDeletableEntity
 {
     string INonDeletableEntity.DeletionViolationMessage =>
         "As versões publicadas de documentos não podem ser eliminadas.";
+
     private DocumentTemplateVersion() { }
 
     public DocumentTemplateVersion(
@@ -247,6 +248,7 @@ public sealed class SignedDocument : ClinicEntity, IImmutableRecord
 {
     string IImmutableRecord.ImmutabilityViolationMessage =>
         "A prova assinada é imutável: não pode ser alterada nem eliminada.";
+
     private SignedDocument() { }
 
     public SignedDocument(
@@ -325,6 +327,7 @@ public sealed class DocumentRevocation : ClinicEntity, IImmutableRecord
 {
     string IImmutableRecord.ImmutabilityViolationMessage =>
         "A prova assinada é imutável: não pode ser alterada nem eliminada.";
+
     private DocumentRevocation() { }
 
     public DocumentRevocation(

@@ -29,7 +29,12 @@ public sealed partial class OnlineBookingService(
         : this(
             new OnlineBookingConfigurationService(booking, store),
             new OnlineBookingRequestsService(booking, new AppointmentApplication(store, clock), slots, clock),
-            new OnlineBookingPublicCatalogService(booking, new AppointmentApplication(store, clock), slots, clock)
+            new OnlineBookingPublicCatalogService(
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            )
         ) { }
 
     public Task<OnlineBookingReadiness> GetReadinessAsync(Guid clinic, CancellationToken ct) =>

@@ -36,7 +36,9 @@ public sealed class AuthorizationPoliciesTests
         SigningPolicy.RequireIssuer(Context("Reception"));
         SigningPolicy.RequireIssuer(Context("Practitioner", "Leader"));
 
-        Assert.Throws<UnauthorizedAccessException>(() => SigningPolicy.RequireIssuer(Context("Practitioner")));
+        Assert.Throws<UnauthorizedAccessException>(() =>
+            SigningPolicy.RequireIssuer(Context("Practitioner"))
+        );
     }
 
     [Fact]

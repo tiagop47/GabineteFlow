@@ -38,7 +38,10 @@ public sealed class ClinicalRecordsRepository(
         CancellationToken ct
     )
     {
-        if (await scope.Patients(clinic).AsNoTracking().SingleOrDefaultAsync(x => x.Id == patientId, ct) is null)
+        if (
+            await scope.Patients(clinic).AsNoTracking().SingleOrDefaultAsync(x => x.Id == patientId, ct)
+            is null
+        )
             throw new NotFoundException();
         var allowed = await ClinicRepositorySupport.AuthorizedHistoryClinicsAsync(
             clinic,
@@ -160,7 +163,14 @@ public sealed class ClinicalRecordsRepository(
             new(context.ClinicId, context.ActorId, keyHash, requestHash, created.Id, clock.GetUtcNow())
         );
         db.ClinicalRecords.Add(created);
-        ClinicRepositorySupport.Audit(db, clock, created.ClinicId, context.ActorId, "ClinicalRecord.Created", created.Id);
+        ClinicRepositorySupport.Audit(
+            db,
+            clock,
+            created.ClinicId,
+            context.ActorId,
+            "ClinicalRecord.Created",
+            created.Id
+        );
         try
         {
             await db.SaveChangesAsync(ct);

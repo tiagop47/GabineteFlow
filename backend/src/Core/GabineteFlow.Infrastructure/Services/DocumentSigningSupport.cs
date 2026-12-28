@@ -33,8 +33,11 @@ internal static class DocumentSigningSupport
 
     public static UnauthorizedAccessException PinRefused() => new("PIN inválido ou bloqueado.");
 
-    public static Task<string> ClinicNameAsync(ApplicationDbContext db, Guid clinicId, CancellationToken ct) =>
-        db.Clinics.AsNoTracking().Where(x => x.Id == clinicId).Select(x => x.Name).SingleAsync(ct);
+    public static Task<string> ClinicNameAsync(
+        ApplicationDbContext db,
+        Guid clinicId,
+        CancellationToken ct
+    ) => db.Clinics.AsNoTracking().Where(x => x.Id == clinicId).Select(x => x.Name).SingleAsync(ct);
 
     public static async Task EnsureExitPinAvailableAsync(
         ApplicationDbContext db,
@@ -51,7 +54,14 @@ internal static class DocumentSigningSupport
         if (
             issuerStaffMemberId.HasValue
             && issuerStaffMemberId.Value != witnessStaffMemberId
-            && await HasUsableExitPinAsync(db, access, organizationId, clinicId, issuerStaffMemberId.Value, ct)
+            && await HasUsableExitPinAsync(
+                db,
+                access,
+                organizationId,
+                clinicId,
+                issuerStaffMemberId.Value,
+                ct
+            )
         )
             return;
         throw new ConflictException(

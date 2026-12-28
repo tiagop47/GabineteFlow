@@ -66,7 +66,8 @@ public sealed class TeamAdministrationService(
 
     public Task DeleteAsync(Guid id, CancellationToken ct) => members.DeleteAsync(id, ct);
 
-    public Task<string> ResetPasswordAsync(Guid id, CancellationToken ct) => members.ResetPasswordAsync(id, ct);
+    public Task<string> ResetPasswordAsync(Guid id, CancellationToken ct) =>
+        members.ResetPasswordAsync(id, ct);
 
     public Task<IReadOnlyList<AgendaProfileView>> ListAgendaProfilesAsync(
         Guid establishmentId,

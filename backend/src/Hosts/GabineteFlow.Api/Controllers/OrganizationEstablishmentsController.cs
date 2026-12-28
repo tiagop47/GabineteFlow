@@ -9,7 +9,8 @@ namespace GabineteFlow.Api.Controllers;
 [ApiController]
 [Route("api/organization/establishments")]
 [Authorize(Policy = "Clinic")]
-public sealed class OrganizationEstablishmentsController(IOrganizationEstablishmentService team) : ControllerBase
+public sealed class OrganizationEstablishmentsController(IOrganizationEstablishmentService team)
+    : ControllerBase
 {
     [HttpGet]
     public async Task<ActionResult<IReadOnlyList<OrganizationEstablishmentView>>> List(

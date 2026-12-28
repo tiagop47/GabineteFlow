@@ -23,6 +23,7 @@ internal sealed class OnlineBookingPortalStore(
 {
     private Task<(string Name, string TimeZone)> GetClinicAsync(Guid clinic, CancellationToken ct) =>
         catalog.GetClinicAsync(clinic, ct);
+
     public async Task<Guid> CreateUnverifiedPatientAsync(
         Guid clinic,
         string name,

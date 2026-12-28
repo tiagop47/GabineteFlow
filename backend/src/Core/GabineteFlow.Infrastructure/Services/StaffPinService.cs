@@ -16,6 +16,7 @@ public sealed class StaffPinService(
 ) : IStaffPinService
 {
     private static PasswordHasher<StaffPinCredential> PinHasher => DocumentSigningSupport.PinHasher;
+
     // ---------------------------------------------------------------- PIN
 
     public async Task SetPinAsync(
