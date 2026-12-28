@@ -107,9 +107,9 @@ public sealed class PatientPrivacyService(
         if (own is not null)
         {
             var existing =
-                (await clinicalRecords.GetPatientClinicalTimelineAsync(context, patientId, ct)).SingleOrDefault(r =>
-                    r.Id == recordId
-                ) ?? throw new NotFoundException();
+                (
+                    await clinicalRecords.GetPatientClinicalTimelineAsync(context, patientId, ct)
+                ).SingleOrDefault(r => r.Id == recordId) ?? throw new NotFoundException();
             if (existing.PractitionerId != own)
                 throw new UnauthorizedAccessException();
         }

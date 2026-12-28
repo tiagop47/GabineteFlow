@@ -41,6 +41,7 @@ public sealed partial class SigningSessionService(
     private static bool CanUsePin(EstablishmentExecutionContext context) => SigningPolicy.CanUsePin(context);
 
     private sealed record StaffRef(Guid Id, string UserId);
+
     // ---------------------------------------------------------------- isolated session
 
     public async Task<SigningSessionTicket> OpenSessionAsync(OpenSigningSession request, CancellationToken ct)
@@ -396,7 +397,8 @@ public sealed partial class SigningSessionService(
         Guid clinicId,
         Guid staffMemberId,
         CancellationToken ct
-    ) => DocumentSigningSupport.HasUsableExitPinAsync(db, access, organizationId, clinicId, staffMemberId, ct);
+    ) =>
+        DocumentSigningSupport.HasUsableExitPinAsync(db, access, organizationId, clinicId, staffMemberId, ct);
 
     // ---------------------------------------------------------------- lookups
 

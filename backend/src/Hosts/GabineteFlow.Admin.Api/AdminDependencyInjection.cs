@@ -84,15 +84,11 @@ public static class AdminDependencyInjection
         builder.Services.AddScoped<IAdminAuthorizationRepository>(sp =>
             sp.GetRequiredService<IAdminRepository>()
         );
-        builder.Services.AddScoped<IAdminAuditRepository>(sp =>
-            sp.GetRequiredService<IAdminRepository>()
-        );
+        builder.Services.AddScoped<IAdminAuditRepository>(sp => sp.GetRequiredService<IAdminRepository>());
         builder.Services.AddScoped<IAdminIntegrationRepository>(sp =>
             sp.GetRequiredService<IAdminRepository>()
         );
-        builder.Services.AddScoped<IAdminTransactionRunner>(sp =>
-            sp.GetRequiredService<IAdminRepository>()
-        );
+        builder.Services.AddScoped<IAdminTransactionRunner>(sp => sp.GetRequiredService<IAdminRepository>());
         builder.Services.AddScoped<IAdminTelemetryRepository>(sp =>
             sp.GetRequiredService<IAdminRepository>()
         );

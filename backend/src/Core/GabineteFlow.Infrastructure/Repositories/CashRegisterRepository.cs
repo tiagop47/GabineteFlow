@@ -31,6 +31,7 @@ public sealed class CashRegisterRepository(
 
     private void Audit(Guid clinic, string actor, string action, Guid resource) =>
         ClinicRepositorySupport.Audit(db, clock, clinic, actor, action, resource);
+
     public async Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
         CashMovement movement,

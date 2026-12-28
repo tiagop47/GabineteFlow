@@ -24,12 +24,8 @@ internal sealed partial class OutboxProcessor
     private void HandleAfterSendFailure(OutboxMessage message, Exception ex) =>
         OutcomeRecorder.HandleAfterSendFailure(message, ex);
 
-    private Task CompleteDispatchAsync(
-        DbContext db,
-        Claimed item,
-        DispatchAttempt attempt,
-        bool attempted
-    ) => OutcomeRecorder.CompleteDispatchAsync(db, item, attempt, attempted);
+    private Task CompleteDispatchAsync(DbContext db, Claimed item, DispatchAttempt attempt, bool attempted) =>
+        OutcomeRecorder.CompleteDispatchAsync(db, item, attempt, attempted);
 
     private Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason) =>
         OutcomeRecorder.TryRefundAsync(credits, message, reason);

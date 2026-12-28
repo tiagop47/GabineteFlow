@@ -15,11 +15,7 @@ internal static class AdminEstablishmentStatusReader
     // FOR UPDATE on the establishment row until commit. FOR SHARE here waits for that commit and
     // then sees the new state; concurrent public writers share the lock and never block each other.
     // A missing row belongs to a standalone clinic, which cannot be suspended; read errors propagate.
-    public static async Task RequireActiveAsync(
-        ApplicationDbContext db,
-        Guid clinic,
-        CancellationToken ct
-    )
+    public static async Task RequireActiveAsync(ApplicationDbContext db, Guid clinic, CancellationToken ct)
     {
         await using var admin = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(db.Database.GetDbConnection()).Options

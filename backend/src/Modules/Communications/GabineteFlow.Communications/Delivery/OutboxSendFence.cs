@@ -8,8 +8,11 @@ internal sealed class OutboxSendFence(
     Action<OutboxProcessor.DispatchAttempt, DispatchContext, DateTimeOffset> postpone
 )
 {
-    private void Postpone(OutboxProcessor.DispatchAttempt attempt, DispatchContext context, DateTimeOffset next) =>
-        postpone(attempt, context, next);
+    private void Postpone(
+        OutboxProcessor.DispatchAttempt attempt,
+        DispatchContext context,
+        DateTimeOffset next
+    ) => postpone(attempt, context, next);
 
     public async Task<bool> PrepareProviderRequestAsync(
         DbContext db,
@@ -220,12 +223,8 @@ internal sealed class OutboxSendFence(
         var links = db.Set<ExternalCustomerReference>().AsNoTracking();
         if (evidence.XdLinkId is { } linkId)
         {
-            var current = await OutboxDispatchResolver.OrderAuthoritativeLinks(
-                    links,
-                    message.ClinicId,
-                    patient.Id,
-                    message.BirthdayConnectionId
-                )
+            var current = await OutboxDispatchResolver
+                .OrderAuthoritativeLinks(links, message.ClinicId, patient.Id, message.BirthdayConnectionId)
                 .Select(x => x.Id)
                 .FirstOrDefaultAsync(ct);
             return current == linkId ? null : "ligação XD alterada ou noutro gabinete";

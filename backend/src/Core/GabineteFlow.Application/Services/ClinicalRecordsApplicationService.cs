@@ -89,7 +89,8 @@ public sealed class ClinicalRecordsApplicationService(
         Rules.Identifier(request.PractitionerId, "Profissional");
 
         var patient =
-            await appointments.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
+            await appointments.GetPatientAsync(context.ClinicId, patientId, ct)
+            ?? throw new NotFoundException();
         if (!patient.Active)
             throw new DomainException("O paciente encontra-se inativo.");
 
@@ -169,7 +170,8 @@ public sealed class ClinicalRecordsApplicationService(
     {
         Rules.Identifier(patientId, "Paciente");
         var patient =
-            await appointments.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
+            await appointments.GetPatientAsync(context.ClinicId, patientId, ct)
+            ?? throw new NotFoundException();
 
         return await records.ListClinicalRecordsByPatientAsync(
             context.ClinicId,
