@@ -2,8 +2,6 @@
 
 ## Começar
 
-- [Retoma do backend no Ubuntu Server](RETOMA-BACKEND-UBUNTU.md) — validação, benchmark perf78 e prioridades.
-
 - [Estado e aceitação de produção](ESTADO-PRODUTO.md): épico multi-instância e presença pública, bloqueios e provas pendentes.
 - [Próximas funcionalidades de retenção](ESTADO-PRODUTO.md#próximas-funcionalidades-de-retenção).
 - Aceitação com pessoas e aparelhos reais: [receção em 30 minutos](ACEITACAO-RECECAO.md) e [telemóvel (Android e iPhone)](ACEITACAO-TELEMOVEL.md).
