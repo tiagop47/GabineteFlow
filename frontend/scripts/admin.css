@@ -1,5 +1,5 @@
 @import 'tailwindcss' source(none);
-@source '../../backend/src/GabineteFlow.Admin.Api/Pages';
+@source '../../backend/src/Hosts/GabineteFlow.Admin.Api/Pages';
 @theme {
   --color-brand-50: #f0fdf4;
   --color-brand-500: #22c55e;

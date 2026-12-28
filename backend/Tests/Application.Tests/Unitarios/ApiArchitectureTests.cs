@@ -34,7 +34,7 @@ public sealed class ApiArchitectureTests
     public void Database_dependencies_are_confined_to_the_api_composition_root()
     {
         var root = FindRoot();
-        var api = Path.Combine(root, "backend", "src", "GabineteFlow.Api");
+        var api = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api");
         var composition = new HashSet<string> { "DependencyInjection.cs", "DevelopmentStartup.cs" };
         foreach (
             var path in Directory
@@ -54,6 +54,7 @@ public sealed class ApiArchitectureTests
                     "GabineteFlow.Infrastructure",
                     "Microsoft.EntityFrameworkCore",
                     "GabineteFlow.Admin.Core.Persistence",
+                    "GabineteFlow.Admin.Core.Hosting",
                     "using Npgsql",
                 }
             )
@@ -63,6 +64,74 @@ public sealed class ApiArchitectureTests
             typeof(ITeamAdministrationService).Assembly.GetReferencedAssemblies(),
             x => x.Name == "GabineteFlow.Infrastructure"
         );
+    }
+
+    [Fact]
+    public void Core_layers_and_invoicing_respect_strict_dependency_boundaries()
+    {
+        var domainRefs = typeof(GabineteFlow.Domain.Rules)
+            .Assembly.GetReferencedAssemblies()
+            .Select(x => x.Name!)
+            .Where(name => name.StartsWith("GabineteFlow", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Empty(domainRefs);
+
+        var schedulingRefs = typeof(GabineteFlow.Scheduling.Services.AppointmentApplication)
+            .Assembly.GetReferencedAssemblies()
+            .Select(x => x.Name!)
+            .Where(name => name.StartsWith("GabineteFlow", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(["GabineteFlow.Domain"], schedulingRefs);
+
+        var applicationRefs = typeof(ITeamAdministrationService)
+            .Assembly.GetReferencedAssemblies()
+            .Select(x => x.Name!)
+            .ToArray();
+        var applicationProjectRefs = applicationRefs
+            .Where(name => name.StartsWith("GabineteFlow", StringComparison.Ordinal))
+            .Order()
+            .ToArray();
+        Assert.Equal(["GabineteFlow.Domain", "GabineteFlow.Scheduling"], applicationProjectRefs);
+        Assert.DoesNotContain(
+            applicationRefs,
+            name =>
+                name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
+                || name.StartsWith("Npgsql", StringComparison.Ordinal)
+                || name == "Resend"
+        );
+
+        var invoicingAssembly = typeof(GabineteFlow.Invoicing.InvoicingModule).Assembly;
+        var invoicingRefs = invoicingAssembly.GetReferencedAssemblies().Select(x => x.Name!).ToArray();
+        var invoicingProjectRefs = invoicingRefs
+            .Where(name => name.StartsWith("GabineteFlow", StringComparison.Ordinal))
+            .Order()
+            .ToArray();
+        Assert.Equal(["GabineteFlow.Domain", "GabineteFlow.Persistence.Postgres"], invoicingProjectRefs);
+        Assert.DoesNotContain(
+            invoicingRefs,
+            name => name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(
+            invoicingAssembly.GetExportedTypes(),
+            type => type.Name == "SimulatedFiscalDocumentProvider"
+        );
+
+        var root = FindRoot();
+        var repositoriesDir = Path.Combine(
+            root,
+            "backend",
+            "src",
+            "Core",
+            "GabineteFlow.Infrastructure",
+            "Repositories"
+        );
+        foreach (var path in Directory.EnumerateFiles(repositoriesDir, "*.cs", SearchOption.AllDirectories))
+        {
+            var code = File.ReadAllText(path);
+            Assert.DoesNotContain("Microsoft.AspNetCore.Http", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("IHttpContextAccessor", code, StringComparison.Ordinal);
+        }
     }
 
     private static string FindRoot()

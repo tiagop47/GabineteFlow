@@ -3,7 +3,7 @@ import { Session } from './auth';
 
 /**
  * Central clinic-scoped invalidation coordinator for live operational views
- * (Today, Agenda, Equipment Board, Online Requests) so mutations in one view
+ * (Today, Agenda, Equipment Board) so appointment/equipment mutations in one view
  * trigger refreshes across sibling views and never get dropped during background polls.
  */
 @Injectable({ providedIn: 'root' })
@@ -12,8 +12,6 @@ export class OperationalSync {
 
   readonly appointmentsRevision = signal(0);
   readonly equipmentRevision = signal(0);
-  readonly onlineRequestsRevision = signal(0);
-  readonly sessionPacksRevision = signal(0);
   private lastContextKey: string | null = null;
 
   constructor() {
@@ -37,8 +35,6 @@ export class OperationalSync {
   reset(): void {
     this.appointmentsRevision.set(0);
     this.equipmentRevision.set(0);
-    this.onlineRequestsRevision.set(0);
-    this.sessionPacksRevision.set(0);
   }
 
   notifyAppointmentsChanged(): void {
@@ -48,13 +44,5 @@ export class OperationalSync {
 
   notifyEquipmentChanged(): void {
     this.equipmentRevision.update((v) => v + 1);
-  }
-
-  notifyOnlineRequestsChanged(): void {
-    this.onlineRequestsRevision.update((v) => v + 1);
-  }
-
-  notifySessionPacksChanged(): void {
-    this.sessionPacksRevision.update((v) => v + 1);
   }
 }

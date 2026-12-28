@@ -51,7 +51,7 @@ public sealed class AdminFormErrorTests
             TraceIdentifier = "test-reference",
         };
         var page = new IndexModel(
-            repository.Object,
+            new AdminReadService(repository.Object),
             new AdminApplicationService(repository.Object, TimeProvider.System),
             TimeProvider.System
         )
@@ -91,7 +91,11 @@ public sealed class AdminFormErrorTests
         repository.Setup(x => x.ListOrganizationsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
         var context = new DefaultHttpContext { RequestServices = services, TraceIdentifier = "rename-ref" };
-        var page = new AccountsModel(null!, repository.Object)
+        var page = new AccountsModel(
+            null!,
+            new AdminReadService(repository.Object),
+            new AdminApplicationService(repository.Object, TimeProvider.System)
+        )
         {
             PageContext = new PageContext { HttpContext = context },
             TempData = new TempDataDictionary(context, Mock.Of<ITempDataProvider>()),
@@ -128,7 +132,10 @@ public sealed class AdminFormErrorTests
             )
             .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException("row changed"));
         var context = new DefaultHttpContext();
-        var page = new SupportModel(repository.Object, TimeProvider.System)
+        var page = new SupportModel(
+            new AdminReadService(repository.Object),
+            new AdminApplicationService(repository.Object, TimeProvider.System)
+        )
         {
             PageContext = new PageContext { HttpContext = context },
             Version = 1,

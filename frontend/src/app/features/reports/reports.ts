@@ -22,7 +22,7 @@ import { DraftDeparture } from '../../core/pos-draft.guard';
 import { ToastService } from '../../shared/ui/toast';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
-import { ThermalTicket } from '../../shared/thermal-ticket';
+import { ThermalTicket } from '../../domain/thermal-ticket';
 import { Dialog } from '../../shared/dialog';
 import { BlindCashCloseResult } from '../../core/models';
 import { PageHeader } from '../../shared/ui/page-header';
@@ -217,7 +217,6 @@ export class Reports {
     try {
       await firstValueFrom(this.api.reopenCashClosure(this.cashDate(), reason));
       this.setCashClosure(null);
-      this.cashState.notifyFinancialMutation();
       void this.cashState.loadOpening({ force: true });
     } catch (err) {
       this.setCashError(err, true);
@@ -270,7 +269,6 @@ export class Reports {
         }),
       );
       this.setCashClosure(res);
-      this.cashState.notifyFinancialMutation();
       void this.cashState.loadOpening({ force: true });
     } catch (err) {
       this.setCashError(err, true);

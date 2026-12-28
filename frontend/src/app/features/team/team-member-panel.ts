@@ -26,7 +26,7 @@ import {
   TeamMember,
 } from '../../core/team-api';
 import { Dialog } from '../../shared/dialog';
-import { StaffPinSection } from '../../shared/staff-pin-section';
+import { StaffPinSection } from '../../domain/staff-pin-section';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 import { TeamAgendaSetup } from './team-agenda-setup';

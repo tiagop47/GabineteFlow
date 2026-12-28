@@ -1,9 +1,9 @@
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure.Repositories;
-using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Integration.Tests;
@@ -14,10 +14,8 @@ public sealed class XdCustomerLinkRepositoryScopeTests(PostgresFixture fixture)
     private ApplicationDbContext AppDb() =>
         new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options);
 
-    private static IHttpContextAccessor SessionOf(Guid organization)
-    {
-        var http = new DefaultHttpContext();
-        http.Features.Set(
+    private static ICallerContextAccessor SessionOf(Guid organization) =>
+        new FixedCallerContext(
             new EstablishmentExecutionContext(
                 organization,
                 Guid.NewGuid(),
@@ -26,8 +24,6 @@ public sealed class XdCustomerLinkRepositoryScopeTests(PostgresFixture fixture)
                 new HashSet<string>()
             )
         );
-        return new FixedHttpContext(http);
-    }
 
     [PostgresFact]
     public async Task A_session_of_another_organization_neither_sees_nor_links_this_clinics_patients()
@@ -82,13 +78,9 @@ public sealed class XdCustomerLinkRepositoryScopeTests(PostgresFixture fixture)
         Assert.False(await db.CustomerReferences.AnyAsync(x => x.PatientId == patient.Id));
     }
 
-    // HttpContextAccessor keeps its context in a static AsyncLocal, so two sessions in one test would collide.
-    private sealed class FixedHttpContext(HttpContext context) : IHttpContextAccessor
+    private sealed class FixedCallerContext(EstablishmentExecutionContext tenant) : ICallerContextAccessor
     {
-        public HttpContext? HttpContext
-        {
-            get => context;
-            set => throw new NotSupportedException();
-        }
+        public EstablishmentExecutionContext? CurrentTenant => tenant;
+        public bool CanAuthorizeClinicalAccess => tenant.UserRole is "Admin" or "Reception";
     }
 }

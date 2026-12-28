@@ -1,5 +1,4 @@
-import { ToastService } from '../shared/ui/toast';
-import { DestroyRef, computed, inject, Injectable, Injector, signal } from '@angular/core';
+import { DestroyRef, InjectionToken, computed, inject, Injectable, signal } from '@angular/core';
 import {
   HttpBackend,
   HttpClient,
@@ -20,9 +19,18 @@ import {
 } from 'rxjs';
 import { User } from './models';
 import { isPublicPageRoute } from './public-route';
-import { ScreenLock } from './screen-lock';
+import { clearScreenLockReturn, saveScreenLockReturn } from './screen-lock-storage';
 import { SessionSync, SessionSyncEvent } from './session-sync';
-import { SigningHandoff } from '../features/signing/signing-handoff';
+
+export interface AccessDeniedNotice {
+  message: string;
+  actionLabel: string;
+  action: () => void;
+}
+
+export const ACCESS_DENIED_NOTIFIER = new InjectionToken<(notice: AccessDeniedNotice) => void>(
+  'ACCESS_DENIED_NOTIFIER',
+);
 
 const LOGOUT_FAILED_NOTICE =
   'Não foi possível terminar a sessão no servidor. Os dados foram ocultados, mas a sessão pode continuar aberta: desbloqueie e volte a sair quando houver ligação.';
@@ -32,7 +40,6 @@ const CANDIDATE_ESTABLISHMENT = new HttpContextToken<string | null>(() => null);
 export const PUBLIC_ANONYMOUS = new HttpContextToken(() => false);
 const selectionStorageKey = 'gabineteflow.establishment';
 const defaultStorageKey = 'gabineteflow.default_establishment';
-const screenLockStorageKey = 'gabineteflow.screen-lock';
 
 export interface CsrfTokenResponse {
   token: string;
@@ -103,6 +110,18 @@ export class Session {
   /** Monotonic epoch incremented whenever the active user or establishment context changes. */
   readonly contextEpoch = signal(0);
   private readonly sessionSync = inject(SessionSync);
+  private readonly contextClearedListeners = new Set<() => void>();
+
+  onContextCleared(listener: () => void): () => void {
+    this.contextClearedListeners.add(listener);
+    return () => this.contextClearedListeners.delete(listener);
+  }
+
+  notifyContextCleared(): void {
+    for (const listener of this.contextClearedListeners) {
+      listener();
+    }
+  }
 
   bumpContextEpoch(): void {
     this.contextEpoch.update((v) => v + 1);
@@ -187,9 +206,7 @@ export class Auth {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly sessionSync = inject(SessionSync);
-  private readonly signingHandoff = inject(SigningHandoff);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly injector = inject(Injector);
   private selectionRevision = 0;
   private restoreInFlight: { epoch: number; promise: Promise<boolean> } | null = null;
 
@@ -398,7 +415,7 @@ export class Auth {
   clearContext(): void {
     this.selectionRevision++;
     this.restoreInFlight = null;
-    this.signingHandoff.clearAll();
+    this.session.notifyContextCleared();
     this.session.reauthenticationRequired.set(false);
     this.session.user.set(null);
     this.session.selectEstablishment(null);
@@ -440,7 +457,7 @@ export class Auth {
       throw new HttpErrorResponse({ status: 403, error: { code: 'WorkspaceAccessChanged' } });
     }
     if (previousId && previousId !== id) {
-      this.signingHandoff.clearAll();
+      this.session.notifyContextCleared();
     }
     this.acceptSession(user);
   }
@@ -478,10 +495,18 @@ export class Auth {
   }
   /**
    * Offline, 5xx or timeout: the server session may still be open, so never leave patient data on a
-   * shared reception screen. Resolved lazily because ScreenLock itself depends on Auth.
+   * shared reception screen.
    */
   private async lockAfterFailedLogout(): Promise<void> {
-    await this.injector.get(ScreenLock).lock(LOGOUT_FAILED_NOTICE);
+    const user = this.session.user();
+    if (user) {
+      saveScreenLockReturn(user.name, this.router.url, user.clinicId, LOGOUT_FAILED_NOTICE);
+      this.clearContext();
+      this.sessionSync.broadcastLock();
+      void this.endServerSession().catch(() => undefined);
+      await this.router.navigateByUrl('/bloqueado', { replaceUrl: true });
+      return;
+    }
     // Without a user there is nothing to lock, but the context must still go.
     this.clearContext();
   }
@@ -566,25 +591,6 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
     }),
   );
 };
-
-function saveScreenLockReturn(username: string, returnUrl: string, establishmentId: string): void {
-  try {
-    sessionStorage.setItem(
-      screenLockStorageKey,
-      JSON.stringify({ username, returnUrl, establishmentId }),
-    );
-  } catch {
-    /* Locking still hides the workspace when storage is unavailable. */
-  }
-}
-
-function clearScreenLockReturn(): void {
-  try {
-    sessionStorage.removeItem(screenLockStorageKey);
-  } catch {
-    /* Ignore storage errors. */
-  }
-}
 
 function workspaceAccessUnchanged(previous: User, current: User): boolean {
   const identityMatches =
@@ -707,14 +713,12 @@ export function internalReturn(url: string | null | undefined, fallback: string)
 function capabilityRedirect(requiredAccess: string): UrlTree {
   const router = inject(Router);
   const agendaAllowed = inject(Session).canReadAgenda();
-  inject(ToastService).show(
-    requiredAccess + ' Contacte o responsável do gabinete se precisar de acesso.',
-    {
-      tone: 'warning',
-      actionLabel: agendaAllowed ? 'Abrir Hoje' : 'Abrir conta',
-      action: () => void router.navigate([agendaAllowed ? '/hoje' : '/conta']),
-    },
-  );
+  const notify = inject(ACCESS_DENIED_NOTIFIER, { optional: true });
+  notify?.({
+    message: requiredAccess + ' Contacte o responsável do gabinete se precisar de acesso.',
+    actionLabel: agendaAllowed ? 'Abrir Hoje' : 'Abrir conta',
+    action: () => void router.navigate([agendaAllowed ? '/hoje' : '/conta']),
+  });
   return router.createUrlTree(['/meu-gabinete']);
 }
 export const administrator: CanActivateFn = () =>

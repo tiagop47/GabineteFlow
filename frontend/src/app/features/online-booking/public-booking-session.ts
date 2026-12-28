@@ -1,7 +1,8 @@
-import { HttpBackend, HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, inject, Injectable, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
+import { PUBLIC_ANONYMOUS } from '../../core/auth';
 import { OnlineBookingApi, OnlineBookingReceipt } from './online-booking-api';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 import { clearAllBookingDrafts, setUnresolvedBookingSubmission } from './public-booking-draft';
@@ -49,12 +50,16 @@ function isBookingReceipt(value: OnlineBookingReceipt | null): value is OnlineBo
 
 @Injectable()
 export class PublicBookingSession {
-  private readonly portalHttp = new HttpClient(inject(HttpBackend));
+  private readonly portalHttp = inject(HttpClient);
   private readonly portalSync = inject(PatientPortalSessionSync);
   private readonly destroy = inject(DestroyRef);
   private revision = 0;
   private requestKey = crypto.randomUUID();
   private requestBody = '';
+
+  private anonymousContext(): HttpContext {
+    return new HttpContext().set(PUBLIC_ANONYMOUS, true);
+  }
 
   readonly token = signal<string | null>(null);
   readonly contact = signal<BookingSessionContact | null>(null);
@@ -95,7 +100,9 @@ export class PublicBookingSession {
     try {
       const response = await firstValueFrom(
         this.portalHttp
-          .get<PortalSessionResponse>(this.sessionEndpoint(slug))
+          .get<PortalSessionResponse>(this.sessionEndpoint(slug), {
+            context: this.anonymousContext(),
+          })
           .pipe(takeUntilDestroyed(this.destroy)),
       );
       if (this.isStale(revision)) return 'transient';
@@ -135,6 +142,7 @@ export class PublicBookingSession {
         this.portalHttp
           .post<void>('/api/patient-portal/session/logout', null, {
             headers: { 'X-CSRF-TOKEN': token },
+            context: this.anonymousContext(),
           })
           .pipe(takeUntilDestroyed(this.destroy)),
       );
@@ -218,6 +226,7 @@ export class PublicBookingSession {
         this.portalHttp
           .post<OnlineBookingReceipt>(endpoint, body, {
             headers: { 'X-CSRF-TOKEN': token, 'Idempotency-Key': requestKey },
+            context: this.anonymousContext(),
           })
           .pipe(takeUntilDestroyed(this.destroy)),
       );

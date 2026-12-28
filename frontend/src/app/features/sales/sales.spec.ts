@@ -7,7 +7,7 @@ import { routes } from '../../app.routes';
 import { GuardsCheckStart, NavigationEnd, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { of, Subject, throwError } from 'rxjs';
-import { agendaReader, Auth, Session } from '../../core/auth';
+import { ACCESS_DENIED_NOTIFIER, agendaReader, Auth, Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Article, ArticleFamily, Sale } from '../../core/models';
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
@@ -150,6 +150,18 @@ describe('Sales', () => {
         ]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        {
+          provide: ACCESS_DENIED_NOTIFIER,
+          deps: [ToastService],
+          useFactory:
+            (toast: ToastService) =>
+            (notice: { message: string; actionLabel: string; action: () => void }) =>
+              toast.show(notice.message, {
+                tone: 'warning',
+                actionLabel: notice.actionLabel,
+                action: notice.action,
+              }),
+        },
         Session,
         { provide: ClinicApi, useValue: api },
         { provide: SessionPacksApi, useValue: packs },

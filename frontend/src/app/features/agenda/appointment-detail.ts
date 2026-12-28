@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Location } from '@angular/common';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
 import {
@@ -39,7 +39,7 @@ import { dateLabel, dateTimeLabel, localDate, localInput, timeLabel } from '../.
 import { euros } from '../../core/format';
 import { Dialog } from '../../shared/dialog';
 import { StatusBadge } from '../../shared/status-badge';
-import { ThermalTicket } from '../../shared/thermal-ticket';
+import { ThermalTicket } from '../../domain/thermal-ticket';
 import { OwnClinicalRecords } from './own-clinical-records';
 import { AppointmentPreIntake } from './appointment-pre-intake';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -47,71 +47,16 @@ import { Icon } from '../../shared/icon';
 import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 import { focusFirstInvalidField, resolveAppointmentStart } from './appointment-form-validation';
 import { formatAppointmentNotice, resolveNoticeContactLinks } from './appointment-notice';
-
-type Action = 'confirm' | 'complete' | 'cancel' | 'no-show';
-
-const actionAnnouncements: Record<Action, string> = {
-  confirm: 'Presença confirmada.',
-  complete: 'Marcação concluída.',
-  cancel: 'Marcação cancelada.',
-  'no-show': 'Falta registada.',
-};
-
-const attendanceAnnouncements = {
-  Expected: 'Chegada anulada.',
-  Arrived: 'Chegada registada.',
-  InService: 'Atendimento iniciado.',
-};
-
-interface PatientSessionPackView {
-  id: string;
-  name: string;
-  serviceId: string | null;
-  serviceName?: string | null;
-  grantedSessions: number;
-  consumedSessions: number;
-  remainingSessions: number;
-  status: 'Active' | 'Exhausted' | 'Expired' | 'Voided';
-  purchasedAtUtc: string;
-  expiresAtUtc: string | null;
-  lowBalance: boolean;
-  version: number;
-}
-
-interface SettleWithPackResponse {
-  appointmentId: string;
-  packId: string;
-  packName: string;
-  remainingSessions: number;
-  grantedSessions: number;
-  consumedSessions: number;
-}
-
-/**
- * A rejected first write can be replaced. A refusal on replay cannot, by itself,
- * resolve an earlier attempt with an uncertain outcome.
- */
-function definitivePaymentRejection(error: unknown): boolean {
-  return (
-    error instanceof HttpErrorResponse &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    ![408, 412, 429].includes(error.status)
-  );
-}
-
-function isEligibleForWhatsAppConfirmation(
-  appointment: AppointmentDetails['appointment'],
-): boolean {
-  if (appointment.pendingApproval) return false;
-  if (['Cancelled', 'Completed', 'NoShow'].includes(appointment.status)) return false;
-  if (appointment.attendance === 'Arrived' || appointment.attendance === 'InService') return false;
-  const now = Date.now();
-  return (
-    Date.parse(appointment.endsAt ?? appointment.startsAt) > now &&
-    Date.parse(appointment.startsAt) > now
-  );
-}
+import {
+  APPOINTMENT_ACTION_ANNOUNCEMENTS as actionAnnouncements,
+  APPOINTMENT_ATTENDANCE_ANNOUNCEMENTS as attendanceAnnouncements,
+  AppointmentAction as Action,
+  AppointmentPacksApi,
+  PatientSessionPackView,
+  SettleWithPackResponse,
+  isDefinitivePaymentRejection as definitivePaymentRejection,
+  isEligibleForWhatsAppConfirmation,
+} from './appointment-detail-helpers';
 
 @Component({
   selector: 'gf-appointment-detail',
@@ -139,7 +84,7 @@ export class AppointmentDetail {
   readonly closed = output<void>();
   readonly changed = output<void>();
   private readonly api = inject(ClinicApi);
-  private readonly http = inject(HttpClient);
+  private readonly packsApi = inject(AppointmentPacksApi);
   private readonly router = inject(Router);
   private readonly location = inject(Location);
   private readonly destroyRef = inject(DestroyRef);
@@ -434,23 +379,20 @@ export class AppointmentDetail {
         return;
       }
       this.packStatus.set('loading');
-      const sub = this.http
-        .get<PatientSessionPackView[]>(`/api/session-packs/patients/${patientId}`)
-        .subscribe({
-          next: (packs) => {
-            this.packs.set(packs);
-            const selected = untracked(this.selectedPackId);
-            if (selected && !untracked(this.eligiblePacks).some((pack) => pack.id === selected)) {
-              this.selectedPackId.set('');
-            }
-            this.packStatus.set('loaded');
-          },
-          error: (error) => {
-            const noAccess =
-              error instanceof HttpErrorResponse && [403, 404].includes(error.status);
-            this.packStatus.set(noAccess ? 'noAccess' : 'failed');
-          },
-        });
+      const sub = this.packsApi.listPatientPacks(patientId).subscribe({
+        next: (packs) => {
+          this.packs.set(packs);
+          const selected = untracked(this.selectedPackId);
+          if (selected && !untracked(this.eligiblePacks).some((pack) => pack.id === selected)) {
+            this.selectedPackId.set('');
+          }
+          this.packStatus.set('loaded');
+        },
+        error: (error) => {
+          const noAccess = error instanceof HttpErrorResponse && [403, 404].includes(error.status);
+          this.packStatus.set(noAccess ? 'noAccess' : 'failed');
+        },
+      });
       onCleanup(() => sub.unsubscribe());
     });
   }
@@ -691,12 +633,8 @@ export class AppointmentDetail {
     const attemptKey = this.settlePackAttempt.key;
     this.busy.set(true);
     this.error.set('');
-    this.http
-      .post<SettleWithPackResponse>(
-        `/api/appointments/${targetId}/settle-pack`,
-        { packId },
-        { headers: { 'Idempotency-Key': attemptKey } },
-      )
+    this.packsApi
+      .settleAppointmentWithPack(targetId, packId, attemptKey)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (result) => {

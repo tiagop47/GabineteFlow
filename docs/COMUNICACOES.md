@@ -1,6 +1,6 @@
 # Módulo de comunicações
 
-`backend/src/GabineteFlow.Communications`: contratos públicos/implementação interna, esquema communications na base da app para SMS/email. [Produto](SMS-REGRAS-PRODUTO.md), [ativação](SMS-ATIVACAO.md).
+`backend/src/Modules/Communications/GabineteFlow.Communications`: contratos públicos/implementação interna, esquema communications na base da app para SMS/email. [Produto](SMS-REGRAS-PRODUTO.md), [ativação](SMS-ATIVACAO.md).
 
 ## Responsabilidades
 

@@ -10,6 +10,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Integrations;
+using GabineteFlow.Persistence.Postgres;
 using GabineteFlow.Scheduling.Availability;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

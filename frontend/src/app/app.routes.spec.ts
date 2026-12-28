@@ -3,7 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router, UrlTree } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Subject } from 'rxjs';
-import { administrator, Session } from './core/auth';
+import { inject } from '@angular/core';
+import { ACCESS_DENIED_NOTIFIER, administrator, Session } from './core/auth';
 import { ToastService } from './shared/ui/toast';
 import { routes } from './app.routes';
 import { PublicHome } from './features/online-booking/public-home';
@@ -40,7 +41,24 @@ describe('Rotas públicas da aplicação', () => {
   });
 
   it('CX-119 explains the refusal and offers a permitted next destination', () => {
-    TestBed.configureTestingModule({ providers: [provideRouter([])] });
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        {
+          provide: ACCESS_DENIED_NOTIFIER,
+          useFactory: () => {
+            const toast = inject(ToastService);
+            return (notice: { message: string; actionLabel: string; action: () => void }) => {
+              toast.show(notice.message, {
+                tone: 'warning',
+                actionLabel: notice.actionLabel,
+                action: notice.action,
+              });
+            };
+          },
+        },
+      ],
+    });
     const router = TestBed.inject(Router);
     const session = TestBed.inject(Session);
     session.user.set({

@@ -1,4 +1,5 @@
-import { Injectable } from '@angular/core';
+import { DestroyRef, Injectable, inject } from '@angular/core';
+import { Session } from '../../core/auth';
 
 export interface SigningHandoffPayload {
   requestId: string;
@@ -14,6 +15,11 @@ export interface SigningHandoffPayload {
 export class SigningHandoff {
   private pending: { requestId: string; accessSecret: string } | null = null;
   private returnUrlValue: string | null = null;
+
+  constructor() {
+    const unsubscribe = inject(Session).onContextCleared(() => this.clearAll());
+    inject(DestroyRef).onDestroy(unsubscribe);
+  }
 
   stage(payload: SigningHandoffPayload): void {
     this.pending = {
