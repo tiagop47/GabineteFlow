@@ -24,7 +24,7 @@ dotnet test backend/Tests/Application.Tests --artifacts-path .local/application-
 dotnet test backend/Tests/Infrastructure.Tests --artifacts-path .local/infrastructure-tests
 ```
 
-A escrita de contactos no XD é testada num MariaDB descartável (`GABINETEFLOW_TEST_XD_MARIADB`, com o `root` desse servidor, nunca o XD real), com a conta limitada que o produto exige. `Validar.ps1` cria-o; sem a variável, esses testes são ignorados.
+A escrita de contactos no XD é testada num MariaDB descartável (`GABINETEFLOW_TEST_XD_MARIADB`, com o `root` desse servidor, nunca o XD real), com a conta limitada que o produto exige. O CI (`.github/workflows/ci.yml`) cria-o automaticamente; sem a variável, esses testes são ignorados.
 
 Para executar separadamente as integrações, configurar `GABINETEFLOW_TEST_POSTGRES` para um PostgreSQL de testes com permissão `CREATE DATABASE`:
 
@@ -45,32 +45,7 @@ WHERE datname LIKE 'gabineteflow\_test\_%';
 
 O `WITH (FORCE)` termina ligações restantes. Confirmar sempre a lista antes de executar os `DROP` gerados; nunca remover bases fora do prefixo.
 
-A validação integral fornece PostgreSQL e MariaDB descartáveis próprios (arrancados em segundo plano **após** a auditoria de dependências), omite `npm ci` apenas quando `frontend/package.json`, `frontend/package-lock.json` e `frontend/node_modules/.package-lock.json` coincidem com o marcador em `frontend/node_modules/.validar-lock.sha256` (rejeitando junções/symlinks em `node_modules`), corre `scripts/tests/Auditar-Dependencias.Tests.ps1` e `scripts/tests/Validar.Tests.ps1` apenas quando há alterações em `scripts/`, executa fases independentes em paralelo com logs agrupados, corre `npm run test` isolado antes da fase paralela do build/test .NET (sob carga, o Vitest atinge o limite de 5 s e as asserções de navegação oscilam), inclui sempre os 5 testes VPS (`instalar`, `atualizar`, `publicar`, `backup-agent`, `gf-clientes`) e imprime tempos por passo no final. **Cria/arranca contentores:** só executar quando essa operação estiver autorizada. Se não estiver, executar os checks disponíveis e registar explicitamente o que ficou por validar; não apresentar isso como suite integral aprovada:
-
-```powershell
-# Modo automatico (usado pelo hook pre-push com -RequireClean): escolhe -Rapido ou escala para gate integral
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Auto
-
-# Gate integral (corre sempre todas as verificacoes, incluindo os 5 testes VPS)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1
-
-# Pre-visualizar o plano sem executar comandos nem arrancar contentores
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Auto -DryRun
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -DryRun
-```
-
-**Regra do modo automático (`-Auto`, usado por `.githooks/pre-push`):** compara os ficheiros alterados face a `@{upstream}` ou `merge-base` com `main`/`origin/main` (ou `-BaseRef <ref>`). Quando **todos** os ficheiros pertencem ao conjunto ligeiro (`frontend/src/app/features/**/*.{html,css,scss}`, componentes `.ts` em `frontend/src/app/features/` que não importem de `core/`/`api`/`auth`/`guards`/`interceptors` nem pertençam a SMS/caixa/agenda, `frontend/e2e/visual/**`, snapshots `*.png`, `docs/**` e `*.md`), `-Rapido` é suficiente para push e deploy. Qualquer outro caminho (`backend/**`, migrations, `deploy/**`, `scripts/**`, `.githooks/**`, `frontend/src/app/core/**`, `package.json`/`package-lock.json`, `appsettings*`, SMS/caixa/agenda, ou ausência de diff/base) escala automaticamente para o gate integral e imprime os ficheiros que causaram a escalada.
-
-Cada execução concluída (sem `-DryRun`) grava o modo escolhido e a revisão `HEAD` em `.local/validar/last-<mode>.json` (`last-rapido.json` ou `last-completo.json`), permitindo que futuros controlos de publicação em `deploy/vps/atualizar.sh` exijam comprovativo de validação para a revisão a publicar.
-
-Para trabalho iterativo do dia a dia sem contentores, `-Rapido` pode também ser invocado diretamente (sem `-RequireClean`): deteta as áreas alteradas face ao `merge-base` com `@{upstream}`/`main` (ou `-BaseRef <ref>`), valida formatação/lint, compila apenas os projetos afetados e filtra os testes unitários:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Rapido
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Validar.ps1 -Rapido -BaseRef integ/lote1
-```
-
-As regressões offline do próprio `Validar.ps1` (com stubs PowerShell, sem rede nem contentores) correm em `scripts/tests/Validar.Tests.ps1`.
+A validação integral corre automaticamente no GitHub Actions (`.github/workflows/ci.yml`) em cada push ou PR para `main`, incluindo auditoria de dependências (`scripts/Auditar-Dependencias.ps1`), CSharpier, build Release, todas as suites `.NET` contra PostgreSQL 18 e MariaDB 10.11 em RAM (`tmpfs`), Prettier, ESLint (`--max-warnings 0`), `lint:ui`, `lint:contrast`, build Angular, Vitest e os 5 testes VPS (`instalar`, `atualizar`, `publicar`, `backup-agent`, `gf-clientes`).
 
 ## Frontend: unitários, regressão visual e E2E
 
