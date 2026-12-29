@@ -529,6 +529,47 @@ public sealed partial class BusinessRuleSecurityTests
         Assert.Equal("O colaborador está inativo.", error.Message);
     }
 
+    [PostgresFact]
+    public async Task Batch_staff_check_advances_past_early_expiring_candidates_and_honours_boundaries()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        // The 30-minute buffer widens the batched candidate window without changing the
+        // same-clinic overlap bounds, so the exact-boundary candidate is loaded and the
+        // half-open comparison itself decides.
+        var employee = await Employee(world, leader, transfer: 30);
+        // Whole-second start: PostgreSQL keeps microseconds, so sub-second ticks would make
+        // the in-memory booking ends differ from the DB-truncated candidate starts.
+        var now = DateTimeOffset.UtcNow.AddDays(2);
+        var start = new DateTimeOffset(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, TimeSpan.Zero);
+
+        // Two existing staff bookings on the same clinic: the first ends inside the batch
+        // window but before the later incoming booking, so the sorted sweep must skip it via
+        // head advancement instead of rescanning it; the second overlaps the later booking.
+        await SeedTeamBooking(world.Clinic, null, start.AddHours(2).AddMinutes(50), employee.Member.Id);
+        await SeedTeamBooking(world.Clinic, null, start.AddHours(5), employee.Member.Id);
+
+        // Incoming bookings are passed deliberately unordered: the later one is listed first.
+        var later = await SeedTeamBooking(world.Clinic, null, start.AddHours(5).AddMinutes(15), null);
+        var earlier = await SeedTeamBooking(world.Clinic, null, start.AddHours(2), null);
+        var exactBoundary = await SeedTeamBooking(world.Clinic, null, start.AddHours(4).AddMinutes(15), null);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var staff = await db.StaffMembers.SingleAsync(x => x.Id == employee.Member.Id);
+        var error = await Assert.ThrowsAsync<ConflictException>(() =>
+            StaffConcurrency.EnsureAvailableBatchAsync(db, [later, earlier], staff, default)
+        );
+        Assert.Equal(
+            "O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes.",
+            error.Message
+        );
+
+        // The exact-boundary booking ends precisely when the second staff appointment starts;
+        // the half-open overlap check must let it through.
+        await StaffConcurrency.EnsureAvailableBatchAsync(db, [exactBoundary], staff, default);
+    }
+
     private async Task<Appointment> SeedTeamBooking(
         Guid clinic,
         Guid? profileId,

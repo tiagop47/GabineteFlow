@@ -11,7 +11,7 @@ public sealed class OrganizationPatientMigrationTests
     private static async Task WithLegacyDatabase(Func<ApplicationDbContext, Task> check)
     {
         var server = TestPostgres.ConnectionString!;
-        var database = "gabineteflow_test_patient_migration_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_pat_mig_" + Guid.NewGuid().ToString("N");
         await using var connection = new NpgsqlConnection(server);
         await connection.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", connection))
@@ -35,7 +35,7 @@ public sealed class OrganizationPatientMigrationTests
         }
         finally
         {
-            if (!database.StartsWith("gabineteflow_test_patient_migration_", StringComparison.Ordinal))
+            if (!database.StartsWith("gabineteflow_test_pat_mig_", StringComparison.Ordinal))
                 throw new InvalidOperationException();
             await using var drop = new NpgsqlCommand(
                 $"DROP DATABASE \"{database}\" WITH (FORCE)",

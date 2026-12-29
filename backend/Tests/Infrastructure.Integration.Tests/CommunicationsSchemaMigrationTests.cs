@@ -23,7 +23,7 @@ public sealed class CommunicationsSchemaMigrationTests
     private static async Task MovesWithoutLoss(bool clinicFirst)
     {
         var server = TestPostgres.ConnectionString!;
-        var database = "gabineteflow_test_comms_migration_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_comms_mig_" + Guid.NewGuid().ToString("N");
         await using var connection = new NpgsqlConnection(server);
         await connection.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", connection))
@@ -155,7 +155,7 @@ public sealed class CommunicationsSchemaMigrationTests
         }
         finally
         {
-            if (!database.StartsWith("gabineteflow_test_comms_migration_", StringComparison.Ordinal))
+            if (!database.StartsWith("gabineteflow_test_comms_mig_", StringComparison.Ordinal))
                 throw new InvalidOperationException();
             await using var drop = new NpgsqlCommand(
                 $"DROP DATABASE \"{database}\" WITH (FORCE)",

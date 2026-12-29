@@ -93,6 +93,37 @@ public sealed class EquipmentRepositoryLocalTimeTests
         Assert.Equal(0, WindowMinutes("Europe/Lisbon", new DateOnly(2026, 3, 29), 0, 60, 120));
     }
 
+    [Theory]
+    // UTC-day bounds: a regular day keeps one offset throughout, so exactly one maximal
+    // segment; each DST transition day splits into exactly two.
+    [InlineData("Europe/Lisbon", "2026-06-15", 1)]
+    [InlineData("Atlantic/Azores", "2026-06-15", 1)]
+    [InlineData("Europe/Lisbon", "2026-10-25", 2)] // fall back
+    [InlineData("Europe/Lisbon", "2026-03-29", 2)] // spring forward
+    [InlineData("Atlantic/Azores", "2026-10-25", 2)] // fall back
+    [InlineData("Atlantic/Azores", "2026-03-29", 2)] // spring forward
+    public void Constant_offset_segments_are_maximal_for_the_day(string zoneId, string day, int expected)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneId);
+        var start = new DateTimeOffset(DateOnly.Parse(day).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var end = start.AddDays(1);
+        var segments = EquipmentRepository.ConstantOffsetSegments(start, end, zone);
+        Assert.Equal(expected, segments.Count);
+        Assert.Equal(start, segments[0].Start);
+        Assert.Equal(end, segments[^1].End);
+        for (var i = 0; i < segments.Count; i++)
+        {
+            var (segStart, segEnd, offset) = segments[i];
+            var middle = segStart + (segEnd - segStart) / 2;
+            Assert.Equal(offset, zone.GetUtcOffset(middle));
+            if (i > 0)
+            {
+                Assert.Equal(segments[i - 1].End, segStart);
+                Assert.NotEqual(segments[i - 1].Offset, offset);
+            }
+        }
+    }
+
     [Fact]
     public void Portal_cutoff_clips_inside_the_repeated_hour()
     {
