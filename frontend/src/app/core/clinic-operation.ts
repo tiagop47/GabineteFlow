@@ -28,8 +28,7 @@ export function injectClinicOperation(): ClinicOperation {
       const epoch = session.contextEpoch();
       const mySeq = ++seq;
       return {
-        current: () =>
-          !destroyRef.destroyed && session.contextEpoch() === epoch && mySeq === seq,
+        current: () => !destroyRef.destroyed && session.contextEpoch() === epoch && mySeq === seq,
         ownsBusy: () => !destroyRef.destroyed && mySeq === seq,
       };
     },
