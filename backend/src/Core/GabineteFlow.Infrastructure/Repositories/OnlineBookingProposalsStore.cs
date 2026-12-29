@@ -308,11 +308,10 @@ internal sealed class OnlineBookingProposalsStore(
             throw new ConflictException("Este serviço já não está disponível para marcação online.");
         }
 
-        var earliest = now.AddHours(settings.MinNoticeHours);
-        var latest = now.AddDays(settings.MaxDaysAhead);
-        if (utcStart < earliest || utcStart > latest)
+        var (earliest, latest) = OnlineBookingSlotHelper.Window(settings, now);
+        if (OnlineBookingSlotHelper.Align(utcStart, OnlineBookingService.StepMinutes) != utcStart)
         {
-            throw new ConflictException("Esse horário está fora da janela configurada para marcação online.");
+            throw new DomainException("Escolha um horário em intervalos de 15 minutos.");
         }
 
         var service = await db
@@ -328,7 +327,13 @@ internal sealed class OnlineBookingProposalsStore(
             throw new ConflictException("A máquina associada a este serviço foi alterada.");
         }
 
-        return utcStart.AddMinutes(service.DurationMinutes);
+        var utcEnd = utcStart.AddMinutes(service.DurationMinutes);
+        if (utcStart < earliest || utcEnd > latest)
+        {
+            throw new ConflictException("Esse horário está fora da janela configurada para marcação online.");
+        }
+
+        return utcEnd;
     }
 
     private async Task ValidateProposedSlotAsync(

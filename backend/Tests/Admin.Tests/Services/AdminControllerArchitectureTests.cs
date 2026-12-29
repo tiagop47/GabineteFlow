@@ -1,10 +1,12 @@
 using GabineteFlow.Admin.Api;
 using GabineteFlow.Admin.Api.Controllers;
 using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -176,23 +178,35 @@ public sealed class AdminControllerArchitectureTests
     [Fact]
     public void AddAdminDependencies_reuses_fallback_connection_string_and_production_fails_fast_without_one()
     {
-        var fallbackBuilder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(
-            new Microsoft.AspNetCore.Builder.WebApplicationOptions { EnvironmentName = "Development" }
-        );
-        fallbackBuilder.Configuration.AddInMemoryCollection(
-            new Dictionary<string, string?>
+        var secretsPath = Path.Combine(Path.GetTempPath(), $"gf-admin-secrets-{Guid.NewGuid():N}");
+        try
+        {
+            const string fallbackConnection =
+                "Host=127.0.0.1;Port=55432;Database=unused;Username=unused;Password=unused";
+            var fallbackBuilder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(
+                new Microsoft.AspNetCore.Builder.WebApplicationOptions { EnvironmentName = "Development" }
+            );
+            fallbackBuilder.Configuration.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:Admin"] = null,
+                    ["ConnectionStrings:DefaultConnection"] = fallbackConnection,
+                    ["IntegrationSecrets:Path"] = secretsPath,
+                }
+            );
+            fallbackBuilder.AddAdminDependencies();
+            using var provider = fallbackBuilder.Services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var adminDb = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
+            Assert.Contains(fallbackConnection, adminDb.Database.GetConnectionString());
+        }
+        finally
+        {
+            if (Directory.Exists(secretsPath))
             {
-                ["ConnectionStrings:Admin"] = null,
-                ["ConnectionStrings:DefaultConnection"] =
-                    "Host=127.0.0.1;Port=55432;Database=unused;Username=unused;Password=unused",
-                ["IntegrationSecrets:Path"] = Path.Combine(
-                    Path.GetTempPath(),
-                    $"gf-admin-secrets-{Guid.NewGuid():N}"
-                ),
+                Directory.Delete(secretsPath, recursive: true);
             }
-        );
-        fallbackBuilder.AddAdminDependencies();
-        Assert.NotNull(fallbackBuilder.Services.BuildServiceProvider());
+        }
 
         var prodBuilder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(
             new Microsoft.AspNetCore.Builder.WebApplicationOptions { EnvironmentName = "Production" }
