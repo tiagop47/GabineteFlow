@@ -411,7 +411,17 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         Rules.Email(request.Email);
         Rules.Optional(request.Phone, 30, "Telefone");
         Patient.NormalizeTaxNumber(request.TaxNumber);
-        return request.ToEntity(await workspace.GetOrganizationIdAsync(clinic, ct), clock.GetUtcNow());
+        var organization = await workspace.GetOrganizationIdAsync(clinic, ct);
+        DateOnly? localToday = null;
+        if (request.BirthDate.HasValue)
+        {
+            var ws = await workspace.GetWorkspaceAsync(clinic, ct);
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(ws.TimeZone);
+            var now = clock.GetUtcNow();
+            localToday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+            return request.ToEntity(organization, now, localToday);
+        }
+        return request.ToEntity(organization, clock.GetUtcNow());
     }
 
     public Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(

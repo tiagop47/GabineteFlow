@@ -6,8 +6,12 @@ namespace GabineteFlow.Application.Mappers;
 
 public static class ClinicMappers
 {
-    public static Patient ToEntity(this CreatePatient dto, Guid organization, DateTimeOffset now) =>
-        new(organization, dto.Name, now, dto.Email, dto.Phone, dto.TaxNumber, dto.BirthDate);
+    public static Patient ToEntity(
+        this CreatePatient dto,
+        Guid organization,
+        DateTimeOffset now,
+        DateOnly? today = null
+    ) => new(organization, dto.Name, now, dto.Email, dto.Phone, dto.TaxNumber, dto.BirthDate, today);
 
     public static Service ToEntity(this CreateService dto, Guid clinic) =>
         new(

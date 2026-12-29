@@ -13,7 +13,8 @@ public sealed class Patient : INonDeletableEntity
         string? email = null,
         string? phone = null,
         string? taxNumber = null,
-        DateOnly? birthDate = null
+        DateOnly? birthDate = null,
+        DateOnly? today = null
     )
     {
         OrganizationId = Rules.Identifier(organizationId, "Organização");
@@ -22,7 +23,7 @@ public sealed class Patient : INonDeletableEntity
         Phone = Rules.Optional(phone, 30, "Telefone");
         TaxNumber = NormalizeTaxNumber(taxNumber);
         CreatedAt = createdAt.ToUniversalTime();
-        BirthDate = ValidBirthDate(birthDate, DateOnly.FromDateTime(CreatedAt.UtcDateTime));
+        BirthDate = ValidBirthDate(birthDate, today ?? DateOnly.FromDateTime(CreatedAt.UtcDateTime));
     }
 
     public int Version { get; private set; } = 1;
