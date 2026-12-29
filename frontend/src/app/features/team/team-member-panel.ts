@@ -121,6 +121,7 @@ export class TeamMemberPanel {
   protected readonly profiles = signal<AgendaProfile[]>([]);
   private profilesLoadSeq = 0;
   private lastMemberId: string | null = null;
+  private mutationSeq = 0;
   private readonly establishmentChoice = toSignal(
     this.assignmentForm.controls.establishmentId.valueChanges,
     { initialValue: '' },
@@ -280,6 +281,7 @@ export class TeamMemberPanel {
     const member = this.member();
     const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
+    const seq = ++this.mutationSeq;
     const next = new Set(member.permissions ?? []);
     if (box.checked) next.add(code);
     else next.delete(code);
@@ -295,7 +297,7 @@ export class TeamMemberPanel {
       box.checked = this.hasPermission(member, code);
       this.permissionError.set(`Não foi possível guardar a permissão. ${errorMessage(error)}`);
     } finally {
-      this.working.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
     }
   }
 
@@ -326,6 +328,7 @@ export class TeamMemberPanel {
     inlineError?: WritableSignal<string>,
   ): Promise<boolean> {
     const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.working.set(true);
     inlineError?.set('');
     try {
@@ -349,7 +352,7 @@ export class TeamMemberPanel {
       else this.toast.show(message, { tone: 'danger' });
       return false;
     } finally {
-      this.working.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
     }
   }
 
@@ -366,6 +369,7 @@ export class TeamMemberPanel {
     const member = this.member();
     const epoch = this.session.contextEpoch();
     if (!member || !member.active || this.busy() || this.assignmentForm.invalid) return;
+    const seq = ++this.mutationSeq;
     this.working.set(true);
     try {
       const { establishmentId, role, practitionerId } = this.assignmentForm.getRawValue();
@@ -393,7 +397,7 @@ export class TeamMemberPanel {
         this.toast.show(errorMessage(e), { tone: 'danger' });
       }
     } finally {
-      this.working.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
     }
   }
 
@@ -416,24 +420,27 @@ export class TeamMemberPanel {
     const pending = this.revoking();
     const epoch = this.session.contextEpoch();
     if (!pending || this.busy()) return;
+    const seq = ++this.mutationSeq;
     this.working.set(true);
     this.revokeError.set('');
     try {
       await firstValueFrom(this.api.revoke(pending.member, pending.assignment));
       // Snapshot before emitting: clearing the selection makes the target inactive.
       const active = this.isActiveTarget(pending.member.id, epoch);
-      this.revoking.set(null);
-      if (active) this.selectionCleared.emit();
-      await this.reloadMembers()(false);
       if (active) {
-        this.toast.show('Acesso revogado. O histórico foi conservado.', { tone: 'success' });
+        this.revoking.set(null);
+        this.selectionCleared.emit();
+        await this.reloadMembers()(false);
+        if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
+          this.toast.show('Acesso revogado. O histórico foi conservado.', { tone: 'success' });
+        }
       }
     } catch (e) {
       if (this.isActiveTarget(pending.member.id, epoch)) {
         this.revokeError.set(errorMessage(e));
       }
     } finally {
-      this.working.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
     }
   }
 
@@ -448,20 +455,24 @@ export class TeamMemberPanel {
     const member = this.resetting();
     const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
+    const seq = ++this.mutationSeq;
     this.working.set(true);
     this.resetError.set('');
     try {
       const { temporaryPassword } = await firstValueFrom(this.api.resetPassword(member.id));
-      this.resetting.set(null);
-      // The temporary password is shown once: it is delivered even if the selection moved on.
-      this.reset.set({ name: member.name, password: temporaryPassword });
+      // The temporary password is shown once: it is delivered even if the selection moved on,
+      // but never after the context changed or the panel was destroyed.
+      if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
+        this.resetting.set(null);
+        this.reset.set({ name: member.name, password: temporaryPassword });
+      }
     } catch (e) {
       // The dialog stays open with the failure inline: nothing was reset, nothing is hidden.
       if (this.isActiveTarget(member.id, epoch)) {
         this.resetError.set(errorMessage(e));
       }
     } finally {
-      this.working.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
     }
   }
 
@@ -475,17 +486,20 @@ export class TeamMemberPanel {
     const member = this.removing();
     const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
+    const seq = ++this.mutationSeq;
     this.working.set(true);
     this.removalError.set('');
     try {
       await firstValueFrom(this.api.delete(member.id));
       // Snapshot before emitting: clearing the selection makes the target inactive.
       const active = this.isActiveTarget(member.id, epoch);
-      this.removing.set(null);
-      if (active) this.selectionCleared.emit();
-      await this.reloadMembers()(true);
       if (active) {
-        this.toast.show(`Funcionário "${member.name}" removido com sucesso.`, { tone: 'success' });
+        this.removing.set(null);
+        this.selectionCleared.emit();
+        await this.reloadMembers()(true);
+        if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
+          this.toast.show(`Funcionário "${member.name}" removido com sucesso.`, { tone: 'success' });
+        }
       }
     } catch (e) {
       // The dialog stays open with the failure inline so the leader can retry or cancel.
@@ -493,7 +507,7 @@ export class TeamMemberPanel {
         this.removalError.set(errorMessage(e));
       }
     } finally {
-      this.working.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
     }
   }
 }

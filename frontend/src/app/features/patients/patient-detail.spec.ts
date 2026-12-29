@@ -1160,4 +1160,69 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(element.textContent).not.toContain('Cliente arquivado');
     fixture.destroy();
   });
+
+  it('não deixa o arquivo da primeira visita a A contaminar a ficha ao regredir a A (ABA)', async () => {
+    const patientA: Patient = {
+      id: 'patient-a',
+      name: 'Paciente A',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 1,
+    };
+    const patientB: Patient = {
+      id: 'patient-b',
+      name: 'Paciente B',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 1,
+    };
+    const archiveA = new Subject<Patient>();
+    const { fixture, element, setCurrentPatient } = setupArchive(
+      patientA,
+      ['Admin'],
+      () => archiveA,
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    openMoreActions(element, () => fixture.detectChanges());
+    findButton(element, 'Arquivar cliente')!.click();
+    fixture.detectChanges();
+    const dialog = element.querySelector('gf-dialog')!;
+    findButton(dialog, 'Arquivar cliente')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['archiveBusy']()).toBe(true);
+
+    // A -> B -> A: the same id returns, but with a newer patient generation.
+    setCurrentPatient(patientB);
+    fixture.componentRef.setInput('id', 'patient-b');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['patient']()?.id).toBe('patient-b');
+
+    setCurrentPatient(patientA);
+    fixture.componentRef.setInput('id', 'patient-a');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['patient']()?.id).toBe('patient-a');
+
+    archiveA.next({ ...patientA, active: false, isArchived: true, version: 2 });
+    archiveA.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const current = fixture.componentInstance['patient']();
+    expect(current?.id).toBe('patient-a');
+    expect(current?.active).toBe(true);
+    expect(current?.version).toBe(1);
+    expect(fixture.componentInstance['archiveBusy']()).toBe(false);
+    expect(element.textContent).not.toContain('Cliente arquivado');
+    fixture.destroy();
+  });
 });

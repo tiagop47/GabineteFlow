@@ -1699,5 +1699,77 @@ describe('Autorização clínica e recebimento integral', () => {
       expectStillOnB(fixture);
       expect(page['data']()?.appointment.clinicalAccessAuthorized).toBe(false);
     });
+
+    it('ignora a mutação da primeira visita a A quando se regressa a A (ABA)', async () => {
+      const freshA: AppointmentDetails = {
+        ...details,
+        appointment: { ...appointment, version: 9 },
+      };
+      api.appointment.mockImplementation((id: string) =>
+        of(id === 'appointment-b' ? otherDetails : freshA),
+      );
+      const pendingAttendance = new Subject<Appointment>();
+      api.attendance.mockReturnValue(pendingAttendance);
+      const fixture = await render();
+      const page = fixture.componentInstance;
+
+      const stale = page.recordAttendance('Arrived');
+      await switchToB(fixture);
+      // Back to A: same id, but a newer load generation and fresh server data.
+      fixture.componentRef.setInput('id', 'appointment');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      flushSessionPacks();
+      flushPreIntake();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page['data']()?.appointment.version).toBe(9);
+
+      const pendingAction = new Subject<Appointment>();
+      api.transition.mockReturnValue(pendingAction);
+      const action = page.action('confirm');
+      expect(page['busy']()).toBe(true);
+
+      pendingAttendance.next({ ...appointment, attendance: 'Arrived', version: 2 });
+      await stale;
+      fixture.detectChanges();
+      expect(page['data']()?.appointment.version).toBe(9);
+      expect(page['busy']()).toBe(true);
+
+      pendingAction.next({ ...freshA.appointment, status: 'Confirmed', version: 10 });
+      await action;
+      fixture.detectChanges();
+      expect(page['data']()?.appointment.version).toBe(10);
+      expect(page['busy']()).toBe(false);
+    });
+
+    it('não recarrega a marcação quando o pagamento resolve depois de o detalhe ser destruído', async () => {
+      const payment = {
+        id: 'receipt',
+        appointmentId: appointment.id,
+        patientId: appointment.patientId,
+        type: 'Income',
+        amount: 35,
+        method: 'Cash',
+        description: 'Recebimento da consulta',
+        createdAt: '2029-12-01T10:00:00Z',
+        createdBy: 'admin',
+      };
+      const pendingPayment = new Subject<typeof payment>();
+      api.addCashMovement.mockReturnValue(pendingPayment);
+      const fixture = await render();
+      const page = fixture.componentInstance;
+      page.startPayment();
+      const submitting = page.submitPayment();
+      expect(api.appointment).toHaveBeenCalledTimes(1);
+
+      fixture.destroy();
+      pendingPayment.next(payment);
+      pendingPayment.complete();
+      await submitting;
+
+      expect(api.appointment).toHaveBeenCalledTimes(1);
+    });
   });
 });
