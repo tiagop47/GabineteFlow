@@ -5,16 +5,21 @@ namespace GabineteFlow.Communications;
 /// <summary>Recovers interrupted Processing claims in the communications outbox.</summary>
 internal static class OutboxClaimRecovery
 {
-    public static string ReservationLock(Guid id) => $"outbox-reservations:{id:N}";
+    public static string ReservationLock(Guid id)
+    {
+        return $"outbox-reservations:{id:N}";
+    }
 
-    public static IQueryable<OutboxMessage> CurrentClaim(DbContext db, OutboxProcessor.Claimed claim) =>
-        db.Set<OutboxMessage>()
+    public static IQueryable<OutboxMessage> CurrentClaim(DbContext db, OutboxProcessor.Claimed claim)
+    {
+        return db.Set<OutboxMessage>()
             .Where(x =>
                 x.Id == claim.Id
                 && x.OrganizationId == claim.OrganizationId
                 && x.Status == OutboxMessageStatus.Processing
                 && x.NextAttemptAt == claim.NextAttemptAt
             );
+    }
 
     public static async Task RecoverInterruptedClaimsAsync(
         DbContext db,
@@ -47,7 +52,9 @@ internal static class OutboxClaimRecovery
             .Take(batchSize)
             .ToListAsync(ct);
         foreach (var claim in claims)
+        {
             await RequeueUnsubmittedClaimAsync(db, claim, ct);
+        }
     }
 
     private static async Task RequeueUnsubmittedClaimAsync(
@@ -63,18 +70,25 @@ internal static class OutboxClaimRecovery
             )
             .SingleAsync(ct);
         if (!locked)
+        {
             return;
+        }
 
         var message = await CurrentClaim(db, claim)
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.SubmissionStarted == false, ct);
         if (message is null)
+        {
             return;
+        }
+
         var requeued = await CurrentClaim(db, claim)
             .Where(x => x.SubmissionStarted == false)
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, OutboxMessageStatus.Pending), ct);
         if (requeued != 1)
+        {
             return;
+        }
 
         await SendSafeguards.ReleaseQuotaAsync(db, message, ct);
         await db.Set<CommunicationReservation>()

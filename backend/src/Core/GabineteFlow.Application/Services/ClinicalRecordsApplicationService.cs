@@ -26,8 +26,9 @@ public sealed class ClinicalRecordsApplicationService(
         Guid id,
         int version,
         CancellationToken ct
-    ) =>
-        appointments.UpdateAppointmentAsync(
+    )
+    {
+        return appointments.UpdateAppointmentAsync(
             context,
             id,
             version,
@@ -35,6 +36,7 @@ public sealed class ClinicalRecordsApplicationService(
             "Appointment.ClinicalAccessAuthorized",
             ct
         );
+    }
 
     public async Task<ClinicalRecordView> AddClinicalRecordAsync(
         ClinicContext context,
@@ -92,13 +94,17 @@ public sealed class ClinicalRecordsApplicationService(
             await appointments.GetPatientAsync(context.ClinicId, patientId, ct)
             ?? throw new NotFoundException();
         if (!patient.Active)
+        {
             throw new DomainException("O paciente encontra-se inativo.");
+        }
 
         var practitioner =
             await appointments.GetPractitionerAsync(context.ClinicId, request.PractitionerId, ct)
             ?? throw new NotFoundException();
         if (!practitioner.Active)
+        {
             throw new DomainException("O profissional selecionado encontra-se inativo.");
+        }
 
         if (request.AppointmentId.HasValue)
         {
@@ -106,7 +112,9 @@ public sealed class ClinicalRecordsApplicationService(
                 await appointments.GetAppointmentAsync(context.ClinicId, request.AppointmentId.Value, ct)
                 ?? throw new NotFoundException();
             if (apt.PatientId != patientId)
+            {
                 throw new DomainException("A consulta indicada não pertence a este paciente.");
+            }
         }
 
         var now = clock.GetUtcNow();
@@ -143,10 +151,15 @@ public sealed class ClinicalRecordsApplicationService(
             await records.GetClinicalRecordAsync(context.ClinicId, recordId, ct)
             ?? throw new NotFoundException();
         if (record.PatientId != patientId)
+        {
             throw new DomainException("A nota clínica não pertence ao paciente indicado.");
+        }
 
         if (request.Version < 1 || record.Version != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         var now = clock.GetUtcNow();
         record.Update(
             request.Type,
@@ -173,12 +186,7 @@ public sealed class ClinicalRecordsApplicationService(
             await appointments.GetPatientAsync(context.ClinicId, patientId, ct)
             ?? throw new NotFoundException();
 
-        return await records.ListClinicalRecordsByPatientAsync(
-            context.ClinicId,
-            patientId,
-            includeConfidential: true,
-            ct
-        );
+        return await records.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, ct);
     }
 
     public async Task<IReadOnlyList<PatientPreIntakeExport>> ListPatientPreIntakesAsync(
@@ -189,7 +197,10 @@ public sealed class ClinicalRecordsApplicationService(
     {
         Rules.Identifier(patientId, "Paciente");
         if (await appointments.GetPatientAsync(clinic, patientId, ct) is null)
+        {
             throw new NotFoundException();
+        }
+
         return await records.ListPatientPreIntakesAsync(clinic, patientId, ct);
     }
 
@@ -197,5 +208,8 @@ public sealed class ClinicalRecordsApplicationService(
         Guid clinic,
         CancellationToken ct,
         bool clinical = false
-    ) => patients.AuthorizedHistoryClinicsAsync(clinic, ct, clinical);
+    )
+    {
+        return patients.AuthorizedHistoryClinicsAsync(clinic, ct, clinical);
+    }
 }

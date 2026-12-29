@@ -29,7 +29,9 @@ public sealed class AttendanceTests
     {
         var appointment = Create();
         if (confirmed)
+        {
             appointment.Transition(AppointmentStatus.Confirmed, appointment.StartsAt);
+        }
 
         var version = appointment.Version;
         var start = appointment.StartsAt;

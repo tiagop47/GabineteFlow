@@ -1,4 +1,3 @@
-using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using Microsoft.AspNetCore.Authorization;
@@ -12,8 +11,10 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class TeamController(ITeamMemberService team) : ControllerBase
 {
     [HttpPost("self")]
-    public async Task<ActionResult<TeamMemberView>> EnsureLeader(CancellationToken ct) =>
-        Ok(await team.EnsureLeaderMemberAsync(ct));
+    public async Task<ActionResult<TeamMemberView>> EnsureLeader(CancellationToken ct)
+    {
+        return Ok(await team.EnsureLeaderMemberAsync(ct));
+    }
 
     [HttpGet]
     public async Task<ActionResult<PagedResult<TeamMemberView>>> List(
@@ -22,7 +23,10 @@ public sealed class TeamController(ITeamMemberService team) : ControllerBase
         int page = 1,
         int pageSize = 20,
         bool? active = null
-    ) => Ok(await team.ListAsync(query, page, pageSize, ct, active));
+    )
+    {
+        return Ok(await team.ListAsync(query, page, pageSize, ct, active));
+    }
 
     [HttpPost]
     public async Task<ActionResult<TeamMemberView>> Create(CreateTeamMember request, CancellationToken ct)
@@ -52,14 +56,20 @@ public sealed class TeamController(ITeamMemberService team) : ControllerBase
         Guid id,
         UpdateTeamMember request,
         CancellationToken ct
-    ) => Ok(await team.UpdateAsync(id, request, ct));
+    )
+    {
+        return Ok(await team.UpdateAsync(id, request, ct));
+    }
 
     [HttpPut("{id:guid}/permissions")]
     public async Task<ActionResult<TeamMemberView>> SetPermissions(
         Guid id,
         SetTeamMemberPermissions request,
         CancellationToken ct
-    ) => Ok(await team.SetPermissionsAsync(id, request, ct));
+    )
+    {
+        return Ok(await team.SetPermissionsAsync(id, request, ct));
+    }
 
     [HttpPut("{id:guid}/assignments/{establishmentId:guid}")]
     public async Task<ActionResult<TeamMemberView>> Assign(
@@ -67,14 +77,20 @@ public sealed class TeamController(ITeamMemberService team) : ControllerBase
         Guid establishmentId,
         AssignTeamMember request,
         CancellationToken ct
-    ) => Ok(await team.AssignAsync(id, establishmentId, request, ct));
+    )
+    {
+        return Ok(await team.AssignAsync(id, establishmentId, request, ct));
+    }
 
     // Which agenda profiles a workspace has and whose they are (old profiles keep their appointments).
     [HttpGet("~/api/team/establishments/{establishmentId:guid}/agenda-profiles")]
     public async Task<ActionResult<IReadOnlyList<AgendaProfileView>>> AgendaProfiles(
         Guid establishmentId,
         CancellationToken ct
-    ) => Ok(await team.ListAgendaProfilesAsync(establishmentId, ct));
+    )
+    {
+        return Ok(await team.ListAgendaProfilesAsync(establishmentId, ct));
+    }
 
     [HttpDelete("{id:guid}/assignments/{establishmentId:guid}")]
     public async Task<IActionResult> Revoke(Guid id, Guid establishmentId, int version, CancellationToken ct)

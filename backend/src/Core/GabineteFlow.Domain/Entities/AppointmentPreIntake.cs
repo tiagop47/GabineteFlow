@@ -3,9 +3,11 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Domain.Entities;
 
-/// <summary>Clinical pre-intake (RGPD art. 9) of one online-booking appointment, filled by the patient in the
-/// portal. The four clinical fields exist only while Status is Submitted; revocation, anonymization and
-/// retention purge clear them in place (a CHECK constraint enforces it in the database).</summary>
+/// <summary>
+///     Clinical pre-intake (RGPD art. 9) of one online-booking appointment, filled by the patient in the
+///     portal. The four clinical fields exist only while Status is Submitted; revocation, anonymization and
+///     retention purge clear them in place (a CHECK constraint enforces it in the database).
+/// </summary>
 public sealed class AppointmentPreIntake : ClinicEntity
 {
     public const string ConsentVersionV1 = "pre-intake-art9-v1";
@@ -53,7 +55,10 @@ public sealed class AppointmentPreIntake : ClinicEntity
     )
     {
         if (Status != PreIntakeStatus.Submitted || ConsentAcceptedAtUtc is not null)
+        {
             throw new ConflictException("Esta pré-ficha já foi submetida. Utilize a edição.");
+        }
+
         ApplyContent(
             mainReason,
             allergiesOrContraindications,
@@ -78,7 +83,10 @@ public sealed class AppointmentPreIntake : ClinicEntity
     )
     {
         if (Status != PreIntakeStatus.Submitted)
+        {
             throw new ConflictException("A pré-ficha já não está ativa.");
+        }
+
         ApplyContent(
             mainReason,
             allergiesOrContraindications,
@@ -97,7 +105,10 @@ public sealed class AppointmentPreIntake : ClinicEntity
     public void Revoke(DateTimeOffset now)
     {
         if (Status != PreIntakeStatus.Submitted)
+        {
             throw new ConflictException("A pré-ficha já não está ativa.");
+        }
+
         ClearClinical();
         var utc = now.ToUniversalTime();
         Status = PreIntakeStatus.Revoked;
@@ -110,7 +121,10 @@ public sealed class AppointmentPreIntake : ClinicEntity
     public void Anonymize(DateTimeOffset now)
     {
         if (Status == PreIntakeStatus.Anonymized)
+        {
             return;
+        }
+
         ClearClinical();
         PortalRequestOwnerId = null;
         Status = PreIntakeStatus.Anonymized;
@@ -122,7 +136,10 @@ public sealed class AppointmentPreIntake : ClinicEntity
     public void Purge(DateTimeOffset now)
     {
         if (Status != PreIntakeStatus.Submitted)
+        {
             throw new ConflictException("Só é possível expurgar uma pré-ficha submetida.");
+        }
+
         ClearClinical();
         Status = PreIntakeStatus.Purged;
         UpdatedAtUtc = now.ToUniversalTime();
@@ -138,21 +155,21 @@ public sealed class AppointmentPreIntake : ClinicEntity
     {
         // Error messages carry the field name and limit only, never the submitted value.
         MainReason =
-            Rules.PlainText(mainReason, 1000, "Motivo principal", multiline: true)
+            Rules.PlainText(mainReason, 1000, "Motivo principal", true)
             ?? throw new DomainException("Indique o motivo principal da pré-ficha.");
         AllergiesOrContraindications = Rules.PlainText(
             allergiesOrContraindications,
             1000,
             "Alergias ou contraindicações",
-            multiline: true
+            true
         );
         CurrentMedicationOrConditions = Rules.PlainText(
             currentMedicationOrConditions,
             1000,
             "Medicação ou estados atuais",
-            multiline: true
+            true
         );
-        AdditionalNotes = Rules.PlainText(additionalNotes, 1500, "Notas adicionais", multiline: true);
+        AdditionalNotes = Rules.PlainText(additionalNotes, 1500, "Notas adicionais", true);
     }
 
     private void ClearClinical()

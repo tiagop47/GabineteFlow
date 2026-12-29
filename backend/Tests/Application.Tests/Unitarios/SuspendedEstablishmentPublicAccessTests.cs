@@ -37,7 +37,7 @@ public sealed class SuspendedEstablishmentPublicAccessTests
             new Mock<ISlotRepository>().Object,
             TimeProvider.System
         );
-        return new(
+        return new PublicBookingApplicationService(
             booking.Object,
             booking.Object,
             modules.Object,
@@ -87,10 +87,10 @@ public sealed class SuspendedEstablishmentPublicAccessTests
             .Setup(x =>
                 x.ListServicesAsync(Clinic, It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())
             )
-            .ReturnsAsync([new(ServiceId, "Consulta", 30)]);
+            .ReturnsAsync([new PublicService(ServiceId, "Consulta", 30)]);
         booking
             .Setup(x => x.ListBookablePractitionersAsync(Clinic, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new(Subject, "Profissional", "/photo")]);
+            .ReturnsAsync([new PublicPractitioner(Subject, "Profissional", "/photo")]);
         booking
             .Setup(x => x.ListPublishedEquipmentForBookingAsync(Clinic, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -112,7 +112,7 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         Func<PublicBookingApplicationService, Task> read
     )
     {
-        var (_, _, _, activeService) = Harness(active: true);
+        var (_, _, _, activeService) = Harness(true);
         await read(activeService);
         var (_, _, _, service) = Harness();
         await Assert.ThrowsAsync<NotFoundException>(() => read(service));
@@ -120,7 +120,7 @@ public sealed class SuspendedEstablishmentPublicAccessTests
 
     public static TheoryData<Func<PublicBookingApplicationService, Task>> PublicReads()
     {
-        return new()
+        return new TheoryData<Func<PublicBookingApplicationService, Task>>
         {
             s => s.GetPageAsync(Slug, CancellationToken.None),
             s => s.GetHomeAsync(Slug, CancellationToken.None),

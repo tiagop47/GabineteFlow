@@ -1,8 +1,6 @@
 using System.Globalization;
-using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Mappers;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
@@ -24,19 +22,14 @@ public sealed class CashRegisterRepository(
 
     private Guid? SessionOrganization => scope.SessionOrganization;
 
-    private IQueryable<Patient> OrganizationPatients(Guid clinic) => scope.Patients(clinic);
-
-    private Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
-        scope.RequireOrganizationIdAsync(clinic, ct);
-
-    private void Audit(Guid clinic, string actor, string action, Guid resource) =>
-        ClinicRepositorySupport.Audit(db, clock, clinic, actor, action, resource);
-
     public async Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
         CashMovement movement,
         CancellationToken ct
-    ) => (await AddCashMovementWithIdempotencyAsync(context, movement, ct)).Movement;
+    )
+    {
+        return (await AddCashMovementWithIdempotencyAsync(context, movement, ct)).Movement;
+    }
 
     public async Task<CreatedCashMovement> AddCashMovementWithIdempotencyAsync(
         ClinicContext context,
@@ -68,11 +61,14 @@ public sealed class CashRegisterRepository(
         if (replay is not null)
         {
             await transaction.CommitAsync(ct);
-            return new(replay, true);
+            return new CreatedCashMovement(replay, true);
         }
 
         if (fiscalPlanner is not null)
+        {
             await fiscalPlanner.PlanCashAsync(organization, movement, today, appointmentDay, timeZoneId, ct);
+        }
+
         db.CashMovements.Add(movement);
         Audit(context.ClinicId, context.ActorId, "CashMovement.Created", movement.Id);
         try
@@ -90,298 +86,17 @@ public sealed class CashRegisterRepository(
             var winner =
                 await TryReplayCashMovementAsync(context.ClinicId, movement, tz, ct)
                 ?? throw new ConflictException("Idempotency-Key já usada com dados diferentes.");
-            return new(winner, true);
+            return new CreatedCashMovement(winner, true);
         }
 
         if (movement.FiscalChannel == FiscalChannel.Moloni)
+        {
             fiscalPlanner?.SignalCommitted();
-        return new(await ToCashMovementViewAsync(context.ClinicId, movement, tz, ct), false);
-    }
-
-    private async Task<(DateOnly? AppointmentDay, CashMovementView? Replay)> PrepareCashMovementAsync(
-        Guid clinic,
-        Guid organization,
-        CashMovement movement,
-        DateOnly today,
-        TimeZoneInfo tz,
-        CancellationToken ct
-    )
-    {
-        var replay = await TryReplayCashMovementAsync(clinic, movement, tz, ct);
-        if (replay is not null)
-            return (null, replay);
-
-        var targetDay = await ResolveCashMovementDateAsync(clinic, today, ct);
-        movement.AssignCashDate(targetDay);
-        await EnsureCashFloatAvailableAsync(clinic, movement, today, targetDay, tz, ct);
-        return await ValidateAndClaimCashAppointmentAsync(clinic, organization, movement, tz, ct);
-    }
-
-    private async Task<DateOnly> ResolveCashMovementDateAsync(
-        Guid clinic,
-        DateOnly today,
-        CancellationToken ct
-    )
-    {
-        if (
-            await db.CashClosures.AnyAsync(
-                x => x.ClinicId == clinic && x.Date == today && x.ReopenedAt == null,
-                ct
-            )
-        )
-        {
-            // Today's cash was already counted and closed: record in tomorrow's cash in ascending CashDayLock order.
-            var targetDay = today.AddDays(1);
-            await CashDayLock.AcquireAsync(db, clinic, targetDay, ct);
-            if (
-                await db.CashClosures.AnyAsync(
-                    x => x.ClinicId == clinic && x.Date == targetDay && x.ReopenedAt == null,
-                    ct
-                )
-            )
-                throw new ConflictException(
-                    $"O fecho de caixa de {targetDay.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} já foi feito. Peça a um administrador para o reabrir antes de continuar."
-                );
-            return targetDay;
         }
-        return today;
-    }
 
-    private async Task EnsureCashFloatAvailableAsync(
-        Guid clinic,
-        CashMovement movement,
-        DateOnly today,
-        DateOnly targetDay,
-        TimeZoneInfo tz,
-        CancellationToken ct
-    )
-    {
-        if (movement.Type != CashMovementType.Float || movement.Method != PaymentMethod.Cash)
-            return;
-        var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(targetDay, tz);
-        if (
-            await db.CashOpenings.AnyAsync(x => x.ClinicId == clinic && x.Date == targetDay, ct)
-            || await db.CashMovements.AnyAsync(
-                x =>
-                    x.ClinicId == clinic
-                    && x.Type == CashMovementType.Float
-                    && x.Method == PaymentMethod.Cash
-                    && (
-                        x.CashDate == targetDay
-                        || (x.CashDate == null && x.CreatedAt >= fromUtc && x.CreatedAt < toUtc)
-                    ),
-                ct
-            )
-        )
-            throw new ConflictException(
-                targetDay == today
-                    ? "A caixa de hoje já tem um fundo de maneio registado. Atualize para ver o valor."
-                    : $"A caixa de amanhã ({targetDay.ToString("dd/MM", CultureInfo.InvariantCulture)}) já tem um fundo de maneio registado."
-            );
-    }
-
-    private async Task<(
-        DateOnly? AppointmentDay,
-        CashMovementView? Replay
-    )> ValidateAndClaimCashAppointmentAsync(
-        Guid clinic,
-        Guid organization,
-        CashMovement movement,
-        TimeZoneInfo tz,
-        CancellationToken ct
-    )
-    {
-        if (movement.AppointmentId is not Guid appointmentId)
-        {
-            if (movement.PatientId is { } patientId)
-                await EnsurePatientNotAnonymizedAsync(clinic, organization, patientId, ct);
-            return (null, null);
-        }
-        var appointment =
-            await db
-                .Appointments.AsNoTracking()
-                .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
-                .Select(x => new { x.PatientId, x.ExpectedPrice })
-                .SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException();
-        if (movement.PatientId.HasValue && movement.PatientId != appointment.PatientId)
-            throw new DomainException("O cliente do movimento não corresponde à marcação.");
-        // Lock order: cash-day lock (already held) -> patient lock -> appointment row update.
-        await EnsurePatientNotAnonymizedAsync(clinic, organization, appointment.PatientId, ct);
-        if (movement.Type != CashMovementType.Income)
-            return (null, null);
-
-        var claimed = await TryClaimAppointmentIncomeAsync(
-            clinic,
-            appointmentId,
-            appointment.PatientId,
-            appointment.ExpectedPrice,
-            movement.Amount,
-            ct
-        );
-        if (!claimed)
-        {
-            // A retry across cash days may observe the winner only after waiting on the appointment row.
-            var replay = await TryReplayCashMovementAsync(clinic, movement, tz, ct);
-            if (replay is not null)
-                return (null, replay);
-            await RejectUnclaimedAppointmentIncomeAsync(
-                clinic,
-                appointmentId,
-                appointment.PatientId,
-                movement.Amount,
-                ct
-            );
-        }
-        if (fiscalPlanner is null)
-            return (null, null);
-
-        var startsAt = await db
-            .Appointments.Where(x => x.ClinicId == clinic && x.Id == appointmentId)
-            .Select(x => x.StartsAt)
-            .SingleAsync(ct);
-        return (CashRegisterCalculator.LocalDate(startsAt, tz), null);
-    }
-
-    private async Task EnsurePatientNotAnonymizedAsync(
-        Guid clinic,
-        Guid organization,
-        Guid patientId,
-        CancellationToken ct
-    )
-    {
-        await AvailabilityRepository.LockPatientAsync(db, clinic, patientId, ct);
-        if (
-            await db.Patients.AnyAsync(
-                x => x.OrganizationId == organization && x.Id == patientId && x.IsAnonymized,
-                ct
-            )
-        )
-            throw new ConflictException("Esta ficha foi anonimizada.");
-    }
-
-    private Task<bool> TryClaimAppointmentIncomeAsync(
-        Guid clinic,
-        Guid appointmentId,
-        Guid patientId,
-        decimal expectedPrice,
-        decimal amount,
-        CancellationToken ct
-    )
-    {
-        if (amount != expectedPrice)
-            throw new DomainException(
-                "Registe o valor integral previsto para a marcação. Pagamentos parciais não são suportados."
-            );
-        // The marker, movement and audit commit together, including when the client closes the receipt.
-        return AppointmentPaymentClaim.TryClaimForCashAsync(db, clinic, appointmentId, patientId, amount, ct);
-    }
-
-    private async Task RejectUnclaimedAppointmentIncomeAsync(
-        Guid clinic,
-        Guid appointmentId,
-        Guid patientId,
-        decimal amount,
-        CancellationToken ct
-    )
-    {
-        // Existing payments take precedence, including legacy payments for pending requests.
-        var current = await db
-            .Appointments.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
-            .Select(x => new
-            {
-                x.PendingApproval,
-                Changed = x.PatientId != patientId || x.ExpectedPrice != amount,
-                Cancelled = x.Status == AppointmentStatus.Cancelled,
-                Paid = x.PaymentRecorded
-                    || db.CashMovements.Any(m =>
-                        m.ClinicId == clinic
-                        && m.AppointmentId == appointmentId
-                        && m.Type == CashMovementType.Income
-                    ),
-            })
-            .SingleOrDefaultAsync(ct);
-        if (current is { Paid: false, Cancelled: true })
-            throw new ConflictException("Esta marcação foi cancelada e não pode receber pagamento.");
-        if (current is { Paid: false, PendingApproval: true })
-            throw new DomainException("Aceite primeiro o pedido online.");
-        if (current is { Paid: false, Changed: true })
-            throw new ConflictException(
-                "A marcação foi alterada entretanto. Atualize antes de registar o pagamento."
-            );
-        throw new ConflictException(
-            "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
-        );
-    }
-
-    private async Task<CashMovementView?> TryReplayCashMovementAsync(
-        Guid clinic,
-        CashMovement requested,
-        TimeZoneInfo tz,
-        CancellationToken ct
-    )
-    {
-        if (requested.IdempotencyKey is null)
-            return null;
-        var existing = await db
-            .CashMovements.AsNoTracking()
-            .SingleOrDefaultAsync(
-                x => x.ClinicId == clinic && x.IdempotencyKey == requested.IdempotencyKey,
-                ct
-            );
-        if (existing is null)
-            return null;
-        var same =
-            existing.Type == requested.Type
-            && existing.Method == requested.Method
-            && existing.Amount == requested.Amount
-            && existing.Description == requested.Description
-            && existing.AppointmentId == requested.AppointmentId
-            && existing.PatientId == requested.PatientId;
-        if (!same)
-            throw new ConflictException("Idempotency-Key já usada com dados diferentes.");
-        return await ToCashMovementViewAsync(clinic, existing, tz, ct);
-    }
-
-    private async Task<CashMovementView> ToCashMovementViewAsync(
-        Guid clinic,
-        CashMovement movement,
-        TimeZoneInfo tz,
-        CancellationToken ct
-    )
-    {
-        string? patientName = null;
-        if (movement.PatientId.HasValue)
-        {
-            patientName = await OrganizationPatients(clinic)
-                .AsNoTracking()
-                .Where(x => x.Id == movement.PatientId.Value)
-                .Select(x => x.Name)
-                .SingleOrDefaultAsync(ct);
-        }
-        var cashDate = movement.CashDate ?? CashRegisterCalculator.LocalDate(movement.CreatedAt, tz);
-        var notice = CashRegisterCalculator.NextCashDayNotice(
-            cashDate,
-            movement.CreatedAt,
-            tz,
-            movement.AppointmentId.HasValue
-        );
-        return new(
-            movement.Id,
-            movement.AppointmentId,
-            movement.PatientId,
-            patientName,
-            movement.Type,
-            movement.Method,
-            movement.Amount,
-            movement.Description,
-            movement.CreatedAt,
-            movement.CreatedBy,
-            movement.SaleId,
-            cashDate,
-            notice,
-            movement.FiscalChannel
+        return new CreatedCashMovement(
+            await ToCashMovementViewAsync(context.ClinicId, movement, tz, ct),
+            false
         );
     }
 
@@ -394,15 +109,16 @@ public sealed class CashRegisterRepository(
         var movement = await db
             .CashMovements.AsNoTracking()
             .Where(x =>
-                x.ClinicId == clinic
-                && x.AppointmentId == appointment
-                && x.Type == GabineteFlow.Domain.Enums.CashMovementType.Income
+                x.ClinicId == clinic && x.AppointmentId == appointment && x.Type == CashMovementType.Income
             )
             .OrderBy(x => x.CreatedAt)
             .ThenBy(x => x.Id)
             .FirstOrDefaultAsync(ct);
         if (movement is null)
+        {
             return null;
+        }
+
         var timeZoneId = await db
             .Clinics.AsNoTracking()
             .Where(c => c.Id == clinic)
@@ -410,12 +126,7 @@ public sealed class CashRegisterRepository(
             .SingleOrDefaultAsync(ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId ?? "Europe/Lisbon");
         var cashDate = movement.CashDate ?? CashRegisterCalculator.LocalDate(movement.CreatedAt, tz);
-        var notice = CashRegisterCalculator.NextCashDayNotice(
-            cashDate,
-            movement.CreatedAt,
-            tz,
-            isAppointmentPayment: true
-        );
+        var notice = CashRegisterCalculator.NextCashDayNotice(cashDate, movement.CreatedAt, tz, true);
         var patientName = await (
             from booking in db.Appointments.AsNoTracking()
             where booking.ClinicId == clinic && booking.Id == appointment
@@ -427,7 +138,7 @@ public sealed class CashRegisterRepository(
                 }
             select patient.Name
         ).SingleAsync(ct);
-        return new(
+        return new CashMovementView(
             movement.Id,
             movement.AppointmentId,
             movement.PatientId,
@@ -523,10 +234,12 @@ public sealed class CashRegisterRepository(
             .ToList();
     }
 
-    public Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct) =>
-        db
+    public Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct)
+    {
+        return db
             .CashClosures.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Date == date && x.ReopenedAt == null, ct);
+    }
 
     public async Task AddCashClosureAsync(
         CashClosure closure,
@@ -589,7 +302,9 @@ public sealed class CashRegisterRepository(
                 ct
             )
         )
+        {
             throw new ConflictException(alreadyClosed);
+        }
 
         var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(closureDate, tz);
         var movements = await ListCashMovementsAsync(context.ClinicId, closureDate, fromUtc, toUtc, ct);
@@ -615,6 +330,7 @@ public sealed class CashRegisterRepository(
         {
             throw new ConflictException(alreadyClosed);
         }
+
         return (closure, summary);
     }
 
@@ -644,5 +360,357 @@ public sealed class CashRegisterRepository(
         {
             throw new ConflictException("Este fecho de caixa já foi reaberto.");
         }
+    }
+
+    private IQueryable<Patient> OrganizationPatients(Guid clinic)
+    {
+        return scope.Patients(clinic);
+    }
+
+    private Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct)
+    {
+        return scope.RequireOrganizationIdAsync(clinic, ct);
+    }
+
+    private void Audit(Guid clinic, string actor, string action, Guid resource)
+    {
+        ClinicRepositorySupport.Audit(db, clock, clinic, actor, action, resource);
+    }
+
+    private async Task<(DateOnly? AppointmentDay, CashMovementView? Replay)> PrepareCashMovementAsync(
+        Guid clinic,
+        Guid organization,
+        CashMovement movement,
+        DateOnly today,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        var replay = await TryReplayCashMovementAsync(clinic, movement, tz, ct);
+        if (replay is not null)
+        {
+            return (null, replay);
+        }
+
+        var targetDay = await ResolveCashMovementDateAsync(clinic, today, ct);
+        movement.AssignCashDate(targetDay);
+        await EnsureCashFloatAvailableAsync(clinic, movement, today, targetDay, tz, ct);
+        return await ValidateAndClaimCashAppointmentAsync(clinic, organization, movement, tz, ct);
+    }
+
+    private async Task<DateOnly> ResolveCashMovementDateAsync(
+        Guid clinic,
+        DateOnly today,
+        CancellationToken ct
+    )
+    {
+        if (
+            await db.CashClosures.AnyAsync(
+                x => x.ClinicId == clinic && x.Date == today && x.ReopenedAt == null,
+                ct
+            )
+        )
+        {
+            // Today's cash was already counted and closed: record in tomorrow's cash in ascending CashDayLock order.
+            var targetDay = today.AddDays(1);
+            await CashDayLock.AcquireAsync(db, clinic, targetDay, ct);
+            if (
+                await db.CashClosures.AnyAsync(
+                    x => x.ClinicId == clinic && x.Date == targetDay && x.ReopenedAt == null,
+                    ct
+                )
+            )
+            {
+                throw new ConflictException(
+                    $"O fecho de caixa de {targetDay.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)} já foi feito. Peça a um administrador para o reabrir antes de continuar."
+                );
+            }
+
+            return targetDay;
+        }
+
+        return today;
+    }
+
+    private async Task EnsureCashFloatAvailableAsync(
+        Guid clinic,
+        CashMovement movement,
+        DateOnly today,
+        DateOnly targetDay,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        if (movement.Type != CashMovementType.Float || movement.Method != PaymentMethod.Cash)
+        {
+            return;
+        }
+
+        var (fromUtc, toUtc) = CashRegisterCalculator.DayWindowUtc(targetDay, tz);
+        if (
+            await db.CashOpenings.AnyAsync(x => x.ClinicId == clinic && x.Date == targetDay, ct)
+            || await db.CashMovements.AnyAsync(
+                x =>
+                    x.ClinicId == clinic
+                    && x.Type == CashMovementType.Float
+                    && x.Method == PaymentMethod.Cash
+                    && (
+                        x.CashDate == targetDay
+                        || (x.CashDate == null && x.CreatedAt >= fromUtc && x.CreatedAt < toUtc)
+                    ),
+                ct
+            )
+        )
+        {
+            throw new ConflictException(
+                targetDay == today
+                    ? "A caixa de hoje já tem um fundo de maneio registado. Atualize para ver o valor."
+                    : $"A caixa de amanhã ({targetDay.ToString("dd/MM", CultureInfo.InvariantCulture)}) já tem um fundo de maneio registado."
+            );
+        }
+    }
+
+    private async Task<(
+        DateOnly? AppointmentDay,
+        CashMovementView? Replay
+    )> ValidateAndClaimCashAppointmentAsync(
+        Guid clinic,
+        Guid organization,
+        CashMovement movement,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        if (movement.AppointmentId is not Guid appointmentId)
+        {
+            if (movement.PatientId is { } patientId)
+            {
+                await EnsurePatientNotAnonymizedAsync(clinic, organization, patientId, ct);
+            }
+
+            return (null, null);
+        }
+
+        var appointment =
+            await db
+                .Appointments.AsNoTracking()
+                .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
+                .Select(x => new { x.PatientId, x.ExpectedPrice })
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        if (movement.PatientId.HasValue && movement.PatientId != appointment.PatientId)
+        {
+            throw new DomainException("O cliente do movimento não corresponde à marcação.");
+        }
+
+        // Lock order: cash-day lock (already held) -> patient lock -> appointment row update.
+        await EnsurePatientNotAnonymizedAsync(clinic, organization, appointment.PatientId, ct);
+        if (movement.Type != CashMovementType.Income)
+        {
+            return (null, null);
+        }
+
+        var claimed = await TryClaimAppointmentIncomeAsync(
+            clinic,
+            appointmentId,
+            appointment.PatientId,
+            appointment.ExpectedPrice,
+            movement.Amount,
+            ct
+        );
+        if (!claimed)
+        {
+            // A retry across cash days may observe the winner only after waiting on the appointment row.
+            var replay = await TryReplayCashMovementAsync(clinic, movement, tz, ct);
+            if (replay is not null)
+            {
+                return (null, replay);
+            }
+
+            await RejectUnclaimedAppointmentIncomeAsync(
+                clinic,
+                appointmentId,
+                appointment.PatientId,
+                movement.Amount,
+                ct
+            );
+        }
+
+        if (fiscalPlanner is null)
+        {
+            return (null, null);
+        }
+
+        var startsAt = await db
+            .Appointments.Where(x => x.ClinicId == clinic && x.Id == appointmentId)
+            .Select(x => x.StartsAt)
+            .SingleAsync(ct);
+        return (CashRegisterCalculator.LocalDate(startsAt, tz), null);
+    }
+
+    private async Task EnsurePatientNotAnonymizedAsync(
+        Guid clinic,
+        Guid organization,
+        Guid patientId,
+        CancellationToken ct
+    )
+    {
+        await AvailabilityRepository.LockPatientAsync(db, clinic, patientId, ct);
+        if (
+            await db.Patients.AnyAsync(
+                x => x.OrganizationId == organization && x.Id == patientId && x.IsAnonymized,
+                ct
+            )
+        )
+        {
+            throw new ConflictException("Esta ficha foi anonimizada.");
+        }
+    }
+
+    private Task<bool> TryClaimAppointmentIncomeAsync(
+        Guid clinic,
+        Guid appointmentId,
+        Guid patientId,
+        decimal expectedPrice,
+        decimal amount,
+        CancellationToken ct
+    )
+    {
+        if (amount != expectedPrice)
+        {
+            throw new DomainException(
+                "Registe o valor integral previsto para a marcação. Pagamentos parciais não são suportados."
+            );
+        }
+
+        // The marker, movement and audit commit together, including when the client closes the receipt.
+        return AppointmentPaymentClaim.TryClaimForCashAsync(db, clinic, appointmentId, patientId, amount, ct);
+    }
+
+    private async Task RejectUnclaimedAppointmentIncomeAsync(
+        Guid clinic,
+        Guid appointmentId,
+        Guid patientId,
+        decimal amount,
+        CancellationToken ct
+    )
+    {
+        // Existing payments take precedence, including legacy payments for pending requests.
+        var current = await db
+            .Appointments.AsNoTracking()
+            .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
+            .Select(x => new
+            {
+                x.PendingApproval,
+                Changed = x.PatientId != patientId || x.ExpectedPrice != amount,
+                Cancelled = x.Status == AppointmentStatus.Cancelled,
+                Paid = x.PaymentRecorded
+                    || db.CashMovements.Any(m =>
+                        m.ClinicId == clinic
+                        && m.AppointmentId == appointmentId
+                        && m.Type == CashMovementType.Income
+                    ),
+            })
+            .SingleOrDefaultAsync(ct);
+        if (current is { Paid: false, Cancelled: true })
+        {
+            throw new ConflictException("Esta marcação foi cancelada e não pode receber pagamento.");
+        }
+
+        if (current is { Paid: false, PendingApproval: true })
+        {
+            throw new DomainException("Aceite primeiro o pedido online.");
+        }
+
+        if (current is { Paid: false, Changed: true })
+        {
+            throw new ConflictException(
+                "A marcação foi alterada entretanto. Atualize antes de registar o pagamento."
+            );
+        }
+
+        throw new ConflictException(
+            "Esta marcação já tem um pagamento registado. Atualize para consultar ou reimprimir o talão."
+        );
+    }
+
+    private async Task<CashMovementView?> TryReplayCashMovementAsync(
+        Guid clinic,
+        CashMovement requested,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        if (requested.IdempotencyKey is null)
+        {
+            return null;
+        }
+
+        var existing = await db
+            .CashMovements.AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.ClinicId == clinic && x.IdempotencyKey == requested.IdempotencyKey,
+                ct
+            );
+        if (existing is null)
+        {
+            return null;
+        }
+
+        var same =
+            existing.Type == requested.Type
+            && existing.Method == requested.Method
+            && existing.Amount == requested.Amount
+            && existing.Description == requested.Description
+            && existing.AppointmentId == requested.AppointmentId
+            && existing.PatientId == requested.PatientId;
+        if (!same)
+        {
+            throw new ConflictException("Idempotency-Key já usada com dados diferentes.");
+        }
+
+        return await ToCashMovementViewAsync(clinic, existing, tz, ct);
+    }
+
+    private async Task<CashMovementView> ToCashMovementViewAsync(
+        Guid clinic,
+        CashMovement movement,
+        TimeZoneInfo tz,
+        CancellationToken ct
+    )
+    {
+        string? patientName = null;
+        if (movement.PatientId.HasValue)
+        {
+            patientName = await OrganizationPatients(clinic)
+                .AsNoTracking()
+                .Where(x => x.Id == movement.PatientId.Value)
+                .Select(x => x.Name)
+                .SingleOrDefaultAsync(ct);
+        }
+
+        var cashDate = movement.CashDate ?? CashRegisterCalculator.LocalDate(movement.CreatedAt, tz);
+        var notice = CashRegisterCalculator.NextCashDayNotice(
+            cashDate,
+            movement.CreatedAt,
+            tz,
+            movement.AppointmentId.HasValue
+        );
+        return new CashMovementView(
+            movement.Id,
+            movement.AppointmentId,
+            movement.PatientId,
+            patientName,
+            movement.Type,
+            movement.Method,
+            movement.Amount,
+            movement.Description,
+            movement.CreatedAt,
+            movement.CreatedBy,
+            movement.SaleId,
+            cashDate,
+            notice,
+            movement.FiscalChannel
+        );
     }
 }

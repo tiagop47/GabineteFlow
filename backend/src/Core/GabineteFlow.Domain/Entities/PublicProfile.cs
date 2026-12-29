@@ -3,8 +3,10 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Domain.Entities;
 
-/// <summary>Controlled public homepage content of one clinic (shares the online booking address and licence).
-/// Fixed, validated fields on purpose: this is not a content editor. Contacts are the business's, never staff's.</summary>
+/// <summary>
+///     Controlled public homepage content of one clinic (shares the online booking address and licence).
+///     Fixed, validated fields on purpose: this is not a content editor. Contacts are the business's, never staff's.
+/// </summary>
 public sealed partial class PublicProfile
 {
     public const int MaxHighlights = 6;
@@ -33,8 +35,10 @@ public sealed partial class PublicProfile
     public bool ShowContacts { get; private set; } = true;
     public bool ShowPrices { get; private set; }
 
-    /// <summary>Null preserves legacy visibility (visible iff bookings are enabled). Explicit true keeps the
-    /// public homepage published while bookings are paused; explicit false hides the public homepage.</summary>
+    /// <summary>
+    ///     Null preserves legacy visibility (visible iff bookings are enabled). Explicit true keeps the
+    ///     public homepage published while bookings are paused; explicit false hides the public homepage.
+    /// </summary>
     public bool? PagePublished { get; private set; }
 
     /// <summary>0 until first saved, so the first save is made with version 0.</summary>
@@ -59,18 +63,24 @@ public sealed partial class PublicProfile
     )
     {
         var cleanTagline = Rules.PlainText(tagline, 120, "Frase de apresentação");
-        var cleanAbout = Rules.PlainText(about, 2000, "Sobre", multiline: true);
+        var cleanAbout = Rules.PlainText(about, 2000, "Sobre", true);
         var cleanAddress = Rules.PlainText(addressLine, 200, "Morada");
         var cleanPostal = Rules.PlainText(postalCode, 20, "Código postal");
         var cleanCity = Rules.PlainText(city, 100, "Localidade");
         var cleanPhone = Rules.PlainText(phone, 30, "Telefone");
         if (cleanPhone is not null && !PhonePattern().IsMatch(cleanPhone))
+        {
             throw new DomainException("Telefone: use apenas algarismos, espaços, +, ( ) e -.");
+        }
+
         var cleanEmail = Rules.PlainText(email, 200, "Email") is { } text ? Rules.Email(text) : null;
-        var cleanHours = Rules.PlainText(openingHours, 500, "Horário", multiline: true);
+        var cleanHours = Rules.PlainText(openingHours, 500, "Horário", true);
         var items = (highlights ?? []).ToList();
         if (items.Count > MaxHighlights)
+        {
             throw new DomainException($"Destaques: máximo {MaxHighlights}.");
+        }
+
         var cleanHighlights = items
             .Select(item =>
                 Rules.PlainText(item, HighlightMaxLength, "Destaque")
@@ -93,7 +103,10 @@ public sealed partial class PublicProfile
         ShowContacts = showContacts;
         ShowPrices = showPrices;
         if (pagePublished.HasValue)
+        {
             PagePublished = pagePublished.Value;
+        }
+
         Version++;
     }
 

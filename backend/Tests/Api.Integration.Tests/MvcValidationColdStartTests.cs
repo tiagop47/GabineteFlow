@@ -61,7 +61,9 @@ public sealed class MvcValidationColdStartTests(ITestOutputHelper output)
             services.AddControllers().AddApplicationPart(typeof(AppointmentsController).Assembly);
             await using var provider = services.BuildServiceProvider();
             if (warmup)
+            {
                 Assert.True(MvcValidationWarmup.Run(provider) > 50);
+            }
 
             var metadata = (ModelMetadataProvider)provider.GetRequiredService<IModelMetadataProvider>();
             var validator = (ObjectModelValidator)provider.GetRequiredService<IObjectModelValidator>();
@@ -75,14 +77,19 @@ public sealed class MvcValidationColdStartTests(ITestOutputHelper output)
                             for (var probe = 0; probe < probes.Length; probe++)
                             {
                                 if (!barrier.SignalAndWait(TimeSpan.FromSeconds(30)))
+                                {
                                     throw new TimeoutException(
                                         "The MVC validation workers did not reach the barrier."
                                     );
+                                }
+
                                 var failure = Record.Exception(() =>
-                                    Validate(probes[probe], useParameter: worker % 2 == 0)
+                                    Validate(probes[probe], worker % 2 == 0)
                                 );
                                 if (failure is not null)
+                                {
                                     concurrentFailures.Enqueue(failure);
+                                }
                             }
                         },
                         CancellationToken.None,
@@ -96,8 +103,8 @@ public sealed class MvcValidationColdStartTests(ITestOutputHelper output)
             {
                 foreach (var probe in probes)
                 {
-                    Validate(probe, useParameter: true);
-                    Validate(probe, useParameter: false);
+                    Validate(probe, true);
+                    Validate(probe, false);
                 }
             });
             if (!warmup && !concurrentFailures.IsEmpty)
@@ -140,9 +147,11 @@ public sealed class MvcValidationColdStartTests(ITestOutputHelper output)
                 {
                     validator.Validate(context, null, "", probe.Model);
                 }
+
                 Assert.True(context.ModelState.IsValid);
             }
         }
+
         output.WriteLine(
             $"Warmup={warmup}, iterations={iterations}, workers={workers}, cold failures={coldFailures}, poisoned caches={poisonedCaches}"
         );
@@ -154,6 +163,11 @@ public sealed class MvcValidationColdStartTests(ITestOutputHelper output)
         Assert.StartsWith("No property found that maps to constructor parameter", error.Message);
     }
 
-    private static ParameterInfo Parameter<TController, TModel>(string action) =>
-        typeof(TController).GetMethod(action)!.GetParameters().Single(p => p.ParameterType == typeof(TModel));
+    private static ParameterInfo Parameter<TController, TModel>(string action)
+    {
+        return typeof(TController)
+            .GetMethod(action)!
+            .GetParameters()
+            .Single(p => p.ParameterType == typeof(TModel));
+    }
 }

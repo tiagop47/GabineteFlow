@@ -5,6 +5,7 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,7 +21,10 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
     {
         public DateTimeOffset Instant { get; set; } = instant;
 
-        public override DateTimeOffset GetUtcNow() => Instant;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Instant;
+        }
     }
 
     [PostgresFact]
@@ -31,7 +35,11 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         using (
             var login = await Send(
@@ -41,7 +49,9 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 new { username = "admin", password = fixture.Password }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        }
 
         // A movement of another establishment of the same organization must never leak in.
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
@@ -113,7 +123,9 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 new { articleId = packArticle, sessionCount = 4 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, template.StatusCode);
+        }
 
         var article = (
             await Created(
@@ -146,7 +158,10 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, paid.StatusCode);
+        }
+
         // Pack purchase counts as session revenue and must exist before a session is settled from it.
         using (
             var sold = await Send(
@@ -162,7 +177,10 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 Guid.NewGuid().ToString("N")
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
+        }
+
         var second = await Appointment(client, patient, service, practitioner, Day0.AddDays(1).AddHours(3));
         using (
             var settled = await Send(
@@ -173,7 +191,9 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 Guid.NewGuid().ToString("N")
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
+        }
 
         // The article sale is voided the same day.
         var saleId = (await Sold(client, "Card", patient, [(article, 2)])).GetProperty("id").GetGuid();
@@ -186,7 +206,9 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 new { reason = "Engano" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        }
 
         using var summary = await client.GetAsync($"/api/cash-register/summary?date={Day}");
         Assert.Equal(HttpStatusCode.OK, summary.StatusCode);
@@ -261,7 +283,11 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         using (
             var login = await Send(
@@ -271,7 +297,9 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 new { username = "admin", password = fixture.Password }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        }
 
         var patient = (
             await Created(
@@ -317,7 +345,10 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 new { articleId = packArticle, sessionCount = 4 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, template.StatusCode);
+        }
+
         using (
             var sold = await Send(
                 client,
@@ -332,7 +363,9 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 Guid.NewGuid().ToString("N")
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
+        }
 
         var appointment = await Appointment(client, patient, service, practitioner, consumedAt.AddHours(1));
         using (
@@ -344,7 +377,9 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 Guid.NewGuid().ToString("N")
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
+        }
 
         var details = await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}");
         var version = details.GetProperty("appointment").GetProperty("version").GetInt32();
@@ -359,11 +394,15 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
                 version: $"\"{version}\""
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        }
 
         await AssertDailySummary(consumedAt, originalDaySessions);
         if (nextDay)
+        {
             await AssertDailySummary(clock.Instant, -1);
+        }
 
         var pack = Assert.Single(
             (await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}"))!
@@ -401,9 +440,14 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         using var reception = await Login("reception");
 
         using (var denied = await reception.GetAsync($"/api/reports/daily-summary?date={Day}"))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
         using (var badDate = await admin.GetAsync("/api/reports/daily-summary?date=ontem"))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, badDate.StatusCode);
+        }
 
         using var empty = await admin.GetAsync("/api/reports/daily-summary?date=2030-01-05");
         Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
@@ -435,7 +479,9 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         var practitioner = new Practitioner(fixture.ClinicId, name);
         db.StaffMembers.Add(staff);
         db.Practitioners.Add(practitioner);
-        db.PractitionerStaffLinks.Add(new(fixture.ClinicId, practitioner.Id, organization, staff.Id));
+        db.PractitionerStaffLinks.Add(
+            new PractitionerStaffLink(fixture.ClinicId, practitioner.Id, organization, staff.Id)
+        );
         await db.SaveChangesAsync();
         return practitioner.Id;
     }
@@ -521,9 +567,15 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version is not null)
+        {
             request.Headers.Add("If-Match", version);
+        }
+
         return await client.SendAsync(request);
     }
 }

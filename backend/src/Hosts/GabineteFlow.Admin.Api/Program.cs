@@ -13,10 +13,12 @@ builder.AddAdminDependencies();
 var app = builder.Build();
 
 if (await app.ExecuteAdminStartupAsync(args))
+{
     return;
+}
 
 app.UseAdminPipeline();
 app.Run();
 
 // Required for WebApplicationFactory in integration tests
-public partial class AdminApiMarker { }
+public class AdminApiMarker { }

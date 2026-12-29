@@ -1,3 +1,5 @@
+using GabineteFlow.Domain.Exceptions;
+
 namespace GabineteFlow.Domain.Entities;
 
 public sealed class CatalogType : ClinicEntity
@@ -10,7 +12,10 @@ public sealed class CatalogType : ClinicEntity
         : base(clinicId)
     {
         if (kind is not ("Service" or "Practitioner"))
-            throw new Exceptions.DomainException("Tipo de catálogo inválido.");
+        {
+            throw new DomainException("Tipo de catálogo inválido.");
+        }
+
         Kind = kind;
         Name = Rules.Text(name, 100, "Tipo");
         Description = ValidDescription(description);
@@ -22,9 +27,13 @@ public sealed class CatalogType : ClinicEntity
 
     /// <summary>Archived types stay on the records that already use them but cannot be chosen again.</summary>
     public bool Active { get; private set; } = true;
+
     public int Version { get; private set; } = 1;
 
-    public void Rename(string name) => Update(name, Description);
+    public void Rename(string name)
+    {
+        Update(name, Description);
+    }
 
     public void Update(string name, string? description)
     {
@@ -40,6 +49,8 @@ public sealed class CatalogType : ClinicEntity
         Version++;
     }
 
-    private static string? ValidDescription(string? value) =>
-        Rules.PlainText(value, DescriptionMaxLength, "Descrição do tipo");
+    private static string? ValidDescription(string? value)
+    {
+        return Rules.PlainText(value, DescriptionMaxLength, "Descrição do tipo");
+    }
 }

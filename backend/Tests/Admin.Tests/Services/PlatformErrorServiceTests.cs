@@ -24,17 +24,17 @@ public sealed class PlatformErrorServiceTests
     {
         var orgId = Guid.NewGuid();
         var error = new PlatformError(
-            message: "Falha de conexão com gateway de faturação",
-            exceptionType: "System.TimeoutException",
-            stackTrace: "at GabineteFlow.Services.InvoiceGateway.SendAsync()",
-            path: "/api/invoices/issue",
-            httpMethod: "POST",
-            statusCode: 502,
-            organizationId: orgId,
-            userId: "admin@clinica.pt",
-            ipAddress: "192.168.1.100",
-            userAgent: "Mozilla/5.0",
-            traceId: "trace-xyz-123"
+            "Falha de conexão com gateway de faturação",
+            "System.TimeoutException",
+            "at GabineteFlow.Services.InvoiceGateway.SendAsync()",
+            "/api/invoices/issue",
+            "POST",
+            502,
+            orgId,
+            "admin@clinica.pt",
+            "192.168.1.100",
+            "Mozilla/5.0",
+            "trace-xyz-123"
         );
 
         Assert.NotEqual(Guid.Empty, error.Id);
@@ -75,13 +75,7 @@ public sealed class PlatformErrorServiceTests
         var longType = new string('B', 300);
         var longPath = new string('C', 600);
 
-        var error = new PlatformError(
-            message: longMessage,
-            exceptionType: longType,
-            stackTrace: "trace",
-            path: longPath,
-            httpMethod: "get"
-        );
+        var error = new PlatformError(longMessage, longType, "trace", longPath, "get");
 
         Assert.Equal("GET", error.HttpMethod);
         Assert.Equal(500, error.StatusCode);
@@ -98,7 +92,7 @@ public sealed class PlatformErrorServiceTests
         );
 
         var context = new DefaultHttpContext();
-        using var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection()
+        using var services = new ServiceCollection()
             .AddLogging()
             .AddSingleton<IRequestErrorRecorder>(mockService.Object)
             .BuildServiceProvider();
@@ -194,7 +188,7 @@ public sealed class PlatformErrorServiceTests
         string expectedSubstring
     )
     {
-        var sanitized = GabineteFlow.Hosting.PlatformErrorSanitizer.SanitizeText(input);
+        var sanitized = PlatformErrorSanitizer.SanitizeText(input);
         Assert.Contains(expectedSubstring, sanitized);
         Assert.DoesNotContain("SuperSecret123!", sanitized);
         Assert.DoesNotContain("SecretPwd", sanitized);
@@ -210,7 +204,7 @@ public sealed class PlatformErrorServiceTests
             "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4ifQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
         var input = $"Authorization header Bearer {jwt} or Basic dXNlcjpwYXNzd29yZA== failed validation.";
 
-        var sanitized = GabineteFlow.Hosting.PlatformErrorSanitizer.SanitizeText(input);
+        var sanitized = PlatformErrorSanitizer.SanitizeText(input);
 
         Assert.Contains("Bearer [REDACTED]", sanitized);
         Assert.Contains("Basic [REDACTED]", sanitized);
@@ -224,7 +218,7 @@ public sealed class PlatformErrorServiceTests
         var input =
             "23505: duplicate key value violates unique constraint \"ix_patients_nif\". Key (nif)=(123456789) already exists. Also Key (email)=(paciente.segredo@clinica.pt) and Key (phone)=(912345678).";
 
-        var sanitized = GabineteFlow.Hosting.PlatformErrorSanitizer.SanitizeText(input);
+        var sanitized = PlatformErrorSanitizer.SanitizeText(input);
 
         Assert.Contains("Key (nif)=([REDACTED_NIF])", sanitized);
         Assert.Contains("Key (email)=([REDACTED_EMAIL])", sanitized);
@@ -240,7 +234,7 @@ public sealed class PlatformErrorServiceTests
         var json =
             "{\"username\": \"admin\", \"password\": \"my-pass-word\", \"nif\": \"999888777\", \"other\": \"safe\"}";
 
-        var sanitized = GabineteFlow.Hosting.PlatformErrorSanitizer.SanitizeText(json);
+        var sanitized = PlatformErrorSanitizer.SanitizeText(json);
 
         Assert.Contains("\"password\": \"[REDACTED]\"", sanitized);
         Assert.Contains("\"nif\": \"[REDACTED]\"", sanitized);
@@ -256,7 +250,7 @@ public sealed class PlatformErrorServiceTests
         var path =
             "/marcar/clinica-demo?page=2&token=secret-token-xyz&filter=active&sig=crypto-signature-abc&nif=123456789";
 
-        var sanitized = GabineteFlow.Hosting.PlatformErrorSanitizer.SanitizePath(path);
+        var sanitized = PlatformErrorSanitizer.SanitizePath(path);
 
         Assert.Contains("page=2", sanitized);
         Assert.Contains("filter=active", sanitized);

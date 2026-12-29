@@ -1,4 +1,5 @@
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -25,7 +26,7 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
             .Property(x => x.ProposalStatus)
             .HasConversion<string>()
             .HasMaxLength(20)
-            .HasDefaultValue(GabineteFlow.Domain.Enums.AppointmentProposalStatus.None);
+            .HasDefaultValue(AppointmentProposalStatus.None);
         builder.Property(x => x.ProposalVersion).HasDefaultValue(0);
         builder.Property(x => x.ProposalActor).HasMaxLength(20);
         builder

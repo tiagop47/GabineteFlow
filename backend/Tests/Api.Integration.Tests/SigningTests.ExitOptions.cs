@@ -16,7 +16,7 @@ public sealed partial class SigningTests
         var patient = await Patient(leader);
 
         // The issuer (leader) is distinct from the witness, so the dialog must offer both exits.
-        var (id, secret) = await CreateRequest(leader, patient, witnessStaffMemberId: reception.Id);
+        var (id, secret) = await CreateRequest(leader, patient, reception.Id);
         using var tablet = await OpenedTablet(world, id, secret);
 
         static async Task AssertIssuerOffered(HttpClient tablet)
@@ -33,21 +33,26 @@ public sealed partial class SigningTests
         using (
             var cancel = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+        }
+
         using (var session = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, session.StatusCode);
+        }
+
         await AssertIssuerOffered(tablet);
 
         // Expiry: GET /session answers 410 and the issuer exit is still offered on reload.
-        var (lateId, lateSecret) = await CreateRequest(
-            leader,
-            await Patient(leader),
-            witnessStaffMemberId: reception.Id
-        );
+        var (lateId, lateSecret) = await CreateRequest(leader, await Patient(leader), reception.Id);
         using var lateTablet = await OpenedTablet(world, lateId, lateSecret);
         clock.Advance(TimeSpan.FromMinutes(31));
         using (var session = await lateTablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Gone, session.StatusCode);
+        }
+
         using (var options = await lateTablet.GetAsync("/api/signing/session/exit-options"))
         {
             Assert.Equal(HttpStatusCode.OK, options.StatusCode);
@@ -67,6 +72,8 @@ public sealed partial class SigningTests
 
         // The endpoint still requires the signing session cookie.
         using (var anonymous = await Anonymous(world).GetAsync("/api/signing/session/exit-options"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        }
     }
 }

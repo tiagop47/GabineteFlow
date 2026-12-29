@@ -1,13 +1,14 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Application.Services;
 
 /// <summary>
-/// Aggregated view of the clinic day used by the "Hoje" screen. Reuses the agenda, online booking,
-/// cash-opening and communications services so the dashboard never invents a parallel source of truth.
+///     Aggregated view of the clinic day used by the "Hoje" screen. Reuses the agenda, online booking,
+///     cash-opening and communications services so the dashboard never invents a parallel source of truth.
 /// </summary>
 public sealed class TodayService(
     IWorkspaceCatalogApplicationService workspace,
@@ -72,11 +73,15 @@ public sealed class TodayService(
                 ? await todayQueries.CountPendingOnlineRequestsAsync(clinicId, ct)
                 : (await booking.ListPendingAsync(clinicId, ct)).Count;
             if (pendingCount > 0)
+            {
                 attention.Add(new TodayAttentionView("online-requests", pendingCount));
+            }
         }
 
         if (agenda.PendingConfirmation > 0)
+        {
             attention.Add(new TodayAttentionView("appointments-to-confirm", agenda.PendingConfirmation));
+        }
 
         if (role == "Admin" && ModuleCatalog.IsLicensed(activeModules, ModuleCatalog.Communications))
         {
@@ -84,7 +89,9 @@ public sealed class TodayService(
             // Failed, overdue and unknown messages all need a person; the dashboard does not choose.
             var problems = health.FailedLast24Hours + health.OverdueMessages + health.UnknownMessages;
             if (problems > 0)
+            {
                 attention.Add(new TodayAttentionView("communication-problems", problems));
+            }
         }
 
         if (staff)
@@ -93,12 +100,16 @@ public sealed class TodayService(
                 ? await todayQueries.CountXdContactIssuesAsync(clinicId, ct)
                 : (await xdCustomers.XdContactIssuesAsync(clinicId, ct)).Count;
             if (issueCount > 0)
+            {
                 attention.Add(new TodayAttentionView("xd-contacts", issueCount));
+            }
 
             // Opened=false is the truthful v1 signal: no float has been declared for today yet.
             var cashStatus = await cash.GetStatusAsync(clinicId, ct);
             if (!cashStatus.Opened)
+            {
                 attention.Add(new TodayAttentionView("cash-not-open", 1));
+            }
         }
 
         TodayExpiringPacks? expiringPacks = null;
@@ -161,6 +172,8 @@ public sealed class TodayService(
         );
     }
 
-    private static DateTimeOffset StartOfDay(DateOnly date, TimeZoneInfo zone) =>
-        GabineteFlow.Domain.Rules.LocalDayStart(date, zone);
+    private static DateTimeOffset StartOfDay(DateOnly date, TimeZoneInfo zone)
+    {
+        return Rules.LocalDayStart(date, zone);
+    }
 }

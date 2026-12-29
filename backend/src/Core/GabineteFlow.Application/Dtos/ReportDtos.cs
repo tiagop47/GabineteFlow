@@ -76,8 +76,10 @@ public sealed record DailySummaryClient(
     decimal Total
 );
 
-/// <summary>Daily close for the leader: cash-day money split by origin, sessions paid that day
-/// and the same money grouped per client. Revenue.Total equals CashRegisterSummary.TotalIncome.</summary>
+/// <summary>
+///     Daily close for the leader: cash-day money split by origin, sessions paid that day
+///     and the same money grouped per client. Revenue.Total equals CashRegisterSummary.TotalIncome.
+/// </summary>
 public sealed record DailySummaryReport(
     string Date,
     DailySummaryRevenue Revenue,

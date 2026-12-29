@@ -73,6 +73,8 @@ public sealed record ApproveWaitlistSuggestion(
             || PractitionerId != practitionerId
             || EquipmentId != equipmentId
         )
+        {
             throw new ConflictException("A sugestão mudou. Atualize as vagas e confirme o novo horário.");
+        }
     }
 }

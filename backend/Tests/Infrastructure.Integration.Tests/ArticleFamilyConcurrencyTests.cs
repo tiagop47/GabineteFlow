@@ -14,6 +14,7 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
     {
         public TaskCompletionSource Reached { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TaskCompletionSource Continue { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -29,13 +30,15 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
         }
     }
 
-    private ApplicationDbContext Database(params IInterceptor[] interceptors) =>
-        new(
+    private ApplicationDbContext Database(params IInterceptor[] interceptors)
+    {
+        return new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql(fixture.Connection)
                 .AddInterceptors(interceptors)
                 .Options
         );
+    }
 
     [PostgresFact]
     public async Task Opposing_moves_of_different_rows_cannot_create_a_cycle()
@@ -43,8 +46,8 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
         var context = new ClinicContext(fixture.ClinicId, "family-concurrency");
         await using var setup = Database();
         var catalog = new SalesRepository(setup, TimeProvider.System);
-        var a = await catalog.AddFamilyAsync(context, new("Root A"), default);
-        var b = await catalog.AddFamilyAsync(context, new("Root B"), default);
+        var a = await catalog.AddFamilyAsync(context, new CreateArticleFamily("Root A"), default);
+        var b = await catalog.AddFamilyAsync(context, new CreateArticleFamily("Root B"), default);
         var pause = new PauseSave();
         await using var firstDb = Database(pause);
         await using var secondDb = Database();
@@ -52,7 +55,7 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
             await new SalesRepository(firstDb, TimeProvider.System).UpdateFamilyAsync(
                 context,
                 a.Id,
-                new(a.Name, b.Id, 0, a.Version),
+                new UpdateArticleFamily(a.Name, b.Id, 0, a.Version),
                 default
             )
         );
@@ -61,7 +64,7 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
             await new SalesRepository(secondDb, TimeProvider.System).UpdateFamilyAsync(
                 context,
                 b.Id,
-                new(b.Name, a.Id, 0, b.Version),
+                new UpdateArticleFamily(b.Name, a.Id, 0, b.Version),
                 default
             )
         );
@@ -76,6 +79,7 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
             pause.Continue.TrySetResult();
             await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         Assert.Null(await first);
         Assert.IsType<DomainException>(await second);
         await AssertTreeValid();
@@ -86,8 +90,10 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
     {
         var context = new ClinicContext(fixture.ClinicId, "family-import-concurrency");
         await using var setup = Database();
-        XdArticleCatalog Snapshot(bool nested) =>
-            new(
+
+        XdArticleCatalog Snapshot(bool nested)
+        {
+            return new XdArticleCatalog(
                 fixture.Xd.ConnectionId,
                 Enumerable
                     .Range(1, 4)
@@ -103,6 +109,8 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
                 new HashSet<string>(),
                 0
             );
+        }
+
         await new XdArticleImportRepository(setup, TimeProvider.System).ImportAsync(
             context,
             Snapshot(false),
@@ -112,8 +120,8 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
             .ArticleFamilies.AsNoTracking()
             .SingleAsync(x => x.ClinicId == fixture.ClinicId && x.XdGroupId == 1);
         var catalog = new SalesRepository(setup, TimeProvider.System);
-        var local = await catalog.AddFamilyAsync(context, new("Local root"), default);
-        await catalog.AddFamilyAsync(context, new("Local child", local.Id), default);
+        var local = await catalog.AddFamilyAsync(context, new CreateArticleFamily("Local root"), default);
+        await catalog.AddFamilyAsync(context, new CreateArticleFamily("Local child", local.Id), default);
         var pause = new PauseSave();
         await using var manualDb = Database(pause);
         await using var importDb = Database();
@@ -121,7 +129,7 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
             await new SalesRepository(manualDb, TimeProvider.System).UpdateFamilyAsync(
                 context,
                 local.Id,
-                new(local.Name, importedRoot.Id, 0, local.Version),
+                new UpdateArticleFamily(local.Name, importedRoot.Id, 0, local.Version),
                 default
             )
         );
@@ -143,6 +151,7 @@ public sealed class ArticleFamilyConcurrencyTests(PostgresFixture fixture) : ICl
             pause.Continue.TrySetResult();
             await Task.WhenAll(manual, import).WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         Assert.Null(await manual);
         Assert.IsType<ConflictException>(await import);
         await AssertTreeValid();

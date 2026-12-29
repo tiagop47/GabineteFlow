@@ -482,7 +482,7 @@ public sealed class PublicHomeHttpTests
     public async Task Home_without_profile_uses_defaults_and_reports_booking_unavailable_without_people()
     {
         using var root = new ControllerTests.ControllerFactory();
-        var (booking, _) = HomeRepository(root.ClinicId, null, bookable: false);
+        var (booking, _) = HomeRepository(root.ClinicId, null, false);
         using var factory = Public(root, booking);
         using var client = Client(factory);
         var home = await client.GetFromJsonAsync<JsonElement>($"/api/public/booking/{Slug}/home");
@@ -668,8 +668,9 @@ public sealed class PublicHomeHttpTests
 
     // ---- Helpers ---------------------------------------------------------------------------------------------
 
-    private static SavePublicProfile Profile(int version) =>
-        new(
+    private static SavePublicProfile Profile(int version)
+    {
+        return new SavePublicProfile(
             "Cuidamos de si",
             "Texto\ncom linhas",
             null,
@@ -685,6 +686,7 @@ public sealed class PublicHomeHttpTests
             true,
             version
         );
+    }
 
     private sealed record HomeIds(Guid Service, Guid Person, Guid Machine);
 
@@ -744,8 +746,9 @@ public sealed class PublicHomeHttpTests
         Mock<IOnlineBookingRepository> booking,
         string role = "Admin",
         bool licensed = true
-    ) =>
-        root.WithWebHostBuilder(builder =>
+    )
+    {
+        return root.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IOnlineBookingRepository>();
@@ -758,7 +761,7 @@ public sealed class PublicHomeHttpTests
                     .ReturnsAsync(
                         new EstablishmentAccessResult(
                             EstablishmentAccessStatus.Authorized,
-                            new(
+                            new EstablishmentExecutionContext(
                                 root.ClinicId,
                                 root.ClinicId,
                                 "actor",
@@ -773,11 +776,16 @@ public sealed class PublicHomeHttpTests
                 services.AddSingleton(rights.Object);
             })
         );
+    }
 
     private static HttpClient Client(WebApplicationFactory<Program> factory, string role = "Admin")
     {
         var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Test-Role", role);
         return client;
@@ -800,7 +808,9 @@ public sealed class PublicHomeHttpTests
         UrlEncoder encoder
     ) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
-            Task.FromResult(AuthenticateResult.NoResult());
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            return Task.FromResult(AuthenticateResult.NoResult());
+        }
     }
 }

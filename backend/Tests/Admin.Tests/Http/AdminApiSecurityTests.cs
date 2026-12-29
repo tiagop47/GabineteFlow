@@ -27,14 +27,18 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
     public const string TestUsername = "admin@gabineteflow.com";
     public const string TestPassword = "CorrectHorseBatteryStaple123!";
     public InMemoryAdminRepository Repository { get; } = new();
+
     private readonly string server =
         TestPostgres.ConnectionString
         ?? throw new InvalidOperationException(
             "Configure GABINETEFLOW_TEST_POSTGRES or POSTGRES_PASSWORD in the repository .env for isolated authentication tests."
         );
+
     private readonly string database = "gabineteflow_test_admin_auth_" + Guid.NewGuid().ToString("N");
+
     private bool created;
     private bool dropped;
+
     public string DatabaseConnection =>
         new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false }.ConnectionString;
 
@@ -67,6 +71,7 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
             );
             db.SaveChanges();
         }
+
         ClientOptions.BaseAddress = new Uri("https://localhost");
         ClientOptions.HandleCookies = true;
     }
@@ -108,14 +113,16 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
         });
     }
 
-    public HttpClient CreateHttpsClient() =>
-        CreateClient(
+    public HttpClient CreateHttpsClient()
+    {
+        return CreateClient(
             new WebApplicationFactoryClientOptions
             {
                 HandleCookies = true,
                 BaseAddress = new Uri("https://localhost"),
             }
         );
+    }
 
     protected override void Dispose(bool disposing)
     {
@@ -126,7 +133,10 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
             || !created
             || !database.StartsWith("gabineteflow_test_", StringComparison.Ordinal)
         )
+        {
             return;
+        }
+
         dropped = true;
         using var root = new NpgsqlConnection(server);
         root.Open();

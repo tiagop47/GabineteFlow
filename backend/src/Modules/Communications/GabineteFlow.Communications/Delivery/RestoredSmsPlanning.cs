@@ -18,7 +18,10 @@ internal static class RestoredSmsPlanning
     {
         var value = configuration?["GF_SMS_RESTORE_BLOCK_THROUGH"];
         if (string.IsNullOrEmpty(value))
+        {
             return false;
+        }
+
         // Missing backup timestamps require a conservative interval; malformed holds fail closed.
         return !DateTimeOffset.TryParseExact(
                 value,

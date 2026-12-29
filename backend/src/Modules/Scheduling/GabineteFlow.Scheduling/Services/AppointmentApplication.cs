@@ -28,7 +28,10 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
             )
             || result.Year is < 2000 or > 2100
         )
+        {
             throw new DomainException("Indique data/hora ISO 8601 com offset, entre 2000 e 2100.");
+        }
+
         return result.ToUniversalTime();
     }
 
@@ -46,13 +49,20 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         Rules.Identifier(request.PractitionerId, "Profissional");
 
         if (request.DurationMinutes is int minutes)
+        {
             Rules.Duration(minutes);
+        }
 
         if (request.ExpectedPrice is decimal price)
+        {
             Rules.Price(price);
+        }
 
         if (request.AdministrativeNotes?.Length > 1000)
+        {
             throw new DomainException("Observações administrativas: máximo 1000 caracteres.");
+        }
+
         key = Rules.Text(key, 100, "Idempotency-Key");
         var start = ParseInstant(request.StartsAt);
         var canonical = request with { StartsAt = start.ToString("O", CultureInfo.InvariantCulture) };
@@ -61,7 +71,10 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         );
         var replay = await store.ReplayAsync(context, key, hash, ct);
         if (replay is not null)
+        {
             return replay;
+        }
+
         // Participants are read, validated and snapshotted inside the repository's locked transaction.
         return await store.AddAppointmentAsync(
             context,
@@ -106,9 +119,15 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
     )
     {
         if (!service.Active)
+        {
             throw new ConflictException("Este serviço já não está ativo.");
+        }
+
         if (!practitioner.Active)
+        {
             throw new ConflictException("O profissional já não está disponível para marcação online.");
+        }
+
         var appointment = Appointment.Schedule(
             clinicId,
             patient,
@@ -134,7 +153,10 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
     {
         ValidateVersion(id, version);
         if (!Enum.IsDefined(target) || target == AppointmentStatus.Scheduled)
+        {
             throw new DomainException("Transição de estado inválida.");
+        }
+
         return store.UpdateAppointmentAsync(
             context,
             id,
@@ -187,7 +209,10 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         Rules.Duration(request.DurationMinutes);
         ValidateVersion(id, version);
         if (request.PractitionerId is Guid practitionerId)
+        {
             Rules.Identifier(practitionerId, "Profissional");
+        }
+
         return store.RescheduleAppointmentAsync(
             context,
             id,
@@ -203,7 +228,9 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
     {
         Rules.Identifier(id, "Marcação");
         if (version < 1)
+        {
             throw new DomainException("Versão inválida.");
+        }
     }
 
     public Task<IReadOnlyList<AppointmentView>> ListAppointmentsAsync(
@@ -218,7 +245,10 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         var end = ParseInstant(to);
         // A local month can include an extra hour at the DST transition.
         if (end <= start || end - start > TimeSpan.FromDays(32))
+        {
             throw new DomainException("Indique um intervalo positivo até 32 dias.");
+        }
+
         return store.ListAppointmentsAsync(clinic, start, end, patient, ct);
     }
 }

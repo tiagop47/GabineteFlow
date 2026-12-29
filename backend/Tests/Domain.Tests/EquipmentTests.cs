@@ -52,8 +52,10 @@ public sealed class EquipmentTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public void Machine_requires_a_name(string name) =>
+    public void Machine_requires_a_name(string name)
+    {
         Assert.Throws<DomainException>(() => new Equipment(Guid.NewGuid(), name));
+    }
 
     [Fact]
     public void Update_changes_state_and_version()

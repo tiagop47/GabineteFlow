@@ -33,18 +33,27 @@ internal sealed class SmsBalanceRefresh(
             || gateway is not ISmsBalanceReader reader
             || services.GetService<ISmsAccountSource>() is not { } source
         )
+        {
             return (View(null, null, null, null), false);
+        }
 
         var settings = await LoadAccountAsync(source, organization, ct);
         if (settings?.GetValueOrDefault(ISmsAccountSource.AccountRevisionKey) is not { } revision)
+        {
             return (View(null, null, null, null), false);
+        }
+
         using var account = accounts.Begin(settings);
         if (!delivery.Sms.Ready)
+        {
             return (await CurrentAsync(db, organization, revision, ct), false);
+        }
 
         var attemptId = Guid.NewGuid();
         if (!await ClaimAsync(db, organization, revision, attemptId, clock.GetUtcNow(), ct))
+        {
             return (await CurrentAsync(db, organization, revision, ct), true);
+        }
 
         var (credits, failure) = await ReadProviderAsync(reader, organization);
         var latestSettings = await LoadAccountAsync(source, organization, CancellationToken.None);
@@ -55,8 +64,11 @@ internal sealed class SmsBalanceRefresh(
                 x.OrganizationId == organization && x.AttemptId == attemptId && x.InFlightUntil > finishedAt
             );
         if (latestRevision == revision)
+        {
             await StoreAsync(owned, credits, failure, finishedAt);
+        }
         else
+        {
             await owned.ExecuteUpdateAsync(
                 setters =>
                     setters
@@ -64,6 +76,8 @@ internal sealed class SmsBalanceRefresh(
                         .SetProperty(x => x.InFlightUntil, (DateTimeOffset?)null),
                 CancellationToken.None
             );
+        }
+
         return (await CurrentAsync(db, organization, latestRevision, CancellationToken.None), false);
     }
 
@@ -99,7 +113,10 @@ internal sealed class SmsBalanceRefresh(
         {
             var (credits, error) = await reader.ReadBalanceAsync(timeout.Token);
             if (timeout.IsCancellationRequested)
+            {
                 return ProviderFailure(organization, "balance_timeout", "balance_timeout");
+            }
+
             return credits is >= 0
                 ? (credits, null)
                 : ProviderFailure(organization, SafeProviderError(error), "balance_unavailable");
@@ -133,8 +150,9 @@ internal sealed class SmsBalanceRefresh(
         return (null, failure);
     }
 
-    private static string SafeProviderError(string? error) =>
-        error switch
+    private static string SafeProviderError(string? error)
+    {
+        return error switch
         {
             "usendit_authentication_refused"
             or "usendit_invalid_balance"
@@ -147,6 +165,7 @@ internal sealed class SmsBalanceRefresh(
             _ when IsProviderHttpError(error) => error!,
             _ => "balance_unavailable",
         };
+    }
 
     private static bool IsProviderHttpError(string? error)
     {
@@ -171,34 +190,37 @@ internal sealed class SmsBalanceRefresh(
         Guid attemptId,
         DateTimeOffset now,
         CancellationToken ct
-    ) =>
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            INSERT INTO communications.sms_balance_readings AS reading
-                ("OrganizationId", "AccountRevision", "CheckedAt", "InFlightUntil", "AttemptId")
-            VALUES ({organization}, {revision}, {now}, {now + LeaseDuration}, {attemptId})
-            ON CONFLICT ("OrganizationId") DO UPDATE SET
-                "Credits" = CASE WHEN reading."AccountRevision" = EXCLUDED."AccountRevision" THEN reading."Credits" END,
-                "ReadAt" = CASE WHEN reading."AccountRevision" = EXCLUDED."AccountRevision" THEN reading."ReadAt" END,
-                "LastError" = CASE WHEN reading."AccountRevision" = EXCLUDED."AccountRevision" THEN reading."LastError" END,
-                "AccountRevision" = EXCLUDED."AccountRevision",
-                "CheckedAt" = EXCLUDED."CheckedAt",
-                "InFlightUntil" = EXCLUDED."InFlightUntil",
-                "AttemptId" = EXCLUDED."AttemptId"
-            WHERE (reading."InFlightUntil" IS NULL OR reading."InFlightUntil" <= {now})
-              AND (reading."AccountRevision" IS DISTINCT FROM EXCLUDED."AccountRevision"
-                   OR reading."CheckedAt" <= {now - MinimumInterval})
-            """,
-            ct
-        ) == 1;
+    )
+    {
+        return await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO communications.sms_balance_readings AS reading
+                    ("OrganizationId", "AccountRevision", "CheckedAt", "InFlightUntil", "AttemptId")
+                VALUES ({organization}, {revision}, {now}, {now + LeaseDuration}, {attemptId})
+                ON CONFLICT ("OrganizationId") DO UPDATE SET
+                    "Credits" = CASE WHEN reading."AccountRevision" = EXCLUDED."AccountRevision" THEN reading."Credits" END,
+                    "ReadAt" = CASE WHEN reading."AccountRevision" = EXCLUDED."AccountRevision" THEN reading."ReadAt" END,
+                    "LastError" = CASE WHEN reading."AccountRevision" = EXCLUDED."AccountRevision" THEN reading."LastError" END,
+                    "AccountRevision" = EXCLUDED."AccountRevision",
+                    "CheckedAt" = EXCLUDED."CheckedAt",
+                    "InFlightUntil" = EXCLUDED."InFlightUntil",
+                    "AttemptId" = EXCLUDED."AttemptId"
+                WHERE (reading."InFlightUntil" IS NULL OR reading."InFlightUntil" <= {now})
+                  AND (reading."AccountRevision" IS DISTINCT FROM EXCLUDED."AccountRevision"
+                       OR reading."CheckedAt" <= {now - MinimumInterval})
+                """,
+                ct
+            ) == 1;
+    }
 
     private static Task StoreAsync(
         IQueryable<SmsBalanceReading> attempt,
         int? credits,
         string? failure,
         DateTimeOffset finishedAt
-    ) =>
-        attempt.ExecuteUpdateAsync(
+    )
+    {
+        return attempt.ExecuteUpdateAsync(
             setters =>
                 setters
                     .SetProperty(x => x.Credits, x => credits ?? x.Credits)
@@ -208,6 +230,7 @@ internal sealed class SmsBalanceRefresh(
                     .SetProperty(x => x.InFlightUntil, (DateTimeOffset?)null),
             CancellationToken.None
         );
+    }
 
     internal async Task<SmsBalanceView> CurrentAsync(
         DbContext db,
@@ -217,7 +240,10 @@ internal sealed class SmsBalanceRefresh(
     )
     {
         if (revision is null)
+        {
             return View(null, null, null, null);
+        }
+
         var reading = await db.Set<SmsBalanceReading>()
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.OrganizationId == organization, ct);
@@ -239,23 +265,25 @@ internal sealed class SmsBalanceRefresh(
         DateTimeOffset? readAt,
         DateTimeOffset? checkedAt,
         string? failure
-    ) =>
-        (failure, credits) switch
+    )
+    {
+        return (failure, credits) switch
         {
-            (not null, _) => new(
+            (not null, _) => new SmsBalanceView(
                 credits,
                 readAt,
                 checkedAt,
                 "falhou",
                 "Não foi possível atualizar o saldo de SMS. Tente novamente dentro de instantes."
             ),
-            (_, null) => new(
+            (_, null) => new SmsBalanceView(
                 null,
                 readAt,
                 checkedAt,
                 "desconhecido",
                 "Ainda não foi possível ler o saldo de SMS na uSendit."
             ),
-            _ => new(credits, readAt, checkedAt, "ok", null),
+            _ => new SmsBalanceView(credits, readAt, checkedAt, "ok", null),
         };
+    }
 }

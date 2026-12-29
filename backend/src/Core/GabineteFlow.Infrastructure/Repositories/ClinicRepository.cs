@@ -7,16 +7,16 @@ using GabineteFlow.Scheduling.Abstractions;
 namespace GabineteFlow.Infrastructure.Repositories;
 
 /// <summary>
-/// Compatibility facade composing the six segregated tenant-plane repositories.
-/// New services should inject the focused repository interface they require (ISP).
+///     Compatibility facade composing the six segregated tenant-plane repositories.
+///     New services should inject the focused repository interface they require (ISP).
 /// </summary>
 public sealed class ClinicRepository : IClinicRepository
 {
-    private readonly IWorkspaceCatalogRepository catalog;
-    private readonly IPatientRepository patients;
     private readonly IAppointmentRepository appointments;
     private readonly ICashRegisterRepository cash;
+    private readonly IWorkspaceCatalogRepository catalog;
     private readonly IClinicalRecordsRepository clinicalRecords;
+    private readonly IPatientRepository patients;
     private readonly IReportsRepository reports;
 
     public ClinicRepository(
@@ -55,17 +55,24 @@ public sealed class ClinicRepository : IClinicRepository
         ) { }
 
     // IWorkspaceCatalogRepository
-    public Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
-        catalog.GetOrganizationIdAsync(clinic, ct);
+    public Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct)
+    {
+        return catalog.GetOrganizationIdAsync(clinic, ct);
+    }
 
-    public Task<WorkspaceView> GetWorkspaceAsync(Guid clinic, CancellationToken ct) =>
-        catalog.GetWorkspaceAsync(clinic, ct);
+    public Task<WorkspaceView> GetWorkspaceAsync(Guid clinic, CancellationToken ct)
+    {
+        return catalog.GetWorkspaceAsync(clinic, ct);
+    }
 
     public Task<WorkspaceView> UpdateWorkspaceAsync(
         ClinicContext context,
         UpdateWorkspace request,
         CancellationToken ct
-    ) => catalog.UpdateWorkspaceAsync(context, request, ct);
+    )
+    {
+        return catalog.UpdateWorkspaceAsync(context, request, ct);
+    }
 
     public Task<PagedResult<ServiceView>> ServicesPageAsync(
         Guid clinic,
@@ -74,27 +81,40 @@ public sealed class ClinicRepository : IClinicRepository
         int pageSize,
         bool? active,
         CancellationToken ct
-    ) => catalog.ServicesPageAsync(clinic, query, page, pageSize, active, ct);
+    )
+    {
+        return catalog.ServicesPageAsync(clinic, query, page, pageSize, active, ct);
+    }
 
-    public Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct) =>
-        catalog.ListServicesAsync(clinic, ct);
+    public Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct)
+    {
+        return catalog.ListServicesAsync(clinic, ct);
+    }
 
-    public Task AddServiceAsync(Service service, string actor, CancellationToken ct) =>
-        catalog.AddServiceAsync(service, actor, ct);
+    public Task AddServiceAsync(Service service, string actor, CancellationToken ct)
+    {
+        return catalog.AddServiceAsync(service, actor, ct);
+    }
 
     public Task<Service> UpdateServiceAsync(
         ClinicContext context,
         Guid id,
         UpdateService request,
         CancellationToken ct
-    ) => catalog.UpdateServiceAsync(context, id, request, ct);
+    )
+    {
+        return catalog.UpdateServiceAsync(context, id, request, ct);
+    }
 
     public Task<Service> SetServiceActiveAsync(
         ClinicContext context,
         Guid id,
         ChangeActive request,
         CancellationToken ct
-    ) => catalog.SetServiceActiveAsync(context, id, request, ct);
+    )
+    {
+        return catalog.SetServiceActiveAsync(context, id, request, ct);
+    }
 
     public Task<PagedResult<PractitionerView>> PractitionersPageAsync(
         Guid clinic,
@@ -102,40 +122,60 @@ public sealed class ClinicRepository : IClinicRepository
         int page,
         int pageSize,
         CancellationToken ct
-    ) => catalog.PractitionersPageAsync(clinic, query, page, pageSize, ct);
+    )
+    {
+        return catalog.PractitionersPageAsync(clinic, query, page, pageSize, ct);
+    }
 
-    public Task<IReadOnlyList<PractitionerView>> ListPractitionersAsync(Guid clinic, CancellationToken ct) =>
-        catalog.ListPractitionersAsync(clinic, ct);
+    public Task<IReadOnlyList<PractitionerView>> ListPractitionersAsync(Guid clinic, CancellationToken ct)
+    {
+        return catalog.ListPractitionersAsync(clinic, ct);
+    }
 
-    public Task AddPractitionerAsync(Practitioner practitioner, string actor, CancellationToken ct) =>
-        catalog.AddPractitionerAsync(practitioner, actor, ct);
+    public Task AddPractitionerAsync(Practitioner practitioner, string actor, CancellationToken ct)
+    {
+        return catalog.AddPractitionerAsync(practitioner, actor, ct);
+    }
 
     public Task<Practitioner> UpdatePractitionerAsync(
         ClinicContext context,
         Guid id,
         UpdatePractitioner request,
         CancellationToken ct
-    ) => catalog.UpdatePractitionerAsync(context, id, request, ct);
+    )
+    {
+        return catalog.UpdatePractitionerAsync(context, id, request, ct);
+    }
 
-    public Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct) =>
-        catalog.ListCatalogTypesAsync(clinic, ct);
+    public Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct)
+    {
+        return catalog.ListCatalogTypesAsync(clinic, ct);
+    }
 
-    public Task AddCatalogTypeAsync(CatalogType type, string actor, CancellationToken ct) =>
-        catalog.AddCatalogTypeAsync(type, actor, ct);
+    public Task AddCatalogTypeAsync(CatalogType type, string actor, CancellationToken ct)
+    {
+        return catalog.AddCatalogTypeAsync(type, actor, ct);
+    }
 
     public Task<CatalogType> UpdateCatalogTypeAsync(
         ClinicContext context,
         Guid id,
         UpdateCatalogType request,
         CancellationToken ct
-    ) => catalog.UpdateCatalogTypeAsync(context, id, request, ct);
+    )
+    {
+        return catalog.UpdateCatalogTypeAsync(context, id, request, ct);
+    }
 
     public Task<CatalogType> SetCatalogTypeActiveAsync(
         ClinicContext context,
         Guid id,
         ChangeActive request,
         CancellationToken ct
-    ) => catalog.SetCatalogTypeActiveAsync(context, id, request, ct);
+    )
+    {
+        return catalog.SetCatalogTypeActiveAsync(context, id, request, ct);
+    }
 
     // IPatientRepository
     public Task<PagedResult<PatientView>> PatientsPageAsync(
@@ -145,44 +185,60 @@ public sealed class ClinicRepository : IClinicRepository
         int pageSize,
         CancellationToken ct,
         bool archived = false
-    ) => patients.PatientsPageAsync(clinic, query, page, pageSize, ct, archived);
+    )
+    {
+        return patients.PatientsPageAsync(clinic, query, page, pageSize, ct, archived);
+    }
 
     public Task<IReadOnlyList<PatientView>> SearchPatientsAsync(
         Guid clinic,
         string query,
         int page,
         CancellationToken ct
-    ) => patients.SearchPatientsAsync(clinic, query, page, ct);
+    )
+    {
+        return patients.SearchPatientsAsync(clinic, query, page, ct);
+    }
 
     public Task AddPatientAsync(
         Patient patient,
         ExternalCustomerReference? reference,
         ClinicContext context,
         CancellationToken ct
-    ) => patients.AddPatientAsync(patient, reference, context, ct);
+    )
+    {
+        return patients.AddPatientAsync(patient, reference, context, ct);
+    }
 
     public Task<Patient> UpdatePatientAsync(
         ClinicContext context,
         Guid id,
         UpdatePatient request,
         CancellationToken ct
-    ) => patients.UpdatePatientAsync(context, id, request, ct);
+    )
+    {
+        return patients.UpdatePatientAsync(context, id, request, ct);
+    }
 
     public Task<Patient> SetPatientActiveAsync(
         ClinicContext context,
         Guid id,
         ChangeActive request,
         CancellationToken ct
-    ) => patients.SetPatientActiveAsync(context, id, request, ct);
+    )
+    {
+        return patients.SetPatientActiveAsync(context, id, request, ct);
+    }
 
-    public Task<ExternalCustomerReference?> GetReferenceAsync(
-        Guid clinic,
-        Guid patient,
-        CancellationToken ct
-    ) => patients.GetReferenceAsync(clinic, patient, ct);
+    public Task<ExternalCustomerReference?> GetReferenceAsync(Guid clinic, Guid patient, CancellationToken ct)
+    {
+        return patients.GetReferenceAsync(clinic, patient, ct);
+    }
 
-    public Task<bool> HasXdReferenceAsync(Guid organizationId, Guid patientId, CancellationToken ct) =>
-        patients.HasXdReferenceAsync(organizationId, patientId, ct);
+    public Task<bool> HasXdReferenceAsync(Guid organizationId, Guid patientId, CancellationToken ct)
+    {
+        return patients.HasXdReferenceAsync(organizationId, patientId, ct);
+    }
 
     public Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(
         Guid clinic,
@@ -190,30 +246,45 @@ public sealed class ClinicRepository : IClinicRepository
         int page,
         int pageSize,
         CancellationToken ct
-    ) => patients.PatientAppointmentHistoryAsync(clinic, patient, page, pageSize, ct);
+    )
+    {
+        return patients.PatientAppointmentHistoryAsync(clinic, patient, page, pageSize, ct);
+    }
 
     public Task<IReadOnlyList<Guid>> AuthorizedHistoryClinicsAsync(
         Guid clinic,
         CancellationToken ct,
         bool clinical = false
-    ) => patients.AuthorizedHistoryClinicsAsync(clinic, ct, clinical);
+    )
+    {
+        return patients.AuthorizedHistoryClinicsAsync(clinic, ct, clinical);
+    }
 
     // IAppointmentRepository
-    public Task<Patient?> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        appointments.GetPatientAsync(clinic, id, ct);
+    public Task<Patient?> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return appointments.GetPatientAsync(clinic, id, ct);
+    }
 
-    public Task<Service?> GetServiceAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        appointments.GetServiceAsync(clinic, id, ct);
+    public Task<Service?> GetServiceAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return appointments.GetServiceAsync(clinic, id, ct);
+    }
 
-    public Task<Practitioner?> GetPractitionerAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        appointments.GetPractitionerAsync(clinic, id, ct);
+    public Task<Practitioner?> GetPractitionerAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return appointments.GetPractitionerAsync(clinic, id, ct);
+    }
 
     public Task<CreatedAppointment?> ReplayAsync(
         ClinicContext context,
         string key,
         string hash,
         CancellationToken ct
-    ) => appointments.ReplayAsync(context, key, hash, ct);
+    )
+    {
+        return appointments.ReplayAsync(context, key, hash, ct);
+    }
 
     public Task<CreatedAppointment> AddAppointmentAsync(
         ClinicContext context,
@@ -224,8 +295,19 @@ public sealed class ClinicRepository : IClinicRepository
         string hash,
         Func<Patient, Service, Practitioner, Appointment> build,
         CancellationToken ct
-    ) =>
-        appointments.AddAppointmentAsync(context, patientId, serviceId, practitionerId, key, hash, build, ct);
+    )
+    {
+        return appointments.AddAppointmentAsync(
+            context,
+            patientId,
+            serviceId,
+            practitionerId,
+            key,
+            hash,
+            build,
+            ct
+        );
+    }
 
     public Task<AppointmentView> ApproveOnlineAppointmentAsync(
         ClinicContext context,
@@ -233,10 +315,15 @@ public sealed class ClinicRepository : IClinicRepository
         int version,
         Guid? existingPatientId,
         CancellationToken ct
-    ) => appointments.ApproveOnlineAppointmentAsync(context, id, version, existingPatientId, ct);
+    )
+    {
+        return appointments.ApproveOnlineAppointmentAsync(context, id, version, existingPatientId, ct);
+    }
 
-    public Task<AppointmentView?> GetAppointmentAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        appointments.GetAppointmentAsync(clinic, id, ct);
+    public Task<AppointmentView?> GetAppointmentAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return appointments.GetAppointmentAsync(clinic, id, ct);
+    }
 
     public Task<IReadOnlyList<AppointmentView>> ListAppointmentsAsync(
         Guid clinic,
@@ -244,7 +331,10 @@ public sealed class ClinicRepository : IClinicRepository
         DateTimeOffset to,
         Guid? patient,
         CancellationToken ct
-    ) => appointments.ListAppointmentsAsync(clinic, from, to, patient, ct);
+    )
+    {
+        return appointments.ListAppointmentsAsync(clinic, from, to, patient, ct);
+    }
 
     public Task<AppointmentView> UpdateAppointmentAsync(
         ClinicContext context,
@@ -253,7 +343,10 @@ public sealed class ClinicRepository : IClinicRepository
         Action<Appointment> update,
         string action,
         CancellationToken ct
-    ) => appointments.UpdateAppointmentAsync(context, id, version, update, action, ct);
+    )
+    {
+        return appointments.UpdateAppointmentAsync(context, id, version, update, action, ct);
+    }
 
     public Task<AppointmentView> RescheduleAppointmentAsync(
         ClinicContext context,
@@ -263,8 +356,9 @@ public sealed class ClinicRepository : IClinicRepository
         int durationMinutes,
         Guid? practitionerId,
         CancellationToken ct
-    ) =>
-        appointments.RescheduleAppointmentAsync(
+    )
+    {
+        return appointments.RescheduleAppointmentAsync(
             context,
             id,
             version,
@@ -273,23 +367,32 @@ public sealed class ClinicRepository : IClinicRepository
             practitionerId,
             ct
         );
+    }
 
     // ICashRegisterRepository
     public Task<CashMovementView?> GetAppointmentPaymentAsync(
         Guid clinic,
         Guid appointment,
         CancellationToken ct
-    ) => cash.GetAppointmentPaymentAsync(clinic, appointment, ct);
+    )
+    {
+        return cash.GetAppointmentPaymentAsync(clinic, appointment, ct);
+    }
 
-    public Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct) =>
-        cash.GetOpenCashClosureAsync(clinic, date, ct);
+    public Task<CashClosure?> GetOpenCashClosureAsync(Guid clinic, DateOnly date, CancellationToken ct)
+    {
+        return cash.GetOpenCashClosureAsync(clinic, date, ct);
+    }
 
     public Task AddCashClosureAsync(
         CashClosure closure,
         string actor,
         string alreadyClosed,
         CancellationToken ct
-    ) => cash.AddCashClosureAsync(closure, actor, alreadyClosed, ct);
+    )
+    {
+        return cash.AddCashClosureAsync(closure, actor, alreadyClosed, ct);
+    }
 
     public Task<(CashClosure Closure, CashRegisterSummary Summary)> CloseCashDayAsync(
         ClinicContext context,
@@ -297,7 +400,10 @@ public sealed class ClinicRepository : IClinicRepository
         DateTimeOffset closedAt,
         string alreadyClosed,
         CancellationToken ct
-    ) => cash.CloseCashDayAsync(context, request, closedAt, alreadyClosed, ct);
+    )
+    {
+        return cash.CloseCashDayAsync(context, request, closedAt, alreadyClosed, ct);
+    }
 
     public Task ReopenCashClosureAsync(
         ClinicContext context,
@@ -305,19 +411,28 @@ public sealed class ClinicRepository : IClinicRepository
         string reason,
         DateTimeOffset at,
         CancellationToken ct
-    ) => cash.ReopenCashClosureAsync(context, date, reason, at, ct);
+    )
+    {
+        return cash.ReopenCashClosureAsync(context, date, reason, at, ct);
+    }
 
     public Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
         CashMovement movement,
         CancellationToken ct
-    ) => cash.AddCashMovementAsync(context, movement, ct);
+    )
+    {
+        return cash.AddCashMovementAsync(context, movement, ct);
+    }
 
     public Task<CreatedCashMovement> AddCashMovementWithIdempotencyAsync(
         ClinicContext context,
         CashMovement movement,
         CancellationToken ct
-    ) => cash.AddCashMovementWithIdempotencyAsync(context, movement, ct);
+    )
+    {
+        return cash.AddCashMovementWithIdempotencyAsync(context, movement, ct);
+    }
 
     public Task<IReadOnlyList<CashMovementView>> ListCashMovementsAsync(
         Guid clinic,
@@ -325,24 +440,35 @@ public sealed class ClinicRepository : IClinicRepository
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct
-    ) => cash.ListCashMovementsAsync(clinic, date, from, to, ct);
+    )
+    {
+        return cash.ListCashMovementsAsync(clinic, date, from, to, ct);
+    }
 
     // IClinicalRecordsRepository
-    public Task<ClinicalRecord?> GetClinicalRecordAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        clinicalRecords.GetClinicalRecordAsync(clinic, id, ct);
+    public Task<ClinicalRecord?> GetClinicalRecordAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return clinicalRecords.GetClinicalRecordAsync(clinic, id, ct);
+    }
 
     public Task<IReadOnlyList<ClinicalRecordView>> ListClinicalRecordsByPatientAsync(
         Guid clinic,
         Guid patientId,
         bool includeConfidential,
         CancellationToken ct
-    ) => clinicalRecords.ListClinicalRecordsByPatientAsync(clinic, patientId, includeConfidential, ct);
+    )
+    {
+        return clinicalRecords.ListClinicalRecordsByPatientAsync(clinic, patientId, includeConfidential, ct);
+    }
 
     public Task<ClinicalRecord> AddClinicalRecordAsync(
         ClinicalRecord record,
         string actor,
         CancellationToken ct
-    ) => clinicalRecords.AddClinicalRecordAsync(record, actor, ct);
+    )
+    {
+        return clinicalRecords.AddClinicalRecordAsync(record, actor, ct);
+    }
 
     public Task<ClinicalRecord> AddIdempotentClinicalRecordAsync(
         ClinicContext context,
@@ -350,19 +476,28 @@ public sealed class ClinicRepository : IClinicRepository
         string requestHash,
         Func<Task<ClinicalRecord>> create,
         CancellationToken ct
-    ) => clinicalRecords.AddIdempotentClinicalRecordAsync(context, keyHash, requestHash, create, ct);
+    )
+    {
+        return clinicalRecords.AddIdempotentClinicalRecordAsync(context, keyHash, requestHash, create, ct);
+    }
 
     public Task<ClinicalRecord> UpdateClinicalRecordAsync(
         ClinicalRecord record,
         string actor,
         CancellationToken ct
-    ) => clinicalRecords.UpdateClinicalRecordAsync(record, actor, ct);
+    )
+    {
+        return clinicalRecords.UpdateClinicalRecordAsync(record, actor, ct);
+    }
 
     public Task<IReadOnlyList<PatientPreIntakeExport>> ListPatientPreIntakesAsync(
         Guid clinic,
         Guid patientId,
         CancellationToken ct
-    ) => clinicalRecords.ListPatientPreIntakesAsync(clinic, patientId, ct);
+    )
+    {
+        return clinicalRecords.ListPatientPreIntakesAsync(clinic, patientId, ct);
+    }
 
     // IReportsRepository
     public Task<ActivityReport> GetActivityReportAsync(
@@ -370,7 +505,10 @@ public sealed class ClinicRepository : IClinicRepository
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct
-    ) => reports.GetActivityReportAsync(clinic, from, to, ct);
+    )
+    {
+        return reports.GetActivityReportAsync(clinic, from, to, ct);
+    }
 
     public Task<DailySummarySnapshot> GetDailySummarySnapshotAsync(
         Guid clinic,
@@ -378,5 +516,8 @@ public sealed class ClinicRepository : IClinicRepository
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct
-    ) => reports.GetDailySummarySnapshotAsync(clinic, date, from, to, ct);
+    )
+    {
+        return reports.GetDailySummarySnapshotAsync(clinic, date, from, to, ct);
+    }
 }

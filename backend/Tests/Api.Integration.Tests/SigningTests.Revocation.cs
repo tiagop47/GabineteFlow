@@ -15,7 +15,7 @@ public sealed partial class SigningTests
         await using var world = await CreateWorld();
         using var leader = await Login(world);
         var patient = await Patient(leader);
-        var smsOnly = await SignedDocument(world, leader, patient, sms: true, email: false);
+        var smsOnly = await SignedDocument(world, leader, patient, true, false);
 
         // Scopes the proof never granted are refused before anything is written.
         foreach (var scope in new[] { "PromotionalEmail", "PromotionalAll" })
@@ -28,6 +28,7 @@ public sealed partial class SigningTests
             );
             Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
         }
+
         var view = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/{smsOnly}");
         Assert.Empty(view.GetProperty("revocations").EnumerateArray());
         var preferences = await Preferences(leader, patient);
@@ -42,7 +43,10 @@ public sealed partial class SigningTests
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, revoked.StatusCode);
+        }
+
         preferences = await Preferences(leader, patient);
         Assert.False(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
     }
@@ -53,8 +57,8 @@ public sealed partial class SigningTests
         await using var world = await CreateWorld();
         using var leader = await Login(world);
         var patient = await Patient(leader);
-        var older = await SignedDocument(world, leader, patient, sms: true, email: true);
-        var newer = await SignedDocument(world, leader, patient, sms: true, email: true);
+        var older = await SignedDocument(world, leader, patient, true, true);
+        var newer = await SignedDocument(world, leader, patient, true, true);
 
         using (
             var revokedOlder = await Send(
@@ -64,7 +68,9 @@ public sealed partial class SigningTests
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, revokedOlder.StatusCode);
+        }
 
         // The newer proof still grants SMS: revoking the older one changes nothing for the patient.
         var preferences = await Preferences(leader, patient);
@@ -84,7 +90,10 @@ public sealed partial class SigningTests
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, revokedNewer.StatusCode);
+        }
+
         preferences = await Preferences(leader, patient);
         Assert.False(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
         Assert.True(preferences.GetProperty("promotionalEmailConsent").GetBoolean());
@@ -99,8 +108,8 @@ public sealed partial class SigningTests
         await using var world = await CreateWorld(clock);
         using var leader = await Login(world);
         var patient = await Patient(leader);
-        var older = await SignedDocument(world, leader, patient, sms: true, email: true);
-        var newer = await SignedDocument(world, leader, patient, sms: true, email: true);
+        var older = await SignedDocument(world, leader, patient, true, true);
+        var newer = await SignedDocument(world, leader, patient, true, true);
         await using (var scope = world.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -119,7 +128,10 @@ public sealed partial class SigningTests
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, revokedOlder.StatusCode);
+        }
+
         var preferences = await Preferences(leader, patient);
         Assert.True(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
 
@@ -131,7 +143,10 @@ public sealed partial class SigningTests
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, revokedNewer.StatusCode);
+        }
+
         preferences = await Preferences(leader, patient);
         Assert.False(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
         Assert.True(preferences.GetProperty("promotionalEmailConsent").GetBoolean());
@@ -143,7 +158,7 @@ public sealed partial class SigningTests
         await using var world = await CreateWorld();
         using var leader = await Login(world);
         var patient = await Patient(leader);
-        var document = await SignedDocument(world, leader, patient, sms: true, email: false);
+        var document = await SignedDocument(world, leader, patient, true, false);
 
         // The staff path withdraws and then re-grants SMS after the proof: that stored consent
         // is newer evidence than the document, so revoking the document must not switch it off.
@@ -177,7 +192,10 @@ public sealed partial class SigningTests
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, revoked.StatusCode);
+        }
+
         var preferences = await Preferences(leader, patient);
         Assert.True(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
     }
@@ -188,8 +206,8 @@ public sealed partial class SigningTests
         await using var world = await CreateWorld();
         using var leader = await Login(world);
         var patient = await Patient(leader);
-        var older = await SignedDocument(world, leader, patient, sms: true, email: true);
-        await SignedDocument(world, leader, patient, sms: true, email: true);
+        var older = await SignedDocument(world, leader, patient, true, true);
+        await SignedDocument(world, leader, patient, true, true);
 
         // Revoking the older proof changes nothing: the newer proof still grants both channels,
         // so the stored preferences — version, timestamps and author — must stay exactly as they were.
@@ -202,7 +220,10 @@ public sealed partial class SigningTests
                 new { scope = "PromotionalAll" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, revoked.StatusCode);
+        }
+
         var after = await Preferences(leader, patient);
         Assert.Equal(before.GetProperty("version").GetInt32(), after.GetProperty("version").GetInt32());
         Assert.Equal(before.GetProperty("updatedAt").GetString(), after.GetProperty("updatedAt").GetString());
@@ -219,7 +240,7 @@ public sealed partial class SigningTests
         await using var world = await CreateWorld();
         using var leader = await Login(world);
         var patient = await Patient(leader);
-        var document = await SignedDocument(world, leader, patient, sms: true, email: false);
+        var document = await SignedDocument(world, leader, patient, true, false);
 
         Guid recorded;
         using (
@@ -252,6 +273,7 @@ public sealed partial class SigningTests
                 (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid()
             );
         }
+
         var preferences = await Preferences(leader, patient);
         Assert.False(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
     }

@@ -1,4 +1,3 @@
-using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Hosting;
 using Microsoft.EntityFrameworkCore;
@@ -9,10 +8,12 @@ using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-/// <summary>Removes technical rows that only matter for a while, so tables and backups do not grow forever:
-/// idempotency keys (a retry happens within seconds). Outbox messages are the communications module's
-/// (OutboxRetention). Audit entries are kept:
-/// they are the record of who did what with clinical data (Retention:AuditDays enables a limit if required).</summary>
+/// <summary>
+///     Removes technical rows that only matter for a while, so tables and backups do not grow forever:
+///     idempotency keys (a retry happens within seconds). Outbox messages are the communications module's
+///     (OutboxRetention). Audit entries are kept:
+///     they are the record of who did what with clinical data (Retention:AuditDays enables a limit if required).
+/// </summary>
 public sealed class DataRetentionService(
     IServiceScopeFactory scopes,
     IConfiguration configuration,
@@ -33,15 +34,21 @@ public sealed class DataRetentionService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (bool.TryParse(configuration["Retention:Enabled"], out var enabled) && !enabled)
+        {
             return;
+        }
+
         var configuredHours = configuration["Retention:IntervalHours"];
         // Timer durations are limited to just under 50 days.
         if (!int.TryParse(configuredHours, out var hours) || hours is < 1 or > 1193)
         {
             hours = 6;
             if (configuredHours is not null)
+            {
                 logger.LogWarning("Retention:IntervalHours invalid; using {Hours} hours.", hours);
+            }
         }
+
         var interval = TimeSpan.FromHours(hours);
         try
         {
@@ -52,11 +59,13 @@ public sealed class DataRetentionService(
                 {
                     var removed = await RunOnceAsync(stoppingToken);
                     if (removed.Total > 0)
+                    {
                         logger.LogInformation(
                             "Retenção: {Idempotency} chaves de idempotência e {Audit} auditorias removidas.",
                             removed.Idempotency,
                             removed.Audit
                         );
+                    }
                 }
                 catch (Exception ex)
                     when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
@@ -70,6 +79,7 @@ public sealed class DataRetentionService(
                         interval
                     );
                 }
+
                 await Task.Delay(interval, clock, stoppingToken);
             }
         }
@@ -134,15 +144,24 @@ public sealed class DataRetentionService(
                 .Take(Batch)
                 .ToListAsync(ct);
             if (batch.Count == 0)
+            {
                 break;
+            }
+
             foreach (var preIntake in batch)
+            {
                 preIntake.Purge(now);
+            }
+
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
             total += batch.Count;
             if (batch.Count < Batch)
+            {
                 break;
+            }
         }
+
         return total;
     }
 
@@ -156,9 +175,12 @@ public sealed class DataRetentionService(
             removed = await expired().Take(Batch).ExecuteDeleteAsync(ct);
             total += removed;
         } while (removed == Batch);
+
         return total;
     }
 
-    private int Days(string key, int fallback) =>
-        int.TryParse(configuration[key], out var value) && value >= 0 ? value : fallback;
+    private int Days(string key, int fallback)
+    {
+        return int.TryParse(configuration[key], out var value) && value >= 0 ? value : fallback;
+    }
 }

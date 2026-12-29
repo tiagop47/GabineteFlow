@@ -16,7 +16,7 @@ public sealed class XdIntegrationSecurityTests
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
         var organization = Guid.NewGuid();
         var raw = IntegrationConfigSerializer.Serialize(
-            new("xd.internal", 3308, "xd", "reader", "private-secret", 1)
+            new XdConnectionConfig("xd.internal", 3308, "xd", "reader", "private-secret", 1)
         );
         var encrypted = protection.Protect(organization, raw, IntegrationProvider.Xd);
 

@@ -34,31 +34,31 @@ public static class RequestErrorDiagnostics
         {
             var service = context.RequestServices.GetService<IRequestErrorRecorder>();
             if (service is null)
+            {
                 return;
+            }
 
             await service.RecordErrorAsync(
-                message: diagnostic.Code is null
-                    ? diagnostic.Types
-                    : $"{diagnostic.Types} SQLSTATE={diagnostic.Code}",
-                exceptionType: exception.GetType().FullName ?? exception.GetType().Name,
-                stackTrace: cleanStack,
-                path: endpoint?.RoutePattern.RawText ?? "/",
-                httpMethod: context.Request.Method switch
+                diagnostic.Code is null ? diagnostic.Types : $"{diagnostic.Types} SQLSTATE={diagnostic.Code}",
+                exception.GetType().FullName ?? exception.GetType().Name,
+                cleanStack,
+                endpoint?.RoutePattern.RawText ?? "/",
+                context.Request.Method switch
                 {
                     "GET" or "HEAD" or "POST" or "PUT" or "PATCH" or "DELETE" or "OPTIONS" => context
                         .Request
                         .Method,
                     _ => "OTHER",
                 },
-                statusCode: status,
-                organizationId: organizationId,
-                userId: Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
+                status,
+                organizationId,
+                Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
                     ? userId.ToString()
                     : null,
-                ipAddress: null,
-                userAgent: null,
-                traceId: context.TraceIdentifier,
-                ct: context.RequestAborted
+                null,
+                null,
+                context.TraceIdentifier,
+                context.RequestAborted
             );
         }
         catch (Exception ex)

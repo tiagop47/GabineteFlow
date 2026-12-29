@@ -22,42 +22,6 @@ public sealed partial class SigningRequestService(
 {
     private static TimeSpan RequestLifetime => DocumentSigningSupport.RequestLifetime;
 
-    private static void RequireLeader(EstablishmentExecutionContext tenant) =>
-        SigningPolicy.RequireLeader(tenant);
-
-    private static void RequireIssuer(EstablishmentExecutionContext tenant) =>
-        SigningPolicy.RequireIssuer(tenant);
-
-    private static string SecretHash(string secret) => DocumentSigningSupport.SecretHash(secret);
-
-    private Task EnsureDefaultTemplateAsync(Guid organizationId, CancellationToken ct) =>
-        templates.EnsureDefaultTemplateAsync(organizationId, ct);
-
-    private Task EnsureExitPinAvailableAsync(
-        Guid organizationId,
-        Guid clinicId,
-        Guid witnessStaffMemberId,
-        Guid? issuerStaffMemberId,
-        CancellationToken ct
-    ) =>
-        DocumentSigningSupport.EnsureExitPinAvailableAsync(
-            db,
-            access,
-            organizationId,
-            clinicId,
-            witnessStaffMemberId,
-            issuerStaffMemberId,
-            ct
-        );
-
-    private Task<string> ClinicNameAsync(Guid clinicId, CancellationToken ct) =>
-        DocumentSigningSupport.ClinicNameAsync(db, clinicId, ct);
-
-    private static SignedDocumentCopy Copy(SignedDocument x, string clinicName) =>
-        DocumentSigningSupport.Copy(x, clinicName);
-
-    private sealed record StaffRef(Guid Id, string UserId);
-
     // ---------------------------------------------------------------- requests (team)
 
     public async Task<SigningRequestCreated> CreateRequestAsync(
@@ -68,7 +32,10 @@ public sealed partial class SigningRequestService(
     {
         RequireIssuer(tenant);
         if (request.PatientId == Guid.Empty)
+        {
             throw new DomainException("Indique o cliente.");
+        }
+
         await EnsureDefaultTemplateAsync(tenant.OrganizationId, ct);
         var (own, witness) = await ResolveWitnessAsync(tenant, request.WitnessStaffMemberId, ct);
         var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
@@ -96,102 +63,11 @@ public sealed partial class SigningRequestService(
         );
         db.SigningRequests.Add(created);
         db.AuditEntries.Add(
-            new(tenant.EstablishmentId, tenant.UserId, "SigningRequest.Created", created.Id, now)
+            new AuditEntry(tenant.EstablishmentId, tenant.UserId, "SigningRequest.Created", created.Id, now)
         );
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(created.Id, secret, created.ExpiresAtUtc);
-    }
-
-    /// <summary>The witness defaults to the issuer's own staff record; both must be active staff of the
-    /// organization with access to this workspace.</summary>
-    private async Task<(Guid? OwnStaffMemberId, StaffRef Witness)> ResolveWitnessAsync(
-        EstablishmentExecutionContext tenant,
-        Guid? requestedWitnessId,
-        CancellationToken ct
-    )
-    {
-        var own = await db
-            .StaffMembers.AsNoTracking()
-            .Where(x => x.OrganizationId == tenant.OrganizationId && x.UserId == tenant.UserId && x.Active)
-            .Select(x => (Guid?)x.Id)
-            .SingleOrDefaultAsync(ct);
-        var witnessId =
-            requestedWitnessId ?? own ?? throw new DomainException("Indique a testemunha da equipa.");
-        var candidate = await db
-            .StaffMembers.AsNoTracking()
-            .Where(x => x.OrganizationId == tenant.OrganizationId && x.Id == witnessId && x.Active)
-            .Select(x => new { x.Id, x.UserId })
-            .SingleOrDefaultAsync(ct);
-        if (candidate is null)
-            throw new NotFoundException();
-        var witnessAccess = await access.ResolveContextAsync(candidate.UserId, tenant.EstablishmentId, ct);
-        if (
-            witnessAccess.Status != EstablishmentAccessStatus.Authorized
-            || witnessAccess.Context?.EstablishmentId != tenant.EstablishmentId
-        )
-            throw new NotFoundException();
-        return (own, new StaffRef(candidate.Id, candidate.UserId));
-    }
-
-    private async Task RequireSignablePatientAsync(
-        EstablishmentExecutionContext tenant,
-        Guid patientId,
-        CancellationToken ct
-    )
-    {
-        var patient =
-            await db
-                .Patients.AsNoTracking()
-                .Where(x => x.OrganizationId == tenant.OrganizationId && x.Id == patientId)
-                .Select(x => new { x.Active, x.IsAnonymized })
-                .SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException();
-        if (!patient.Active || patient.IsAnonymized)
-            throw new ConflictException("O cliente está arquivado ou anonimizado.", "PatientInactive");
-    }
-
-    private async Task<Guid> PublishedTemplateAsync(
-        EstablishmentExecutionContext tenant,
-        Guid? templateVersionId,
-        CancellationToken ct
-    ) =>
-        await db
-            .DocumentTemplateVersions.AsNoTracking()
-            .Where(x =>
-                x.OrganizationId == tenant.OrganizationId
-                && x.Kind == DocumentKind.RgpdMarketingConsent
-                && x.Status == DocumentTemplateStatus.Published
-                && (templateVersionId == null || x.Id == templateVersionId)
-            )
-            .Select(x => (Guid?)x.Id)
-            .FirstOrDefaultAsync(ct)
-        ?? throw new NotFoundException();
-
-    private async Task SupersedeOpenRequestsAsync(
-        EstablishmentExecutionContext tenant,
-        Guid patientId,
-        DateTimeOffset now,
-        CancellationToken ct
-    )
-    {
-        var open = await db
-            .SigningRequests.Where(x =>
-                x.OrganizationId == tenant.OrganizationId
-                && x.PatientId == patientId
-                && x.Kind == DocumentKind.RgpdMarketingConsent
-                && x.Status == SigningRequestStatus.Pending
-            )
-            .ForUpdate()
-            .ToListAsync(ct);
-        foreach (var previous in open)
-        {
-            if (previous.IsExpired(now))
-                previous.Expire(now);
-            else
-                previous.Cancel("Superseded", tenant.UserId, now);
-        }
-        await db.SaveChangesAsync(ct);
+        return new SigningRequestCreated(created.Id, secret, created.ExpiresAtUtc);
     }
 
     public async Task<IReadOnlyList<SigningRequestView>> ListRequestsAsync(
@@ -207,7 +83,10 @@ public sealed partial class SigningRequestService(
                 ct
             )
         )
+        {
             throw new NotFoundException();
+        }
+
         var rows = await RequestViews(
                 db.SigningRequests.Where(x =>
                         x.ClinicId == tenant.EstablishmentId && x.PatientId == patientId
@@ -259,19 +138,183 @@ public sealed partial class SigningRequestService(
             await transaction.CommitAsync(ct);
             throw new ConflictException("O pedido de assinatura já expirou.", "SigningRequestClosed");
         }
+
         if (request.Status != SigningRequestStatus.Pending)
+        {
             throw new ConflictException(
                 "O pedido de assinatura já não está pendente.",
                 "SigningRequestClosed"
             );
+        }
+
         request.Cancel("Cancelled", tenant.UserId, now);
-        db.AuditEntries.Add(new(tenant.EstablishmentId, tenant.UserId, "SigningRequest.Cancelled", id, now));
+        db.AuditEntries.Add(
+            new AuditEntry(tenant.EstablishmentId, tenant.UserId, "SigningRequest.Cancelled", id, now)
+        );
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
 
-    private IQueryable<SigningRequestView> RequestViews(IQueryable<SigningRequest> requests) =>
-        requests.Select(r => new SigningRequestView(
+    private static void RequireLeader(EstablishmentExecutionContext tenant)
+    {
+        SigningPolicy.RequireLeader(tenant);
+    }
+
+    private static void RequireIssuer(EstablishmentExecutionContext tenant)
+    {
+        SigningPolicy.RequireIssuer(tenant);
+    }
+
+    private static string SecretHash(string secret)
+    {
+        return DocumentSigningSupport.SecretHash(secret);
+    }
+
+    private Task EnsureDefaultTemplateAsync(Guid organizationId, CancellationToken ct)
+    {
+        return templates.EnsureDefaultTemplateAsync(organizationId, ct);
+    }
+
+    private Task EnsureExitPinAvailableAsync(
+        Guid organizationId,
+        Guid clinicId,
+        Guid witnessStaffMemberId,
+        Guid? issuerStaffMemberId,
+        CancellationToken ct
+    )
+    {
+        return DocumentSigningSupport.EnsureExitPinAvailableAsync(
+            db,
+            access,
+            organizationId,
+            clinicId,
+            witnessStaffMemberId,
+            issuerStaffMemberId,
+            ct
+        );
+    }
+
+    private Task<string> ClinicNameAsync(Guid clinicId, CancellationToken ct)
+    {
+        return DocumentSigningSupport.ClinicNameAsync(db, clinicId, ct);
+    }
+
+    private static SignedDocumentCopy Copy(SignedDocument x, string clinicName)
+    {
+        return DocumentSigningSupport.Copy(x, clinicName);
+    }
+
+    /// <summary>
+    ///     The witness defaults to the issuer's own staff record; both must be active staff of the
+    ///     organization with access to this workspace.
+    /// </summary>
+    private async Task<(Guid? OwnStaffMemberId, StaffRef Witness)> ResolveWitnessAsync(
+        EstablishmentExecutionContext tenant,
+        Guid? requestedWitnessId,
+        CancellationToken ct
+    )
+    {
+        var own = await db
+            .StaffMembers.AsNoTracking()
+            .Where(x => x.OrganizationId == tenant.OrganizationId && x.UserId == tenant.UserId && x.Active)
+            .Select(x => (Guid?)x.Id)
+            .SingleOrDefaultAsync(ct);
+        var witnessId =
+            requestedWitnessId ?? own ?? throw new DomainException("Indique a testemunha da equipa.");
+        var candidate = await db
+            .StaffMembers.AsNoTracking()
+            .Where(x => x.OrganizationId == tenant.OrganizationId && x.Id == witnessId && x.Active)
+            .Select(x => new { x.Id, x.UserId })
+            .SingleOrDefaultAsync(ct);
+        if (candidate is null)
+        {
+            throw new NotFoundException();
+        }
+
+        var witnessAccess = await access.ResolveContextAsync(candidate.UserId, tenant.EstablishmentId, ct);
+        if (
+            witnessAccess.Status != EstablishmentAccessStatus.Authorized
+            || witnessAccess.Context?.EstablishmentId != tenant.EstablishmentId
+        )
+        {
+            throw new NotFoundException();
+        }
+
+        return (own, new StaffRef(candidate.Id, candidate.UserId));
+    }
+
+    private async Task RequireSignablePatientAsync(
+        EstablishmentExecutionContext tenant,
+        Guid patientId,
+        CancellationToken ct
+    )
+    {
+        var patient =
+            await db
+                .Patients.AsNoTracking()
+                .Where(x => x.OrganizationId == tenant.OrganizationId && x.Id == patientId)
+                .Select(x => new { x.Active, x.IsAnonymized })
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+        if (!patient.Active || patient.IsAnonymized)
+        {
+            throw new ConflictException("O cliente está arquivado ou anonimizado.", "PatientInactive");
+        }
+    }
+
+    private async Task<Guid> PublishedTemplateAsync(
+        EstablishmentExecutionContext tenant,
+        Guid? templateVersionId,
+        CancellationToken ct
+    )
+    {
+        return await db
+                .DocumentTemplateVersions.AsNoTracking()
+                .Where(x =>
+                    x.OrganizationId == tenant.OrganizationId
+                    && x.Kind == DocumentKind.RgpdMarketingConsent
+                    && x.Status == DocumentTemplateStatus.Published
+                    && (templateVersionId == null || x.Id == templateVersionId)
+                )
+                .Select(x => (Guid?)x.Id)
+                .FirstOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+    }
+
+    private async Task SupersedeOpenRequestsAsync(
+        EstablishmentExecutionContext tenant,
+        Guid patientId,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        var open = await db
+            .SigningRequests.Where(x =>
+                x.OrganizationId == tenant.OrganizationId
+                && x.PatientId == patientId
+                && x.Kind == DocumentKind.RgpdMarketingConsent
+                && x.Status == SigningRequestStatus.Pending
+            )
+            .ForUpdate()
+            .ToListAsync(ct);
+        foreach (var previous in open)
+        {
+            if (previous.IsExpired(now))
+            {
+                previous.Expire(now);
+            }
+            else
+            {
+                previous.Cancel("Superseded", tenant.UserId, now);
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    private IQueryable<SigningRequestView> RequestViews(IQueryable<SigningRequest> requests)
+    {
+        return requests.Select(r => new SigningRequestView(
             r.Id,
             r.PatientId,
             r.Kind,
@@ -293,12 +336,17 @@ public sealed partial class SigningRequestService(
             r.SignedDocumentId,
             r.ClosedAtUtc
         ));
+    }
 
-    private static SigningRequestView WithLazyExpiry(SigningRequestView view, DateTimeOffset now) =>
-        view.Status == SigningRequestStatus.Pending && now >= view.ExpiresAtUtc
+    private static SigningRequestView WithLazyExpiry(SigningRequestView view, DateTimeOffset now)
+    {
+        return view.Status == SigningRequestStatus.Pending && now >= view.ExpiresAtUtc
             ? view with
             {
                 Status = SigningRequestStatus.Expired,
             }
             : view;
+    }
+
+    private sealed record StaffRef(Guid Id, string UserId);
 }

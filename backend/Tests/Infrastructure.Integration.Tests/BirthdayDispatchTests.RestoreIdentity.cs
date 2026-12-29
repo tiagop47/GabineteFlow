@@ -1,3 +1,4 @@
+using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -13,22 +14,26 @@ public sealed partial class BirthdayDispatchTests
     [InlineData(false)]
     public async Task Patient_record_hides_birthday_when_xd_identity_is_ambiguous_or_replaced(bool ambiguous)
     {
-        var scenario = await SetupAsync(linked: false);
+        var scenario = await SetupAsync(false);
         await using var factory = scenario.Factory;
         await using var scope = factory.Services.CreateAsyncScope();
         var app =
-            scope.ServiceProvider.GetRequiredService<GabineteFlow.Application.Abstractions.IClinicApplicationService>();
+            scope.ServiceProvider.GetRequiredService<Application.Abstractions.IClinicApplicationService>();
         var customer = Interlocked.Increment(ref customerId);
         var key = $"key-{customer}";
         await app.LinkPatientAsync(
-            new(fixture.ClinicId, "birthday-test"),
+            new ClinicContext(fixture.ClinicId, "birthday-test"),
             scenario.Patient,
             customer,
             default
         );
         fixture.Xd.BirthdayResponses[key] = ambiguous
-            ? [new(key, new(1990, 8, 15), customer), new(key, new(1991, 8, 15), customer + 1)]
-            : [new(key, new(1991, 8, 15), customer + 1)];
+            ?
+            [
+                new XdCustomerBirthday(key, new DateOnly(1990, 8, 15), customer),
+                new XdCustomerBirthday(key, new DateOnly(1991, 8, 15), customer + 1),
+            ]
+            : [new XdCustomerBirthday(key, new DateOnly(1991, 8, 15), customer + 1)];
         var patient = await app.GetPatientAsync(fixture.ClinicId, scenario.Patient, default);
         Assert.Null(patient.BirthDate);
         Assert.True(patient.BirthDateReadOnly);
@@ -44,19 +49,24 @@ public sealed partial class BirthdayDispatchTests
         bool alreadyPlanned
     )
     {
-        var scenario = await SetupAsync(linked: true);
+        var scenario = await SetupAsync(true);
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
         if (alreadyPlanned)
+        {
             await dispatcher.RunOnceAsync(default);
+        }
+
         scenario.Source.Ambiguous = ambiguous;
         scenario.Source.CustomerIdOffset = ambiguous ? 0 : 1;
         await dispatcher.RunOnceAsync(default);
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
         Assert.Empty(scenario.Sms.Sent);
         if (alreadyPlanned)
+        {
             Assert.Contains("identidade XD", Assert.Single(await MessagesAsync(scenario)).LastError);
+        }
         else
         {
             Assert.Empty(await MessagesAsync(scenario));
@@ -71,13 +81,13 @@ public sealed partial class BirthdayDispatchTests
     [PostgresFact]
     public async Task Restore_before_outbox_insert_keeps_new_annual_event_paused()
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
         var worker = factory.Services.GetRequiredService<OutboxProcessor>();
         await dispatcher.RunOnceAsync(default);
-        scenario.Sms.Result = new(DeliveryOutcome.Unknown);
+        scenario.Sms.Result = new GatewayResult(DeliveryOutcome.Unknown);
         await worker.ProcessBatchAsync(default);
         var submitted = Assert.Single(await MessagesAsync(scenario));
         Assert.Single(scenario.Sms.Sent, x => x.MessageId == submitted.Id);
@@ -98,7 +108,7 @@ public sealed partial class BirthdayDispatchTests
             await worker.ProcessBatchAsync(default);
             Assert.Single(scenario.Sms.Sent);
             Assert.Empty(await MessagesAsync(scenario));
-            scenario.Clock.Now = new(2032, 2, 29, 13, 0, 0, TimeSpan.Zero);
+            scenario.Clock.Now = new DateTimeOffset(2032, 2, 29, 13, 0, 0, TimeSpan.Zero);
             await dispatcher.RunOnceAsync(default);
             Assert.Single(await MessagesAsync(scenario));
         }
@@ -112,13 +122,13 @@ public sealed partial class BirthdayDispatchTests
     [PostgresFact]
     public async Task Rate_limit_then_abandoned_retry_does_not_allow_date_correction_replanning()
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
         var worker = factory.Services.GetRequiredService<OutboxProcessor>();
         await dispatcher.RunOnceAsync(default);
-        scenario.Sms.Result = new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429");
+        scenario.Sms.Result = new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429");
         await worker.ProcessBatchAsync(default);
         var original = Assert.Single(await MessagesAsync(scenario));
         Assert.True(original.AnySubmissionStarted);

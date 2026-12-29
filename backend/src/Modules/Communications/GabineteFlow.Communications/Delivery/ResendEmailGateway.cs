@@ -37,9 +37,13 @@ internal sealed class ResendEmailGateway(
                     "Resend: conta de email da organização {OrganizationId} indisponível; email não enviado.",
                     message.OrganizationId
                 );
-                return new(DeliveryOutcome.NotAttempted, ErrorCode: "resend_account_unavailable");
+                return new GatewayResult(
+                    DeliveryOutcome.NotAttempted,
+                    ErrorCode: "resend_account_unavailable"
+                );
             }
         }
+
         // The stored account's Resend keys win over the platform Resend:* values on every host,
         // independently of the SMS account scope that gates the channel.
         var effective = account is null
@@ -67,7 +71,7 @@ internal sealed class ResendEmailGateway(
             logger?.LogWarning(
                 "Resend não configurado (Resend:ApiKey / Resend:FromEmail); email não enviado."
             );
-            return new(DeliveryOutcome.NotAttempted, ErrorCode: "resend_not_configured");
+            return new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "resend_not_configured");
         }
 
         var configuredName = effective["Resend:FromName"];
@@ -82,9 +86,14 @@ internal sealed class ResendEmailGateway(
             Tags = [new EmailTag { Name = "gf-message", Value = message.MessageId.ToString("N") }],
         };
         if (!string.IsNullOrWhiteSpace(message.Html))
+        {
             email.HtmlBody = message.Html;
+        }
+
         if (!string.IsNullOrEmpty(replyTo))
+        {
             email.ReplyTo = replyTo;
+        }
 
         var resend = ClientFor(effective);
         ResendResponse<Guid> response;
@@ -100,15 +109,18 @@ internal sealed class ResendEmailGateway(
         catch (InvalidOperationException)
         {
             // Refused by the HTTP safety handler before any byte left.
-            return new(DeliveryOutcome.NotAttempted, ErrorCode: "external_http_blocked");
+            return new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "external_http_blocked");
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
-            return new(DeliveryOutcome.Unknown, ErrorCode: "resend_timeout");
+            return new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "resend_timeout");
         }
 
         if (response.Success)
-            return new(DeliveryOutcome.Accepted, response.Content.ToString());
+        {
+            return new GatewayResult(DeliveryOutcome.Accepted, response.Content.ToString());
+        }
+
         logger?.LogWarning(
             "Resend: {Error} na mensagem {MessageId}.",
             response.Exception?.ErrorType,
@@ -124,10 +136,16 @@ internal sealed class ResendEmailGateway(
         var options = new ResendClientOptions { ThrowExceptions = false };
         var apiKey = effective["Resend:ApiKey"]?.Trim();
         if (!string.IsNullOrEmpty(apiKey))
+        {
             options.ApiToken = apiKey;
+        }
+
         var apiUrl = effective["Resend:BaseUrl"]?.Trim();
         if (!string.IsNullOrEmpty(apiUrl))
+        {
             options.ApiUrl = apiUrl;
+        }
+
         var http = httpClients.CreateClient(HttpClientName);
         return clientFactory?.Invoke(options, http) ?? new ResendClient(new OptionsSnapshot(options), http);
     }
@@ -136,7 +154,10 @@ internal sealed class ResendEmailGateway(
     {
         public ResendClientOptions Value => value;
 
-        public ResendClientOptions Get(string? name) => value;
+        public ResendClientOptions Get(string? name)
+        {
+            return value;
+        }
     }
 
     // 429: refused before being queued, so nothing reached the patient and a retry is safe.
@@ -145,24 +166,42 @@ internal sealed class ResendEmailGateway(
     {
         var status = error?.StatusCode;
         if (status == HttpStatusCode.TooManyRequests)
-            return new(DeliveryOutcome.NotAttempted, ErrorCode: "resend_http_429");
+        {
+            return new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "resend_http_429");
+        }
+
         if (status is { } code && (int)code >= 500)
-            return new(DeliveryOutcome.Unknown, ErrorCode: $"resend_http_{(int)code}");
+        {
+            return new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: $"resend_http_{(int)code}");
+        }
+
         if (status is { } refused)
-            return new(DeliveryOutcome.Rejected, ErrorCode: $"resend_http_{(int)refused}");
+        {
+            return new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: $"resend_http_{(int)refused}");
+        }
+
         // No HTTP status: the SDK wraps transport failures; the inner exception decides the verdict.
         for (var inner = error?.InnerException; inner is not null; inner = inner.InnerException)
         {
             if (inner is InvalidOperationException)
-                return new(DeliveryOutcome.NotAttempted, ErrorCode: "external_http_blocked");
+            {
+                return new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "external_http_blocked");
+            }
+
             if (inner is HttpRequestException http)
+            {
                 return TransportFailure.NothingLeft(http)
-                    ? new(DeliveryOutcome.NotAttempted, ErrorCode: "resend_unreachable")
-                    : new(DeliveryOutcome.Unknown, ErrorCode: "resend_timeout");
+                    ? new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "resend_unreachable")
+                    : new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "resend_timeout");
+            }
+
             if (inner is TaskCanceledException)
-                return new(DeliveryOutcome.Unknown, ErrorCode: "resend_timeout");
+            {
+                return new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "resend_timeout");
+            }
         }
-        return new(DeliveryOutcome.Unknown, ErrorCode: "resend_transport_error");
+
+        return new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "resend_transport_error");
     }
 
     private static EmailAddress Address(string email, string? senderName, string? configuredName)
@@ -170,7 +209,10 @@ internal sealed class ResendEmailGateway(
         var address = new EmailAddress { Email = email };
         var display = DisplayName(string.IsNullOrWhiteSpace(senderName) ? configuredName : senderName);
         if (display is not null)
+        {
             address.DisplayName = display;
+        }
+
         return address;
     }
 
@@ -179,7 +221,10 @@ internal sealed class ResendEmailGateway(
         var recipient = new EmailAddress { Email = message.Recipient.Trim() };
         var display = DisplayName(message.RecipientName);
         if (display is not null)
+        {
             recipient.DisplayName = display;
+        }
+
         return new EmailAddressList { recipient };
     }
 
@@ -189,7 +234,10 @@ internal sealed class ResendEmailGateway(
     {
         var trimmed = name?.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed.Any(c => c is '"' or '<' or '>' or '\r' or '\n'))
+        {
             return null;
+        }
+
         try
         {
             _ = new MailAddress("no-reply@example.invalid", trimmed);

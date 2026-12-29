@@ -38,7 +38,9 @@ public sealed partial class SchedulingConcurrencyTests
         Assert.True(await creationAudit.AnyAsync());
         using var retention = new DataRetentionService(
             fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
-            new ConfigurationBuilder().AddInMemoryCollection([new("Retention:AuditDays", "1")]).Build(),
+            new ConfigurationBuilder()
+                .AddInMemoryCollection([new KeyValuePair<string, string?>("Retention:AuditDays", "1")])
+                .Build(),
             TimeProvider.System,
             NullLogger<DataRetentionService>.Instance
         );
@@ -89,8 +91,8 @@ public sealed partial class SchedulingConcurrencyTests
             new ScheduleAppointment(patientId, serviceId, practitionerId, slot.ToString("O")),
             $"seed-{tag}-{Guid.NewGuid():N}",
             default,
-            onlineRequest: true,
-            portalOwnerId: portalOwnerId
+            true,
+            portalOwnerId
         );
         return (created.Appointment.Id, patientId);
     }

@@ -60,7 +60,10 @@ public sealed class AdminControllerArchitectureTests
         )
         {
             if (composition.Contains(Path.GetRelativePath(adminApi, path)))
+            {
                 continue;
+            }
+
             var code = File.ReadAllText(path);
             foreach (
                 var dependency in new[]
@@ -71,7 +74,9 @@ public sealed class AdminControllerArchitectureTests
                     "IAdminRepository",
                 }
             )
+            {
                 Assert.DoesNotContain(dependency, code, StringComparison.Ordinal);
+            }
         }
     }
 
@@ -110,8 +115,11 @@ public sealed class AdminControllerArchitectureTests
                 code.Contains("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
                 || code.Contains("AdminDbContext", StringComparison.Ordinal)
             )
+            {
                 persistenceUsers.Add(file);
+            }
         }
+
         Assert.Equal(existing, persistenceUsers.Order(StringComparer.Ordinal));
     }
 
@@ -120,7 +128,9 @@ public sealed class AdminControllerArchitectureTests
     {
         foreach (var service in new[] { typeof(SubscriptionAdminService), typeof(IntegrationAdminService) })
         foreach (var parameter in service.GetConstructors().SelectMany(x => x.GetParameters()))
+        {
             Assert.NotEqual(typeof(IAdminRepository), parameter.ParameterType);
+        }
     }
 
     [Fact]
@@ -138,7 +148,7 @@ public sealed class AdminControllerArchitectureTests
             .ToArray();
         Assert.Empty(adminDomainRefs);
 
-        var hostingRefs = typeof(GabineteFlow.Hosting.HostingDefaults)
+        var hostingRefs = typeof(Hosting.HostingDefaults)
             .Assembly.GetReferencedAssemblies()
             .Select(x => x.Name!)
             .Where(name =>
@@ -152,8 +162,13 @@ public sealed class AdminControllerArchitectureTests
     private static string FindRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
             if (File.Exists(Path.Combine(dir.FullName, "GabineteFlow.slnx")))
+            {
                 return dir.FullName;
+            }
+        }
+
         throw new InvalidOperationException("Raiz do repositório não encontrada.");
     }
 }

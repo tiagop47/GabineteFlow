@@ -13,12 +13,16 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 public sealed class CommunicationsSchemaMigrationTests
 {
     [PostgresFact]
-    public Task Clinic_migrating_first_moves_the_admin_ledgers_with_their_rows() =>
-        MovesWithoutLoss(clinicFirst: true);
+    public Task Clinic_migrating_first_moves_the_admin_ledgers_with_their_rows()
+    {
+        return MovesWithoutLoss(true);
+    }
 
     [PostgresFact]
-    public Task Admin_migrating_first_keeps_its_ledgers_until_the_clinic_moves_them() =>
-        MovesWithoutLoss(clinicFirst: false);
+    public Task Admin_migrating_first_keeps_its_ledgers_until_the_clinic_moves_them()
+    {
+        return MovesWithoutLoss(false);
+    }
 
     private static async Task MovesWithoutLoss(bool clinicFirst)
     {
@@ -27,7 +31,10 @@ public sealed class CommunicationsSchemaMigrationTests
         await using var connection = new NpgsqlConnection(server);
         await connection.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", connection))
+        {
             await create.ExecuteNonQueryAsync();
+        }
+
         try
         {
             var target = new NpgsqlConnectionStringBuilder(server)
@@ -156,7 +163,10 @@ public sealed class CommunicationsSchemaMigrationTests
         finally
         {
             if (!database.StartsWith("gabineteflow_test_comms_mig_", StringComparison.Ordinal))
+            {
                 throw new InvalidOperationException();
+            }
+
             await using var drop = new NpgsqlCommand(
                 $"DROP DATABASE \"{database}\" WITH (FORCE)",
                 connection
@@ -165,9 +175,16 @@ public sealed class CommunicationsSchemaMigrationTests
         }
     }
 
-    private static string Before(DbContext db, string migration) =>
-        db.Database.GetMigrations().TakeWhile(x => !x.EndsWith(migration, StringComparison.Ordinal)).Last();
+    private static string Before(DbContext db, string migration)
+    {
+        return db
+            .Database.GetMigrations()
+            .TakeWhile(x => !x.EndsWith(migration, StringComparison.Ordinal))
+            .Last();
+    }
 
-    private static Task<T> Scalar<T>(DbContext db, string sql) =>
-        db.Database.SqlQueryRaw<T>(sql).SingleAsync();
+    private static Task<T> Scalar<T>(DbContext db, string sql)
+    {
+        return db.Database.SqlQueryRaw<T>(sql).SingleAsync();
+    }
 }

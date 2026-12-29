@@ -21,8 +21,8 @@ public sealed class OnlineBookingConfigurationService(
         var withPhoto =
             subjectIds.Length > 0
                 ? await booking.ListPublishedPhotoSubjectIdsAsync(clinic, subjectIds, ct)
-                : (IReadOnlySet<Guid>)new HashSet<Guid>();
-        return new(
+                : new HashSet<Guid>();
+        return new OnlineBookingReadiness(
             bookable
                 .Select(person => new ReadinessPractitioner(
                     person.Id,
@@ -41,9 +41,10 @@ public sealed class OnlineBookingConfigurationService(
         );
     }
 
-    public async Task<OnlineBookingSettingsView?> GetSettingsAsync(Guid clinic, CancellationToken ct) =>
-        await booking.GetSettingsAsync(clinic, ct) is { } s
-            ? new(
+    public async Task<OnlineBookingSettingsView?> GetSettingsAsync(Guid clinic, CancellationToken ct)
+    {
+        return await booking.GetSettingsAsync(clinic, ct) is { } s
+            ? new OnlineBookingSettingsView(
                 s.Enabled,
                 s.Slug,
                 s.MinNoticeHours,
@@ -55,6 +56,7 @@ public sealed class OnlineBookingConfigurationService(
                 s.PreIntakeEnabled
             )
             : null;
+    }
 
     public async Task<OnlineBookingSettingsView> SaveSettingsAsync(
         ClinicContext context,
@@ -64,7 +66,10 @@ public sealed class OnlineBookingConfigurationService(
     {
         var settings = await booking.GetSettingsAsync(context.ClinicId, ct);
         if ((settings?.Version ?? 0) != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         var isNew = settings is null;
         settings ??= new OnlineBookingSettings(context.ClinicId, request.Slug);
         var services = request.ServiceIds ?? [];
@@ -73,16 +78,22 @@ public sealed class OnlineBookingConfigurationService(
             added.Length > 0
             && (await booking.ListServicesAsync(context.ClinicId, added, ct)).Count != added.Length
         )
+        {
             throw new DomainException(
                 "Um dos serviços escolhidos não existe ou está inativo neste gabinete."
             );
+        }
+
         if (
             request.Enabled
             && (await booking.ListBookablePractitionersAsync(context.ClinicId, ct)).Count == 0
         )
+        {
             throw new DomainException(
                 "Configure a disponibilidade de pelo menos um profissional antes de ativar a marcação online."
             );
+        }
+
         settings.Update(
             request.Enabled,
             request.Slug,
@@ -97,11 +108,13 @@ public sealed class OnlineBookingConfigurationService(
         return (await GetSettingsAsync(context.ClinicId, ct))!;
     }
 
-    public async Task<PublicProfileView> GetProfileAsync(Guid clinic, CancellationToken ct) =>
-        ProfileView(
+    public async Task<PublicProfileView> GetProfileAsync(Guid clinic, CancellationToken ct)
+    {
+        return ProfileView(
             await booking.GetProfileAsync(clinic, ct) ?? new PublicProfile(clinic),
             await booking.HasCoverPhotoAsync(clinic, ct)
         );
+    }
 
     public async Task<PublicProfileView> SaveProfileAsync(
         ClinicContext context,
@@ -111,7 +124,10 @@ public sealed class OnlineBookingConfigurationService(
     {
         var profile = await booking.GetProfileAsync(context.ClinicId, ct);
         if ((profile?.Version ?? 0) != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         var isNew = profile is null;
         profile ??= new PublicProfile(context.ClinicId);
         profile.Update(
@@ -135,8 +151,9 @@ public sealed class OnlineBookingConfigurationService(
         return ProfileView(profile, await booking.HasCoverPhotoAsync(context.ClinicId, ct));
     }
 
-    private static PublicProfileView ProfileView(PublicProfile p, bool hasCoverPhoto) =>
-        new(
+    private static PublicProfileView ProfileView(PublicProfile p, bool hasCoverPhoto)
+    {
+        return new PublicProfileView(
             p.Tagline,
             p.About,
             p.AddressLine,
@@ -155,4 +172,5 @@ public sealed class OnlineBookingConfigurationService(
             hasCoverPhoto,
             p.ShowPrices
         );
+    }
 }

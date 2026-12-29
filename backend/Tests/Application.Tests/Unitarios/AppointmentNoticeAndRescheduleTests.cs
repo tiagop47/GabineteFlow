@@ -63,14 +63,14 @@ public sealed class AppointmentNoticeAndRescheduleTests
         var templates = new Dictionary<Guid, TemplateFacts>();
         if (includeTemplate)
         {
-            templates[RescheduleTemplateId] = new(
+            templates[RescheduleTemplateId] = new TemplateFacts(
                 RescheduleTemplateId,
                 channel,
                 channel == "email" ? "Marcação reagendada" : null,
                 "Nova hora {{hora_consulta}} com {{profissional}}.",
                 templateActive
             );
-            templates[CancellationTemplateId] = new(
+            templates[CancellationTemplateId] = new TemplateFacts(
                 CancellationTemplateId,
                 channel,
                 channel == "email" ? "Marcação cancelada" : null,
@@ -78,6 +78,7 @@ public sealed class AppointmentNoticeAndRescheduleTests
                 templateActive
             );
         }
+
         return new AppointmentNotificationContext(
             @event,
             new AppointmentFacts(
@@ -99,7 +100,7 @@ public sealed class AppointmentNoticeAndRescheduleTests
             sendingEnabled,
             licensed,
             smsLicensed,
-            EmailLicensed: true
+            true
         );
     }
 
@@ -116,8 +117,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: true,
-            emailReady: false
+            true,
+            false
         );
 
         Assert.Equal("sms", outcome.Channel);
@@ -138,8 +139,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: true,
-            emailReady: true
+            true,
+            true
         );
 
         Assert.Equal("none", outcome.Status);
@@ -159,8 +160,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: true,
-            emailReady: true
+            true,
+            true
         );
 
         Assert.Equal("sms", outcome.Channel);
@@ -181,8 +182,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: true,
-            emailReady: true
+            true,
+            true
         );
 
         Assert.Equal("sms", outcome.Channel);
@@ -203,8 +204,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: true,
-            emailReady: true
+            true,
+            true
         );
 
         Assert.Equal("sms", outcome.Channel);
@@ -225,8 +226,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: false,
-            emailReady: true
+            false,
+            true
         );
 
         Assert.Equal("sms", outcome.Channel);
@@ -247,8 +248,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: true,
-            emailReady: true
+            true,
+            true
         );
 
         Assert.Equal("none", outcome.Status);
@@ -258,7 +259,7 @@ public sealed class AppointmentNoticeAndRescheduleTests
     [Fact]
     public void Cancel_past_appointment_reports_past_appointment()
     {
-        var context = NotificationContext(AppointmentEvent.Cancelled, startsAt: Now.AddHours(-1));
+        var context = NotificationContext(AppointmentEvent.Cancelled, Now.AddHours(-1));
         var plan = AppointmentNotificationPlanner.Plan(context);
 
         var outcome = AppointmentNotificationPlanner.DescribeOutcome(
@@ -268,8 +269,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: true,
-            emailReady: true
+            true,
+            true
         );
 
         Assert.Equal("none", outcome.Status);
@@ -292,8 +293,8 @@ public sealed class AppointmentNoticeAndRescheduleTests
             plan,
             context.Settings,
             context.Templates,
-            smsReady: true,
-            emailReady: false
+            true,
+            false
         );
 
         Assert.Contains("Dr. Bruno Mendes", message.Content);
@@ -554,7 +555,7 @@ public sealed class AppointmentNoticeAndRescheduleTests
                     colleaguePractitionerId
                 ),
             },
-            controller: new object()
+            new object()
         );
         var invoked = false;
         await filter.OnActionExecutionAsync(
@@ -575,7 +576,7 @@ public sealed class AppointmentNoticeAndRescheduleTests
             {
                 ["request"] = new RescheduleAppointment(Now.AddDays(2).ToString("O"), 45, ownPractitionerId),
             },
-            controller: new object()
+            new object()
         );
         await filter.OnActionExecutionAsync(
             allowedContext,

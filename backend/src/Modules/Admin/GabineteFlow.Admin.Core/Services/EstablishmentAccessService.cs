@@ -23,18 +23,33 @@ public sealed class EstablishmentAccessService(IAdminAuthorizationRepository rep
     {
         var memberships = await ReadMembershipsAsync(userId, ct);
         if (memberships is null || memberships.Establishments.Count == 0)
-            return new(EstablishmentAccessStatus.Forbidden);
+        {
+            return new EstablishmentAccessResult(EstablishmentAccessStatus.Forbidden);
+        }
+
         if (!establishmentId.HasValue && memberships.Establishments.Count > 1)
-            return new(EstablishmentAccessStatus.SelectionRequired);
+        {
+            return new EstablishmentAccessResult(EstablishmentAccessStatus.SelectionRequired);
+        }
+
         var selected = establishmentId.HasValue
             ? memberships.Establishments.SingleOrDefault(x => x.Id == establishmentId.Value)
             : memberships.Establishments.Single();
         if (selected is null)
-            return new(EstablishmentAccessStatus.Forbidden);
+        {
+            return new EstablishmentAccessResult(EstablishmentAccessStatus.Forbidden);
+        }
+
         var (modules, reason) = await ReadOperationalModulesAsync(memberships.OrganizationId, ct);
         if (reason is not null)
-            return new(EstablishmentAccessStatus.SubscriptionRestricted, Reason: reason);
-        return new(
+        {
+            return new EstablishmentAccessResult(
+                EstablishmentAccessStatus.SubscriptionRestricted,
+                Reason: reason
+            );
+        }
+
+        return new EstablishmentAccessResult(
             EstablishmentAccessStatus.Authorized,
             Context(memberships.OrganizationId, userId, selected, modules)
         );
@@ -47,7 +62,10 @@ public sealed class EstablishmentAccessService(IAdminAuthorizationRepository rep
     {
         var memberships = await ReadMembershipsAsync(userId, ct);
         if (memberships is null || memberships.Establishments.Count == 0)
+        {
             return [];
+        }
+
         var (modules, reason) = await ReadOperationalModulesAsync(memberships.OrganizationId, ct);
         return reason is not null
             ? []
@@ -59,13 +77,22 @@ public sealed class EstablishmentAccessService(IAdminAuthorizationRepository rep
     private async Task<Memberships?> ReadMembershipsAsync(string userId, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(userId))
+        {
             return null;
+        }
+
         var company = InstallationCompany.ResolveAuthorization(
             await repository.ListAuthorizationOrganizationsAsync(ct)
         );
         if (company is null || company.Status != OrganizationStatus.Active)
+        {
             return null;
-        return new(company.Id, await repository.ListAuthorizedEstablishmentsAsync(userId, company.Id, ct));
+        }
+
+        return new Memberships(
+            company.Id,
+            await repository.ListAuthorizedEstablishmentsAsync(userId, company.Id, ct)
+        );
     }
 
     private async Task<(IReadOnlySet<string> Modules, string? Reason)> ReadOperationalModulesAsync(
@@ -75,7 +102,7 @@ public sealed class EstablishmentAccessService(IAdminAuthorizationRepository rep
     {
         var subscription = await repository.GetAuthorizationSubscriptionAsync(organizationId, ct);
         var now = clock.GetUtcNow();
-        string? reason = subscription switch
+        var reason = subscription switch
         {
             null => "SubscriptionMissing",
             { Status: SubscriptionStatus.Suspended } => "SubscriptionSuspended",
@@ -105,8 +132,9 @@ public sealed class EstablishmentAccessService(IAdminAuthorizationRepository rep
         string userId,
         AuthorizedEstablishment access,
         IReadOnlySet<string> modules
-    ) =>
-        new(
+    )
+    {
+        return new EstablishmentExecutionContext(
             organizationId,
             access.Id,
             userId,
@@ -114,4 +142,5 @@ public sealed class EstablishmentAccessService(IAdminAuthorizationRepository rep
             modules,
             access.IsLeader ? "Leader" : "Member"
         );
+    }
 }

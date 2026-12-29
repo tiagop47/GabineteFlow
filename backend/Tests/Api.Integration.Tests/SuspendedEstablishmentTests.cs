@@ -30,7 +30,7 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
     [PostgresFact]
     public async Task Suspended_establishment_is_404_publicly_and_keeps_only_portal_own_data()
     {
-        var s = await ConfigureAsync(preIntake: true);
+        var s = await ConfigureAsync(true);
         using var staff = s.Staff;
         using var visitor = await AuthenticatePortalVisitorAsync(s.Slug, PortalEmail());
         var slots = await SlotsAsync(visitor, s);
@@ -42,7 +42,10 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
 
         // Portal request -> approved appointment -> submitted pre-intake, all before suspension.
         using (var created = await RequestAsync(visitor, s, slot, phone))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
         var queued = await PendingFromAsync(staff, phone);
         var appointmentId = queued.GetProperty("id").GetGuid();
         using (
@@ -54,7 +57,10 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                 version: queued.GetProperty("version").GetInt32()
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        }
+
         var preIntakeUrl = $"/api/patient-portal/session/{s.Slug}/requests/{appointmentId}/pre-intake";
         using (
             var saved = await OnlineBookingTests.Send(
@@ -64,12 +70,17 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                 new SavePortalPreIntakeRequest("Motivo", null, null, null, true, 0)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        }
 
         // A second pending request carries the proposal that must stay declinable.
         var proposalPhone = "919" + RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         using (var second = await RequestAsync(visitor, s, secondSlot, proposalPhone))
+        {
             Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        }
+
         var proposed = await PendingFromAsync(staff, proposalPhone);
         var proposalId = proposed.GetProperty("id").GetGuid();
         using (
@@ -90,12 +101,14 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
         // Content of the establishment behind the portal session; readable only while it is active.
         var equipmentUrl = $"/api/public/patient-portal/{s.Slug}/equipment";
         using (var equipment = await visitor.GetAsync(equipmentUrl))
+        {
             Assert.Equal(HttpStatusCode.OK, equipment.StatusCode);
+        }
 
         // A second establishment of the same company stays public while the first is suspended.
         var otherClinic = await SeedSecondEstablishmentAsync();
 
-        await SetEstablishmentActiveAsync(fixture.ClinicId, active: false);
+        await SetEstablishmentActiveAsync(fixture.ClinicId, false);
         try
         {
             // Every public read and booking write answers 404 like an unknown slug.
@@ -115,14 +128,21 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                 using var response = await visitor.GetAsync(url);
                 Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
             }
+
             using (
                 var slotsResponse = await visitor.GetAsync(
                     $"/api/public/booking/{s.Slug}/slots?serviceId={s.Service}&date={s.Day:yyyy-MM-dd}"
                 )
             )
+            {
                 Assert.Equal(HttpStatusCode.NotFound, slotsResponse.StatusCode);
+            }
+
             using (var request = await RequestAsync(visitor, s, slot, "919000000"))
+            {
                 Assert.Equal(HttpStatusCode.NotFound, request.StatusCode);
+            }
+
             using (
                 var accept = await OnlineBookingTests.Send(
                     visitor,
@@ -131,7 +151,10 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                     new { proposalVersion = 1 }
                 )
             )
+            {
                 Assert.Equal(HttpStatusCode.NotFound, accept.StatusCode);
+            }
+
             using (
                 var save = await OnlineBookingTests.Send(
                     visitor,
@@ -140,11 +163,16 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                     new SavePortalPreIntakeRequest("Update", null, null, null, true, 1)
                 )
             )
+            {
                 Assert.Equal(HttpStatusCode.NotFound, save.StatusCode);
+            }
 
             // The authenticated customer keeps only their own-data operations.
             using (var session = await visitor.GetAsync($"/api/patient-portal/session/{s.Slug}"))
+            {
                 Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+            }
+
             using (var requests = await visitor.GetAsync($"/api/patient-portal/session/{s.Slug}/requests"))
             {
                 Assert.Equal(HttpStatusCode.OK, requests.StatusCode);
@@ -154,8 +182,12 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                     x => x.GetProperty("id").GetGuid() == proposalId
                 );
             }
+
             using (var read = await visitor.GetAsync(preIntakeUrl))
+            {
                 Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            }
+
             using (
                 var revoke = await OnlineBookingTests.Send(
                     visitor,
@@ -164,7 +196,10 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                     new { version = 1 }
                 )
             )
+            {
                 Assert.Equal(HttpStatusCode.OK, revoke.StatusCode);
+            }
+
             using (
                 var decline = await OnlineBookingTests.Send(
                     visitor,
@@ -173,30 +208,45 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                     new { proposalVersion = 1 }
                 )
             )
+            {
                 Assert.Equal(HttpStatusCode.OK, decline.StatusCode);
+            }
 
             // The other establishment of the company is unaffected.
             using (var otherPage = await visitor.GetAsync($"/api/public/booking/{otherClinic.Slug}"))
+            {
                 Assert.Equal(HttpStatusCode.OK, otherPage.StatusCode);
+            }
+
             using (var otherHome = await visitor.GetAsync($"/api/public/booking/{otherClinic.Slug}/home"))
+            {
                 Assert.Equal(HttpStatusCode.OK, otherHome.StatusCode);
+            }
         }
         finally
         {
-            await SetEstablishmentActiveAsync(fixture.ClinicId, active: true);
+            await SetEstablishmentActiveAsync(fixture.ClinicId, true);
         }
 
         // Reactivation restores the exact previous configuration: same slug, same booking state.
         using (var page = await visitor.GetAsync($"/api/public/booking/{s.Slug}"))
+        {
             Assert.Equal(HttpStatusCode.OK, page.StatusCode);
+        }
+
         using (var equipment = await visitor.GetAsync(equipmentUrl))
+        {
             Assert.Equal(HttpStatusCode.OK, equipment.StatusCode);
+        }
+
         using (
             var slotsAfter = await visitor.GetAsync(
                 $"/api/public/booking/{s.Slug}/slots?serviceId={s.Service}&date={s.Day:yyyy-MM-dd}"
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, slotsAfter.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -237,7 +287,7 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
             HttpMethod.Post,
             $"/api/public/booking/{s.Slug}/requests",
             body,
-            key: key
+            key
         );
         // The write must really be waiting for the suspension, otherwise a late start would also answer 404.
         await using (
@@ -256,8 +306,10 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                     )
                     .SingleAsync();
             }
+
             Assert.True(waiting);
         }
+
         await suspension.CommitAsync();
 
         using var response = await submission;
@@ -292,7 +344,7 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                 HttpMethod.Post,
                 $"/api/public/booking/{s.Slug}/requests",
                 body,
-                key: key
+                key
             )
         )
         {
@@ -304,7 +356,7 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
 
         // The replay hash binds the portal owner, so read it back from the stored request.
         var ownerId = await OwnerIdAsync(phone);
-        await SetEstablishmentActiveAsync(fixture.ClinicId, active: false);
+        await SetEstablishmentActiveAsync(fixture.ClinicId, false);
         try
         {
             // A replay of the already-stored receipt may still return it at repository level.
@@ -318,7 +370,7 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
         }
         finally
         {
-            await SetEstablishmentActiveAsync(fixture.ClinicId, active: true);
+            await SetEstablishmentActiveAsync(fixture.ClinicId, true);
         }
 
         // An unreadable active state throws instead of resolving to "active".
@@ -335,9 +387,14 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
         );
         var establishment = await admin.Establishments.SingleAsync(x => x.Id == clinicId);
         if (active)
+        {
             establishment.Activate();
+        }
         else
+        {
             establishment.Deactivate();
+        }
+
         await admin.SaveChangesAsync();
     }
 
@@ -360,6 +417,7 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
             db.AddRange(service, settings, profile);
             await db.SaveChangesAsync();
         }
+
         await using (
             var admin = new AdminDbContext(
                 new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
@@ -367,15 +425,22 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
         )
         {
             if (!await admin.Organizations.AnyAsync(x => x.Id == organization))
+            {
                 admin.Organizations.Add(
                     new Organization(organization, "Instalação de teste", null, null, now)
                 );
+            }
+
             if (await admin.Establishments.FindAsync(clinicId) is null)
+            {
                 admin.Establishments.Add(
                     new Establishment(clinicId, organization, "Outra loja", "Europe/Lisbon", now)
                 );
+            }
+
             await admin.SaveChangesAsync();
         }
+
         return (clinicId, slug);
     }
 
@@ -401,9 +466,13 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                     .Practitioners.Where(x => x.ClinicId == fixture.ClinicId && x.Active)
                     .ToListAsync()
             )
+            {
                 old.Deactivate();
+            }
+
             await db.SaveChangesAsync();
         }
+
         var marker = Guid.NewGuid().ToString("N")[..8];
         using var serviceResponse = await OnlineBookingTests.Send(
             staff,
@@ -422,7 +491,10 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
             .GetGuid();
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Suspensão {marker}");
         using (
             var hours = await OnlineBookingTests.Send(
@@ -437,7 +509,10 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        }
+
         var slug = "suspenso-" + marker;
         using (
             var saved = await OnlineBookingTests.Send(
@@ -457,7 +532,9 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        }
 
         // Establishment rows are what suspension flips; seed the fixture clinic as active.
         await using (
@@ -468,10 +545,14 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
         {
             var organization = fixture.ClinicId;
             if (!await admin.Organizations.AnyAsync(x => x.Id == organization))
+            {
                 admin.Organizations.Add(
                     new Organization(organization, "Instalação de teste", null, null, DateTimeOffset.UtcNow)
                 );
+            }
+
             if (await admin.Establishments.FindAsync(fixture.ClinicId) is null)
+            {
                 admin.Establishments.Add(
                     new Establishment(
                         fixture.ClinicId,
@@ -481,15 +562,20 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                         DateTimeOffset.UtcNow
                     )
                 );
+            }
             else
             {
                 var existing = await admin.Establishments.FindAsync(fixture.ClinicId);
                 if (existing is { Active: false })
+                {
                     existing.Activate();
+                }
             }
+
             await admin.SaveChangesAsync();
         }
-        return new(staff, slug, service, practitioner, day);
+
+        return new Setup(staff, slug, service, practitioner, day);
     }
 
     private static async Task<int> SettingsVersionAsync(HttpClient staff)
@@ -513,6 +599,7 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
             var identity = scope.ServiceProvider.GetRequiredService<IPatientPortalIdentity>();
             Assert.True(await identity.IssueLinkAsync(fixture.ClinicId, email, token, default));
         }
+
         using var redeem = await OnlineBookingTests.Send(
             visitor,
             HttpMethod.Post,
@@ -523,7 +610,10 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
         return visitor;
     }
 
-    private static string PortalEmail() => $"portal-{Guid.NewGuid():N}@example.invalid";
+    private static string PortalEmail()
+    {
+        return $"portal-{Guid.NewGuid():N}@example.invalid";
+    }
 
     private static async Task<List<DateTimeOffset>> SlotsAsync(HttpClient visitor, Setup s)
     {
@@ -543,8 +633,9 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
         Setup s,
         DateTimeOffset start,
         string phone
-    ) =>
-        OnlineBookingTests.Send(
+    )
+    {
+        return OnlineBookingTests.Send(
             visitor,
             HttpMethod.Post,
             $"/api/public/booking/{s.Slug}/requests",
@@ -557,8 +648,9 @@ public sealed class SuspendedEstablishmentTests(PostgresFixture fixture) : IClas
                 null,
                 true
             ),
-            key: Guid.NewGuid().ToString()
+            Guid.NewGuid().ToString()
         );
+    }
 
     private async Task<string> OwnerIdAsync(string phone)
     {

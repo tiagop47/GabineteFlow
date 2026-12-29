@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.ApiExplorer;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit.Abstractions;
@@ -27,7 +28,10 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
         bool UsesPatientPortal = false
     )
     {
-        public override string ToString() => $"{Method} {Path}";
+        public override string ToString()
+        {
+            return $"{Method} {Path}";
+        }
     }
 
     // Shapes no request DTO accepts. "[]" and "null" are left out: a list or an optional body may be legitimate.
@@ -57,8 +61,11 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
             var oversized = "{\"x\":\"" + new string('a', (int)RequestBodyLimitMiddleware.MaxBytes) + "\"}";
             using var response = await Send(client, token, endpoint, oversized);
             if (response.StatusCode != HttpStatusCode.RequestEntityTooLarge)
+            {
                 failures.Add($"{endpoint}: {(int)response.StatusCode}");
+            }
         }
+
         Assert.True(failures.Count == 0, "Sem 413:\n" + string.Join('\n', failures));
         factory.Repository.VerifyNoOtherCalls();
     }
@@ -76,7 +83,7 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
                 );
                 // The tablet signing session is isolated the same way: its own cookie scheme.
                 services.PostConfigure<CookieAuthenticationOptions>(
-                    GabineteFlow.Api.Signing.SigningSession.Scheme,
+                    Signing.SigningSession.Scheme,
                     options => options.ForwardAuthenticate = "Test"
                 );
             })
@@ -89,7 +96,11 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
         {
             using var client = endpoint.UsesPatientPortal
                 ? portalFactory.CreateClient(
-                    new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+                    new WebApplicationFactoryClientOptions
+                    {
+                        BaseAddress = new Uri("https://localhost"),
+                        AllowAutoRedirect = false,
+                    }
                 )
                 : root.Client();
             if (endpoint.UsesPatientPortal)
@@ -100,14 +111,18 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
                     $"portal-sweep-{endpoint.Method}-{endpoint.Path}"
                 );
             }
+
             var token = await CsrfToken(client);
             foreach (var (name, body) in UnacceptableBodies)
             {
                 using var response = await Send(client, token, endpoint, body);
                 if (response.StatusCode != HttpStatusCode.BadRequest)
+                {
                     failures.Add($"{endpoint} ({name}): {(int)response.StatusCode}");
+                }
             }
         }
+
         Assert.True(failures.Count == 0, "Sem 400:\n" + string.Join('\n', failures));
         root.Repository.VerifyNoOtherCalls();
     }
@@ -124,15 +139,16 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
         using var response = await Send(
             client,
             await CsrfToken(client),
-            new(HttpMethod.Post, "/api/patients", true),
+            new WriteEndpoint(HttpMethod.Post, "/api/patients", true),
             body
         );
         // Read and refused for its content, not for its size.
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
     }
 
-    private static List<WriteEndpoint> WriteEndpoints(IServiceProvider services) =>
-        services
+    private static List<WriteEndpoint> WriteEndpoints(IServiceProvider services)
+    {
+        return services
             .GetRequiredService<IApiDescriptionGroupCollectionProvider>()
             .ApiDescriptionGroups.Items.SelectMany(x => x.Items)
             .Where(x => x.HttpMethod is "POST" or "PUT" or "PATCH" or "DELETE")
@@ -150,6 +166,7 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
             .OrderBy(x => x.Path, StringComparer.Ordinal)
             .ThenBy(x => x.Method.Method, StringComparer.Ordinal)
             .ToList();
+    }
 
     private static string FillRoute(ApiDescription description)
     {
@@ -166,12 +183,17 @@ public sealed class RequestBoundarySweepTests(ITestOutputHelper output)
                 : "1";
             path = path.Replace("{" + parameter.Name + "}", value, StringComparison.OrdinalIgnoreCase);
         }
+
         Assert.DoesNotContain("{", path);
         return path;
     }
 
-    private static async Task<string> CsrfToken(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf")).GetProperty("token").GetString()!;
+    private static async Task<string> CsrfToken(HttpClient client)
+    {
+        return (await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf"))
+            .GetProperty("token")
+            .GetString()!;
+    }
 
     private static Task<HttpResponseMessage> Send(
         HttpClient client,

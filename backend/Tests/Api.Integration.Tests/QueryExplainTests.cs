@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Communications;
 using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -25,7 +26,9 @@ public sealed class QueryExplainFactAttribute : FactAttribute
     public QueryExplainFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(OutputVariable)))
+        {
             Skip = $"Defina {OutputVariable} com a pasta de resultados para medir as consultas.";
+        }
     }
 }
 
@@ -82,16 +85,28 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
                 })
             );
             using var staff = host.CreateClient(
-                new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
             );
             using var visitor = host.CreateClient(
-                new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
             );
             await LoginAsync(staff, fixture.Password);
 
             var day = QueryExplainDataset.Day;
-            string Range(DateTimeOffset from, DateTimeOffset to) =>
-                $"from={from:yyyy-MM-dd'T'HH:mm:ss'Z'}&to={to:yyyy-MM-dd'T'HH:mm:ss'Z'}";
+
+            string Range(DateTimeOffset from, DateTimeOffset to)
+            {
+                return $"from={from:yyyy-MM-dd'T'HH:mm:ss'Z'}&to={to:yyyy-MM-dd'T'HH:mm:ss'Z'}";
+            }
+
             var slots =
                 $"/api/public/booking/{QueryExplainDataset.Slug}/slots?serviceId={serviceId}&date={day.AddDays(1):yyyy-MM-dd}";
             var cases = new (string Name, HttpClient Client, string[] Paths, string Relation)[]
@@ -135,11 +150,16 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
                 async Task RequestAsync()
                 {
                     foreach (var path in paths)
+                    {
                         await GetAsync(client, path);
+                    }
                 }
 
                 for (var i = 0; i < Warmups; i++)
+                {
                     await RequestAsync();
+                }
+
                 var elapsed = new List<double>();
                 for (var i = 0; i < Samples; i++)
                 {
@@ -181,7 +201,7 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
             var claim = Assert.Single(capture.Commands);
             capture.Commands = null;
             capture.StopAtClaim = false;
-            await WriteReportAsync(directory, "outbox-claim", connection, [claim], [], rollsBack: true);
+            await WriteReportAsync(directory, "outbox-claim", connection, [claim], [], true);
         }
         finally
         {
@@ -205,9 +225,11 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
     {
         using var response = await client.GetAsync(path);
         if (!response.IsSuccessStatusCode)
+        {
             Assert.Fail(
                 $"{path}: HTTP {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}"
             );
+        }
     }
 
     private async Task WriteReportAsync(
@@ -232,7 +254,10 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
                     transaction
                 );
                 foreach (var parameter in statement.Parameters)
+                {
                     command.Parameters.Add(parameter.Clone());
+                }
+
                 using var json = JsonDocument.Parse((string)(await command.ExecuteScalarAsync())!);
                 var plan = json.RootElement[0];
                 if (rollsBack)
@@ -240,19 +265,22 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
                     Assert.Equal(1d, plan.GetProperty("Plan").GetProperty("Actual Rows").GetDouble());
                     await transaction!.RollbackAsync();
                 }
+
                 if (sample >= 0)
+                {
                     plans.Add(
-                        new(
+                        new ExplainSample(
                             plan.GetProperty("Execution Time").GetDouble(),
                             plan.GetProperty("Planning Time").GetDouble(),
                             plan.Clone()
                         )
                     );
+                }
             }
 
             var median = plans.OrderBy(x => x.ExecutionMs).ElementAt(Samples / 2);
             results.Add(
-                new(
+                new StatementReport(
                     statement.Sql,
                     statement.Parameters.ToDictionary(
                         x => x.ParameterName,
@@ -264,6 +292,7 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
                 )
             );
         }
+
         await using var file = File.Create(Path.Combine(directory.FullName, name + ".json"));
         await JsonSerializer.SerializeAsync(file, new { ApiMs = apiMs, Statements = results }, ReportFormat);
         output.WriteLine(
@@ -293,7 +322,10 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
             CommandEventData eventData,
             InterceptionResult<int> result,
             CancellationToken cancellationToken = default
-        ) => ValueTask.FromResult(StopAtClaim ? InterceptionResult<int>.SuppressWithResult(0) : result);
+        )
+        {
+            return ValueTask.FromResult(StopAtClaim ? InterceptionResult<int>.SuppressWithResult(0) : result);
+        }
 
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command,
@@ -303,33 +335,46 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
         )
         {
             if (Commands is null)
+            {
                 return ValueTask.FromResult(result);
+            }
+
             var isSelect = command
                 .CommandText.TrimStart()
                 .StartsWith("SELECT", StringComparison.OrdinalIgnoreCase);
             // Recovery reads stale claims before the worker reserves a pending message.
             if (StopAtClaim && isSelect)
+            {
                 return ValueTask.FromResult(result);
+            }
+
             if (isSelect || StopAtClaim)
+            {
                 Commands.Add(
-                    new(
+                    new Statement(
                         command.CommandText,
                         command.Parameters.Cast<NpgsqlParameter>().Select(x => x.Clone()).ToArray()
                     )
                 );
+            }
+
             if (StopAtClaim)
             {
                 Assert.Contains("FOR UPDATE SKIP LOCKED", command.CommandText);
                 Assert.Contains("UPDATE communications.outbox_messages", command.CommandText);
                 throw new ClaimCapturedException();
             }
+
             return ValueTask.FromResult(result);
         }
     }
 
     private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => QueryExplainDataset.Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return QueryExplainDataset.Now;
+        }
     }
 
     private sealed class CaptureGate : IDeliveryGate

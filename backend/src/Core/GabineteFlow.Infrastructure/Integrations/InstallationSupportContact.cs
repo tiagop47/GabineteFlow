@@ -11,7 +11,10 @@ public sealed class InstallationSupportContact(AdminDbContext? admin = null) : I
     public async Task<SupportContactView?> GetAsync(Guid organizationId, CancellationToken ct)
     {
         if (admin is null)
+        {
             return null;
+        }
+
         // Filtered by the session's company and only in a single-company installation, like the access decision.
         var companies = await admin
             .Organizations.AsNoTracking()

@@ -23,9 +23,15 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
-    public Task InitializeAsync() => fixture.InitializeAsync();
+    public Task InitializeAsync()
+    {
+        return fixture.InitializeAsync();
+    }
 
-    public Task DisposeAsync() => fixture.DisposeAsync();
+    public Task DisposeAsync()
+    {
+        return fixture.DisposeAsync();
+    }
 
     private sealed class TenantFactory(string connection) : WebApplicationFactory<Program>
     {
@@ -57,7 +63,10 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
         public Guid SecondClinic { get; } = secondClinic;
         public Guid ForeignClinic { get; } = foreignClinic;
 
-        public ValueTask DisposeAsync() => Factory.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return Factory.DisposeAsync();
+        }
     }
 
     private async Task<World> CreateWorld()
@@ -104,7 +113,7 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
             new OrganizationLeader(org.Id, adminId)
         );
         await admin.SaveChangesAsync();
-        return new(new TenantFactory(fixture.Connection), org.Id, clinic, secondClinic, foreignClinic);
+        return new World(new TenantFactory(fixture.Connection), org.Id, clinic, secondClinic, foreignClinic);
     }
 
     private static async Task<HttpResponseMessage> Send(
@@ -123,16 +132,26 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version.HasValue)
+        {
             request.Headers.Add("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 
     private async Task<HttpClient> Login(World world, string username = "admin", Guid? clinic = null)
     {
         var client = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", (clinic ?? world.Clinic).ToString());
         using var response = await Send(
@@ -193,7 +212,10 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
         (Guid Patient, Guid Service) resources,
         Guid practitioner,
         string start = "2030-01-07T09:00:00Z"
-    ) => new(resources.Patient, resources.Service, practitioner, start);
+    )
+    {
+        return new ScheduleAppointment(resources.Patient, resources.Service, practitioner, start);
+    }
 
     [PostgresFact]
     public async Task Audit_self_booking_must_not_grant_clinical_access()
@@ -327,6 +349,7 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
             using var response = await Send(leader, HttpMethod.Post, "/api/cash-register/movements", body);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
+
         using var valid = await Send(
             leader,
             HttpMethod.Post,
@@ -575,8 +598,8 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
         string expectedStatus
     )
     {
-        var repo = new Moq.Mock<GabineteFlow.Application.Abstractions.IClinicRepository>();
-        var xd = new Moq.Mock<GabineteFlow.Application.Abstractions.IXdIntegrationService>();
+        var repo = new Mock<IClinicRepository>();
+        var xd = new Mock<IXdIntegrationService>();
         var clinicId = Guid.NewGuid();
         repo.Setup(x => x.GetWorkspaceAsync(clinicId, default))
             .ReturnsAsync(new WorkspaceView(clinicId, "Audit", "Europe/Lisbon"));
@@ -587,8 +610,8 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
                 null,
                 null,
                 null,
-                GabineteFlow.Domain.Enums.CashMovementType.Income,
-                GabineteFlow.Domain.Enums.PaymentMethod.Card,
+                Domain.Enums.CashMovementType.Income,
+                Domain.Enums.PaymentMethod.Card,
                 100m,
                 "Card payment",
                 DateTimeOffset.UtcNow,
@@ -597,10 +620,10 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
         };
         repo.Setup(x =>
                 x.CloseCashDayAsync(
-                    Moq.It.IsAny<ClinicContext>(),
-                    Moq.It.IsAny<BlindCashCloseRequest>(),
-                    Moq.It.IsAny<DateTimeOffset>(),
-                    Moq.It.IsAny<string>(),
+                    It.IsAny<ClinicContext>(),
+                    It.IsAny<BlindCashCloseRequest>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<string>(),
                     default
                 )
             )
@@ -613,16 +636,13 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
                     CancellationToken _
                 ) =>
                 {
-                    var date = GabineteFlow.Application.Services.CashRegisterCalculator.ParseOrToday(
+                    var date = Application.Services.CashRegisterCalculator.ParseOrToday(
                         req.Date,
                         closedAt,
                         TimeZoneInfo.Utc
                     );
-                    var summary = GabineteFlow.Application.Services.CashRegisterCalculator.Summarize(
-                        date,
-                        movements
-                    );
-                    var closure = GabineteFlow.Application.Services.CashRegisterCalculator.BuildClosure(
+                    var summary = Application.Services.CashRegisterCalculator.Summarize(date, movements);
+                    var closure = Application.Services.CashRegisterCalculator.BuildClosure(
                         ctx.ClinicId,
                         date,
                         ctx.ActorId,
@@ -634,7 +654,7 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
                 }
             );
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
-        var application = new GabineteFlow.Application.Services.ClinicApplication(
+        var application = new Application.Services.ClinicApplication(
             repo.Object,
             Mock.Of<IXdCustomerLinkRepository>(),
             xd.Object,

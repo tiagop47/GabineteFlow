@@ -10,8 +10,9 @@ public sealed class AuthorizationPoliciesTests
         string userRole,
         string organizationRole = "Member",
         string userId = "user-1"
-    ) =>
-        new(
+    )
+    {
+        return new EstablishmentExecutionContext(
             Guid.NewGuid(),
             Guid.NewGuid(),
             userId,
@@ -19,6 +20,7 @@ public sealed class AuthorizationPoliciesTests
             new HashSet<string>(["Core"]),
             organizationRole
         );
+    }
 
     [Fact]
     public void SigningPolicy_RequireLeader_allows_leader_and_rejects_non_leader()

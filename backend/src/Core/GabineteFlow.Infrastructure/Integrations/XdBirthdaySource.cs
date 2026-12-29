@@ -3,7 +3,6 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -31,7 +30,7 @@ public sealed class XdBirthdaySource(
             logs.CreateLogger<EstablishmentXdService>()
         );
         var dates = await xd.GetCustomerBirthdaysAsync(customerKeys, ct);
-        return new(
+        return new BirthdaySourceSnapshot(
             xd.ConnectionId,
             dates.Select(x => new CustomerBirthday(x.CustomerKey, x.BirthDate, x.CustomerId)).ToArray()
         );
@@ -46,7 +45,9 @@ public sealed class XdBirthdaySource(
                 .Select(x => x.OrganizationId)
                 .SingleAsync(ct);
             if (!await modules.HasModuleAsync(organization, "XdSync", ct))
+            {
                 throw new XdNotConfiguredException();
+            }
         }
         catch (Exception ex)
             when (ex is DbException or TimeoutException

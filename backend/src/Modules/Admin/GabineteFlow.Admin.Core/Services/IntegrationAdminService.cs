@@ -41,7 +41,9 @@ public sealed partial class IntegrationAdminService(
             if (u is not null)
             {
                 var endpoint = string.IsNullOrWhiteSpace(u.Endpoint)
-                    ? (u.Mode == "Live" ? "https://api.usendit.pt" : "https://apitest.usendit.pt")
+                    ? u.Mode == "Live"
+                        ? "https://api.usendit.pt"
+                        : "https://apitest.usendit.pt"
                     : u.Endpoint;
                 return (
                     endpoint,
@@ -81,6 +83,7 @@ public sealed partial class IntegrationAdminService(
         }
 
         if (conn.Provider == IntegrationProvider.Mailgun)
+        {
             return (
                 "",
                 0,
@@ -90,6 +93,7 @@ public sealed partial class IntegrationAdminService(
                 "Configuração antiga por empresa, sem efeito: os envios de email usam a conta Resend da plataforma ou da empresa.",
                 false
             );
+        }
 
         var xd = IntegrationConfigSerializer.DeserializeXd(
             conn.EncryptedConfiguration,
@@ -168,7 +172,9 @@ public sealed partial class IntegrationAdminService(
     {
         var conn = await integrations.GetIntegrationAsync(id, ct);
         if (conn is null)
+        {
             return null;
+        }
 
         var org = await organizations.GetOrganizationAsync(conn.OrganizationId, ct);
         var (host, port, database, user, customerEntityType, providerDetail, hasResendWebhookSigningSecret) =
@@ -212,17 +218,24 @@ public sealed partial class IntegrationAdminService(
                     await integrations.GetIntegrationAsync(integrationId, ct)
                     ?? throw new AdminNotFoundException("Integração não encontrada.");
                 if (conn.Status == "Archived")
+                {
                     return;
+                }
+
                 if (conn.Provider == IntegrationProvider.USendit)
+                {
                     await EnsureSmsAccountCanChangeAsync(conn.OrganizationId, ct);
+                }
+
                 foreach (
                     var establishmentId in await integrations.ListEstablishmentIdsForIntegrationAsync(
                         integrationId,
                         ct
                     )
                 )
+                {
                     await audit.AddAuditEntryAsync(
-                        new(
+                        new CommercialAuditEntry(
                             Guid.NewGuid(),
                             actorId,
                             "Integration.AssignmentArchived",
@@ -233,9 +246,11 @@ public sealed partial class IntegrationAdminService(
                         ),
                         ct
                     );
+                }
+
                 await integrations.DeleteIntegrationConnectionAsync(integrationId, ct);
                 await audit.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Integration.Archived",
@@ -266,17 +281,28 @@ public sealed partial class IntegrationAdminService(
         await subscriptions.GetSubscriptionForUpdateAsync(organizationId, ct);
 
         if (!integrationId.HasValue)
+        {
             return null;
+        }
 
         var existing =
             await integrations.GetIntegrationAsync(integrationId.Value, ct)
             ?? throw new AdminNotFoundException("Integração não encontrada.");
         if (existing.Status == "Archived")
+        {
             throw new AdminConflictException("A integração está arquivada; crie uma nova ligação.");
+        }
+
         if (existing.OrganizationId != organizationId)
+        {
             throw new AdminConflictException("A integração não pertence à organização.");
+        }
+
         if (existing.Provider != expectedProvider)
+        {
             throw new AdminConflictException(wrongProviderMessage);
+        }
+
         return existing;
     }
 
@@ -290,12 +316,16 @@ public sealed partial class IntegrationAdminService(
     {
         var otherConnections = await integrations.ListIntegrationsByOrganizationAsync(organizationId, ct);
         if (otherConnections.Any(x => x.Id != existingId && x.Provider == provider && x.Status != "Archived"))
+        {
             throw new AdminConflictException(conflictMessage);
+        }
     }
 
-    private IntegrationSecretProtection RequireSecretProtection() =>
-        secretProtection
-        ?? throw new InvalidOperationException("Integration secret protection is not configured.");
+    private IntegrationSecretProtection RequireSecretProtection()
+    {
+        return secretProtection
+            ?? throw new InvalidOperationException("Integration secret protection is not configured.");
+    }
 
     private async Task<IntegrationConnection> SaveIntegrationConnectionAsync(
         IntegrationConnection? existing,
@@ -333,9 +363,19 @@ public sealed partial class IntegrationAdminService(
         string details,
         DateTimeOffset now,
         CancellationToken ct
-    ) =>
-        audit.AddAuditEntryAsync(
-            new(Guid.NewGuid(), actorId, action, "IntegrationConnection", connectionId, details, now),
+    )
+    {
+        return audit.AddAuditEntryAsync(
+            new CommercialAuditEntry(
+                Guid.NewGuid(),
+                actorId,
+                action,
+                "IntegrationConnection",
+                connectionId,
+                details,
+                now
+            ),
             ct
         );
+    }
 }

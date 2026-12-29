@@ -21,12 +21,16 @@ public sealed class ResendEmailGatewayTests
             ["Resend:FromEmail"] = "no-reply@exemplo.pt",
         };
         foreach (var (key, value) in extra)
+        {
             values[key] = value;
+        }
+
         return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
     }
 
-    private static EmailSubmission Message() =>
-        new(
+    private static EmailSubmission Message()
+    {
+        return new EmailSubmission(
             Guid.NewGuid(),
             "paciente@example.invalid",
             "Ana Silva",
@@ -35,6 +39,7 @@ public sealed class ResendEmailGatewayTests
             "Receção",
             Guid.NewGuid()
         );
+    }
 
     private static Mock<IResend> ResendReturning(ResendResponse<Guid> response)
     {
@@ -50,7 +55,15 @@ public sealed class ResendEmailGatewayTests
         Mock<IResend> resend,
         IConfiguration config,
         ILogger<ResendEmailGateway>? logger = null
-    ) => new(new StubHttpClientFactory(), config, clientFactory: (_, _) => resend.Object, logger: logger);
+    )
+    {
+        return new ResendEmailGateway(
+            new StubHttpClientFactory(),
+            config,
+            clientFactory: (_, _) => resend.Object,
+            logger: logger
+        );
+    }
 
     [Theory]
     [InlineData(null, null)]
@@ -148,7 +161,7 @@ public sealed class ResendEmailGatewayTests
         var gateway = new ResendEmailGateway(
             new StubHttpClientFactory(),
             Config(),
-            accountSource: accounts.Object,
+            accounts.Object,
             clientFactory: (o, _) =>
             {
                 options = o;
@@ -282,7 +295,10 @@ public sealed class ResendEmailGatewayTests
 
     private sealed class StubHttpClientFactory : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new();
+        public HttpClient CreateClient(string name)
+        {
+            return new HttpClient();
+        }
     }
 
     private sealed class ListLogger<T> : ILogger<T>
@@ -290,9 +306,15 @@ public sealed class ResendEmailGatewayTests
         public List<(LogLevel Level, string Message)> Entries { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
+            where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -300,6 +322,9 @@ public sealed class ResendEmailGatewayTests
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter
-        ) => Entries.Add((logLevel, formatter(state, exception)));
+        )
+        {
+            Entries.Add((logLevel, formatter(state, exception)));
+        }
     }
 }

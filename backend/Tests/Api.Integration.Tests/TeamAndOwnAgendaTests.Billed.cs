@@ -45,6 +45,7 @@ public sealed partial class TeamAndOwnAgendaTests
         var billed = await Resources(world.Clinic);
         var unbilled = await Resources(world.Clinic);
         var unlinked = await Resources(world.Clinic);
+
         async Task<Guid> Book((Guid Patient, Guid Service) resources, Guid practitioner, string startsAt)
         {
             using var response = await Send(
@@ -60,6 +61,7 @@ public sealed partial class TeamAndOwnAgendaTests
             );
             return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         }
+
         var ownId = await Book(own, viewer.Practitioner, "2030-01-07T09:00:00Z");
         var billedId = await Book(billed, colleague.Practitioner, "2030-01-07T10:00:00Z");
         var unbilledId = await Book(unbilled, colleague.Practitioner, "2030-01-07T11:00:00Z");
@@ -87,20 +89,25 @@ public sealed partial class TeamAndOwnAgendaTests
             );
             await db.SaveChangesAsync();
         }
+
         // Invoiced the same local day (Lisbon is UTC in January); the unbilled patient only on another day.
-        xd.Billed.Add(new("c-11", new DateOnly(2030, 1, 7)));
-        xd.Billed.Add(new("C-12", new DateOnly(2030, 1, 8)));
+        xd.Billed.Add(new XdBilledDay("c-11", new DateOnly(2030, 1, 7)));
+        xd.Billed.Add(new XdBilledDay("C-12", new DateOnly(2030, 1, 8)));
 
         await SetPermissions(leader, viewer.Member.Id, StaffPermissions.TeamAgendaBilled);
         using var employee = await Login(world, viewer.Username);
         Assert.Contains("Agenda.ReadBoardBilledOnly", await Capabilities(employee));
         const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
-        async Task<Guid[]> Board() =>
-            (await employee.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range))
+
+        async Task<Guid[]> Board()
+        {
+            return (await employee.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range))
                 .GetProperty("appointments")
                 .EnumerateArray()
                 .Select(x => x.GetProperty("id").GetGuid())
                 .ToArray();
+        }
+
         var visible = await Board();
         Assert.Contains(ownId, visible);
         Assert.Contains(billedId, visible);

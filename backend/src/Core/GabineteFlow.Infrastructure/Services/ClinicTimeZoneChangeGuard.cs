@@ -9,14 +9,19 @@ internal static class ClinicTimeZoneChangeGuard
     internal const string BlockedMessage =
         "Não é possível alterar o fuso horário de um gabinete que já tem horários configurados ou marcações futuras. Contacte o suporte para efetuar esta alteração.";
 
-    internal static bool IsTimeZoneChanging(string currentTimeZone, string targetTimeZone) =>
-        !string.Equals(currentTimeZone, targetTimeZone, StringComparison.Ordinal);
+    internal static bool IsTimeZoneChanging(string currentTimeZone, string targetTimeZone)
+    {
+        return !string.Equals(currentTimeZone, targetTimeZone, StringComparison.Ordinal);
+    }
 
     internal static bool IsFutureBlockingAppointment(
         AppointmentStatus status,
         DateTimeOffset endsAt,
         DateTimeOffset now
-    ) => endsAt > now && status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed;
+    )
+    {
+        return endsAt > now && status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed;
+    }
 
     internal static void EnsureAllowed(
         string currentTimeZone,
@@ -26,9 +31,14 @@ internal static class ClinicTimeZoneChangeGuard
     )
     {
         if (!IsTimeZoneChanging(currentTimeZone, targetTimeZone))
+        {
             return;
+        }
+
         if (hasSchedules || hasFutureAppointments)
+        {
             throw new ConflictException(BlockedMessage);
+        }
     }
 
     internal static async Task EnsureCanChangeAsync(
@@ -41,11 +51,15 @@ internal static class ClinicTimeZoneChangeGuard
     )
     {
         if (!IsTimeZoneChanging(currentTimeZone, targetTimeZone))
+        {
             return;
+        }
 
         var hasSchedules = await db.PractitionerAvailability.AnyAsync(x => x.ClinicId == clinicId, ct);
         if (hasSchedules)
+        {
             throw new ConflictException(BlockedMessage);
+        }
 
         var hasFutureAppointments = await db.Appointments.AnyAsync(
             x =>
@@ -55,6 +69,8 @@ internal static class ClinicTimeZoneChangeGuard
             ct
         );
         if (hasFutureAppointments)
+        {
             throw new ConflictException(BlockedMessage);
+        }
     }
 }

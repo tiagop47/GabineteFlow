@@ -41,7 +41,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Gate {marker}");
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         using (
             var hours = await OnlineBookingTests.Send(
                 staff,
@@ -55,7 +58,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        }
+
         using (
             var reset = await OnlineBookingTests.Send(
                 staff,
@@ -75,7 +81,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+        }
 
         // Enabling without a privacy notice is refused.
         using (
@@ -97,7 +105,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        }
 
         // With a notice the flag turns on.
         using (
@@ -119,7 +129,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        }
+
         Assert.True(await PreIntakeEnabledAsync(staff));
 
         // Omitting the field preserves the current value (never silently disables).
@@ -141,7 +154,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, kept.StatusCode);
+        }
+
         Assert.True(await PreIntakeEnabledAsync(staff));
 
         // Removing the notice while pre-intake stays enabled is also refused.
@@ -163,20 +179,22 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.BadRequest, stripped.StatusCode);
+        }
     }
 
     [PostgresFact]
     public async Task Portal_pre_intake_lifecycle_ownership_version_and_revocation()
     {
-        var s = await ConfigureAsync(preIntake: true);
+        var s = await ConfigureAsync(true);
         using var visitor = await AuthenticatePortalVisitorAsync(s.Slug, PortalEmail());
         using var outsider = await AuthenticatePortalVisitorAsync(s.Slug, PortalEmail());
         var slot = (await SlotsAsync(visitor, s))[0];
         var phone = "919" + RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
 
         var preIntakeUrl = "";
-        Guid appointmentId = Guid.Empty;
+        var appointmentId = Guid.Empty;
 
         // Anonymous -> 401 (authorization runs before any lookup).
         using (var anonymous = fixture.Client())
@@ -188,14 +206,20 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         }
 
         using (var created = await RequestAsync(visitor, s, slot, phone))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
         var queued = await PendingFromAsync(s.Staff, phone);
         appointmentId = queued.GetProperty("id").GetGuid();
         preIntakeUrl = $"/api/patient-portal/session/{s.Slug}/requests/{appointmentId}/pre-intake";
 
         // No pre-intake yet -> 204; a pending request cannot accept one -> 409.
         using (var none = await visitor.GetAsync(preIntakeUrl))
+        {
             Assert.Equal(HttpStatusCode.NoContent, none.StatusCode);
+        }
+
         using (
             var pending = await OnlineBookingTests.Send(
                 visitor,
@@ -204,7 +228,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 ValidPreIntake(0)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Conflict, pending.StatusCode);
+        }
 
         // Reception approves: the appointment becomes a future Scheduled online request owned by the portal user.
         using (
@@ -216,7 +242,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 version: queued.GetProperty("version").GetInt32()
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        }
 
         // Missing consent -> 400; wrong owner -> 404.
         using (
@@ -230,9 +258,15 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.BadRequest, noConsent.StatusCode);
+        }
+
         using (var foreign = await OnlineBookingTests.Send(outsider, HttpMethod.Get, preIntakeUrl, null))
+        {
             Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        }
+
         using (
             var foreignPut = await OnlineBookingTests.Send(
                 outsider,
@@ -241,7 +275,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 ValidPreIntake(0)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NotFound, foreignPut.StatusCode);
+        }
 
         // First valid submission -> 200 Submitted v1.
         PortalPreIntakeView submitted;
@@ -253,6 +289,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             Assert.True(ok.Headers.CacheControl?.NoStore);
             submitted = (await ok.Content.ReadFromJsonAsync<PortalPreIntakeView>(ApiJson))!;
         }
+
         Assert.Equal("Submitted", submitted.Status);
         Assert.Equal(1, submitted.Version);
         Assert.True(submitted.CanEdit);
@@ -280,7 +317,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 ValidPreIntake(0)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        }
+
         using (
             var edited = await OnlineBookingTests.Send(
                 visitor,
@@ -313,7 +353,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         }
 
         // Pause online booking and cancel the appointment: revocation must still work (Art. 7(3)).
-        await SetBookingEnabledAsync(s.Staff, s.Service, s.Slug, enabled: false);
+        await SetBookingEnabledAsync(s.Staff, s.Service, s.Slug, false);
         var appointmentVersion = await AppointmentVersionAsync(appointmentId);
         using (
             var cancel = await OnlineBookingTests.Send(
@@ -324,7 +364,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 version: appointmentVersion
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        }
 
         using (
             var revoked = await OnlineBookingTests.Send(
@@ -356,6 +398,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             Assert.Null(row.CurrentMedicationOrConditions);
             Assert.Null(row.AdditionalNotes);
         }
+
         using (
             var again = await OnlineBookingTests.Send(
                 visitor,
@@ -364,18 +407,23 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 new { version = 3 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        }
     }
 
     [PostgresFact]
     public async Task Backoffice_read_is_role_and_clinical_access_gated_and_privacy_lifecycle_clears_content()
     {
-        var s = await ConfigureAsync(preIntake: true);
+        var s = await ConfigureAsync(true);
         using var visitor = await AuthenticatePortalVisitorAsync(s.Slug, PortalEmail());
         var slot = (await SlotsAsync(visitor, s))[0];
         var phone = "918" + RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
         using (var created = await RequestAsync(visitor, s, slot, phone))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
         var queued = await PendingFromAsync(s.Staff, phone);
         var appointmentId = queued.GetProperty("id").GetGuid();
         using (
@@ -387,7 +435,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 version: queued.GetProperty("version").GetInt32()
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+        }
+
         var preIntakeUrl = $"/api/patient-portal/session/{s.Slug}/requests/{appointmentId}/pre-intake";
         using (
             var submitted = await OnlineBookingTests.Send(
@@ -397,7 +448,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 ValidPreIntake(0)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, submitted.StatusCode);
+        }
 
         // Reception -> 403 (role and employee-operation filter).
         using var reception = fixture.Client();
@@ -413,7 +466,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             ).StatusCode
         );
         using (var denied = await reception.GetAsync($"/api/appointments/{appointmentId}/pre-intake"))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
 
         // A practitioner of another appointment -> denied as well.
         var context = new ClinicContext(fixture.ClinicId, "pre-intake-test");
@@ -424,7 +479,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             access.OwnAgendaOnly = true;
             access.PractitionerId = Guid.NewGuid();
             await Assert.ThrowsAsync<NotFoundException>(() =>
-                privacy.AppointmentPreIntakeAsync(context, appointmentId, admin: false, default)
+                privacy.AppointmentPreIntakeAsync(context, appointmentId, false, default)
             );
         }
 
@@ -437,8 +492,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             var access = scope.ServiceProvider.GetRequiredService<AgendaAccessContext>();
             access.OwnAgendaOnly = true;
             access.PractitionerId = s.Practitioner;
-            clinical = await privacy.AppointmentPreIntakeAsync(context, appointmentId, admin: false, default);
+            clinical = await privacy.AppointmentPreIntakeAsync(context, appointmentId, false, default);
         }
+
         Assert.NotNull(clinical);
         Assert.Equal(appointmentId, clinical.AppointmentId);
         Assert.Equal("Motivo fictício", clinical.MainReason);
@@ -448,7 +504,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var privacy = scope.ServiceProvider.GetRequiredService<PatientPrivacyService>();
-            var view = await privacy.AppointmentPreIntakeAsync(context, appointmentId, admin: true, default);
+            var view = await privacy.AppointmentPreIntakeAsync(context, appointmentId, true, default);
             Assert.Equal(clinical, view);
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var viewed = await db
@@ -486,7 +542,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 version: cancelVersion
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+        }
 
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
@@ -498,6 +556,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 default
             );
         }
+
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -518,8 +577,17 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         }
     }
 
-    private static SavePortalPreIntakeRequest ValidPreIntake(int version) =>
-        new("Motivo fictício", "Alergia fictícia", null, null, true, version);
+    private static SavePortalPreIntakeRequest ValidPreIntake(int version)
+    {
+        return new SavePortalPreIntakeRequest(
+            "Motivo fictício",
+            "Alergia fictícia",
+            null,
+            null,
+            true,
+            version
+        );
+    }
 
     private async Task<HttpClient> LoginStaffAsync()
     {
@@ -567,7 +635,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
     {
         using var response = await staff.GetAsync("/api/online-booking/settings");
         if (response.StatusCode == HttpStatusCode.NoContent)
+        {
             return false;
+        }
+
         return (await response.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("preIntakeEnabled")
             .GetBoolean();
@@ -632,6 +703,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             var identity = scope.ServiceProvider.GetRequiredService<IPatientPortalIdentity>();
             Assert.True(await identity.IssueLinkAsync(fixture.ClinicId, email, token, default));
         }
+
         using var redeem = await OnlineBookingTests.Send(
             visitor,
             HttpMethod.Post,
@@ -642,7 +714,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         return visitor;
     }
 
-    private static string PortalEmail() => $"portal-{Guid.NewGuid():N}@example.invalid";
+    private static string PortalEmail()
+    {
+        return $"portal-{Guid.NewGuid():N}@example.invalid";
+    }
 
     private static async Task<List<DateTimeOffset>> SlotsAsync(HttpClient visitor, Setup s)
     {
@@ -662,8 +737,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         Setup s,
         DateTimeOffset start,
         string phone
-    ) =>
-        OnlineBookingTests.Send(
+    )
+    {
+        return OnlineBookingTests.Send(
             visitor,
             HttpMethod.Post,
             $"/api/public/booking/{s.Slug}/requests",
@@ -676,8 +752,9 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 null,
                 true
             ),
-            key: Guid.NewGuid().ToString()
+            Guid.NewGuid().ToString()
         );
+    }
 
     private async Task<Setup> ConfigureAsync(bool preIntake)
     {
@@ -687,7 +764,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Pré-ficha {marker}");
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         using (
             var hours = await OnlineBookingTests.Send(
                 staff,
@@ -701,7 +781,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        }
+
         var slug = "preintake-" + marker;
         using (
             var saved = await OnlineBookingTests.Send(
@@ -721,7 +804,10 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
-        return new(staff, slug, service, practitioner, day);
+        }
+
+        return new Setup(staff, slug, service, practitioner, day);
     }
 }

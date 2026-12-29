@@ -110,7 +110,7 @@ public interface ISigningSessionService
 
     Task<SignedDocumentCopy> GetSessionCopyAsync(SigningSessionClaims session, CancellationToken ct);
 
-    /// <summary>Exit options for the PIN dialog; works on closed requests, unlike <see cref="GetSessionAsync"/>.</summary>
+    /// <summary>Exit options for the PIN dialog; works on closed requests, unlike <see cref="GetSessionAsync" />.</summary>
     Task<SigningSessionExitOptions> GetExitOptionsAsync(SigningSessionClaims session, CancellationToken ct);
 
     /// <summary>Accepts a session whose request was closed elsewhere too: only the PIN clears its cookie.</summary>
@@ -119,13 +119,17 @@ public interface ISigningSessionService
     /// <summary>Ends the signing session without a PIN so the controller can also sign out the team session.</summary>
     Task AbandonAsync(SigningSessionClaims session, CancellationToken ct);
 
-    /// <summary>True while the cookie still names the session of an existing request; the team API stays locked
-    /// on that device until the PIN exit removes the cookie.</summary>
+    /// <summary>
+    ///     True while the cookie still names the session of an existing request; the team API stays locked
+    ///     on that device until the PIN exit removes the cookie.
+    /// </summary>
     Task<bool> IsTabletLockedAsync(SigningSessionClaims session, CancellationToken ct);
 }
 
-/// <summary>Composed facade for tablet document signatures (slice A: RGPD/marketing consent).
-/// New consumers should inject the narrow segregated contract(s) they require (ISP).</summary>
+/// <summary>
+///     Composed facade for tablet document signatures (slice A: RGPD/marketing consent).
+///     New consumers should inject the narrow segregated contract(s) they require (ISP).
+/// </summary>
 public interface IDocumentSigningService
     : IDocumentTemplateService,
         ISigningRequestService,

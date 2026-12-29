@@ -56,7 +56,9 @@ public sealed partial class StoredSmsAdminConfigurationTests
         try
         {
             if (pausePoint == "before-lock")
+            {
                 await closing.WaitAsync(TimeSpan.FromSeconds(10));
+            }
             else
             {
                 await Task.Delay(150);
@@ -67,6 +69,7 @@ public sealed partial class StoredSmsAdminConfigurationTests
         {
             pause.Release.TrySetResult();
         }
+
         await reconciliation.WaitAsync(TimeSpan.FromSeconds(10));
         await closing.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(pausePoint == "before-lock" ? null : "account-a", gateway.Account);
@@ -119,6 +122,7 @@ public sealed partial class StoredSmsAdminConfigurationTests
             db.Add(extra);
             ids.Add(extra.Id);
         }
+
         await db.SaveChangesAsync();
         await using var admin = Database();
         var repository = new AdminRepository(admin);
@@ -156,7 +160,9 @@ public sealed partial class StoredSmsAdminConfigurationTests
             .ToListAsync();
         Assert.Equal(2, audits.Count);
         foreach (var id in ids)
+        {
             Assert.Single(audits, x => x.Details!.Contains(id.ToString()));
+        }
     }
 
     [PostgresFact]
@@ -306,13 +312,17 @@ public sealed partial class StoredSmsAdminConfigurationTests
     {
         public TaskCompletionSource Entered { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TaskCompletionSource Release { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task BeforeResultAsync(CancellationToken ct)
         {
             if (point != "provider-result")
+            {
                 return;
+            }
+
             Entered.TrySetResult();
             await Release.Task.WaitAsync(ct);
         }
@@ -329,6 +339,7 @@ public sealed partial class StoredSmsAdminConfigurationTests
                 Entered.TrySetResult();
                 await Release.Task.WaitAsync(cancellationToken);
             }
+
             return result;
         }
     }
@@ -338,14 +349,16 @@ public sealed partial class StoredSmsAdminConfigurationTests
     {
         public string? Account { get; private set; }
 
-        public Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct) =>
+        public Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct)
+        {
             throw new InvalidOperationException("Must not resend");
+        }
 
         public async Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct)
         {
             Account = configuration["USendit:Username"];
             await pause.BeforeResultAsync(ct);
-            return new(DeliveryOutcome.Unknown);
+            return new GatewayResult(DeliveryOutcome.Unknown);
         }
     }
 }

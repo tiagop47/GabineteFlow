@@ -9,12 +9,17 @@ public sealed class PersistenceFailureClassifier : IPersistenceFailureClassifier
     public PersistenceFailure Classify(Exception error)
     {
         for (var current = error; current is not null; current = current.InnerException)
+        {
             if (
                 current
                 is PostgresException { SqlState: "40001" or "40P01" or "55P03" }
                     or NpgsqlException { IsTransient: true }
             )
+            {
                 return PersistenceFailure.Transient;
+            }
+        }
+
         return error switch
         {
             DbUpdateConcurrencyException => PersistenceFailure.Concurrency,

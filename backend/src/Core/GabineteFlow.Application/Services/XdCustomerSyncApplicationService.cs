@@ -1,3 +1,4 @@
+using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
@@ -20,11 +21,16 @@ public sealed class XdCustomerSyncApplicationService(
     // Production injects a persisted key; tests without DI fall back to an in-process key.
     private static readonly byte[] FallbackPlanKey = RandomNumberGenerator.GetBytes(32);
 
-    private byte[] ResolvePlanKey() => planKeys?.GetKey() ?? FallbackPlanKey;
+    private static readonly XdContactField[] ContactFields = [XdContactField.Phone, XdContactField.Email];
+
+    private byte[] ResolvePlanKey()
+    {
+        return planKeys?.GetKey() ?? FallbackPlanKey;
+    }
 
     /// <summary>
-    /// Brings XD customers in without duplicating or merging records: a matching NIF links the existing
-    /// patient, and anything uncertain is left for the reception instead of failing the whole import.
+    ///     Brings XD customers in without duplicating or merging records: a matching NIF links the existing
+    ///     patient, and anything uncertain is left for the reception instead of failing the whole import.
     /// </summary>
     public async Task<XdSyncResult> SyncAllXdCustomersAsync(
         ClinicContext context,
@@ -33,12 +39,17 @@ public sealed class XdCustomerSyncApplicationService(
     )
     {
         if (!xd.Capabilities.CustomerRead)
+        {
             return planToken is null ? new XdSyncResult(0, 0, 0) : throw new XdNotConfiguredException();
+        }
 
         var organizationId = await store.GetOrganizationIdAsync(context.ClinicId, ct);
         var leaseOwner = $"{context.ActorId}:{Guid.NewGuid():N}";
         if (leaseOwner.Length > 100)
+        {
             leaseOwner = leaseOwner[..100];
+        }
+
         if (
             !await xdLinks.TryAcquireXdSyncLeaseAsync(
                 organizationId,
@@ -48,9 +59,11 @@ public sealed class XdCustomerSyncApplicationService(
                 ct
             )
         )
+        {
             throw new ConflictException(
                 "Já existe uma sincronização XD em curso para esta ligação. Aguarde a conclusão e tente novamente."
             );
+        }
 
         try
         {
@@ -76,10 +89,12 @@ public sealed class XdCustomerSyncApplicationService(
                 targets = await GetContactTargetsAsync(context, allXd, PlannedLinks(plan, toAdd, toLink), ct);
                 var confirmed = SummarizeContactPlan(context, plan, targets, canWrite);
                 if (!string.Equals(confirmed.Token, planToken, StringComparison.Ordinal))
+                {
                     throw new ConflictException(
                         "O plano de sincronização mudou. Reveja as alterações e confirme novamente.",
                         "XdSyncPlanChanged"
                     );
+                }
             }
 
             await xdLinks.AddPatientsBatchAsync(toAdd, context.ActorId, ct);
@@ -115,7 +130,10 @@ public sealed class XdCustomerSyncApplicationService(
     public async Task<XdSyncPreview> PreviewXdSyncAsync(ClinicContext context, CancellationToken ct)
     {
         if (!xd.Capabilities.CustomerRead)
+        {
             throw new XdNotConfiguredException();
+        }
+
         var allXd = await xd.GetAllCustomersAsync(ct);
         var existingKeys = (
             await xdLinks.GetLinkedCustomerKeysAsync(context.ClinicId, xd.ConnectionId, ct)
@@ -135,7 +153,7 @@ public sealed class XdCustomerSyncApplicationService(
         var canWrite = xd.Capabilities.CustomerWrite;
         var contacts = SummarizeContactPlan(context, plan, targets, canWrite);
         var appOnly = await xdLinks.PatientsNotInXdAsync(context.ClinicId, xd.ConnectionId, 1, 1, ct);
-        return new(
+        return new XdSyncPreview(
             plan.ToCreate.Count,
             plan.ToLink.Count,
             plan.NeedsReview,
@@ -159,20 +177,23 @@ public sealed class XdCustomerSyncApplicationService(
     )
     {
         if (!xd.Capabilities.CustomerRead)
+        {
             throw new XdNotConfiguredException();
+        }
+
         PageQuery(null, page, pageSize);
         return xdLinks.PatientsNotInXdAsync(context.ClinicId, xd.ConnectionId, page, pageSize, ct);
     }
 
-    public Task<IReadOnlyList<XdContactIssueView>> XdContactIssuesAsync(Guid clinic, CancellationToken ct) =>
-        xdLinks.XdContactIssuesAsync(clinic, ct);
+    public Task<IReadOnlyList<XdContactIssueView>> XdContactIssuesAsync(Guid clinic, CancellationToken ct)
+    {
+        return xdLinks.XdContactIssuesAsync(clinic, ct);
+    }
 
-    public Task ResolveXdContactIssueAsync(
-        ClinicContext context,
-        Guid id,
-        bool useXd,
-        CancellationToken ct
-    ) => xdLinks.ResolveXdContactIssueAsync(context, id, useXd, null, ct);
+    public Task ResolveXdContactIssueAsync(ClinicContext context, Guid id, bool useXd, CancellationToken ct)
+    {
+        return xdLinks.ResolveXdContactIssueAsync(context, id, useXd, null, ct);
+    }
 
     public Task ResolveXdContactIssueAsync(
         ClinicContext context,
@@ -180,7 +201,10 @@ public sealed class XdCustomerSyncApplicationService(
         bool useXd,
         int? version,
         CancellationToken ct
-    ) => xdLinks.ResolveXdContactIssueAsync(context, id, useXd, version, ct);
+    )
+    {
+        return xdLinks.ResolveXdContactIssueAsync(context, id, useXd, version, ct);
+    }
 
     public Task<IReadOnlyList<XdCustomer>> SearchXdCustomersAsync(
         string query,
@@ -190,21 +214,17 @@ public sealed class XdCustomerSyncApplicationService(
     {
         query = Rules.Text(query, 100, "Pesquisa");
         if (query.Length < 2 || afterId < 0)
+        {
             throw new DomainException("Pesquisa XD: mínimo 2 caracteres e cursor não negativo.");
+        }
+
         return xd.SearchCustomersAsync(query, afterId ?? 0, ct);
     }
 
-    public Task<IReadOnlyList<XdEmployee>> GetXdEmployeesAsync(CancellationToken ct) =>
-        xd.GetEmployeesAsync(ct);
-
-    private sealed record XdImportPlan(
-        List<XdCustomer> ToCreate,
-        List<(XdMatchCandidate Patient, XdCustomer Customer)> ToLink,
-        int NeedsReview,
-        int AlreadyLinked
-    );
-
-    private sealed record XdCustomerCollisions(HashSet<int> DuplicateIds, HashSet<string> DuplicateKeys);
+    public Task<IReadOnlyList<XdEmployee>> GetXdEmployeesAsync(CancellationToken ct)
+    {
+        return xd.GetEmployeesAsync(ct);
+    }
 
     private static string? NormalizeXdKey(string? key)
     {
@@ -221,16 +241,27 @@ public sealed class XdCustomerSyncApplicationService(
         foreach (var customer in allXd)
         {
             if (!seenIds.Add(customer.Id))
+            {
                 duplicateIds.Add(customer.Id);
+            }
+
             var key = NormalizeXdKey(customer.Key);
             if (key is null)
+            {
                 continue;
+            }
+
             if (keyOwner.TryGetValue(key, out var existingId) && existingId != customer.Id)
+            {
                 duplicateKeys.Add(key);
+            }
             else
+            {
                 keyOwner[key] = customer.Id;
+            }
         }
-        return new(duplicateIds, duplicateKeys);
+
+        return new XdCustomerCollisions(duplicateIds, duplicateKeys);
     }
 
     private async Task<XdImportPlan> PlanXdImportAsync(
@@ -267,9 +298,13 @@ public sealed class XdCustomerSyncApplicationService(
             if (collisions.DuplicateIds.Contains(customer.Id))
             {
                 if (seenDuplicateIds.Add(customer.Id))
+                {
                     needsReview++;
+                }
+
                 continue;
             }
+
             var key = NormalizeXdKey(customer.Key);
             if (key is null || collisions.DuplicateKeys.Contains(key) || reservedKeys.Contains(key))
             {
@@ -291,7 +326,7 @@ public sealed class XdCustomerSyncApplicationService(
             );
         }
 
-        return new(toCreate, toLink, needsReview, linkedIds.Count);
+        return new XdImportPlan(toCreate, toLink, needsReview, linkedIds.Count);
     }
 
     private static void PlanSingleCustomer(
@@ -311,11 +346,18 @@ public sealed class XdCustomerSyncApplicationService(
         if (tax is null)
         {
             if (PhoneKey(customer.Phone) is { } phone && phones.Contains(phone))
+            {
                 needsReview++;
+            }
             else if (reservedKeys.Add(key))
+            {
                 toCreate.Add(customer);
+            }
             else
+            {
                 needsReview++;
+            }
+
             return;
         }
 
@@ -328,19 +370,26 @@ public sealed class XdCustomerSyncApplicationService(
         if (!byTax.TryGetValue(tax, out var match))
         {
             if (reservedKeys.Add(key))
+            {
                 toCreate.Add(customer);
+            }
             else
+            {
                 needsReview++;
+            }
+
             return;
         }
 
         if (match.Active && !match.Linked && reservedPatients.Add(match.PatientId) && reservedKeys.Add(key))
+        {
             toLink.Add((match, customer));
+        }
         else
+        {
             needsReview++;
+        }
     }
-
-    private sealed record XdContactTarget(XdContactLink Link, XdCustomer Customer);
 
     private static IReadOnlyList<XdContactTarget> KeepUnchangedTargets(
         IReadOnlyList<XdContactTarget> confirmed,
@@ -366,8 +415,9 @@ public sealed class XdCustomerSyncApplicationService(
         XdImportPlan plan,
         IReadOnlyList<(Patient Patient, ExternalCustomerReference Reference)> toAdd,
         IReadOnlyList<ExternalCustomerReference> toLink
-    ) =>
-        toAdd
+    )
+    {
+        return toAdd
             .Select(x => ToContactLink(x.Reference, x.Patient.Phone, x.Patient.Email))
             .Concat(
                 toLink.Select(
@@ -375,13 +425,24 @@ public sealed class XdCustomerSyncApplicationService(
                         ToContactLink(reference, plan.ToLink[i].Patient.Phone, plan.ToLink[i].Patient.Email)
                 )
             );
+    }
 
     private static XdContactLink ToContactLink(
         ExternalCustomerReference reference,
         string? phone,
         string? email
-    ) =>
-        new(reference.Id, reference.PatientId, reference.CustomerId, reference.CustomerKey, phone, email, []);
+    )
+    {
+        return new XdContactLink(
+            reference.Id,
+            reference.PatientId,
+            reference.CustomerId,
+            reference.CustomerKey,
+            phone,
+            email,
+            []
+        );
+    }
 
     private async Task<IReadOnlyList<XdContactTarget>> GetContactTargetsAsync(
         ClinicContext context,
@@ -403,8 +464,11 @@ public sealed class XdCustomerSyncApplicationService(
                 && !collisions.DuplicateKeys.Contains(key)
                 && string.Equals(key, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
             )
-                targets.Add(new(link, customer));
+            {
+                targets.Add(new XdContactTarget(link, customer));
+            }
         }
+
         return targets;
     }
 
@@ -416,7 +480,12 @@ public sealed class XdCustomerSyncApplicationService(
     )
     {
         using var hash = IncrementalHash.CreateHMAC(HashAlgorithmName.SHA256, ResolvePlanKey());
-        void Add(object value) => hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(value));
+
+        void Add(object value)
+        {
+            hash.AppendData(JsonSerializer.SerializeToUtf8Bytes(value));
+        }
+
         Add(
             new
             {
@@ -441,11 +510,20 @@ public sealed class XdCustomerSyncApplicationService(
                 var before = state.Fingerprint();
                 var action = state.Reconcile(app, fromXd, customer.SyncStamp, canWrite);
                 if (action == XdContactAction.TakeFromXd)
+                {
                     updates++;
+                }
+
                 if (action == XdContactAction.WriteToXd)
+                {
                     writes++;
+                }
+
                 if (action == XdContactAction.None && before == state.Fingerprint())
+                {
                     continue;
+                }
+
                 Add(
                     new
                     {
@@ -457,27 +535,28 @@ public sealed class XdCustomerSyncApplicationService(
                         App = app,
                         Xd = fromXd,
                         State = before,
-                        Version = existing?.Version,
+                        existing?.Version,
                         Action = action,
                     }
                 );
             }
         }
+
         return (updates, writes, Convert.ToHexString(hash.GetHashAndReset()));
     }
-
-    private static readonly XdContactField[] ContactFields = [XdContactField.Phone, XdContactField.Email];
 
     private static (XdContactState? State, string? App, string? Xd) ContactValues(
         XdContactLink link,
         XdCustomer customer,
         XdContactField field
-    ) =>
-        (
+    )
+    {
+        return (
             link.States.FirstOrDefault(x => x.Field == field),
             field == XdContactField.Phone ? link.Phone : link.Email,
             field == XdContactField.Phone ? customer.Phone : customer.Email
         );
+    }
 
     private async Task<(int Updated, int Written, int Issues)> SyncXdContactsAsync(
         ClinicContext context,
@@ -509,9 +588,13 @@ public sealed class XdCustomerSyncApplicationService(
                             ct
                         )
                     )
+                    {
                         updated++;
+                    }
+
                     continue;
                 }
+
                 if (action == XdContactAction.WriteToXd)
                 {
                     state.BeginWrite(fromXd, app!, customer.SyncStamp);
@@ -540,6 +623,7 @@ public sealed class XdCustomerSyncApplicationService(
                                 state.WriteRefused();
                                 break;
                         }
+
                         await xdLinks.SaveXdContactStatesAsync([state], ct);
                     }
                     catch (XdUnavailableException)
@@ -548,12 +632,17 @@ public sealed class XdCustomerSyncApplicationService(
                         // Stop writing for now, without giving up on what can still be read.
                         canWrite = false;
                     }
+
                     continue;
                 }
+
                 if (state.Fingerprint() != before)
+                {
                     changed.Add(state);
+                }
             }
         }
+
         await xdLinks.SaveXdContactStatesAsync(changed, ct);
         issues = (await xdLinks.XdContactIssuesAsync(context.ClinicId, ct)).Count;
         return (updated, written, issues);
@@ -590,7 +679,10 @@ public sealed class XdCustomerSyncApplicationService(
         {
             var key = NormalizeXdKey(c.Key);
             if (key is null)
+            {
                 continue;
+            }
+
             var patient = SafePatientFromXd(organizationId, c, now);
             var reference = new ExternalCustomerReference(
                 clinicId,
@@ -610,7 +702,11 @@ public sealed class XdCustomerSyncApplicationService(
     {
         var rawName = (customer.Name ?? "").Trim();
         var name =
-            rawName.Length > 0 ? (rawName.Length > 100 ? rawName[..100] : rawName) : $"Cliente {customer.Id}";
+            rawName.Length > 0
+                ? rawName.Length > 100
+                    ? rawName[..100]
+                    : rawName
+                : $"Cliente {customer.Id}";
 
         string? email = null;
         if (!string.IsNullOrWhiteSpace(customer.Email))
@@ -618,7 +714,7 @@ public sealed class XdCustomerSyncApplicationService(
             var trimmedEmail = customer.Email.Trim();
             if (
                 trimmedEmail.Length <= 254
-                && System.Net.Mail.MailAddress.TryCreate(trimmedEmail, out var parsed)
+                && MailAddress.TryCreate(trimmedEmail, out var parsed)
                 && parsed.Address == trimmedEmail
                 && parsed.Host.Contains('.')
             )
@@ -644,12 +740,34 @@ public sealed class XdCustomerSyncApplicationService(
         return new Patient(clinicId, name, now, email, phone, vat);
     }
 
-    private ExternalCustomerReference Reference(Guid clinic, Guid patient, XdCustomer customer) =>
-        new(clinic, patient, xd.ConnectionId, customer.Id, customer.Key, clock.GetUtcNow());
+    private ExternalCustomerReference Reference(Guid clinic, Guid patient, XdCustomer customer)
+    {
+        return new ExternalCustomerReference(
+            clinic,
+            patient,
+            xd.ConnectionId,
+            customer.Id,
+            customer.Key,
+            clock.GetUtcNow()
+        );
+    }
 
     private static void PageQuery(string? query, int page, int pageSize)
     {
         if (query?.Length > 100 || page is < 1 or > 10000 || pageSize is < 1 or > 100)
+        {
             throw new DomainException("Pesquisa ou paginação inválida.");
+        }
     }
+
+    private sealed record XdImportPlan(
+        List<XdCustomer> ToCreate,
+        List<(XdMatchCandidate Patient, XdCustomer Customer)> ToLink,
+        int NeedsReview,
+        int AlreadyLinked
+    );
+
+    private sealed record XdCustomerCollisions(HashSet<int> DuplicateIds, HashSet<string> DuplicateKeys);
+
+    private sealed record XdContactTarget(XdContactLink Link, XdCustomer Customer);
 }

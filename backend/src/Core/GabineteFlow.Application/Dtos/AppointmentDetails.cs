@@ -1,5 +1,3 @@
-using GabineteFlow.Domain.Entities;
-
 namespace GabineteFlow.Application.Dtos;
 
 public sealed record AppointmentContact(string? Phone, string? Email);

@@ -10,6 +10,7 @@ public interface IOnlineBookingPhotoRepository
     Task<OnlineBookingPhoto?> GetAsync(Guid clinic, Guid practitioner, CancellationToken ct);
     Task SaveAsync(OnlineBookingPhoto photo, bool isNew, ClinicContext context, CancellationToken ct);
     Task<OnlineBookingCoverPhoto?> GetCoverAsync(Guid clinic, CancellationToken ct);
+
     Task SaveCoverAsync(
         OnlineBookingCoverPhoto photo,
         bool isNew,

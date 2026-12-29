@@ -190,7 +190,10 @@ public sealed class AdminLoggingSecurityTests
         // ExecuteAsync may run on a background thread: wait for the first cycle, then stop before the next.
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (!logger.Invocations.Any(x => x.Method.Name == "Log") && DateTime.UtcNow < deadline)
+        {
             await Task.Delay(20);
+        }
+
         await processor.StopAsync(default);
 
         AssertSafeLogs(logger);

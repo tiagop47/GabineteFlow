@@ -6,11 +6,13 @@ namespace GabineteFlow.Infrastructure.Configuration;
 
 public sealed class ErasedXdCustomerConfiguration : IEntityTypeConfiguration<ErasedXdCustomer>
 {
-    public void Configure(EntityTypeBuilder<ErasedXdCustomer> builder) =>
+    public void Configure(EntityTypeBuilder<ErasedXdCustomer> builder)
+    {
         builder.HasKey(x => new
         {
             x.OrganizationId,
             x.ConnectionId,
             x.CustomerId,
         });
+    }
 }

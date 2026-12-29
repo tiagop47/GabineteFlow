@@ -8,8 +8,9 @@ public static class InternalReadiness
 {
     public const string Path = "/health/internal-ready";
 
-    public static IApplicationBuilder UseInternalReadiness(this IApplicationBuilder app) =>
-        app.Use(
+    public static IApplicationBuilder UseInternalReadiness(this IApplicationBuilder app)
+    {
+        return app.Use(
             async (http, next) =>
             {
                 if (!http.Request.Path.Equals(Path, StringComparison.OrdinalIgnoreCase))
@@ -17,6 +18,7 @@ public static class InternalReadiness
                     await next();
                     return;
                 }
+
                 http.Response.Headers.CacheControl = "no-store";
                 // Check the actual peer before forwarded headers can replace it with an asserted address.
                 if (
@@ -28,6 +30,7 @@ public static class InternalReadiness
                     http.Response.StatusCode = 404;
                     return;
                 }
+
                 try
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted);
@@ -41,4 +44,5 @@ public static class InternalReadiness
                 }
             }
         );
+    }
 }

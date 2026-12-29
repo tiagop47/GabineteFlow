@@ -5,8 +5,9 @@ namespace GabineteFlow.Infrastructure;
 
 public sealed class DesignTimeFactory : IDesignTimeDbContextFactory<ApplicationDbContext>
 {
-    public ApplicationDbContext CreateDbContext(string[] args) =>
-        new(
+    public ApplicationDbContext CreateDbContext(string[] args)
+    {
+        return new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql(
                     Environment.GetEnvironmentVariable("ConnectionStrings__Clinic")
@@ -14,4 +15,5 @@ public sealed class DesignTimeFactory : IDesignTimeDbContextFactory<ApplicationD
                 )
                 .Options
         );
+    }
 }

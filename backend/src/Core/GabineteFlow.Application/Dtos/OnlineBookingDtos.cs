@@ -173,8 +173,10 @@ public sealed record PublicHomeEquipment(
     bool InMaintenance = false
 );
 
-/// <summary>Anonymous homepage of one clinic. Hidden sections arrive empty (or null) from the server; never
-/// prices, patients, appointments, notes, staff contacts or unpublished/inactive items.</summary>
+/// <summary>
+///     Anonymous homepage of one clinic. Hidden sections arrive empty (or null) from the server; never
+///     prices, patients, appointments, notes, staff contacts or unpublished/inactive items.
+/// </summary>
 public sealed record PublicHomePage(
     string ClinicName,
     string Slug,
@@ -195,8 +197,10 @@ public sealed record PublicHomePage(
     bool HasOtherStores = false
 );
 
-/// <summary>One published store of the installation chooser (/lojas). Only fields already public on
-/// /g/:slug: never prices, patients, staff contacts or internal identifiers.</summary>
+/// <summary>
+///     One published store of the installation chooser (/lojas). Only fields already public on
+///     /g/:slug: never prices, patients, staff contacts or internal identifiers.
+/// </summary>
 public sealed record PublicStoreItem(
     string Slug,
     string Name,
@@ -308,8 +312,10 @@ public sealed record PortalBookingRequest(
     PortalPreIntakeStatus PreIntakeStatus = PortalPreIntakeStatus.None
 );
 
-/// <summary>Pre-intake state shown in the portal list; only Submitted and Revoked are ever reported
-/// (Anonymized/Purged rows expose no portal state).</summary>
+/// <summary>
+///     Pre-intake state shown in the portal list; only Submitted and Revoked are ever reported
+///     (Anonymized/Purged rows expose no portal state).
+/// </summary>
 public enum PortalPreIntakeStatus
 {
     None,
@@ -324,8 +330,10 @@ public sealed record PortalBookingRequests(
     bool PreIntakeEnabled = false
 );
 
-/// <summary>One usable session pack of a patient the portal owner is bound to. No prices, ledger
-/// reasons or clinical data; ExpiringSoon marks packs expiring within 14 days.</summary>
+/// <summary>
+///     One usable session pack of a patient the portal owner is bound to. No prices, ledger
+///     reasons or clinical data; ExpiringSoon marks packs expiring within 14 days.
+/// </summary>
 public sealed record PortalSessionPackView(
     Guid Id,
     string PackName,
@@ -337,8 +345,10 @@ public sealed record PortalSessionPackView(
     bool ExpiringSoon
 );
 
-/// <summary>Patient-facing view of the clinical pre-intake of one own online request. Clinical fields are
-/// populated only while Status is Submitted.</summary>
+/// <summary>
+///     Patient-facing view of the clinical pre-intake of one own online request. Clinical fields are
+///     populated only while Status is Submitted.
+/// </summary>
 public sealed record PortalPreIntakeView(
     Guid AppointmentId,
     string Status,

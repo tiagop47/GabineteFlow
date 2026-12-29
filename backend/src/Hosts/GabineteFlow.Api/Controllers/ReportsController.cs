@@ -1,7 +1,6 @@
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -22,10 +21,15 @@ public sealed class ReportsController(
         [FromQuery] string from,
         [FromQuery] string to,
         CancellationToken ct
-    ) => Ok(await reports.GetActivityReportAsync(context.ClinicId, from, to, ct));
+    )
+    {
+        return Ok(await reports.GetActivityReportAsync(context.ClinicId, from, to, ct));
+    }
 
-    /// <summary>Resumo do dia para o líder (receita por origem, sessões e valores por cliente).
-    /// Só Admin; os totais usam a mesma base do resumo de caixa do dia.</summary>
+    /// <summary>
+    ///     Resumo do dia para o líder (receita por origem, sessões e valores por cliente).
+    ///     Só Admin; os totais usam a mesma base do resumo de caixa do dia.
+    /// </summary>
     [HttpGet("daily-summary")]
     [Authorize(Policy = "Admin")]
     public async Task<ActionResult<DailySummaryReport>> GetDailySummary(
@@ -41,5 +45,8 @@ public sealed class ReportsController(
     public async Task<ActionResult<BlindCashCloseResult>> BlindClose(
         [FromBody] BlindCashCloseRequest request,
         CancellationToken ct
-    ) => Ok(await cashRegister.PerformBlindCashCloseAsync(context, request, ct));
+    )
+    {
+        return Ok(await cashRegister.PerformBlindCashCloseAsync(context, request, ct));
+    }
 }

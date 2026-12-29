@@ -169,38 +169,49 @@ public sealed class OutboxCommunicationsTests
         // The real HTTP safety barrier of both APIs: every IHttpClientFactory client refuses before sending.
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<Microsoft.Extensions.Configuration.IConfiguration>(config);
+        services.AddSingleton<IConfiguration>(config);
         services.AddExternalHttpSafety();
-        services.AddHttpClient(GabineteFlow.Communications.ResendEmailGateway.HttpClientName);
+        services.AddHttpClient(ResendEmailGateway.HttpClientName);
         using var provider = services.BuildServiceProvider();
         var factory = provider.GetRequiredService<IHttpClientFactory>();
         var sms = new UsenditSmsGateway(factory, config, NullLogger<UsenditSmsGateway>.Instance);
         var email = new ResendEmailGateway(factory, config, logger: NullLogger<ResendEmailGateway>.Instance);
         var id = Guid.NewGuid();
 
-        var smsResult = await sms.SendAsync(new(id, "+351900000000", "Never send", "Gabinete"), default);
+        var smsResult = await sms.SendAsync(
+            new SmsSubmission(id, "+351900000000", "Never send", "Gabinete"),
+            default
+        );
         var emailResult = await email.SendAsync(
-            new(id, "nobody@example.invalid", null, "Never send", "Never send", "Gabinete", Guid.NewGuid()),
+            new EmailSubmission(
+                id,
+                "nobody@example.invalid",
+                null,
+                "Never send",
+                "Never send",
+                "Gabinete",
+                Guid.NewGuid()
+            ),
             default
         );
         var reconciled = await sms.ReconcileAsync(id, default);
 
         var expected = configured ? "external_http_blocked" : null;
-        Assert.Equal(GabineteFlow.Communications.DeliveryOutcome.NotAttempted, smsResult.Outcome);
-        Assert.Equal(GabineteFlow.Communications.DeliveryOutcome.NotAttempted, emailResult.Outcome);
+        Assert.Equal(DeliveryOutcome.NotAttempted, smsResult.Outcome);
+        Assert.Equal(DeliveryOutcome.NotAttempted, emailResult.Outcome);
         Assert.Null(smsResult.MessageId);
         Assert.Null(emailResult.MessageId);
         Assert.Equal(expected ?? "usendit_not_configured", smsResult.ErrorCode);
         Assert.Equal(expected ?? "resend_not_configured", emailResult.ErrorCode);
         // Reconciliation never turns "could not ask" into a verdict.
-        Assert.Equal(GabineteFlow.Communications.DeliveryOutcome.Unknown, reconciled.Outcome);
+        Assert.Equal(DeliveryOutcome.Unknown, reconciled.Outcome);
     }
 
     [Fact]
     public async Task Disabled_worker_never_claims_rows_or_calls_providers_even_under_parallel_invocations()
     {
         var scopes = new Mock<IServiceScopeFactory>(MockBehavior.Strict);
-        var gate = new Mock<GabineteFlow.Communications.IDeliveryGate>();
+        var gate = new Mock<IDeliveryGate>();
         gate.SetupGet(x => x.SendingEnabled).Returns(false);
         var config = new ConfigurationBuilder().Build();
         using var worker = new OutboxProcessor(

@@ -1,6 +1,3 @@
-using System.Data;
-using System.Text.Json;
-using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
@@ -9,8 +6,6 @@ using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
@@ -25,23 +20,33 @@ internal sealed class OnlineBookingProposalsStore(
 {
     private ISlotRepository Slots => slots ?? new SlotRepository(db, new AgendaAccessContext());
 
-    private DateTimeOffset FreshNow(DateTimeOffset initial) =>
-        OnlineBookingRepository.FreshNow(clock, initial);
+    private DateTimeOffset FreshNow(DateTimeOffset initial)
+    {
+        return OnlineBookingRepository.FreshNow(clock, initial);
+    }
 
-    private Task RequireActiveEstablishmentAsync(Guid clinic, CancellationToken ct) =>
-        OnlineBookingRepository.RequireActiveEstablishmentAsync(db, clinic, ct);
+    private Task RequireActiveEstablishmentAsync(Guid clinic, CancellationToken ct)
+    {
+        return OnlineBookingRepository.RequireActiveEstablishmentAsync(db, clinic, ct);
+    }
 
     private Task<PendingOnlineRequest> ProjectPendingSingleAsync(
         Guid clinic,
         Guid appointmentId,
         CancellationToken ct
-    ) => pending.ProjectPendingSingleAsync(clinic, appointmentId, ct);
+    )
+    {
+        return pending.ProjectPendingSingleAsync(clinic, appointmentId, ct);
+    }
 
     private Task<IReadOnlyList<PendingOnlineRequest>> WithPossibleDuplicatesAsync(
         Guid clinic,
         List<PendingOnlineRequest> items,
         CancellationToken ct
-    ) => pending.WithPossibleDuplicatesAsync(clinic, items, ct);
+    )
+    {
+        return pending.WithPossibleDuplicatesAsync(clinic, items, ct);
+    }
 
     private Task<PortalBookingRequest> ProjectPortalRequestAsync(
         PublicBookingTarget target,
@@ -49,14 +54,18 @@ internal sealed class OnlineBookingProposalsStore(
         Guid appointmentId,
         DateTimeOffset now,
         CancellationToken ct
-    ) => portal.ProjectPortalRequestAsync(target, ownerId, appointmentId, now, ct);
+    )
+    {
+        return portal.ProjectPortalRequestAsync(target, ownerId, appointmentId, now, ct);
+    }
 
     public Task<OnlineRequestSlotTarget?> GetProposalSlotTargetAsync(
         Guid clinic,
         Guid appointmentId,
         CancellationToken ct
-    ) =>
-        db
+    )
+    {
+        return db
             .Appointments.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Id == appointmentId)
             .Select(x => new OnlineRequestSlotTarget(
@@ -76,6 +85,7 @@ internal sealed class OnlineBookingProposalsStore(
                 )
             ))
             .SingleOrDefaultAsync(ct);
+    }
 
     public async Task<PendingOnlineRequest> ProposeAsync(
         ClinicContext context,
@@ -97,7 +107,7 @@ internal sealed class OnlineBookingProposalsStore(
         var isReplacement = appointment.ProposalStatus == AppointmentProposalStatus.Proposed;
         appointment.ProposeAlternative(utcStart, utcEnd, now);
         db.AuditEntries.Add(
-            new(
+            new AuditEntry(
                 context.ClinicId,
                 context.ActorId,
                 isReplacement ? "Appointment.ProposalReplaced" : "Appointment.Proposed",
@@ -242,23 +252,37 @@ internal sealed class OnlineBookingProposalsStore(
             (appointment.PendingApproval && (!effectiveExpiresAt.HasValue || effectiveExpiresAt.Value <= now))
             || appointment.ProposalStatus == AppointmentProposalStatus.Expired
         )
+        {
             throw new ConflictException(
                 "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );
+        }
+
         if (appointment.Version != version)
+        {
             throw new StaleVersionException();
+        }
+
         if (
             appointment.Origin != "Online"
             || !appointment.PendingApproval
             || appointment.Status != AppointmentStatus.Scheduled
         )
+        {
             throw new ConflictException("Este pedido já não aceita contrapropostas.");
+        }
+
         if (!Appointment.HasPortalRequestOwner(appointment.PortalRequestOwnerId) || patient.IsAnonymized)
+        {
             throw new ConflictException(
                 "Apenas pedidos associados à Área de cliente aceitam contrapropostas."
             );
+        }
+
         if (!patient.Active)
+        {
             throw new ConflictException("O cliente encontra-se inativo ou anonimizado.");
+        }
 
         return appointment;
     }
@@ -275,22 +299,35 @@ internal sealed class OnlineBookingProposalsStore(
             .OnlineBookingSettings.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
         if (settings is null || !settings.Enabled)
+        {
             throw new ConflictException("A marcação online não está ativa neste gabinete.");
+        }
+
         if (!settings.ServiceIds.Contains(appointment.ServiceId))
+        {
             throw new ConflictException("Este serviço já não está disponível para marcação online.");
+        }
 
         var earliest = now.AddHours(settings.MinNoticeHours);
         var latest = now.AddDays(settings.MaxDaysAhead);
         if (utcStart < earliest || utcStart > latest)
+        {
             throw new ConflictException("Esse horário está fora da janela configurada para marcação online.");
+        }
 
         var service = await db
             .Services.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == appointment.ServiceId && x.Active, ct);
         if (service is null)
+        {
             throw new ConflictException("Este serviço já não está ativo.");
+        }
+
         if (service.EquipmentId != appointment.EquipmentId)
+        {
             throw new ConflictException("A máquina associada a este serviço foi alterada.");
+        }
+
         return utcStart.AddMinutes(service.DurationMinutes);
     }
 
@@ -306,9 +343,14 @@ internal sealed class OnlineBookingProposalsStore(
         await EquipmentBooking.GetCleanupMinutesAsync(db, clinic, appointment.EquipmentId, ct);
         await EnsureProposalPractitionerActiveAsync(clinic, appointment.PractitionerId, ct);
         if (staff is { Active: false })
+        {
             throw new ConflictException("O colaborador está inativo.");
+        }
+
         if (!await HasPublishedProposalHoursAsync(clinic, appointment.PractitionerId, ct))
+        {
             throw new ConflictException("O profissional não tem horário publicado para marcação online.");
+        }
 
         await EnsurePublishedSlotAvailableAsync(clinic, appointment, utcStart, utcEnd, ct);
         if (
@@ -330,7 +372,9 @@ internal sealed class OnlineBookingProposalsStore(
                     ct
                 )
         )
+        {
             throw new ConflictException("Este cliente já tem outra marcação neste horário na organização.");
+        }
     }
 
     private async Task<StaffMember?> LockOwnedProposalScheduleAsync(
@@ -365,7 +409,10 @@ internal sealed class OnlineBookingProposalsStore(
         // Revalidate ownership, anonymization, license and page state under locks.
         var appointment = await PortalProposalAppointments(target, appointmentId).SingleOrDefaultAsync(ct);
         if (appointment is null || appointment.PortalRequestOwnerId != ownerId)
+        {
             throw new NotFoundException();
+        }
+
         var patient = await db
             .Patients.AsNoTracking()
             .SingleOrDefaultAsync(
@@ -373,23 +420,33 @@ internal sealed class OnlineBookingProposalsStore(
                 ct
             );
         if (patient is null || patient.IsAnonymized)
+        {
             throw new NotFoundException();
+        }
+
         if (!await isLicensed(ct))
+        {
             throw new NotFoundException();
+        }
+
         var settings = await db
             .OnlineBookingSettings.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == target.ClinicId, ct);
         if (settings is null || !settings.Enabled)
+        {
             throw new NotFoundException();
+        }
 
         return (appointment, patient, settings);
     }
 
-    private static bool HasAcceptedProposal(Appointment appointment, int proposalVersion) =>
-        appointment.ProposalStatus == AppointmentProposalStatus.Accepted
-        && appointment.ProposalVersion == proposalVersion
-        && appointment.ProposalActor == "Patient"
-        && !appointment.PendingApproval;
+    private static bool HasAcceptedProposal(Appointment appointment, int proposalVersion)
+    {
+        return appointment.ProposalStatus == AppointmentProposalStatus.Accepted
+            && appointment.ProposalVersion == proposalVersion
+            && appointment.ProposalActor == "Patient"
+            && !appointment.PendingApproval;
+    }
 
     private async Task<DateTimeOffset> ApplyProposalAcceptanceAsync(
         Guid clinic,
@@ -404,7 +461,9 @@ internal sealed class OnlineBookingProposalsStore(
     {
         var (proposedStart, proposedEnd) = GetAcceptableProposalInterval(appointment, proposalVersion, now);
         if (!patient.Active)
+        {
             throw new ConflictException("A ficha do cliente encontra-se inativa.");
+        }
 
         var cleanupMinutes = await GetProposalAcceptanceCleanupAsync(
             clinic,
@@ -417,17 +476,26 @@ internal sealed class OnlineBookingProposalsStore(
         if (staff is not null)
         {
             if (!staff.Active)
+            {
                 throw new ConflictException("O colaborador está inativo.");
+            }
+
             appointment.AssignStaff(staff.OrganizationId, staff.Id);
         }
+
         if (!await HasPublishedProposalHoursAsync(clinic, appointment.PractitionerId, ct))
+        {
             throw new ConflictException("A disponibilidade publicada mudou. Escolha outro horário.");
+        }
 
         await EnsurePublishedSlotAvailableAsync(clinic, appointment, proposedStart, proposedEnd, ct);
 
         now = FreshNow(now);
         if (appointment.ProposalExpiresAt!.Value <= now || proposedStart <= now)
+        {
             throw new ConflictException("O prazo desta proposta terminou.");
+        }
+
         appointment.AcceptProposal(proposalVersion, now);
         appointment.SetEquipmentCleanup(cleanupMinutes);
         if (staff is not null)
@@ -435,8 +503,11 @@ internal sealed class OnlineBookingProposalsStore(
             await StaffConcurrency.EnsureAvailableAsync(db, appointment, staff, ct);
             now = FreshNow(now);
             if (appointment.ProposalExpiresAt!.Value <= now || proposedStart <= now)
+            {
                 throw new ConflictException("O prazo desta proposta terminou.");
+            }
         }
+
         return now;
     }
 
@@ -451,19 +522,31 @@ internal sealed class OnlineBookingProposalsStore(
             || appointment.Status != AppointmentStatus.Scheduled
             || appointment.ProposalStatus != AppointmentProposalStatus.Proposed
         )
+        {
             throw new ConflictException("Esta proposta já não pode ser aceite.");
+        }
+
         if (appointment.ProposalVersion != proposalVersion)
+        {
             throw new ConflictException("Esta proposta foi substituída por outra mais recente.");
+        }
+
         if (
             !appointment.ProposedStartsAt.HasValue
             || !appointment.ProposedEndsAt.HasValue
             || !appointment.ProposalExpiresAt.HasValue
         )
+        {
             throw new ConflictException("Esta proposta já não pode ser aceite.");
+        }
+
         var proposedStart = appointment.ProposedStartsAt.Value;
         var proposedEnd = appointment.ProposedEndsAt.Value;
         if (appointment.ProposalExpiresAt.Value <= now || proposedStart <= now)
+        {
             throw new ConflictException("O prazo desta proposta terminou.");
+        }
+
         return (proposedStart, proposedEnd);
     }
 
@@ -476,16 +559,28 @@ internal sealed class OnlineBookingProposalsStore(
     )
     {
         if (!settings.ServiceIds.Contains(appointment.ServiceId))
+        {
             throw new ConflictException("Este serviço já não está disponível para marcação online.");
+        }
+
         var service = await db
             .Services.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == appointment.ServiceId && x.Active, ct);
         if (service is null)
+        {
             throw new ConflictException("Este serviço já não está ativo.");
+        }
+
         if (service.EquipmentId != appointment.EquipmentId)
+        {
             throw new ConflictException("As condições do serviço foram alteradas. Escolha outro horário.");
+        }
+
         if (proposedDuration != TimeSpan.FromMinutes(service.DurationMinutes))
+        {
             throw new ConflictException("A duração do serviço foi alterada. Escolha outro horário.");
+        }
+
         return await EquipmentBooking.GetCleanupMinutesAsync(db, clinic, appointment.EquipmentId, ct);
     }
 
@@ -497,7 +592,9 @@ internal sealed class OnlineBookingProposalsStore(
         CancellationToken ct
     )
     {
-        db.AuditEntries.Add(new(clinic, ownerId, "Appointment.ProposalAccepted", appointmentId, now));
+        db.AuditEntries.Add(
+            new AuditEntry(clinic, ownerId, "Appointment.ProposalAccepted", appointmentId, now)
+        );
         try
         {
             await db.SaveChangesAsync(ct);
@@ -517,27 +614,16 @@ internal sealed class OnlineBookingProposalsStore(
         string ownerId,
         Guid appointmentId,
         CancellationToken ct
-    ) =>
-        AppointmentScheduleLocks.AcquireAsync(
+    )
+    {
+        return AppointmentScheduleLocks.AcquireAsync(
             db,
             target.ClinicId,
             OwnedProposalAppointments(target, ownerId, appointmentId),
             AppointmentScheduleOperation.DeclineProposal,
             ct
         );
-
-    private sealed record ProposalDeclineState(
-        Guid Id,
-        Guid PatientId,
-        string? PortalRequestOwnerId,
-        bool PendingApproval,
-        AppointmentStatus Status,
-        int Version,
-        AppointmentProposalStatus ProposalStatus,
-        int ProposalVersion,
-        DateTimeOffset? ProposalExpiresAt,
-        string? ProposalActor
-    );
+    }
 
     private async Task<ProposalDeclineState> LoadProposalForDeclineAsync(
         PublicBookingTarget target,
@@ -562,7 +648,10 @@ internal sealed class OnlineBookingProposalsStore(
             ))
             .SingleOrDefaultAsync(ct);
         if (appointment is null || appointment.PortalRequestOwnerId != ownerId)
+        {
             throw new NotFoundException();
+        }
+
         return appointment;
     }
 
@@ -579,9 +668,15 @@ internal sealed class OnlineBookingProposalsStore(
             .Select(x => new { x.IsAnonymized })
             .SingleOrDefaultAsync(ct);
         if (patient is null || patient.IsAnonymized)
+        {
             throw new NotFoundException();
+        }
+
         if (!await isLicensed(ct))
+        {
             throw new NotFoundException();
+        }
+
         var publicAccess = await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
             join profile in db.PublicProfiles.AsNoTracking()
@@ -594,15 +689,19 @@ internal sealed class OnlineBookingProposalsStore(
             select settings.ClinicId
         ).AnyAsync(ct);
         if (!publicAccess)
+        {
             throw new NotFoundException();
+        }
     }
 
-    private static bool HasDeclinedProposal(ProposalDeclineState appointment, int proposalVersion) =>
-        appointment.ProposalStatus == AppointmentProposalStatus.Declined
-        && appointment.ProposalVersion == proposalVersion
-        && appointment.ProposalActor == "Patient"
-        && !appointment.PendingApproval
-        && appointment.Status == AppointmentStatus.Cancelled;
+    private static bool HasDeclinedProposal(ProposalDeclineState appointment, int proposalVersion)
+    {
+        return appointment.ProposalStatus == AppointmentProposalStatus.Declined
+            && appointment.ProposalVersion == proposalVersion
+            && appointment.ProposalActor == "Patient"
+            && !appointment.PendingApproval
+            && appointment.Status == AppointmentStatus.Cancelled;
+    }
 
     private DateTimeOffset ValidateProposalDecline(
         ProposalDeclineState appointment,
@@ -615,12 +714,20 @@ internal sealed class OnlineBookingProposalsStore(
             || appointment.Status != AppointmentStatus.Scheduled
             || appointment.ProposalStatus != AppointmentProposalStatus.Proposed
         )
+        {
             throw new ConflictException("Esta proposta já não pode ser recusada.");
+        }
+
         if (appointment.ProposalVersion != proposalVersion)
+        {
             throw new ConflictException("Esta proposta foi substituída por outra mais recente.");
+        }
+
         now = FreshNow(now);
         if (!appointment.ProposalExpiresAt.HasValue || appointment.ProposalExpiresAt.Value <= now)
+        {
             throw new ConflictException("O prazo desta proposta terminou.");
+        }
 
         return now;
     }
@@ -659,33 +766,36 @@ internal sealed class OnlineBookingProposalsStore(
                 ct
             );
         if (updated != 1)
+        {
             throw new ConflictException("Esta proposta foi alterada concorrentemente ou expirou.");
+        }
 
         db.AuditEntries.Add(
-            new(target.ClinicId, ownerId, "Appointment.ProposalDeclined", appointmentId, now)
+            new AuditEntry(target.ClinicId, ownerId, "Appointment.ProposalDeclined", appointmentId, now)
         );
         await db.SaveChangesAsync(ct);
     }
 
-    private IQueryable<Appointment> PortalProposalAppointments(
-        PublicBookingTarget target,
-        Guid appointmentId
-    ) =>
-        db.Appointments.Where(x =>
+    private IQueryable<Appointment> PortalProposalAppointments(PublicBookingTarget target, Guid appointmentId)
+    {
+        return db.Appointments.Where(x =>
             x.ClinicId == target.ClinicId
             && x.OrganizationId == target.OrganizationId
             && x.Id == appointmentId
             && x.Origin == "Online"
         );
+    }
 
     private IQueryable<Appointment> OwnedProposalAppointments(
         PublicBookingTarget target,
         string ownerId,
         Guid appointmentId
-    ) =>
-        PortalProposalAppointments(target, appointmentId)
+    )
+    {
+        return PortalProposalAppointments(target, appointmentId)
             .AsNoTracking()
             .Where(x => x.PortalRequestOwnerId == ownerId);
+    }
 
     private async Task EnsureProposalPractitionerActiveAsync(
         Guid clinic,
@@ -694,15 +804,14 @@ internal sealed class OnlineBookingProposalsStore(
     )
     {
         if (!await TeamPractitioners.Active(db, clinic).AnyAsync(x => x.Id == practitionerId, ct))
+        {
             throw new ConflictException("O profissional já não está disponível para marcação online.");
+        }
     }
 
-    private Task<bool> HasPublishedProposalHoursAsync(
-        Guid clinic,
-        Guid practitionerId,
-        CancellationToken ct
-    ) =>
-        db.PractitionerAvailability.AnyAsync(
+    private Task<bool> HasPublishedProposalHoursAsync(Guid clinic, Guid practitionerId, CancellationToken ct)
+    {
+        return db.PractitionerAvailability.AnyAsync(
             x =>
                 x.ClinicId == clinic
                 && x.PractitionerId == practitionerId
@@ -710,6 +819,7 @@ internal sealed class OnlineBookingProposalsStore(
                 && x.WindowsJson != "[]",
             ct
         );
+    }
 
     private async Task EnsurePublishedSlotAvailableAsync(
         Guid clinic,
@@ -735,12 +845,16 @@ internal sealed class OnlineBookingProposalsStore(
         {
             throw new ConflictException("Este horário deixou de estar disponível. Escolha outro.");
         }
+
         if (!result.Items.Any(slot => slot.StartsAt == start && slot.EndsAt == end))
+        {
             throw new ConflictException("Esse horário acabou de ser ocupado ou deixou de estar disponível.");
+        }
     }
 
-    private static string ProposalConflictMessage(DbUpdateException exception) =>
-        (exception.InnerException as PostgresException)?.ConstraintName switch
+    private static string ProposalConflictMessage(DbUpdateException exception)
+    {
+        return (exception.InnerException as PostgresException)?.ConstraintName switch
         {
             "appointment_patient_overlap" =>
                 "Já tem outra marcação neste horário na organização. Escolha outro horário.",
@@ -749,4 +863,18 @@ internal sealed class OnlineBookingProposalsStore(
             "appointment_equipment_overlap" => "A máquina deste serviço já está ocupada neste horário.",
             _ => "Este horário acabou de ser ocupado. Escolha outro horário.",
         };
+    }
+
+    private sealed record ProposalDeclineState(
+        Guid Id,
+        Guid PatientId,
+        string? PortalRequestOwnerId,
+        bool PendingApproval,
+        AppointmentStatus Status,
+        int Version,
+        AppointmentProposalStatus ProposalStatus,
+        int ProposalVersion,
+        DateTimeOffset? ProposalExpiresAt,
+        string? ProposalActor
+    );
 }

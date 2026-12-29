@@ -9,6 +9,7 @@ using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.Abstractions;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -90,13 +91,7 @@ public sealed partial class BusinessRuleSecurityTests
             member.Id,
             machineOnly: true
         );
-        await SeedTeamBooking(
-            world.SecondClinic,
-            secondProfile,
-            start.AddMinutes(20),
-            member.Id,
-            pending: true
-        );
+        await SeedTeamBooking(world.SecondClinic, secondProfile, start.AddMinutes(20), member.Id, true);
 
         var path = $"/api/team/members/{member.Id}";
         using var changed = await Send(
@@ -183,7 +178,7 @@ public sealed partial class BusinessRuleSecurityTests
         var employee = await Employee(world, leader);
         var start = DateTimeOffset.UtcNow.AddDays(2);
         await SeedTeamBooking(world.Clinic, employee.Practitioner, start, employee.Member.Id);
-        var pending = await SeedTeamBooking(world.SecondClinic, null, start, null, pending: true);
+        var pending = await SeedTeamBooking(world.SecondClinic, null, start, null, true);
 
         using var assigned = await Send(
             leader,
@@ -204,7 +199,7 @@ public sealed partial class BusinessRuleSecurityTests
     {
         await using var world = await CreateWorld();
         using var leader = await Login(world);
-        var employee = await Employee(world, leader, transfer: 15);
+        var employee = await Employee(world, leader, 15);
         using var assignment = await Send(
             leader,
             HttpMethod.Put,
@@ -292,7 +287,10 @@ public sealed partial class BusinessRuleSecurityTests
             // loads list StaffMemberId as a column; only the conflict SELECT filters on it.
             var sql = command.CommandText.TrimStart();
             if (!sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            {
                 return false;
+            }
+
             sql = sql.Replace(" ", "", StringComparison.Ordinal);
             return sql.Contains("\"Appointments\"", StringComparison.Ordinal)
                 && sql.Contains("\"StaffMemberId\"=@", StringComparison.Ordinal);
@@ -351,8 +349,11 @@ public sealed partial class BusinessRuleSecurityTests
         var profile = await SeedTeamBooking(world.SecondClinic, null, start, null);
         var profileId = profile.PractitionerId;
         for (var i = 1; i < 10; i++)
+        {
             await SeedTeamBooking(world.SecondClinic, profileId, start.AddHours(2 * i), null);
-        await SeedTeamBooking(world.SecondClinic, profileId, start.AddHours(20), null, pending: true);
+        }
+
+        await SeedTeamBooking(world.SecondClinic, profileId, start.AddHours(20), null, true);
         await SeedTeamBooking(world.SecondClinic, profileId, start.AddHours(22), null, machineOnly: true);
 
         var counter = new StaffConflictQueryCounter();
@@ -362,7 +363,11 @@ public sealed partial class BusinessRuleSecurityTests
             )
         );
         using var client = observed.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
         using var login = await Send(
@@ -401,7 +406,7 @@ public sealed partial class BusinessRuleSecurityTests
     {
         await using var world = await CreateWorld();
         using var leader = await Login(world);
-        var employee = await Employee(world, leader, transfer: 30);
+        var employee = await Employee(world, leader, 30);
         var start = DateTimeOffset.UtcNow.AddDays(2);
         await SeedTeamBooking(world.Clinic, employee.Practitioner, start, employee.Member.Id);
 
@@ -449,7 +454,7 @@ public sealed partial class BusinessRuleSecurityTests
     {
         await using var world = await CreateWorld();
         using var leader = await Login(world);
-        var employee = await Employee(world, leader, transfer: 30);
+        var employee = await Employee(world, leader, 30);
         var start = DateTimeOffset.UtcNow.AddDays(2);
         await SeedTeamBooking(world.Clinic, employee.Practitioner, start, employee.Member.Id);
 
@@ -471,7 +476,10 @@ public sealed partial class BusinessRuleSecurityTests
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         foreach (var booking in new[] { first, second, conflicting })
+        {
             Assert.Null((await db.Appointments.SingleAsync(x => x.Id == booking.Id)).StaffMemberId);
+        }
+
         Assert.False(
             await db.PractitionerStaffLinks.AnyAsync(x =>
                 x.ClinicId == world.SecondClinic
@@ -486,7 +494,7 @@ public sealed partial class BusinessRuleSecurityTests
     {
         await using var world = await CreateWorld();
         using var leader = await Login(world);
-        var employee = await Employee(world, leader, transfer: 30);
+        var employee = await Employee(world, leader, 30);
         var start = DateTimeOffset.UtcNow.AddDays(2);
         // 45-minute clinic-A booking ends at start+45; a SecondClinic booking at start+75 leaves
         // exactly the 30-minute buffer, and the half-open check must accept it.
@@ -537,7 +545,7 @@ public sealed partial class BusinessRuleSecurityTests
         // The 30-minute buffer widens the batched candidate window without changing the
         // same-clinic overlap bounds, so the exact-boundary candidate is loaded and the
         // half-open comparison itself decides.
-        var employee = await Employee(world, leader, transfer: 30);
+        var employee = await Employee(world, leader, 30);
         // Whole-second start: PostgreSQL keeps microseconds, so sub-second ticks would make
         // the in-memory booking ends differ from the DB-truncated candidate starts.
         var now = DateTimeOffset.UtcNow.AddDays(2);
@@ -612,11 +620,20 @@ public sealed partial class BusinessRuleSecurityTests
             null
         );
         if (machineOnly)
+        {
             appointment.SetEquipmentCleanup(cleanup);
+        }
+
         if (staffId is Guid member)
+        {
             appointment.AssignStaff(organization, member);
+        }
+
         if (pending)
+        {
             appointment.MarkOnlineRequest();
+        }
+
         db.AddRange(patient, service, appointment);
         await db.SaveChangesAsync();
         return appointment;
