@@ -55,6 +55,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<SessionPackTemplate> SessionPackTemplates => Set<SessionPackTemplate>();
     public DbSet<PatientSessionPack> PatientSessionPacks => Set<PatientSessionPack>();
     public DbSet<SessionPackLedgerEntry> SessionPackLedgerEntries => Set<SessionPackLedgerEntry>();
+    public DbSet<GiftVoucher> GiftVouchers => Set<GiftVoucher>();
+    public DbSet<GiftVoucherLedgerEntry> GiftVoucherLedgerEntries => Set<GiftVoucherLedgerEntry>();
     public DbSet<DocumentTemplateVersion> DocumentTemplateVersions => Set<DocumentTemplateVersion>();
     public DbSet<SigningRequest> SigningRequests => Set<SigningRequest>();
     public DbSet<SignedDocument> SignedDocuments => Set<SignedDocument>();
@@ -231,6 +233,8 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new SessionPackTemplateConfiguration());
         model.ApplyConfiguration(new PatientSessionPackConfiguration());
         model.ApplyConfiguration(new SessionPackLedgerEntryConfiguration());
+        model.ApplyConfiguration(new GiftVoucherConfiguration());
+        model.ApplyConfiguration(new GiftVoucherLedgerEntryConfiguration());
         model.ApplyConfiguration(new DocumentTemplateVersionConfiguration());
         model.ApplyConfiguration(new SigningRequestConfiguration());
         model.ApplyConfiguration(new SignedDocumentConfiguration());

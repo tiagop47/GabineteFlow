@@ -435,6 +435,7 @@ public static class DependencyInjection
         ));
         builder.Services.AddScoped<SalesService>();
         builder.Services.AddScoped<SessionPacksApplicationService>();
+        builder.Services.AddScoped<GiftVoucherService>();
         builder.Services.AddScoped<CashOpeningService>();
         builder.Services.AddScoped(sp => new TodayService(
             sp.GetRequiredService<IWorkspaceCatalogApplicationService>(),
