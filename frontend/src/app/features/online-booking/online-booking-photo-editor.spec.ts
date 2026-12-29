@@ -27,8 +27,6 @@ describe('Fotografia pública do profissional', () => {
   };
   beforeEach(async () => {
     vi.resetAllMocks();
-    HTMLDialogElement.prototype.showModal = vi.fn();
-    HTMLDialogElement.prototype.close = vi.fn();
     api.photo.mockReturnValue(of(original));
     api.savePhoto.mockReturnValue(of({ ...original, published: true, version: 3 }));
     TestBed.configureTestingModule({
@@ -160,8 +158,6 @@ describe('Fotografia pública de equipamento', () => {
   };
   beforeEach(async () => {
     vi.resetAllMocks();
-    HTMLDialogElement.prototype.showModal = vi.fn();
-    HTMLDialogElement.prototype.close = vi.fn();
     api.equipmentPhoto.mockReturnValue(
       of({ equipmentId: 'eq-1', pngBase64: 'original', published: true, version: 1 }),
     );
