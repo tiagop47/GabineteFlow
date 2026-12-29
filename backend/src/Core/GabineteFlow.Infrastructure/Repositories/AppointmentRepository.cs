@@ -13,7 +13,7 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class AppointmentRepository(
+public sealed partial class AppointmentRepository(
     ApplicationDbContext db,
     TimeProvider clock,
     AgendaAccessContext? access = null,
@@ -93,14 +93,20 @@ public sealed class AppointmentRepository(
                 await transaction.CommitAsync(ct);
             return existing;
         }
-        var appointment = await BuildAppointmentUnderScheduleLocksAsync(
+        var (patient, service, practitioner, staff) = await LockBookingParticipantsAsync(
             context,
             patientId,
             serviceId,
             practitionerId,
-            build,
             ct
         );
+        var appointment = build(patient, service, practitioner);
+        if (staff is not null)
+            appointment.AssignStaff(staff.OrganizationId, staff.Id);
+        appointment.SetEquipmentCleanup(
+            await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct)
+        );
+        await ValidateNewAppointmentAsync(context.ClinicId, appointment, staff, ct);
         await AuditOutsideUsualHoursAsync(context, appointment, ct);
         StageNewAppointment(context, appointment, key, hash);
         try
@@ -127,12 +133,18 @@ public sealed class AppointmentRepository(
         );
     }
 
-    private async Task<Appointment> BuildAppointmentUnderScheduleLocksAsync(
+    private sealed record BookingParticipants(
+        Patient Patient,
+        Service Service,
+        Practitioner Practitioner,
+        StaffMember? Staff
+    );
+
+    private async Task<BookingParticipants> LockBookingParticipantsAsync(
         ClinicContext context,
         Guid patientId,
         Guid serviceId,
         Guid practitionerId,
-        Func<Patient, Service, Practitioner, Appointment> build,
         CancellationToken ct
     )
     {
@@ -140,34 +152,15 @@ public sealed class AppointmentRepository(
         await AvailabilityRepository.LockClinicAsync(db, context.ClinicId, ct);
         await AvailabilityRepository.LockAsync(db, context.ClinicId, practitionerId, ct);
         await AvailabilityRepository.LockServiceAsync(db, context.ClinicId, serviceId, ct);
-        var service =
-            await db
-                .Services.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == serviceId, ct)
-            ?? throw new NotFoundException();
+        var service = await GetServiceAsync(context.ClinicId, serviceId, ct) ?? throw new NotFoundException();
         await AvailabilityRepository.LockEquipmentAsync(db, context.ClinicId, service.EquipmentId, ct);
         var staff = await StaffConcurrency.ResolveAndLockAsync(db, context.ClinicId, practitionerId, ct);
         await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
 
-        var patient =
-            await OrganizationPatients(context.ClinicId)
-                .AsNoTracking()
-                .SingleOrDefaultAsync(x => x.Id == patientId, ct)
-            ?? throw new NotFoundException();
+        var patient = await GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
         var practitioner =
-            await db
-                .Practitioners.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == practitionerId, ct)
-            ?? throw new NotFoundException();
-
-        var appointment = build(patient, service, practitioner);
-        if (staff is not null)
-            appointment.AssignStaff(staff.OrganizationId, staff.Id);
-        appointment.SetEquipmentCleanup(
-            await EquipmentBooking.GetCleanupMinutesAsync(db, context.ClinicId, appointment.EquipmentId, ct)
-        );
-        await ValidateNewAppointmentAsync(context.ClinicId, appointment, staff, ct);
-        return appointment;
+            await GetPractitionerAsync(context.ClinicId, practitionerId, ct) ?? throw new NotFoundException();
+        return new(patient, service, practitioner, staff);
     }
 
     private async Task ValidateNewAppointmentAsync(

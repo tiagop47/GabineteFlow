@@ -430,6 +430,19 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         return patients.PatientAppointmentHistoryAsync(clinic, patient, page, pageSize, ct);
     }
 
+    public Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
+        ClinicContext context,
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    ) => appointments.PreviewSeriesAsync(context, request, ct);
+
+    public Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
+        ClinicContext context,
+        ScheduleAppointmentSeriesRequest request,
+        string key,
+        CancellationToken ct
+    ) => appointments.ScheduleSeriesAsync(context, request, key, ct);
+
     public Task<CreatedAppointment> ScheduleAsync(
         ClinicContext context,
         ScheduleAppointment request,

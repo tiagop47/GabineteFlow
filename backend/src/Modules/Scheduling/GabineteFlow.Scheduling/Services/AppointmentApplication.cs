@@ -35,6 +35,124 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         return result.ToUniversalTime();
     }
 
+    private static void ValidateBooking(
+        Guid patientId,
+        Guid serviceId,
+        Guid practitionerId,
+        int? durationMinutes,
+        decimal? expectedPrice,
+        string? administrativeNotes
+    )
+    {
+        Rules.Identifier(patientId, "Cliente");
+        Rules.Identifier(serviceId, "Serviço");
+        Rules.Identifier(practitionerId, "Profissional");
+
+        if (durationMinutes is int minutes)
+        {
+            Rules.Duration(minutes);
+        }
+
+        if (expectedPrice is decimal price)
+        {
+            Rules.Price(price);
+        }
+
+        if (administrativeNotes?.Length > 1000)
+        {
+            throw new DomainException("Observações administrativas: máximo 1000 caracteres.");
+        }
+    }
+
+    private static AppointmentSeriesPlan ParseSeries(
+        Guid patientId,
+        Guid serviceId,
+        Guid practitionerId,
+        IReadOnlyList<string> startsAt,
+        int? durationMinutes,
+        decimal? expectedPrice = null,
+        string? administrativeNotes = null
+    )
+    {
+        ValidateBooking(
+            patientId,
+            serviceId,
+            practitionerId,
+            durationMinutes,
+            expectedPrice,
+            administrativeNotes
+        );
+        if (startsAt is not { Count: >= 1 and <= 24 })
+        {
+            throw new DomainException("Indique entre 1 e 24 horários para a série.");
+        }
+
+        return new AppointmentSeriesPlan(
+            patientId,
+            serviceId,
+            practitionerId,
+            startsAt.Select(ParseInstant).ToArray(),
+            durationMinutes,
+            expectedPrice,
+            administrativeNotes?.Trim()
+        );
+    }
+
+    public static AppointmentSeriesPlan PrepareSeries(PreviewAppointmentSeriesRequest request) =>
+        ParseSeries(
+            request.PatientId,
+            request.ServiceId,
+            request.PractitionerId,
+            request.StartsAt,
+            request.DurationMinutes
+        );
+
+    public static (AppointmentSeriesPlan Plan, string Key, string Hash) PrepareSeries(
+        ScheduleAppointmentSeriesRequest request,
+        string key
+    )
+    {
+        key = Rules.Text(key, 90, "Idempotency-Key");
+        var plan = ParseSeries(
+            request.PatientId,
+            request.ServiceId,
+            request.PractitionerId,
+            request.StartsAt,
+            request.DurationMinutes,
+            request.ExpectedPrice,
+            request.AdministrativeNotes
+        );
+        var canonical = new
+        {
+            plan.PatientId,
+            plan.ServiceId,
+            plan.PractitionerId,
+            plan.StartsAt,
+            plan.DurationMinutes,
+            ExpectedPrice = plan.ExpectedPrice?.ToString("F2", CultureInfo.InvariantCulture),
+            plan.AdministrativeNotes,
+        };
+        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical)));
+        return (plan, key, hash);
+    }
+
+    public Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
+        ClinicContext context,
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    ) => store.PreviewAppointmentSeriesAsync(context, PrepareSeries(request), ct);
+
+    public Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
+        ClinicContext context,
+        ScheduleAppointmentSeriesRequest request,
+        string key,
+        CancellationToken ct
+    )
+    {
+        var booking = PrepareSeries(request, key);
+        return store.AddAppointmentSeriesAsync(context, booking.Plan, booking.Key, booking.Hash, ct);
+    }
+
     public async Task<CreatedAppointment> ScheduleAsync(
         ClinicContext context,
         ScheduleAppointment request,
@@ -44,25 +162,14 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         string? portalOwnerId = null
     )
     {
-        Rules.Identifier(request.PatientId, "Cliente");
-        Rules.Identifier(request.ServiceId, "Serviço");
-        Rules.Identifier(request.PractitionerId, "Profissional");
-
-        if (request.DurationMinutes is int minutes)
-        {
-            Rules.Duration(minutes);
-        }
-
-        if (request.ExpectedPrice is decimal price)
-        {
-            Rules.Price(price);
-        }
-
-        if (request.AdministrativeNotes?.Length > 1000)
-        {
-            throw new DomainException("Observações administrativas: máximo 1000 caracteres.");
-        }
-
+        ValidateBooking(
+            request.PatientId,
+            request.ServiceId,
+            request.PractitionerId,
+            request.DurationMinutes,
+            request.ExpectedPrice,
+            request.AdministrativeNotes
+        );
         key = Rules.Text(key, 100, "Idempotency-Key");
         var start = ParseInstant(request.StartsAt);
         var canonical = request with { StartsAt = start.ToString("O", CultureInfo.InvariantCulture) };
