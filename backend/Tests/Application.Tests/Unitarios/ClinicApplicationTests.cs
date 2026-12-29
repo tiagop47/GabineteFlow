@@ -1015,7 +1015,31 @@ public sealed class ClinicApplicationTests
     }
 
     [Fact]
-    public async Task GetPatientClinicalTimeline_returns_records_ordered()
+    public async Task GetPatientClinicalTimeline_missing_patient_throws_not_found()
+    {
+        var patientId = Guid.NewGuid();
+        repository
+            .Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default))
+            .ReturnsAsync((Patient?)null);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.GetPatientClinicalTimelineAsync(context, patientId, default)
+        );
+
+        repository.Verify(
+            r =>
+                r.ListClinicalRecordsByPatientAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<bool>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task GetPatientClinicalTimeline_forwards_patient_and_returns_repository_records()
     {
         var patientId = Guid.NewGuid();
         var patient = new Patient(context.ClinicId, "Ana Silva", Now);
@@ -1034,15 +1058,20 @@ public sealed class ClinicApplicationTests
             Now,
             context.ActorId
         );
+        var expected = record.ToDto();
 
         repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default)).ReturnsAsync(patient);
         repository
             .Setup(r => r.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, default))
-            .ReturnsAsync(new List<ClinicalRecordView> { record.ToDto() });
+            .ReturnsAsync(new List<ClinicalRecordView> { expected });
 
         var timeline = await service.GetPatientClinicalTimelineAsync(context, patientId, default);
 
         Assert.Single(timeline);
-        Assert.Equal("Inicial", timeline[0].Title);
+        Assert.Equal(expected, timeline[0]);
+        repository.Verify(
+            r => r.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, default),
+            Times.Once
+        );
     }
 }

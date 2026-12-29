@@ -159,6 +159,126 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         Assert.Equal("Exato", closure.Status);
     }
 
+    // A voided XD-channel sale must net to zero on the same fiscal channel: the reversal inherits
+    // the original income movement's FiscalChannel instead of silently falling back to SemDocumento.
+    [PostgresFact]
+    public async Task Voided_xd_sale_reconciles_to_zero_on_the_same_channel()
+    {
+        var day = UniqueDay(3600 + Random.Shared.Next(0, 200));
+        var noon = new DateTimeOffset(day.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+        var context = new ClinicContext(fixture.ClinicId, "xd-void");
+        var clock = new FixedClock(noon);
+        var dateString = day.ToString("yyyy-MM-dd");
+
+        Guid saleId;
+        await using (var setup = AppDb())
+        {
+            var repo = new SalesRepository(setup, clock);
+            var article = await repo.AddArticleAsync(
+                context,
+                new("Produto XD", 25m, 23m, ArticleKind.Product),
+                default
+            );
+            var loaded = await repo.LoadSaleItemsAsync(fixture.ClinicId, [new(article.Id, 1)], default);
+            var sale = Sale.Create(
+                fixture.ClinicId,
+                loaded,
+                PaymentMethod.Card,
+                null,
+                context.ActorId,
+                noon,
+                $"xd-{Guid.NewGuid():N}"
+            );
+            var income = CashMovement.Create(
+                fixture.ClinicId,
+                CashMovementType.Income,
+                PaymentMethod.Card,
+                25m,
+                $"Venda {sale.Reference}",
+                context.ActorId,
+                noon,
+                saleId: sale.Id
+            );
+            income.AssignFiscalChannel(FiscalChannel.Xd);
+            Assert.True(await repo.AddSaleAsync(context, sale, income, day, default));
+            saleId = sale.Id;
+
+            // Any Moloni-channel movement marks invoicing as in use, switching reconciliation
+            // to per-channel XD math (income minus sale-linked expenses on FiscalChannel.Xd).
+            var moloni = CashMovement.Create(
+                fixture.ClinicId,
+                CashMovementType.Income,
+                PaymentMethod.Cash,
+                10m,
+                "Atividade Moloni",
+                context.ActorId,
+                noon,
+                cashDate: day
+            );
+            moloni.AssignFiscalChannel(FiscalChannel.Moloni);
+            setup.CashMovements.Add(moloni);
+            await setup.SaveChangesAsync();
+        }
+
+        var xd = new Mock<IXdIntegrationService>();
+        xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, false, true));
+        xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync(Array.Empty<XdMethodTotal>());
+        xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default))
+            .ReturnsAsync(Array.Empty<XdEmployeeDailyTotal>());
+
+        CashRegisterApplicationService Service(ApplicationDbContext db) =>
+            new(
+                new CashRegisterRepository(db, clock),
+                new WorkspaceCatalogRepository(db, clock),
+                new ReportsRepository(db),
+                xd.Object,
+                clock
+            );
+
+        await using (var db = AppDb())
+        {
+            xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(true);
+            var before = await Service(db).GetCashReconciliationAsync(fixture.ClinicId, dateString, default);
+            Assert.True(before.XdConnected);
+            Assert.Equal(25m, before.Difference);
+            Assert.Contains(before.Discrepancies, d => d.Contains("superior"));
+        }
+
+        await using (var voidDb = AppDb())
+            await new SalesRepository(voidDb, clock).VoidSaleAsync(
+                context,
+                saleId,
+                "Devolução XD",
+                noon.AddHours(1),
+                day,
+                default
+            );
+
+        await using (var db = AppDb())
+        {
+            var channels = await db
+                .CashMovements.AsNoTracking()
+                .Where(x => x.ClinicId == fixture.ClinicId && x.SaleId == saleId)
+                .Select(x => new { x.Type, x.FiscalChannel })
+                .ToListAsync();
+            Assert.Equal(2, channels.Count);
+            Assert.All(channels, x => Assert.Equal(FiscalChannel.Xd, x.FiscalChannel));
+
+            xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(true);
+            var after = await Service(db).GetCashReconciliationAsync(fixture.ClinicId, dateString, default);
+            Assert.True(after.XdConnected);
+            Assert.Equal(0m, after.Difference);
+            Assert.Empty(after.Discrepancies);
+
+            xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(false);
+            var unverified = await Service(db)
+                .GetCashReconciliationAsync(fixture.ClinicId, dateString, default);
+            Assert.False(unverified.XdConnected);
+            Assert.Equal(0m, unverified.Difference);
+            Assert.Contains(unverified.Discrepancies, d => d.Contains("âmbito"));
+        }
+    }
+
     // Finding 2a & 2b & 2c & 2d: CashDayLock on movements, float race, post-close rejection, idempotency, double reopen.
     [PostgresFact]
     public async Task Concurrent_cash_opening_and_manual_cash_float_have_one_winner()
