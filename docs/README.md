@@ -61,7 +61,7 @@ Escolha a tarefa e abra apenas a secção indicada. Para localizar um assunto no
 
 ## Delegação no Ubuntu
 
-O coordenador consulta `porch --list-agents`. Usar OpenCode gratuito para pesquisa e revisão em paralelo, Neon para decisões de desenho e Codex para implementação e validação. Seguir os perfis e limites do `AGENTS.md` global. Enviar caminhos e uma pergunta por agente. Pedir evidências curtas com ficheiro e linha.
+O coordenador consulta `porch --list-agents`. Usar perfis baratos/gratuitos (`devin-swe-2-flash-max`, ou OpenCode gratuito quando houver quota) para pesquisa read-only em paralelo e implementação delimitada em `git worktree`s separados (máx. 2 builds/testes pesados de `.NET`/Playwright em paralelo em `4C/8T`, com `--artifacts-path .local/<tarefa>`). Usar perfis de fronteira (`agy-gemini-4-neon`, `codex`) para decisões de desenho e revisões independentes de diff entre modelos. Seguir os perfis e limites do `AGENTS.md` global. Enviar caminhos e um contrato claro por agente. Pedir evidências curtas com ficheiro e linha.
 
 ## Manter esta documentação
 
