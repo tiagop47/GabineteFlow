@@ -18,6 +18,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
+import { countLabel } from '../../core/format';
 import {
   AgendaProfile,
   CreatedEstablishment,
@@ -244,14 +245,14 @@ export class TeamMemberPanel {
   }
 
   protected profileLabel(profile: AgendaProfile): string {
-    const history =
+    const appointments =
       profile.appointments === 0
         ? 'sem marcações'
-        : `${profile.appointments} marcaç${profile.appointments === 1 ? 'ão' : 'ões'}` +
-          (profile.upcomingAppointments
-            ? `, ${profile.upcomingAppointments} futura${profile.upcomingAppointments === 1 ? '' : 's'}`
-            : '');
-    return `${profile.name} — ${history}`;
+        : countLabel(profile.appointments, 'marcação', 'marcações');
+    const upcoming = profile.upcomingAppointments
+      ? `, ${countLabel(profile.upcomingAppointments, 'futura', 'futuras')}`
+      : '';
+    return `${profile.name} — ${appointments}${upcoming}`;
   }
 
   protected isLeaderSelf(member: TeamMember): boolean {
