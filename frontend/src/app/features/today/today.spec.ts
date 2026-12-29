@@ -424,7 +424,16 @@ describe('Hoje — atualização controlada', () => {
   let visibility: 'visible' | 'hidden';
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] });
+    vi.useFakeTimers({
+      toFake: [
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout',
+        'Date',
+        'performance',
+      ],
+    });
     vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
     visibility = 'visible';
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
