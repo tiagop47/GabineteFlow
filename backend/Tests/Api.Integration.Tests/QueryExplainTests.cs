@@ -304,10 +304,13 @@ public sealed class QueryExplainTests(ITestOutputHelper output)
         {
             if (Commands is null)
                 return ValueTask.FromResult(result);
-            if (
-                command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)
-                || StopAtClaim
-            )
+            var isSelect = command
+                .CommandText.TrimStart()
+                .StartsWith("SELECT", StringComparison.OrdinalIgnoreCase);
+            // Recovery reads stale claims before the worker reserves a pending message.
+            if (StopAtClaim && isSelect)
+                return ValueTask.FromResult(result);
+            if (isSelect || StopAtClaim)
                 Commands.Add(
                     new(
                         command.CommandText,
