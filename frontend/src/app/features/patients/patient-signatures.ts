@@ -11,6 +11,7 @@ import { DOCUMENT } from '@angular/common';
 import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
+import { injectClinicOperation } from '../../core/clinic-operation';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { Patient } from '../../core/models';
@@ -62,6 +63,9 @@ export class PatientSignatures {
   private readonly handoff = inject(SigningHandoff);
   private readonly teamApi = inject(TeamApi);
   private readonly router = inject(Router);
+  private readonly savePinOp = injectClinicOperation();
+  private readonly startSigningOp = injectClinicOperation();
+  private readonly cancelOp = injectClinicOperation();
   protected readonly session = inject(Session);
 
   protected readonly requests = signal<SigningRequestSummary[]>([]);
@@ -273,19 +277,21 @@ export class PatientSignatures {
       this.inlinePinError.set('Os PINs não coincidem.');
       return;
     }
+    const op = this.savePinOp.begin();
     this.inlinePinBusy.set(true);
     this.inlinePinError.set('');
     try {
       await firstValueFrom(this.teamApi.setPin(staffId, pin));
+      if (!op.current()) return;
       this.session.user.update((u) => (u ? { ...u, hasSigningPin: true } : u));
       this.inlinePin.set('');
       this.inlinePinConfirm.set('');
       this.inlinePinSaved.set(true);
       this.createError.set('');
     } catch (err) {
-      this.inlinePinError.set(errorMessage(err));
+      if (op.current()) this.inlinePinError.set(errorMessage(err));
     } finally {
-      this.inlinePinBusy.set(false);
+      if (op.ownsBusy()) this.inlinePinBusy.set(false);
     }
   }
 
@@ -297,26 +303,29 @@ export class PatientSignatures {
       return;
     }
 
+    const patientId = this.patient().id;
+    const op = this.startSigningOp.begin();
     this.createBusy.set(true);
     this.createError.set('');
     try {
       const created = await firstValueFrom(
         this.signingApi.createSigningRequest({
-          patientId: this.patient().id,
+          patientId,
           witnessStaffMemberId: witnessId,
         }),
       );
+      if (!op.current() || this.patient().id !== patientId) return;
       this.handoff.stage({
         requestId: created.requestId,
         accessSecret: created.accessSecret,
-        returnUrl: `/pacientes/${this.patient().id}`,
+        returnUrl: `/pacientes/${patientId}`,
       });
       this.collectDialogOpen.set(false);
       await this.router.navigate(['/assinar']);
     } catch (err) {
-      this.createError.set(errorMessage(err));
+      if (op.current()) this.createError.set(errorMessage(err));
     } finally {
-      this.createBusy.set(false);
+      if (op.ownsBusy()) this.createBusy.set(false);
     }
   }
 
@@ -327,16 +336,18 @@ export class PatientSignatures {
 
   protected async cancelPending(requestId: string): Promise<void> {
     if (this.cancelBusyId() || this.pendingRequest()?.id !== requestId) return;
+    const op = this.cancelOp.begin();
     this.cancelBusyId.set(requestId);
     this.cancelError.set('');
     try {
       await firstValueFrom(this.signingApi.cancelSigningRequest(requestId));
+      if (!op.current()) return;
       this.cancelRequestId.set(null);
       this.reload();
     } catch (err) {
-      this.cancelError.set(errorMessage(err));
+      if (op.current()) this.cancelError.set(errorMessage(err));
     } finally {
-      this.cancelBusyId.set(null);
+      if (op.ownsBusy()) this.cancelBusyId.set(null);
     }
   }
 

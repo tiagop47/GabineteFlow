@@ -1,7 +1,6 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   inject,
   input,
   output,
@@ -12,6 +11,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom, of } from 'rxjs';
 import { Session } from '../../core/auth';
+import { injectClinicOperation } from '../../core/clinic-operation';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorDetails } from '../../core/errors';
 import { CatalogType, Practitioner } from '../../core/models';
@@ -47,7 +47,8 @@ export class SettingsPractitionersSection {
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly quickTypeOp = injectClinicOperation();
+  private readonly practitionerSaveOp = injectClinicOperation();
   private readonly availabilityEditor = viewChild(AvailabilityEditor);
 
   protected readonly skeletonRows = [1, 2, 3];
@@ -61,8 +62,6 @@ export class SettingsPractitionersSection {
   protected readonly showQuickPractitionerType = signal(false);
   protected readonly newPractitionerTypeName = signal('');
   protected readonly savingQuickType = signal(false);
-  private quickTypeSeq = 0;
-  private practitionerSaveSeq = 0;
 
   protected readonly practitioners = new PagedList((query, page, size) =>
     this.session.user()?.organizationId
@@ -105,14 +104,13 @@ export class SettingsPractitionersSection {
   protected async addQuickPractitionerType(): Promise<void> {
     const name = this.newPractitionerTypeName().trim();
     if (!name || this.savingQuickType()) return;
-    const seq = ++this.quickTypeSeq;
+    const op = this.quickTypeOp.begin();
     this.savingQuickType.set(true);
-    const epoch = this.session.contextEpoch();
     try {
       const created = await firstValueFrom(
         this.api.saveCatalogType({ kind: 'Practitioner', name }, null),
       );
-      if (this.isActiveContext(epoch)) {
+      if (op.current()) {
         this.catalogTypeCreated.emit(created);
         this.practitionerForm.controls.typeId.setValue(created.id);
         this.newPractitionerTypeName.set('');
@@ -120,11 +118,9 @@ export class SettingsPractitionersSection {
         this.showSuccess(`Tipo «${created.name}» criado e selecionado com sucesso.`);
       }
     } catch (error) {
-      if (this.isActiveContext(epoch)) this.setError(error);
+      if (op.current()) this.setError(error);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.quickTypeSeq) {
-        this.savingQuickType.set(false);
-      }
+      if (op.ownsBusy()) this.savingQuickType.set(false);
     }
   }
 
@@ -145,12 +141,11 @@ export class SettingsPractitionersSection {
     }
     this.practitionerForm.markAllAsTouched();
     if (this.practitionerForm.invalid || this.savingPractitioner()) return;
-    const seq = ++this.practitionerSaveSeq;
+    const op = this.practitionerSaveOp.begin();
     this.savingPractitioner.set(true);
     this.practitionersError.set('');
     this.practitionersErrorRef.set(null);
     this.notice.set('');
-    const epoch = this.session.contextEpoch();
     try {
       const original = this.editingPractitioner();
       const value = this.practitionerForm.getRawValue();
@@ -160,7 +155,7 @@ export class SettingsPractitionersSection {
           ? this.api.updatePractitioner(original, data)
           : this.api.createPractitioner(data.name, data.typeId),
       );
-      if (this.isActiveContext(epoch)) {
+      if (op.current()) {
         this.practitioners.reload(true);
         this.editingPractitioner.set(null);
         this.showPractitionerForm.set(false);
@@ -170,16 +165,10 @@ export class SettingsPractitionersSection {
         );
       }
     } catch (error) {
-      if (this.isActiveContext(epoch)) this.setError(error);
+      if (op.current()) this.setError(error);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.practitionerSaveSeq) {
-        this.savingPractitioner.set(false);
-      }
+      if (op.ownsBusy()) this.savingPractitioner.set(false);
     }
-  }
-
-  private isActiveContext(epoch: number): boolean {
-    return !this.destroyRef.destroyed && this.session.contextEpoch() === epoch;
   }
 
   private showSuccess(message: string): void {

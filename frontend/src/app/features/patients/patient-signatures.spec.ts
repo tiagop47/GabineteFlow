@@ -468,4 +468,89 @@ describe('PatientSignatures', () => {
     expect(startBtn.disabled).toBe(false);
     fixture.destroy();
   });
+
+  describe('startSigning em voo', () => {
+    function renderWithPendingRequest() {
+      session.user.set({
+        id: 'u-rec',
+        name: 'Sofia Receção',
+        roles: ['Reception'],
+        clinicId: 'c-1',
+        clinicName: 'Clínica Sol',
+        timeZone: 'Europe/Lisbon',
+        staffMemberId: 'staff-rec-1',
+      });
+      const fixture = TestBed.createComponent(PatientSignatures);
+      fixture.componentRef.setInput('patient', patient);
+      fixture.detectChanges();
+      http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([]);
+      fixture.detectChanges();
+
+      const collectBtn = Array.from(
+        fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((b) => b.textContent?.includes('Recolher assinatura RGPD'))!;
+      collectBtn.click();
+      fixture.detectChanges();
+
+      const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+      form.dispatchEvent(new Event('submit'));
+      fixture.detectChanges();
+
+      const pending = http.expectOne('/api/documents/signing-requests');
+      expect(pending.request.method).toBe('POST');
+      return { fixture, pending };
+    }
+
+    const createdResponse = {
+      requestId: 'req-42',
+      accessSecret: 'mem-secret-42',
+      expiresAtUtc: '2026-11-25T16:00:00Z',
+    };
+
+    it('não reencaminha nem faz stage se o contexto mudar durante createSigningRequest', async () => {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const stageSpy = vi.spyOn(handoff, 'stage');
+      const { fixture, pending } = renderWithPendingRequest();
+
+      session.bumpContextEpoch();
+      pending.flush(createdResponse);
+      await fixture.whenStable();
+
+      expect(stageSpy).not.toHaveBeenCalled();
+      expect(navSpy).not.toHaveBeenCalled();
+      expect(handoff.consume()).toBeNull();
+      fixture.destroy();
+    });
+
+    it('não reencaminha nem faz stage se o paciente mudar durante createSigningRequest', async () => {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const stageSpy = vi.spyOn(handoff, 'stage');
+      const { fixture, pending } = renderWithPendingRequest();
+
+      fixture.componentRef.setInput('patient', { ...patient, id: 'pat-2' });
+      fixture.detectChanges();
+      http.expectOne('/api/documents/signing-requests?patientId=pat-2').flush([]);
+      pending.flush(createdResponse);
+      await fixture.whenStable();
+
+      expect(stageSpy).not.toHaveBeenCalled();
+      expect(navSpy).not.toHaveBeenCalled();
+      expect(handoff.consume()).toBeNull();
+      fixture.destroy();
+    });
+
+    it('não reencaminha nem faz stage se o componente for destruído durante createSigningRequest', async () => {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const stageSpy = vi.spyOn(handoff, 'stage');
+      const { fixture, pending } = renderWithPendingRequest();
+
+      fixture.destroy();
+      pending.flush(createdResponse);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(stageSpy).not.toHaveBeenCalled();
+      expect(navSpy).not.toHaveBeenCalled();
+      expect(handoff.consume()).toBeNull();
+    });
+  });
 });
