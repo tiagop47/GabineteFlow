@@ -1,4 +1,6 @@
 using GabineteFlow.Admin.Api.Controllers;
+using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -111,6 +113,14 @@ public sealed class AdminControllerArchitectureTests
                 persistenceUsers.Add(file);
         }
         Assert.Equal(existing, persistenceUsers.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Migrated_admin_services_do_not_inject_the_composite_repository()
+    {
+        foreach (var service in new[] { typeof(SubscriptionAdminService), typeof(IntegrationAdminService) })
+        foreach (var parameter in service.GetConstructors().SelectMany(x => x.GetParameters()))
+            Assert.NotEqual(typeof(IAdminRepository), parameter.ParameterType);
     }
 
     [Fact]

@@ -38,6 +38,23 @@ public sealed class ApiArchitectureTests
     }
 
     [Fact]
+    public void Migrated_online_booking_services_do_not_inject_composite_repositories()
+    {
+        var forbidden = new[] { typeof(IOnlineBookingRepository), typeof(IClinicRepository) };
+        var services = new[]
+        {
+            typeof(GabineteFlow.Application.Services.PatientPortalPacksService),
+            typeof(GabineteFlow.Application.Services.PatientPortalEquipmentService),
+            typeof(GabineteFlow.Application.Services.OnlineBookingPublicCatalogService),
+            typeof(GabineteFlow.Application.Services.PublicBookingApplicationService),
+            typeof(GabineteFlow.Application.Services.OnlineBookingConfigurationService),
+        };
+        foreach (var service in services)
+        foreach (var parameter in service.GetConstructors().SelectMany(x => x.GetParameters()))
+            Assert.DoesNotContain(parameter.ParameterType, forbidden);
+    }
+
+    [Fact]
     public void Database_dependencies_are_confined_to_the_api_composition_root()
     {
         var root = FindRoot();

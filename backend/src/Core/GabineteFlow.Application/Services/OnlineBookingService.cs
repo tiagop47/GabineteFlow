@@ -31,6 +31,7 @@ public sealed partial class OnlineBookingService(
             new OnlineBookingRequestsService(booking, new AppointmentApplication(store, clock), slots, clock),
             new OnlineBookingPublicCatalogService(
                 booking,
+                booking,
                 new AppointmentApplication(store, clock),
                 slots,
                 clock

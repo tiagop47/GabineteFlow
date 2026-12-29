@@ -28,7 +28,7 @@ public sealed class CommercialCatalogTests
         repo.SubscriptionModules.Add(
             new(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, now)
         );
-        var service = new SubscriptionAdminService(repo, TimeProvider.System);
+        var service = new SubscriptionAdminService(repo, repo, repo, TimeProvider.System);
         await Assert.ThrowsAsync<AdminDomainException>(() =>
             service.AssignModuleAsync("actor", org, new("Invented"), default)
         );

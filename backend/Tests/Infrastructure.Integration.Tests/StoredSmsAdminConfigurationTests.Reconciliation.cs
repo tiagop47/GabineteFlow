@@ -121,8 +121,13 @@ public sealed partial class StoredSmsAdminConfigurationTests
         }
         await db.SaveChangesAsync();
         await using var admin = Database();
+        var repository = new AdminRepository(admin);
         var service = new IntegrationAdminService(
-            new AdminRepository(admin),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -160,8 +165,13 @@ public sealed partial class StoredSmsAdminConfigurationTests
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
         var (organization, message, _) = await SeedUnknownAsync(protection);
         await using var admin = Database();
+        var repository = new AdminRepository(admin);
         var service = new IntegrationAdminService(
-            new AdminRepository(admin),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -191,8 +201,13 @@ public sealed partial class StoredSmsAdminConfigurationTests
     {
         await using var admin = Database();
         var organization = await SeedOrganizationAsync(admin, "Synthetic reconciliation");
+        var repository = new AdminRepository(admin);
         var service = new IntegrationAdminService(
-            new AdminRepository(admin),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -234,8 +249,13 @@ public sealed partial class StoredSmsAdminConfigurationTests
     )
     {
         await using var admin = Database();
+        var repository = new AdminRepository(admin);
         var service = new IntegrationAdminService(
-            new AdminRepository(admin),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );

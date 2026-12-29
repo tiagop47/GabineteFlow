@@ -15,7 +15,7 @@ public sealed partial class IntegrationAdminService
         CancellationToken ct
     )
     {
-        return await repository.ExecuteInTransactionAsync(
+        return await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var existing = await LoadEditableIntegrationAsync(
@@ -87,15 +87,15 @@ public sealed partial class IntegrationAdminService
         string confirmation,
         CancellationToken ct
     ) =>
-        await repository.ExecuteInTransactionAsync(
+        await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 _ =
-                    await repository.GetOrganizationAsync(organizationId, ct)
+                    await organizations.GetOrganizationAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Organização não encontrada.");
-                await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
-                await repository.HasUnresolvedSmsSubmissionsAsync(organizationId, ct);
-                var reviewed = await repository.ListOpenUnknownSmsAsync(organizationId, ct);
+                await subscriptions.GetSubscriptionForUpdateAsync(organizationId, ct);
+                await integrations.HasUnresolvedSmsSubmissionsAsync(organizationId, ct);
+                var reviewed = await integrations.ListOpenUnknownSmsAsync(organizationId, ct);
                 if (
                     GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(organizationId, reviewed)
                     != confirmation
@@ -104,7 +104,7 @@ public sealed partial class IntegrationAdminService
                         "O conjunto de SMS mudou. Reveja os envios e confirme novamente."
                     );
                 var now = clock.GetUtcNow();
-                var closed = await repository.CloseUnknownSmsWithoutResendAsync(
+                var closed = await integrations.CloseUnknownSmsWithoutResendAsync(
                     organizationId,
                     now,
                     reviewed.ToArray(),
@@ -114,7 +114,7 @@ public sealed partial class IntegrationAdminService
                     return 0;
                 var dispositionId = Guid.NewGuid();
                 foreach (var chunk in closed.Chunk(20))
-                    await repository.AddAuditEntryAsync(
+                    await audit.AddAuditEntryAsync(
                         new(
                             Guid.NewGuid(),
                             actorId,
@@ -133,7 +133,7 @@ public sealed partial class IntegrationAdminService
 
     private async Task EnsureSmsAccountCanChangeAsync(Guid organizationId, CancellationToken ct)
     {
-        if (await repository.HasUnresolvedSmsSubmissionsAsync(organizationId, ct))
+        if (await integrations.HasUnresolvedSmsSubmissionsAsync(organizationId, ct))
             throw new AdminConflictException(
                 "A conta uSendit tem SMS em processamento ou com resultado por confirmar. Aguarde o processamento e reconcilie os envios na conta original antes de a substituir, mudar o modo ou arquivar."
             );

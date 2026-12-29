@@ -8,7 +8,11 @@ using Microsoft.Extensions.Configuration;
 namespace GabineteFlow.Admin.Core.Services;
 
 public sealed partial class IntegrationAdminService(
-    IAdminRepository repository,
+    IAdminIntegrationRepository integrations,
+    IAdminOrganizationRepository organizations,
+    IAdminSubscriptionRepository subscriptions,
+    IAdminAuditRepository audit,
+    IAdminTransactionRunner transactions,
     TimeProvider clock,
     IHttpClientFactory? httpClients = null,
     IntegrationSecretProtection? secretProtection = null,
@@ -106,14 +110,14 @@ public sealed partial class IntegrationAdminService(
 
     public async Task<IReadOnlyList<IntegrationConnectionView>> ListIntegrationsAsync(CancellationToken ct)
     {
-        var orgs = await repository.ListOrganizationsAsync(ct);
+        var orgs = await organizations.ListOrganizationsAsync(ct);
         var result = new List<IntegrationConnectionView>();
 
         foreach (var org in orgs)
         {
-            var connections = await repository.ListIntegrationsByOrganizationAsync(org.Id, ct);
+            var connections = await integrations.ListIntegrationsByOrganizationAsync(org.Id, ct);
             var assigned = (
-                await repository.ListIntegrationEstablishmentsAsync(
+                await integrations.ListIntegrationEstablishmentsAsync(
                     connections.Select(x => x.Id).ToList(),
                     ct
                 )
@@ -162,14 +166,14 @@ public sealed partial class IntegrationAdminService(
 
     public async Task<IntegrationConnectionView?> GetIntegrationAsync(Guid id, CancellationToken ct)
     {
-        var conn = await repository.GetIntegrationAsync(id, ct);
+        var conn = await integrations.GetIntegrationAsync(id, ct);
         if (conn is null)
             return null;
 
-        var org = await repository.GetOrganizationAsync(conn.OrganizationId, ct);
+        var org = await organizations.GetOrganizationAsync(conn.OrganizationId, ct);
         var (host, port, database, user, customerEntityType, providerDetail, hasResendWebhookSigningSecret) =
             ExtractConfigDetails(conn);
-        var assigned = await repository.ListIntegrationEstablishmentsAsync([conn.Id], ct);
+        var assigned = await integrations.ListIntegrationEstablishmentsAsync([conn.Id], ct);
         var estIds = assigned.Select(x => x.EstablishmentId).ToList();
         var estNames = assigned.Select(x => x.Name).ToList();
 
@@ -197,27 +201,27 @@ public sealed partial class IntegrationAdminService(
 
     public async Task DeleteIntegrationAsync(string actorId, Guid integrationId, CancellationToken ct)
     {
-        await repository.ExecuteInTransactionAsync(
+        await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var conn =
-                    await repository.GetIntegrationAsync(integrationId, ct)
+                    await integrations.GetIntegrationAsync(integrationId, ct)
                     ?? throw new AdminNotFoundException("Integração não encontrada.");
-                await repository.GetSubscriptionForUpdateAsync(conn.OrganizationId, ct);
+                await subscriptions.GetSubscriptionForUpdateAsync(conn.OrganizationId, ct);
                 conn =
-                    await repository.GetIntegrationAsync(integrationId, ct)
+                    await integrations.GetIntegrationAsync(integrationId, ct)
                     ?? throw new AdminNotFoundException("Integração não encontrada.");
                 if (conn.Status == "Archived")
                     return;
                 if (conn.Provider == IntegrationProvider.USendit)
                     await EnsureSmsAccountCanChangeAsync(conn.OrganizationId, ct);
                 foreach (
-                    var establishmentId in await repository.ListEstablishmentIdsForIntegrationAsync(
+                    var establishmentId in await integrations.ListEstablishmentIdsForIntegrationAsync(
                         integrationId,
                         ct
                     )
                 )
-                    await repository.AddAuditEntryAsync(
+                    await audit.AddAuditEntryAsync(
                         new(
                             Guid.NewGuid(),
                             actorId,
@@ -229,8 +233,8 @@ public sealed partial class IntegrationAdminService(
                         ),
                         ct
                     );
-                await repository.DeleteIntegrationConnectionAsync(integrationId, ct);
-                await repository.AddAuditEntryAsync(
+                await integrations.DeleteIntegrationConnectionAsync(integrationId, ct);
+                await audit.AddAuditEntryAsync(
                     new(
                         Guid.NewGuid(),
                         actorId,
@@ -256,16 +260,16 @@ public sealed partial class IntegrationAdminService(
     )
     {
         _ =
-            await repository.GetOrganizationAsync(organizationId, ct)
+            await organizations.GetOrganizationAsync(organizationId, ct)
             ?? throw new AdminNotFoundException("Organização não encontrada.");
         // Serialize all integration changes for this organization across Admin processes.
-        await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
+        await subscriptions.GetSubscriptionForUpdateAsync(organizationId, ct);
 
         if (!integrationId.HasValue)
             return null;
 
         var existing =
-            await repository.GetIntegrationAsync(integrationId.Value, ct)
+            await integrations.GetIntegrationAsync(integrationId.Value, ct)
             ?? throw new AdminNotFoundException("Integração não encontrada.");
         if (existing.Status == "Archived")
             throw new AdminConflictException("A integração está arquivada; crie uma nova ligação.");
@@ -284,7 +288,7 @@ public sealed partial class IntegrationAdminService(
         CancellationToken ct
     )
     {
-        var otherConnections = await repository.ListIntegrationsByOrganizationAsync(organizationId, ct);
+        var otherConnections = await integrations.ListIntegrationsByOrganizationAsync(organizationId, ct);
         if (otherConnections.Any(x => x.Id != existingId && x.Provider == provider && x.Status != "Archived"))
             throw new AdminConflictException(conflictMessage);
     }
@@ -306,7 +310,7 @@ public sealed partial class IntegrationAdminService(
         if (existing is not null)
         {
             existing.Reconfigure(name, rawConfig);
-            await repository.UpdateIntegrationConnectionAsync(existing, ct);
+            await integrations.UpdateIntegrationConnectionAsync(existing, ct);
             return existing;
         }
 
@@ -318,7 +322,7 @@ public sealed partial class IntegrationAdminService(
             rawConfig,
             now
         );
-        await repository.AddIntegrationConnectionAsync(connection, ct);
+        await integrations.AddIntegrationConnectionAsync(connection, ct);
         return connection;
     }
 
@@ -330,7 +334,7 @@ public sealed partial class IntegrationAdminService(
         DateTimeOffset now,
         CancellationToken ct
     ) =>
-        repository.AddAuditEntryAsync(
+        audit.AddAuditEntryAsync(
             new(Guid.NewGuid(), actorId, action, "IntegrationConnection", connectionId, details, now),
             ct
         );

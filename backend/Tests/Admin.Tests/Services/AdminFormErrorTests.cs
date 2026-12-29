@@ -17,8 +17,13 @@ public sealed class AdminFormErrorTests
     [Fact]
     public async Task Xd_probe_returns_safe_feedback_when_connection_options_cannot_be_built()
     {
+        var repository = Mock.Of<IAdminRepository>();
         var service = new IntegrationAdminService(
-            Mock.Of<IAdminRepository>(),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             xdConnectionTester: new GabineteFlow.Admin.Core.Persistence.MySqlXdConnectionTester()
         );

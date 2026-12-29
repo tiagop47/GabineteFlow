@@ -56,8 +56,13 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
         await db.SaveChangesAsync();
 
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var repository = new AdminRepository(admin);
         var service = new IntegrationAdminService(
-            new AdminRepository(admin),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -116,8 +121,13 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
         db.ClinicOrganizations.Add(new ClinicOrganization(clinic.Id, organizationId));
         await db.SaveChangesAsync();
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var repository = new AdminRepository(admin);
         var service = new IntegrationAdminService(
-            new AdminRepository(admin),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -218,8 +228,13 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
             var endpoint = $"https://{host}/v2/remoteusendit.asmx";
             await using (var database = Database())
             {
+                var repository = new AdminRepository(database);
                 var service = new IntegrationAdminService(
-                    new AdminRepository(database),
+                    repository,
+                    repository,
+                    repository,
+                    repository,
+                    repository,
                     TimeProvider.System,
                     secretProtection: protection
                 );
