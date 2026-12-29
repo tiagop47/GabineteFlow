@@ -32,7 +32,8 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
         ?? throw new InvalidOperationException(
             "Configure GABINETEFLOW_TEST_POSTGRES or POSTGRES_PASSWORD in the repository .env for isolated authentication tests."
         );
-    private readonly string database = "gabineteflow_admin_auth_" + Guid.NewGuid().ToString("N");
+    private readonly string database = "gabineteflow_test_admin_auth_" + Guid.NewGuid().ToString("N");
+    private bool created;
     private bool dropped;
     public string DatabaseConnection =>
         new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false }.ConnectionString;
@@ -46,6 +47,7 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
         root.Open();
         using var command = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", root);
         command.ExecuteNonQuery();
+        created = true;
         using var db = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(DatabaseConnection).Options
         );
@@ -118,7 +120,12 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (!disposing || dropped)
+        if (
+            !disposing
+            || dropped
+            || !created
+            || !database.StartsWith("gabineteflow_test_", StringComparison.Ordinal)
+        )
             return;
         dropped = true;
         using var root = new NpgsqlConnection(server);

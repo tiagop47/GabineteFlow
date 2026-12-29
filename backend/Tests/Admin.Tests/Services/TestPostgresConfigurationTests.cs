@@ -69,11 +69,14 @@ public sealed class TestPostgresConfigurationTests
         var root = Path.Combine(Path.GetTempPath(), "gabineteflow-root-" + Guid.NewGuid().ToString("N"));
         var nested = Path.Combine(root, "backend", "Tests", "bin");
         Directory.CreateDirectory(nested);
+        // A valid repository root stops the upward search before TMPDIR ancestors are reached;
+        // the nested candidate has a solution file but no compose.yaml, so it is skipped.
         File.WriteAllText(Path.Combine(root, "compose.yaml"), "services: {}\n");
+        File.WriteAllText(Path.Combine(root, "GabineteFlow.slnx"), "<Solution />\n");
         File.WriteAllText(Path.Combine(root, "backend", "GabineteFlow.slnx"), "<Solution />\n");
         try
         {
-            Assert.Null(TestPostgres.FindRepositoryRoot(nested));
+            Assert.Equal(root, TestPostgres.FindRepositoryRoot(nested));
         }
         finally
         {
