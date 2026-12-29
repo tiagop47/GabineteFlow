@@ -9,6 +9,7 @@ using GabineteFlow.Scheduling.Availability;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -402,15 +403,23 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
 
         await using var host = fixture.Factory.WithWebHostBuilder(builder =>
         {
-            builder.UseSetting("Communications:Delivery:Mode", "Sandbox");
-            builder.UseSetting("USendit:Username", "test");
-            builder.UseSetting("USendit:Password", "test");
-            builder.UseSetting("USendit:CreditsPerSegmentPortugal", "1");
-            builder.UseSetting("USendit:CreditsPerSegmentInternational", "1");
-            builder.UseSetting("Communications:Limits:SmsCreditsPerOrganizationPerDay", "100");
-            builder.UseSetting("Communications:Limits:SmsCreditsPlatformPerDay", "100");
-            builder.UseSetting("Communications:RecipientHashKey", new string('k', 32));
-            builder.UseSetting("Communications:AllowedRecipients:0", phone);
+            builder.ConfigureAppConfiguration(
+                (_, config) =>
+                    config.AddInMemoryCollection(
+                        new Dictionary<string, string?>
+                        {
+                            ["Communications:Delivery:Mode"] = "Sandbox",
+                            ["USendit:Username"] = "test",
+                            ["USendit:Password"] = "test",
+                            ["USendit:CreditsPerSegmentPortugal"] = "1",
+                            ["USendit:CreditsPerSegmentInternational"] = "1",
+                            ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "100",
+                            ["Communications:Limits:SmsCreditsPlatformPerDay"] = "100",
+                            ["Communications:RecipientHashKey"] = new string('k', 32),
+                            ["Communications:AllowedRecipients:0"] = phone,
+                        }
+                    )
+            );
         });
         using var client = host.CreateClient(
             new WebApplicationFactoryClientOptions
