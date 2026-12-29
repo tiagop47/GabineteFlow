@@ -16,13 +16,15 @@ import {
   viewChildren,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { FormBuilder, Validators } from '@angular/forms';
+import { FormBuilder, Validators, ValueChangeEvent } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { firstValueFrom, Observable, Subject, finalize } from 'rxjs';
+import { firstValueFrom, Observable } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
+import { injectClinicOperation } from '../../core/clinic-operation';
 import { errorMessage } from '../../core/errors';
 import { Practitioner, Service } from '../../core/models';
+import { DraftDeparture } from '../../core/pos-draft.guard';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
@@ -56,6 +58,8 @@ import {
   PublicProfileForm,
   QuickPublicLink,
 } from './online-booking-settings-types';
+
+const NEWER_EDITS_NOTICE = 'Guardado. Há alterações mais recentes por guardar.';
 
 function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false;
@@ -103,13 +107,12 @@ export class OnlineBookingSettingsPage implements OnInit {
   private readonly tabScroller = viewChild<ElementRef<HTMLDivElement>>('tabScroller');
   private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabButton');
   private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
-  private destroyed = false;
-  private equipmentLoadSeq = 0;
-  private settingsLoadSeq = 0;
-  private profileLoadSeq = 0;
-  private readinessLoadSeq = 0;
-  private profileSaveSeq = 0;
-  private settingsSaveSeq = 0;
+  private readonly equipmentLoadOp = injectClinicOperation();
+  private readonly settingsLoadOp = injectClinicOperation();
+  private readonly profileLoadOp = injectClinicOperation();
+  private readonly readinessLoadOp = injectClinicOperation();
+  private readonly profileSaveOp = injectClinicOperation();
+  private readonly settingsSaveOp = injectClinicOperation();
 
   protected readonly tabs = ONLINE_BOOKING_TABS;
   protected readonly activeTab = signal<OnlineBookingTab>(
@@ -189,6 +192,8 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   private readonly formTick = signal(0);
   private readonly profileFormTick = signal(0);
+  private rulesDraftRev = 0;
+  private profileDraftRev = 0;
 
   protected readonly settingsFormInvalid = computed(() => {
     this.formTick();
@@ -360,14 +365,16 @@ export class OnlineBookingSettingsPage implements OnInit {
   });
 
   constructor() {
-    this.form.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+    this.form.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
+      if (event instanceof ValueChangeEvent) this.rulesDraftRev++;
       this.formTick.update((n) => n + 1);
     });
     this.form.controls.privacyNotice.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.syncPreIntakeAvailability());
     this.syncPreIntakeAvailability();
-    this.profileForm.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+    this.profileForm.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
+      if (event instanceof ValueChangeEvent) this.profileDraftRev++;
       this.profileFormTick.update((n) => n + 1);
     });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
@@ -393,10 +400,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       if (!button) return;
       this.revealTabInScroller(scroller, button);
     });
-    this.destroyRef.onDestroy(() => {
-      this.destroyed = true;
-      this.clearCopyResetTimer();
-    });
+    this.destroyRef.onDestroy(() => this.clearCopyResetTimer());
   }
 
   async ngOnInit(): Promise<void> {
@@ -408,21 +412,12 @@ export class OnlineBookingSettingsPage implements OnInit {
     ]);
   }
 
-  private isActiveContext(epoch: number): boolean {
-    return !this.destroyed && this.session.contextEpoch() === epoch;
-  }
-
-  private isCurrentLoad(seq: number, epoch: number, latestSeq: number): boolean {
-    return seq === latestSeq && this.isActiveContext(epoch);
-  }
-
   protected async loadEquipment(): Promise<void> {
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.equipmentLoadSeq;
+    const op = this.equipmentLoadOp.begin();
     this.equipmentStates.set('loading');
     try {
       const list = await firstValueFrom(this.clinic.equipment());
-      if (!this.isCurrentLoad(seq, epoch, this.equipmentLoadSeq)) return;
+      if (!op.current()) return;
       const published = list
         .filter((item) => item.active && item.published)
         .map((item): QualityEquipment => ({
@@ -433,14 +428,10 @@ export class OnlineBookingSettingsPage implements OnInit {
         }));
       this.equipmentStates.set(published);
     } catch {
-      if (!this.isCurrentLoad(seq, epoch, this.equipmentLoadSeq)) return;
+      if (!op.current()) return;
       this.equipmentStates.set('error');
     } finally {
-      if (
-        !this.destroyed &&
-        seq === this.equipmentLoadSeq &&
-        this.equipmentStates() === 'loading'
-      ) {
+      if (op.ownsBusy() && this.equipmentStates() === 'loading') {
         this.equipmentStates.set('error');
       }
     }
@@ -467,27 +458,16 @@ export class OnlineBookingSettingsPage implements OnInit {
     return this.settingsFormDirty() || this.servicesDirty() || this.profileDirty();
   }
 
-  private leaveDecision: Subject<boolean> | null = null;
-  protected readonly leavePromptOpen = signal(false);
+  private readonly departure = new DraftDeparture();
+  protected readonly leavePromptOpen = this.departure.pending;
 
   /** Resolves true only when the user chooses to leave the page. */
   requestLeaveConfirmation(): Observable<boolean> {
-    this.leaveDecision ??= new Subject<boolean>();
-    this.leavePromptOpen.set(true);
-    return this.leaveDecision.asObservable().pipe(
-      finalize(() => {
-        this.leavePromptOpen.set(false);
-        this.leaveDecision = null;
-      }),
-    );
+    return this.departure.request();
   }
 
   protected resolveLeave(allow: boolean): void {
-    const decision = this.leaveDecision;
-    this.leaveDecision = null;
-    this.leavePromptOpen.set(false);
-    decision?.next(allow);
-    decision?.complete();
+    this.departure.answer(allow);
   }
 
   protected async selectTab(tab: OnlineBookingTab, focusButton = false): Promise<void> {
@@ -574,8 +554,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected async loadSettingsAndServices(): Promise<void> {
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.settingsLoadSeq;
+    const op = this.settingsLoadOp.begin();
     this.error.set(null);
     this.settingsStale.set(false);
     try {
@@ -583,7 +562,7 @@ export class OnlineBookingSettingsPage implements OnInit {
         firstValueFrom(this.clinic.services()),
         firstValueFrom(this.api.settings()),
       ]);
-      if (!this.isCurrentLoad(seq, epoch, this.settingsLoadSeq)) return;
+      if (!op.current()) return;
       this.services.set(services.filter((s) => s.active));
       if (settings) {
         this.version = settings.version;
@@ -611,11 +590,11 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.settingsLoaded.set(true);
       this.resetCopyFeedback();
     } catch (error) {
-      if (!this.isCurrentLoad(seq, epoch, this.settingsLoadSeq)) return;
+      if (!op.current()) return;
       this.settingsLoaded.set(false);
       this.error.set(errorMessage(error));
     } finally {
-      if (!this.destroyed && seq === this.settingsLoadSeq) this.loading.set(false);
+      if (op.ownsBusy()) this.loading.set(false);
     }
   }
 
@@ -624,30 +603,35 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.profileLoading.set(false);
       return;
     }
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.profileLoadSeq;
+    const op = this.profileLoadOp.begin();
     this.profileLoading.set(true);
     this.profileError.set(null);
     this.profileStale.set(false);
     try {
       const profile = await firstValueFrom(this.api.profile());
-      if (!this.isCurrentLoad(seq, epoch, this.profileLoadSeq)) return;
-      this.applyProfile(profile);
-      this.profileLoaded.set(true);
+      if (!op.current()) return;
+      this.updateSavedProfile(profile);
+      this.resetProfileDraft(profile);
     } catch (error) {
-      if (!this.isCurrentLoad(seq, epoch, this.profileLoadSeq)) return;
+      if (!op.current()) return;
       this.profileLoaded.set(false);
       this.profileError.set(errorMessage(error));
     } finally {
-      if (!this.destroyed && seq === this.profileLoadSeq) this.profileLoading.set(false);
+      if (op.ownsBusy()) this.profileLoading.set(false);
     }
   }
 
-  private applyProfile(profile: PublicProfile): void {
+  private updateSavedProfile(profile: PublicProfile): void {
     this.profileVersion = profile.version;
-    const published = profile.pagePublished ?? null;
-    this.savedPagePublished.set(published);
+    this.savedPagePublished.set(profile.pagePublished ?? null);
+    this.savedHighlights.set([...(profile.highlights ?? [])]);
     this.coverPresent.set(profile.hasCoverPhoto === true);
+    this.profileLoaded.set(true);
+    this.resetCopyFeedback();
+  }
+
+  private resetProfileDraft(profile: PublicProfile): void {
+    const published = profile.pagePublished;
     const pagePublishedMode: PagePublishedMode =
       published === true ? 'published' : published === false ? 'hidden' : 'auto';
     this.profileForm.reset({
@@ -666,12 +650,9 @@ export class OnlineBookingSettingsPage implements OnInit {
       showPrices: profile.showPrices === true,
       pagePublishedMode,
     });
-    const nextHighlights = [...(profile.highlights ?? [])];
-    this.highlights.set(nextHighlights);
-    this.savedHighlights.set([...nextHighlights]);
+    this.highlights.set([...this.savedHighlights()]);
     this.newHighlight.set('');
     this.highlightError.set(null);
-    this.resetCopyFeedback();
   }
 
   protected onHighlightInput(value: string): void {
@@ -712,27 +693,32 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   private async performProfileSave(): Promise<void> {
     if (!this.absorbDraftHighlight()) return;
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.profileSaveSeq;
+    const op = this.profileSaveOp.begin();
     this.profileSaving.set(true);
     this.profileError.set(null);
     this.profileNotice.set(null);
     this.profileStale.set(false);
+    const draftRev = this.profileDraftRev;
     const payload = this.buildPublicProfilePayload();
     try {
       const saved = await firstValueFrom(this.api.saveProfile(payload));
-      if (!this.isActiveContext(epoch)) return;
-      this.applyProfile(saved);
-      this.profileLoaded.set(true);
+      if (!op.current()) return;
+      this.updateSavedProfile(saved);
+      if (this.profileDraftRev !== draftRev) {
+        this.profileForm.markAsDirty();
+        this.profileNotice.set(NEWER_EDITS_NOTICE);
+        return;
+      }
+      this.resetProfileDraft(saved);
       this.profileNotice.set('Página pública guardada.');
     } catch (error) {
-      if (!this.isActiveContext(epoch)) return;
+      if (!op.current()) return;
       if (error instanceof HttpErrorResponse && error.status === 412) {
         this.profileStale.set(true);
       }
       this.profileError.set(errorMessage(error));
     } finally {
-      if (!this.destroyed && seq === this.profileSaveSeq) this.profileSaving.set(false);
+      if (op.ownsBusy()) this.profileSaving.set(false);
     }
   }
 
@@ -804,20 +790,19 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected async refreshReadiness(): Promise<void> {
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.readinessLoadSeq;
+    const op = this.readinessLoadOp.begin();
     this.readinessState.set('loading');
     try {
       const result = await firstValueFrom(this.api.readiness());
-      if (!this.isCurrentLoad(seq, epoch, this.readinessLoadSeq)) return;
+      if (!op.current()) return;
       this.readiness.set(result);
       this.readinessState.set('loaded');
     } catch {
-      if (!this.isCurrentLoad(seq, epoch, this.readinessLoadSeq)) return;
+      if (!op.current()) return;
       this.readiness.set(null);
       this.readinessState.set('error');
     } finally {
-      if (!this.destroyed && seq === this.readinessLoadSeq && this.readinessState() === 'loading') {
+      if (op.ownsBusy() && this.readinessState() === 'loading') {
         this.readinessState.set('error');
       }
     }
@@ -827,11 +812,11 @@ export class OnlineBookingSettingsPage implements OnInit {
     const fix = item.fix;
     if (!fix?.tab) return;
     await this.selectTab(fix.tab);
-    if (this.destroyed || !fix.anchor) return;
+    if (this.destroyRef.destroyed || !fix.anchor) return;
     // Wait until Angular removes [hidden] from the target panel before scrolling and focusing.
     afterNextRender(
       () => {
-        if (this.destroyed) return;
+        if (this.destroyRef.destroyed) return;
         const element = document.getElementById(fix.anchor!);
         if (!element) return;
         element.scrollIntoView?.({ block: 'center' });
@@ -853,7 +838,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       await navigator.clipboard.writeText(url);
       this.copied.set(true);
       this.copyResetTimer = setTimeout(() => {
-        if (this.destroyed) return;
+        if (this.destroyRef.destroyed) return;
         this.copied.set(false);
         this.copyResetTimer = null;
       }, 4000);
@@ -908,12 +893,12 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   private async performSettingsSave(): Promise<void> {
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.settingsSaveSeq;
+    const op = this.settingsSaveOp.begin();
     this.saving.set(true);
     this.error.set(null);
     this.settingsStale.set(false);
     this.notice.set(null);
+    const draftRev = this.rulesDraftRev;
     const value = this.form.getRawValue();
     const submittedServiceIds = [...this.selected()];
     try {
@@ -926,29 +911,34 @@ export class OnlineBookingSettingsPage implements OnInit {
           version: this.version,
         }),
       );
-      if (!this.isActiveContext(epoch)) return;
+      if (!op.current()) return;
       this.version = result.version;
       this.saved.set({ slug: result.slug, enabled: result.enabled });
       this.savedIntro.set((result.intro ?? '').trim());
       this.savedServiceIds.set(new Set(result.serviceIds ?? submittedServiceIds));
+      this.settingsLoaded.set(true);
+      this.resetCopyFeedback();
+      if (this.rulesDraftRev !== draftRev) {
+        this.form.markAsDirty();
+        this.notice.set(NEWER_EDITS_NOTICE);
+        return;
+      }
       this.form.controls.preIntakeEnabled.setValue(result.preIntakeEnabled ?? false);
       this.syncPreIntakeAvailability();
-      this.settingsLoaded.set(true);
       this.form.markAsPristine();
-      this.resetCopyFeedback();
       this.notice.set(
         result.enabled
           ? 'Guardado. A página de marcação está ativa.'
           : 'Guardado. A marcação online está inativa.',
       );
     } catch (error) {
-      if (!this.isActiveContext(epoch)) return;
+      if (!op.current()) return;
       if (error instanceof HttpErrorResponse && error.status === 412) {
         this.settingsStale.set(true);
       }
       this.error.set(errorMessage(error));
     } finally {
-      if (!this.destroyed && seq === this.settingsSaveSeq) this.saving.set(false);
+      if (op.ownsBusy()) this.saving.set(false);
     }
   }
 }
