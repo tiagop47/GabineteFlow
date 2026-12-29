@@ -166,4 +166,233 @@ describe('ClinicApi', () => {
 
     http.verify();
   });
+
+  it('envia POST /api/appointments com Idempotency-Key em book', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+    const booking = {
+      patientId: 'p1',
+      serviceId: 's1',
+      practitionerId: 'pr1',
+      startsAt: '2030-01-07T10:00:00Z',
+      durationMinutes: 45,
+      expectedPrice: 50,
+      administrativeNotes: null,
+    };
+
+    api.book(booking, 'book-key-1').subscribe();
+    const req = http.expectOne({ url: '/api/appointments', method: 'POST' });
+    expect(req.request.headers.get('Idempotency-Key')).toBe('book-key-1');
+    expect(req.request.body).toEqual(booking);
+    req.flush({ id: 'a1' });
+    http.verify();
+  });
+
+  it('envia POST /api/sales com Idempotency-Key em sell', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+    const sale = {
+      method: 'Cash' as const,
+      patientId: 'p1',
+      items: [{ articleId: 'art-1', quantity: 2 }],
+    };
+
+    api.sell(sale, 'sale-key-1').subscribe();
+    const req = http.expectOne({ url: '/api/sales', method: 'POST' });
+    expect(req.request.headers.get('Idempotency-Key')).toBe('sale-key-1');
+    expect(req.request.body).toEqual(sale);
+    req.flush({ id: 'sale-1' });
+    http.verify();
+  });
+
+  it('codifica a chave com encodeURIComponent em saleByKey', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+
+    api.saleByKey('key/with space+plus').subscribe();
+    const req = http.expectOne(
+      (r) => r.method === 'GET' && r.url === '/api/sales/by-key/key%2Fwith%20space%2Bplus',
+    );
+    req.flush({ id: 'sale-1' });
+    http.verify();
+  });
+
+  it('envia PUT /api/workspace com os valores originais e version condicional', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+    const value = { name: 'Novo nome', timeZone: 'Europe/Paris', ticketWidthMm: 58 };
+
+    api
+      .updateWorkspace(value, {
+        id: 'c1',
+        name: 'Nome antigo',
+        timeZone: 'Europe/Lisbon',
+        ticketWidthMm: 80,
+        version: 7,
+      })
+      .subscribe();
+    const withVersion = http.expectOne({ url: '/api/workspace', method: 'PUT' });
+    expect(withVersion.request.body).toEqual({
+      ...value,
+      originalName: 'Nome antigo',
+      originalTimeZone: 'Europe/Lisbon',
+      originalTicketWidthMm: 80,
+      version: 7,
+    });
+    withVersion.flush({ id: 'c1', ...value });
+
+    api
+      .updateWorkspace(value, {
+        id: 'c2',
+        name: 'Sem versão',
+        timeZone: 'Europe/Lisbon',
+      })
+      .subscribe();
+    const withoutVersion = http.expectOne({ url: '/api/workspace', method: 'PUT' });
+    expect(withoutVersion.request.body).toEqual({
+      ...value,
+      originalName: 'Sem versão',
+      originalTimeZone: 'Europe/Lisbon',
+      originalTicketWidthMm: 80,
+    });
+    expect(withoutVersion.request.body).not.toHaveProperty('version');
+    withoutVersion.flush({ id: 'c2', ...value });
+    http.verify();
+  });
+
+  it('envia PUT /api/patients/{id} com version preservada em updatePatient', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+    const patient = {
+      id: 'p1',
+      name: 'Nome antigo',
+      email: 'a@b.c',
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 4,
+    };
+    const value = {
+      name: 'Nome novo',
+      email: null,
+      phone: '+351912345678',
+      taxNumber: '123',
+      birthDate: '1990-01-01',
+    };
+
+    api.updatePatient(patient, value).subscribe();
+    const req = http.expectOne({ url: '/api/patients/p1', method: 'PUT' });
+    expect(req.request.body).toEqual({ ...value, version: 4 });
+    req.flush({ ...patient, ...value, version: 5 });
+    http.verify();
+  });
+
+  it('envia PUT /api/services/{id} distinguindo campos omitidos de null explícito', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+    const service = {
+      id: 's1',
+      name: 'Antigo',
+      durationMinutes: 30,
+      price: 10,
+      active: true,
+      version: 5,
+    };
+
+    api.updateService(service, { name: 'Novo', durationMinutes: 45, price: 20 }).subscribe();
+    const omitted = http.expectOne({ url: '/api/services/s1', method: 'PUT' });
+    expect(omitted.request.body).toEqual({
+      name: 'Novo',
+      durationMinutes: 45,
+      price: 20,
+      version: 5,
+    });
+    expect(omitted.request.body).not.toHaveProperty('description');
+    expect(omitted.request.body).not.toHaveProperty('typeId');
+    omitted.flush({ ...service, name: 'Novo' });
+
+    api
+      .updateService(service, {
+        name: 'Novo',
+        durationMinutes: 45,
+        price: 20,
+        typeId: null,
+        equipmentId: null,
+        description: null,
+        occupiesPractitioner: false,
+      })
+      .subscribe();
+    const cleared = http.expectOne({ url: '/api/services/s1', method: 'PUT' });
+    expect(cleared.request.body).toEqual({
+      name: 'Novo',
+      durationMinutes: 45,
+      price: 20,
+      typeId: null,
+      equipmentId: null,
+      description: null,
+      occupiesPractitioner: false,
+      version: 5,
+    });
+    cleared.flush({ ...service, name: 'Novo' });
+    http.verify();
+  });
+
+  it('envia PUT /api/practitioners/{id} com version preservada em updatePractitioner', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+    const practitioner = { id: 'pr1', name: 'Antigo', active: true, version: 2 };
+
+    api.updatePractitioner(practitioner, { name: 'Novo', typeId: 't1' }).subscribe();
+    const req = http.expectOne({ url: '/api/practitioners/pr1', method: 'PUT' });
+    expect(req.request.body).toEqual({ name: 'Novo', typeId: 't1', version: 2 });
+    req.flush({ ...practitioner, name: 'Novo', typeId: 't1' });
+    http.verify();
+  });
+
+  it('envia PUT /api/patients/{id}/clinical-records/{recordId} com patientId, recordId e version', () => {
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(), provideHttpClientTesting()],
+    });
+    const api = TestBed.inject(ClinicApi);
+    const http = TestBed.inject(HttpTestingController);
+    const record = {
+      version: 3,
+      type: 'Consultation' as const,
+      title: 'Evolução',
+      notes: 'Notas',
+      diagnosis: null,
+      prescription: null,
+      isConfidential: false,
+    };
+
+    api.updateClinicalRecord('p1', 'r1', record).subscribe();
+    const req = http.expectOne({
+      url: '/api/patients/p1/clinical-records/r1',
+      method: 'PUT',
+    });
+    expect(req.request.body).toEqual(record);
+    req.flush({ id: 'r1', patientId: 'p1', practitionerId: 'pr1', ...record });
+    http.verify();
+  });
 });
