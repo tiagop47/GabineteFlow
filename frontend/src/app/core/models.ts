@@ -295,6 +295,36 @@ export interface Booking {
   administrativeNotes: string | null;
 }
 
+export type AppointmentSeriesSlotStatus = 'Available' | 'Warning' | 'Conflict';
+export interface AppointmentSeriesSlotPreview {
+  index: number;
+  startsAt: string;
+  endsAt: string;
+  status: AppointmentSeriesSlotStatus;
+  reason: string | null;
+}
+export interface AppointmentSeriesPreview {
+  durationMinutes: number;
+  expectedPrice: number;
+  canCommit: boolean;
+  slots: AppointmentSeriesSlotPreview[];
+}
+export interface PreviewAppointmentSeries {
+  patientId: string;
+  serviceId: string;
+  practitionerId: string;
+  startsAt: string[];
+  durationMinutes?: number | null;
+}
+export interface ScheduleAppointmentSeries extends PreviewAppointmentSeries {
+  expectedPrice?: number | null;
+  administrativeNotes?: string | null;
+}
+export interface ScheduleAppointmentSeriesResponse {
+  appointments: Appointment[];
+  replayed: boolean;
+}
+
 export type PaymentMethod = 'Cash' | 'Card' | 'MbWay' | 'BankTransfer' | 'Other';
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   Cash: 'Numerário',
