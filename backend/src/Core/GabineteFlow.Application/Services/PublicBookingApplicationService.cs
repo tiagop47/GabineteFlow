@@ -7,7 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace GabineteFlow.Application.Services;
 
 public sealed class PublicBookingApplicationService(
-    IOnlineBookingRepository repository,
+    IOnlineBookingPublicCatalogRepository catalog,
+    IOnlineBookingPortalRepository portal,
     IOrganizationModules modules,
     OnlineBookingService booking,
     OnlineBookingPhotoService photos,
@@ -39,7 +40,7 @@ public sealed class PublicBookingApplicationService(
         )
             return new("", []);
 
-        var rows = await repository.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
+        var rows = await catalog.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
         var built = new List<(Guid ClinicId, PublicHomePage Home)>(rows.Count);
         foreach (var row in rows)
         {
@@ -93,7 +94,7 @@ public sealed class PublicBookingApplicationService(
             return new([]);
         if (!await modules.HasModuleAsync(scope.OrganizationId, OnlineBookingModule.Code, ct))
             return new([]);
-        var rows = await repository.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
+        var rows = await catalog.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
         return new(rows.Select(MapStore).ToList());
     }
 
@@ -106,7 +107,7 @@ public sealed class PublicBookingApplicationService(
             var scope = await stores.GetScopeAsync(ct);
             if (scope is null || scope.OrganizationId != target.OrganizationId || scope.ClinicIds.Count < 2)
                 return false;
-            var rows = await repository.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
+            var rows = await catalog.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
             return rows.Any(row => row.ClinicId != target.ClinicId);
         }
         catch (OperationCanceledException)
@@ -148,7 +149,7 @@ public sealed class PublicBookingApplicationService(
     {
         var valid = NormalizeSlug(slug);
         var target = await ResolvePublicPageAsync(valid, ct);
-        return await repository.GetCoverImageAsync(target.ClinicId, valid, ct) is { Length: > 0 } png
+        return await catalog.GetCoverImageAsync(target.ClinicId, valid, ct) is { Length: > 0 } png
             ? png
             : throw new NotFoundException();
     }
@@ -217,7 +218,7 @@ public sealed class PublicBookingApplicationService(
         PublicBookingTarget target,
         string ownerId,
         CancellationToken ct
-    ) => repository.GetPortalOwnContactAsync(target, ownerId, ct);
+    ) => portal.GetPortalOwnContactAsync(target, ownerId, ct);
 
     public Task<PortalBookingRequest> AcceptProposalAsync(
         PublicBookingTarget target,
@@ -255,7 +256,7 @@ public sealed class PublicBookingApplicationService(
         await RequireActiveAsync(await ResolveEnabledAsync(NormalizeSlug(slug), ct), ct);
 
     public async Task<PublicBookingTarget> ResolvePortalAccessAsync(string slug, CancellationToken ct) =>
-        await RequireLicensedAsync(await repository.FindPortalAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
+        await RequireLicensedAsync(await catalog.FindPortalAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
 
     public Task<PortalPreIntakeView?> GetPortalPreIntakeAsync(
         PublicBookingTarget target,
@@ -281,7 +282,7 @@ public sealed class PublicBookingApplicationService(
     ) => booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, ct);
 
     public async Task<PublicBookingTarget> ResolvePublicAccessAsync(string slug, CancellationToken ct) =>
-        await RequireLicensedAsync(await repository.FindPublicAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
+        await RequireLicensedAsync(await catalog.FindPublicAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
 
     /// <summary>For content of the establishment itself, also behind a portal session. The customer's own data
     /// uses <see cref="ResolvePublicAccessAsync"/>, which stays available while it is suspended.</summary>
@@ -303,11 +304,11 @@ public sealed class PublicBookingApplicationService(
     }
 
     private async Task<PublicBookingTarget> ResolveEnabledAsync(string slug, CancellationToken ct) =>
-        await RequireLicensedAsync(await repository.FindEnabledBySlugAsync(slug, ct), ct);
+        await RequireLicensedAsync(await catalog.FindEnabledBySlugAsync(slug, ct), ct);
 
     private async Task<PublicBookingTarget> ResolvePublicPageAsync(string slug, CancellationToken ct) =>
         await RequireActiveAsync(
-            await RequireLicensedAsync(await repository.FindPublicPageBySlugAsync(slug, ct), ct),
+            await RequireLicensedAsync(await catalog.FindPublicPageBySlugAsync(slug, ct), ct),
             ct
         );
 

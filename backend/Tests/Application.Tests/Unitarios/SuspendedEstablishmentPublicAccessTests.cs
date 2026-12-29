@@ -39,6 +39,7 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         );
         return new(
             booking.Object,
+            booking.Object,
             modules.Object,
             online,
             photos,

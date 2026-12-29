@@ -277,7 +277,7 @@ public sealed class AdminConcurrencyUnitTests
         inner.SubscriptionModules.Add(
             new(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, now)
         );
-        var service = new SubscriptionAdminService(repo, TimeProvider.System);
+        var service = new SubscriptionAdminService(repo, repo, repo, TimeProvider.System);
 
         await service.AssignModuleAsync("actor", orgId, new("Communications"), default);
         await service.RevokeModuleAsync("actor", orgId, "Communications", null, default);

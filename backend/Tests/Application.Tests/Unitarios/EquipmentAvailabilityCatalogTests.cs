@@ -56,6 +56,7 @@ public sealed class EquipmentAvailabilityCatalogTests
 
         var sut = new OnlineBookingPublicCatalogService(
             booking.Object,
+            booking.Object,
             appointments.Object,
             slots.Object,
             new FixedTime(now)
@@ -496,6 +497,7 @@ public sealed class EquipmentAvailabilityCatalogTests
             .ReturnsAsync([new PublicPractitioner(practitioner, "Ana")]);
         var shortSlots = new Mock<ISlotRepository>(MockBehavior.Strict);
         var shortSut = new OnlineBookingPublicCatalogService(
+            booking.Object,
             booking.Object,
             new Mock<IAppointmentApplication>(MockBehavior.Loose).Object,
             shortSlots.Object,

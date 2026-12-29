@@ -92,8 +92,13 @@ public sealed class LegacyMailgunPostgresTests
             await using var fresh = new AdminDbContext(
                 new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(connection).Options
             );
+            var repository = new AdminRepository(fresh);
             var service = new IntegrationAdminService(
-                new AdminRepository(fresh),
+                repository,
+                repository,
+                repository,
+                repository,
+                repository,
                 TimeProvider.System,
                 secretProtection: Protection
             );

@@ -18,8 +18,16 @@ public sealed class USenditIntegrationAdminTests
         new(
             repository,
             TimeProvider.System,
-            new SubscriptionAdminService(repository, TimeProvider.System),
-            new IntegrationAdminService(repository, TimeProvider.System, secretProtection: Protection)
+            new SubscriptionAdminService(repository, repository, repository, TimeProvider.System),
+            new IntegrationAdminService(
+                repository,
+                repository,
+                repository,
+                repository,
+                repository,
+                TimeProvider.System,
+                secretProtection: Protection
+            )
         );
 
     [Theory]

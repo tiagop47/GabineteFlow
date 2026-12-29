@@ -21,8 +21,8 @@ public sealed class AdminApplicationService(
         : this(
             repository,
             clock,
-            new SubscriptionAdminService(repository, clock),
-            new IntegrationAdminService(repository, clock),
+            new SubscriptionAdminService(repository, repository, repository, clock),
+            new IntegrationAdminService(repository, repository, repository, repository, repository, clock),
             null
         ) { }
 

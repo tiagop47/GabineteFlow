@@ -16,7 +16,7 @@ public sealed partial class IntegrationAdminService
         CancellationToken ct
     )
     {
-        return await repository.ExecuteInTransactionAsync(
+        return await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var existing = await LoadEditableIntegrationAsync(
@@ -46,7 +46,7 @@ public sealed partial class IntegrationAdminService
                 );
 
                 await AuditPriorIntegrationAssignmentsAsync(actorId, connection.Id, estIds, now, ct);
-                await repository.SetEstablishmentIntegrationsAsync(connection.Id, estIds, ct);
+                await integrations.SetEstablishmentIntegrationsAsync(connection.Id, estIds, ct);
 
                 await AddIntegrationAuditAsync(
                     actorId,
@@ -70,7 +70,7 @@ public sealed partial class IntegrationAdminService
     )
     {
         var estIds = assignedEstablishmentIds.Distinct().ToList();
-        var owners = await repository.ListEstablishmentOwnersAsync(estIds, ct);
+        var owners = await integrations.ListEstablishmentOwnersAsync(estIds, ct);
         if (owners.Count != estIds.Count)
             throw new AdminNotFoundException("Estabelecimento não encontrado.");
         if (owners.Any(x => x.OrganizationId != organizationId))
@@ -139,17 +139,17 @@ public sealed partial class IntegrationAdminService
         CancellationToken ct
     )
     {
-        var prior = (await repository.ListEstablishmentIdsForIntegrationAsync(connectionId, ct))
+        var prior = (await integrations.ListEstablishmentIdsForIntegrationAsync(connectionId, ct))
             .Select(id => (EstablishmentId: id, IntegrationId: connectionId))
             .ToHashSet();
         foreach (var id in establishmentIds)
         {
-            var connection = await repository.GetIntegrationByEstablishmentAsync(id, ct);
+            var connection = await integrations.GetIntegrationByEstablishmentAsync(id, ct);
             if (connection is not null)
                 prior.Add((id, connection.Id));
         }
         foreach (var pair in prior)
-            await repository.AddAuditEntryAsync(
+            await audit.AddAuditEntryAsync(
                 new(
                     Guid.NewGuid(),
                     actorId,
@@ -162,7 +162,7 @@ public sealed partial class IntegrationAdminService
                 ct
             );
         foreach (var id in establishmentIds)
-            await repository.AddAuditEntryAsync(
+            await audit.AddAuditEntryAsync(
                 new(
                     Guid.NewGuid(),
                     actorId,
