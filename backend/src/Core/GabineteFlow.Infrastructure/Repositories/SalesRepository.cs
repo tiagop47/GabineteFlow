@@ -19,6 +19,7 @@ public sealed class SalesRepository(
 ) : ISalesRepository
 {
     private readonly ClinicOrganizationScope scope = new(db, caller);
+    private Guid? SessionOrganization => scope.SessionOrganization;
     private const int MaxCatalogRows = 5000;
     private const int MaxListedSales = 1000;
     private const string StaleRecord = "O registo foi alterado. Atualize antes de guardar.";
@@ -208,7 +209,14 @@ public sealed class SalesRepository(
     {
         var id = await db
             .Sales.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.IdempotencyKey == idempotencyKey)
+            .Where(x =>
+                x.ClinicId == clinic
+                && x.IdempotencyKey == idempotencyKey
+                && (
+                    SessionOrganization == null
+                    || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                )
+            )
             .Select(x => (Guid?)x.Id)
             .SingleOrDefaultAsync(ct);
         return id is null ? null : await GetSaleAsync(clinic, id.Value, ct);
@@ -273,7 +281,7 @@ public sealed class SalesRepository(
         var organization = await OrganizationAsync(context.ClinicId, ct);
         if (sale.PatientId is { } salePatientId)
         {
-            await AvailabilityRepository.LockPatientAsync(db, organization, salePatientId, ct);
+            await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, salePatientId, ct);
             var patientState =
                 await db
                     .Patients.AsNoTracking()
@@ -372,18 +380,24 @@ public sealed class SalesRepository(
         var movementDay = await ClinicDayAsync(context.ClinicId, at, day, ct);
         await CashDayLock.AcquireAsync(db, context.ClinicId, movementDay, ct);
         await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
+        var organization = await OrganizationAsync(context.ClinicId, ct);
         var sale =
-            await db.Sales.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
-            ?? throw new NotFoundException();
+            await db.Sales.SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == context.ClinicId
+                    && x.Id == id
+                    && (
+                        SessionOrganization == null
+                        || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                    ),
+                ct
+            ) ?? throw new NotFoundException();
         if (sale.PatientId is { } patientId)
         {
             await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
             if (
                 await db.Patients.AnyAsync(
-                    x =>
-                        x.Id == patientId
-                        && x.IsAnonymized
-                        && scope.Organizations(context.ClinicId).Contains(x.OrganizationId),
+                    x => x.OrganizationId == organization && x.Id == patientId && x.IsAnonymized,
                     ct
                 )
             )
@@ -439,7 +453,6 @@ public sealed class SalesRepository(
         db.CashMovements.Add(reversal);
         if (fiscalPlanner is not null)
         {
-            var organization = await OrganizationAsync(context.ClinicId, ct);
             await fiscalPlanner.RequestSaleVoidAsync(
                 organization,
                 context.ClinicId,
@@ -534,7 +547,16 @@ public sealed class SalesRepository(
         CancellationToken ct
     ) =>
         ProjectSalesAsync(
-            sales.Where(x => x.ClinicId == clinic).OrderByDescending(x => x.CreatedAt).Take(limit),
+            sales
+                .Where(x =>
+                    x.ClinicId == clinic
+                    && (
+                        SessionOrganization == null
+                        || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                    )
+                )
+                .OrderByDescending(x => x.CreatedAt)
+                .Take(limit),
             ct
         );
 
