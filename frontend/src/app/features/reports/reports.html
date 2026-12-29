@@ -466,16 +466,12 @@
           <td class="num" data-label="Contagem física">
             <strong>{{ euros(res.countedCash) }}</strong>
           </td>
-          <td class="num" data-label="GabineteFlow (esperado)">
-            {{ euros(res.expectedCash) }}
-          </td>
+          <td class="num" data-label="GabineteFlow (esperado)">{{ euros(res.expectedCash) }}</td>
           <td class="num" data-label="XD faturação (emitido)">
             {{ euros(getXdMethodAmount('Dinheiro')) }}
           </td>
           <td class="num" data-label="Diferença de caixa">
-            <strong
-              >{{ res.cashDifference >= 0 ? '+' : '' }}{{ euros(res.cashDifference) }}</strong
-            >
+            <strong>{{ res.cashDifference >= 0 ? '+' : '' }}{{ euros(res.cashDifference) }}</strong>
           </td>
         </tr>
         <tr>
@@ -483,15 +479,13 @@
           <td class="num" data-label="Contagem física">
             <strong>{{ euros(res.countedCard) }}</strong>
           </td>
-          <td class="num" data-label="GabineteFlow (esperado)">
-            {{ euros(res.expectedCard) }}
-          </td>
+          <td class="num" data-label="GabineteFlow (esperado)">{{ euros(res.expectedCard) }}</td>
           <td class="num" data-label="XD faturação (emitido)">
             {{ euros(getXdMethodAmount('Multibanco')) }}
           </td>
           <td class="num" data-label="Diferença de caixa">
-            {{ (res.countedCard - res.expectedCard) >= 0 ? '+' : ''
-            }}{{ euros(res.countedCard - res.expectedCard) }}
+            {{ (res.countedCard - res.expectedCard) >= 0 ? '+' : '' }}{{ euros(res.countedCard -
+            res.expectedCard) }}
           </td>
         </tr>
         <tr>
@@ -499,25 +493,19 @@
           <td class="num" data-label="Contagem física">
             <strong>{{ euros(res.countedMbWay) }}</strong>
           </td>
-          <td class="num" data-label="GabineteFlow (esperado)">
-            {{ euros(res.expectedMbWay) }}
-          </td>
+          <td class="num" data-label="GabineteFlow (esperado)">{{ euros(res.expectedMbWay) }}</td>
           <td class="num" data-label="XD faturação (emitido)">
             {{ euros(getXdMethodAmount('MBWay')) }}
           </td>
           <td class="num" data-label="Diferença de caixa">
-            {{ (res.countedMbWay - res.expectedMbWay) >= 0 ? '+' : ''
-            }}{{ euros(res.countedMbWay - res.expectedMbWay) }}
+            {{ (res.countedMbWay - res.expectedMbWay) >= 0 ? '+' : '' }}{{ euros(res.countedMbWay -
+            res.expectedMbWay) }}
           </td>
         </tr>
         <tr class="total-row">
           <td>Total geral</td>
-          <td class="num" data-label="Contagem física">
-            {{ euros(res.totalCounted) }}
-          </td>
-          <td class="num" data-label="GabineteFlow (esperado)">
-            {{ euros(res.expectedTotal) }}
-          </td>
+          <td class="num" data-label="Contagem física">{{ euros(res.totalCounted) }}</td>
+          <td class="num" data-label="GabineteFlow (esperado)">{{ euros(res.expectedTotal) }}</td>
           <td class="num" data-label="XD faturação (emitido)">
             {{ euros(res.reconciliation.xdTotal) }}
           </td>
@@ -535,8 +523,8 @@
     @if (res.reconciliation.xdConnected) {
     <p class="m-0 text-sm text-ink">
       Base de dados do XD ligada e sincronizada. Total de documentos fiscais emitidos no dia:
-      <strong>{{ euros(res.reconciliation.xdTotal) }}</strong>. O GabineteFlow não
-      emite faturas; a faturação é feita no XD.
+      <strong>{{ euros(res.reconciliation.xdTotal) }}</strong>. O GabineteFlow não emite faturas; a
+      faturação é feita no XD.
     </p>
     @for (disc of res.reconciliation.discrepancies; track disc) {
     <p class="m-0 mt-1 text-sm font-semibold text-ink">⚠ {{ disc }}</p>
