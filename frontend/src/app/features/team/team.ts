@@ -107,6 +107,8 @@ export class Team {
   protected readonly memberBusy = computed(
     () => this.creatingMember() || (this.establishmentsPanel()?.working() ?? false),
   );
+  /** Member rows lock while the detail panel has a save or assignment in flight. */
+  protected readonly memberRowLocked = computed(() => this.memberPanel()?.working() ?? false);
   protected readonly busy = computed(
     () =>
       this.creatingMember() ||
@@ -232,6 +234,8 @@ export class Team {
   }
 
   protected select(member: TeamMember): void {
+    // Switching members mid-save would let the stale response overwrite the new selection.
+    if (this.memberRowLocked()) return;
     const changed = this.selected()?.id !== member.id;
     this.selected.set(member);
     this.memberPanel()?.syncFromSelection(member, changed);

@@ -79,6 +79,7 @@
         class="member-row"
         [class.member-row-selected]="selected()?.id === member.id"
         [attr.aria-pressed]="selected()?.id === member.id"
+        [disabled]="memberRowLocked()"
         (click)="select(member)"
       >
         <span class="member-avatar" aria-hidden="true">{{ initial(member.name) }}</span>
