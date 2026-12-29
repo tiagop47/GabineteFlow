@@ -606,6 +606,79 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         Assert.Equal(one[s.Practitioners[0]].Items, team[s.Practitioners[0]].Items);
     }
 
+    [PostgresFact]
+    public async Task First_slots_match_individual_searches_with_constant_queries_per_board()
+    {
+        var setup = await Configure(practitioners: 4);
+        using var client = setup.Staff;
+        var counter = new QueryCounter();
+        await using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql(fixture.Connection)
+                .AddInterceptors(counter)
+                .Options
+        );
+        var access = new AgendaAccessContext();
+        var repository = new SlotRepository(db, access);
+        var clinic = fixture.ClinicId;
+        var from = new DateTimeOffset(setup.Day.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+        var to = from.AddHours(4);
+        var team = setup.Practitioners.OrderDescending().ToArray();
+        var services = new List<Guid>();
+        var expected = new Dictionary<Guid, AvailableSlot>();
+        for (var i = 0; i < 16; i++)
+        {
+            var machine = new Domain.Entities.Equipment(
+                clinic,
+                $"Quadro {i}",
+                inMaintenance: i == 7,
+                cleanupMinutes: i % 3 * 5
+            );
+            var service = new Domain.Entities.Service(
+                clinic,
+                $"Sessão {i}",
+                20 + i % 3 * 5,
+                25,
+                equipmentId: machine.Id,
+                occupiesPractitioner: i % 2 == 0
+            );
+            db.AddRange(machine, service);
+            services.Add(service.Id);
+        }
+        await db.SaveChangesAsync();
+        foreach (var service in services)
+        {
+            var individual = await repository.SearchManyAsync(clinic, team, service, from, to, 5, default);
+            var first = individual
+                .Values.SelectMany(x => x.Items)
+                .OrderBy(x => x.StartsAt)
+                .ThenBy(x => x.PractitionerId)
+                .FirstOrDefault();
+            if (first is not null)
+                expected.Add(service, first);
+        }
+        Assert.Equal(15, expected.Count);
+        Assert.DoesNotContain(services[7], expected.Keys);
+        Assert.All(expected.Values, slot => Assert.Equal(team.Min(), slot.PractitionerId));
+        foreach (var count in new[] { 1, 2, 8, 16 })
+        {
+            counter.Count = 0;
+            var subset = services.Take(count).ToArray();
+            var actual = await repository.FirstByServiceAsync(clinic, team, subset, from, to, 5, default);
+            Assert.Equal(6, counter.Count);
+            Assert.Equal(
+                expected.Where(x => subset.Contains(x.Key)).OrderBy(x => x.Key),
+                actual.OrderBy(x => x.Key)
+            );
+        }
+
+        access.OwnAgendaOnly = true;
+        access.PractitionerId = team[0];
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            repository.FirstByServiceAsync(clinic, team, services, from, to, 5, default)
+        );
+    }
+
     private sealed class QueryCounter : DbCommandInterceptor
     {
         public int Count { get; set; }
