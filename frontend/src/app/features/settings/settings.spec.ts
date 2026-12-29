@@ -8,6 +8,7 @@ import { SettingsCatalogTypesSection } from './settings-catalog-types-section';
 import { ClinicApi } from '../../core/clinic-api';
 import { Equipment } from '../../core/models';
 import { Session } from '../../core/auth';
+import { ToastService } from '../../shared/ui/toast';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 beforeEach(() =>
@@ -688,6 +689,27 @@ describe('Serviços ativos/inativos, descrição e tipos arquivados', () => {
     );
   });
 
+  it('cancela mutações de serviços quando a secção é destruída a meio do pedido', async () => {
+    const pending = new Subject<typeof activeService>();
+    api['setServiceActive'].mockReturnValueOnce(pending);
+    const { fixture, el } = await render();
+    api['servicesPage'].mockClear();
+
+    button(el, 'Desativar').click();
+    fixture.detectChanges();
+    button(el, 'Confirmar desativação').click();
+    fixture.destroy();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    pending.next({ ...activeService, active: false, version: 4 });
+    pending.complete();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(api['setServiceActive']).toHaveBeenCalledOnce();
+    expect(api['servicesPage']).not.toHaveBeenCalled();
+    expect(TestBed.inject(ToastService).toasts()).toEqual([]);
+  });
+
   it('oculta tipos arquivados em novos serviços mas preserva o atual com etiqueta (arquivado)', async () => {
     const { fixture, el } = await render();
 
@@ -1139,5 +1161,40 @@ describe('Espaço de trabalho (separador gabinete)', () => {
     expect(component.error()).toBe('');
     expect(component.errorRef()).toBeNull();
     expect(component.workspaceNotice()).toBe('');
+  });
+
+  it('ignora uma gravação atrasada depois de A→B→A mesmo voltando ao mesmo gabinete', async () => {
+    const pendingSave = new Subject<typeof updated>();
+    api['updateWorkspace'].mockReturnValueOnce(pendingSave);
+    const { component } = await render();
+    dirtyForm(component);
+    const session = TestBed.inject(Session);
+    const switchClinic = (clinicId: string, clinicName: string, timeZone: string) => {
+      session.selectEstablishment(clinicId);
+      session.user.set({
+        ...session.user()!,
+        clinicId,
+        clinicName,
+        timeZone,
+      });
+    };
+
+    const saving = component.saveWorkspace();
+    expect(api['updateWorkspace']).toHaveBeenCalledOnce();
+
+    switchClinic('clinic-b', 'Clínica B', 'America/Sao_Paulo');
+    switchClinic('clinic', 'Gabinete', 'Europe/Lisbon');
+    pendingSave.next(updated);
+    pendingSave.complete();
+    await saving;
+
+    const user = session.user();
+    expect(user?.clinicId).toBe('clinic');
+    expect(user?.clinicName).toBe('Gabinete');
+    expect(user?.timeZone).toBe('Europe/Lisbon');
+    expect(component.workspace()?.name).toBe('Gabinete');
+    expect(component.workspaceNotice()).toBe('');
+    expect(component.error()).toBe('');
+    expect(component.savingWorkspace()).toBe(false);
   });
 });

@@ -90,6 +90,8 @@ export class SalesStore {
   readonly recoveryUnreadable = signal(false);
   readonly unreadableRecoveryKey = signal<string | null>(null);
   readonly recoveryNote = signal('');
+  readonly recoveryMismatch = signal<Sale | null>(null);
+  readonly confirmingDiscardMismatch = signal(false);
   readonly preselectNotice = signal('');
   readonly recoveryAction = signal<'verifying' | 'retrying' | null>(null);
   readonly packTemplates = signal<SessionPackTemplate[]>([]);
@@ -508,6 +510,24 @@ export class SalesStore {
     }
   }
 
+  requestDiscardMismatch(): void {
+    if (this.recoveryMismatch() && this.pending()) this.confirmingDiscardMismatch.set(true);
+  }
+
+  cancelDiscardMismatch(): void {
+    this.confirmingDiscardMismatch.set(false);
+  }
+
+  discardMismatchedAttempt(): void {
+    const pending = this.pending();
+    if (!this.recoveryMismatch() || !pending) return;
+    this.clearAttempt(pending.key);
+    this.saleKey = crypto.randomUUID();
+    this.paymentError.set('');
+    this.recoveryNote.set('');
+    this.confirmingDiscardMismatch.set(false);
+  }
+
   restoreAttempt(): void {
     const context = this.context();
     if (!context) return;
@@ -654,6 +674,7 @@ export class SalesStore {
       // A readable attempt must match the recorded sale before it can be confirmed;
       // a mismatch stays frozen so the operator can check the real sale first.
       if (pending && !this.saleMatchesAttempt(sale, pending)) {
+        this.recoveryMismatch.set(sale);
         this.paymentError.set(
           'A venda encontrada para a chave pendente não corresponde ao cesto guardado; nada foi confirmado.',
         );
@@ -702,6 +723,8 @@ export class SalesStore {
   private confirm(sale: Sale, key: string): void {
     if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
     this.clearAttempt(key);
+    this.recoveryMismatch.set(null);
+    this.confirmingDiscardMismatch.set(false);
     if (this.destroyed) return;
     this.ticket.set(sale);
     this.paying.set(false);
@@ -729,6 +752,8 @@ export class SalesStore {
       this.unreadableRecoveryKey.set(null);
       this.recoveryUnreadable.set(false);
       this.recoveryContext = null;
+      this.recoveryMismatch.set(null);
+      this.confirmingDiscardMismatch.set(false);
     }
   }
 
