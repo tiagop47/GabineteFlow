@@ -51,7 +51,12 @@ it('abre o separador de histórico de Comunicações e carrega os registos ao re
       },
       {
         provide: Session,
-        useValue: { hasModule: () => true, isAdmin: () => true, timeZone: () => 'Europe/Lisbon' },
+        useValue: {
+          hasModule: () => true,
+          isAdmin: () => true,
+          timeZone: () => 'Europe/Lisbon',
+          contextEpoch: () => 0,
+        },
       },
     ],
   });
@@ -425,14 +430,7 @@ describe('Hoje — atualização controlada', () => {
 
   beforeEach(() => {
     vi.useFakeTimers({
-      toFake: [
-        'setInterval',
-        'clearInterval',
-        'setTimeout',
-        'clearTimeout',
-        'Date',
-        'performance',
-      ],
+      toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'Date', 'performance'],
     });
     vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
     visibility = 'visible';

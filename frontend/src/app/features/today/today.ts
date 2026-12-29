@@ -371,9 +371,7 @@ export class Today {
   }
 
   private estimatedNow(data: TodayView): number {
-    return (
-      Date.parse(data.now) + Math.max(0, performance.now() - this.anchor) + this.clockCarry
-    );
+    return Date.parse(data.now) + Math.max(0, performance.now() - this.anchor) + this.clockCarry;
   }
 
   private nextTickDelay(): number {
@@ -391,10 +389,7 @@ export class Today {
     }
     // «O dia mudou» and the dated summary flip at the next clinic-local midnight.
     const localToday = localDate(new Date(estimated).toISOString(), zone);
-    next = Math.min(
-      next,
-      Date.parse(dayRange(addDays(localToday, 1), 1, zone).from) - estimated,
-    );
+    next = Math.min(next, Date.parse(dayRange(addDays(localToday, 1), 1, zone).from) - estimated);
     if (localToday !== this.requestedDate) {
       const retryAt =
         this.lastDayRoll === Number.NEGATIVE_INFINITY
