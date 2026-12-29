@@ -251,6 +251,9 @@ public sealed class SchedulingConcurrencyUnitTests
 
         booking.Setup(x => x.GetSettingsAsync(context.ClinicId, default)).ReturnsAsync(settings);
         booking
+            .Setup(x => x.GetClinicAsync(context.ClinicId, default))
+            .ReturnsAsync(("Clínica", "Europe/Lisbon"));
+        booking
             .Setup(x => x.ListBookablePractitionersAsync(context.ClinicId, default))
             .ReturnsAsync([
                 new PublicPractitioner(practitionerId, "Ana"),
