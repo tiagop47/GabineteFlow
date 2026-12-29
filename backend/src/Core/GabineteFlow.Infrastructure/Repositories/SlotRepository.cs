@@ -75,7 +75,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset from,
         DateTimeOffset to,
         int stepMinutes,
-        CancellationToken ct
+        CancellationToken ct,
+        bool withinSingleClinicDay = false
     )
     {
         EnsureValidSearch(from, to, stepMinutes);
@@ -101,7 +102,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             AvailableSlot? earliest = null;
             foreach (var id in ids)
             {
-                var first = SearchPractitioner(id, search, ct, true).Items.FirstOrDefault();
+                var first = SearchPractitioner(id, search, ct, true, withinSingleClinicDay)
+                    .Items.FirstOrDefault();
                 if (first is null || (earliest is not null && first.StartsAt >= earliest.StartsAt))
                 {
                     continue;
@@ -405,7 +407,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         Guid id,
         SlotSearchContext search,
         CancellationToken ct,
-        bool firstOnly = false
+        bool firstOnly = false,
+        bool withinSingleClinicDay = false
     )
     {
         search.Schedules.TryGetValue(id, out var schedule);
@@ -421,6 +424,13 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         var occupied = OccupiedByPractitioner(search, id, staff);
         var found = new List<AvailableSlot>();
         var truncated = false;
+        TimeZoneInfo? clinicZone = null;
+        var clinicDayEndUtc = DateTimeOffset.MaxValue;
+        if (withinSingleClinicDay)
+        {
+            clinicZone = TimeZoneInfo.FindSystemTimeZoneById(search.ClinicTimeZone);
+            clinicDayEndUtc = ClinicDayEndUtc(search.From, clinicZone);
+        }
         for (
             var start = search.From;
             start.AddMinutes(search.Service.DurationMinutes) <= search.To;
@@ -429,6 +439,14 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         {
             ct.ThrowIfCancellationRequested();
             var end = start.AddMinutes(search.Service.DurationMinutes);
+            if (withinSingleClinicDay)
+            {
+                if (start >= clinicDayEndUtc)
+                    clinicDayEndUtc = ClinicDayEndUtc(start, clinicZone!);
+                // Online booking never crosses clinic local midnight; ending exactly at 00:00 is allowed.
+                if (end > clinicDayEndUtc)
+                    continue;
+            }
             if (schedule is not null && !schedule.Allows(start, end))
             {
                 continue;
@@ -453,6 +471,16 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         }
 
         return new SlotSearchResult(found, zone, truncated);
+    }
+
+    // UTC instant of the next clinic-local midnight after <paramref name="instant"/>; LocalDayStart
+    // keeps 00:00 correct across DST gaps and repeated hours.
+    private static DateTimeOffset ClinicDayEndUtc(DateTimeOffset instant, TimeZoneInfo zone)
+    {
+        return GabineteFlow.Domain.Rules.LocalDayStartUtc(
+            DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime).AddDays(1),
+            zone
+        );
     }
 
     private static bool MachineUnavailable(ServiceRequirements service)
