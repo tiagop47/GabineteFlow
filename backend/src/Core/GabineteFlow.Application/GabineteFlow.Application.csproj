@@ -6,5 +6,6 @@
     </ItemGroup>
     <ItemGroup>
         <InternalsVisibleTo Include="Application.Tests" />
+        <InternalsVisibleTo Include="GabineteFlow.Infrastructure" />
     </ItemGroup>
 </Project>

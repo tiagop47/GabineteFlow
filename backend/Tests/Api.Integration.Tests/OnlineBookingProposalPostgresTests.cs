@@ -642,6 +642,50 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         }
     }
 
+    [PostgresFact]
+    public async Task Propose_rejects_unaligned_starts_and_slots_ending_past_the_booking_window()
+    {
+        var s = await ConfigureAsync();
+        using var staff = s.Staff;
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        var queued = await QueueRequestAsync(s, target, "portal-window-owner", "918100051");
+
+        var unaligned = s.Slots[1].AddMinutes(7);
+        using (
+            var rejected = await OnlineBookingTests.Send(
+                staff,
+                HttpMethod.Post,
+                $"/api/online-booking/requests/{queued.Id}/propose",
+                new ProposeOnlineRequest(unaligned.ToString("O")),
+                version: queued.Version
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+        // Aligned start inside the window whose 30-minute end crosses `latest` (now + MaxDaysAhead).
+        var probe = DateTimeOffset.UtcNow.AddDays(30).AddMinutes(-20);
+        var floor = new DateTimeOffset(
+            probe.Year,
+            probe.Month,
+            probe.Day,
+            probe.Hour,
+            probe.Minute - probe.Minute % 15,
+            0,
+            probe.Offset
+        );
+        var overflowing = floor < probe ? floor.AddMinutes(15) : floor;
+        using (
+            var rejectedEnd = await OnlineBookingTests.Send(
+                staff,
+                HttpMethod.Post,
+                $"/api/online-booking/requests/{queued.Id}/propose",
+                new ProposeOnlineRequest(overflowing.ToString("O")),
+                version: queued.Version
+            )
+        )
+            Assert.Equal(HttpStatusCode.Conflict, rejectedEnd.StatusCode);
+    }
+
     private async Task<T> WithPortalAsync<T>(Func<PublicBookingApplicationService, Task<T>> action)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();

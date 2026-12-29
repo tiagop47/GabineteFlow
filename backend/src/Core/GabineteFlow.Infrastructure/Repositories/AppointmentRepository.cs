@@ -212,6 +212,25 @@ public sealed class AppointmentRepository(
             throw new ConflictException("O profissional já não está disponível para marcação online.");
         if (staff is { Active: false })
             throw new ConflictException("O colaborador está inativo.");
+
+        // Recheck the booking window and service eligibility under the schedule locks: settings may
+        // have changed between the public slot search and this commit.
+        var settings = await db
+            .OnlineBookingSettings.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
+        if (settings is null || !settings.Enabled)
+            throw new ConflictException("A marcação online não está ativa neste gabinete.");
+        if (!settings.ServiceIds.Contains(appointment.ServiceId))
+            throw new ConflictException("Este serviço já não está disponível para marcação online.");
+        var (earliest, latest) = OnlineBookingSlotHelper.Window(settings, clock.GetUtcNow());
+        if (appointment.StartsAt < earliest || appointment.EndsAt > latest)
+            throw new ConflictException("Esse horário está fora da janela configurada para marcação online.");
+        if (
+            OnlineBookingSlotHelper.Align(appointment.StartsAt, OnlineBookingService.StepMinutes)
+            != appointment.StartsAt
+        )
+            throw new DomainException("Escolha um horário em intervalos de 15 minutos.");
+
         if (
             !await db.PractitionerAvailability.AnyAsync(
                 x =>
