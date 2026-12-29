@@ -134,8 +134,7 @@
         <span class="pb-1 text-xs text-danger" role="alert">
           Data ou hora inválida nesta marcação.
         </span>
-        }
-        @if (slotStatus(i); as status) {
+        } @if (slotStatus(i); as status) {
         <span class="flex flex-col pb-1">
           <gf-badge
             [tone]="
@@ -157,8 +156,7 @@
             timeZone()) }}
           </span>
         </span>
-        }
-        @if (slotPastPackExpiry(i)) {
+        } @if (slotPastPackExpiry(i)) {
         <span class="pb-1">
           <gf-badge tone="warning">Após a validade do pack</gf-badge>
         </span>

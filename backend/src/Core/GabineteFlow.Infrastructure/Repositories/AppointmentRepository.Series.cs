@@ -164,11 +164,11 @@ public sealed partial class AppointmentRepository
                     ? ownAgendaOnly
                         ? SeriesSlotUnavailable
                         : "Este cliente já tem outra marcação neste horário na organização."
-                : x.EquipmentId == service.EquipmentId && x.EquipmentBusyUntilUtc > start
-                    ? ownAgendaOnly
-                        ? SeriesSlotUnavailable
-                        : "A máquina deste serviço já está ocupada neste horário."
-                : "O profissional já tem outra marcação neste horário."
+                    : x.EquipmentId == service.EquipmentId && x.EquipmentBusyUntilUtc > start
+                        ? ownAgendaOnly
+                            ? SeriesSlotUnavailable
+                            : "A máquina deste serviço já está ocupada neste horário."
+                        : "O profissional já tem outra marcação neste horário."
             );
         if (service.OccupiesPractitioner && staff is not null)
         {
@@ -192,10 +192,7 @@ public sealed partial class AppointmentRepository
         if (access?.OwnAgendaOnly == true && plan.PractitionerId != access.PractitionerId)
             throw new NotFoundException();
 
-        var keys = Enumerable
-            .Range(0, plan.StartsAt.Count)
-            .Select(i => $"series:{key}#{i}")
-            .ToArray();
+        var keys = Enumerable.Range(0, plan.StartsAt.Count).Select(i => $"series:{key}#{i}").ToArray();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.AdvisoryLockAsync($"series:{context.ClinicId}:{context.ActorId}:{key}", ct);
         var existing = await ReplaySeriesAsync(context, keys, hash, ct);
@@ -252,7 +249,10 @@ public sealed partial class AppointmentRepository
             );
         for (var i = 0; i < appointments.Length; i++)
         {
-            if (usualHours is not null && !usualHours.Allows(appointments[i].StartsAt, appointments[i].EndsAt))
+            if (
+                usualHours is not null
+                && !usualHours.Allows(appointments[i].StartsAt, appointments[i].EndsAt)
+            )
                 Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointments[i].Id);
             StageNewAppointment(context, appointments[i], keys[i], hash);
         }

@@ -157,9 +157,7 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
             .ToDictionaryAsync(x => x.Key);
         Assert.Equal(
             ids,
-            Enumerable
-                .Range(0, ids.Length)
-                .Select(i => records[$"series:{key}#{i}"].AppointmentId)
+            Enumerable.Range(0, ids.Length).Select(i => records[$"series:{key}#{i}"].AppointmentId)
         );
         Assert.Single(records.Values.Select(x => x.RequestHash).Distinct());
         var audits = await db
@@ -296,7 +294,10 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
 
         using var collision = await CommitAsync(
             client,
-            seed.Request with { StartsAt = [At("09:00"), At("11:00")] },
+            seed.Request with
+            {
+                StartsAt = [At("09:00"), At("11:00")],
+            },
             seriesKey
         );
         Assert.Equal(HttpStatusCode.Conflict, collision.StatusCode);
@@ -332,7 +333,13 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
                 null,
                 null
             );
-            db.AddRange(clinic, new ClinicOrganization(clinic.Id, organization), practitioner, service, appointment);
+            db.AddRange(
+                clinic,
+                new ClinicOrganization(clinic.Id, organization),
+                practitioner,
+                service,
+                appointment
+            );
             await db.SaveChangesAsync();
         }
 
@@ -431,8 +438,7 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
 
         await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
         var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var messages = await db
-            .Set<OutboxMessage>()
+        var messages = await db.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(x => appointmentIds.Contains(x.AppointmentId!.Value))
             .ToListAsync();
