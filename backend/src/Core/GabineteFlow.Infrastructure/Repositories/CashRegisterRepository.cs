@@ -152,7 +152,8 @@ public sealed class CashRegisterRepository(
             movement.SaleId,
             cashDate,
             notice,
-            movement.FiscalChannel
+            movement.FiscalChannel,
+            movement.GiftVoucherId
         );
     }
 
@@ -203,6 +204,7 @@ public sealed class CashRegisterRepository(
                 m.SaleId,
                 m.CashDate,
                 m.FiscalChannel,
+                m.GiftVoucherId,
             }
         ).ToListAsync(ct);
         return rows.Select(m =>
@@ -228,7 +230,8 @@ public sealed class CashRegisterRepository(
                     m.SaleId,
                     cashDate,
                     notice,
-                    m.FiscalChannel
+                    m.FiscalChannel,
+                    m.GiftVoucherId
                 );
             })
             .ToList();
@@ -710,7 +713,8 @@ public sealed class CashRegisterRepository(
             movement.SaleId,
             cashDate,
             notice,
-            movement.FiscalChannel
+            movement.FiscalChannel,
+            movement.GiftVoucherId
         );
     }
 }

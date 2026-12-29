@@ -73,6 +73,7 @@ public static class DependencyInjection
         services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();
         services.AddScoped<ISalesRepository, SalesRepository>();
         services.AddScoped<ISessionPacksRepository, SessionPacksRepository>();
+        services.AddScoped<IGiftVoucherRepository, GiftVoucherRepository>();
         services.AddScoped<IInstallationBranding, InstallationBranding>();
         services.AddScoped<IInstallationSupportContact, InstallationSupportContact>();
         services.AddScoped<ICashOpeningRepository, CashOpeningRepository>();
