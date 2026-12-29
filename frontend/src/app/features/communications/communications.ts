@@ -347,12 +347,17 @@ export class Communications implements OnInit {
   protected loadLogs(): Promise<void> {
     return this.read<CommunicationLog[]>('logs', this.logsRead, (logs) => {
       this.logs.set(logs);
+      const healthOp = this.healthOp.begin();
       this.clinicApi
         .communicationsHealth()
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
-          next: (health) => this.recentFailures.set(health.recentFailures ?? []),
-          error: () => this.recentFailures.set([]),
+          next: (health) => {
+            if (healthOp.current()) this.recentFailures.set(health.recentFailures ?? []);
+          },
+          error: () => {
+            if (healthOp.current()) this.recentFailures.set([]);
+          },
         });
     });
   }
@@ -366,6 +371,7 @@ export class Communications implements OnInit {
     logs: injectClinicOperation(),
   };
   private readonly saveOp = injectClinicOperation();
+  private readonly healthOp = injectClinicOperation();
   private readonly readers: Record<ReadResource, () => Observable<unknown>> = {
     summary: () => this.api.summary(),
     templates: () => this.api.templates(),
@@ -386,6 +392,10 @@ export class Communications implements OnInit {
     if (state().status === 'loading' || this.pendingReads().has(resource)) return Promise.resolve();
     const pending = this.performRead(resource, state, apply);
     this.inflightReads.set(resource, pending);
+    const release = () => {
+      if (this.inflightReads.get(resource) === pending) this.inflightReads.delete(resource);
+    };
+    void pending.then(release, release);
     return pending;
   }
 
@@ -410,14 +420,15 @@ export class Communications implements OnInit {
       if (!op.current()) return;
       state.set({ status: 'error', message: errorMessage(error) });
     } finally {
-      this.pendingReads.update((set) => {
-        const next = new Set(set);
-        next.delete(resource);
-        return next;
-      });
-      this.inflightReads.delete(resource);
-      // A superseded read must not leave the panel stuck on skeletons.
-      if (!op.current() && state().status === 'loading') state.set({ status: 'idle' });
+      if (op.ownsBusy()) {
+        this.pendingReads.update((set) => {
+          const next = new Set(set);
+          next.delete(resource);
+          return next;
+        });
+        // A superseded read must not leave the panel stuck on skeletons.
+        if (!op.current() && state().status === 'loading') state.set({ status: 'idle' });
+      }
     }
   }
 
@@ -586,8 +597,10 @@ export class Communications implements OnInit {
         this.disableWarning.set(warnings);
       }
     } finally {
-      if (op.ownsBusy()) this.saving.set(false);
-      this.form.enable({ emitEvent: false });
+      if (op.ownsBusy()) {
+        this.saving.set(false);
+        this.form.enable({ emitEvent: false });
+      }
     }
     if (persist) await this.persistTemplate();
   }
@@ -644,8 +657,10 @@ export class Communications implements OnInit {
       }
       this.error.set(errorMessage(error));
     } finally {
-      if (op.ownsBusy()) this.saving.set(false);
-      this.form.enable({ emitEvent: false });
+      if (op.ownsBusy()) {
+        this.saving.set(false);
+        this.form.enable({ emitEvent: false });
+      }
     }
   }
 
@@ -779,8 +794,10 @@ export class Communications implements OnInit {
       }
       this.settingsError.set(errorMessage(error));
     } finally {
-      if (op.ownsBusy()) this.saving.set(false);
-      if (formEnabled) this.settingsForm.enable({ emitEvent: false });
+      if (op.ownsBusy()) {
+        this.saving.set(false);
+        if (formEnabled) this.settingsForm.enable({ emitEvent: false });
+      }
     }
   }
 
