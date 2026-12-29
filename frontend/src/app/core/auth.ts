@@ -244,7 +244,7 @@ export class Auth {
   private applyLockSync(url: string): void {
     const user = this.session.user();
     if (user) {
-      saveScreenLockReturn(user.name, url, user.clinicId);
+      saveScreenLockReturn(user.name, url, this.session.establishmentId() ?? user.clinicId);
       this.clearContext();
       if (!url.startsWith('/bloqueado') && !isPublicPageRoute(url)) {
         void this.router.navigate(['/bloqueado'], { replaceUrl: true });
@@ -500,7 +500,12 @@ export class Auth {
   private async lockAfterFailedLogout(): Promise<void> {
     const user = this.session.user();
     if (user) {
-      saveScreenLockReturn(user.name, this.router.url, user.clinicId, LOGOUT_FAILED_NOTICE);
+      saveScreenLockReturn(
+        user.name,
+        this.router.url,
+        this.session.establishmentId() ?? user.clinicId,
+        LOGOUT_FAILED_NOTICE,
+      );
       this.clearContext();
       this.sessionSync.broadcastLock();
       void this.endServerSession().catch(() => undefined);
