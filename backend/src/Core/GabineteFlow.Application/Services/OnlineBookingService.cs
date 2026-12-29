@@ -133,6 +133,12 @@ public sealed partial class OnlineBookingService(
         CancellationToken ct
     ) => publicCatalog.IsPublicEquipmentPhotoVisibleAsync(target, equipmentId, ct);
 
+    public Task<byte[]?> GetVisiblePublicPhotoAsync(
+        PublicBookingTarget target,
+        Guid subjectId,
+        CancellationToken ct
+    ) => publicCatalog.GetVisiblePublicPhotoAsync(target, subjectId, ct);
+
     public Task<IReadOnlyList<PublicSlot>> GetSlotsAsync(
         PublicBookingTarget target,
         Guid serviceId,

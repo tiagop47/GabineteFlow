@@ -151,15 +151,8 @@ public sealed class OnlineBookingPhotoHttpTests
             )
             .ReturnsAsync([new PublicService(service, "Consulta", 30)]);
         booking
-            .Setup(x =>
-                x.IsPublicPractitionerPhotoVisibleAsync(root.ClinicId, Person, It.IsAny<CancellationToken>())
-            )
-            .ReturnsAsync(bookable && published);
-        booking
-            .Setup(x =>
-                x.IsPublicEquipmentPhotoVisibleAsync(root.ClinicId, Person, It.IsAny<CancellationToken>())
-            )
-            .ReturnsAsync(false);
+            .Setup(x => x.GetVisiblePublicPhotoAsync(root.ClinicId, Person, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(bookable && published ? photo.Png : null);
         var modules = new Mock<IOrganizationModules>();
         modules
             .Setup(x =>

@@ -1,4 +1,3 @@
-using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -25,12 +24,10 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset to,
         int stepMinutes,
         CancellationToken ct
-    )
-    {
-        return (await SearchManyAsync(clinic, [practitionerId], serviceId, from, to, stepMinutes, ct))[
+    ) =>
+        (await SearchManyAsync(clinic, [practitionerId], serviceId, from, to, stepMinutes, ct))[
             practitionerId
         ];
-    }
 
     public async Task<SlotSearchResult> SearchForAppointmentAsync(
         Guid clinic,
@@ -38,10 +35,10 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset from,
         DateTimeOffset to,
         int stepMinutes,
-        CancellationToken ct
-    )
-    {
-        return (
+        CancellationToken ct,
+        bool withinSingleClinicDay = false
+    ) =>
+        (
             await SearchManyAsync(
                 clinic,
                 [appointment.PractitionerId],
@@ -50,10 +47,10 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 to,
                 stepMinutes,
                 ct,
-                appointment.BlocksPractitioner
+                appointment.BlocksPractitioner,
+                withinSingleClinicDay
             )
         )[appointment.PractitionerId];
-    }
 
     public Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
         Guid clinic,
@@ -63,9 +60,40 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset to,
         int stepMinutes,
         CancellationToken ct
+    ) => SearchManyAsync(clinic, practitionerIds, serviceId, from, to, stepMinutes, ct, null);
+
+    // Batched reads are independent of team size.
+    private async Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
+        Guid clinic,
+        IReadOnlyList<Guid> practitionerIds,
+        Guid serviceId,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int stepMinutes,
+        CancellationToken ct,
+        bool? blocksPractitioner,
+        bool withinSingleClinicDay = false
     )
     {
-        return SearchManyAsync(clinic, practitionerIds, serviceId, from, to, stepMinutes, ct, null);
+        EnsureValidSearch(from, to, stepMinutes);
+        var ids = practitionerIds.Distinct().ToArray();
+        if (ids.Length == 0)
+            return new Dictionary<Guid, SlotSearchResult>();
+        var searches = await LoadSearchesAsync(
+            clinic,
+            ids,
+            [serviceId],
+            from,
+            to,
+            stepMinutes,
+            ct,
+            blocksPractitioner
+        );
+        var search = searches[serviceId];
+        return ids.ToDictionary(
+            id => id,
+            id => SearchPractitioner(id, search, ct, withinSingleClinicDay: withinSingleClinicDay)
+        );
     }
 
     public async Task<IReadOnlyDictionary<Guid, AvailableSlot>> FirstByServiceAsync(
@@ -83,10 +111,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         var ids = practitionerIds.Distinct().Order().ToArray();
         var result = new Dictionary<Guid, AvailableSlot>();
         if (ids.Length == 0 || serviceIds.Count == 0)
-        {
             return result;
-        }
-
         var searches = await LoadSearchesAsync(
             clinic,
             ids,
@@ -102,61 +127,25 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             AvailableSlot? earliest = null;
             foreach (var id in ids)
             {
-                var first = SearchPractitioner(id, search, ct, true, withinSingleClinicDay)
+                var first = SearchPractitioner(
+                    id,
+                    search,
+                    ct,
+                    firstOnly: true,
+                    withinSingleClinicDay: withinSingleClinicDay
+                )
                     .Items.FirstOrDefault();
-                if (first is null || (earliest is not null && first.StartsAt >= earliest.StartsAt))
-                {
+                if (first is null || earliest is not null && first.StartsAt >= earliest.StartsAt)
                     continue;
-                }
-
                 earliest = first;
                 // IDs are ordered, so no later practitioner can win a tie at the lower bound.
                 if (first.StartsAt == search.From)
-                {
                     break;
-                }
             }
-
             if (earliest is not null)
-            {
                 result.Add(serviceId, earliest);
-            }
         }
-
         return result;
-    }
-
-    // Batched reads are independent of team size.
-    private async Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
-        Guid clinic,
-        IReadOnlyList<Guid> practitionerIds,
-        Guid serviceId,
-        DateTimeOffset from,
-        DateTimeOffset to,
-        int stepMinutes,
-        CancellationToken ct,
-        bool? blocksPractitioner
-    )
-    {
-        EnsureValidSearch(from, to, stepMinutes);
-        var ids = practitionerIds.Distinct().ToArray();
-        if (ids.Length == 0)
-        {
-            return new Dictionary<Guid, SlotSearchResult>();
-        }
-
-        var searches = await LoadSearchesAsync(
-            clinic,
-            ids,
-            [serviceId],
-            from,
-            to,
-            stepMinutes,
-            ct,
-            blocksPractitioner
-        );
-        var search = searches[serviceId];
-        return ids.ToDictionary(id => id, id => SearchPractitioner(id, search, ct));
     }
 
     private static void EnsureValidSearch(DateTimeOffset from, DateTimeOffset to, int stepMinutes)
@@ -167,9 +156,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             || stepMinutes is < 5 or > 60
             || stepMinutes % 5 != 0
         )
-        {
             throw new DomainException("Pesquise até 7 dias, com passos de 5 a 60 minutos em múltiplos de 5.");
-        }
     }
 
     private async Task<Dictionary<Guid, SlotSearchContext>> LoadSearchesAsync(
@@ -184,20 +171,14 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
     )
     {
         if (scope.OwnAgendaOnly && ids.Any(id => id != scope.PractitionerId))
-        {
             throw new NotFoundException();
-        }
-
         var active = await db
             .Practitioners.AsNoTracking()
             .Where(x => x.ClinicId == clinic && ids.Contains(x.Id) && x.Active)
             .Select(x => x.Id)
             .ToListAsync(ct);
         if (active.Count != ids.Length)
-        {
             throw new NotFoundException();
-        }
-
         var clinicZone = await db.Clinics.Where(x => x.Id == clinic).Select(x => x.TimeZone).SingleAsync(ct);
         var services = await LoadServicesAsync(clinic, serviceIds, blocksPractitioner, ct);
         var schedules = await db
@@ -268,10 +249,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 ct
             );
         if (services.Count != serviceIds.Length)
-        {
             throw new NotFoundException();
-        }
-
         return services;
     }
 
@@ -324,7 +302,9 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 .Where(x =>
                     !x.PendingApproval
                     && x.StartsAt
-                        > paddedFrom.AddMinutes(-Rules.MaxDurationMinutes - Equipment.MaxCleanupMinutes)
+                        > paddedFrom.AddMinutes(
+                            -GabineteFlow.Domain.Rules.MaxDurationMinutes - Equipment.MaxCleanupMinutes
+                        )
                     && BookedStatuses.Contains(x.Status)
                 ),
             clinic,
@@ -366,9 +346,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset machineTo,
         DateTimeOffset paddedFrom,
         DateTimeOffset paddedTo
-    )
-    {
-        return query.Where(x =>
+    ) =>
+        query.Where(x =>
             (
                 x.ClinicId == clinic
                 && x.EquipmentId.HasValue
@@ -390,18 +369,15 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 )
             )
         );
-    }
 
     private static IReadOnlyList<BusyAppointment> MachineBusy(
         IReadOnlyList<BusyAppointment> busy,
         Guid clinic,
         ServiceRequirements service
-    )
-    {
-        return service.EquipmentId.HasValue
+    ) =>
+        service.EquipmentId.HasValue
             ? busy.Where(x => x.ClinicId == clinic && x.EquipmentId == service.EquipmentId).ToArray()
             : [];
-    }
 
     private SlotSearchResult SearchPractitioner(
         Guid id,
@@ -416,10 +392,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         var zone = schedule?.TimeZone ?? search.ClinicTimeZone;
         // A deactivated machine offers no slots; the practitioner may still be free for other services.
         if (staff is { Active: false } || MachineUnavailable(search.Service))
-        {
-            return new SlotSearchResult([], zone, false);
-        }
-
+            return new([], zone, false);
         var buffer = staff?.TransferBufferMinutes ?? 0;
         var occupied = OccupiedByPractitioner(search, id, staff);
         var found = new List<AvailableSlot>();
@@ -448,53 +421,38 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                     continue;
             }
             if (schedule is not null && !schedule.Allows(start, end))
-            {
                 continue;
-            }
-
             if (SlotConflicts(search, start, end, buffer, occupied))
-            {
                 continue;
-            }
-
             if (found.Count == 200)
             {
                 truncated = true;
                 break;
             }
-
-            found.Add(new AvailableSlot(id, start, end));
+            found.Add(new(id, start, end));
             if (firstOnly)
-            {
                 break;
-            }
         }
-
-        return new SlotSearchResult(found, zone, truncated);
+        return new(found, zone, truncated);
     }
 
     // UTC instant of the next clinic-local midnight after <paramref name="instant"/>; LocalDayStart
     // keeps 00:00 correct across DST gaps and repeated hours.
-    private static DateTimeOffset ClinicDayEndUtc(DateTimeOffset instant, TimeZoneInfo zone)
-    {
-        return GabineteFlow.Domain.Rules.LocalDayStartUtc(
+    private static DateTimeOffset ClinicDayEndUtc(DateTimeOffset instant, TimeZoneInfo zone) =>
+        GabineteFlow.Domain.Rules.LocalDayStartUtc(
             DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime).AddDays(1),
             zone
         );
-    }
 
-    private static bool MachineUnavailable(ServiceRequirements service)
-    {
-        return service.EquipmentId.HasValue && service.CleanupMinutes is null;
-    }
+    private static bool MachineUnavailable(ServiceRequirements service) =>
+        service.EquipmentId.HasValue && service.CleanupMinutes is null;
 
     private static IReadOnlyList<BusyAppointment> OccupiedByPractitioner(
         SlotSearchContext search,
         Guid practitionerId,
         StaffMember? staff
-    )
-    {
-        return search.Service.OccupiesPractitioner
+    ) =>
+        search.Service.OccupiesPractitioner
             ? search
                 .Busy.Where(x =>
                     x.BlocksPractitioner
@@ -507,7 +465,6 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 )
                 .ToArray()
             : [];
-    }
 
     private static bool SlotConflicts(
         SlotSearchContext search,
