@@ -174,6 +174,42 @@ public sealed class AdminControllerArchitectureTests
     }
 
     [Fact]
+    public void AddAdminDependencies_reuses_fallback_connection_string_and_production_fails_fast_without_one()
+    {
+        var fallbackBuilder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(
+            new Microsoft.AspNetCore.Builder.WebApplicationOptions { EnvironmentName = "Development" }
+        );
+        fallbackBuilder.Configuration.AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Admin"] = null,
+                ["ConnectionStrings:DefaultConnection"] =
+                    "Host=127.0.0.1;Port=55432;Database=unused;Username=unused;Password=unused",
+                ["IntegrationSecrets:Path"] = Path.Combine(
+                    Path.GetTempPath(),
+                    $"gf-admin-secrets-{Guid.NewGuid():N}"
+                ),
+            }
+        );
+        fallbackBuilder.AddAdminDependencies();
+        Assert.NotNull(fallbackBuilder.Services.BuildServiceProvider());
+
+        var prodBuilder = Microsoft.AspNetCore.Builder.WebApplication.CreateBuilder(
+            new Microsoft.AspNetCore.Builder.WebApplicationOptions { EnvironmentName = "Production" }
+        );
+        prodBuilder.Configuration.AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Admin"] = null,
+                ["ConnectionStrings:DefaultConnection"] = null,
+                ["ConnectionStrings:Clinic"] = null,
+                ["Postgres:ConnectionString"] = null,
+            }
+        );
+        Assert.Throws<InvalidOperationException>(() => prodBuilder.AddAdminDatabase());
+    }
+
+    [Fact]
     public void Admin_domain_and_hosting_respect_strict_dependency_boundaries()
     {
         var adminDomainRefs = typeof(GabineteFlow.Admin.Domain.Entities.Organization)
