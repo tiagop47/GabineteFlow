@@ -14,6 +14,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Npgsql;
 
 namespace GabineteFlow.Admin.Tests.Services;
 
@@ -138,40 +139,78 @@ public sealed class PlatformErrorServiceTests
         );
     }
 
-    [Fact]
-    public async Task AdminDbContext_protects_against_physical_deletion_except_for_PlatformError()
+    [AdminPostgresFact]
+    public async Task ClearResolvedAsync_deletes_only_resolved_errors_and_is_idempotent()
     {
-        var options = new DbContextOptionsBuilder<AdminDbContext>()
-            .UseNpgsql("Host=unused;Database=unused;Username=unused")
-            .Options;
-
-        await using var db = new AdminDbContext(options);
-
-        var error = new PlatformError("Teste de eliminação permitida", "TestException", null, "/test", "GET");
-        db.Attach(error);
-        db.Remove(error);
-
-        // Deleting PlatformError does NOT throw AdminDomainException
-        // (unlike Organization or Subscription which are protected by ProtectHistory)
-        var ex = Record.Exception(() =>
+        var server = TestPostgres.ConnectionString!;
+        var database = "gabineteflow_test_err_clear_" + Guid.NewGuid().ToString("N");
+        var connection = new NpgsqlConnectionStringBuilder(server)
         {
-            // We only trigger ProtectHistory check through change tracker inspection
-            foreach (var entry in db.ChangeTracker.Entries())
+            Database = database,
+            Pooling = false,
+        }.ConnectionString;
+        var created = false;
+        try
+        {
+            await using (var root = new NpgsqlConnection(server))
             {
-                if (
-                    entry.State == EntityState.Deleted
-                    && entry.Entity is not EstablishmentIntegration
-                    && entry.Entity is not PlatformError
-                )
-                {
-                    throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
-                        "A eliminação física de registos não é permitida."
-                    );
-                }
+                await root.OpenAsync();
+                await using var command = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", root);
+                await command.ExecuteNonQueryAsync();
+                created = true;
             }
-        });
 
-        Assert.Null(ex);
+            await using var services = new ServiceCollection()
+                .AddDbContext<AdminDbContext>(options => options.UseNpgsql(connection))
+                .BuildServiceProvider();
+            var unresolvedIds = new List<Guid>();
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
+                await db.Database.MigrateAsync();
+                for (var i = 0; i < 3; i++)
+                {
+                    var resolved = new PlatformError($"Resolvido {i}", "Exception", null, "/fixture", "GET");
+                    resolved.MarkAsResolved("operator", null);
+                    db.Add(resolved);
+                }
+                for (var i = 0; i < 2; i++)
+                {
+                    var open = new PlatformError($"Em aberto {i}", "Exception", null, "/fixture", "GET");
+                    db.Add(open);
+                    unresolvedIds.Add(open.Id);
+                }
+                await db.SaveChangesAsync();
+            }
+
+            var service = new PlatformErrorService(
+                services.GetRequiredService<IServiceScopeFactory>(),
+                NullLogger<PlatformErrorService>.Instance
+            );
+            Assert.Equal(3, await service.ClearResolvedAsync(default));
+
+            await using (var scope = services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<AdminDbContext>();
+                var remaining = await db.PlatformErrors.AsNoTracking().Select(x => x.Id).ToListAsync();
+                Assert.Equal(unresolvedIds.Order(), remaining.Order());
+            }
+
+            Assert.Equal(0, await service.ClearResolvedAsync(default));
+        }
+        finally
+        {
+            if (created && database.StartsWith("gabineteflow_test_err_clear_", StringComparison.Ordinal))
+            {
+                await using var root = new NpgsqlConnection(server);
+                await root.OpenAsync();
+                await using var command = new NpgsqlCommand(
+                    $"DROP DATABASE \"{database}\" WITH (FORCE)",
+                    root
+                );
+                await command.ExecuteNonQueryAsync();
+            }
+        }
     }
 
     [Theory]

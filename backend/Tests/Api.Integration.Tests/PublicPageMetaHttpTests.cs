@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
@@ -386,7 +387,8 @@ public sealed class PublicPageMetaHttpTests
     {
         using var root = new ControllerTests.ControllerFactory();
         var booking = Repository(root.ClinicId, null, []);
-        using var factory = Public(root, booking);
+        var cache = new TestMemoryCache();
+        using var factory = Public(root, booking, memoryCache: cache);
         using var client = Client(factory);
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/g/{Slug}")).StatusCode);
@@ -396,6 +398,34 @@ public sealed class PublicPageMetaHttpTests
         booking.Verify(
             x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()),
             Times.Once
+        );
+
+        // Past the 30-second lifetime the page is rendered again and picks up fresh data.
+        cache.UtcNow = cache.UtcNow.AddSeconds(31);
+        booking
+            .Setup(x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new PublicHomeContent(
+                    "Clinica Nova",
+                    "Europe/Lisbon",
+                    Intro,
+                    null,
+                    [],
+                    [],
+                    [],
+                    BookingEnabled: true,
+                    HasCoverImage: false
+                )
+            );
+        var refreshed = await client.GetStringAsync($"/g/{Slug}");
+        Assert.Contains("<title>Clinica Nova</title>", refreshed);
+        booking.Verify(
+            x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()),
+            Times.Exactly(2)
+        );
+        booking.Verify(
+            x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()),
+            Times.Exactly(2)
         );
     }
 
@@ -722,7 +752,8 @@ public sealed class PublicPageMetaHttpTests
         bool licensed = true,
         IPublicPageTemplate? template = null,
         string? webRoot = null,
-        bool withoutPageMetadata = false
+        bool withoutPageMetadata = false,
+        IMemoryCache? memoryCache = null
     )
     {
         var modules = new Mock<IOrganizationModules>();
@@ -765,6 +796,11 @@ public sealed class PublicPageMetaHttpTests
                     services.AddScoped<PublicPageMetadata>(_ =>
                         throw new InvalidOperationException("synthetic page metadata failure")
                     );
+                }
+                if (memoryCache is not null)
+                {
+                    services.RemoveAll<IMemoryCache>();
+                    services.AddSingleton(memoryCache);
                 }
             });
         });

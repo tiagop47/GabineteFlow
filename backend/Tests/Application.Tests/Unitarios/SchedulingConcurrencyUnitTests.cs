@@ -50,7 +50,7 @@ public sealed class SchedulingConcurrencyUnitTests
         );
 
     [Fact]
-    public async Task Online_approve_with_existing_patient_delegates_atomically_without_stale_pre_reads()
+    public async Task Online_approve_with_existing_patient_delegates_without_stale_pre_reads()
     {
         var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
         var store = new Mock<IClinicRepository>(MockBehavior.Strict);
