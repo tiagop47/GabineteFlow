@@ -175,7 +175,12 @@ export class AvailabilityEditor {
     return rowError;
   }
   protected formatDate(iso: string): string {
-    return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? numericDateLabel(iso) : iso;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+    try {
+      return numericDateLabel(iso);
+    } catch {
+      return iso;
+    }
   }
   protected serverSummary(value: Availability): string {
     const dayName = (dayOfWeek: number) =>
