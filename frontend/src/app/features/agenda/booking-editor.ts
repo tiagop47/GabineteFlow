@@ -26,6 +26,7 @@ import { errorMessage } from '../../core/errors';
 import { dateLabel } from '../../core/clinic-time';
 import { euros } from '../../core/format';
 import { DraftDeparture } from '../../core/pos-draft.guard';
+import { ReloadProtection } from '../../core/app-update';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { LoadError } from '../../shared/load-error';
@@ -130,6 +131,11 @@ export class BookingEditor implements OnInit {
     return person ? `${when} · ${person.name}` : when;
   });
   protected readonly pendingBooking = signal<{ key: string; body: Booking } | null>(null);
+
+  constructor() {
+    inject(ReloadProtection).register(() => this.hasUnsavedChanges(), this.destroyRef);
+  }
+
   protected changePatient(): void {
     this.patientRequired.set(false);
     this.selected.set(null);
@@ -336,14 +342,22 @@ export class BookingEditor implements OnInit {
     this.closed.emit();
   }
 
+  /** A booking response is stale once the editor was destroyed or the clinic context changed. */
+  private isActiveContext(epoch: number): boolean {
+    return !this.destroyRef.destroyed && this.session.contextEpoch() === epoch;
+  }
+
   private async sendBooking(attempt: { key: string; body: Booking }): Promise<void> {
+    const epoch = this.session.contextEpoch();
     this.busy.set(true);
     this.error.set('');
     try {
       await firstValueFrom(this.api.book(attempt.body, attempt.key));
+      if (!this.isActiveContext(epoch)) return;
       this.pendingBooking.set(null);
       this.saved.emit();
     } catch (error) {
+      if (!this.isActiveContext(epoch)) return;
       const refused =
         error instanceof HttpErrorResponse &&
         error.status >= 400 &&
@@ -361,7 +375,7 @@ export class BookingEditor implements OnInit {
       }
       this.error.set(errorMessage(error));
     } finally {
-      this.busy.set(false);
+      if (this.isActiveContext(epoch)) this.busy.set(false);
     }
   }
 }

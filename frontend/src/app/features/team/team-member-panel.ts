@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
@@ -77,6 +78,7 @@ export class TeamMemberPanel {
   protected readonly session = inject(Session);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
 
   private readonly signingPin = viewChild(StaffPinSection);
   private readonly agendaSetup = viewChild(TeamAgendaSetup);
@@ -116,7 +118,7 @@ export class TeamMemberPanel {
   });
   /** Agenda profiles of the workspace chosen in the assignment form. */
   protected readonly profiles = signal<AgendaProfile[]>([]);
-  private profileRequest = 0;
+  private profilesLoadSeq = 0;
   private lastMemberId: string | null = null;
   private readonly establishmentChoice = toSignal(
     this.assignmentForm.controls.establishmentId.valueChanges,
@@ -214,16 +216,30 @@ export class TeamMemberPanel {
     });
   }
 
+  /** A completion is stale once the panel was destroyed, another member is shown or the clinic changed. */
+  private isActiveTarget(memberId: string, epoch: number): boolean {
+    return (
+      !this.destroyRef.destroyed &&
+      this.member()?.id === memberId &&
+      this.session.contextEpoch() === epoch
+    );
+  }
+
   private async loadProfiles(establishmentId: string): Promise<void> {
-    const request = ++this.profileRequest;
+    const request = ++this.profilesLoadSeq;
+    const epoch = this.session.contextEpoch();
+    const isCurrent = () =>
+      request === this.profilesLoadSeq &&
+      !this.destroyRef.destroyed &&
+      this.session.contextEpoch() === epoch;
     this.profiles.set([]);
     if (!establishmentId) return;
     try {
       const profiles = await firstValueFrom(this.api.agendaProfiles(establishmentId));
-      if (request === this.profileRequest) this.profiles.set(profiles);
+      if (isCurrent()) this.profiles.set(profiles);
     } catch {
       // Listing is a convenience of the leader; without it the assignment keeps the current profile.
-      if (request === this.profileRequest) this.profiles.set([]);
+      if (isCurrent()) this.profiles.set([]);
     }
   }
 
@@ -251,6 +267,8 @@ export class TeamMemberPanel {
     return (member.permissions ?? []).includes(code);
   }
   protected onAgendaChanged(updated: TeamMember): void {
+    // A late answer from the previous member's agenda setup must not replace the current one.
+    if (this.member()?.id !== updated.id) return;
     this.syncFromSelection(updated, false);
     this.memberReplaced.emit(updated);
     void this.reloadMembers()(true);
@@ -259,6 +277,7 @@ export class TeamMemberPanel {
   /** Saves at once: the employee gains or loses the access on their next request. */
   protected async togglePermission(code: string, box: HTMLInputElement): Promise<void> {
     const member = this.member();
+    const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
     const next = new Set(member.permissions ?? []);
     if (box.checked) next.add(code);
@@ -267,13 +286,13 @@ export class TeamMemberPanel {
     this.working.set(true);
     try {
       const updated = await firstValueFrom(this.api.setPermissions(member, [...next].sort()));
+      if (!this.isActiveTarget(member.id, epoch)) return;
       this.memberRefreshed.emit(updated);
       this.toast.show(`Permissões de ${member.name} atualizadas.`, { tone: 'success' });
     } catch (error) {
+      if (!this.isActiveTarget(member.id, epoch)) return;
       box.checked = this.hasPermission(member, code);
-      if (this.member()?.id === member.id) {
-        this.permissionError.set(`Não foi possível guardar a permissão. ${errorMessage(error)}`);
-      }
+      this.permissionError.set(`Não foi possível guardar a permissão. ${errorMessage(error)}`);
     } finally {
       this.working.set(false);
     }
@@ -305,17 +324,25 @@ export class TeamMemberPanel {
     member: TeamMember,
     inlineError?: WritableSignal<string>,
   ): Promise<boolean> {
+    const epoch = this.session.contextEpoch();
     this.working.set(true);
     inlineError?.set('');
     try {
       const updated = await firstValueFrom(this.api.update(member, this.editForm.getRawValue()));
+      // A stale success still closes the confirmation: the write did happen server-side.
+      if (!this.isActiveTarget(member.id, epoch)) return true;
       this.syncFromSelection(updated, false);
       this.memberReplaced.emit(updated);
       await this.loadProfiles(this.assignmentForm.controls.establishmentId.value);
+      if (!this.isActiveTarget(member.id, epoch)) return true;
       this.toast.show('Funcionário atualizado.', { tone: 'success' });
       return true;
     } catch (e) {
-      if (isConflict(e)) await this.reloadMember(member);
+      if (!this.isActiveTarget(member.id, epoch)) return false;
+      if (isConflict(e)) {
+        await this.reloadMember(member);
+        if (!this.isActiveTarget(member.id, epoch)) return false;
+      }
       const message = errorMessage(e);
       if (inlineError) inlineError.set(message);
       else this.toast.show(message, { tone: 'danger' });
@@ -336,6 +363,7 @@ export class TeamMemberPanel {
 
   protected async assign(): Promise<void> {
     const member = this.member();
+    const epoch = this.session.contextEpoch();
     if (!member || !member.active || this.busy() || this.assignmentForm.invalid) return;
     this.working.set(true);
     try {
@@ -352,24 +380,28 @@ export class TeamMemberPanel {
           createNewProfile,
         ),
       );
+      if (!this.isActiveTarget(member.id, epoch)) return;
       this.syncFromSelection(updated, false);
       this.memberReplaced.emit(updated);
-      this.toast.show(
-        createNewProfile
-          ? 'Perfil de agenda criado.'
-          : profileId
-            ? 'Perfil de agenda associado. As marcações desse perfil passam a aparecer na agenda desta pessoa.'
-            : 'Acesso ao estabelecimento guardado.',
-        { tone: 'success' },
-      );
+      this.toast.show(this.assignToast(createNewProfile, profileId), { tone: 'success' });
       this.assignmentForm.controls.practitionerId.setValue('');
       this.assignmentForm.markAsPristine();
       await this.loadProfiles(establishmentId);
     } catch (e) {
-      this.toast.show(errorMessage(e), { tone: 'danger' });
+      if (this.isActiveTarget(member.id, epoch)) {
+        this.toast.show(errorMessage(e), { tone: 'danger' });
+      }
     } finally {
       this.working.set(false);
     }
+  }
+
+  private assignToast(createNewProfile: boolean, profileId: string): string {
+    if (createNewProfile) return 'Perfil de agenda criado.';
+    if (profileId) {
+      return 'Perfil de agenda associado. As marcações desse perfil passam a aparecer na agenda desta pessoa.';
+    }
+    return 'Acesso ao estabelecimento guardado.';
   }
 
   protected revoke(assignment: TeamAssignment): void {
@@ -381,17 +413,24 @@ export class TeamMemberPanel {
 
   protected async confirmRevoke(): Promise<void> {
     const pending = this.revoking();
+    const epoch = this.session.contextEpoch();
     if (!pending || this.busy()) return;
     this.working.set(true);
     this.revokeError.set('');
     try {
       await firstValueFrom(this.api.revoke(pending.member, pending.assignment));
+      // Snapshot before emitting: clearing the selection makes the target inactive.
+      const active = this.isActiveTarget(pending.member.id, epoch);
       this.revoking.set(null);
-      this.selectionCleared.emit();
+      if (active) this.selectionCleared.emit();
       await this.reloadMembers()(false);
-      this.toast.show('Acesso revogado. O histórico foi conservado.', { tone: 'success' });
+      if (active) {
+        this.toast.show('Acesso revogado. O histórico foi conservado.', { tone: 'success' });
+      }
     } catch (e) {
-      this.revokeError.set(errorMessage(e));
+      if (this.isActiveTarget(pending.member.id, epoch)) {
+        this.revokeError.set(errorMessage(e));
+      }
     } finally {
       this.working.set(false);
     }
@@ -406,16 +445,20 @@ export class TeamMemberPanel {
 
   protected async confirmReset(): Promise<void> {
     const member = this.resetting();
+    const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
     this.working.set(true);
     this.resetError.set('');
     try {
       const { temporaryPassword } = await firstValueFrom(this.api.resetPassword(member.id));
       this.resetting.set(null);
+      // The temporary password is shown once: it is delivered even if the selection moved on.
       this.reset.set({ name: member.name, password: temporaryPassword });
     } catch (e) {
       // The dialog stays open with the failure inline: nothing was reset, nothing is hidden.
-      this.resetError.set(errorMessage(e));
+      if (this.isActiveTarget(member.id, epoch)) {
+        this.resetError.set(errorMessage(e));
+      }
     } finally {
       this.working.set(false);
     }
@@ -429,18 +472,25 @@ export class TeamMemberPanel {
 
   protected async confirmRemoval(): Promise<void> {
     const member = this.removing();
+    const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
     this.working.set(true);
     this.removalError.set('');
     try {
       await firstValueFrom(this.api.delete(member.id));
-      this.selectionCleared.emit();
-      await this.reloadMembers()(true);
+      // Snapshot before emitting: clearing the selection makes the target inactive.
+      const active = this.isActiveTarget(member.id, epoch);
       this.removing.set(null);
-      this.toast.show(`Funcionário "${member.name}" removido com sucesso.`, { tone: 'success' });
+      if (active) this.selectionCleared.emit();
+      await this.reloadMembers()(true);
+      if (active) {
+        this.toast.show(`Funcionário "${member.name}" removido com sucesso.`, { tone: 'success' });
+      }
     } catch (e) {
       // The dialog stays open with the failure inline so the leader can retry or cancel.
-      this.removalError.set(errorMessage(e));
+      if (this.isActiveTarget(member.id, epoch)) {
+        this.removalError.set(errorMessage(e));
+      }
     } finally {
       this.working.set(false);
     }
