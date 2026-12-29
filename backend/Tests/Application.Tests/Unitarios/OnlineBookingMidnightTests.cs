@@ -16,9 +16,9 @@ public sealed class OnlineBookingMidnightTests
     private static readonly DateTimeOffset Now = new(2026, 1, 5, 10, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset DayEndUtc = new(2026, 1, 7, 0, 0, 0, TimeSpan.Zero);
 
-    private sealed class FixedClock : TimeProvider
+    private sealed class FixedClock(DateTimeOffset? now = null) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow() => now ?? Now;
     }
 
     private sealed record Fixture(
@@ -32,15 +32,16 @@ public sealed class OnlineBookingMidnightTests
         List<(DateTimeOffset From, DateTimeOffset To)> Searches
     );
 
-    private static Fixture CreateSut(bool slotIsFree)
+    private static Fixture CreateSut(bool slotIsFree, DateTimeOffset? now = null, int maxDaysAhead = 30)
     {
+        var effectiveNow = now ?? Now;
         var clinicId = Guid.NewGuid();
         var orgId = Guid.NewGuid();
         var serviceId = Guid.NewGuid();
         var practitionerId = Guid.NewGuid();
         var patientId = Guid.NewGuid();
         var settings = new OnlineBookingSettings(clinicId, "meia-noite");
-        settings.Update(true, "meia-noite", 0, 30, [serviceId], null);
+        settings.Update(true, "meia-noite", 0, maxDaysAhead, [serviceId], null);
 
         var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
         booking
@@ -83,14 +84,16 @@ public sealed class OnlineBookingMidnightTests
                     IReadOnlyList<Guid> ids,
                     Guid _,
                     DateTimeOffset from,
-                    DateTimeOffset _,
+                    DateTimeOffset to,
                     int _,
                     CancellationToken _
                 ) =>
                     ids.ToDictionary(
                         id => id,
                         id => new SlotSearchResult(
-                            slotIsFree ? [new AvailableSlot(id, from, from.AddMinutes(30))] : [],
+                            slotIsFree && from.AddMinutes(30) <= to
+                                ? [new AvailableSlot(id, from, from.AddMinutes(30))]
+                                : [],
                             "Europe/Lisbon",
                             false
                         )
@@ -105,7 +108,7 @@ public sealed class OnlineBookingMidnightTests
                         clinicId,
                         It.IsAny<string>(),
                         It.IsAny<string>(),
-                        Now,
+                        effectiveNow,
                         It.IsAny<Func<Task<It.IsAnyType>>>(),
                         It.IsAny<Func<It.IsAnyType, Task<OnlineBookingReceipt>>>(),
                         It.IsAny<CancellationToken>()
@@ -121,7 +124,12 @@ public sealed class OnlineBookingMidnightTests
                 );
             booking
                 .Setup(x =>
-                    x.CountPendingByPhoneAsync(clinicId, "912345678", Now, It.IsAny<CancellationToken>())
+                    x.CountPendingByPhoneAsync(
+                        clinicId,
+                        "912345678",
+                        effectiveNow,
+                        It.IsAny<CancellationToken>()
+                    )
                 )
                 .ReturnsAsync(0);
             booking
@@ -131,7 +139,7 @@ public sealed class OnlineBookingMidnightTests
                         "Maria Silva",
                         "912345678",
                         null,
-                        Now,
+                        effectiveNow,
                         It.IsAny<CancellationToken>()
                     )
                 )
@@ -187,7 +195,7 @@ public sealed class OnlineBookingMidnightTests
                         clinicId,
                         It.IsAny<string>(),
                         It.IsAny<string>(),
-                        Now,
+                        effectiveNow,
                         It.IsAny<Func<Task<It.IsAnyType>>>(),
                         It.IsAny<Func<It.IsAnyType, Task<OnlineBookingReceipt>>>(),
                         It.IsAny<CancellationToken>()
@@ -219,9 +227,9 @@ public sealed class OnlineBookingMidnightTests
         var sut = new OnlineBookingPublicCatalogService(
             booking.Object,
             booking.Object,
-            new AppointmentApplication(store.Object, new FixedClock()),
+            new AppointmentApplication(store.Object, new FixedClock(effectiveNow)),
             slots.Object,
-            new FixedClock()
+            new FixedClock(effectiveNow)
         );
         return new Fixture(
             sut,
@@ -266,5 +274,53 @@ public sealed class OnlineBookingMidnightTests
         var search = Assert.Single(f.Searches);
         Assert.Equal(start, search.From);
         Assert.Equal(DayEndUtc, search.To);
+    }
+
+    [Fact]
+    public async Task Request_uses_clinic_midnight_when_lisbon_is_on_summer_time()
+    {
+        var f = CreateSut(slotIsFree: true, now: new DateTimeOffset(2026, 7, 6, 10, 0, 0, TimeSpan.Zero));
+        // Europe/Lisbon is UTC+1 in July: 2026-07-07 00:00 local is 2026-07-06 23:00Z.
+        var dayEndUtc = new DateTimeOffset(2026, 7, 6, 23, 0, 0, TimeSpan.Zero);
+        var start = dayEndUtc.AddMinutes(-15); // 23:45 local, would end 00:15 local.
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            f.Sut.RequestAsync(f.Target, Request(f, start, "912345680"), "key-summer", default)
+        );
+
+        var search = Assert.Single(f.Searches);
+        Assert.Equal(start, search.From);
+        Assert.Equal(dayEndUtc, search.To);
+    }
+
+    [Fact]
+    public async Task Request_rejects_a_slot_ending_after_the_booking_horizon()
+    {
+        var now = new DateTimeOffset(2026, 7, 6, 10, 10, 0, TimeSpan.Zero);
+        var f = CreateSut(slotIsFree: true, now: now, maxDaysAhead: 1);
+        var latest = now.AddDays(1);
+        var start = latest.AddMinutes(-10); // 10:00, but a 30-minute slot ends at 10:30 > 10:10.
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            f.Sut.RequestAsync(f.Target, Request(f, start, "912345681"), "key-horizon", default)
+        );
+
+        var search = Assert.Single(f.Searches);
+        Assert.Equal(start, search.From);
+        Assert.Equal(latest, search.To);
+    }
+
+    [Fact]
+    public async Task Request_rejects_an_unaligned_start_before_searching()
+    {
+        var f = CreateSut(slotIsFree: false);
+        var start = Now.AddDays(1).AddMinutes(7);
+
+        var exception = await Assert.ThrowsAsync<DomainException>(() =>
+            f.Sut.RequestAsync(f.Target, Request(f, start, "912345682"), "key-unaligned", default)
+        );
+
+        Assert.Contains("15 minutos", exception.Message);
+        Assert.Empty(f.Searches);
     }
 }
