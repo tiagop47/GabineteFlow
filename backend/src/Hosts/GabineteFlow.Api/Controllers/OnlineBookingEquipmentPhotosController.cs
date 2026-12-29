@@ -16,14 +16,17 @@ public sealed class OnlineBookingEquipmentPhotosController(
 ) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<OnlineBookingPhotoView>> Get(Guid equipmentId, CancellationToken ct)
+    public async Task<ActionResult<OnlineBookingEquipmentPhotoView>> Get(
+        Guid equipmentId,
+        CancellationToken ct
+    )
     {
         Response.Headers.CacheControl = "no-store";
         return Ok(await photos.GetEquipmentAsync(context.ClinicId, equipmentId, ct));
     }
 
     [HttpPut]
-    public async Task<ActionResult<OnlineBookingPhotoView>> Save(
+    public async Task<ActionResult<OnlineBookingEquipmentPhotoView>> Save(
         Guid equipmentId,
         [FromBody] SaveOnlineBookingPhoto request,
         CancellationToken ct

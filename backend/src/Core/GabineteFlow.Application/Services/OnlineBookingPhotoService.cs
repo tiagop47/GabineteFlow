@@ -14,14 +14,14 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
         return View(practitioner, await photos.GetAsync(clinic, practitioner, ct));
     }
 
-    public async Task<OnlineBookingPhotoView> GetEquipmentAsync(
+    public async Task<OnlineBookingEquipmentPhotoView> GetEquipmentAsync(
         Guid clinic,
         Guid equipment,
         CancellationToken ct
     )
     {
         await RequireEquipment(clinic, equipment, ct);
-        return View(equipment, await photos.GetAsync(clinic, equipment, ct));
+        return EquipmentView(equipment, await photos.GetAsync(clinic, equipment, ct));
     }
 
     public async Task<OnlineBookingPhotoView> SaveAsync(
@@ -34,17 +34,11 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
         await RequirePractitioner(context.ClinicId, practitioner, ct);
         var photo = await photos.GetAsync(context.ClinicId, practitioner, ct);
         if ((photo?.Version ?? 0) != request.Version)
-        {
             throw new StaleVersionException();
-        }
-
         if (request.Remove && (request.PngBase64 is not null || request.Published))
-        {
             throw new DomainException(
                 "Para remover a fotografia, retire a publicação e não envie outra imagem."
             );
-        }
-
         var png =
             request.Remove ? null
             : request.PngBase64 is { } value ? PublicPhotoPng.Normalize(value)
@@ -56,7 +50,7 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
         return View(practitioner, photo);
     }
 
-    public async Task<OnlineBookingPhotoView> SaveEquipmentAsync(
+    public async Task<OnlineBookingEquipmentPhotoView> SaveEquipmentAsync(
         ClinicContext context,
         Guid equipment,
         SaveOnlineBookingPhoto request,
@@ -66,17 +60,11 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
         await RequireEquipment(context.ClinicId, equipment, ct);
         var photo = await photos.GetAsync(context.ClinicId, equipment, ct);
         if ((photo?.Version ?? 0) != request.Version)
-        {
             throw new StaleVersionException();
-        }
-
         if (request.Remove && (request.PngBase64 is not null || request.Published))
-        {
             throw new DomainException(
                 "Para remover a fotografia, retire a publicação e não envie outra imagem."
             );
-        }
-
         var png =
             request.Remove ? null
             : request.PngBase64 is { } value ? PublicPhotoPng.Normalize(value)
@@ -85,7 +73,7 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
         photo ??= new OnlineBookingPhoto(context.ClinicId, equipment);
         photo.Update(png, request.Published);
         await photos.SaveAsync(photo, isNew, context, ct);
-        return View(equipment, photo);
+        return EquipmentView(equipment, photo);
     }
 
     public async Task<byte[]> GetPublishedAsync(Guid clinic, Guid practitioner, CancellationToken ct)
@@ -103,26 +91,28 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
     private async Task RequirePractitioner(Guid clinic, Guid practitioner, CancellationToken ct)
     {
         if (!await photos.PractitionerExistsAsync(clinic, practitioner, ct))
-        {
             throw new NotFoundException();
-        }
     }
 
     private async Task RequireEquipment(Guid clinic, Guid equipment, CancellationToken ct)
     {
         if (!await photos.EquipmentExistsAsync(clinic, equipment, ct))
-        {
             throw new NotFoundException();
-        }
     }
 
-    private static OnlineBookingPhotoView View(Guid practitioner, OnlineBookingPhoto? photo)
-    {
-        return new OnlineBookingPhotoView(
+    private static OnlineBookingPhotoView View(Guid practitioner, OnlineBookingPhoto? photo) =>
+        new(
             practitioner,
             photo?.Png is { } png ? Convert.ToBase64String(png) : null,
             photo?.Published ?? false,
             photo?.Version ?? 0
         );
-    }
+
+    private static OnlineBookingEquipmentPhotoView EquipmentView(Guid equipment, OnlineBookingPhoto? photo) =>
+        new(
+            equipment,
+            photo?.Png is { } png ? Convert.ToBase64String(png) : null,
+            photo?.Published ?? false,
+            photo?.Version ?? 0
+        );
 }

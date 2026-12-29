@@ -8,7 +8,9 @@ using GabineteFlow.Scheduling.Availability;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
@@ -251,6 +253,114 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
         Assert.Equal(wednesday, DateOnly.FromDateTime(localStart.DateTime));
         Assert.Equal(new TimeOnly(9, 0), TimeOnly.FromDateTime(localStart.DateTime));
         Assert.Equal(service, item.GetProperty("serviceId").GetGuid());
+    }
+
+    [PostgresFact]
+    public async Task Public_equipment_availability_is_cached_per_clinic_for_sixty_seconds()
+    {
+        var admin = await Login(fixture.Client(), "admin");
+        var machine = await Machine(admin, "Solário cache " + Suffix(), cleanup: 0, published: true);
+        var service = await MachineService(admin, "Sessão cache 20 " + Suffix(), machine);
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional cache");
+        var hours = await Send(
+            admin,
+            HttpMethod.Put,
+            $"/api/practitioners/{practitioner}/availability",
+            new AvailabilityDefinition(true, [new WeeklyWindow(6, 9 * 60, 12 * 60)], [], 0)
+        );
+        Assert.True(hours.StatusCode == HttpStatusCode.OK, await hours.Content.ReadAsStringAsync());
+        var slug = "cache-" + Suffix();
+        var settings = await Send(
+            admin,
+            HttpMethod.Put,
+            "/api/online-booking/settings",
+            new SaveOnlineBookingSettings(true, slug, 0, 30, [service], null, await SettingsVersion(admin))
+        );
+        Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
+        var otherSlug = await SeedSecondBookingClinicAsync();
+
+        var cache = new TestMemoryCache();
+        using var host = fixture.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IMemoryCache>();
+                services.AddSingleton<IMemoryCache>(cache);
+            })
+        );
+        using var visitor = host.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+
+        var first = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{slug}/equipment-availability"
+        );
+        Assert.Contains(first.EnumerateArray(), x => x.GetProperty("equipmentId").GetGuid() == machine);
+
+        // Unpublishing does not reach the warm cache: the machine stays listed until expiry.
+        var current = Assert.Single(
+            (await admin.GetFromJsonAsync<JsonElement>("/api/equipment")).EnumerateArray(),
+            x => x.GetProperty("id").GetGuid() == machine
+        );
+        var unpublished = await Send(
+            admin,
+            HttpMethod.Put,
+            $"/api/equipment/{machine}",
+            new
+            {
+                name = current.GetProperty("name").GetString(),
+                active = true,
+                version = current.GetProperty("version").GetInt32(),
+                published = false,
+            }
+        );
+        Assert.True(
+            unpublished.StatusCode == HttpStatusCode.OK,
+            await unpublished.Content.ReadAsStringAsync()
+        );
+
+        var warm = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{slug}/equipment-availability"
+        );
+        Assert.Contains(warm.EnumerateArray(), x => x.GetProperty("equipmentId").GetGuid() == machine);
+
+        // The cache is keyed per clinic: another establishment neither evicts nor leaks entries.
+        var other = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{otherSlug}/equipment-availability"
+        );
+        Assert.Empty(other.EnumerateArray());
+        var warmAgain = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{slug}/equipment-availability"
+        );
+        Assert.Contains(warmAgain.EnumerateArray(), x => x.GetProperty("equipmentId").GetGuid() == machine);
+
+        cache.UtcNow = cache.UtcNow.AddSeconds(61);
+        var expired = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{slug}/equipment-availability"
+        );
+        Assert.DoesNotContain(
+            expired.EnumerateArray(),
+            x => x.GetProperty("equipmentId").GetGuid() == machine
+        );
+    }
+
+    private async Task<string> SeedSecondBookingClinicAsync()
+    {
+        var clinicId = Guid.NewGuid();
+        var slug = "outra-" + Suffix();
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var organization = await db
+            .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+        db.Clinics.Add(new Clinic(clinicId, "Outra loja", "Europe/Lisbon"));
+        db.ClinicOrganizations.Add(new ClinicOrganization(clinicId, organization));
+        var service = new Service(clinicId, "Consulta", 30, 20);
+        var settings = new OnlineBookingSettings(clinicId, slug);
+        settings.Update(true, slug, 0, 180, [service.Id], null);
+        db.AddRange(service, settings);
+        await db.SaveChangesAsync();
+        return slug;
     }
 
     private static async Task<int> SettingsVersion(HttpClient client)
