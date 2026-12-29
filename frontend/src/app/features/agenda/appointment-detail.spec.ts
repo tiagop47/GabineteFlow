@@ -36,6 +36,7 @@ describe('Autorização clínica e recebimento integral', () => {
     attendance: vi.fn(),
     transition: vi.fn(),
     reschedule: vi.fn(),
+    settleFreeAppointment: vi.fn(),
     practitioners: vi.fn(),
     workspace: () => of({ id: 'clinic', name: 'Gabinete', timeZone: 'UTC', ticketWidthMm: 80 }),
   };
@@ -1573,5 +1574,130 @@ describe('Autorização clínica e recebimento integral', () => {
 
     expect(html.querySelector('select[formControlName="practitionerId"]')).toBeNull();
     expect(api.practitioners).not.toHaveBeenCalled();
+  });
+
+  describe('troca de marcação com mutação em voo', () => {
+    const otherDetails: AppointmentDetails = {
+      ...details,
+      appointment: {
+        ...appointment,
+        id: 'appointment-b',
+        patientId: 'patient-b',
+        patientName: 'Outra cliente',
+        version: 4,
+      },
+    };
+
+    function mockSwitch() {
+      api.appointment.mockImplementation((id: string) =>
+        of(id === 'appointment-b' ? otherDetails : details),
+      );
+    }
+
+    async function switchToB(fixture: Awaited<ReturnType<typeof render>>) {
+      fixture.componentRef.setInput('id', 'appointment-b');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      flushSessionPacks();
+      flushPreIntake();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      flushSessionPacks();
+      flushPreIntake();
+    }
+
+    function expectStillOnB(fixture: Awaited<ReturnType<typeof render>>) {
+      const page = fixture.componentInstance;
+      expect(page['data']()?.appointment.id).toBe('appointment-b');
+      expect(page['data']()?.appointment.version).toBe(4);
+      expect(page['announcement']()).toBe('');
+      expect(page['error']()).toBe('');
+      expect(page['busy']()).toBe(false);
+    }
+
+    it('não deixa o registo de chegada de A sobrescrever B nem libertar o busy de B', async () => {
+      const pendingAttendance = new Subject<Appointment>();
+      api.attendance.mockReturnValue(pendingAttendance);
+      mockSwitch();
+      const fixture = await render();
+      const page = fixture.componentInstance;
+
+      const attendance = page.recordAttendance('Arrived');
+      expect(page['busy']()).toBe(true);
+      await switchToB(fixture);
+      expect(page['busy']()).toBe(false);
+
+      const pendingAction = new Subject<Appointment>();
+      api.transition.mockReturnValue(pendingAction);
+      const action = page.action('confirm');
+      expect(page['busy']()).toBe(true);
+
+      pendingAttendance.next({ ...appointment, attendance: 'Arrived', version: 2 });
+      await attendance;
+      fixture.detectChanges();
+      expect(page['data']()?.appointment.id).toBe('appointment-b');
+      expect(page['busy']()).toBe(true);
+
+      pendingAction.next({
+        ...otherDetails.appointment,
+        status: 'Confirmed',
+        version: 5,
+      });
+      await action;
+      fixture.detectChanges();
+      expect(page['data']()?.appointment.status).toBe('Confirmed');
+      expect(page['busy']()).toBe(false);
+    });
+
+    it('não aplica o erro de uma ação de A à marcação B', async () => {
+      const pending = new Subject<Appointment>();
+      api.transition.mockReturnValue(pending);
+      mockSwitch();
+      const fixture = await render();
+      const page = fixture.componentInstance;
+
+      const action = page.action('cancel');
+      await switchToB(fixture);
+
+      pending.error(new HttpErrorResponse({ status: 500 }));
+      await action;
+      fixture.detectChanges();
+      expectStillOnB(fixture);
+    });
+
+    it('não aplica a liquidação gratuita de A à marcação B', async () => {
+      const pending = new Subject<Appointment>();
+      api.settleFreeAppointment.mockReturnValue(pending);
+      mockSwitch();
+      const fixture = await render();
+      const page = fixture.componentInstance;
+
+      const settle = page.settleFree();
+      await switchToB(fixture);
+
+      pending.next({ ...appointment, paymentRecorded: true, version: 2 });
+      await settle;
+      fixture.detectChanges();
+      expectStillOnB(fixture);
+      expect(page['data']()?.appointment.paymentRecorded).toBeFalsy();
+    });
+
+    it('não aplica a autorização clínica de A à marcação B', async () => {
+      const pending = new Subject<Appointment>();
+      api.authorizeClinicalAccess.mockReturnValue(pending);
+      mockSwitch();
+      const fixture = await render();
+      const page = fixture.componentInstance;
+
+      const authorize = page.authorizeClinicalAccess();
+      await switchToB(fixture);
+
+      pending.next({ ...appointment, clinicalAccessAuthorized: true, version: 2 });
+      await authorize;
+      fixture.detectChanges();
+      expectStillOnB(fixture);
+      expect(page['data']()?.appointment.clinicalAccessAuthorized).toBe(false);
+    });
   });
 });
