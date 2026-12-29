@@ -338,7 +338,10 @@ public static class DependencyInjection
         builder.Services.AddScoped<XdCustomerSyncApplicationService>();
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(
-            sp.GetRequiredService<IClinicRepository>(),
+            sp.GetRequiredService<IWorkspaceCatalogRepository>(),
+            sp.GetRequiredService<IPatientRepository>(),
+            sp.GetRequiredService<GabineteFlow.Scheduling.Abstractions.IAppointmentRepository>(),
+            sp.GetRequiredService<ICashRegisterRepository>(),
             sp.GetRequiredService<IXdCustomerLinkRepository>(),
             sp.GetRequiredService<IXdIntegrationService>(),
             sp.GetRequiredService<TimeProvider>(),
@@ -353,25 +356,25 @@ public static class DependencyInjection
             sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<IWorkspaceCatalogApplicationService>(sp =>
-            sp.GetRequiredService<IClinicApplicationService>()
+            sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<IPatientApplicationService>(sp =>
-            sp.GetRequiredService<IClinicApplicationService>()
+            sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<IXdCustomerApplicationService>(sp =>
-            sp.GetRequiredService<IClinicApplicationService>()
+            sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<IAppointmentApplicationService>(sp =>
-            sp.GetRequiredService<IClinicApplicationService>()
+            sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<ICashRegisterApplicationService>(sp =>
-            sp.GetRequiredService<IClinicApplicationService>()
+            sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<IClinicalRecordsApplicationService>(sp =>
-            sp.GetRequiredService<IClinicApplicationService>()
+            sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<IReportsApplicationService>(sp =>
-            sp.GetRequiredService<IClinicApplicationService>()
+            sp.GetRequiredService<ClinicApplication>()
         );
         builder.Services.AddScoped<EquipmentService>();
         builder.Services.AddScoped<EquipmentUtilizationService>();
