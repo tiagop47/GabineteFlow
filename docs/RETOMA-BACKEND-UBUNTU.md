@@ -82,11 +82,15 @@ Mesmas contagens sintéticas da referência Windows. Os planos são execuções 
 | Atividade mensal | 54,0 ms | 5 | 26,17 ms |
 | Caixa diária | 32,6 ms | 6 | 1,05 ms |
 
+### Medição após otimizar a Agenda
+
+A repetição em `ad0ffeed` passou em 18 min 22 s, com os oito relatórios e contagens de dados idênticas à referência do Ubuntu. A Agenda diária passou de 24 para 18 comandos e a mediana de 179,08 para 85,74 ms. Ver [comparação e limites](ESCALABILIDADE-UBUNTU.md#agenda-diária-após-o-agrupamento). Os planos privados da repetição estão na subpasta `agenda-ad0ffeed`.
+
 ## 3. Prioridades após a validação
 
 1. **Agenda diária e Hoje.** Identificar consultas repetidas, tempos de ida e volta e custos de materialização. Medir antes e depois. Preservar permissões por clínica, ordenação e intervalos horários.
 2. **Pesquisa de pacientes.** Inspecionar `EXPLAIN (ANALYZE, BUFFERS)` com pesquisas comuns e raras. Só propor índices se os planos demonstrarem benefício. Preservar paginação e isolamento entre organizações.
 3. **Contrapropostas.** Verificar paridade entre leitura e escrita para propostas expiradas e datas incompletas. O caso de proprietário em branco já tem cobertura. O teste `Missing_request_deadline_blocks_both_proposal_slots_and_proposing` reproduziu um pedido pendente sem prazo em que a consulta devolvia 409 e a escrita 200. Após a correção, ambas devolvem 409 e a versão mantém-se. Manter a revalidação dentro da transação.
-4. **Fronteiras do Admin.** Detetar dependências proibidas em serviços novos sem depender de uma lista fixa de ficheiros. Avaliar uma separação física apenas se resolver um acoplamento concreto.
+4. **Fronteiras do Admin.** A verificação percorre agora todos os serviços e deteta novos acessos a persistência fora das exceções existentes. Avaliar uma separação física apenas se resolver um acoplamento concreto.
 
 Para cada alteração, registar a regressão que o teste deteta ou a melhoria medida, rever o diff e manter alterações mecânicas separadas das funcionais.

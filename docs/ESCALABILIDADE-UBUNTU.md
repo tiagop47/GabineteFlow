@@ -51,18 +51,33 @@ Tempos em ms. No patamar de 16, os p99 foram 387,3 / 403,6 / 336,5 / 292,8 ms pe
 
 **Limites.** Ligação de teste com `Maximum Pool Size=8`, servidor com 400 ligações e durabilidade reduzida como no CI. Ryzen 5 3500U, 9,1 GiB de RAM, sem limites de CPU do Compose. A preparação de dados do perf78 decorreu em paralelo num segundo PostgreSQL. Sem navegador, TLS, rede externa ou escritas concorrentes. Repetir com carga independente da latência, dados variados e medição da espera no pool antes de atribuir a causa ou alterar limites. Estes números não permitem converter pedidos/s em utilizadores ou clientes por VPS.
 
-## Prioridades demonstradas pelos planos
+## Agenda diária após o agrupamento
+
+A alteração `ad0ffeed` agrupa os serviços elegíveis no quadro e reutiliza as leituras de profissionais, fuso, horários, vínculos e ocupações. A consulta inclui a maior janela de limpeza necessária. O cálculo final verifica a máquina, a duração, a limpeza e a ocupação do profissional para cada serviço. A pesquisa termina na primeira vaga por profissional e desempata por ID. A pesquisa pública que devolve listas completas mantém a paginação de vagas e o limite de 200.
+
+| Medição do fluxo de dois pedidos | Referência Ubuntu | Após agrupamento |
+| --- | ---: | ---: |
+| Comandos SQL com duas máquinas | 24 | 18 |
+| Mediana HTTP | 179,08 ms | 85,74 ms |
+| Mínimo a máximo HTTP | 158,6 a 242,3 ms | 65,6 a 142,1 ms |
+| Soma das medianas dos planos SQL | 16,237 ms | 10,375 ms |
+
+Duas execuções de aquecimento e nove amostras por versão na mesma máquina, com as mesmas contagens do [perf78](RETOMA-BACKEND-UBUNTU.md). A redução de 25% nos comandos elimina uma ronda de seis leituras. A mediana HTTP baixou 52,1% nesta comparação. Fluxos sem alteração também aceleraram, incluindo a caixa de 19,28 para 11,77 ms. A variação entre execuções impede atribuir toda a melhoria temporal ao código.
+
+O [teste de regressão](../backend/Tests/Api.Integration.Tests/OnlineBookingTests.cs) verifica seis comandos para a pesquisa de vagas com 1, 2, 8 e 16 máquinas e compara com pesquisas individuais. O [teste de deslocação e limpeza](../backend/Tests/Api.Integration.Tests/BusinessRuleSecurityTests.TeamScheduling.cs) separa operação autónoma, atendimento com intervalo entre gabinetes e limpeza após ocupação. O número de leituras é constante para este lote. O trabalho em memória continua a depender do número de profissionais, máquinas e horários ocupados.
+
+## Diagnóstico anterior ao agrupamento
 
 O [perf78](RETOMA-BACKEND-UBUNTU.md) reproduz os pedidos com um utilizador autenticado e cronometra os planos separadamente. A comparação de duplicados abaixo exige SQL e parâmetros iguais. A ordem é a dos relatórios, a começar em 1.
 
-1. **Agenda diária, 179,08 ms.** O fluxo mede dois pedidos em série, marcações e quadro de equipamentos. Dos 24 comandos, os pares 1/5, 2/6 e 3/7 pertencem a pedidos distintos e incluem validação de sessão. Preservar essa validação. Os pares 13/19, 14/20, 16/22 e 17/23 repetem profissionais, clínica, disponibilidade e vínculos. [EquipmentBoardService](../backend/src/Core/GabineteFlow.Application/Services/EquipmentBoardService.cs) chama `SearchManyAsync` por máquina elegível. Repetir com 1, 2, 8 e 16 máquinas. Avaliar carregar os dados comuns uma vez por pedido, mantendo serviço, duração, ocupação e limpeza de cada máquina. Testar agenda própria, equipa com acesso restrito, data diferente de hoje e mudança de hora. Medir também materialização e serialização antes de atribuir os 179 ms ao SQL.
+1. **Agenda diária, 179,08 ms.** O fluxo mede dois pedidos em série, marcações e quadro de equipamentos. Dos 24 comandos, os pares 1/5, 2/6 e 3/7 pertencem a pedidos distintos e incluem validação de sessão. Preservar essa validação. Os pares 13/19, 14/20, 16/22 e 17/23 repetem profissionais, clínica, disponibilidade e vínculos. [EquipmentBoardService](../backend/src/Core/GabineteFlow.Application/Services/EquipmentBoardService.cs) chama `SearchManyAsync` por máquina elegível. A alteração acima agrupa estes dados por pedido. Testar agenda própria, equipa com acesso restrito, data diferente de hoje e mudança de hora. Medir também materialização e serialização antes de atribuir os 179 ms ao SQL.
 2. **Pesquisa por Silva.** O plano da contagem usou o índice GIN `IX_Patients_Name_unaccent_trgm` para 3 032 linhas. O plano da página usou `IX_Patients_OrganizationId_Name`, descartou 2 420 linhas e devolveu 11. A contagem consumiu 63,57 ms de execução no plano mediano. Medir termos raros, nomes com acentos, pesquisa numérica e páginas profundas antes de criar índices. Preservar o total, a ordenação por nome e ID e o filtro de organização. O nome frequente também foi o fluxo mais lento sob carga.
 3. **Hoje, 81,94 ms.** Os comandos 4 e 14 leem a mesma configuração de marcações. As duas leituras de [packs a expirar](../backend/src/Core/GabineteFlow.Infrastructure/Repositories/TodayQueries.cs) somaram apenas 0,245 ms no conjunto sintético, que não exercita muitos packs. Conservar a contagem exata e a lista dos cinco primeiros. A consulta principal de marcações consumiu 8,807 ms no plano mediano.
 4. **Outbox.** A reserva isolada mediu 0,538 ms. Este valor exclui recuperação, fornecedor e confirmação. O [módulo](../backend/src/Modules/Communications/GabineteFlow.Communications/CommunicationsModule.cs) configura 30 s de timeout HTTP. A capacidade de entrega tem de ser medida com latência e falhas do fornecedor, separada do custo de reservar uma linha.
 
 ## Manutenção e operação
 
-O [teste de arquitetura do Admin](../backend/Tests/Admin.Tests/Services/AdminControllerArchitectureTests.cs) verifica explicitamente oito dos vinte ficheiros em `GabineteFlow.Admin.Core/Services` quanto a dependências de EF, contexto do Admin e MySQL. Sete dos restantes já contêm referências a essas dependências, incluindo provisionamento, retenção e gestão de cópias. Aplicar a regra à pasta inteira sem distinguir responsabilidades produziria falhas imediatas. Identificar os adaptadores com dependências permitidas, testar por omissão todos os novos serviços e incluir uma prova negativa com um serviço novo. Evitar dividir projetos sem uma fronteira de dependências demonstrada.
+O [teste de arquitetura do Admin](../backend/Tests/Admin.Tests/Services/AdminControllerArchitectureTests.cs) passou de oito ficheiros selecionados para todos os ficheiros C# em `GabineteFlow.Admin.Core/Services`, incluindo subpastas. Sete dos vinte ficheiros atuais já referem EF ou o contexto do Admin. O teste exige que o conjunto dessas exceções continue explícito e proíbe MySQL em todos os serviços. Um novo ficheiro de prova com uma referência a EF fez o teste falhar no worktree isolado. A verificação é textual, pelo que não substitui a análise semântica de dependências transitivas.
 
 A [sonda interna](../backend/src/Hosts/GabineteFlow.Api/Middleware/InternalReadiness.cs) responde em loopback e dá três segundos à verificação de ligação à base. Um resultado positivo não testa a latência externa, o avanço das filas ou a atualidade dos backups. Complementar com uma verificação externa sintética sem dados pessoais, alarmes de atraso da outbox e idade do último restauro confirmado.
 
