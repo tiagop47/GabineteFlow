@@ -3,6 +3,7 @@
 ## Começar
 
 - [Retoma do backend no Ubuntu Server](RETOMA-BACKEND-UBUNTU.md) — validação, benchmark perf78 e prioridades.
+- [Capacidade e escalabilidade no Ubuntu](ESCALABILIDADE-UBUNTU.md) — limites por VPS, medições e critérios de aceitação.
 
 - [Estado e aceitação de produção](ESTADO-PRODUTO.md): épico multi-instância e presença pública, bloqueios e provas pendentes.
 - [Próximas funcionalidades de retenção](ESTADO-PRODUTO.md#próximas-funcionalidades-de-retenção).
