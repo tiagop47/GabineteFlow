@@ -49,7 +49,9 @@ public sealed partial class IntegrationAdminService
                     || previous.Username?.Trim() != config.Username
                     || previous.Mode != config.Mode
                 )
+                {
                     await EnsureSmsAccountCanChangeAsync(organizationId, ct);
+                }
 
                 var now = clock.GetUtcNow();
                 var rawConfig = RequireSecretProtection()
@@ -86,8 +88,9 @@ public sealed partial class IntegrationAdminService
         Guid organizationId,
         string confirmation,
         CancellationToken ct
-    ) =>
-        await transactions.ExecuteInTransactionAsync(
+    )
+    {
+        return await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 _ =
@@ -97,12 +100,15 @@ public sealed partial class IntegrationAdminService
                 await integrations.HasUnresolvedSmsSubmissionsAsync(organizationId, ct);
                 var reviewed = await integrations.ListOpenUnknownSmsAsync(organizationId, ct);
                 if (
-                    GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(organizationId, reviewed)
+                    Communications.SmsOperatorDisposition.Confirmation(organizationId, reviewed)
                     != confirmation
                 )
+                {
                     throw new AdminConflictException(
                         "O conjunto de SMS mudou. Reveja os envios e confirme novamente."
                     );
+                }
+
                 var now = clock.GetUtcNow();
                 var closed = await integrations.CloseUnknownSmsWithoutResendAsync(
                     organizationId,
@@ -111,11 +117,15 @@ public sealed partial class IntegrationAdminService
                     ct
                 );
                 if (closed.Count == 0)
+                {
                     return 0;
+                }
+
                 var dispositionId = Guid.NewGuid();
                 foreach (var chunk in closed.Chunk(20))
+                {
                     await audit.AddAuditEntryAsync(
-                        new(
+                        new CommercialAuditEntry(
                             Guid.NewGuid(),
                             actorId,
                             "Integration.SmsClosedWithoutResend",
@@ -126,17 +136,22 @@ public sealed partial class IntegrationAdminService
                         ),
                         ct
                     );
+                }
+
                 return closed.Count;
             },
             ct
         );
+    }
 
     private async Task EnsureSmsAccountCanChangeAsync(Guid organizationId, CancellationToken ct)
     {
         if (await integrations.HasUnresolvedSmsSubmissionsAsync(organizationId, ct))
+        {
             throw new AdminConflictException(
                 "A conta uSendit tem SMS em processamento ou com resultado por confirmar. Aguarde o processamento e reconcilie os envios na conta original antes de a substituir, mudar o modo ou arquivar."
             );
+        }
     }
 
     private static string ResolveUSenditPassword(
@@ -146,7 +161,9 @@ public sealed partial class IntegrationAdminService
     )
     {
         if (!string.IsNullOrEmpty(requestedPassword) || existing is null)
+        {
             return requestedPassword ?? "";
+        }
 
         return previous?.Password
             ?? throw new AdminConflictException(
@@ -157,34 +174,48 @@ public sealed partial class IntegrationAdminService
     private static void ValidateUSenditRequest(ConfigureUSenditIntegrationRequest request, string password)
     {
         if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(password))
+        {
             throw new AdminConflictException(
                 "Indique o utilizador e a palavra-passe do subutilizador uSendit."
             );
+        }
+
         if (request.Mode is not ("Sandbox" or "Live"))
+        {
             throw new AdminConflictException("Escolha o modo Sandbox ou Live.");
+        }
+
         if (string.IsNullOrWhiteSpace(request.SenderName) || request.SenderName.Trim().Length > 16)
+        {
             throw new AdminConflictException("Indique o remetente autorizado para este subutilizador.");
+        }
+
         ValidateUSenditCredits(request.PricePerSegmentPortugal);
         ValidateUSenditCredits(request.PricePerSegmentInternational);
         if (request.DailyLimitOrg <= 0 || request.DailyLimitPlatform <= 0)
+        {
             throw new AdminConflictException(
                 "Os limites diários têm de ser números inteiros de créditos entre 1 e 2147483647."
             );
+        }
     }
 
     private static void ValidateUSenditCredits(decimal value)
     {
         if (value <= 0 || value > 1000 || decimal.Truncate(value) != value)
+        {
             throw new AdminConflictException(
                 "As tarifas têm de ser números inteiros de créditos entre 1 e 1000."
             );
+        }
     }
 
     private static USenditConnectionConfig BuildUSenditConfig(
         ConfigureUSenditIntegrationRequest request,
         string password
-    ) =>
-        new(
+    )
+    {
+        return new USenditConnectionConfig(
             request.Username.Trim(),
             password,
             request.SenderName.Trim(),
@@ -195,11 +226,14 @@ public sealed partial class IntegrationAdminService
             request.DailyLimitPlatform,
             CanonicalUSenditEndpoint(request.Mode)
         );
+    }
 
-    public static string CanonicalUSenditEndpoint(string mode) =>
-        mode == "Live"
+    public static string CanonicalUSenditEndpoint(string mode)
+    {
+        return mode == "Live"
             ? "https://api.usendit.pt/v2/remoteusendit.asmx"
             : "https://apitest.usendit.pt/v2/remoteusendit.asmx";
+    }
 
     public async Task<TestIntegrationResult> TestUSenditIntegrationAsync(
         ConfigureUSenditIntegrationRequest request,
@@ -207,18 +241,28 @@ public sealed partial class IntegrationAdminService
     )
     {
         if (string.IsNullOrWhiteSpace(request.Username) || string.IsNullOrWhiteSpace(request.Password))
-            return new(
+        {
+            return new TestIntegrationResult(
                 false,
                 "Utilizador e palavra-passe são obrigatórios para testar a conta uSendit.",
                 null
             );
+        }
 
         if (request.Mode is not ("Live" or "Sandbox"))
-            return new(false, "Escolha o modo Sandbox ou Live.", null);
+        {
+            return new TestIntegrationResult(false, "Escolha o modo Sandbox ou Live.", null);
+        }
 
         var endpoint = CanonicalUSenditEndpoint(request.Mode);
         if (httpClients is null)
-            return new(false, "O serviço de teste de credenciais não está configurado.", null);
+        {
+            return new TestIntegrationResult(
+                false,
+                "O serviço de teste de credenciais não está configurado.",
+                null
+            );
+        }
 
         try
         {
@@ -232,11 +276,13 @@ public sealed partial class IntegrationAdminService
             );
             using var response = await http.PostAsync($"{endpoint}/AuthenticateUser", content, ct);
             if (!response.IsSuccessStatusCode)
-                return new(
+            {
+                return new TestIntegrationResult(
                     false,
                     $"Não foi possível validar a conta uSendit (HTTP {(int)response.StatusCode}).",
                     null
                 );
+            }
 
             return ReadUSenditAuthenticationResult(
                 await response.Content.ReadAsStringAsync(ct),
@@ -250,7 +296,7 @@ public sealed partial class IntegrationAdminService
         catch (Exception)
         {
             // Provider bodies and exception messages can contain credentials; never return them to the UI.
-            return new(
+            return new TestIntegrationResult(
                 false,
                 "Não foi possível validar a conta uSendit. Verifique a ligação e tente novamente.",
                 null
@@ -264,10 +310,18 @@ public sealed partial class IntegrationAdminService
         var states = xml.Descendants().Where(x => x.Name.LocalName == "AuthenticateResultStatus").ToArray();
         var balances = xml.Descendants().Where(x => x.Name.LocalName == "UserCredits").ToArray();
         if (states.Length != 1)
-            return new(false, "Resposta uSendit inválida: não foi possível confirmar a autenticação.", null);
+        {
+            return new TestIntegrationResult(
+                false,
+                "Resposta uSendit inválida: não foi possível confirmar a autenticação.",
+                null
+            );
+        }
+
         var state = states[0].Value.Trim();
         if (state is not ("0" or "SUCCESS"))
-            return new(
+        {
+            return new TestIntegrationResult(
                 false,
                 state switch
                 {
@@ -279,6 +333,8 @@ public sealed partial class IntegrationAdminService
                 },
                 null
             );
+        }
+
         if (
             balances.Length != 1
             || !int.TryParse(
@@ -289,8 +345,15 @@ public sealed partial class IntegrationAdminService
             )
             || credits < 0
         )
-            return new(false, "Conta autenticada, mas a uSendit não devolveu um saldo válido.", null);
-        return new(
+        {
+            return new TestIntegrationResult(
+                false,
+                "Conta autenticada, mas a uSendit não devolveu um saldo válido.",
+                null
+            );
+        }
+
+        return new TestIntegrationResult(
             true,
             $"Credenciais válidas · {credits} créditos disponíveis ({mode}). Não foi enviado nenhum SMS. O teste não valida o remetente nem o tipo de utilizador.",
             mode,

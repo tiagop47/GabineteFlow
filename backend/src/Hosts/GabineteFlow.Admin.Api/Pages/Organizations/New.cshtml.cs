@@ -10,6 +10,9 @@ namespace GabineteFlow.Admin.Api.Pages.Organizations;
 public sealed class NewModel(AdminReadService readService, InstallationProvisioningService provisioning)
     : PageModel
 {
+    private const string InitialEstablishmentName = "Sede";
+    private const string TimeZone = "Europe/Lisbon";
+
     [BindProperty]
     [Required(ErrorMessage = "A razão social é obrigatória.")]
     [StringLength(200, MinimumLength = 2)]
@@ -22,9 +25,6 @@ public sealed class NewModel(AdminReadService readService, InstallationProvision
     [BindProperty]
     [StringLength(20)]
     public string? VatNumber { get; set; }
-
-    private const string InitialEstablishmentName = "Sede";
-    private const string TimeZone = "Europe/Lisbon";
 
     [BindProperty]
     public bool EnableCommunicationsModule { get; set; } = true;
@@ -46,14 +46,19 @@ public sealed class NewModel(AdminReadService readService, InstallationProvision
     public async Task<IActionResult> OnGetAsync(CancellationToken ct)
     {
         if (await readService.HasAnyOrganizationAsync(ct))
+        {
             return RedirectToPage("Index");
+        }
+
         return Page();
     }
 
     public async Task<IActionResult> OnPostAsync(CancellationToken ct)
     {
         if (!ModelState.IsValid)
+        {
             return Page();
+        }
 
         var actorId = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
 

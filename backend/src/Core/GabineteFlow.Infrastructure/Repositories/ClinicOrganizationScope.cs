@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore;
 namespace GabineteFlow.Infrastructure.Repositories;
 
 /// <summary>
-/// Single place that restricts queries to the organization of the current session (when there is one),
-/// shared by the clinic and XD link repositories so both apply the same tenant filter.
+///     Single place that restricts queries to the organization of the current session (when there is one),
+///     shared by the clinic and XD link repositories so both apply the same tenant filter.
 /// </summary>
 internal sealed class ClinicOrganizationScope(ApplicationDbContext db, ICallerContextAccessor? caller)
 {
@@ -24,10 +24,14 @@ internal sealed class ClinicOrganizationScope(ApplicationDbContext db, ICallerCo
             .Select(c => c.OrganizationId);
     }
 
-    public async Task<Guid> RequireOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
-        await Organizations(clinic).Select(x => (Guid?)x).SingleOrDefaultAsync(ct)
-        ?? throw new DomainException("O gabinete não tem organização operacional definida.");
+    public async Task<Guid> RequireOrganizationIdAsync(Guid clinic, CancellationToken ct)
+    {
+        return await Organizations(clinic).Select(x => (Guid?)x).SingleOrDefaultAsync(ct)
+            ?? throw new DomainException("O gabinete não tem organização operacional definida.");
+    }
 
-    public IQueryable<Patient> Patients(Guid clinic) =>
-        db.Patients.Where(p => Organizations(clinic).Contains(p.OrganizationId));
+    public IQueryable<Patient> Patients(Guid clinic)
+    {
+        return db.Patients.Where(p => Organizations(clinic).Contains(p.OrganizationId));
+    }
 }

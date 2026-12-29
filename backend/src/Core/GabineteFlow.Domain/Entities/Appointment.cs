@@ -19,23 +19,11 @@ public sealed class Appointment : ClinicEntity
 
     /// <summary>Copied from the service at booking time; later service changes do not move existing bookings.</summary>
     public Guid? EquipmentId { get; private set; }
+
     public bool BlocksPractitioner { get; private set; } = true;
     public DateTimeOffset? EquipmentBusyUntilUtc { get; private set; }
     public Guid? StaffOrganizationId { get; private set; }
     public Guid? StaffMemberId { get; private set; }
-
-    public void AssignStaff(Guid organizationId, Guid staffMemberId)
-    {
-        Rules.Identifier(organizationId, "Organização");
-        Rules.Identifier(staffMemberId, "Colaborador");
-        if (
-            StaffMemberId.HasValue
-            && (StaffMemberId != staffMemberId || StaffOrganizationId != organizationId)
-        )
-            throw new DomainException("A identidade do colaborador da marcação não pode ser alterada.");
-        StaffOrganizationId = organizationId;
-        StaffMemberId = staffMemberId;
-    }
 
     public DateTimeOffset StartsAt { get; private set; }
     public DateTimeOffset EndsAt { get; private set; }
@@ -46,36 +34,7 @@ public sealed class Appointment : ClinicEntity
     public int Version { get; private set; } = 1;
     public bool ClinicalAccessAuthorized { get; private set; }
 
-    public void AuthorizeClinicalAccess(bool initial = false)
-    {
-        if (PendingApproval || Status == AppointmentStatus.Cancelled)
-            throw new DomainException("Autorize apenas uma marcação aceite e não cancelada.");
-        if (ClinicalAccessAuthorized)
-            throw new DomainException("O acesso clínico já está autorizado.");
-        ClinicalAccessAuthorized = true;
-        if (!initial)
-            Version++;
-    }
-
     public bool PaymentRecorded { get; private set; }
-
-    public void SettleFree(DateTimeOffset now)
-    {
-        if (PaymentRecorded)
-            throw new DomainException("Esta marcação já tem a liquidação registada.");
-        if (ExpectedPrice != 0m)
-            throw new DomainException(
-                "Apenas marcações com valor previsto de 0,00 € podem ser liquidadas como gratuitas."
-            );
-        if (Status == AppointmentStatus.Cancelled)
-            throw new DomainException("Não é possível liquidar uma marcação cancelada.");
-        if (PendingApproval)
-            throw new DomainException("Aceite primeiro o pedido online.");
-        PaymentRecorded = true;
-        Version++;
-    }
-
-    public void ClearRecordedPayment() => PaymentRecorded = false;
 
     public string Attendance { get; private set; } = "Expected";
 
@@ -100,31 +59,108 @@ public sealed class Appointment : ClinicEntity
     public DateTimeOffset? EffectiveRequestExpiresAt =>
         ResolveEffectiveRequestExpiresAt(ProposalStatus, ProposalExpiresAt, OnlineRequestExpiresAt);
 
-    public static bool HasPortalRequestOwner(string? portalRequestOwnerId) =>
-        !string.IsNullOrWhiteSpace(portalRequestOwnerId);
+    public void AssignStaff(Guid organizationId, Guid staffMemberId)
+    {
+        Rules.Identifier(organizationId, "Organização");
+        Rules.Identifier(staffMemberId, "Colaborador");
+        if (
+            StaffMemberId.HasValue
+            && (StaffMemberId != staffMemberId || StaffOrganizationId != organizationId)
+        )
+        {
+            throw new DomainException("A identidade do colaborador da marcação não pode ser alterada.");
+        }
+
+        StaffOrganizationId = organizationId;
+        StaffMemberId = staffMemberId;
+    }
+
+    public void AuthorizeClinicalAccess(bool initial = false)
+    {
+        if (PendingApproval || Status == AppointmentStatus.Cancelled)
+        {
+            throw new DomainException("Autorize apenas uma marcação aceite e não cancelada.");
+        }
+
+        if (ClinicalAccessAuthorized)
+        {
+            throw new DomainException("O acesso clínico já está autorizado.");
+        }
+
+        ClinicalAccessAuthorized = true;
+        if (!initial)
+        {
+            Version++;
+        }
+    }
+
+    public void SettleFree(DateTimeOffset now)
+    {
+        if (PaymentRecorded)
+        {
+            throw new DomainException("Esta marcação já tem a liquidação registada.");
+        }
+
+        if (ExpectedPrice != 0m)
+        {
+            throw new DomainException(
+                "Apenas marcações com valor previsto de 0,00 € podem ser liquidadas como gratuitas."
+            );
+        }
+
+        if (Status == AppointmentStatus.Cancelled)
+        {
+            throw new DomainException("Não é possível liquidar uma marcação cancelada.");
+        }
+
+        if (PendingApproval)
+        {
+            throw new DomainException("Aceite primeiro o pedido online.");
+        }
+
+        PaymentRecorded = true;
+        Version++;
+    }
+
+    public void ClearRecordedPayment()
+    {
+        PaymentRecorded = false;
+    }
+
+    public static bool HasPortalRequestOwner(string? portalRequestOwnerId)
+    {
+        return !string.IsNullOrWhiteSpace(portalRequestOwnerId);
+    }
 
     public static DateTimeOffset? ResolveProposalOfferExpiresAt(
         AppointmentProposalStatus proposalStatus,
         DateTimeOffset? proposalExpiresAt,
         DateTimeOffset? onlineRequestExpiresAt
-    ) =>
-        proposalStatus == AppointmentProposalStatus.Expired
+    )
+    {
+        return proposalStatus == AppointmentProposalStatus.Expired
             ? null
             : ResolveEffectiveRequestExpiresAt(proposalStatus, proposalExpiresAt, onlineRequestExpiresAt);
+    }
 
     private static DateTimeOffset? ResolveEffectiveRequestExpiresAt(
         AppointmentProposalStatus proposalStatus,
         DateTimeOffset? proposalExpiresAt,
         DateTimeOffset? onlineRequestExpiresAt
-    ) =>
-        proposalStatus == AppointmentProposalStatus.Proposed && proposalExpiresAt.HasValue
+    )
+    {
+        return proposalStatus == AppointmentProposalStatus.Proposed && proposalExpiresAt.HasValue
             ? proposalExpiresAt
             : onlineRequestExpiresAt;
+    }
 
     public void MarkOnlineRequest(DateTimeOffset? now = null, string? portalOwnerId = null)
     {
         if (Version != 1 || Status != AppointmentStatus.Scheduled)
+        {
             throw new DomainException("Só uma marcação nova pode ser um pedido online.");
+        }
+
         Origin = "Online";
         PortalRequestOwnerId = portalOwnerId;
         PendingApproval = true;
@@ -139,22 +175,37 @@ public sealed class Appointment : ClinicEntity
     )
     {
         if (Origin != "Online" || !PendingApproval || Status != AppointmentStatus.Scheduled)
+        {
             throw new ConflictException("Este pedido já não aceita contrapropostas.");
+        }
+
         if (!HasPortalRequestOwner(PortalRequestOwnerId))
+        {
             throw new ConflictException(
                 "Apenas pedidos associados à Área de cliente aceitam contrapropostas."
             );
+        }
+
         var utcStart = proposedStart.ToUniversalTime();
         var utcEnd = proposedEnd.ToUniversalTime();
         var utcNow = now.ToUniversalTime();
         if (utcEnd <= utcStart)
+        {
             throw new DomainException("O intervalo proposto é inválido.");
+        }
+
         if (utcStart <= utcNow)
+        {
             throw new ConflictException("O horário proposto já passou.");
+        }
+
         if (EffectiveRequestExpiresAt is not { } expiresAt || expiresAt <= utcNow)
+        {
             throw new ConflictException(
                 "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );
+        }
+
         ProposalStatus = AppointmentProposalStatus.Proposed;
         ProposalVersion++;
         ProposedStartsAt = utcStart;
@@ -174,14 +225,26 @@ public sealed class Appointment : ClinicEntity
             || Status != AppointmentStatus.Scheduled
             || ProposalStatus != AppointmentProposalStatus.Proposed
         )
+        {
             throw new ConflictException("Esta proposta já não pode ser aceite.");
+        }
+
         if (ProposalVersion != expectedProposalVersion)
+        {
             throw new ConflictException("Esta proposta foi substituída por outra mais recente.");
+        }
+
         if (!ProposedStartsAt.HasValue || !ProposedEndsAt.HasValue || !ProposalExpiresAt.HasValue)
+        {
             throw new ConflictException("Esta proposta já não pode ser aceite.");
+        }
+
         var utcNow = now.ToUniversalTime();
         if (ProposalExpiresAt.Value <= utcNow || ProposedStartsAt.Value <= utcNow)
+        {
             throw new ConflictException("O prazo desta proposta terminou.");
+        }
+
         StartsAt = ProposedStartsAt.Value;
         MoveEnd(ProposedEndsAt.Value);
         PendingApproval = false;
@@ -199,12 +262,21 @@ public sealed class Appointment : ClinicEntity
             || Status != AppointmentStatus.Scheduled
             || ProposalStatus != AppointmentProposalStatus.Proposed
         )
+        {
             throw new ConflictException("Esta proposta já não pode ser recusada.");
+        }
+
         if (ProposalVersion != expectedProposalVersion)
+        {
             throw new ConflictException("Esta proposta foi substituída por outra mais recente.");
+        }
+
         var utcNow = now.ToUniversalTime();
         if (!ProposalExpiresAt.HasValue || ProposalExpiresAt.Value <= utcNow)
+        {
             throw new ConflictException("O prazo desta proposta terminou.");
+        }
+
         PendingApproval = false;
         Status = AppointmentStatus.Cancelled;
         ProposalStatus = AppointmentProposalStatus.Declined;
@@ -216,23 +288,36 @@ public sealed class Appointment : ClinicEntity
     public void UseExistingPatient(Patient patient)
     {
         if (!PendingApproval || Status != AppointmentStatus.Scheduled)
+        {
             throw new DomainException("Esta marcação não é um pedido online por aceitar.");
+        }
+
         if (patient.OrganizationId != OrganizationId)
+        {
             throw new NotFoundException();
+        }
+
         if (!patient.Active || patient.IsAnonymized)
+        {
             throw new ConflictException("Essa ficha está inativa. Escolha outra.");
+        }
+
         PatientId = patient.Id;
     }
 
     public void ApproveOnlineRequest()
     {
         if (!PendingApproval || Status != AppointmentStatus.Scheduled)
+        {
             throw new DomainException("Esta marcação não é um pedido online por aceitar.");
+        }
+
         if (ProposalStatus == AppointmentProposalStatus.Proposed)
         {
             ProposalStatus = AppointmentProposalStatus.Declined;
             ProposalActor = "Staff";
         }
+
         PendingApproval = false;
         Version++;
     }
@@ -240,15 +325,24 @@ public sealed class Appointment : ClinicEntity
     public void RecordAttendance(string target)
     {
         if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
+        {
             throw new DomainException("Só é possível registar presença em marcações ativas.");
+        }
+
         if (PendingApproval)
+        {
             throw new DomainException("Aceite primeiro o pedido online.");
+        }
+
         if (
             !(Attendance == "Expected" && target == "Arrived")
             && !(Attendance == "Arrived" && target == "InService")
             && !(Attendance == "Arrived" && target == "Expected")
         )
+        {
             throw new DomainException("Transição de presença inválida.");
+        }
+
         Attendance = target;
         Version++;
     }
@@ -265,19 +359,31 @@ public sealed class Appointment : ClinicEntity
     )
     {
         if (clinic == Guid.Empty || service.ClinicId != clinic || practitioner.ClinicId != clinic)
+        {
             throw new DomainException("Os dados não pertencem ao gabinete.");
+        }
+
         if (patient.IsArchived)
+        {
             throw new ConflictException(
                 "O cliente encontra-se arquivado. Reative a ficha antes de criar novas marcações."
             );
+        }
+
         if (!patient.Active || patient.IsAnonymized || !service.Active || !practitioner.Active)
+        {
             throw new DomainException("Cliente, serviço e profissional devem estar ativos.");
+        }
+
         var minutes = duration ?? service.DurationMinutes;
         var amount = price ?? service.Price;
         Rules.Duration(minutes);
         Rules.Price(amount);
         if (notes?.Length > 1000)
+        {
             throw new DomainException("Observações administrativas: máximo 1000 caracteres.");
+        }
+
         var endsAt = start.ToUniversalTime().AddMinutes(minutes);
         return new Appointment(clinic)
         {
@@ -300,21 +406,39 @@ public sealed class Appointment : ClinicEntity
     public void Transition(AppointmentStatus target, DateTimeOffset now)
     {
         if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
+        {
             throw new DomainException("A marcação já está num estado final.");
+        }
+
         if (target == AppointmentStatus.Scheduled || target == Status || !Enum.IsDefined(target))
+        {
             throw new DomainException("Transição de estado inválida.");
+        }
+
         if (target is AppointmentStatus.Completed or AppointmentStatus.NoShow && now < StartsAt)
+        {
             throw new DomainException("A marcação ainda não começou.");
+        }
+
         // A pending online request can only be cancelled (declined); anything else needs acceptance first.
         if (PendingApproval && target != AppointmentStatus.Cancelled)
+        {
             throw new DomainException("Aceite primeiro o pedido online.");
+        }
+
         if (target == AppointmentStatus.Completed)
         {
             if (now == StartsAt)
+            {
                 throw new DomainException("A marcação tem de ter uma duração positiva.");
+            }
+
             if (now < EndsAt)
+            {
                 MoveEnd(now.ToUniversalTime());
+            }
         }
+
         if (
             PendingApproval
             && target == AppointmentStatus.Cancelled
@@ -324,6 +448,7 @@ public sealed class Appointment : ClinicEntity
             ProposalStatus = AppointmentProposalStatus.Declined;
             ProposalActor = "Staff";
         }
+
         PendingApproval = false;
         Status = target;
         Version++;
@@ -339,7 +464,10 @@ public sealed class Appointment : ClinicEntity
     private void MoveEnd(DateTimeOffset end)
     {
         if (EquipmentBusyUntilUtc is DateTimeOffset busyUntil)
+        {
             EquipmentBusyUntilUtc = end + (busyUntil - EndsAt);
+        }
+
         EndsAt = end;
     }
 
@@ -351,22 +479,40 @@ public sealed class Appointment : ClinicEntity
     )
     {
         if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
+        {
             throw new DomainException("Só é possível reagendar marcações ativas.");
+        }
+
         if (PendingApproval)
+        {
             throw new DomainException("Aceite primeiro o pedido online.");
+        }
+
         Rules.Duration(duration);
         if (practitioner is not null && practitioner.Id != PractitionerId)
         {
             if (practitioner.ClinicId != ClinicId)
+            {
                 throw new DomainException("O profissional não pertence ao gabinete.");
+            }
+
             if (!practitioner.Active)
+            {
                 throw new DomainException("O profissional deve estar ativo.");
+            }
+
             if (staff is not null)
             {
                 if (staff.OrganizationId != OrganizationId)
+                {
                     throw new DomainException("O colaborador não pertence à organização.");
+                }
+
                 if (!staff.Active)
+                {
                     throw new ConflictException("O colaborador está inativo.");
+                }
+
                 StaffOrganizationId = staff.OrganizationId;
                 StaffMemberId = staff.Id;
             }
@@ -375,8 +521,10 @@ public sealed class Appointment : ClinicEntity
                 StaffOrganizationId = null;
                 StaffMemberId = null;
             }
+
             PractitionerId = practitioner.Id;
         }
+
         StartsAt = start.ToUniversalTime();
         MoveEnd(StartsAt.AddMinutes(duration));
         Status = AppointmentStatus.Scheduled;

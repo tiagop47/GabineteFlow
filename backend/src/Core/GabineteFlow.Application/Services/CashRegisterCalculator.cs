@@ -1,5 +1,6 @@
 using System.Globalization;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -7,18 +8,23 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Application.Services;
 
 /// <summary>
-/// Pure daily cash-register calculations shared by read summaries and locked blind cash closures,
-/// guaranteeing the closure's expected totals match the exact movements observed under CashDayLock.
+///     Pure daily cash-register calculations shared by read summaries and locked blind cash closures,
+///     guaranteeing the closure's expected totals match the exact movements observed under CashDayLock.
 /// </summary>
 public static class CashRegisterCalculator
 {
-    public static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo zone) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
+    public static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo zone)
+    {
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
+    }
 
     public static DateOnly ParseOrToday(string? value, DateTimeOffset now, TimeZoneInfo zone)
     {
         if (value is null)
+        {
             return LocalDate(now, zone);
+        }
+
         if (
             !DateOnly.TryParseExact(
                 value,
@@ -28,19 +34,24 @@ public static class CashRegisterCalculator
                 out var date
             )
         )
+        {
             throw new DomainException("Indique a data no formato AAAA-MM-DD.");
+        }
+
         return date;
     }
 
-    /// <summary>Half-open UTC window [FromUtc, ToUtc) for a local calendar day, avoiding TimeOnly.MaxValue rounding in PostgreSQL.</summary>
+    /// <summary>
+    ///     Half-open UTC window [FromUtc, ToUtc) for a local calendar day, avoiding TimeOnly.MaxValue rounding in
+    ///     PostgreSQL.
+    /// </summary>
     public static (DateTimeOffset FromUtc, DateTimeOffset ToUtc) DayWindowUtc(
         DateOnly date,
         TimeZoneInfo zone
-    ) =>
-        (
-            GabineteFlow.Domain.Rules.LocalDayStartUtc(date, zone),
-            GabineteFlow.Domain.Rules.LocalDayStartUtc(date.AddDays(1), zone)
-        );
+    )
+    {
+        return (Rules.LocalDayStartUtc(date, zone), Rules.LocalDayStartUtc(date.AddDays(1), zone));
+    }
 
     public static string? NextCashDayNotice(
         DateOnly cashDate,
@@ -50,7 +61,10 @@ public static class CashRegisterCalculator
     )
     {
         if (cashDate <= LocalDate(createdAt, zone))
+        {
             return null;
+        }
+
         var what = isAppointmentPayment ? "pagamento" : "movimento";
         return $"Caixa de hoje já fechada: {what} registado na caixa de amanhã, {cashDate.ToString("dd/MM", CultureInfo.InvariantCulture)}.";
     }
@@ -63,7 +77,9 @@ public static class CashRegisterCalculator
     )
     {
         if (closureDate > LocalDate(closedAt, zone))
+        {
             throw new DomainException("Não é possível fechar um dia futuro. Indique uma data até hoje.");
+        }
     }
 
     public static void ValidateBlindCloseRequest(BlindCashCloseRequest request)
@@ -77,20 +93,29 @@ public static class CashRegisterCalculator
             || request.CountedMbWay > 999999999.99m
             || request.Notes?.Length > 1000
         )
+        {
             throw new DomainException(
                 "Indique numerário não negativo, totais eletrónicos entre -999 999 999,99 e 999 999 999,99 e observações até 1000 caracteres."
             );
+        }
     }
 
     public static CashRegisterSummary Summarize(DateOnly date, IReadOnlyList<CashMovementView> movements)
     {
         // A voided sale gives the money back by method, so card and MB Way totals must drop too,
         // not only the cash drawer: the blind close compares against these figures.
-        static bool IsSaleVoid(CashMovementView m) => m.Type == CashMovementType.Expense && m.SaleId != null;
+        static bool IsSaleVoid(CashMovementView m)
+        {
+            return m.Type == CashMovementType.Expense && m.SaleId != null;
+        }
 
-        decimal Received(PaymentMethod method) =>
-            movements.Where(m => m.Type == CashMovementType.Income && m.Method == method).Sum(m => m.Amount)
-            - movements.Where(m => IsSaleVoid(m) && m.Method == method).Sum(m => m.Amount);
+        decimal Received(PaymentMethod method)
+        {
+            return movements
+                    .Where(m => m.Type == CashMovementType.Income && m.Method == method)
+                    .Sum(m => m.Amount)
+                - movements.Where(m => IsSaleVoid(m) && m.Method == method).Sum(m => m.Amount);
+        }
 
         var cashIncome = Received(PaymentMethod.Cash);
         var cardIncome = Received(PaymentMethod.Card);
@@ -159,13 +184,21 @@ public static class CashRegisterCalculator
         };
         string status;
         if (differences.All(d => d == 0))
+        {
             status = "Exato";
+        }
         else if (differences.Any(d => d < 0) && differences.Any(d => d > 0))
+        {
             status = "Divergente";
+        }
         else if (differences.Any(d => d < 0))
+        {
             status = "Quebra";
+        }
         else
+        {
             status = "Sobra";
+        }
 
         return new CashClosure(
             clinicId,

@@ -20,6 +20,7 @@ public sealed class PatientAnonymizationMigrationTests
             await create.ExecuteNonQueryAsync();
             created = true;
         }
+
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(TestPostgres.ConnectionString)

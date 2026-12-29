@@ -65,7 +65,7 @@ public sealed class SubscriptionAdminService(
                 await subscriptions.UpdateSubscriptionAsync(sub, ct);
 
                 await audit.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Subscription.Suspended",
@@ -100,7 +100,7 @@ public sealed class SubscriptionAdminService(
                 await subscriptions.UpdateSubscriptionAsync(sub, ct);
 
                 await audit.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Subscription.Reactivated",
@@ -124,9 +124,12 @@ public sealed class SubscriptionAdminService(
     )
     {
         if (request.Scope != ModuleScope.Organization || request.EstablishmentId.HasValue)
+        {
             throw new AdminDomainException(
                 "Os módulos são atribuídos à organização inteira. Não indique um gabinete."
             );
+        }
+
         var definition =
             ModuleCatalog.Find(request.ModuleCode)
             ?? throw new AdminDomainException("Módulo comercial desconhecido.");
@@ -142,9 +145,11 @@ public sealed class SubscriptionAdminService(
                 var modules = await subscriptions.ListModulesAsync(sub.Id, ct);
                 var active = modules.Where(m => m.Active).Select(m => m.ModuleCode).ToArray();
                 if (definition.Dependencies.Any(dependency => !ModuleCatalog.IsLicensed(active, dependency)))
+                {
                     throw new AdminDomainException(
                         "Ative primeiro os módulos necessários: " + string.Join(", ", definition.Dependencies)
                     );
+                }
 
                 var existing = modules.FirstOrDefault(m =>
                     m.ModuleCode.Equals(request.ModuleCode, StringComparison.OrdinalIgnoreCase)
@@ -172,7 +177,7 @@ public sealed class SubscriptionAdminService(
                 }
 
                 await audit.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Module.Assigned",
@@ -220,7 +225,10 @@ public sealed class SubscriptionAdminService(
                             ?.Dependencies.Contains(moduleCode, StringComparer.OrdinalIgnoreCase) == true
                     )
                 )
+                {
                     throw new AdminDomainException("Desative primeiro os canais que dependem deste módulo.");
+                }
+
                 if (matching.Count > 0)
                 {
                     var now = clock.GetUtcNow();
@@ -231,7 +239,7 @@ public sealed class SubscriptionAdminService(
                     }
 
                     await audit.AddAuditEntryAsync(
-                        new(
+                        new CommercialAuditEntry(
                             Guid.NewGuid(),
                             actorId,
                             "Module.Revoked",

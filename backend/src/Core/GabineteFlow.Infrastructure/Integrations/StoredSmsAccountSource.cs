@@ -21,7 +21,9 @@ public sealed class StoredSmsAccountSource(
     )
     {
         if (organizationId == Guid.Empty)
+        {
             return null;
+        }
 
         var raw = await database
             .IntegrationConnections.AsNoTracking()
@@ -40,7 +42,9 @@ public sealed class StoredSmsAccountSource(
             })
             .FirstOrDefaultAsync(ct);
         if (raw is null)
+        {
             return null;
+        }
 
         var account = IntegrationConfigSerializer.DeserializeUSendit(
             raw.EncryptedConfiguration,
@@ -48,7 +52,9 @@ public sealed class StoredSmsAccountSource(
             secretProtection
         );
         if (account is null || !HasRequiredParameters(account))
+        {
             return null;
+        }
 
         var revision = $"{raw.Id:N}:{raw.Version.ToString(CultureInfo.InvariantCulture)}";
         return BuildSettings(account, revision);
@@ -70,7 +76,9 @@ public sealed class StoredSmsAccountSource(
             !new[] { "Off", "Sandbox", "Live" }.Contains(mode, StringComparer.OrdinalIgnoreCase)
             || !string.Equals(endpoint, expectedEndpoint, StringComparison.OrdinalIgnoreCase)
         )
+        {
             return null;
+        }
 
         return new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
@@ -97,15 +105,19 @@ public sealed class StoredSmsAccountSource(
         };
     }
 
-    private static bool HasRequiredParameters(USenditConnectionConfig account) =>
-        !string.IsNullOrWhiteSpace(account.Username)
-        && !string.IsNullOrWhiteSpace(account.Password)
-        && !string.IsNullOrWhiteSpace(account.SenderName)
-        && PositiveWholeCredits(account.PricePerSegmentPortugal)
-        && PositiveWholeCredits(account.PricePerSegmentInternational)
-        && account.DailyLimitOrg > 0
-        && account.DailyLimitPlatform > 0;
+    private static bool HasRequiredParameters(USenditConnectionConfig account)
+    {
+        return !string.IsNullOrWhiteSpace(account.Username)
+            && !string.IsNullOrWhiteSpace(account.Password)
+            && !string.IsNullOrWhiteSpace(account.SenderName)
+            && PositiveWholeCredits(account.PricePerSegmentPortugal)
+            && PositiveWholeCredits(account.PricePerSegmentInternational)
+            && account.DailyLimitOrg > 0
+            && account.DailyLimitPlatform > 0;
+    }
 
-    private static bool PositiveWholeCredits(decimal value) =>
-        value > 0 && value <= int.MaxValue && decimal.Truncate(value) == value;
+    private static bool PositiveWholeCredits(decimal value)
+    {
+        return value > 0 && value <= int.MaxValue && decimal.Truncate(value) == value;
+    }
 }

@@ -314,7 +314,9 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 version: proposed.Version
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, cancelRes.StatusCode);
+        }
 
         await Assert.ThrowsAsync<ConflictException>(() =>
             WithPortalAsync(portal => portal.DeclineProposalAsync(target, owner, first.Id, 1, default))
@@ -401,6 +403,7 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 $"UPDATE \"Appointments\" SET \"ProposalExpiresAt\" = CURRENT_TIMESTAMP - interval '1 minute' WHERE \"Id\" = {third.Id}"
             );
         }
+
         var beforeSweep = Assert.Single(
             (
                 await WithPortalAsync(portal => portal.ListPortalRequestsAsync(target, owner, 1, default))
@@ -632,9 +635,12 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
             {
                 selected.Add(slot);
                 if (selected.Count == count)
+                {
                     break;
+                }
             }
         }
+
         Assert.Equal(count, selected.Count);
         return [.. selected];
     }
@@ -668,7 +674,9 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 new { username = "admin", password = fixture.Password }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        }
 
         var marker = Guid.NewGuid().ToString("N")[..8];
         using var serviceRes = await OnlineBookingTests.Send(
@@ -689,7 +697,10 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
 
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         var practitionerId = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Lote4 {marker}");
         using (
             var hours = await OnlineBookingTests.Send(
@@ -704,7 +715,9 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        }
 
         var slug = "lote4-" + marker;
         var currentSettings = await staff.GetAsync("/api/online-booking/settings");
@@ -720,7 +733,9 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 new SaveOnlineBookingSettings(true, slug, 1, 30, [serviceId], null, settingsVersion)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, putSettings.StatusCode);
+        }
 
         using var visitor = fixture.Client();
         var slots = await visitor.GetFromJsonAsync<PublicSlot[]>(
@@ -728,6 +743,13 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         );
         Assert.NotNull(slots);
         Assert.True(slots.Length >= 4);
-        return new(staff, slug, serviceId, practitionerId, day, slots.Select(x => x.StartsAt).ToArray());
+        return new Setup(
+            staff,
+            slug,
+            serviceId,
+            practitionerId,
+            day,
+            slots.Select(x => x.StartsAt).ToArray()
+        );
     }
 }

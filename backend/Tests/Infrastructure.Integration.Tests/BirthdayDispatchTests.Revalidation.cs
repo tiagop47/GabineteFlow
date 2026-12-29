@@ -14,7 +14,7 @@ public sealed partial class BirthdayDispatchTests
     [InlineData(false)]
     public async Task An_unready_sms_channel_still_rejects_an_invalid_birthday(bool linked)
     {
-        var scenario = await SetupAsync(linked: linked, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(linked, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
@@ -23,9 +23,11 @@ public sealed partial class BirthdayDispatchTests
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         if (linked)
+        {
             await db.Set<ExternalCustomerReference>()
                 .Where(x => x.PatientId == scenario.Patient)
                 .ExecuteDeleteAsync();
+        }
         else
         {
             var patient = await db.Set<Patient>().SingleAsync(x => x.Id == scenario.Patient);
@@ -35,6 +37,7 @@ public sealed partial class BirthdayDispatchTests
             );
             await db.SaveChangesAsync();
         }
+
         scenario.Source.Unavailable = true;
         scenario.Gate.Ready = false;
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
@@ -67,6 +70,7 @@ public sealed partial class BirthdayDispatchTests
             Assert.True(pending.NextAttemptAt < planned.ExpiresAt);
             scenario.Clock.Now = pending.NextAttemptAt;
         }
+
         Assert.Empty(scenario.Sms.Sent);
 
         scenario.Source.Unavailable = false;
@@ -84,7 +88,7 @@ public sealed partial class BirthdayDispatchTests
         int? replacementYear
     )
     {
-        var scenario = await SetupAsync(linked: linked, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(linked, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
@@ -123,7 +127,7 @@ public sealed partial class BirthdayDispatchTests
         string expectedError
     )
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
@@ -203,6 +207,7 @@ public sealed partial class BirthdayDispatchTests
                 .ExecuteDeleteAsync();
             return;
         }
+
         var patient = await db.Set<Patient>().SingleAsync(x => x.Id == scenario.Patient);
         var newDate = replacementYear is { } year ? new DateOnly(year, 2, 29) : (DateOnly?)null;
         patient.ChangeBirthDate(newDate, DateOnly.FromDateTime(scenario.Clock.Now.UtcDateTime));

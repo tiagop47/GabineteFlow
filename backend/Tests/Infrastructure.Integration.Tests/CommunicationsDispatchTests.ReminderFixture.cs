@@ -132,10 +132,10 @@ public sealed partial class CommunicationsDispatchTests
                     services.AddSingleton<TimeProvider>(clock);
                     configure?.Invoke(services);
                 },
-                settings: settings,
-                smsChoice: smsChoice,
-                startsAt: clock.Now.AddDays(2),
-                onlyReminders: true
+                settings,
+                smsChoice,
+                clock.Now.AddDays(2),
+                true
             );
             await using var scope = factory.Services.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();

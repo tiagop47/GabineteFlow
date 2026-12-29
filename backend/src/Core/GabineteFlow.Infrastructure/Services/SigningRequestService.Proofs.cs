@@ -23,7 +23,7 @@ public sealed partial class SigningRequestService
         await AuditReadAsync(tenant, "SignedDocument.Viewed", id, ct);
         var options = SigningDocumentRenderer.ParseChoices(document.OptionsJson);
         var scopes = revocations.Select(x => x.Scope).ToHashSet();
-        return new(
+        return new SignedDocumentView(
             document.Id,
             document.ClinicId,
             document.PatientId,
@@ -87,10 +87,16 @@ public sealed partial class SigningRequestService
             .Where(x => x.ClinicId == tenant.EstablishmentId && x.SignedDocumentId == id && x.Scope == scope)
             .SingleOrDefaultAsync(ct);
         if (recorded is not null)
+        {
             return (RevocationView(recorded), false);
+        }
+
         // A revocation can only reach the channels this proof actually granted.
         if (!ScopeGranted(SigningDocumentRenderer.ParseChoices(head.OptionsJson), scope))
+        {
             throw new DomainException("Este documento não concedeu o âmbito indicado.");
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AvailabilityRepository.LockPatientAsync(db, tenant.EstablishmentId, head.PatientId, ct);
         var existing = await db
@@ -98,7 +104,10 @@ public sealed partial class SigningRequestService
             .Where(x => x.ClinicId == tenant.EstablishmentId && x.SignedDocumentId == id && x.Scope == scope)
             .SingleOrDefaultAsync(ct);
         if (existing is not null)
+        {
             return (RevocationView(existing), false);
+        }
+
         var now = clock.GetUtcNow();
         var smsConsent = await ConsentAfterRevocationAsync(
             head.OrganizationId,
@@ -126,7 +135,9 @@ public sealed partial class SigningRequestService
             now
         );
         db.DocumentRevocations.Add(revocation);
-        db.AuditEntries.Add(new(tenant.EstablishmentId, tenant.UserId, "SignedDocument.Revoked", id, now));
+        db.AuditEntries.Add(
+            new AuditEntry(tenant.EstablishmentId, tenant.UserId, "SignedDocument.Revoked", id, now)
+        );
         // A channel only switches off when no newer, still-valid proof of the same patient grants it.
         await preferences.ApplyPromotionalConsentAsync(
             tenant.EstablishmentId,
@@ -154,10 +165,58 @@ public sealed partial class SigningRequestService
         return (RevocationView(revocation), true);
     }
 
-    /// <summary>Null leaves the stored consent untouched; false withdraws it. A newer proof that still
-    /// grants the channel keeps it on, so revoking an older document changes nothing for the patient.
-    /// "Newer" is the per-patient proof sequence, never the timestamp: equal or skewed clocks cannot
-    /// reorder the decision.</summary>
+    public async Task<IReadOnlyList<SignedDocumentExport>> ExportPatientAsync(
+        Guid organizationId,
+        IReadOnlyCollection<Guid> authorizedClinicIds,
+        Guid patientId,
+        CancellationToken ct
+    )
+    {
+        if (authorizedClinicIds.Count == 0)
+        {
+            return [];
+        }
+
+        var documents = await db
+            .SignedDocuments.AsNoTracking()
+            .Where(x =>
+                x.OrganizationId == organizationId
+                && x.PatientId == patientId
+                && authorizedClinicIds.Contains(x.ClinicId)
+            )
+            .OrderBy(x => x.SignedAtUtc)
+            .ToListAsync(ct);
+        if (documents.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = documents.Select(x => x.Id).ToArray();
+        var revocations = await db
+            .DocumentRevocations.AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && ids.Contains(x.SignedDocumentId))
+            .OrderBy(x => x.RevokedAtUtc)
+            .ToListAsync(ct);
+        var clinicIds = documents.Select(x => x.ClinicId).Distinct().ToArray();
+        var clinics = await db
+            .Clinics.AsNoTracking()
+            .Where(x => clinicIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.Name })
+            .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
+        return documents
+            .Select(x => new SignedDocumentExport(
+                Copy(x, clinics.GetValueOrDefault(x.ClinicId, "")),
+                revocations.Where(r => r.SignedDocumentId == x.Id).Select(RevocationView).ToList()
+            ))
+            .ToList();
+    }
+
+    /// <summary>
+    ///     Null leaves the stored consent untouched; false withdraws it. A newer proof that still
+    ///     grants the channel keeps it on, so revoking an older document changes nothing for the patient.
+    ///     "Newer" is the per-patient proof sequence, never the timestamp: equal or skewed clocks cannot
+    ///     reorder the decision.
+    /// </summary>
     private async Task<bool?> ConsentAfterRevocationAsync(
         Guid organizationId,
         Guid patientId,
@@ -169,16 +228,21 @@ public sealed partial class SigningRequestService
     {
         var covered = revokedScope == DocumentRevocationScope.PromotionalAll || revokedScope == channel;
         if (!covered)
+        {
             return null;
+        }
+
         return await NewerGrantingProofExistsAsync(organizationId, patientId, proofSequence, channel, ct)
             ? null
             : false;
     }
 
-    /// <summary>A consent change audited after the revoked proof by another path — a staff edit through
-    /// communication-preferences, for example — is newer evidence than the document: the stored value
-    /// stays. Proof-driven writes share the patient actor and are already ordered by the proof
-    /// sequence, so only foreign actors count here.</summary>
+    /// <summary>
+    ///     A consent change audited after the revoked proof by another path — a staff edit through
+    ///     communication-preferences, for example — is newer evidence than the document: the stored value
+    ///     stays. Proof-driven writes share the patient actor and are already ordered by the proof
+    ///     sequence, so only foreign actors count here.
+    /// </summary>
     private async Task<bool?> KeepLaterConsentAsync(
         Guid patientId,
         DateTimeOffset signedAtUtc,
@@ -188,7 +252,10 @@ public sealed partial class SigningRequestService
     )
     {
         if (consent != false)
+        {
             return consent;
+        }
+
         var laterChange = await db.AuditEntries.AnyAsync(
             x =>
                 x.ResourceId == patientId
@@ -222,7 +289,10 @@ public sealed partial class SigningRequestService
             .Select(x => x.Id)
             .ToList();
         if (granting.Count == 0)
+        {
             return false;
+        }
+
         var revoked = await db
             .DocumentRevocations.AsNoTracking()
             .Where(x =>
@@ -235,66 +305,32 @@ public sealed partial class SigningRequestService
         return granting.Except(revoked).Any();
     }
 
-    private static bool ScopeGranted(SigningChoices choices, DocumentRevocationScope scope) =>
-        scope == DocumentRevocationScope.PromotionalAll
+    private static bool ScopeGranted(SigningChoices choices, DocumentRevocationScope scope)
+    {
+        return scope == DocumentRevocationScope.PromotionalAll
             ? choices.PromotionalSms == true && choices.PromotionalEmail == true
             : ChannelGranted(choices, scope);
+    }
 
-    private static bool ChannelGranted(SigningChoices choices, DocumentRevocationScope channel) =>
-        channel == DocumentRevocationScope.PromotionalSms ? choices.PromotionalSms == true
-        : channel == DocumentRevocationScope.PromotionalEmail ? choices.PromotionalEmail == true
-        : choices.PromotionalSms == true && choices.PromotionalEmail == true;
-
-    public async Task<IReadOnlyList<SignedDocumentExport>> ExportPatientAsync(
-        Guid organizationId,
-        IReadOnlyCollection<Guid> authorizedClinicIds,
-        Guid patientId,
-        CancellationToken ct
-    )
+    private static bool ChannelGranted(SigningChoices choices, DocumentRevocationScope channel)
     {
-        if (authorizedClinicIds.Count == 0)
-            return [];
-        var documents = await db
-            .SignedDocuments.AsNoTracking()
-            .Where(x =>
-                x.OrganizationId == organizationId
-                && x.PatientId == patientId
-                && authorizedClinicIds.Contains(x.ClinicId)
-            )
-            .OrderBy(x => x.SignedAtUtc)
-            .ToListAsync(ct);
-        if (documents.Count == 0)
-            return [];
-        var ids = documents.Select(x => x.Id).ToArray();
-        var revocations = await db
-            .DocumentRevocations.AsNoTracking()
-            .Where(x => x.OrganizationId == organizationId && ids.Contains(x.SignedDocumentId))
-            .OrderBy(x => x.RevokedAtUtc)
-            .ToListAsync(ct);
-        var clinicIds = documents.Select(x => x.ClinicId).Distinct().ToArray();
-        var clinics = await db
-            .Clinics.AsNoTracking()
-            .Where(x => clinicIds.Contains(x.Id))
-            .Select(x => new { x.Id, x.Name })
-            .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-        return documents
-            .Select(x => new SignedDocumentExport(
-                Copy(x, clinics.GetValueOrDefault(x.ClinicId, "")),
-                revocations.Where(r => r.SignedDocumentId == x.Id).Select(RevocationView).ToList()
-            ))
-            .ToList();
+        return channel == DocumentRevocationScope.PromotionalSms ? choices.PromotionalSms == true
+            : channel == DocumentRevocationScope.PromotionalEmail ? choices.PromotionalEmail == true
+            : choices.PromotionalSms == true && choices.PromotionalEmail == true;
     }
 
     private async Task<SignedDocument> LoadDocumentAsync(
         EstablishmentExecutionContext tenant,
         Guid id,
         CancellationToken ct
-    ) =>
-        await db
-            .SignedDocuments.AsNoTracking()
-            .Where(x => x.ClinicId == tenant.EstablishmentId && x.Id == id)
-            .SingleOrDefaultAsync(ct)
-        ?? throw new NotFoundException();
+    )
+    {
+        return await db
+                .SignedDocuments.AsNoTracking()
+                .Where(x => x.ClinicId == tenant.EstablishmentId && x.Id == id)
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+    }
 
     private async Task AuditReadAsync(
         EstablishmentExecutionContext tenant,
@@ -303,7 +339,9 @@ public sealed partial class SigningRequestService
         CancellationToken ct
     )
     {
-        db.AuditEntries.Add(new(tenant.EstablishmentId, tenant.UserId, action, id, clock.GetUtcNow()));
+        db.AuditEntries.Add(
+            new AuditEntry(tenant.EstablishmentId, tenant.UserId, action, id, clock.GetUtcNow())
+        );
         await db.SaveChangesAsync(ct);
     }
 
@@ -311,8 +349,9 @@ public sealed partial class SigningRequestService
         Guid clinicId,
         Guid[] documentIds,
         CancellationToken ct
-    ) =>
-        (
+    )
+    {
+        return (
             await db
                 .DocumentRevocations.AsNoTracking()
                 .Where(x => x.ClinicId == clinicId && documentIds.Contains(x.SignedDocumentId))
@@ -321,7 +360,16 @@ public sealed partial class SigningRequestService
         )
             .Select(RevocationView)
             .ToList();
+    }
 
-    private static DocumentRevocationView RevocationView(DocumentRevocation x) =>
-        new(x.Id, x.SignedDocumentId, x.Scope, x.RevokedAtUtc, x.RevokedByUserId);
+    private static DocumentRevocationView RevocationView(DocumentRevocation x)
+    {
+        return new DocumentRevocationView(
+            x.Id,
+            x.SignedDocumentId,
+            x.Scope,
+            x.RevokedAtUtc,
+            x.RevokedByUserId
+        );
+    }
 }

@@ -47,17 +47,17 @@ public sealed class PlatformErrorService : IPlatformErrorService
             var cleanUserId = userId is not null ? PlatformErrorSanitizer.SanitizeText(userId) : null;
 
             var error = new PlatformError(
-                message: cleanMessage.Length > 2000 ? cleanMessage[..2000] : cleanMessage,
-                exceptionType: exceptionType.Length > 200 ? exceptionType[..200] : exceptionType,
-                stackTrace: cleanStackTrace,
-                path: cleanPath.Length > 500 ? cleanPath[..500] : cleanPath,
-                httpMethod: httpMethod.Length > 16 ? httpMethod[..16] : httpMethod,
-                statusCode: statusCode,
-                organizationId: organizationId,
-                userId: cleanUserId?.Length > 100 ? cleanUserId[..100] : cleanUserId,
-                ipAddress: ipAddress?.Length > 50 ? ipAddress[..50] : ipAddress,
-                userAgent: userAgent?.Length > 500 ? userAgent[..500] : userAgent,
-                traceId: traceId?.Length > 100 ? traceId[..100] : traceId
+                cleanMessage.Length > 2000 ? cleanMessage[..2000] : cleanMessage,
+                exceptionType.Length > 200 ? exceptionType[..200] : exceptionType,
+                cleanStackTrace,
+                cleanPath.Length > 500 ? cleanPath[..500] : cleanPath,
+                httpMethod.Length > 16 ? httpMethod[..16] : httpMethod,
+                statusCode,
+                organizationId,
+                cleanUserId?.Length > 100 ? cleanUserId[..100] : cleanUserId,
+                ipAddress?.Length > 50 ? ipAddress[..50] : ipAddress,
+                userAgent?.Length > 500 ? userAgent[..500] : userAgent,
+                traceId?.Length > 100 ? traceId[..100] : traceId
             );
 
             db.PlatformErrors.Add(error);
@@ -148,12 +148,7 @@ public sealed class PlatformErrorService : IPlatformErrorService
             .Select(x => (DateTimeOffset?)x.CreatedAt)
             .FirstOrDefaultAsync(ct);
 
-        return new PlatformErrorSummaryDto(
-            TotalCount: totalCount,
-            UnresolvedCount: unresolvedCount,
-            Last24HoursCount: last24hCount,
-            LastIncidentAt: lastIncidentAt
-        );
+        return new PlatformErrorSummaryDto(totalCount, unresolvedCount, last24hCount, lastIncidentAt);
     }
 
     public async Task<PlatformErrorDetailsDto?> GetByIdAsync(Guid id, CancellationToken ct = default)
@@ -163,7 +158,9 @@ public sealed class PlatformErrorService : IPlatformErrorService
 
         var x = await db.PlatformErrors.AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct);
         if (x is null)
+        {
             return null;
+        }
 
         return new PlatformErrorDetailsDto(
             x.Id,
@@ -198,7 +195,9 @@ public sealed class PlatformErrorService : IPlatformErrorService
 
         var error = await db.PlatformErrors.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (error is null)
+        {
             return false;
+        }
 
         error.MarkAsResolved(resolvedBy, notes);
         await db.SaveChangesAsync(ct);
@@ -212,7 +211,9 @@ public sealed class PlatformErrorService : IPlatformErrorService
 
         var error = await db.PlatformErrors.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (error is null)
+        {
             return false;
+        }
 
         error.Reopen();
         await db.SaveChangesAsync(ct);
@@ -229,6 +230,7 @@ public sealed class PlatformErrorService : IPlatformErrorService
         {
             item.MarkAsResolved(resolvedBy, "Resolução em lote");
         }
+
         await db.SaveChangesAsync(ct);
         return unresolved.Count;
     }

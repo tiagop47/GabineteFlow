@@ -21,9 +21,15 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
-    public Task InitializeAsync() => fixture.InitializeAsync();
+    public Task InitializeAsync()
+    {
+        return fixture.InitializeAsync();
+    }
 
-    public Task DisposeAsync() => fixture.DisposeAsync();
+    public Task DisposeAsync()
+    {
+        return fixture.DisposeAsync();
+    }
 
     private sealed class TenantFactory(string connection) : WebApplicationFactory<Program>
     {
@@ -55,7 +61,10 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
         public Guid SecondClinic { get; } = secondClinic;
         public Guid ForeignClinic { get; } = foreignClinic;
 
-        public ValueTask DisposeAsync() => Factory.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return Factory.DisposeAsync();
+        }
     }
 
     private async Task<World> CreateWorld()
@@ -101,7 +110,7 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
             new OrganizationLeader(org.Id, adminId)
         );
         await admin.SaveChangesAsync();
-        return new(new TenantFactory(fixture.Connection), org.Id, clinic, secondClinic, foreignClinic);
+        return new World(new TenantFactory(fixture.Connection), org.Id, clinic, secondClinic, foreignClinic);
     }
 
     private static async Task<HttpResponseMessage> Send(
@@ -120,16 +129,26 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version.HasValue)
+        {
             request.Headers.Add("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 
     private async Task<HttpClient> Login(World world, string username = "admin", Guid? clinic = null)
     {
         var client = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", (clinic ?? world.Clinic).ToString());
         using var response = await Send(
@@ -190,14 +209,16 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
         (Guid Patient, Guid Service) resources,
         Guid practitioner,
         string start = "2030-01-07T09:00:00Z"
-    ) =>
-        new
+    )
+    {
+        return new
         {
             patientId = resources.Patient,
             serviceId = resources.Service,
             practitionerId = practitioner,
             startsAt = start,
         };
+    }
 
     [PostgresFact]
     public async Task Practitioners_see_and_write_only_their_patients_records_and_never_others_confidential_notes()
@@ -228,20 +249,9 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
                 await booked.Content.ReadAsStringAsync()
             );
         }
-        var othersShared = await Record(
-            leader,
-            treated.Patient,
-            second.Practitioner,
-            "Partilhado",
-            confidential: false
-        );
-        await Record(
-            leader,
-            treated.Patient,
-            second.Practitioner,
-            "Confidencial do colega",
-            confidential: true
-        );
+
+        var othersShared = await Record(leader, treated.Patient, second.Practitioner, "Partilhado", false);
+        await Record(leader, treated.Patient, second.Practitioner, "Confidencial do colega", true);
 
         using var employee = await Login(world, first.Username);
         var timeline = await employee.GetFromJsonAsync<JsonElement[]>(
@@ -250,13 +260,7 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
         Assert.Contains(timeline!, r => r.GetProperty("title").GetString() == "Partilhado");
         Assert.DoesNotContain(timeline!, r => r.GetProperty("title").GetString() == "Confidencial do colega");
 
-        var own = await Record(
-            employee,
-            treated.Patient,
-            first.Practitioner,
-            "Registo próprio",
-            confidential: true
-        );
+        var own = await Record(employee, treated.Patient, first.Practitioner, "Registo próprio", true);
         using var asColleague = await Send(
             employee,
             HttpMethod.Post,

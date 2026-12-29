@@ -77,7 +77,10 @@ public sealed class BackgroundWorkerTests
         var periodic = name == "XdCustomerImport";
         await worker.StartAsync(deadline.Token);
         if (initialSeconds > 0)
+        {
             await clock.AdvanceAsync(initialSeconds, deadline.Token, periodic);
+        }
+
         Assert.Equal(1, await startedCycles.Reader.ReadAsync(deadline.Token));
         await clock.AdvanceAsync(intervalSeconds, deadline.Token, periodic);
         Assert.Equal(2, await startedCycles.Reader.ReadAsync(deadline.Token));
@@ -161,7 +164,7 @@ public sealed class BackgroundWorkerTests
                 scopes,
                 new SmsBalanceRefresh(
                     scopes,
-                    new SmsAccountConfiguration(settings, storedAccounts: false),
+                    new SmsAccountConfiguration(settings, false),
                     new DeliveryConfiguration(settings),
                     sms.Object,
                     clock,
@@ -202,9 +205,15 @@ public sealed class BackgroundWorkerTests
     private sealed class Capture<T>(List<LogEntry> entries) : ILogger<T>
     {
         public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
+            where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -212,14 +221,16 @@ public sealed class BackgroundWorkerTests
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter
-        ) =>
+        )
+        {
             entries.Add(
-                new(
+                new LogEntry(
                     formatter(state, exception),
                     exception,
                     Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object?>>>(state)
                 )
             );
+        }
     }
 
     private sealed class ManualClock : TimeProvider
@@ -246,7 +257,9 @@ public sealed class BackgroundWorkerTests
             Assert.Equal(periodic ? interval : Timeout.InfiniteTimeSpan, timer.Period);
             timer.Fire();
             if (periodic)
+            {
                 timers.Writer.TryWrite((timer.Period, timer.Period, timer.Fire));
+            }
         }
     }
 }

@@ -1,3 +1,4 @@
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -13,7 +14,10 @@ public static class StaffConcurrency
         Guid organizationId,
         Guid staffId,
         CancellationToken ct
-    ) => db.Database.AdvisoryLockAsync($"staff:{organizationId}:{staffId}", ct);
+    )
+    {
+        return db.Database.AdvisoryLockAsync($"staff:{organizationId}:{staffId}", ct);
+    }
 
     // Caller already holds the practitioner lock, preventing the link changing during resolution.
     public static async Task<StaffMember?> ResolveAndLockAsync(
@@ -27,7 +31,10 @@ public static class StaffConcurrency
             .PractitionerStaffLinks.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinicId && x.PractitionerId == practitionerId, ct);
         if (link is null)
+        {
             return null;
+        }
+
         await LockAsync(db, link.OrganizationId, link.StaffMemberId, ct);
         return await db
             .StaffMembers.AsNoTracking()
@@ -54,8 +61,12 @@ public static class StaffConcurrency
             staffId = link?.StaffMemberId;
             organizationId = link?.OrganizationId;
         }
+
         if (!staffId.HasValue || !organizationId.HasValue)
+        {
             return null;
+        }
+
         await LockAsync(db, organizationId.Value, staffId.Value, ct);
         var staff = await db
             .StaffMembers.AsNoTracking()
@@ -72,9 +83,15 @@ public static class StaffConcurrency
     )
     {
         if (!staff.Active)
+        {
             throw new ConflictException("O colaborador está inativo.");
+        }
+
         if (!appointment.BlocksPractitioner)
+        {
             return;
+        }
+
         var from = appointment.StartsAt;
         var to = appointment.EndsAt;
         var travelFrom = from.AddMinutes(-staff.TransferBufferMinutes);
@@ -95,14 +112,16 @@ public static class StaffConcurrency
                             || x.Status == AppointmentStatus.Completed
                         )
                         && x.StartsAt < (x.ClinicId == appointment.ClinicId ? to : travelTo)
-                        && x.StartsAt > travelFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                        && x.StartsAt > travelFrom.AddMinutes(-Rules.MaxDurationMinutes)
                         && x.EndsAt > (x.ClinicId == appointment.ClinicId ? from : travelFrom),
                     ct
                 )
         )
+        {
             throw new ConflictException(
                 "O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes."
             );
+        }
     }
 
     // Same per-booking rules as EnsureAvailableAsync, evaluated against one batched candidate load:
@@ -120,9 +139,15 @@ public static class StaffConcurrency
             .OrderBy(a => a.StartsAt)
             .ToList();
         if (blocking.Count == 0)
+        {
             return;
+        }
+
         if (!staff.Active)
+        {
             throw new ConflictException("O colaborador está inativo.");
+        }
+
         var buffer = staff.TransferBufferMinutes;
         var travelFrom = blocking.Min(a => a.StartsAt).AddMinutes(-buffer);
         var travelTo = blocking.Max(a => a.EndsAt).AddMinutes(buffer);
@@ -139,7 +164,7 @@ public static class StaffConcurrency
                     || x.Status == AppointmentStatus.Completed
                 )
                 && x.StartsAt < travelTo
-                && x.StartsAt > travelFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                && x.StartsAt > travelFrom.AddMinutes(-Rules.MaxDurationMinutes)
                 && x.EndsAt > travelFrom
             )
             .OrderBy(x => x.StartsAt)
@@ -162,22 +187,29 @@ public static class StaffConcurrency
             var bookingTravelFrom = from.AddMinutes(-buffer);
             var bookingTravelTo = to.AddMinutes(buffer);
             while (head < candidates.Count && candidates[head].EndsAt <= bookingTravelFrom)
+            {
                 head++;
+            }
+
             for (var i = head; i < candidates.Count; i++)
             {
                 var x = candidates[i];
                 if (x.StartsAt >= bookingTravelTo)
+                {
                     break;
+                }
+
                 if (
                     x.Id != booking.Id
                     && x.StartsAt < (x.ClinicId == booking.ClinicId ? to : bookingTravelTo)
-                    && x.StartsAt
-                        > bookingTravelFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                    && x.StartsAt > bookingTravelFrom.AddMinutes(-Rules.MaxDurationMinutes)
                     && x.EndsAt > (x.ClinicId == booking.ClinicId ? from : bookingTravelFrom)
                 )
+                {
                     throw new ConflictException(
                         "O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes."
                     );
+                }
             }
         }
     }

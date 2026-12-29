@@ -20,7 +20,7 @@ public sealed partial class SigningSessionService
     {
         // Everything the client sends is validated before any lock or write.
         var input = ValidateSignInput(request);
-        var head = await SessionRequestAsync(session, ct, tracked: false);
+        var head = await SessionRequestAsync(session, ct, false);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await AvailabilityRepository.LockPatientAsync(db, head.ClinicId, head.PatientId, ct);
         var row = await db
@@ -34,6 +34,7 @@ public sealed partial class SigningSessionService
             await EnsurePatientAndModuleAsync(row, ct);
             return await RepeatSignAsync(row, input.Submission, ct);
         }
+
         var now = clock.GetUtcNow();
         await EnsureOpenAsync(row, now, transaction, ct);
         await EnsurePatientAndModuleAsync(row, ct);
@@ -41,20 +42,22 @@ public sealed partial class SigningSessionService
         var template = await TemplateAsync(row, ct);
         var (text, hash, version) = await RenderAsync(row, input.Choices, ct, template);
         if (hash != input.Expected || (request.RendererVersion is { } requested && requested != version))
+        {
             throw new ConflictException(
                 "O documento mudou desde que foi apresentado. Reveja-o e assine de novo.",
                 "DocumentChanged"
             );
+        }
+
         // The patient lock serializes signs, so max+1 is a gapless per-patient proof order.
         var proofSequence =
-            (
-                await db
-                    .SignedDocuments.Where(x =>
-                        x.OrganizationId == row.OrganizationId && x.PatientId == row.PatientId
-                    )
-                    .Select(x => (long?)x.ProofSequence)
-                    .MaxAsync(ct)
-            ) ?? 0;
+            await db
+                .SignedDocuments.Where(x =>
+                    x.OrganizationId == row.OrganizationId && x.PatientId == row.PatientId
+                )
+                .Select(x => (long?)x.ProofSequence)
+                .MaxAsync(ct)
+            ?? 0;
         var document = new SignedDocument(
             row.ClinicId,
             row.OrganizationId,
@@ -79,19 +82,8 @@ public sealed partial class SigningSessionService
         await RecordSignatureAsync(row, document, input.Choices, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return (new(document.Id, hash, document.SignedAtUtc), true);
+        return (new SigningReceipt(document.Id, hash, document.SignedAtUtc), true);
     }
-
-    /// <summary>The validated submission, hashed once so the idempotent replay compares like with like.</summary>
-    private sealed record SignInput(
-        SigningChoices Choices,
-        string SignerName,
-        string StrokesJson,
-        int StrokeCount,
-        int PointCount,
-        string Submission,
-        string Expected
-    );
 
     private SignInput ValidateSignInput(SignDocumentRequest request)
     {
@@ -100,14 +92,17 @@ public sealed partial class SigningSessionService
         var (strokeCount, pointCount) = SignatureStrokes.Validate(request.Strokes);
         var expected = request.ExpectedRenderedSha256?.Trim().ToLowerInvariant();
         if (expected is not { Length: 64 } || !expected.All(Uri.IsHexDigit))
+        {
             throw new DomainException("Falta a confirmação do documento apresentado.");
+        }
+
         var submission = SigningDocumentRenderer.SubmissionSha256(
             expected,
             choices,
             signerName,
             request.Strokes!
         );
-        return new(
+        return new SignInput(
             choices,
             signerName,
             SignatureStrokes.ToJson(request.Strokes!),
@@ -118,8 +113,10 @@ public sealed partial class SigningSessionService
         );
     }
 
-    /// <summary>An identical resubmission replays the stored receipt; anything else on a signed request is a
-    /// conflict, never a second proof.</summary>
+    /// <summary>
+    ///     An identical resubmission replays the stored receipt; anything else on a signed request is a
+    ///     conflict, never a second proof.
+    /// </summary>
     private async Task<(SigningReceipt Receipt, bool Created)> RepeatSignAsync(
         SigningRequest row,
         string submission,
@@ -138,8 +135,11 @@ public sealed partial class SigningSessionService
             })
             .SingleAsync(ct);
         if (signed.SubmissionSha256 != submission)
+        {
             throw new ConflictException("Este documento já foi assinado.", "SigningRequestClosed");
-        return (new(signed.Id, signed.DocumentSha256, signed.SignedAtUtc), false);
+        }
+
+        return (new SigningReceipt(signed.Id, signed.DocumentSha256, signed.SignedAtUtc), false);
     }
 
     private async Task EnsureWitnessActiveAsync(SigningRequest row, CancellationToken ct)
@@ -150,7 +150,10 @@ public sealed partial class SigningSessionService
             .Select(x => new { x.Active, x.UserId })
             .SingleOrDefaultAsync(ct);
         if (witness is null || !witness.Active)
+        {
             throw new ConflictException("A testemunha já não está ativa.", "WitnessInactive");
+        }
+
         // Same revalidation as ResolveWitnessAsync: access to this workspace may have been revoked
         // after the request was created.
         var witnessAccess = await access.ResolveContextAsync(witness.UserId, row.ClinicId, ct);
@@ -158,7 +161,9 @@ public sealed partial class SigningSessionService
             witnessAccess.Status != EstablishmentAccessStatus.Authorized
             || witnessAccess.Context?.EstablishmentId != row.ClinicId
         )
+        {
             throw new ConflictException("A testemunha já não está ativa.", "WitnessInactive");
+        }
     }
 
     private async Task RecordSignatureAsync(
@@ -171,7 +176,7 @@ public sealed partial class SigningSessionService
     {
         // The client signed: consent changes are attributed to the patient, never to the operator.
         var actor = $"patient:{row.PatientId:N}";
-        db.AuditEntries.Add(new(row.ClinicId, actor, "SignedDocument.Signed", document.Id, now));
+        db.AuditEntries.Add(new AuditEntry(row.ClinicId, actor, "SignedDocument.Signed", document.Id, now));
         await preferences.ApplyPromotionalConsentAsync(
             row.ClinicId,
             actor,
@@ -182,4 +187,15 @@ public sealed partial class SigningSessionService
             ct
         );
     }
+
+    /// <summary>The validated submission, hashed once so the idempotent replay compares like with like.</summary>
+    private sealed record SignInput(
+        SigningChoices Choices,
+        string SignerName,
+        string StrokesJson,
+        int StrokeCount,
+        int PointCount,
+        string Submission,
+        string Expected
+    );
 }

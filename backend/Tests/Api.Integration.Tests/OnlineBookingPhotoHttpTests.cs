@@ -193,8 +193,9 @@ public sealed class OnlineBookingPhotoHttpTests
         string role = "Admin",
         bool licensed = true,
         bool access = true
-    ) =>
-        root.WithWebHostBuilder(builder =>
+    )
+    {
+        return root.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IOnlineBookingPhotoRepository>();
@@ -210,7 +211,7 @@ public sealed class OnlineBookingPhotoHttpTests
                                 ? EstablishmentAccessStatus.Authorized
                                 : EstablishmentAccessStatus.Forbidden,
                             access
-                                ? new(
+                                ? new EstablishmentExecutionContext(
                                     root.ClinicId,
                                     root.ClinicId,
                                     "actor",
@@ -226,11 +227,16 @@ public sealed class OnlineBookingPhotoHttpTests
                 services.AddSingleton(rights.Object);
             })
         );
+    }
 
     private static HttpClient Client(WebApplicationFactory<Program> factory, string role = "Admin")
     {
         var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Test-Role", role);
         return client;

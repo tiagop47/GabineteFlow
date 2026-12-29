@@ -20,13 +20,6 @@ public sealed class OrganizationEstablishmentService(
 
     private EstablishmentExecutionContext Workspace => scope.Workspace;
 
-    private Task<AdminDbContext> AdminAsync(CancellationToken ct) => scope.AdminAsync(ct);
-
-    private Task<Subscription> LockOrganizationAsync(AdminDbContext admin, CancellationToken ct) =>
-        scope.LockOrganizationAsync(admin, ct);
-
-    private void Audit(string action, Guid id) => scope.Audit(action, id);
-
     public async Task<OrganizationEstablishmentView> CreateEstablishmentAsync(
         CreateOrganizationEstablishment request,
         CancellationToken ct
@@ -51,7 +44,7 @@ public sealed class OrganizationEstablishmentService(
         db.Clinics.Add(new Clinic(establishment.Id, establishment.Name, establishment.TimeZone));
         db.ClinicOrganizations.Add(new ClinicOrganization(establishment.Id, tenant.OrganizationId));
         admin.CommercialAuditEntries.Add(
-            new(
+            new CommercialAuditEntry(
                 Guid.NewGuid(),
                 tenant.UserId,
                 "Establishment.Created",
@@ -65,7 +58,7 @@ public sealed class OrganizationEstablishmentService(
         await admin.SaveChangesAsync(ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(
+        return new OrganizationEstablishmentView(
             establishment.Id,
             establishment.OrganizationId,
             establishment.Name,
@@ -117,18 +110,27 @@ public sealed class OrganizationEstablishmentService(
             || establishment.TimeZone != request.PreviousTimeZone
             || establishment.Active != request.PreviousActive
         )
+        {
             throw new StaleVersionException();
+        }
+
         if (!request.Active && id == Workspace.EstablishmentId)
+        {
             throw new ConflictException(
                 "Selecione outro gabinete ativo antes de suspender o gabinete em uso. Deve manter um gabinete ativo para gerir a organização."
             );
+        }
+
         if (
             !await db.ClinicOrganizations.AnyAsync(
                 x => x.ClinicId == id && x.OrganizationId == Workspace.OrganizationId,
                 ct
             )
         )
+        {
             throw new ConflictException("A associação operacional do gabinete à empresa não é válida.");
+        }
+
         var clinic =
             await db.Clinics.Where(x => x.Id == id).ForUpdate().SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
@@ -149,12 +151,17 @@ public sealed class OrganizationEstablishmentService(
             ct
         );
         if (request.Active)
+        {
             establishment.Activate();
+        }
         else
+        {
             establishment.Deactivate();
+        }
+
         clinic.Update(establishment.Name, establishment.TimeZone);
         admin.CommercialAuditEntries.Add(
-            new(
+            new CommercialAuditEntry(
                 Guid.NewGuid(),
                 Workspace.UserId,
                 "Establishment.Updated",
@@ -168,7 +175,7 @@ public sealed class OrganizationEstablishmentService(
         await admin.SaveChangesAsync(ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(
+        return new OrganizationEstablishmentView(
             establishment.Id,
             establishment.OrganizationId,
             establishment.Name,
@@ -176,5 +183,20 @@ public sealed class OrganizationEstablishmentService(
             establishment.Active,
             establishment.CreatedAt
         );
+    }
+
+    private Task<AdminDbContext> AdminAsync(CancellationToken ct)
+    {
+        return scope.AdminAsync(ct);
+    }
+
+    private Task<Subscription> LockOrganizationAsync(AdminDbContext admin, CancellationToken ct)
+    {
+        return scope.LockOrganizationAsync(admin, ct);
+    }
+
+    private void Audit(string action, Guid id)
+    {
+        scope.Audit(action, id);
     }
 }

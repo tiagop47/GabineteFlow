@@ -41,7 +41,10 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         await Db.LockPatientMessagesAsync(organizationId, patientId, ct);
         var result = await SavePreferencesAsync(clinicId, actorId, organizationId, patientId, request, ct);
         if (transaction is not null)
+        {
             await transaction.CommitAsync(ct);
+        }
+
         return result;
     }
 
@@ -58,7 +61,10 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         var row = await Db.Set<CommunicationPreferences>()
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
         if ((row?.Version ?? 1) != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         // Compared with what applied before this save, so a first refusal is audited as a revocation.
         var previous = View(row);
         if (row is null)
@@ -66,6 +72,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
             row = new CommunicationPreferences(organizationId, patientId);
             Db.Set<CommunicationPreferences>().Add(row);
         }
+
         var at = clock.GetUtcNow();
         // Omitted by an older client (or a cached app): keep what applies, never read it as a refusal. An inactive
         // patient can authorize nothing, so there the omission is off rather than a refused save.
@@ -94,7 +101,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         );
         // Consent is evidence: who granted or revoked what, and when, stays in the audit trail.
         Db.Set<AuditEntry>()
-            .Add(new(clinicId, actorId, "Patient.CommunicationPreferencesUpdated", patientId, at));
+            .Add(new AuditEntry(clinicId, actorId, "Patient.CommunicationPreferencesUpdated", patientId, at));
         AuditPreferenceChanges(clinicId, actorId, patientId, at, changes);
         try
         {
@@ -108,6 +115,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         {
             throw new StaleVersionException();
         }
+
         return View(row);
     }
 
@@ -150,9 +158,13 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
                     .Where(x => x.Entity.OrganizationId == org && x.Entity.PatientId == patient)
                     .ToList()
             )
+            {
                 entry.State = EntityState.Detached;
+            }
+
             return;
         }
+
         var row = await Db.Set<CommunicationPreferences>()
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
         // Without a row, appointment notices would still be allowed: the withdrawal has to be recorded.
@@ -161,6 +173,7 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
             row = new CommunicationPreferences(organizationId, patientId);
             Db.Set<CommunicationPreferences>().Add(row);
         }
+
         row.WithdrawAll(at, actorId);
     }
 
@@ -175,7 +188,10 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
     )
     {
         if (Db.Database.CurrentTransaction is null)
+        {
             throw new InvalidOperationException("O consentimento assinado exige a transação da prova.");
+        }
+
         var org = Rules.Identifier(organizationId, "Organização");
         var patient = Rules.Identifier(patientId, "Paciente");
         var actor = Rules.Text(actorId, 450, "Utilizador");
@@ -200,7 +216,10 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
         // No effective change: keep Version/UpdatedAt/UpdatedBy untouched, so clients holding the
         // current version are not hit by a false 412 on their next save.
         if (sms == previous.PromotionalSmsConsent && email == previous.PromotionalEmailConsent)
+        {
             return;
+        }
+
         // Without a row nothing was refused: transactional and birthday stay allowed, as in the default view.
         await Db.Database.ExecuteSqlInterpolatedAsync(
             $"""
@@ -223,7 +242,10 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
                 .Where(x => x.Entity.OrganizationId == org && x.Entity.PatientId == patient)
                 .ToList()
         )
+        {
             entry.State = EntityState.Detached;
+        }
+
         AuditPreferenceChanges(
             clinicId,
             actorId,
@@ -245,10 +267,18 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
     )
     {
         foreach (var (name, _, after) in changes.Where(change => change.Before != change.After))
+        {
             Db.Set<AuditEntry>()
                 .Add(
-                    new(clinicId, actorId, $"Patient.{name}.{(after ? "Granted" : "Revoked")}", patientId, at)
+                    new AuditEntry(
+                        clinicId,
+                        actorId,
+                        $"Patient.{name}.{(after ? "Granted" : "Revoked")}",
+                        patientId,
+                        at
+                    )
                 );
+        }
     }
 
     private async Task<bool> EnsurePatientAsync(Guid organizationId, Guid patientId, CancellationToken ct)
@@ -264,10 +294,11 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
     }
 
     /// <summary>No row yet: nothing refused, no promotional consent, version 1 (the first save creates it).</summary>
-    private static PatientCommunicationPreferences View(CommunicationPreferences? x) =>
-        x is null
-            ? new(true, true, false, false, null, null, 1, BirthdaySmsAllowed: true)
-            : new(
+    private static PatientCommunicationPreferences View(CommunicationPreferences? x)
+    {
+        return x is null
+            ? new PatientCommunicationPreferences(true, true, false, false, null, null, 1, true)
+            : new PatientCommunicationPreferences(
                 x.TransactionalSmsAllowed,
                 x.TransactionalEmailAllowed,
                 x.PromotionalSmsConsent,
@@ -277,4 +308,5 @@ internal sealed class PreferencesService(ICommunicationsDatabase database, TimeP
                 x.Version,
                 x.BirthdaySmsAllowed
             );
+    }
 }

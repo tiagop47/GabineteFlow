@@ -136,9 +136,11 @@ public sealed class PatientPortalLinkDeliveryTests
             .ReturnsAsync(new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: diagnostics));
         var account = new Mock<IEmailAccountSource>();
         if (reason == "account_load_failed")
+        {
             account
                 .Setup(x => x.LoadAsync(organizationId, default))
                 .ThrowsAsync(new InvalidOperationException(diagnostics, new Exception(diagnostics)));
+        }
 
         var configuration = new ConfigurationManager
         {
@@ -172,12 +174,17 @@ public sealed class PatientPortalLinkDeliveryTests
         Assert.Equal(organizationId, entry.Properties["OrganizationId"]);
         Assert.Equal(reason, entry.Properties["Reason"]);
         if (reason == "channel_not_ready")
+        {
             Assert.Contains(
                 Assert.IsAssignableFrom<IReadOnlyList<string>>(entry.Properties["Missing"]),
                 item => item.Contains("Resend__WebhookSigningSecret")
             );
+        }
         else
+        {
             Assert.Null(entry.Properties["Missing"]);
+        }
+
         foreach (var value in new[] { email, link.AbsoluteUri, secret, clinic })
         {
             Assert.DoesNotContain(value, entry.Message);
@@ -198,9 +205,15 @@ public sealed class PatientPortalLinkDeliveryTests
         )> Entries { get; } = [];
 
         public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
+            where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -208,7 +221,8 @@ public sealed class PatientPortalLinkDeliveryTests
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter
-        ) =>
+        )
+        {
             Entries.Add(
                 (
                     logLevel,
@@ -217,5 +231,6 @@ public sealed class PatientPortalLinkDeliveryTests
                     ((IEnumerable<KeyValuePair<string, object?>>)state!).ToDictionary()
                 )
             );
+        }
     }
 }

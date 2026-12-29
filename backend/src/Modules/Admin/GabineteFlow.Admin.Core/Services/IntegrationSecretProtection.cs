@@ -21,7 +21,10 @@ public sealed class IntegrationSecretProtection(IDataProtectionProvider provider
     )
     {
         if (organizationId == Guid.Empty)
+        {
             throw new ArgumentException("Organização obrigatória.", nameof(organizationId));
+        }
+
         return EnvelopePrefix(integrationProvider)
             + Protector(organizationId, integrationProvider).Protect(configuration);
     }
@@ -34,7 +37,10 @@ public sealed class IntegrationSecretProtection(IDataProtectionProvider provider
     {
         var prefix = EnvelopePrefix(integrationProvider);
         if (!configuration.StartsWith(prefix, StringComparison.Ordinal))
+        {
             return configuration.TrimStart().StartsWith('{') ? configuration : null;
+        }
+
         try
         {
             return Protector(organizationId, integrationProvider).Unprotect(configuration[prefix.Length..]);
@@ -45,22 +51,26 @@ public sealed class IntegrationSecretProtection(IDataProtectionProvider provider
         }
     }
 
-    private static string EnvelopePrefix(IntegrationProvider integrationProvider) =>
-        integrationProvider switch
+    private static string EnvelopePrefix(IntegrationProvider integrationProvider)
+    {
+        return integrationProvider switch
         {
             IntegrationProvider.USendit => Prefix,
             IntegrationProvider.Xd => XdPrefix,
             IntegrationProvider.Resend => ResendPrefix,
             _ => throw new ArgumentOutOfRangeException(nameof(integrationProvider)),
         };
+    }
 
-    private IDataProtector Protector(Guid organizationId, IntegrationProvider integrationProvider) =>
-        provider.CreateProtector(
+    private IDataProtector Protector(Guid organizationId, IntegrationProvider integrationProvider)
+    {
+        return provider.CreateProtector(
             "IntegrationConfiguration",
             integrationProvider.ToString(),
             "v1",
             organizationId.ToString("N")
         );
+    }
 }
 
 public static class IntegrationSecretRegistration
@@ -85,28 +95,40 @@ public static class IntegrationSecretRegistration
         {
             var keyRoot = configuration["DataProtection:Path"];
             if (!string.IsNullOrWhiteSpace(keyRoot))
+            {
                 path = Path.Combine(keyRoot, "integrations");
+            }
             else if (environment.IsDevelopment())
             {
                 var repository = new DirectoryInfo(environment.ContentRootPath);
                 while (
                     repository is not null && !File.Exists(Path.Combine(repository.FullName, "compose.yaml"))
                 )
+                {
                     repository = repository.Parent;
+                }
+
                 if (repository is not null)
+                {
                     path = Path.Combine(repository.FullName, ".local", "integration-keys");
+                }
             }
         }
+
         if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+        {
             throw new InvalidOperationException(
                 "Configure IntegrationSecrets:Path com a pasta absoluta de chaves partilhada pelo Admin e API."
             );
+        }
 
         var certificatePath = configuration["DataProtection:CertificatePath"];
         if (!environment.IsDevelopment() && string.IsNullOrWhiteSpace(certificatePath))
+        {
             throw new InvalidOperationException(
                 "Configure DataProtection:CertificatePath para proteger as chaves das integrações."
             );
+        }
 
         var provider = DataProtectionProvider.Create(
             new DirectoryInfo(path),
@@ -114,6 +136,7 @@ public static class IntegrationSecretRegistration
             {
                 builder.SetApplicationName("GabineteFlow.IntegrationSecrets");
                 if (!string.IsNullOrWhiteSpace(certificatePath))
+                {
                     builder.ProtectKeysWithCertificate(
                         X509CertificateLoader.LoadPkcs12FromFile(
                             certificatePath,
@@ -121,8 +144,11 @@ public static class IntegrationSecretRegistration
                             X509KeyStorageFlags.EphemeralKeySet
                         )
                     );
+                }
                 else if (OperatingSystem.IsWindows())
+                {
                     builder.ProtectKeysWithDpapi();
+                }
             }
         );
         return new IntegrationSecretProtection(provider);

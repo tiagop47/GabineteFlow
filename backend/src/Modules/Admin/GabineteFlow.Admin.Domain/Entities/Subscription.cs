@@ -38,8 +38,10 @@ public sealed class Subscription
     public string? SuspensionReason { get; private set; }
     public DateTimeOffset? CancelledAt { get; private set; }
 
-    public bool IsOperational(DateTimeOffset now) =>
-        IsOperational(Status, StartsAt, CurrentPeriodEnd, GracePeriodDays, now);
+    public bool IsOperational(DateTimeOffset now)
+    {
+        return IsOperational(Status, StartsAt, CurrentPeriodEnd, GracePeriodDays, now);
+    }
 
     public static bool IsOperational(
         SubscriptionStatus status,
@@ -51,10 +53,14 @@ public sealed class Subscription
     {
         var utcNow = now.ToUniversalTime();
         if (status is SubscriptionStatus.Suspended or SubscriptionStatus.Cancelled)
+        {
             return false;
+        }
 
         if (utcNow < startsAt)
+        {
             return false;
+        }
 
         // Legacy billing dates remain stored, but only an explicit suspension/cancellation stops service.
         return status is SubscriptionStatus.Active or SubscriptionStatus.Trial or SubscriptionStatus.PastDue;
@@ -63,7 +69,10 @@ public sealed class Subscription
     public void Suspend(string reason, DateTimeOffset now)
     {
         if (Status == SubscriptionStatus.Cancelled)
+        {
             throw new AdminDomainException("Uma subscrição cancelada não pode ser suspensa.");
+        }
+
         Status = SubscriptionStatus.Suspended;
         SuspendedAt = now.ToUniversalTime();
         SuspensionReason = CommercialRules.Text(reason, 250, "Motivo da suspensão");
@@ -72,18 +81,26 @@ public sealed class Subscription
     public void Reactivate(DateTimeOffset? newPeriodEnd = null)
     {
         if (Status == SubscriptionStatus.Cancelled)
+        {
             throw new AdminDomainException("Uma subscrição cancelada não pode ser reativada.");
+        }
+
         Status = SubscriptionStatus.Active;
         SuspendedAt = null;
         SuspensionReason = null;
         if (newPeriodEnd.HasValue)
+        {
             CurrentPeriodEnd = newPeriodEnd.Value.ToUniversalTime();
+        }
     }
 
     public void MarkPastDue()
     {
         if (Status is not (SubscriptionStatus.Active or SubscriptionStatus.Trial))
+        {
             throw new AdminDomainException("Apenas subscrições ativas podem transitar para PastDue.");
+        }
+
         Status = SubscriptionStatus.PastDue;
     }
 

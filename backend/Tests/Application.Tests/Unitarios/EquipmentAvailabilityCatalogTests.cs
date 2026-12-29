@@ -11,7 +11,10 @@ public sealed class EquipmentAvailabilityCatalogTests
 {
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 
     private static (
@@ -285,11 +288,14 @@ public sealed class EquipmentAvailabilityCatalogTests
                         && lateSlot >= from
                         && lateSlot.AddMinutes(svc.DurationMinutes) <= to
                     )
+                    {
                         found[svc.Id] = new AvailableSlot(
                             practitioner,
                             lateSlot,
                             lateSlot.AddMinutes(svc.DurationMinutes)
                         );
+                    }
+
                     return found;
                 }
             );
@@ -394,12 +400,15 @@ public sealed class EquipmentAvailabilityCatalogTests
                             && start >= from
                             && start.AddMinutes(svc.DurationMinutes) <= to
                         )
+                        {
                             found[svc.Id] = new AvailableSlot(
                                 practitioner,
                                 start,
                                 start.AddMinutes(svc.DurationMinutes)
                             );
+                        }
                     }
+
                     return found;
                 }
             );

@@ -19,19 +19,28 @@ internal sealed partial class OutboxProcessor
             ct
         );
         if (!await OutboxClaimRecovery.CurrentClaim(db, claim).AnyAsync(ct))
+        {
             return null;
+        }
 
         var reserved = await ReserveQuotaAndCreditsAsync(attempt, context, claim.Channel == "sms", ct);
         if (reserved is null || !await ReserveCooldownAsync(attempt, context, ct))
+        {
             return null;
+        }
+
         if (!await SendFence.PrepareProviderRequestAsync(db, claim, attempt, context, ct))
+        {
             return null;
+        }
 
         // The durable marker precedes HTTP. Do not keep database locks during the request.
         await transaction.CommitAsync(ct);
         return reserved;
     }
 
-    private static IQueryable<OutboxMessage> CurrentClaim(DbContext db, Claimed claim) =>
-        OutboxClaimRecovery.CurrentClaim(db, claim);
+    private static IQueryable<OutboxMessage> CurrentClaim(DbContext db, Claimed claim)
+    {
+        return OutboxClaimRecovery.CurrentClaim(db, claim);
+    }
 }

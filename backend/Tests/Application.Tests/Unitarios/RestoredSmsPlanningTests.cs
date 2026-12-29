@@ -7,8 +7,9 @@ public sealed class RestoredSmsPlanningTests
 {
     private static readonly DateTimeOffset LaterWindow = new(2101, 1, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static bool Blocks(string hold, DateTimeOffset windowStart) =>
-        RestoredSmsPlanning.Blocks(
+    private static bool Blocks(string hold, DateTimeOffset windowStart)
+    {
+        return RestoredSmsPlanning.Blocks(
             new ConfigurationBuilder()
                 .AddInMemoryCollection(
                     new Dictionary<string, string?> { ["GF_SMS_RESTORE_BLOCK_THROUGH"] = hold }
@@ -16,6 +17,7 @@ public sealed class RestoredSmsPlanningTests
                 .Build(),
             windowStart
         );
+    }
 
     [Theory]
     [InlineData("2031-02-28T07:00:00Z")]
@@ -35,6 +37,8 @@ public sealed class RestoredSmsPlanningTests
     [InlineData("2031-02-28T07:00:00")]
     [InlineData("02/28/2031 07:00:00 +00:00")]
     [InlineData("invalid")]
-    public void Incomplete_or_malformed_restore_instant_keeps_the_hold(string hold) =>
+    public void Incomplete_or_malformed_restore_instant_keeps_the_hold(string hold)
+    {
         Assert.True(Blocks(hold, LaterWindow));
+    }
 }

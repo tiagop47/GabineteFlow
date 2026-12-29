@@ -25,7 +25,10 @@ public sealed class AdminExceptionHandlerTests
 
     public AdminExceptionHandlerTests()
     {
-        handler = new(NullLogger<AdminExceptionHandler>.Instance, new PersistenceFailureClassifier());
+        handler = new AdminExceptionHandler(
+            NullLogger<AdminExceptionHandler>.Instance,
+            new PersistenceFailureClassifier()
+        );
     }
 
     [Theory]
@@ -135,7 +138,7 @@ public sealed class AdminExceptionHandlerTests
             ),
         };
         context.Request.Path = "/api/operations/patient@example.invalid";
-        context.Request.QueryString = new("?private=+351912345678");
+        context.Request.QueryString = new QueryString("?private=+351912345678");
         context.Request.Headers.UserAgent = payload;
         context.Request.Method = "POST";
         context.SetEndpoint(
@@ -157,6 +160,7 @@ public sealed class AdminExceptionHandlerTests
             _ => new DbUpdateException(payload, new PostgresException(payload, "ERROR", "ERROR", kind)),
         };
         if (expected >= 500)
+        {
             errorService
                 .Setup(x =>
                     x.RecordErrorAsync(
@@ -175,6 +179,7 @@ public sealed class AdminExceptionHandlerTests
                     )
                 )
                 .ThrowsAsync(new InvalidOperationException(payload));
+        }
 
         var handled = await new AdminExceptionHandler(
             log.Object,

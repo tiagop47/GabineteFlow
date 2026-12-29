@@ -30,7 +30,10 @@ public sealed class PublicNews : ClinicEntity
     public void Update(string title, string body)
     {
         if (Status == PublicNewsStatus.Published)
+        {
             throw new ConflictException("Retire a publicação antes de editar a novidade.");
+        }
+
         Title = ValidTitle(title);
         Body = ValidBody(body);
         Version++;
@@ -39,7 +42,10 @@ public sealed class PublicNews : ClinicEntity
     public void Publish(DateTimeOffset now)
     {
         if (Status == PublicNewsStatus.Published)
+        {
             throw new ConflictException("A novidade já está publicada.");
+        }
+
         Status = PublicNewsStatus.Published;
         PublishedAt = now.ToUniversalTime();
         Version++;
@@ -48,16 +54,23 @@ public sealed class PublicNews : ClinicEntity
     public void Withdraw()
     {
         if (Status != PublicNewsStatus.Published)
+        {
             throw new ConflictException("Apenas novidades publicadas podem ser retiradas.");
+        }
+
         Status = PublicNewsStatus.Withdrawn;
         Version++;
     }
 
-    private static string ValidTitle(string? title) =>
-        Rules.PlainText(title, TitleMaxLength, "Título")
-        ?? throw new DomainException($"Título: indique entre 1 e {TitleMaxLength} caracteres.");
+    private static string ValidTitle(string? title)
+    {
+        return Rules.PlainText(title, TitleMaxLength, "Título")
+            ?? throw new DomainException($"Título: indique entre 1 e {TitleMaxLength} caracteres.");
+    }
 
-    private static string ValidBody(string? body) =>
-        Rules.PlainText(body, BodyMaxLength, "Texto", multiline: true)
-        ?? throw new DomainException($"Texto: indique entre 1 e {BodyMaxLength} caracteres.");
+    private static string ValidBody(string? body)
+    {
+        return Rules.PlainText(body, BodyMaxLength, "Texto", true)
+            ?? throw new DomainException($"Texto: indique entre 1 e {BodyMaxLength} caracteres.");
+    }
 }

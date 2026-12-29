@@ -7,6 +7,7 @@ namespace GabineteFlow.Communications;
 public interface IPatientPortalLinkDelivery
 {
     bool IsReady(Guid organizationId);
+
     Task<bool> SendAsync(
         Guid organizationId,
         string email,
@@ -34,7 +35,10 @@ internal sealed class PatientPortalLinkDelivery(
     public bool IsReady(Guid organizationId)
     {
         if (!TrackingConfirmed)
+        {
             return ReportFailure(organizationId, "tracking_not_confirmed");
+        }
+
         // A stored account can override the platform credentials; check it inside SendAsync.
         return accountConfiguration?.StoredAccounts == true || ChannelReady(organizationId);
     }
@@ -60,25 +64,42 @@ internal sealed class PatientPortalLinkDelivery(
                 return ReportFailure(organizationId, "account_load_failed");
             }
         }
+
         using var scope = accountConfiguration?.Begin(
             EmailAccountSettings.For(account, configuration["Communications:Delivery:Mode"])
         );
         if (!TrackingConfirmed)
+        {
             return ReportFailure(organizationId, "tracking_not_confirmed");
+        }
+
         if (!ChannelReady(organizationId))
+        {
             return false;
+        }
+
         if (!safeguards.RecipientAllowed(channel, email))
+        {
             return true;
+        }
 
         var id = Guid.NewGuid();
         if (await safeguards.BlockedUntilAsync(channel, ct) is not null)
+        {
             return ReportFailure(organizationId, "provider_blocked");
+        }
+
         if (!await safeguards.TryConsumeQuotaAsync(organizationId, id, channel, 1, ct))
+        {
             return ReportFailure(organizationId, "quota_exhausted");
+        }
 
         var result = await gateway.SendAsync(BuildEmail(id, organizationId, email, link, clinicName), ct);
         if (result.Outcome is DeliveryOutcome.Rejected or DeliveryOutcome.NotAttempted)
+        {
             await safeguards.ReleaseAsync(organizationId, id, channel, ct);
+        }
+
         await safeguards.RecordOutcomeAsync(channel, result.Outcome, ct);
         return result.Outcome is DeliveryOutcome.Accepted or DeliveryOutcome.Unknown
             || ReportFailure(organizationId, "gateway_rejected");
@@ -164,7 +185,7 @@ internal sealed class PatientPortalLinkDelivery(
             </html>
             """;
 
-        return new(
+        return new EmailSubmission(
             messageId,
             email,
             null,

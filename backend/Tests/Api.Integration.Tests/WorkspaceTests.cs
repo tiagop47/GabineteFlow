@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,9 +20,10 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.Clinics.Add(new(foreignClinicId, "Other printer"));
+            db.Clinics.Add(new Clinic(foreignClinicId, "Other printer"));
             await db.SaveChangesAsync();
         }
+
         var current = original;
         foreach (var width in new[] { 58, 80, 76 })
         {
@@ -43,6 +45,7 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
                 Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
             }
         }
+
         foreach (var width in new[] { 0, 39, 211 })
         {
             using var invalid = await Send(
@@ -60,6 +63,7 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
             );
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         }
+
         // A legacy name/time-zone update must preserve the printer setting it did not send.
         using var legacy = await Send(
             client,
@@ -79,9 +83,9 @@ public sealed class WorkspaceTests(PostgresFixture fixture) : IClassFixture<Post
                 current.TimeZone,
                 current.Name,
                 current.TimeZone,
-                TicketWidthMm: 58,
-                OriginalTicketWidthMm: null,
-                Version: null
+                58,
+                null,
+                null
             )
         );
         Assert.Equal(HttpStatusCode.OK, legacyWidth.StatusCode);

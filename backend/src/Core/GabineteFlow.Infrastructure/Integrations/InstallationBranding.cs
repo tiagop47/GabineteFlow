@@ -10,7 +10,10 @@ public sealed class InstallationBranding(AdminDbContext? admin = null) : IInstal
     public async Task<string?> GetNameAsync(CancellationToken ct)
     {
         if (admin is null)
+        {
             return null;
+        }
+
         var names = await admin
             .Organizations.AsNoTracking()
             .Select(x => x.TradeName ?? x.LegalName)

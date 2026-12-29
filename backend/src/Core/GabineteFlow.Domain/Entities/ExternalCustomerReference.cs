@@ -19,7 +19,10 @@ public sealed class ExternalCustomerReference : ClinicEntity
         PatientId = Rules.Identifier(patientId, "Cliente");
         ConnectionId = Rules.Identifier(connectionId, "Ligação XD");
         if (customerId <= 0)
+        {
             throw new DomainException("Identificador XD inválido.");
+        }
+
         CustomerId = customerId;
         CustomerKey = Rules.Text(customerKey, 50, "Chave XD");
         VerifiedAt = verifiedAt.ToUniversalTime();

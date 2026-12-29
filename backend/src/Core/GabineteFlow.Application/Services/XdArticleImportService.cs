@@ -10,7 +10,10 @@ public sealed class XdArticleImportService(IXdIntegrationService xd, IXdArticleI
     {
         var catalog = await xd.GetArticleCatalogAsync(ct);
         if (catalog.ConnectionId == Guid.Empty || catalog.ConnectionId != xd.ConnectionId)
+        {
             throw new XdUnavailableException();
+        }
+
         return await repository.ImportAsync(context, catalog, ct);
     }
 }

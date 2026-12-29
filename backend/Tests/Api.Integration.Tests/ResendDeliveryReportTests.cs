@@ -10,6 +10,7 @@ using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,10 +35,15 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         return Convert.ToBase64String(HMACSHA256.HashData(key ?? KeyBytes, signed));
     }
 
-    private static string V1(string svixId, string timestamp, byte[] body, byte[]? key = null) =>
-        "v1," + Signature(svixId, timestamp, body, key);
+    private static string V1(string svixId, string timestamp, byte[] body, byte[]? key = null)
+    {
+        return "v1," + Signature(svixId, timestamp, body, key);
+    }
 
-    private static byte[] Bytes(string body) => Encoding.UTF8.GetBytes(body);
+    private static byte[] Bytes(string body)
+    {
+        return Encoding.UTF8.GetBytes(body);
+    }
 
     private static string Event(
         Guid id,
@@ -86,7 +92,10 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         request.Headers.Add("svix-id", svixId);
         request.Headers.Add("svix-timestamp", timestamp);
         if (!omitSignature)
+        {
             request.Headers.Add("svix-signature", signature ?? V1(svixId, timestamp, bytes));
+        }
+
         return await client.SendAsync(request);
     }
 
@@ -116,11 +125,18 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
             Guid.NewGuid().ToString("N")
         );
         if (status == OutboxMessageStatus.Unknown)
+        {
             message.MarkUnknown("timeout");
+        }
         else if (status == OutboxMessageStatus.Processing)
+        {
             message.MarkProcessing();
+        }
         else
+        {
             message.MarkAccepted("provider", DateTimeOffset.UtcNow);
+        }
+
         db.Set<OutboxMessage>().Add(message);
         await db.SaveChangesAsync();
         return message.Id;
@@ -167,8 +183,16 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         var now = DateTimeOffset.UtcNow;
         var body = Bytes(Event(Guid.NewGuid()));
         var id = "msg_test";
-        string Ts(long offset) => (now.ToUnixTimeSeconds() + offset).ToString(CultureInfo.InvariantCulture);
-        string Sig(string ts, byte[]? key = null) => "v1," + Signature(id, ts, body, key);
+
+        string Ts(long offset)
+        {
+            return (now.ToUnixTimeSeconds() + offset).ToString(CultureInfo.InvariantCulture);
+        }
+
+        string Sig(string ts, byte[]? key = null)
+        {
+            return "v1," + Signature(id, ts, body, key);
+        }
 
         Assert.True(ResendDeliveryReports.Authentic(body, id, Ts(0), Sig(Ts(0)), KeyBytes, now));
         Assert.True(ResendDeliveryReports.Authentic(body, id, Ts(-300), Sig(Ts(-300)), KeyBytes, now));
@@ -221,7 +245,11 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
             b.UseSetting("Resend:WebhookSigningSecret", Secret)
         );
         using var client = host.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         var delivered = await CreateAsync(OutboxMessageStatus.Unknown);
         var bounced = await CreateAsync(OutboxMessageStatus.Accepted);
@@ -249,7 +277,9 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
             b.UseSetting("Resend:WebhookSigningSecret", Secret)
         );
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
         using var login = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
         {
@@ -281,7 +311,9 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
             b.UseSetting("Resend:WebhookSigningSecret", Secret)
         );
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         var id = await CreateAsync(OutboxMessageStatus.Unknown);
         var body = Event(id);
         var svixId = "msg_" + Guid.NewGuid().ToString("N");
@@ -297,7 +329,10 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         );
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.OK, r.StatusCode));
         foreach (var response in responses)
+        {
             response.Dispose();
+        }
+
         Assert.Equal(OutboxMessageStatus.Delivered, await StatusAsync(id));
 
         // Same svix-id replaying different content: signature is valid, receipt hash differs.
@@ -323,7 +358,9 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
             b.UseSetting("Resend:WebhookSigningSecret", Secret)
         );
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         var id = await CreateAsync(OutboxMessageStatus.Unknown);
         var body = Event(id);
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -360,14 +397,18 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
     public async Task Unconfigured_secret_and_events_without_our_tag_are_safe()
     {
         await using var host = fixture.Factory.WithWebHostBuilder(_ => { });
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         using var unconfigured = await PostAsync(client, Event(Guid.NewGuid()));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unconfigured.StatusCode);
 
         await using var configured = fixture.Factory.WithWebHostBuilder(b =>
             b.UseSetting("Resend:WebhookSigningSecret", Secret)
         );
-        using var signed = configured.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var signed = configured.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         var id = await CreateAsync(OutboxMessageStatus.Accepted);
         // Another app sharing the Resend account: valid signature, no gf-message tag.
         var foreign = JsonSerializer.Serialize(
@@ -401,7 +442,9 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
             b.UseSetting("Resend:WebhookSigningSecret", Secret);
             b.UseSetting("Communications:RecipientHashKey", "test-only-erasure-key-at-least-32-characters");
         });
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         Guid id;
         await using (var scope = host.Services.CreateAsyncScope())
         {
@@ -432,6 +475,7 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
                 .ErasePatientMessagesAsync(organization, patient.Id, default);
             await transaction.CommitAsync();
         }
+
         using var wrongContact = await PostAsync(client, Event(id, recipient: "other@example.invalid"));
         Assert.Equal(HttpStatusCode.OK, wrongContact.StatusCode);
         Assert.Equal(OutboxMessageStatus.Unknown, await StatusAsync(id));
@@ -468,7 +512,10 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
                 owner
             )
         )
+        {
             await create.ExecuteNonQueryAsync();
+        }
+
         try
         {
             await using var source = NpgsqlDataSource.Create(
@@ -516,7 +563,9 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
             b.UseSetting("Resend:WebhookSigningSecret", Secret)
         );
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         var id = await CreateAsync(OutboxMessageStatus.Accepted);
         await SetDeliveredAsync(id);
 
@@ -541,7 +590,9 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
             b.UseSetting("Resend:WebhookSigningSecret", Secret)
         );
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         var id = await CreateAsync(OutboxMessageStatus.Unknown);
 
         // Invalid UTF-8 signed correctly: authentication passes, JSON parsing then refuses with 400 —
@@ -610,11 +661,11 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
                 Guid.NewGuid(),
                 organizationId,
                 "Resend da organização",
-                GabineteFlow.Admin.Domain.Enums.IntegrationProvider.Resend,
+                Admin.Domain.Enums.IntegrationProvider.Resend,
                 protection.Protect(
                     organizationId,
                     IntegrationConfigSerializer.SerializeResend(config),
-                    GabineteFlow.Admin.Domain.Enums.IntegrationProvider.Resend
+                    Admin.Domain.Enums.IntegrationProvider.Resend
                 ),
                 DateTimeOffset.UtcNow
             )
@@ -633,7 +684,9 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
 
         // No Resend:WebhookSigningSecret in configuration: only the stored secret can authenticate.
         await using var host = fixture.Factory.WithWebHostBuilder(_ => { });
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         var body = Event(id);
         var svixId = "msg_" + Guid.NewGuid().ToString("N");
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
@@ -660,7 +713,9 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
             b.UseSetting("Resend:WebhookSigningSecret", Secret)
         );
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
 
         // Org A's stored secret signs a callback for Org B's message: the scope binds the row
         // lookup, so Org B's row is invisible and nothing changes.

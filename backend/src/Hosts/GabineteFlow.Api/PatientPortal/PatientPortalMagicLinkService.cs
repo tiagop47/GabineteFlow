@@ -36,7 +36,9 @@ public sealed class PatientPortalMagicLinkService(
             || !MailAddress.TryCreate(email, out var address)
             || !string.Equals(address.Address, email, StringComparison.Ordinal)
         )
+        {
             return PortalLinkRequestOutcome.InvalidInput;
+        }
 
         if (
             !string.IsNullOrEmpty(bookingResume)
@@ -45,7 +47,9 @@ public sealed class PatientPortalMagicLinkService(
                 || !bookingResume.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
             )
         )
+        {
             return PortalLinkRequestOutcome.InvalidInput;
+        }
 
         if (
             !delivery.IsReady(target.OrganizationId)
@@ -55,16 +59,23 @@ public sealed class PatientPortalMagicLinkService(
             || origin.UserInfo.Length != 0
             || origin.Fragment.Length != 0
         )
+        {
             return PortalLinkRequestOutcome.Unavailable;
+        }
 
         var hashKey = configuration["Communications:RecipientHashKey"];
         if (string.IsNullOrWhiteSpace(hashKey) || hashKey.Length < 32)
+        {
             return PortalLinkRequestOutcome.Unavailable;
+        }
 
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         var fragment = $"link={token}";
         if (!string.IsNullOrEmpty(bookingResume))
+        {
             fragment += $"&resume={bookingResume}";
+        }
+
         var link = new UriBuilder(new Uri(origin, $"/marcar/{slug.Trim().ToLowerInvariant()}/conta"))
         {
             Fragment = fragment,
@@ -74,7 +85,9 @@ public sealed class PatientPortalMagicLinkService(
             await identity.IssueLinkAsync(target.ClinicId, email, token, ct)
             && !await delivery.SendAsync(target.OrganizationId, email, link, ct, target.ClinicName)
         )
+        {
             return PortalLinkRequestOutcome.Unavailable;
+        }
 
         return PortalLinkRequestOutcome.Accepted;
     }
@@ -89,11 +102,15 @@ public sealed class PatientPortalMagicLinkService(
             rawToken is not { Length: 43 } token
             || !token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
         )
+        {
             return null;
+        }
 
         var credential = await identity.RedeemLinkAsync(target.ClinicId, token, ct);
         if (credential is null)
+        {
             return null;
+        }
 
         var claims = new List<Claim>
         {
@@ -104,7 +121,9 @@ public sealed class PatientPortalMagicLinkService(
         };
         // The redeemed mailbox stays inside the protected cookie, separate from the generated username.
         if (!string.IsNullOrEmpty(credential.VerifiedEmail))
-            claims.Add(new(PatientPortalSession.VerifiedEmail, credential.VerifiedEmail));
+        {
+            claims.Add(new Claim(PatientPortalSession.VerifiedEmail, credential.VerifiedEmail));
+        }
 
         return new ClaimsPrincipal(new ClaimsIdentity(claims, PatientPortalSession.Scheme));
     }

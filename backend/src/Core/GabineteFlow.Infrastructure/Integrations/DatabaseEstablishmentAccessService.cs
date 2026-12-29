@@ -9,9 +9,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Integrations;
 
-/// <summary>Composes the administrative decision using a separate read-only connection.
-/// A fresh context and one snapshot prevent tracked entities or inter-query changes from
-/// mixing memberships, organizations and subscriptions from different points in time.</summary>
+/// <summary>
+///     Composes the administrative decision using a separate read-only connection.
+///     A fresh context and one snapshot prevent tracked entities or inter-query changes from
+///     mixing memberships, organizations and subscriptions from different points in time.
+/// </summary>
 public sealed class DatabaseEstablishmentAccessService(string connectionString, TimeProvider clock)
     : IEstablishmentAccessService,
         IEstablishmentDirectory
@@ -76,7 +78,10 @@ public sealed class DatabaseEstablishmentAccessService(string connectionString, 
 
         var company = InstallationCompany.Resolve(await new AdminRepository(db).ListOrganizationsAsync(ct));
         if (company is null || company.Status != OrganizationStatus.Active)
+        {
             return [];
+        }
+
         var memberships =
             from access in db.EstablishmentAccesses
             join establishment in db.Establishments on access.EstablishmentId equals establishment.Id

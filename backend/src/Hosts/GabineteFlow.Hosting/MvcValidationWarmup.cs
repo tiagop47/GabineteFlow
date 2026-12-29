@@ -13,9 +13,9 @@ using Microsoft.Extensions.Logging;
 namespace GabineteFlow.Hosting;
 
 /// <summary>
-/// MVC works out how to validate a record the first time it sees it, without a lock. Requests arriving
-/// together right after startup can corrupt the mapping and fail inside MVC before reaching application
-/// code (R14). Prepare both action parameters and runtime types, including nested records, before serving.
+///     MVC works out how to validate a record the first time it sees it, without a lock. Requests arriving
+///     together right after startup can corrupt the mapping and fail inside MVC before reaching application
+///     code (R14). Prepare both action parameters and runtime types, including nested records, before serving.
 /// </summary>
 public static class MvcValidationWarmup
 {
@@ -28,7 +28,9 @@ public static class MvcValidationWarmup
             provider.GetService<IModelMetadataProvider>() is not ModelMetadataProvider metadata
             || provider.GetService<IObjectModelValidator>() is not ObjectModelValidator validator
         )
+        {
             return 0;
+        }
 
         var logger = provider.GetService<ILoggerFactory>()?.CreateLogger(typeof(MvcValidationWarmup));
         var context = new ActionContext(
@@ -42,6 +44,7 @@ public static class MvcValidationWarmup
             .ActionDescriptors.Items.SelectMany(action => action.Parameters)
             .OfType<ControllerParameterDescriptor>();
         foreach (var parameter in parameters)
+        {
             Prepare(
                 metadata.GetMetadataForParameter(parameter.ParameterInfo, parameter.ParameterType),
                 metadata,
@@ -50,6 +53,8 @@ public static class MvcValidationWarmup
                 seen,
                 logger
             );
+        }
+
         return seen.Count;
     }
 
@@ -63,11 +68,20 @@ public static class MvcValidationWarmup
     )
     {
         if (!seen.Add(model))
+        {
             return;
+        }
+
         if (model.ElementMetadata is not null)
+        {
             Prepare(model.ElementMetadata, metadata, validator, context, seen, logger);
+        }
+
         if (!model.IsComplexType || model.ModelType.IsAbstract || model.ModelType.IsInterface)
+        {
             return;
+        }
+
         Prepare(metadata.GetMetadataForType(model.ModelType), metadata, validator, context, seen, logger);
         if (model.BoundConstructor is not null)
         {
@@ -91,7 +105,10 @@ public static class MvcValidationWarmup
                 );
             }
         }
+
         foreach (var property in model.Properties)
+        {
             Prepare(property, metadata, validator, context, seen, logger);
+        }
     }
 }

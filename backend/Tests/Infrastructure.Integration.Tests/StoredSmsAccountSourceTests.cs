@@ -10,8 +10,12 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed class StoredSmsAccountSourceTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
-    private AdminDbContext Database() =>
-        new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
+    private AdminDbContext Database()
+    {
+        return new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+    }
 
     [PostgresFact]
     public async Task Loads_only_the_requested_organization_and_ignores_archived_and_other_providers()
@@ -117,14 +121,19 @@ public sealed class StoredSmsAccountSourceTests(PostgresFixture fixture) : IClas
             .ToArray();
         database.Organizations.AddRange(organizations);
         for (var index = 0; index < configurations.Length; index++)
+        {
             database.IntegrationConnections.Add(
                 Connection(organizations[index].Id, configurations[index], now)
             );
+        }
+
         await database.SaveChangesAsync();
 
         var source = new StoredSmsAccountSource(database);
         foreach (var organization in organizations)
+        {
             Assert.Null(await source.LoadAsync(organization.Id, default));
+        }
     }
 
     [PostgresFact]
@@ -146,15 +155,18 @@ public sealed class StoredSmsAccountSourceTests(PostgresFixture fixture) : IClas
         Assert.Equal("https://api.usendit.pt/v2/remoteusendit.asmx", loaded["USendit:Endpoint"]);
     }
 
-    private static USenditConnectionConfig Account(string username) =>
-        new(username, "test-password", "TEST", "Sandbox", 1m, 4m, 12, 50);
+    private static USenditConnectionConfig Account(string username)
+    {
+        return new USenditConnectionConfig(username, "test-password", "TEST", "Sandbox", 1m, 4m, 12, 50);
+    }
 
     private static IntegrationConnection Connection(
         Guid organization,
         USenditConnectionConfig account,
         DateTimeOffset now
-    ) =>
-        new(
+    )
+    {
+        return new IntegrationConnection(
             Guid.NewGuid(),
             organization,
             "SMS",
@@ -162,4 +174,5 @@ public sealed class StoredSmsAccountSourceTests(PostgresFixture fixture) : IClas
             IntegrationConfigSerializer.SerializeUSendit(account),
             now
         );
+    }
 }

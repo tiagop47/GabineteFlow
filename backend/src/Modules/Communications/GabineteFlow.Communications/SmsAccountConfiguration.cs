@@ -32,13 +32,15 @@ internal sealed class SmsAccountConfiguration(
         }.ToFrozenDictionary();
 
     private readonly AsyncLocal<IConfiguration?> current = new();
+
     private readonly IConfigurationRoot? disabled = storedAccounts
         ? new ConfigurationBuilder()
             .AddConfiguration(baseline)
             .AddInMemoryCollection(BlankCredentials)
-            .AddInMemoryCollection([new("Communications:Delivery:Mode", "Off")])
+            .AddInMemoryCollection([new KeyValuePair<string, string?>("Communications:Delivery:Mode", "Off")])
             .Build()
         : null;
+
     public IConfiguration Baseline => baseline;
     public bool StoredAccounts => storedAccounts;
 
@@ -67,10 +69,16 @@ internal sealed class SmsAccountConfiguration(
     {
         private Action? restoreScope = restore;
 
-        public void Dispose() => Interlocked.Exchange(ref restoreScope, null)?.Invoke();
+        public void Dispose()
+        {
+            Interlocked.Exchange(ref restoreScope, null)?.Invoke();
+        }
     }
 
-    public void Dispose() => (disabled as IDisposable)?.Dispose();
+    public void Dispose()
+    {
+        (disabled as IDisposable)?.Dispose();
+    }
 
     public string? this[string key]
     {
@@ -78,9 +86,18 @@ internal sealed class SmsAccountConfiguration(
         set => throw new NotSupportedException();
     }
 
-    public IEnumerable<IConfigurationSection> GetChildren() => Current.GetChildren();
+    public IEnumerable<IConfigurationSection> GetChildren()
+    {
+        return Current.GetChildren();
+    }
 
-    public IChangeToken GetReloadToken() => baseline.GetReloadToken();
+    public IChangeToken GetReloadToken()
+    {
+        return baseline.GetReloadToken();
+    }
 
-    public IConfigurationSection GetSection(string key) => Current.GetSection(key);
+    public IConfigurationSection GetSection(string key)
+    {
+        return Current.GetSection(key);
+    }
 }

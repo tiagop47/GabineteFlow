@@ -25,8 +25,10 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         : SaveChangesInterceptor
     {
         private int calls;
+
         public TaskCompletionSource Reached { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TaskCompletionSource Continue { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -37,10 +39,16 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         )
         {
             if (Interlocked.Increment(ref calls) != triggerOnCall)
+            {
                 return result;
+            }
+
             Reached.TrySetResult();
             if (throwInstead is not null)
+            {
                 throw throwInstead;
+            }
+
             await Continue.Task.WaitAsync(ct);
             return result;
         }
@@ -48,8 +56,10 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
 
     private sealed class NoOpCommunicationPrivacy : ICommunicationPrivacyService
     {
-        public Task ErasePatientMessagesAsync(Guid organizationId, Guid patientId, CancellationToken ct) =>
-            Task.CompletedTask;
+        public Task ErasePatientMessagesAsync(Guid organizationId, Guid patientId, CancellationToken ct)
+        {
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class InlineCommunicationsDb(ApplicationDbContext db) : ICommunicationsDatabase
@@ -62,22 +72,32 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         public Guid ConnectionId { get; } = Guid.NewGuid();
         public XdCapabilities Capabilities => new(false, false, false);
 
-        public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct) =>
-            Task.FromResult<XdCustomer?>(null);
+        public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct)
+        {
+            return Task.FromResult<XdCustomer?>(null);
+        }
 
         public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
             string query,
             int afterId,
             CancellationToken ct
-        ) => Task.FromResult<IReadOnlyList<XdCustomer>>([]);
+        )
+        {
+            return Task.FromResult<IReadOnlyList<XdCustomer>>([]);
+        }
 
-        public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<XdCustomer>>([]);
+        public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct)
+        {
+            return Task.FromResult<IReadOnlyList<XdCustomer>>([]);
+        }
 
         public Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
             IReadOnlyCollection<string> customerKeys,
             CancellationToken ct
-        ) => Task.FromResult<IReadOnlyList<XdCustomerBirthday>>([]);
+        )
+        {
+            return Task.FromResult<IReadOnlyList<XdCustomerBirthday>>([]);
+        }
 
         public Task<XdContactWriteResult> WriteCustomerContactAsync(
             int customerId,
@@ -86,28 +106,43 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
             string? expected,
             string value,
             CancellationToken ct
-        ) => throw new NotSupportedException();
+        )
+        {
+            throw new NotSupportedException();
+        }
 
-        public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<XdMethodTotal>>([]);
+        public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct)
+        {
+            return Task.FromResult<IReadOnlyList<XdMethodTotal>>([]);
+        }
 
-        public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct) =>
-            Task.FromResult<IReadOnlyList<XdEmployee>>([]);
+        public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct)
+        {
+            return Task.FromResult<IReadOnlyList<XdEmployee>>([]);
+        }
 
         public Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
             DateOnly date,
             CancellationToken ct
-        ) => Task.FromResult<IReadOnlyList<XdEmployeeDailyTotal>>([]);
+        )
+        {
+            return Task.FromResult<IReadOnlyList<XdEmployeeDailyTotal>>([]);
+        }
 
         public Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
             IReadOnlyCollection<string> customerKeys,
             DateOnly from,
             DateOnly to,
             CancellationToken ct
-        ) => Task.FromResult<IReadOnlyList<XdBilledDay>>([]);
+        )
+        {
+            return Task.FromResult<IReadOnlyList<XdBilledDay>>([]);
+        }
 
-        public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
-            Task.FromResult(new XdArticleCatalog(ConnectionId, [], [], new HashSet<string>(), 0));
+        public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct)
+        {
+            return Task.FromResult(new XdArticleCatalog(ConnectionId, [], [], new HashSet<string>(), 0));
+        }
     }
 
     private sealed class AssertOutsideTransactionModules(ApplicationDbContext db) : IOrganizationModules
@@ -122,13 +157,15 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         }
     }
 
-    private ApplicationDbContext Database(params IInterceptor[] interceptors) =>
-        new(
+    private ApplicationDbContext Database(params IInterceptor[] interceptors)
+    {
+        return new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql(fixture.Connection)
                 .AddInterceptors(interceptors)
                 .Options
         );
+    }
 
     private async Task<Guid> OrganizationIdAsync()
     {
@@ -327,10 +364,7 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         }
 
         // Fail on the 2nd SaveChanges (retiring the unverified patient inside the same transaction).
-        var failSecondSave = new PauseSave(
-            triggerOnCall: 2,
-            throwInstead: new InvalidOperationException("Simulated retirement failure.")
-        );
+        var failSecondSave = new PauseSave(2, new InvalidOperationException("Simulated retirement failure."));
         await using var approveDb = Database(failSecondSave);
         var context = new ClinicContext(fixture.ClinicId, "reception");
 
@@ -580,7 +614,7 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
             var staff = await deactivate.StaffMembers.SingleAsync(x =>
                 x.OrganizationId == seed.OrganizationId && x.Id == seed.StaffId
             );
-            staff.Change(staff.Name, active: false, staff.TransferBufferMinutes);
+            staff.Change(staff.Name, false, staff.TransferBufferMinutes);
             await deactivate.SaveChangesAsync();
         }
 
@@ -600,7 +634,7 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
                 ),
                 $"pub-{Guid.NewGuid():N}",
                 default,
-                onlineRequest: true
+                true
             )
         );
     }
@@ -710,11 +744,13 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         var context = new ClinicContext(fixture.ClinicId, "admin");
         EquipmentView machine;
         await using (var setup = Database())
+        {
             machine = await new EquipmentRepository(setup, TimeProvider.System).CreateAsync(
                 context,
                 new CreateEquipment($"Máquina {Guid.NewGuid():N}"[..20]),
                 default
             );
+        }
 
         var pause = new PauseSave();
         await using var deactivateDb = Database(pause);
@@ -724,7 +760,7 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
             new EquipmentRepository(deactivateDb, TimeProvider.System).UpdateAsync(
                 context,
                 machine.Id,
-                new UpdateEquipment(machine.Name, Active: false, machine.Version),
+                new UpdateEquipment(machine.Name, false, machine.Version),
                 default
             )
         );
@@ -805,8 +841,9 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         var bothPrepared = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var now = DateTimeOffset.UtcNow;
 
-        Task<OnlineBookingReceipt> RunAsync(ApplicationDbContext db, string key) =>
-            new OnlineBookingRepository(db).ExecuteRequestAsync(
+        Task<OnlineBookingReceipt> RunAsync(ApplicationDbContext db, string key)
+        {
+            return new OnlineBookingRepository(db).ExecuteRequestAsync(
                 fixture.ClinicId,
                 key,
                 $"hash-{key}",
@@ -816,7 +853,10 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
                     // Both requests must meet inside prepare() simultaneously; holding the clinic lock here would deadlock.
                     // Use an async rendezvous instead of blocking a ThreadPool thread with Barrier.SignalAndWait.
                     if (Interlocked.Increment(ref arrived) == 2)
+                    {
                         bothPrepared.TrySetResult();
+                    }
+
                     await bothPrepared.Task.WaitAsync(TimeSpan.FromSeconds(10));
                     return key;
                 },
@@ -832,6 +872,7 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
                     ),
                 default
             );
+        }
 
         var results = await Task.WhenAll(
             RunAsync(firstDb, $"prep1-{Guid.NewGuid():N}"),

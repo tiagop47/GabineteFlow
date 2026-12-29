@@ -19,7 +19,7 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
         Assert.True(await guard.TryReserveAsync(org, "sms", phone, "first", "client-1", default));
         Assert.True(await guard.TryReserveAsync(org, "sms", "+351923456789", "second", "client-2", default));
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.ApplicationDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         await db.Set<CommunicationReservation>()
             .Where(x => x.OrganizationId == org)
             .OrderBy(x => x.ReservedAt)
@@ -51,8 +51,9 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
     private NpgsqlDataSource? source;
 
     // The guard owns its transaction, independently of the caller.
-    private RecipientGuard Guard() =>
-        new(
+    private RecipientGuard Guard()
+    {
+        return new RecipientGuard(
             source ??= NpgsqlDataSource.Create(fixture.Connection),
             new ConfigurationBuilder()
                 .AddInMemoryCollection(
@@ -64,6 +65,7 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
                 )
                 .Build()
         );
+    }
 
     private async Task<Guid> Organization()
     {
@@ -106,7 +108,7 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
             await Guard().TryReserveAsync(org, "sms", "+351912345678", "another-event", null, default)
         );
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.ApplicationDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var row = await db.Set<CommunicationReservation>().SingleAsync(x => x.OrganizationId == org);
         Assert.Equal(TimeSpan.FromSeconds(60), row.BlockedUntil - row.ReservedAt);
         Assert.DoesNotContain("912345678", row.RecipientKey);
@@ -148,6 +150,7 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
             Assert.True(await Guard().TryReserveAsync(org, "sms", "+351912345678", "event", null, default));
             await transaction.RollbackAsync();
         }
+
         Assert.False(await Guard().TryReserveAsync(org, "sms", "+351912345678", "event", null, default));
         Assert.False(await Guard().TryReserveAsync(org, "sms", "+351912345678", "new-event", null, default));
     }
@@ -181,7 +184,7 @@ public sealed class CommunicationRecipientGuardTests(PostgresFixture fixture) : 
     {
         var guard = Guard();
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.ApplicationDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var org = await db.ClinicOrganizations.Select(x => x.OrganizationId).FirstAsync();
 
         // A fresh message (AttemptCount == 0) must never release an existing random-Id reservation for the same event.

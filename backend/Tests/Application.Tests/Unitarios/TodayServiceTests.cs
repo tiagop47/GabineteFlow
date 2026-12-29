@@ -58,7 +58,7 @@ public sealed class TodayServiceTests
             .ReturnsAsync(Opened(true));
         communications
             .Setup(x => x.GetAttentionCountsAsync(Clinic, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Health(failed: 5));
+            .ReturnsAsync(Health(5));
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class TodayServiceTests
     {
         communications
             .Setup(x => x.GetAttentionCountsAsync(Clinic, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(Health(failed: 1, overdue: 2, unknown: 3));
+            .ReturnsAsync(Health(1, 2, 3));
 
         var result = await Service().GetAsync(Clinic, "Admin", Modules("Core", "Communications"), default);
 
@@ -312,8 +312,9 @@ public sealed class TodayServiceTests
         Assert.Contains(result.Attention, x => x.Kind == "xd-contacts" && x.Count == 101);
     }
 
-    private TodayService Service(ITodayQueries? queries = null) =>
-        new(
+    private TodayService Service(ITodayQueries? queries = null)
+    {
+        return new TodayService(
             clinic.Object,
             new OnlineBookingService(booking.Object, clinics.Object, Mock.Of<ISlotRepository>(), clock),
             new CashOpeningService(cashStore.Object, clinics.Object, clock),
@@ -321,11 +322,16 @@ public sealed class TodayServiceTests
             clock,
             queries
         );
+    }
 
-    private static HashSet<string> Modules(params string[] codes) => new(codes);
+    private static HashSet<string> Modules(params string[] codes)
+    {
+        return new HashSet<string>(codes);
+    }
 
-    private static AppointmentView Appointment(string status, DateTimeOffset startsAt, int minutes) =>
-        new(
+    private static AppointmentView Appointment(string status, DateTimeOffset startsAt, int minutes)
+    {
+        return new AppointmentView(
             Guid.NewGuid(),
             Guid.NewGuid(),
             "Paciente",
@@ -340,9 +346,11 @@ public sealed class TodayServiceTests
             1,
             null
         );
+    }
 
-    private static PendingOnlineRequest Pending() =>
-        new(
+    private static PendingOnlineRequest Pending()
+    {
+        return new PendingOnlineRequest(
             Guid.NewGuid(),
             1,
             Now.AddHours(1),
@@ -354,18 +362,36 @@ public sealed class TodayServiceTests
             "Consulta",
             "Ana"
         );
+    }
 
-    private static XdContactIssueView Issue() =>
-        new(Guid.NewGuid(), Guid.NewGuid(), "Paciente", default, default, null, null);
+    private static XdContactIssueView Issue()
+    {
+        return new XdContactIssueView(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Paciente",
+            default,
+            default,
+            null,
+            null
+        );
+    }
 
-    private static CashOpeningStatus Opened(bool opened) =>
-        new(Day, opened, opened ? 100m : null, null, null, null, false);
+    private static CashOpeningStatus Opened(bool opened)
+    {
+        return new CashOpeningStatus(Day, opened, opened ? 100m : null, null, null, null, false);
+    }
 
-    private static CommunicationAttentionCounts Health(int failed = 0, int overdue = 0, int unknown = 0) =>
-        new(failed, overdue, unknown);
+    private static CommunicationAttentionCounts Health(int failed = 0, int overdue = 0, int unknown = 0)
+    {
+        return new CommunicationAttentionCounts(failed, overdue, unknown);
+    }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 }

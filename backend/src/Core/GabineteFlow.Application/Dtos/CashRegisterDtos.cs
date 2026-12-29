@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Application.Dtos;
@@ -25,8 +26,7 @@ public sealed record CashMovementView(
     Guid? SaleId = null,
     DateOnly? CashDate = null,
     string? Notice = null,
-    [property: System.Text.Json.Serialization.JsonIgnore]
-        FiscalChannel FiscalChannel = FiscalChannel.SemDocumento
+    [property: JsonIgnore] FiscalChannel FiscalChannel = FiscalChannel.SemDocumento
 );
 
 public sealed record CreatedCashMovement(CashMovementView Movement, bool Replayed);

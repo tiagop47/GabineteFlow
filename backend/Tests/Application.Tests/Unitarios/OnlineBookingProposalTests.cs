@@ -18,7 +18,10 @@ public sealed class OnlineBookingProposalTests
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 
     [Fact]
@@ -142,10 +145,10 @@ public sealed class OnlineBookingProposalTests
                     true,
                     AppointmentStatus.Scheduled,
                     "Online",
-                    HasPortalOwner: false,
-                    PatientActive: true,
-                    PatientAnonymized: false,
-                    EffectiveExpiresAt: FixedNow.AddHours(10)
+                    false,
+                    true,
+                    false,
+                    FixedNow.AddHours(10)
                 )
             );
         await Assert.ThrowsAsync<ConflictException>(() =>
@@ -162,10 +165,10 @@ public sealed class OnlineBookingProposalTests
                     true,
                     AppointmentStatus.Scheduled,
                     "Online",
-                    HasPortalOwner: true,
-                    PatientActive: true,
-                    PatientAnonymized: false,
-                    EffectiveExpiresAt: FixedNow.AddMinutes(-1)
+                    true,
+                    true,
+                    false,
+                    FixedNow.AddMinutes(-1)
                 )
             );
         await Assert.ThrowsAsync<ConflictException>(() =>

@@ -68,7 +68,11 @@ public sealed class PublicStoresHttpTests
             .ReturnsAsync(true);
         using var factory = Public(root, booking, scope, modules);
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
 
         using var response = await client.GetAsync("/api/public/stores");
@@ -120,7 +124,9 @@ public sealed class PublicStoresHttpTests
             .ReturnsAsync((PublicStoreScope?)null);
         using (var factory = Public(root, booking, scope, modules))
         {
-            using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+            using var client = factory.CreateClient(
+                new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+            );
             using var response = await client.GetAsync("/api/public/stores");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(
@@ -137,7 +143,9 @@ public sealed class PublicStoresHttpTests
             .ReturnsAsync(new PublicStoreScope(Organization, []));
         using (var factory = Public(root, booking, scope, modules))
         {
-            using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+            using var client = factory.CreateClient(
+                new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+            );
             using var response = await client.GetAsync("/api/public/stores");
             Assert.Equal(
                 0,
@@ -159,7 +167,9 @@ public sealed class PublicStoresHttpTests
             .ReturnsAsync(false);
         using (var factory = Public(root, booking, scope, modules))
         {
-            using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+            using var client = factory.CreateClient(
+                new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+            );
             using var response = await client.GetAsync("/api/public/stores");
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Equal(
@@ -169,6 +179,7 @@ public sealed class PublicStoresHttpTests
                     .GetArrayLength()
             );
         }
+
         booking.Verify(
             x =>
                 x.ListPublishedStoresAsync(
@@ -206,7 +217,9 @@ public sealed class PublicStoresHttpTests
             )
             .ReturnsAsync(true);
         using var factory = Public(root, booking, scope, modules);
-        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
 
         using var home = await client.GetAsync($"/api/public/booking/{slug}/home");
         Assert.Equal(HttpStatusCode.OK, home.StatusCode);
@@ -241,7 +254,9 @@ public sealed class PublicStoresHttpTests
             )
             .ReturnsAsync(true);
         using var factory = Public(root, booking, scope, modules);
-        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
 
         using var home = await client.GetAsync($"/api/public/booking/{slug}/home");
         Assert.Equal(HttpStatusCode.OK, home.StatusCode);
@@ -282,9 +297,7 @@ public sealed class PublicStoresHttpTests
             .ReturnsAsync(new PublicHomeContent("Norte", "Europe/Lisbon", null, null, [], [], []));
         repository
             .Setup(x => x.GetEnabledHomeAsync(otherClinic, "sul", It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                new PublicHomeContent("Sul", "Europe/Lisbon", null, null, [], [], [], BookingEnabled: false)
-            );
+            .ReturnsAsync(new PublicHomeContent("Sul", "Europe/Lisbon", null, null, [], [], [], false));
         var modules = new Mock<IOrganizationModules>(MockBehavior.Strict);
         modules
             .Setup(x =>
@@ -292,7 +305,9 @@ public sealed class PublicStoresHttpTests
             )
             .ReturnsAsync(true);
         using var factory = Public(root, repository, directory, modules);
-        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         using var response = await client.GetAsync("/api/public/home");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl!.NoStore);
@@ -328,7 +343,9 @@ public sealed class PublicStoresHttpTests
         var repository = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
         var modules = new Mock<IOrganizationModules>();
         using var factory = Public(root, repository, directory, modules);
-        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         using var response = await client.GetAsync("/api/public/home");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl!.NoStore);
@@ -343,8 +360,9 @@ public sealed class PublicStoresHttpTests
         Mock<IOnlineBookingRepository> booking,
         Mock<IPublicStoreDirectory> stores,
         Mock<IOrganizationModules> modules
-    ) =>
-        root.WithWebHostBuilder(builder =>
+    )
+    {
+        return root.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IOnlineBookingRepository>();
@@ -355,4 +373,5 @@ public sealed class PublicStoresHttpTests
                 services.AddSingleton(modules.Object);
             })
         );
+    }
 }

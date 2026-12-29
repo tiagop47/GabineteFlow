@@ -6,6 +6,7 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -81,14 +82,14 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             HttpMethod.Put,
             "/api/online-booking/settings",
             new SaveOnlineBookingSettings(
-                Enabled: false,
-                Slug: publishedSlug,
-                MinNoticeHours: 0,
-                MaxDaysAhead: 30,
-                ServiceIds: [],
-                Intro: "Marcações temporariamente suspensas.",
-                Version: settingsVersion,
-                PrivacyNotice: "Aviso sintético de privacidade."
+                false,
+                publishedSlug,
+                0,
+                30,
+                [],
+                "Marcações temporariamente suspensas.",
+                settingsVersion,
+                "Aviso sintético de privacidade."
             )
         );
         Assert.Equal(HttpStatusCode.OK, savedSettings.StatusCode);
@@ -100,21 +101,21 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             HttpMethod.Put,
             "/api/online-booking/profile",
             new SavePublicProfile(
-                Tagline: "Página publicada em pausa",
-                About: "Informação institucional sintética.",
-                AddressLine: null,
-                PostalCode: null,
-                City: "Porto",
-                Phone: null,
-                Email: null,
-                OpeningHours: null,
-                Highlights: ["Atendimento presencial"],
-                ShowServices: true,
-                ShowTeam: true,
-                ShowEquipment: false,
-                ShowContacts: true,
-                Version: profileVersion,
-                PagePublished: true
+                "Página publicada em pausa",
+                "Informação institucional sintética.",
+                null,
+                null,
+                "Porto",
+                null,
+                null,
+                null,
+                ["Atendimento presencial"],
+                true,
+                true,
+                false,
+                true,
+                profileVersion,
+                true
             )
         );
         Assert.Equal(HttpStatusCode.OK, publishProfile.StatusCode);
@@ -128,21 +129,21 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             HttpMethod.Put,
             "/api/online-booking/profile",
             new SavePublicProfile(
-                Tagline: "Página ainda publicada",
-                About: "Informação institucional sintética.",
-                AddressLine: null,
-                PostalCode: null,
-                City: "Porto",
-                Phone: null,
-                Email: null,
-                OpeningHours: null,
-                Highlights: ["Atendimento presencial"],
-                ShowServices: true,
-                ShowTeam: true,
-                ShowEquipment: false,
-                ShowContacts: true,
-                Version: publishedProfile.Version,
-                PagePublished: null
+                "Página ainda publicada",
+                "Informação institucional sintética.",
+                null,
+                null,
+                "Porto",
+                null,
+                null,
+                null,
+                ["Atendimento presencial"],
+                true,
+                true,
+                false,
+                true,
+                publishedProfile.Version,
+                null
             )
         );
         Assert.Equal(HttpStatusCode.OK, preserveProfile.StatusCode);
@@ -202,7 +203,7 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
                 null,
                 true
             ),
-            key: $"paused-pg-{Guid.NewGuid():N}"
+            $"paused-pg-{Guid.NewGuid():N}"
         );
         Assert.Equal(HttpStatusCode.Unauthorized, blockedRequest.StatusCode);
 
@@ -212,21 +213,21 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             HttpMethod.Put,
             "/api/online-booking/profile",
             new SavePublicProfile(
-                Tagline: "Página ocultada",
-                About: null,
-                AddressLine: null,
-                PostalCode: null,
-                City: null,
-                Phone: null,
-                Email: null,
-                OpeningHours: null,
-                Highlights: [],
-                ShowServices: true,
-                ShowTeam: true,
-                ShowEquipment: false,
-                ShowContacts: true,
-                Version: preservedProfile.Version,
-                PagePublished: false
+                "Página ocultada",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                [],
+                true,
+                true,
+                false,
+                true,
+                preservedProfile.Version,
+                false
             )
         );
         Assert.Equal(HttpStatusCode.OK, unpublishProfile.StatusCode);
@@ -277,10 +278,20 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             })
         );
         using var admin = await LoginAdminAsync(
-            factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false })
+            factory.CreateClient(
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
+            )
         );
         using var visitor = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
 
         // Publish primary clinic page with booking disabled.
@@ -289,15 +300,7 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             admin,
             HttpMethod.Put,
             "/api/online-booking/settings",
-            new SaveOnlineBookingSettings(
-                Enabled: false,
-                Slug: slug,
-                MinNoticeHours: 0,
-                MaxDaysAhead: 30,
-                ServiceIds: [],
-                Intro: null,
-                Version: settingsVersion
-            )
+            new SaveOnlineBookingSettings(false, slug, 0, 30, [], null, settingsVersion)
         );
         Assert.Equal(HttpStatusCode.OK, saveSettings.StatusCode);
 
@@ -307,21 +310,21 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             HttpMethod.Put,
             "/api/online-booking/profile",
             new SavePublicProfile(
-                Tagline: "Novidades do gabinete",
-                About: null,
-                AddressLine: null,
-                PostalCode: null,
-                City: null,
-                Phone: null,
-                Email: null,
-                OpeningHours: null,
-                Highlights: [],
-                ShowServices: true,
-                ShowTeam: true,
-                ShowEquipment: false,
-                ShowContacts: true,
-                Version: profileVersion,
-                PagePublished: true
+                "Novidades do gabinete",
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                [],
+                true,
+                true,
+                false,
+                true,
+                profileVersion,
+                true
             )
         );
         Assert.Equal(HttpStatusCode.OK, saveProfile.StatusCode);
@@ -362,7 +365,7 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
             admin,
             HttpMethod.Post,
             $"/api/online-booking/news/{older.Id}/withdraw",
-            new ChangePublicNewsStatus(Version: 2)
+            new ChangePublicNewsStatus(2)
         );
         Assert.Equal(HttpStatusCode.PreconditionFailed, staleWithdraw.StatusCode);
 
@@ -512,7 +515,10 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
     {
         using var response = await admin.GetAsync("/api/online-booking/settings");
         if (response.StatusCode == HttpStatusCode.NoContent)
+        {
             return 0;
+        }
+
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<OnlineBookingSettingsView>())!.Version;
     }
@@ -536,13 +542,20 @@ public sealed class PublicNewsPersistenceTests(PostgresFixture fixture) : IClass
         return (await response.Content.ReadFromJsonAsync<PublicNewsView>(NewsJson))!;
     }
 
-    private ApplicationDbContext OpenContext() =>
-        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options);
+    private ApplicationDbContext OpenContext()
+    {
+        return new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+    }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 }

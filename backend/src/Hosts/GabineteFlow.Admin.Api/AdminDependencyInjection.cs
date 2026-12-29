@@ -1,5 +1,4 @@
-using System.Net;
-using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.RateLimiting;
 using GabineteFlow.Admin.Api.Middleware;
@@ -15,7 +14,6 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Admin.Api;
@@ -108,7 +106,7 @@ public static class AdminDependencyInjection
         builder.Services.AddScoped<BackupAdministrationService>();
         builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
         builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();
-        builder.Services.AddScoped<GabineteFlow.Hosting.IRequestErrorRecorder>(sp =>
+        builder.Services.AddScoped<IRequestErrorRecorder>(sp =>
             sp.GetRequiredService<IPlatformErrorService>()
         );
         builder.Services.AddSingleton<PlatformErrorRetentionService>();
@@ -164,17 +162,27 @@ public static class AdminDependencyInjection
                     options.Events.OnRedirectToLogin = ctx =>
                     {
                         if (ctx.Request.Path.StartsWithSegments("/admin/api"))
+                        {
                             ctx.Response.StatusCode = 401;
+                        }
                         else
+                        {
                             ctx.Response.Redirect("/admin/login");
+                        }
+
                         return Task.CompletedTask;
                     };
                     options.Events.OnRedirectToAccessDenied = ctx =>
                     {
                         if (ctx.Request.Path.StartsWithSegments("/admin/api"))
+                        {
                             ctx.Response.StatusCode = 403;
+                        }
                         else
+                        {
                             ctx.Response.Redirect("/admin/login");
+                        }
+
                         return Task.CompletedTask;
                     };
                     options.Events.OnValidatePrincipal = async ctx =>
@@ -220,13 +228,12 @@ public static class AdminDependencyInjection
                         ? RateLimitPartition.GetNoLimiter("no-limit-login-get")
                         : RateLimitPartition.GetFixedWindowLimiter(
                             HostingDefaults.ClientAddress(http),
-                            _ =>
-                                new()
-                                {
-                                    PermitLimit = loginLimit,
-                                    Window = TimeSpan.FromMinutes(1),
-                                    QueueLimit = 0,
-                                }
+                            _ => new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = loginLimit,
+                                Window = TimeSpan.FromMinutes(1),
+                                QueueLimit = 0,
+                            }
                         )
             );
         });
@@ -265,6 +272,7 @@ public static class AdminDependencyInjection
             );
             return true;
         }
+
         if (args.Contains("--reset-admin-password"))
         {
             await using var scope = app.Services.CreateAsyncScope();
@@ -284,6 +292,7 @@ public static class AdminDependencyInjection
             );
             return true;
         }
+
         var initialize = app.Configuration.GetValue<bool?>("Setup:InitializeOnStart") != false;
         if (args.Contains("--migrate") || (app.Environment.IsDevelopment() && initialize))
         {
@@ -292,24 +301,31 @@ public static class AdminDependencyInjection
             await AdminSchemaGuard.EnsureOperationalSchemaReadyAsync(adminDb);
             await adminDb.Database.MigrateAsync();
             if (args.Contains("--migrate"))
+            {
                 return true;
+            }
+
             var devPassword = HostingDefaults.LocalDevelopmentSetting(
                 app.Environment.ContentRootPath,
                 "ADMIN_DEV_PASSWORD"
             );
             if (app.Environment.IsDevelopment() && devPassword is not null)
+            {
                 await scope
                     .ServiceProvider.GetRequiredService<PlatformOwnerCredentials>()
                     .EnsureDevelopmentPasswordAsync(
                         app.Configuration["PlatformOwner:Username"] ?? "admin",
                         devPassword
                     );
+            }
         }
 
         await using (var scope = app.Services.CreateAsyncScope())
+        {
             await scope
                 .ServiceProvider.GetRequiredService<IntegrationSecretUpgradeService>()
                 .ProtectLegacyAsync(CancellationToken.None);
+        }
 
         return false;
     }
@@ -327,7 +343,10 @@ public static class AdminDependencyInjection
         );
         app.UseForwardedHeaders();
         if (!app.Environment.IsDevelopment())
+        {
             app.UseHsts();
+        }
+
         app.UseHttpsRedirection();
         app.Use(
             async (http, next) =>
@@ -337,9 +356,7 @@ public static class AdminDependencyInjection
                 headers.Pragma = "no-cache";
                 headers.XContentTypeOptions = "nosniff";
                 // Only local scripts and server-rendered nonce-bearing blocks may execute.
-                var nonce = Convert.ToBase64String(
-                    System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)
-                );
+                var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
                 http.Items["CspNonce"] = nonce;
                 headers.ContentSecurityPolicy =
                     $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; "
@@ -380,6 +397,7 @@ public static class AdminDependencyInjection
                         return;
                     }
                 }
+
                 await next();
             }
         );

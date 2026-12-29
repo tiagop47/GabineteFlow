@@ -3,7 +3,6 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.RateLimiting;
 
 namespace GabineteFlow.Api.Controllers;
 

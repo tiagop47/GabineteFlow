@@ -67,12 +67,14 @@ public sealed partial class TeamAndOwnAgendaTests
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private static string? AttendanceOf(JsonElement today, Guid appointmentId) =>
-        today
+    private static string? AttendanceOf(JsonElement today, Guid appointmentId)
+    {
+        return today
             .GetProperty("agenda")
             .GetProperty("appointments")
             .EnumerateArray()
             .Single(x => x.GetProperty("id").GetGuid() == appointmentId)
             .GetProperty("attendance")
             .GetString();
+    }
 }

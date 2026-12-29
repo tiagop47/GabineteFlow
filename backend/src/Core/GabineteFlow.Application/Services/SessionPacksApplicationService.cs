@@ -6,42 +6,57 @@ namespace GabineteFlow.Application.Services;
 /// <summary>Session pack templates, patient packs and pack-billed appointment settlement. Clinic-scoped.</summary>
 public sealed class SessionPacksApplicationService(ISessionPacksRepository packs)
 {
-    public Task<IReadOnlyList<SessionPackTemplateView>> ListTemplatesAsync(
-        Guid clinic,
-        CancellationToken ct
-    ) => packs.ListTemplatesAsync(clinic, ct);
+    public Task<IReadOnlyList<SessionPackTemplateView>> ListTemplatesAsync(Guid clinic, CancellationToken ct)
+    {
+        return packs.ListTemplatesAsync(clinic, ct);
+    }
 
     public Task<SessionPackTemplateView> AddTemplateAsync(
         ClinicContext context,
         SaveSessionPackTemplate request,
         CancellationToken ct
-    ) => packs.AddTemplateAsync(context, request, ct);
+    )
+    {
+        return packs.AddTemplateAsync(context, request, ct);
+    }
 
     public Task<SessionPackTemplateView> UpdateTemplateAsync(
         ClinicContext context,
         Guid id,
         UpdateSessionPackTemplate request,
         CancellationToken ct
-    ) => packs.UpdateTemplateAsync(context, id, request, ct);
+    )
+    {
+        return packs.UpdateTemplateAsync(context, id, request, ct);
+    }
 
     public Task<IReadOnlyList<PatientSessionPackView>> ListPatientPacksAsync(
         Guid clinic,
         Guid patientId,
         CancellationToken ct
-    ) => packs.ListPatientPacksAsync(clinic, patientId, ct);
+    )
+    {
+        return packs.ListPatientPacksAsync(clinic, patientId, ct);
+    }
 
     public Task<IReadOnlyList<PatientSessionPackView>> ListPatientPacksForClinicsAsync(
         IReadOnlyCollection<Guid> clinicIds,
         Guid patientId,
         CancellationToken ct
-    ) => packs.ListPatientPacksForClinicsAsync(clinicIds, patientId, ct);
+    )
+    {
+        return packs.ListPatientPacksForClinicsAsync(clinicIds, patientId, ct);
+    }
 
     public Task<PatientSessionPackView> AdjustPackAsync(
         ClinicContext context,
         Guid packId,
         AdjustSessionPack request,
         CancellationToken ct
-    ) => packs.AdjustPackAsync(context, packId, request, ct);
+    )
+    {
+        return packs.AdjustPackAsync(context, packId, request, ct);
+    }
 
     public Task<SettleWithPackResponse> SettleAppointmentWithPackAsync(
         ClinicContext context,
@@ -49,5 +64,8 @@ public sealed class SessionPacksApplicationService(ISessionPacksRepository packs
         Guid? packId,
         string? idempotencyKey,
         CancellationToken ct
-    ) => packs.SettleAppointmentWithPackAsync(context, appointmentId, packId, idempotencyKey, ct);
+    )
+    {
+        return packs.SettleAppointmentWithPackAsync(context, appointmentId, packId, idempotencyKey, ct);
+    }
 }

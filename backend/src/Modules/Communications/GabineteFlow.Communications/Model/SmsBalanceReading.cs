@@ -5,7 +5,10 @@ internal sealed class SmsBalanceReading
 {
     private SmsBalanceReading() { }
 
-    public SmsBalanceReading(Guid organizationId) => OrganizationId = organizationId;
+    public SmsBalanceReading(Guid organizationId)
+    {
+        OrganizationId = organizationId;
+    }
 
     public Guid OrganizationId { get; private set; }
     public string? AccountRevision { get; private set; }

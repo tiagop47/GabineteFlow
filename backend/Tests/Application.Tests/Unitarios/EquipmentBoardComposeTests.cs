@@ -78,13 +78,29 @@ public sealed class EquipmentBoardComposeTests
         EquipmentBoardMachineRow machine,
         EquipmentBoardSessionRow[] sessions,
         DateTimeOffset now
-    ) => EquipmentBoardService.Compose(machine, sessions, sessions, now, null, _ => true);
+    )
+    {
+        return EquipmentBoardService.Compose(machine, sessions, sessions, now, null, _ => true);
+    }
 
-    private static EquipmentBoardMachineRow Machine() =>
-        new(Guid.NewGuid(), "Solário", true, false, 5, null, Guid.NewGuid(), "Solário 20 min", 20);
+    private static EquipmentBoardMachineRow Machine()
+    {
+        return new EquipmentBoardMachineRow(
+            Guid.NewGuid(),
+            "Solário",
+            true,
+            false,
+            5,
+            null,
+            Guid.NewGuid(),
+            "Solário 20 min",
+            20
+        );
+    }
 
-    private static EquipmentBoardSessionRow Session(Guid machine, int start, int end, int busyUntil) =>
-        new(
+    private static EquipmentBoardSessionRow Session(Guid machine, int start, int end, int busyUntil)
+    {
+        return new EquipmentBoardSessionRow(
             Guid.NewGuid(),
             machine,
             Practitioner,
@@ -95,4 +111,5 @@ public sealed class EquipmentBoardComposeTests
             "Solário 20 min",
             AppointmentStatus.Scheduled
         );
+    }
 }

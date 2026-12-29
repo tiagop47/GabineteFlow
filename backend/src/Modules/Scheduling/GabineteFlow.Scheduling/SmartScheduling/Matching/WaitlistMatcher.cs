@@ -18,22 +18,33 @@ public sealed class WaitlistMatcher
         ArgumentNullException.ThrowIfNull(vacancy);
         ArgumentNullException.ThrowIfNull(candidates);
         if (context.ActiveModules is null || !context.ActiveModules.Contains(SmartSchedulingModule.Code))
+        {
             throw new SmartSchedulingAccessException("ModuleNotLicensed");
+        }
+
         if (
             context.OrganizationId == Guid.Empty
             || vacancy.OrganizationId != context.OrganizationId
             || context.AuthorizedClinicIds is null
             || !context.AuthorizedClinicIds.Contains(vacancy.ClinicId)
-            || context.RestrictedPractitionerId is Guid own && own != vacancy.PractitionerId
+            || (context.RestrictedPractitionerId is Guid own && own != vacancy.PractitionerId)
         )
+        {
             throw new SmartSchedulingAccessException("AgendaAccessDenied");
+        }
+
         Rules.Identifier(vacancy.ClinicId, "Gabinete");
         Rules.Identifier(vacancy.ServiceId, "Servi\u00e7o");
         Rules.Identifier(vacancy.PractitionerId, "Profissional");
         if (vacancy.EndsAt <= vacancy.StartsAt || limit is < 1 or > 100)
+        {
             throw new DomainException("Indique uma vaga v\u00e1lida e um limite entre 1 e 100.");
+        }
+
         if (vacancy.StartsAt < now)
+        {
             return [];
+        }
 
         return candidates
             .Where(candidate =>
@@ -78,7 +89,7 @@ public sealed class WaitlistMatcher
         return start is DateTimeOffset instant
             ? new RankedMatch(
                 candidate.RequestedAt,
-                new(candidate.EntryId, candidate.PatientId, instant, instant + duration)
+                new WaitlistMatch(candidate.EntryId, candidate.PatientId, instant, instant + duration)
             )
             : null;
     }

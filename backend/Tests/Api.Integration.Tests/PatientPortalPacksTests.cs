@@ -9,6 +9,7 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling.Availability;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,41 +43,43 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
 
         // Visible packs of the bound patient: soon-expiring, later-expiring and without expiry.
         var soonArticle = await Article(staff, "Pack Portal Cedo");
-        await Template(staff, soonArticle, sessionCount: 4, validityDays: 1, serviceId: s.Service);
+        await Template(staff, soonArticle, 4, 1, s.Service);
         Assert.Equal(HttpStatusCode.Created, (await Sell(staff, soonArticle, patientId)).StatusCode);
 
         var laterArticle = await Article(staff, "Pack Portal Tarde");
-        await Template(staff, laterArticle, sessionCount: 3, validityDays: 30);
+        await Template(staff, laterArticle, 3, 30);
         Assert.Equal(HttpStatusCode.Created, (await Sell(staff, laterArticle, patientId)).StatusCode);
 
         var openArticle = await Article(staff, "Pack Portal Sem Validade");
-        await Template(staff, openArticle, sessionCount: 2);
+        await Template(staff, openArticle, 2);
         Assert.Equal(HttpStatusCode.Created, (await Sell(staff, openArticle, patientId)).StatusCode);
 
         // Excluded: consumed, expired, voided, another patient's and another clinic's packs.
         var consumedArticle = await Article(staff, "Pack Portal Consumido");
-        await Template(staff, consumedArticle, sessionCount: 1);
+        await Template(staff, consumedArticle, 1);
         Assert.Equal(HttpStatusCode.Created, (await Sell(staff, consumedArticle, patientId)).StatusCode);
         await AdjustToZeroAsync(staff, patientId, "Pack Portal Consumido");
 
         var expiredArticle = await Article(staff, "Pack Portal Expirado");
-        await Template(staff, expiredArticle, sessionCount: 5, validityDays: 1);
+        await Template(staff, expiredArticle, 5, 1);
         Assert.Equal(HttpStatusCode.Created, (await Sell(staff, expiredArticle, patientId)).StatusCode);
         await ExpirePackAsync(staff, patientId, "Pack Portal Expirado");
 
         var voidedArticle = await Article(staff, "Pack Portal Anulado");
-        await Template(staff, voidedArticle, sessionCount: 5);
+        await Template(staff, voidedArticle, 5);
         var voidedSale = await Sell(staff, voidedArticle, patientId);
         Assert.Equal(HttpStatusCode.Created, voidedSale.StatusCode);
         var voidedSaleId = (await voidedSale.Content.ReadFromJsonAsync<JsonElement>())
             .GetProperty("id")
             .GetGuid();
         using (var voided = await Void(staff, voidedSaleId))
+        {
             Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        }
 
         var otherPatient = await NewPatient(staff, "Outra Pessoa Portal");
         var foreignArticle = await Article(staff, "Pack Portal Alheio");
-        await Template(staff, foreignArticle, sessionCount: 6);
+        await Template(staff, foreignArticle, 6);
         Assert.Equal(HttpStatusCode.Created, (await Sell(staff, foreignArticle, otherPatient)).StatusCode);
 
         await AddClinicBPackAsync(patientId);
@@ -131,7 +134,10 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
                 new ChangeActive(false, record!.Version)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, archived.StatusCode);
+        }
+
         using var afterArchive = await visitor.GetAsync($"/api/public/patient-portal/{s.Slug}/packs");
         Assert.Equal(HttpStatusCode.OK, afterArchive.StatusCode);
         Assert.Empty((await afterArchive.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray());
@@ -187,7 +193,7 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
             }
         );
         var article = await Article(staff, "Pack Reatribuído");
-        await Template(staff, article, sessionCount: 5);
+        await Template(staff, article, 5);
         Assert.Equal(HttpStatusCode.Created, (await Sell(staff, article, otherPatient)).StatusCode);
 
         var pending = await PendingRequestAsync(staff, submittedPatient);
@@ -220,7 +226,7 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
         var patientId = await BindOwnerToPatientAsync(s, ownerId, patientEmail);
 
         var article = await Article(staff, "Pack Portal Maiúsculas");
-        await Template(staff, article, sessionCount: 3);
+        await Template(staff, article, 3);
         Assert.Equal(HttpStatusCode.Created, (await Sell(staff, article, patientId)).StatusCode);
 
         using var response = await visitor.GetAsync($"/api/public/patient-portal/{s.Slug}/packs");
@@ -241,7 +247,7 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
         var patientId = await BindOwnerToPatientAsync(s, ownerId, email);
 
         var article = await Article(staff, "Pack Portal Anonimizado");
-        await Template(staff, article, sessionCount: 5);
+        await Template(staff, article, 5);
         var sale = await Sell(staff, article, patientId);
         Assert.Equal(HttpStatusCode.Created, sale.StatusCode);
         var saleId = (await sale.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -321,7 +327,11 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
             })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
 
         // The licensed slug issues the portal cookie; the unlicensed one is indistinguishable 404.
@@ -341,7 +351,10 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
         Assert.Equal(HttpStatusCode.NotFound, packs.StatusCode);
     }
 
-    private HttpClient Anonymous() => fixture.Client();
+    private HttpClient Anonymous()
+    {
+        return fixture.Client();
+    }
 
     private static async Task<(Guid Id, int Version)> PendingRequestAsync(HttpClient staff, Guid patientId)
     {
@@ -373,6 +386,7 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
             var identity = scope.ServiceProvider.GetRequiredService<IPatientPortalIdentity>();
             Assert.True(await identity.IssueLinkAsync(fixture.ClinicId, email, token, default));
         }
+
         using var redeem = await Send(
             visitor,
             HttpMethod.Post,
@@ -530,7 +544,10 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
 
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         var practitionerId = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Packs {marker}");
         using (
             var hours = await Send(
@@ -545,7 +562,9 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        }
 
         var slug = "packs-" + marker;
         var currentSettings = await staff.GetAsync("/api/online-booking/settings");
@@ -561,7 +580,9 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
                 new SaveOnlineBookingSettings(true, slug, 1, 30, [serviceId], null, settingsVersion)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, putSettings.StatusCode);
+        }
 
         using var visitor = Anonymous();
         var slots = await visitor.GetFromJsonAsync<JsonElement[]>(
@@ -570,7 +591,7 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
         Assert.NotNull(slots);
         var starts = slots.Select(x => x.GetProperty("startsAt").GetDateTimeOffset()).Order().ToArray();
         Assert.NotEmpty(starts);
-        return new(staff, slug, serviceId, practitionerId, day, starts);
+        return new BookingSetup(staff, slug, serviceId, practitionerId, day, starts);
     }
 
     private async Task<HttpClient> Login()
@@ -593,11 +614,14 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
         return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private static async Task<Guid> NewPatient(HttpClient client, string name) =>
-        await CreatedId(client, "/api/patients", new { name, phone = (string?)null });
+    private static async Task<Guid> NewPatient(HttpClient client, string name)
+    {
+        return await CreatedId(client, "/api/patients", new { name, phone = (string?)null });
+    }
 
-    private static async Task<Guid> Article(HttpClient client, string name) =>
-        await CreatedId(
+    private static async Task<Guid> Article(HttpClient client, string name)
+    {
+        return await CreatedId(
             client,
             "/api/articles",
             new
@@ -608,6 +632,7 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
                 kind = "Product",
             }
         );
+    }
 
     private static async Task Template(
         HttpClient client,
@@ -632,8 +657,9 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
-    private static Task<HttpResponseMessage> Sell(HttpClient client, Guid article, Guid patientId) =>
-        Send(
+    private static Task<HttpResponseMessage> Sell(HttpClient client, Guid article, Guid patientId)
+    {
+        return Send(
             client,
             HttpMethod.Post,
             "/api/sales",
@@ -645,9 +671,12 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
             },
             Guid.NewGuid().ToString("N")
         );
+    }
 
-    private static Task<HttpResponseMessage> Void(HttpClient client, Guid sale) =>
-        Send(client, HttpMethod.Post, $"/api/sales/{sale}/void", new { reason = "Anulação de teste" });
+    private static Task<HttpResponseMessage> Void(HttpClient client, Guid sale)
+    {
+        return Send(client, HttpMethod.Post, $"/api/sales/{sale}/void", new { reason = "Anulação de teste" });
+    }
 
     private static async Task<HttpResponseMessage> Send(
         HttpClient client,
@@ -663,7 +692,10 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
         };
         request.Headers.Add("X-CSRF-TOKEN", await CsrfTokenAsync(client, url));
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         return await client.SendAsync(request);
     }
 
@@ -679,9 +711,12 @@ public sealed class PatientPortalPacksTests(PostgresFixture fixture) : IClassFix
             {
                 var view = await session.Content.ReadFromJsonAsync<PatientPortalSessionView>();
                 if (!string.IsNullOrEmpty(view?.Token))
+                {
                     return view.Token;
+                }
             }
         }
+
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
         return csrf.GetProperty("token").GetString();
     }

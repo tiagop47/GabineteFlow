@@ -34,11 +34,12 @@ public sealed class IntegrationIsolationTests
         repository.Organizations.AddRange([orgA, orgB]);
         repository.Establishments.AddRange([estA, estB]);
         repository.IntegrationConnections.Add(connection);
-        repository.EstablishmentIntegrations.Add(new(estB.Id, connection.Id));
+        repository.EstablishmentIntegrations.Add(new EstablishmentIntegration(estB.Id, connection.Id));
         var service = new AdminApplicationService(repository, TimeProvider.System);
 
-        Task Configure() =>
-            provider switch
+        Task Configure()
+        {
+            return provider switch
             {
                 IntegrationProvider.Xd => service.ConfigureXdIntegrationAsync(
                     "operator",
@@ -58,6 +59,8 @@ public sealed class IntegrationIsolationTests
                 ),
                 _ => throw new InvalidOperationException("Unexpected provider"),
             };
+        }
+
         await Assert.ThrowsAsync<AdminConflictException>(Configure);
 
         Assert.Same(connection, Assert.Single(repository.IntegrationConnections));

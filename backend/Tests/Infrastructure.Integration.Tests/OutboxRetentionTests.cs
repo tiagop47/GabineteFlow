@@ -22,7 +22,7 @@ public sealed class OutboxRetentionTests(PostgresFixture fixture) : IClassFixtur
                 new Dictionary<string, string?> { ["Retention:OutboxDays"] = days.ToString() }
             )
             .Build();
-        return new(
+        return new OutboxRetention(
             fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
             config,
             clock.Object,
@@ -42,7 +42,10 @@ public sealed class OutboxRetentionTests(PostgresFixture fixture) : IClassFixtur
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         // Technical fixtures only; distinct synthetic HMAC values avoid recipient cooldown conflicts.
         for (var i = 0; i < 5001; i++)
+        {
             AddReservation(db, organization, "sms", cutoff.AddDays(-1));
+        }
+
         var boundary = await Reserve(db, organization, "sms", cutoff);
         var recent = await Reserve(db, organization, "sms", Now.AddDays(-2));
         var blocked = await Reserve(db, organization, "sms", cutoff.AddDays(-1), Now.AddMinutes(1));
@@ -73,7 +76,7 @@ public sealed class OutboxRetentionTests(PostgresFixture fixture) : IClassFixtur
         var other = Guid.NewGuid();
         var clinic = new Clinic(Guid.NewGuid(), "Retention fixture");
         db.Clinics.Add(clinic);
-        db.ClinicOrganizations.Add(new(clinic.Id, organization));
+        db.ClinicOrganizations.Add(new ClinicOrganization(clinic.Id, organization));
         await db.SaveChangesAsync();
         var message = OutboxMessage.Create(
             clinic.Id,
@@ -87,9 +90,15 @@ public sealed class OutboxRetentionTests(PostgresFixture fixture) : IClassFixtur
             createdAt: Now.AddDays(-500)
         );
         if (status == OutboxMessageStatus.Processing)
+        {
             message.MarkProcessing();
+        }
+
         if (status == OutboxMessageStatus.Unknown)
+        {
             message.MarkUnknown("Fixture timeout");
+        }
+
         db.Set<OutboxMessage>().Add(message);
         await db.SaveChangesAsync();
         var kept = await Reserve(db, organization, "sms", Now.AddDays(-450));
@@ -161,7 +170,7 @@ public sealed class OutboxRetentionTests(PostgresFixture fixture) : IClassFixtur
     {
         var clinic = new Clinic(Guid.NewGuid(), "Retention fixture");
         db.Clinics.Add(clinic);
-        db.ClinicOrganizations.Add(new(clinic.Id, organization));
+        db.ClinicOrganizations.Add(new ClinicOrganization(clinic.Id, organization));
         var message = OutboxMessage.Create(
             clinic.Id,
             organization,

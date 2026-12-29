@@ -13,8 +13,9 @@ internal static class AppointmentPaymentClaim
         Guid patientId,
         decimal amount,
         CancellationToken ct
-    ) =>
-        ExecuteClaimAsync(
+    )
+    {
+        return ExecuteClaimAsync(
             EligibleAppointments(db, clinic, appointmentId)
                 .Where(x =>
                     // An approval may move the request to another patient between the read and this claim.
@@ -28,30 +29,35 @@ internal static class AppointmentPaymentClaim
                 ),
             ct
         );
+    }
 
     internal static Task<bool> TryClaimForSessionPackAsync(
         ApplicationDbContext db,
         Guid clinic,
         Guid appointmentId,
         CancellationToken ct
-    ) =>
-        ExecuteClaimAsync(
+    )
+    {
+        return ExecuteClaimAsync(
             EligibleAppointments(db, clinic, appointmentId).Where(x => x.ExpectedPrice > 0),
             ct
         );
+    }
 
     private static IQueryable<Appointment> EligibleAppointments(
         ApplicationDbContext db,
         Guid clinic,
         Guid appointmentId
-    ) =>
-        db.Appointments.Where(x =>
+    )
+    {
+        return db.Appointments.Where(x =>
             x.ClinicId == clinic
             && x.Id == appointmentId
             && !x.PaymentRecorded
             && !x.PendingApproval
             && x.Status != AppointmentStatus.Cancelled
         );
+    }
 
     private static async Task<bool> ExecuteClaimAsync(IQueryable<Appointment> eligible, CancellationToken ct)
     {

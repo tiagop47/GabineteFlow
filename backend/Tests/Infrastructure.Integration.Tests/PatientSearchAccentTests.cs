@@ -7,8 +7,12 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed class PatientSearchAccentTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
-    private ApplicationDbContext Database() =>
-        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options);
+    private ApplicationDbContext Database()
+    {
+        return new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+    }
 
     [PostgresTheory]
     [InlineData("Joao")]

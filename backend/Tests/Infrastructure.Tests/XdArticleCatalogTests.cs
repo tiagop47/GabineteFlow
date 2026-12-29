@@ -13,7 +13,10 @@ public sealed class XdArticleCatalogTests
         decimal? tax = 23m,
         int type = 0,
         string? name = "Artigo"
-    ) => new(key, name, price, tax, type, family, false);
+    )
+    {
+        return new XdArticleRow(key, name, price, tax, type, family, false);
+    }
 
     private static readonly XdFamilyRow[] Families =
     [
@@ -113,8 +116,10 @@ public sealed class XdArticleCatalogTests
     }
 
     [Fact]
-    public void Duplicate_external_keys_fail_closed_instead_of_choosing_a_row() =>
+    public void Duplicate_external_keys_fail_closed_instead_of_choosing_a_row()
+    {
         Assert.Throws<XdUnavailableException>(() =>
             XdArticleCatalogMapper.Map(Guid.NewGuid(), Families, [Item("A"), Item("a")])
         );
+    }
 }

@@ -18,7 +18,7 @@ public sealed class UnlimitedLeaderProvisioningTests(PostgresFixture fixture) : 
         var application = new AdminApplicationService(repository, TimeProvider.System);
         var organization = await application.CreateOrganizationAsync(
             "actor",
-            new("Organização de teste", null, null, "Sede", "Europe/Lisbon"),
+            new CreateOrganizationRequest("Organização de teste", null, null, "Sede", "Europe/Lisbon"),
             default
         );
         var subscription = await db.Subscriptions.SingleAsync(x => x.OrganizationId == organization.Id);
@@ -30,7 +30,7 @@ public sealed class UnlimitedLeaderProvisioningTests(PostgresFixture fixture) : 
             "actor",
             organization.Id,
             establishment.Id,
-            new("existing-user", EstablishmentRole.Reception),
+            new AssociateUserRequest("existing-user", EstablishmentRole.Reception),
             default
         );
 
@@ -59,7 +59,7 @@ public sealed class AdminReadQueryTests(PostgresFixture fixture) : IClassFixture
         var application = new AdminApplicationService(repository, TimeProvider.System);
         var organization = await application.CreateOrganizationAsync(
             "actor",
-            new("Organização de teste", null, null, "Sede", "Europe/Lisbon", null),
+            new CreateOrganizationRequest("Organização de teste", null, null, "Sede", "Europe/Lisbon", null),
             default
         );
         var accounts = new ClinicAccountService(db, TimeProvider.System);
@@ -70,7 +70,7 @@ public sealed class AdminReadQueryTests(PostgresFixture fixture) : IClassFixture
             "actor",
             organization.Id,
             establishment.Id,
-            new(user.UserId, EstablishmentRole.Reception),
+            new AssociateUserRequest(user.UserId, EstablishmentRole.Reception),
             default
         );
         var queries = new AdminReadService(repository);
@@ -99,19 +99,25 @@ public sealed class AdminReadQueryTests(PostgresFixture fixture) : IClassFixture
             "actor",
             organization.Id,
             user.UserId,
-            new(false, leader.Version),
+            new SetLeader(false, leader.Version),
             default
         );
         Assert.NotNull(stopped);
         Assert.False(stopped.Active);
         Assert.Null(
-            await leaders.SetAsync("actor", organization.Id, user.UserId, new(true, leader.Version), default)
+            await leaders.SetAsync(
+                "actor",
+                organization.Id,
+                user.UserId,
+                new SetLeader(true, leader.Version),
+                default
+            )
         );
         var restored = await leaders.SetAsync(
             "actor",
             organization.Id,
             user.UserId,
-            new(true, stopped.Version),
+            new SetLeader(true, stopped.Version),
             default
         );
         Assert.NotNull(restored);

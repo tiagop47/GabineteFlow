@@ -26,17 +26,17 @@ public sealed class CommercialCatalogTests
         );
         repo.Subscriptions.Add(sub);
         repo.SubscriptionModules.Add(
-            new(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, now)
+            new SubscriptionModule(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, now)
         );
         var service = new SubscriptionAdminService(repo, repo, repo, TimeProvider.System);
         await Assert.ThrowsAsync<AdminDomainException>(() =>
-            service.AssignModuleAsync("actor", org, new("Invented"), default)
+            service.AssignModuleAsync("actor", org, new AssignModuleRequest("Invented"), default)
         );
         await Assert.ThrowsAsync<AdminDomainException>(() =>
-            service.AssignModuleAsync("actor", org, new("Sms"), default)
+            service.AssignModuleAsync("actor", org, new AssignModuleRequest("Sms"), default)
         );
         Assert.Single(repo.SubscriptionModules);
-        await service.AssignModuleAsync("actor", org, new("communications"), default);
+        await service.AssignModuleAsync("actor", org, new AssignModuleRequest("communications"), default);
         Assert.True(
             ModuleCatalog.IsLicensed(
                 repo.SubscriptionModules.Where(m => m.Active).Select(m => m.ModuleCode),

@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -25,17 +26,18 @@ public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : 
                             ? appointment.ProposalExpiresAt > now && appointment.ProposedEndsAt > now
                             : appointment.OnlineRequestExpiresAt > now
                                 && appointment.EndsAt > now
-                                && appointment.StartsAt
-                                    > now.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                                && appointment.StartsAt > now.AddMinutes(-Rules.MaxDurationMinutes)
                     ),
                 ct
             );
     }
 
-    public Task<int> CountXdContactIssuesAsync(Guid clinicId, CancellationToken ct) =>
-        db
+    public Task<int> CountXdContactIssuesAsync(Guid clinicId, CancellationToken ct)
+    {
+        return db
             .XdContactStates.AsNoTracking()
             .CountAsync(x => x.ClinicId == clinicId && x.Issue != XdContactIssue.None, ct);
+    }
 
     public async Task<TodayExpiringPacks> GetExpiringPacksAsync(
         Guid clinicId,
@@ -91,7 +93,9 @@ public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : 
     )
     {
         if (appointmentIds.Count == 0)
+        {
             return new Dictionary<Guid, TodayPreIntakeFlags>();
+        }
 
         var flags =
             from appointment in db.Appointments.AsNoTracking()

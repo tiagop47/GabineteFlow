@@ -24,8 +24,8 @@ public interface IXdCustomerLinkRepository
     );
 
     /// <summary>
-    /// Links a patient to an XD customer. Repeating the same link is a no-op; a patient already linked to
-    /// another customer, or a customer already linked elsewhere, throws <c>ConflictException</c>.
+    ///     Links a patient to an XD customer. Repeating the same link is a no-op; a patient already linked to
+    ///     another customer, or a customer already linked elsewhere, throws <c>ConflictException</c>.
     /// </summary>
     Task LinkCustomerAsync(ExternalCustomerReference reference, string actor, CancellationToken ct);
 
@@ -48,8 +48,8 @@ public interface IXdCustomerLinkRepository
     Task SaveXdContactStatesAsync(IReadOnlyCollection<XdContactState> states, CancellationToken ct);
 
     /// <summary>
-    /// Copies a value from the XD to the record, with its state, unless reception changed the record
-    /// meanwhile; then nothing is saved and the next pass decides again.
+    ///     Copies a value from the XD to the record, with its state, unless reception changed the record
+    ///     meanwhile; then nothing is saved and the next pass decides again.
     /// </summary>
     Task<bool> ApplyXdContactAsync(
         ClinicContext context,

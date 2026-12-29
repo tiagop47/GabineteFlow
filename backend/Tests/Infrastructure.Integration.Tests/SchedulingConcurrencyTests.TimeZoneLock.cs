@@ -213,7 +213,7 @@ public sealed partial class SchedulingConcurrencyTests
                 x.ClinicId == clinicId
                 && x.PatientId == patientId
                 && x.StartsAt == slot
-                && x.Status == GabineteFlow.Domain.Enums.AppointmentStatus.Scheduled
+                && x.Status == Domain.Enums.AppointmentStatus.Scheduled
             )
         );
     }

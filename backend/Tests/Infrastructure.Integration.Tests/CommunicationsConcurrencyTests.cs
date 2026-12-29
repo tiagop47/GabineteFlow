@@ -49,9 +49,15 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
     {
         private long ticks = now.UtcTicks;
 
-        public void Set(DateTimeOffset value) => Interlocked.Exchange(ref ticks, value.UtcTicks);
+        public void Set(DateTimeOffset value)
+        {
+            Interlocked.Exchange(ref ticks, value.UtcTicks);
+        }
 
-        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow()
+        {
+            return new DateTimeOffset(Interlocked.Read(ref ticks), TimeSpan.Zero);
+        }
     }
 
     private sealed class ThrowingAccountSource : ISmsAccountSource
@@ -59,15 +65,23 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
         public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => throw new InvalidOperationException("Chave Data Protection indisponível (teste).");
+        )
+        {
+            throw new InvalidOperationException("Chave Data Protection indisponível (teste).");
+        }
     }
 
     private sealed class AllLicensed : ICommunicationsLicensing
     {
-        public Task<bool> IsLicensedAsync(Guid organizationId, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> IsLicensedAsync(Guid organizationId, CancellationToken ct)
+        {
+            return Task.FromResult(true);
+        }
 
-        public Task<bool> IsChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct) =>
-            Task.FromResult(true);
+        public Task<bool> IsChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct)
+        {
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class ControllableSmsGateway : ISmsGateway, ISmsBalanceReader
@@ -77,10 +91,12 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
         public Func<CancellationToken, Task<(int? Credits, string? Error)>>? OnReadBalanceAsync { get; set; }
         public ConcurrentBag<Guid> ReconciledIds { get; } = [];
 
-        public Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct) =>
-            OnSendAsync is not null
+        public Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct)
+        {
+            return OnSendAsync is not null
                 ? OnSendAsync(message, ct)
                 : Task.FromResult(new GatewayResult(DeliveryOutcome.Accepted, "ext-" + message.MessageId));
+        }
 
         public Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct)
         {
@@ -90,16 +106,20 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                 : Task.FromResult(new GatewayResult(DeliveryOutcome.Accepted, "event:" + messageId));
         }
 
-        public Task<(int? Credits, string? Error)> ReadBalanceAsync(CancellationToken ct) =>
-            OnReadBalanceAsync is not null
+        public Task<(int? Credits, string? Error)> ReadBalanceAsync(CancellationToken ct)
+        {
+            return OnReadBalanceAsync is not null
                 ? OnReadBalanceAsync(ct)
                 : Task.FromResult<(int?, string?)>((10, null));
+        }
     }
 
     private sealed class FakeEmailGateway : IEmailGateway
     {
-        public Task<GatewayResult> SendAsync(EmailSubmission message, CancellationToken ct) =>
-            Task.FromResult(new GatewayResult(DeliveryOutcome.Accepted, "email-" + message.MessageId));
+        public Task<GatewayResult> SendAsync(EmailSubmission message, CancellationToken ct)
+        {
+            return Task.FromResult(new GatewayResult(DeliveryOutcome.Accepted, "email-" + message.MessageId));
+        }
     }
 
     [PostgresFact]
@@ -154,6 +174,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                 claim.Parameters.AddWithValue(reminderId);
                 Assert.Equal(1, await claim.ExecuteNonQueryAsync());
             }
+
             // Hold lock across barrier so Connection A's WithdrawPending races directly with the claim/accept.
             barrier.SignalAndWait(TimeSpan.FromSeconds(10));
             await using (
@@ -171,6 +192,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                 accept.Parameters.AddWithValue(reminderId);
                 Assert.Equal(1, await accept.ExecuteNonQueryAsync());
             }
+
             await tx.CommitAsync();
         });
 
@@ -220,7 +242,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
     {
         var (_, clinic, appointment, reminderId, _) = await SeedAppointmentWithReminderAsync(
             "+351912100002",
-            email: "utente-email@example.invalid"
+            "utente-email@example.invalid"
         );
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
@@ -236,17 +258,17 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
             db.Set<MessageTemplate>().Add(emailTemplate);
             var settings = await db.Set<CommunicationSettings>().SingleAsync(x => x.ClinicId == clinic);
             settings.Change(
-                smsEnabled: true,
-                emailEnabled: true,
-                smsSender: "Gabinete",
-                confirmationTemplateId: settings.ConfirmationTemplateId,
-                reminderTemplateId: settings.ReminderTemplateId,
-                reminderHoursBefore: 24,
-                rescheduleTemplateId: emailTemplate.Id,
-                cancellationTemplateId: settings.CancellationTemplateId,
-                quietHoursStart: null,
-                quietHoursEnd: null,
-                now: DateTimeOffset.UtcNow
+                true,
+                true,
+                "Gabinete",
+                settings.ConfirmationTemplateId,
+                settings.ReminderTemplateId,
+                24,
+                emailTemplate.Id,
+                settings.CancellationTemplateId,
+                null,
+                null,
+                DateTimeOffset.UtcNow
             );
             await db.SaveChangesAsync();
         }
@@ -266,7 +288,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                 }
             )
             .Build();
-        var accounts = new SmsAccountConfiguration(baseline, storedAccounts: true);
+        var accounts = new SmsAccountConfiguration(baseline, true);
         var delivery = new DeliveryConfiguration(accounts);
         var services = new ServiceCollection();
         services.AddSingleton(accounts);
@@ -675,6 +697,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                 msg.MarkUnknown("timeout");
                 db.Set<OutboxMessage>().Add(msg);
             }
+
             await db.SaveChangesAsync();
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"""
@@ -758,11 +781,11 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                     default
                 );
             }
-            catch (GabineteFlow.Domain.Exceptions.StaleVersionException)
+            catch (Domain.Exceptions.StaleVersionException)
             {
                 // Expected if AnonymizeAsync committed first.
             }
-            catch (GabineteFlow.Domain.Exceptions.DomainException)
+            catch (Domain.Exceptions.DomainException)
             {
                 // Expected if UpdateAsync observed the anonymized/inactive patient.
             }
@@ -884,8 +907,10 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                         // Stale worker concludes Rejected AFTER Worker B already accepted and settled the row.
                         return new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "stale_no_event");
                     }
-                    return new GatewayResult(DeliveryOutcome.Accepted, MessageId: "event:won");
+
+                    return new GatewayResult(DeliveryOutcome.Accepted, "event:won");
                 }
+
                 return new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "confirmed_rejected");
             },
         };
@@ -962,6 +987,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
             Assert.Equal(OutboxMessageStatus.Failed, row.Status);
             Assert.Equal(t0.AddHours(2), row.FailedAt);
         }
+
         var rejectedLedger = (await credits.LedgerAsync(organization, 100, default))
             .Where(x => x.MessageId == rejectedId)
             .ToList();
@@ -1152,7 +1178,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
         );
 
         Assert.Equal(5, await credits.AdjustAsync("operador", organization, 5, "Teste", requestId, default));
-        await Assert.ThrowsAsync<GabineteFlow.Domain.Exceptions.ConflictException>(() =>
+        await Assert.ThrowsAsync<Domain.Exceptions.ConflictException>(() =>
             credits.AdjustAsync("operador", organization, -5, "Teste", requestId, default)
         );
         Assert.Equal(7, await credits.BalanceAsync(organization, default));
@@ -1212,8 +1238,9 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
         Assert.Equal("accepted-19", sent.ExternalMessageId);
     }
 
-    private WebApplicationFactory<Program> CreateDispatchFactory(ControllableSmsGateway sms, string phone) =>
-        fixture.Factory.WithWebHostBuilder(builder =>
+    private WebApplicationFactory<Program> CreateDispatchFactory(ControllableSmsGateway sms, string phone)
+    {
+        return fixture.Factory.WithWebHostBuilder(builder =>
         {
             builder.UseSetting(
                 "Communications:RecipientHashKey",
@@ -1239,6 +1266,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                 services.AddSingleton<IEmailGateway, FakeEmailGateway>();
             });
         });
+    }
 
     private async Task<Guid> EnsureOrganizationAsync(Guid organizationId)
     {
@@ -1253,6 +1281,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
             );
             await admin.SaveChangesAsync();
         }
+
         return organizationId;
     }
 
@@ -1303,7 +1332,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
         db.Set<CommunicationSettings>().Add(settings);
         var service = new Service(clinic, "Fisioterapia", 30, 20);
         var practitioner = new Practitioner(clinic, "Dra. Marta");
-        var patient = new Patient(org, "Paciente Teste", now, email: email, phone: phone);
+        var patient = new Patient(org, "Paciente Teste", now, email, phone);
         db.AddRange(service, practitioner, patient);
         var appointment = Appointment.Schedule(
             clinic,
@@ -1338,6 +1367,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
             db.Set<OutboxMessage>().Add(reminder);
             reminderId = reminder.Id;
         }
+
         await db.SaveChangesAsync();
         return (org, clinic, appointment, reminderId, template.Id);
     }

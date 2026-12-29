@@ -49,7 +49,10 @@ public sealed class PlatformErrorRetentionTests
                 {
                     var error = new PlatformError("Fixture", "Exception", null, "/fixture", "GET");
                     if (i % 2 == 0)
+                    {
                         error.MarkAsResolved("fixture", null);
+                    }
+
                     db.Add(error);
                     db.Entry(error).Property(x => x.CreatedAt).CurrentValue = now.AddDays(-16);
                     return error;

@@ -77,11 +77,16 @@ public sealed class SaleRecoveryTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(null)]
-    public async Task Empty_keys_are_rejected_before_reading(string? key) => await InvalidKey(key!);
+    public async Task Empty_keys_are_rejected_before_reading(string? key)
+    {
+        await InvalidKey(key!);
+    }
 
     [Fact]
-    public async Task Overlong_keys_are_rejected_before_reading() =>
+    public async Task Overlong_keys_are_rejected_before_reading()
+    {
         await InvalidKey(new string('k', Sale.MaxIdempotencyKeyLength + 1));
+    }
 
     private static async Task InvalidKey(string key)
     {
@@ -95,7 +100,8 @@ public sealed class SaleRecoveryTests
         NoSaleWritten(store);
     }
 
-    private static void NoSaleWritten(Mock<ISalesRepository> store) =>
+    private static void NoSaleWritten(Mock<ISalesRepository> store)
+    {
         store.Verify(
             x =>
                 x.AddSaleAsync(
@@ -107,4 +113,5 @@ public sealed class SaleRecoveryTests
                 ),
             Times.Never
         );
+    }
 }

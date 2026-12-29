@@ -12,13 +12,15 @@ public sealed partial class OnlineBookingTests
     [PostgresFact]
     public async Task Approving_with_an_existing_patient_keeps_the_online_patient_with_a_sold_pack_active()
     {
-        var setup = await Configure(practitioners: 1);
+        var setup = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), setup.Slug, PortalEmail());
         const string phone = "917000063";
         var existing = await NewPatient(setup.Staff, "Cliente Habitual Pack", phone);
         var slot = (await Slots(visitor, setup, null))[0];
         using (var created = await Request(visitor, setup, slot, null, phone))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
 
         var request = Assert.Single(await PendingFrom(setup, phone));
         var provisional = request.GetProperty("patientId").GetGuid();
@@ -78,7 +80,7 @@ public sealed partial class OnlineBookingTests
                 method = "Card",
                 items = new[] { new { articleId, quantity = 1 } },
             },
-            key: Guid.NewGuid().ToString("N")
+            Guid.NewGuid().ToString("N")
         );
         Assert.Equal(HttpStatusCode.Created, sale.StatusCode);
     }

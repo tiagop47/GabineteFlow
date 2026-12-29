@@ -19,14 +19,18 @@ public sealed class PatientPortalEquipmentService(
     )
     {
         if (string.IsNullOrWhiteSpace(portalOwnerId) || string.IsNullOrWhiteSpace(verifiedEmail))
+        {
             throw new UnauthorizedAccessException();
+        }
 
         var settings =
             await configuration.GetSettingsAsync(target.ClinicId, ct) ?? throw new NotFoundException();
         var machines = await catalog.ListPublishedEquipmentForBookingAsync(target.ClinicId, ct);
         var now = clock.GetUtcNow();
         if (machines.Count == 0)
-            return new([], now);
+        {
+            return new PatientPortalEquipmentResponse([], now);
+        }
 
         var report = await utilization.GetForPortalAsync(
             target.ClinicId,
@@ -46,14 +50,16 @@ public sealed class PatientPortalEquipmentService(
         foreach (var entry in machines)
         {
             if (!equipmentById.TryGetValue(entry.Id, out var equipment))
+            {
                 continue;
+            }
 
             decimal? percent =
                 !equipment.InMaintenance && equipment.UtilizationPercent is { } usage
                     ? (decimal)Math.Clamp(usage, 0, 100)
                     : null;
             items.Add(
-                new(
+                new PatientPortalEquipmentItem(
                     entry.Id,
                     entry.Name,
                     string.IsNullOrWhiteSpace(equipment.PublicDescription)
@@ -75,7 +81,7 @@ public sealed class PatientPortalEquipmentService(
             );
         }
 
-        return new(
+        return new PatientPortalEquipmentResponse(
             items
                 .OrderBy(x => x.InMaintenance)
                 .ThenBy(x =>

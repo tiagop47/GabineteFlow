@@ -26,7 +26,10 @@ public static class Setup
         // Serialize first-run setup across processes. Never reset or add a default account to an existing installation.
         await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(714290031)");
         if (onlyWhenEmpty && await db.Users.AnyAsync())
+        {
             return;
+        }
+
         var name =
             config["Setup:Username"]
             ?? (onlyWhenEmpty ? "admin" : throw new InvalidOperationException("Configure Setup__Username."));
@@ -36,10 +39,16 @@ public static class Setup
             ?? throw new InvalidOperationException("Configure Setup__Password.");
         var role = onlyWhenEmpty ? "Admin" : config["Setup:Role"] ?? "Admin";
         if (role is not ("Admin" or "Reception" or "Practitioner"))
+        {
             throw new InvalidOperationException("Papel inválido.");
+        }
+
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         if (await users.FindByNameAsync(name) is not null)
+        {
             throw new InvalidOperationException("Utilizador existente; a password não foi alterada.");
+        }
+
         if (clinicId == Guid.Empty)
         {
             var firstClinic = await db.Clinics.FirstOrDefaultAsync();
@@ -52,7 +61,7 @@ public static class Setup
                 clinicId = Guid.NewGuid();
                 var zone = config["Clinic:TimeZone"] ?? "Europe/Lisbon";
                 _ = TimeZoneInfo.FindSystemTimeZoneById(zone);
-                db.Clinics.Add(new(clinicId, config["Clinic:Name"] ?? "Gabinete", zone));
+                db.Clinics.Add(new Clinic(clinicId, config["Clinic:Name"] ?? "Gabinete", zone));
                 await db.SaveChangesAsync();
             }
         }
@@ -60,7 +69,7 @@ public static class Setup
         {
             var zone = config["Clinic:TimeZone"] ?? "Europe/Lisbon";
             _ = TimeZoneInfo.FindSystemTimeZoneById(zone);
-            db.Clinics.Add(new(clinicId, config["Clinic:Name"] ?? "Gabinete", zone));
+            db.Clinics.Add(new Clinic(clinicId, config["Clinic:Name"] ?? "Gabinete", zone));
             await db.SaveChangesAsync();
         }
 
@@ -68,13 +77,19 @@ public static class Setup
         // Multi-company provisioning must supply ownership via the commercial workflow.
         if (!await db.ClinicOrganizations.AnyAsync(x => x.ClinicId == clinicId))
         {
-            db.ClinicOrganizations.Add(new(clinicId, clinicId));
+            db.ClinicOrganizations.Add(new ClinicOrganization(clinicId, clinicId));
             await db.SaveChangesAsync();
         }
+
         var roles = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole>>();
         foreach (var item in new[] { "Admin", "Reception", "Practitioner" })
+        {
             if (!await roles.RoleExistsAsync(item))
-                Ensure(await roles.CreateAsync(new(item)));
+            {
+                Ensure(await roles.CreateAsync(new IdentityRole(item)));
+            }
+        }
+
         var user = new AppUser
         {
             UserName = name,
@@ -89,6 +104,8 @@ public static class Setup
     private static void Ensure(IdentityResult result)
     {
         if (!result.Succeeded)
+        {
             throw new InvalidOperationException(string.Join("; ", result.Errors.Select(x => x.Code)));
+        }
     }
 }

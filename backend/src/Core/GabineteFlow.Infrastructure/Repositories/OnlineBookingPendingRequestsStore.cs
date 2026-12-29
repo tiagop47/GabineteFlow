@@ -1,17 +1,7 @@
-using System.Data;
-using System.Text.Json;
-using GabineteFlow.Admin.Core.Persistence;
-using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Services;
-using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Enums;
-using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Configuration;
-using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
@@ -21,8 +11,9 @@ internal sealed class OnlineBookingPendingRequestsStore(ApplicationDbContext db)
         Guid clinic,
         Guid appointmentId,
         CancellationToken ct
-    ) =>
-        await (
+    )
+    {
+        return await (
             from appointment in db.Appointments.AsNoTracking()
             join patient in db.Patients.AsNoTracking()
                 on new { appointment.OrganizationId, Id = appointment.PatientId } equals new
@@ -57,6 +48,7 @@ internal sealed class OnlineBookingPendingRequestsStore(ApplicationDbContext db)
                 appointment.ProposalExpiresAt
             )
         ).SingleAsync(ct);
+    }
 
     public async Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(
         Guid clinic,
@@ -87,8 +79,7 @@ internal sealed class OnlineBookingPendingRequestsStore(ApplicationDbContext db)
                         ? appointment.ProposalExpiresAt > now && appointment.ProposedEndsAt > now
                         : appointment.OnlineRequestExpiresAt > now
                             && appointment.EndsAt > now
-                            && appointment.StartsAt
-                                > now.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                            && appointment.StartsAt > now.AddMinutes(-Rules.MaxDurationMinutes)
                 )
             orderby appointment.ProposalStatus == AppointmentProposalStatus.Proposed
             && appointment.ProposedStartsAt != null
@@ -127,7 +118,10 @@ internal sealed class OnlineBookingPendingRequestsStore(ApplicationDbContext db)
     )
     {
         if (pending.Count == 0)
+        {
             return pending;
+        }
+
         var organization = await db
             .ClinicOrganizations.Where(x => x.ClinicId == clinic)
             .Select(x => x.OrganizationId)
@@ -181,13 +175,19 @@ internal sealed class OnlineBookingPendingRequestsStore(ApplicationDbContext db)
     {
         var compact = string.Concat((phone ?? "").Where(c => char.IsAsciiDigit(c) || c == '+'));
         if (compact.StartsWith("00", StringComparison.Ordinal))
+        {
             compact = "+" + compact[2..];
+        }
+
         var local =
             compact.Length == 9 && compact.All(char.IsAsciiDigit) ? compact
             : compact.StartsWith("+351", StringComparison.Ordinal) && compact.Length == 13 ? compact[4..]
             : null;
         if (local is not null)
+        {
             return [local, "+351" + local, "351" + local, "00351" + local];
+        }
+
         // Never match an international contact by its last nine digits alone.
         return compact.StartsWith('+') && compact.Length is >= 10 and <= 16
             ? [compact, "00" + compact[1..]]
@@ -219,8 +219,7 @@ internal sealed class OnlineBookingPendingRequestsStore(ApplicationDbContext db)
                         ? appointment.ProposalExpiresAt > now && appointment.ProposedEndsAt > now
                         : appointment.OnlineRequestExpiresAt > now
                             && appointment.EndsAt > now
-                            && appointment.StartsAt
-                                > now.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                            && appointment.StartsAt > now.AddMinutes(-Rules.MaxDurationMinutes)
                 )
                 && patient.Phone != null
                 && forms.Contains(patient.Phone)

@@ -12,7 +12,10 @@ public sealed class OrganizationLeadersController(OrganizationLeaderAdministrati
     public async Task<ActionResult<IReadOnlyList<OrganizationLeaderView>>> List(
         Guid organizationId,
         CancellationToken ct
-    ) => Ok(await service.ListAsync(organizationId, ct));
+    )
+    {
+        return Ok(await service.ListAsync(organizationId, ct));
+    }
 
     [HttpPut("{userId}")]
     public async Task<ActionResult<OrganizationLeaderView>> Set(

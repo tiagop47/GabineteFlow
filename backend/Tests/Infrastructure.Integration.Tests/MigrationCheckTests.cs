@@ -33,6 +33,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
             insert.Parameters.AddWithValue("id", marker);
             await insert.ExecuteNonQueryAsync();
         }
+
         try
         {
             await Check(fixture.Connection, 3);
@@ -60,6 +61,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
             await create.ExecuteNonQueryAsync();
             created = true;
         }
+
         try
         {
             await Check(
@@ -80,7 +82,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
     [PostgresFact]
     public async Task Check_in_tenant_mode_reports_a_pending_admin_migration()
     {
-        await Check(fixture.Connection, 0, tenancy: true);
+        await Check(fixture.Connection, 0, true);
         await using var connection = new NpgsqlConnection(fixture.Connection);
         await connection.OpenAsync();
         var adminMigration = typeof(GabineteFlow.Admin.Core.Persistence.AdminDbContext)
@@ -101,9 +103,10 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
             remove.Parameters.AddWithValue("id", adminMigration);
             Assert.Equal(1, await remove.ExecuteNonQueryAsync());
         }
+
         try
         {
-            await Check(fixture.Connection, 2, tenancy: true);
+            await Check(fixture.Connection, 2, true);
         }
         finally
         {
@@ -140,6 +143,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
             Assert.Equal(expectedCode, Environment.ExitCode);
             Assert.Equal(before, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
             if (expectedCode == 2 && !tenancy)
+            {
                 Assert.Empty(
                     await db
                         .Database.SqlQueryRaw<string>(
@@ -147,6 +151,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
                         )
                         .ToListAsync()
                 );
+            }
         }
         finally
         {

@@ -19,7 +19,10 @@ public sealed partial class SigningSessionService
     )
     {
         if (!StaffPinCredential.IsValidFormat(request.Pin))
+        {
             throw new DomainException("O PIN deve ter entre 4 e 8 algarismos.");
+        }
+
         // A session already ended elsewhere (cancelled, superseded, anonymized) still needs the PIN: its cookie keeps
         // the team API locked on this device until a team member clears it.
         var head = await SessionHeadAsync(session, ct);
@@ -33,10 +36,16 @@ public sealed partial class SigningSessionService
         var now = clock.GetUtcNow();
         // An exit already recorded on the tablet is final: repeating it is a no-op, PIN or not.
         if (row.TabletExitedAtUtc is not null)
+        {
             return;
+        }
+
         // The per-request lock fails closed: the tablet stays locked until the window ends.
         if (row.IsUnlockLocked(now))
+        {
             throw PinRefused();
+        }
+
         var credential =
             await db
                 .StaffPinCredentials.Where(x =>
@@ -47,7 +56,10 @@ public sealed partial class SigningSessionService
             ?? throw PinRefused();
         // The credential lock only refuses PIN exits; the member keeps working and logging in.
         if (credential.IsLocked(now))
+        {
             throw PinRefused();
+        }
+
         if (
             PinHasher.VerifyHashedPassword(credential, credential.PinHash, request.Pin!)
             == PasswordVerificationResult.Failed
@@ -59,13 +71,18 @@ public sealed partial class SigningSessionService
             if (row.IsUnlockLocked(now))
             {
                 if (row.Status == SigningRequestStatus.Pending && !row.IsExpired(now))
+                {
                     row.Cancel("PinAttemptsExceeded", null, now);
+                }
                 else
+                {
                     row.Expire(now);
+                }
+
                 // The PIN was never verified: the actor is the tablet session, not the member
                 // whose credential was tried. Only a verified exit attributes the member.
                 db.AuditEntries.Add(
-                    new(
+                    new AuditEntry(
                         row.ClinicId,
                         $"tablet:{session.SessionId:N}",
                         "SigningSession.UnlockBlocked",
@@ -74,20 +91,24 @@ public sealed partial class SigningSessionService
                     )
                 );
             }
+
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             throw PinRefused();
         }
+
         credential.Succeeded();
         EndSessionIfOpen(row, now, "Unlocked", staff.UserId);
         row.ExitTablet(now);
-        db.AuditEntries.Add(new(row.ClinicId, staff.UserId, SessionUnlocked, row.Id, now));
+        db.AuditEntries.Add(new AuditEntry(row.ClinicId, staff.UserId, SessionUnlocked, row.Id, now));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
 
-    /// <summary>Only the witness or the issuer of the request may leave the tablet. Any other staff member —
-    /// or a missing issuer — gets the same refusal as a wrong PIN, so the answer reveals nothing.</summary>
+    /// <summary>
+    ///     Only the witness or the issuer of the request may leave the tablet. Any other staff member —
+    ///     or a missing issuer — gets the same refusal as a wrong PIN, so the answer reveals nothing.
+    /// </summary>
     private static Guid UnlockStaffId(SigningRequest head, SigningUnlockRequest request)
     {
         var staffId =
@@ -99,7 +120,10 @@ public sealed partial class SigningSessionService
                     : head.WitnessStaffMemberId
             );
         if (staffId != head.WitnessStaffMemberId && staffId != head.CreatedByStaffMemberId)
+        {
             throw PinRefused();
+        }
+
         return staffId;
     }
 
@@ -123,7 +147,10 @@ public sealed partial class SigningSessionService
             || context.EstablishmentId != head.ClinicId
             || !CanUsePin(context)
         )
+        {
             throw PinRefused();
-        return new(staff.Id, staff.UserId);
+        }
+
+        return new StaffRef(staff.Id, staff.UserId);
     }
 }

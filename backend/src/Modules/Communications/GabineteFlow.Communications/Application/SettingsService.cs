@@ -16,7 +16,7 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == clinicId, ct);
         return settings is null
-            ? View(new CommunicationSettings(clinicId, clock.GetUtcNow()), saved: false, version: 0)
+            ? View(new CommunicationSettings(clinicId, clock.GetUtcNow()), false, 0)
             : View(settings);
     }
 
@@ -32,12 +32,17 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
         if (settings is null)
         {
             if (request.Version != 0)
+            {
                 throw new StaleVersionException();
+            }
+
             settings = new CommunicationSettings(clinicId, clock.GetUtcNow());
             Db.Set<CommunicationSettings>().Add(settings);
         }
         else if (settings.Version != request.Version)
+        {
             throw new StaleVersionException();
+        }
 
         settings.Change(
             request.SmsEnabled,
@@ -55,7 +60,15 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
         );
         await EnsureTemplatesUsableAsync(settings, ct);
         Db.Set<AuditEntry>()
-            .Add(new(clinicId, actorId, "CommunicationSettings.Updated", settings.Id, clock.GetUtcNow()));
+            .Add(
+                new AuditEntry(
+                    clinicId,
+                    actorId,
+                    "CommunicationSettings.Updated",
+                    settings.Id,
+                    clock.GetUtcNow()
+                )
+            );
         try
         {
             await Db.SaveChangesAsync(ct);
@@ -69,6 +82,7 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
             // Two first saves at once: the unique clinic index keeps one; the other reloads.
             throw new StaleVersionException();
         }
+
         return View(settings);
     }
 
@@ -87,7 +101,10 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
             .Distinct()
             .ToArray();
         if (ids.Length == 0)
+        {
             return;
+        }
+
         var templates = await Db.Set<MessageTemplate>()
             .AsNoTracking()
             .Where(x => x.ClinicId == settings.ClinicId && ids.Contains(x.Id))
@@ -103,12 +120,17 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
         {
             var template = templates.SingleOrDefault(x => x.Id == id) ?? throw new NotFoundException();
             if (!template.Active)
+            {
                 throw new DomainException($"O modelo «{template.Name}» está inativo.");
+            }
+
             var channel = template.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
             if (!settings.ChannelEnabled(channel))
+            {
                 throw new DomainException(
                     $"O modelo «{template.Name}» usa {(channel == CommunicationChannel.Sms ? "SMS" : "email")}, que está desligado."
                 );
+            }
         }
     }
 
@@ -116,8 +138,9 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
         CommunicationSettings x,
         bool saved = true,
         int? version = null
-    ) =>
-        new(
+    )
+    {
+        return new CommunicationSettingsView(
             saved,
             x.SmsEnabled,
             x.EmailEnabled,
@@ -134,4 +157,5 @@ internal sealed class SettingsService(ICommunicationsDatabase database, TimeProv
             x.BirthdayCheckedAt,
             x.BirthdayLastResult
         );
+    }
 }

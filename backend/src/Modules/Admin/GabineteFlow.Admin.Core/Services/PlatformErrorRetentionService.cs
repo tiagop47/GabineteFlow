@@ -36,21 +36,28 @@ public sealed class PlatformErrorRetentionService(
                 .ExecuteDeleteAsync(ct);
             total += removed;
         } while (removed == Batch);
+
         return total;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (bool.TryParse(configuration["Retention:Enabled"], out var enabled) && !enabled)
+        {
             return;
+        }
+
         var configuredHours = configuration["Retention:IntervalHours"];
         // Timer durations are limited to just under 50 days.
         if (!int.TryParse(configuredHours, out var hours) || hours is < 1 or > 1193)
         {
             hours = 6;
             if (configuredHours is not null)
+            {
                 logger.LogWarning("Retention:IntervalHours invalid; using {Hours} hours.", hours);
+            }
         }
+
         var interval = TimeSpan.FromHours(hours);
         try
         {
@@ -61,10 +68,12 @@ public sealed class PlatformErrorRetentionService(
                 {
                     var removed = await RunOnceAsync(stoppingToken);
                     if (removed > 0)
+                    {
                         logger.LogInformation(
                             "Retenção: {Count} erros antigos da plataforma removidos.",
                             removed
                         );
+                    }
                 }
                 catch (Exception ex)
                     when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
@@ -74,12 +83,15 @@ public sealed class PlatformErrorRetentionService(
                         ex.GetType().Name
                     );
                 }
+
                 await Task.Delay(interval, clock, stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { }
     }
 
-    private int Positive(string key, int fallback) =>
-        int.TryParse(configuration[key], out var value) && value > 0 ? value : fallback;
+    private int Positive(string key, int fallback)
+    {
+        return int.TryParse(configuration[key], out var value) && value > 0 ? value : fallback;
+    }
 }

@@ -14,8 +14,9 @@ public sealed class USenditIntegrationAdminTests
         new EphemeralDataProtectionProvider()
     );
 
-    private static AdminApplicationService Service(InMemoryAdminRepository repository) =>
-        new(
+    private static AdminApplicationService Service(InMemoryAdminRepository repository)
+    {
+        return new AdminApplicationService(
             repository,
             TimeProvider.System,
             new SubscriptionAdminService(repository, repository, repository, TimeProvider.System),
@@ -29,6 +30,7 @@ public sealed class USenditIntegrationAdminTests
                 secretProtection: Protection
             )
         );
+    }
 
     [Theory]
     [InlineData("replacement", "Sandbox")]
@@ -113,10 +115,7 @@ public sealed class USenditIntegrationAdminTests
         repository.OrganizationsWithUnresolvedSms.Add(org.Id);
         repository.OpenUnknownSms[org.Id] = [messageId];
 
-        var confirmation = GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(
-            org.Id,
-            [messageId]
-        );
+        var confirmation = Communications.SmsOperatorDisposition.Confirmation(org.Id, [messageId]);
         var first = await service.CloseUnknownSmsWithoutResendAsync(
             "operator",
             org.Id,

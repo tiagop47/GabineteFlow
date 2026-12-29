@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Application.Dtos;
@@ -24,10 +25,15 @@ public sealed record CreateEquipment(
 
 public sealed record UpdateEquipment(string Name, bool Active, int Version)
 {
-    public int? CleanupMinutes { get; init; }
+    // Omitted keeps the current flag, so unrelated edits never clear an ongoing maintenance.
+    private readonly bool? inMaintenance;
+
+    private readonly string? publicDescription;
 
     // Omitted keeps the current value, so older clients cannot unpublish or clear it by accident.
-    private bool? published;
+    private readonly bool? published;
+    public int? CleanupMinutes { get; init; }
+
     public bool? Published
     {
         get => published;
@@ -38,10 +44,9 @@ public sealed record UpdateEquipment(string Name, bool Active, int Version)
         }
     }
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool PublishedSpecified { get; private init; }
 
-    private string? publicDescription;
     public string? PublicDescription
     {
         get => publicDescription;
@@ -52,11 +57,9 @@ public sealed record UpdateEquipment(string Name, bool Active, int Version)
         }
     }
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool PublicDescriptionSpecified { get; private init; }
 
-    // Omitted keeps the current flag, so unrelated edits never clear an ongoing maintenance.
-    private bool? inMaintenance;
     public bool? InMaintenance
     {
         get => inMaintenance;
@@ -67,7 +70,7 @@ public sealed record UpdateEquipment(string Name, bool Active, int Version)
         }
     }
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool InMaintenanceSpecified { get; private init; }
 }
 
@@ -106,9 +109,11 @@ public enum EquipmentBoardStatus
     Inactive,
 }
 
-/// <summary>Staff-only session on the machine board. The patient name is withheld from employees
-/// who may not see that colleague's clients; for them the appointment id and service name are
-/// withheld too, leaving only the occupation (times, duration, status).</summary>
+/// <summary>
+///     Staff-only session on the machine board. The patient name is withheld from employees
+///     who may not see that colleague's clients; for them the appointment id and service name are
+///     withheld too, leaving only the occupation (times, duration, status).
+/// </summary>
 public sealed record EquipmentBoardSession(
     Guid? AppointmentId,
     DateTimeOffset StartsAtUtc,

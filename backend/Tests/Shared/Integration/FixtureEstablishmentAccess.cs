@@ -31,18 +31,28 @@ internal sealed class FixtureEstablishmentAccess(
     )
     {
         var user = await users.FindByIdAsync(userId);
-        if (user is null || user.ClinicId != clinic || establishmentId is { } selected && selected != clinic)
-            return new(EstablishmentAccessStatus.Forbidden);
+        if (
+            user is null
+            || user.ClinicId != clinic
+            || (establishmentId is { } selected && selected != clinic)
+        )
+        {
+            return new EstablishmentAccessResult(EstablishmentAccessStatus.Forbidden);
+        }
+
         var company = await db
             .ClinicOrganizations.Where(x => x.ClinicId == clinic)
             .Select(x => x.OrganizationId)
             .SingleOrDefaultAsync(ct);
         if (company == Guid.Empty)
-            return new(EstablishmentAccessStatus.Forbidden);
+        {
+            return new EstablishmentAccessResult(EstablishmentAccessStatus.Forbidden);
+        }
+
         var roles = await users.GetRolesAsync(user);
-        return new(
+        return new EstablishmentAccessResult(
             EstablishmentAccessStatus.Authorized,
-            new(
+            new EstablishmentExecutionContext(
                 company,
                 clinic,
                 userId,
@@ -57,10 +67,12 @@ internal sealed class FixtureEstablishmentAccess(
     {
         var result = await ResolveContextAsync(userId, null, ct);
         return result.Context is { } context
-            ? [new(clinic, context.OrganizationId, "Empresa de teste", "Gabinete")]
+            ? [new EstablishmentChoice(clinic, context.OrganizationId, "Empresa de teste", "Gabinete")]
             : [];
     }
 
-    public Task<bool> HasModuleAsync(Guid organizationId, string module, CancellationToken ct) =>
-        Task.FromResult(ModuleCatalog.Find(module) is not null);
+    public Task<bool> HasModuleAsync(Guid organizationId, string module, CancellationToken ct)
+    {
+        return Task.FromResult(ModuleCatalog.Find(module) is not null);
+    }
 }

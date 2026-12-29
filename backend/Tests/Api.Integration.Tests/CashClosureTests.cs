@@ -16,7 +16,9 @@ public sealed class CashClosureTests(PostgresFixture fixture) : IClassFixture<Po
         var day = Day();
 
         using (var empty = await client.GetAsync($"/api/reports/blind-close/{day}"))
+        {
             Assert.Equal(HttpStatusCode.NoContent, empty.StatusCode);
+        }
 
         using var first = await CloseAsync(client, day, 10m);
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
@@ -61,7 +63,10 @@ public sealed class CashClosureTests(PostgresFixture fixture) : IClassFixture<Po
                 new { reason = " " }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.BadRequest, noReason.StatusCode);
+        }
+
         using (
             var reopened = await SendAsync(
                 client,
@@ -69,7 +74,10 @@ public sealed class CashClosureTests(PostgresFixture fixture) : IClassFixture<Po
                 new { reason = "Contagem errada" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, reopened.StatusCode);
+        }
+
         using (
             var again = await SendAsync(
                 client,
@@ -77,7 +85,9 @@ public sealed class CashClosureTests(PostgresFixture fixture) : IClassFixture<Po
                 new { reason = "De novo" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+        }
 
         using var corrected = await CloseAsync(client, day, 7m);
         Assert.Equal(HttpStatusCode.OK, corrected.StatusCode);
@@ -101,8 +111,13 @@ public sealed class CashClosureTests(PostgresFixture fixture) : IClassFixture<Po
     }
 
     // Past days only: closing a future date is refused, so fixtures must stay on or before today.
-    private static string Day() =>
-        DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-Random.Shared.Next(1, 3000)).ToString("yyyy-MM-dd");
+    private static string Day()
+    {
+        return DateOnly
+            .FromDateTime(DateTime.UtcNow)
+            .AddDays(-Random.Shared.Next(1, 3000))
+            .ToString("yyyy-MM-dd");
+    }
 
     private async Task<HttpClient> LoginAsync()
     {
@@ -116,8 +131,9 @@ public sealed class CashClosureTests(PostgresFixture fixture) : IClassFixture<Po
         return client;
     }
 
-    private static Task<HttpResponseMessage> CloseAsync(HttpClient client, string day, decimal cash) =>
-        SendAsync(
+    private static Task<HttpResponseMessage> CloseAsync(HttpClient client, string day, decimal cash)
+    {
+        return SendAsync(
             client,
             "/api/reports/blind-close",
             new
@@ -128,6 +144,7 @@ public sealed class CashClosureTests(PostgresFixture fixture) : IClassFixture<Po
                 countedMbWay = 0m,
             }
         );
+    }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, string url, object body)
     {

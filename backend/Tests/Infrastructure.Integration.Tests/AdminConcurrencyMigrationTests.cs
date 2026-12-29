@@ -20,6 +20,7 @@ public sealed class AdminConcurrencyMigrationTests
             await create.ExecuteNonQueryAsync();
             created = true;
         }
+
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(TestPostgres.ConnectionString)

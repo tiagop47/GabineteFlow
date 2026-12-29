@@ -24,8 +24,10 @@ internal sealed partial class OutboxProcessor(
 ) : BackgroundService
 {
     private const int BatchSize = 10;
+
     private const string RetryDeadlinePassed =
         "Não enviado: não resta tempo para nova tentativa no horário de envio; contacte o paciente.";
+
     private static readonly TimeSpan StaleProcessing = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan ReconcileEvery = TimeSpan.FromMinutes(5);
 
@@ -39,16 +41,27 @@ internal sealed partial class OutboxProcessor(
     private readonly OutboxWalletRefundReconciler walletRefunds = new(scopeFactory, logger, BatchSize);
     private OutboxSendFence? sendFence;
 
-    private OutboxSendFence SendFence => sendFence ??= new(clock, Postpone);
+    private OutboxSendFence SendFence => sendFence ??= new OutboxSendFence(clock, Postpone);
 
     internal static IQueryable<ExternalCustomerReference> OrderAuthoritativeLinks(
         IQueryable<ExternalCustomerReference> links,
         Guid clinicId,
         Guid patientId,
         Guid? birthdayConnectionId
-    ) => OutboxDispatchResolver.OrderAuthoritativeLinks(links, clinicId, patientId, birthdayConnectionId);
+    )
+    {
+        return OutboxDispatchResolver.OrderAuthoritativeLinks(
+            links,
+            clinicId,
+            patientId,
+            birthdayConnectionId
+        );
+    }
 
-    public Task ReconcileWalletRefundsAsync(CancellationToken ct) => walletRefunds.ReconcileAsync(ct);
+    public Task ReconcileWalletRefundsAsync(CancellationToken ct)
+    {
+        return walletRefunds.ReconcileAsync(ct);
+    }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -57,11 +70,14 @@ internal sealed partial class OutboxProcessor(
         {
             seconds = 5;
             if (configuredSeconds is not null)
+            {
                 logger.LogWarning(
                     "Communications:PollIntervalSeconds invalid; using {Seconds} seconds.",
                     seconds
                 );
+            }
         }
+
         var pollInterval = TimeSpan.FromSeconds(seconds);
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -70,7 +86,9 @@ internal sealed partial class OutboxProcessor(
                 await ReconcileWalletRefundsAsync(stoppingToken);
                 var processed = await ProcessBatchAsync(stoppingToken) + await ReconcileAsync(stoppingToken);
                 if (processed > 0)
+                {
                     continue;
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -86,6 +104,7 @@ internal sealed partial class OutboxProcessor(
                     errorCode
                 );
             }
+
             try
             {
                 await Task.Delay(pollInterval, clock, stoppingToken);
@@ -100,9 +119,15 @@ internal sealed partial class OutboxProcessor(
     public async Task<int> ProcessBatchAsync(CancellationToken ct)
     {
         if (DeliveryConfiguration.DeliveryPaused(configuration))
+        {
             return 0;
+        }
+
         if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
+        {
             return 0;
+        }
+
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
@@ -124,17 +149,24 @@ internal sealed partial class OutboxProcessor(
             {
                 var claimed = await ClaimNextAsync(db, ct);
                 if (claimed is null)
+                {
                     break;
+                }
+
                 await DispatchClaimAsync(services, claimed, acceptedSms, ct);
                 processed++;
             }
+
             activity?.SetTag("outbox.processed", processed);
         }
         finally
         {
             foreach (var organization in acceptedSms)
+            {
                 balanceMonitor?.Schedule(organization);
+            }
         }
+
         return processed;
     }
 
@@ -145,20 +177,23 @@ internal sealed partial class OutboxProcessor(
         var claimed = await db
             .Database.SqlQuery<Claimed>(
                 $"""
-                    UPDATE communications.outbox_messages SET "Status" = {(int)
-                        OutboxMessageStatus.Processing}, "NextAttemptAt" = {claimNow}, "SubmissionStarted" = FALSE
-                    WHERE "Id" IN (
-                        SELECT "Id" FROM communications.outbox_messages
-                        WHERE "Status" = {(int)OutboxMessageStatus.Pending} AND "NextAttemptAt" <= {claimNow}
-                        ORDER BY "NextAttemptAt" LIMIT 1
-                        FOR UPDATE SKIP LOCKED)
-                    RETURNING "Id", "OrganizationId", "NextAttemptAt", "Channel"
-                    """
+                 UPDATE communications.outbox_messages SET "Status" = {(int)
+                     OutboxMessageStatus.Processing}, "NextAttemptAt" = {claimNow}, "SubmissionStarted" = FALSE
+                 WHERE "Id" IN (
+                     SELECT "Id" FROM communications.outbox_messages
+                     WHERE "Status" = {(int)OutboxMessageStatus.Pending} AND "NextAttemptAt" <= {claimNow}
+                     ORDER BY "NextAttemptAt" LIMIT 1
+                     FOR UPDATE SKIP LOCKED)
+                 RETURNING "Id", "OrganizationId", "NextAttemptAt", "Channel"
+                 """
             )
             .ToListAsync(ct);
         var item = claimed.SingleOrDefault();
         if (item is { Channel: "sms" })
+        {
             await SmsAccountChangeGuard.LockAsync(db, item.OrganizationId, ct);
+        }
+
         await transaction.CommitAsync(ct);
         return item;
     }
@@ -190,9 +225,15 @@ internal sealed partial class OutboxProcessor(
     public async Task<int> ReconcileAsync(CancellationToken ct)
     {
         if (DeliveryConfiguration.DeliveryPaused(configuration))
+        {
             return 0;
+        }
+
         if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
+        {
             return 0;
+        }
+
         await using var scope = scopeFactory.CreateAsyncScope();
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
@@ -235,6 +276,7 @@ internal sealed partial class OutboxProcessor(
                 await RequeueReconciliationAsync(db, item, ct);
             }
         }
+
         return handled;
     }
 
@@ -260,7 +302,10 @@ internal sealed partial class OutboxProcessor(
                 ct
             );
         if (message is null)
+        {
             return;
+        }
+
         using var lookupTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         lookupTimeout.CancelAfter(TimeSpan.FromSeconds(30));
         var accountSettings = services.GetService<ISmsAccountSource>() is { } accountSource
@@ -286,7 +331,10 @@ internal sealed partial class OutboxProcessor(
         );
         await transaction.CommitAsync(CancellationToken.None);
         if (affected != 1)
+        {
             return;
+        }
+
         await ReconcileCreditsAsync(services.GetRequiredService<ISmsCredits>(), message, result);
     }
 
@@ -316,14 +364,18 @@ internal sealed partial class OutboxProcessor(
             result.Outcome == DeliveryOutcome.Accepted
             && configuration is not SmsAccountConfiguration { ProviderBalance: true }
         )
+        {
             await credits.SettleAsync(
                 message.OrganizationId,
                 message.Id,
                 result.CreditsSpent,
                 CancellationToken.None
             );
+        }
         else if (result.Outcome == DeliveryOutcome.Rejected)
+        {
             await TryRefundAsync(credits, message, "SMS não agendado pelo fornecedor");
+        }
     }
 
     private async Task RequeueReconciliationAsync(DbContext db, Claimed item, CancellationToken ct)
@@ -351,9 +403,11 @@ internal sealed partial class OutboxProcessor(
         }
     }
 
-    internal static bool HasMandatorySmsDeadline(OutboxMessage message) =>
-        message.Channel == "sms"
-        && message.MessageType is AppointmentNotificationPlanner.Reminder or BirthdaySchedule.MessageType;
+    internal static bool HasMandatorySmsDeadline(OutboxMessage message)
+    {
+        return message.Channel == "sms"
+            && message.MessageType is AppointmentNotificationPlanner.Reminder or BirthdaySchedule.MessageType;
+    }
 
     /// <summary>Type chain and SQLSTATE of a failure, for logs of the delivery workers. Never the message: provider
     /// and database errors may quote recipients, message text or credentials.</summary>
@@ -373,8 +427,11 @@ internal sealed partial class OutboxProcessor(
                 && current is System.Data.Common.DbException { SqlState: { Length: 5 } state }
                 && state.All(char.IsAsciiLetterOrDigit)
             )
+            {
                 code = state;
+            }
         }
+
         return (string.Join('>', types), code);
     }
 
@@ -390,7 +447,10 @@ internal sealed partial class OutboxProcessor(
         var query = db.Set<OutboxMessage>()
             .Where(x => x.Id == message.Id && x.Status == expected && x.OperatorClosedAt == null);
         if (expectedNextAttemptAt is { } claimedAt)
+        {
             query = query.Where(x => x.NextAttemptAt == claimedAt);
+        }
+
         var affected = await query.ExecuteUpdateAsync(
             set =>
                 set.SetProperty(x => x.Status, message.Status)
@@ -421,13 +481,18 @@ internal sealed partial class OutboxProcessor(
         && pt > 0
         && int.TryParse(configuration["USendit:CreditsPerSegmentInternational"], out var intl)
         && intl > 0
-            ? new(pt, intl)
+            ? new SmsPricing(pt, intl)
             : null;
 
     /// <summary>The daily limits reset at midnight UTC; the message waits for that, and if it falls outside 08:00–21:00
     /// at the clinic (midnight in Lisbon, 23:00 in the Azores), for the next 08:00 there.</summary>
-    internal static DateTimeOffset AfterDailyLimit(DateTimeOffset now, string? timeZone) =>
-        WithinSendingWindow(new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero), timeZone);
+    internal static DateTimeOffset AfterDailyLimit(DateTimeOffset now, string? timeZone)
+    {
+        return WithinSendingWindow(
+            new DateTimeOffset(now.UtcDateTime.Date.AddDays(1), TimeSpan.Zero),
+            timeZone
+        );
+    }
 
     internal static DateTimeOffset WithinSendingWindow(DateTimeOffset instant, string? timeZone)
     {
@@ -440,16 +505,23 @@ internal sealed partial class OutboxProcessor(
         {
             zone = TimeZoneInfo.Utc;
         }
+
         var local = TimeZoneInfo.ConvertTime(instant, zone);
         if (local.Hour is >= 8 and < 21)
+        {
             return instant;
+        }
+
         var morning = (local.Hour < 8 ? local.Date : local.Date.AddDays(1)).AddHours(8);
         while (zone.IsInvalidTime(morning))
         {
             morning = morning.AddMinutes(1);
             if (morning.Hour >= 21)
+            {
                 morning = morning.Date.AddDays(1).AddHours(8);
+            }
         }
+
         return LocalToUtc(morning, zone);
     }
 
@@ -458,12 +530,21 @@ internal sealed partial class OutboxProcessor(
     internal static DateTimeOffset LocalToUtc(DateTime local, TimeZoneInfo zone)
     {
         if (local.Kind == DateTimeKind.Utc)
+        {
             throw new ArgumentException("Expected a local clock time.", nameof(local));
+        }
+
         local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
         while (zone.IsInvalidTime(local))
+        {
             local = local.AddMinutes(1);
+        }
+
         if (zone.IsAmbiguousTime(local))
+        {
             return new DateTimeOffset(local, zone.GetAmbiguousTimeOffsets(local).Max()).ToUniversalTime();
+        }
+
         return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, zone), TimeSpan.Zero);
     }
 }

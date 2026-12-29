@@ -2,8 +2,10 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Domain.Entities;
 
-/// <summary>Closed set of documents signed on the reception tablet. Slice A only issues RGPD/marketing consent;
-/// the clinical kind exists for the next slice and has no endpoint yet.</summary>
+/// <summary>
+///     Closed set of documents signed on the reception tablet. Slice A only issues RGPD/marketing consent;
+///     the clinical kind exists for the next slice and has no endpoint yet.
+/// </summary>
 public enum DocumentKind
 {
     RgpdMarketingConsent,
@@ -31,13 +33,12 @@ public enum DocumentRevocationScope
     PromotionalAll,
 }
 
-/// <summary>One immutable published revision of an organization's document text. Publishing a new revision
-/// retires the previous one; requests and proofs keep pointing at the exact revision they used.</summary>
+/// <summary>
+///     One immutable published revision of an organization's document text. Publishing a new revision
+///     retires the previous one; requests and proofs keep pointing at the exact revision they used.
+/// </summary>
 public sealed class DocumentTemplateVersion : INonDeletableEntity
 {
-    string INonDeletableEntity.DeletionViolationMessage =>
-        "As versões publicadas de documentos não podem ser eliminadas.";
-
     private DocumentTemplateVersion() { }
 
     public DocumentTemplateVersion(
@@ -53,14 +54,17 @@ public sealed class DocumentTemplateVersion : INonDeletableEntity
     )
     {
         if (revision < 1)
+        {
             throw new DomainException("Revisão inválida.");
+        }
+
         OrganizationId = Rules.Identifier(organizationId, "Organização");
         TemplateKey = Rules.Text(templateKey, 80, "Modelo");
         Kind = kind;
         Revision = revision;
         Title = Rules.PlainText(title, 160, "Título") ?? throw new DomainException("Indique o título.");
         BodyText =
-            Rules.PlainText(bodyText, 20000, "Texto", multiline: true)
+            Rules.PlainText(bodyText, 20000, "Texto", true)
             ?? throw new DomainException("Indique o texto do documento.");
         OptionsJson = optionsJson;
         PublishedAtUtc = at.ToUniversalTime();
@@ -77,25 +81,42 @@ public sealed class DocumentTemplateVersion : INonDeletableEntity
 
     /// <summary>Declarative list of the optional choices ({key, label}); never pre-selected.</summary>
     public string OptionsJson { get; private set; } = "[]";
+
     public int RendererVersion { get; private set; } = 1;
     public DocumentTemplateStatus Status { get; private set; } = DocumentTemplateStatus.Published;
     public DateTimeOffset PublishedAtUtc { get; private set; }
     public string PublishedByUserId { get; private set; } = "";
     public DateTimeOffset? RetiredAtUtc { get; private set; }
 
+    string INonDeletableEntity.DeletionViolationMessage =>
+        "As versões publicadas de documentos não podem ser eliminadas.";
+
     public void Retire(DateTimeOffset at)
     {
         if (Status == DocumentTemplateStatus.Retired)
+        {
             return;
+        }
+
         Status = DocumentTemplateStatus.Retired;
         RetiredAtUtc = at.ToUniversalTime();
     }
 }
 
-/// <summary>A single-use signing session for one patient and one document revision. Only the hash of the access
-/// secret is stored; the secret is returned once at creation.</summary>
+/// <summary>
+///     A single-use signing session for one patient and one document revision. Only the hash of the access
+///     secret is stored; the secret is returned once at creation.
+/// </summary>
 public sealed class SigningRequest : ClinicEntity
 {
+    /// <summary>
+    ///     Wrong exit-PIN guesses count on the request, never on the member: enough of them cancel a
+    ///     pending request and refuse further unlocks of this session, without locking the PIN elsewhere.
+    /// </summary>
+    public const int MaxUnlockFailures = 5;
+
+    public static readonly TimeSpan UnlockLockDuration = TimeSpan.FromMinutes(15);
+
     private SigningRequest() { }
 
     public SigningRequest(
@@ -115,9 +136,15 @@ public sealed class SigningRequest : ClinicEntity
         : base(clinicId)
     {
         if (expiresAt <= createdAt)
+        {
             throw new DomainException("Prazo inválido.");
+        }
+
         if (accessSecretHash is not { Length: 64 })
+        {
             throw new DomainException("Segredo inválido.");
+        }
+
         OrganizationId = Rules.Identifier(organizationId, "Organização");
         PatientId = Rules.Identifier(patientId, "Cliente");
         TemplateVersionId = Rules.Identifier(templateVersionId, "Modelo");
@@ -139,6 +166,7 @@ public sealed class SigningRequest : ClinicEntity
 
     /// <summary>Technical reason only (Cancelled, Superseded, Unlocked, Anonymized), never free text.</summary>
     public string? StatusReason { get; private set; }
+
     public DateTimeOffset CreatedAtUtc { get; private set; }
     public DateTimeOffset ExpiresAtUtc { get; private set; }
     public string CreatedByUserId { get; private set; } = "";
@@ -150,46 +178,57 @@ public sealed class SigningRequest : ClinicEntity
 
     /// <summary>Bound into the isolated cookie at redemption; ending it invalidates copied cookies.</summary>
     public Guid? SessionId { get; private set; }
+
     public DateTimeOffset? SessionEndedAtUtc { get; private set; }
 
-    /// <summary>Set only when the tablet itself leaves signing mode (PIN unlock or abandon). Remote endings
-    /// never touch it, so a cancelled session keeps the team API locked until a member exits on the device.</summary>
+    /// <summary>
+    ///     Set only when the tablet itself leaves signing mode (PIN unlock or abandon). Remote endings
+    ///     never touch it, so a cancelled session keeps the team API locked until a member exits on the device.
+    /// </summary>
     public DateTimeOffset? TabletExitedAtUtc { get; private set; }
+
     public Guid? SignedDocumentId { get; private set; }
     public DateTimeOffset? ClosedAtUtc { get; private set; }
     public string? ClosedByUserId { get; private set; }
     public int Version { get; private set; } = 1;
-
-    /// <summary>Wrong exit-PIN guesses count on the request, never on the member: enough of them cancel a
-    /// pending request and refuse further unlocks of this session, without locking the PIN elsewhere.</summary>
-    public const int MaxUnlockFailures = 5;
-    public static readonly TimeSpan UnlockLockDuration = TimeSpan.FromMinutes(15);
     public int UnlockFailedCount { get; private set; }
     public DateTimeOffset? UnlockLockedUntilUtc { get; private set; }
 
-    public bool IsExpired(DateTimeOffset now) =>
-        Status == SigningRequestStatus.Expired
-        || (Status == SigningRequestStatus.Pending && now >= ExpiresAtUtc);
+    public bool IsExpired(DateTimeOffset now)
+    {
+        return Status == SigningRequestStatus.Expired
+            || (Status == SigningRequestStatus.Pending && now >= ExpiresAtUtc);
+    }
 
-    public bool IsUnlockLocked(DateTimeOffset now) => UnlockLockedUntilUtc is { } until && until > now;
+    public bool IsUnlockLocked(DateTimeOffset now)
+    {
+        return UnlockLockedUntilUtc is { } until && until > now;
+    }
 
     public void RegisterUnlockFailure(DateTimeOffset now)
     {
         if (IsUnlockLocked(now))
+        {
             return;
+        }
+
         UnlockFailedCount++;
         if (UnlockFailedCount >= MaxUnlockFailures)
         {
             UnlockFailedCount = 0;
             UnlockLockedUntilUtc = now.ToUniversalTime() + UnlockLockDuration;
         }
+
         Version++;
     }
 
     public Guid Redeem(DateTimeOffset now)
     {
         if (SecretRedeemedAtUtc is not null || Status != SigningRequestStatus.Pending)
+        {
             throw new ConflictException("O pedido de assinatura já foi aberto.");
+        }
+
         SecretRedeemedAtUtc = now.ToUniversalTime();
         SessionId = Guid.NewGuid();
         Version++;
@@ -205,7 +244,10 @@ public sealed class SigningRequest : ClinicEntity
     public void ExitTablet(DateTimeOffset now)
     {
         if (TabletExitedAtUtc is not null)
+        {
             return;
+        }
+
         TabletExitedAtUtc = now.ToUniversalTime();
         Version++;
     }
@@ -213,7 +255,10 @@ public sealed class SigningRequest : ClinicEntity
     public void MarkSigned(Guid signedDocumentId, DateTimeOffset now)
     {
         if (Status != SigningRequestStatus.Pending)
+        {
             throw new ConflictException("O pedido de assinatura já não está pendente.");
+        }
+
         Status = SigningRequestStatus.Signed;
         SignedDocumentId = Rules.Identifier(signedDocumentId, "Documento");
         ClosedAtUtc = now.ToUniversalTime();
@@ -223,7 +268,10 @@ public sealed class SigningRequest : ClinicEntity
     public void Cancel(string reason, string? actorId, DateTimeOffset now)
     {
         if (Status != SigningRequestStatus.Pending)
+        {
             throw new ConflictException("O pedido de assinatura já não está pendente.");
+        }
+
         Status = SigningRequestStatus.Cancelled;
         StatusReason = Rules.Text(reason, 40, "Motivo");
         ClosedAtUtc = now.ToUniversalTime();
@@ -235,20 +283,22 @@ public sealed class SigningRequest : ClinicEntity
     public void Expire(DateTimeOffset now)
     {
         if (Status != SigningRequestStatus.Pending)
+        {
             return;
+        }
+
         Status = SigningRequestStatus.Expired;
         ClosedAtUtc = now.ToUniversalTime();
         Version++;
     }
 }
 
-/// <summary>Immutable proof: exact rendered text, its SHA-256, the confirmed options, the signer's name and the
-/// drawn strokes. Revocation is a separate event; nothing here changes after insertion.</summary>
+/// <summary>
+///     Immutable proof: exact rendered text, its SHA-256, the confirmed options, the signer's name and the
+///     drawn strokes. Revocation is a separate event; nothing here changes after insertion.
+/// </summary>
 public sealed class SignedDocument : ClinicEntity, IImmutableRecord
 {
-    string IImmutableRecord.ImmutabilityViolationMessage =>
-        "A prova assinada é imutável: não pode ser alterada nem eliminada.";
-
     private SignedDocument() { }
 
     public SignedDocument(
@@ -319,15 +369,17 @@ public sealed class SignedDocument : ClinicEntity, IImmutableRecord
     public long ProofSequence { get; private set; }
     public Guid WitnessStaffMemberId { get; private set; }
     public string WitnessUserId { get; private set; } = "";
-}
 
-/// <summary>Revocation event of a signed consent. The proof stays intact; the effective state is proof minus
-/// revocations.</summary>
-public sealed class DocumentRevocation : ClinicEntity, IImmutableRecord
-{
     string IImmutableRecord.ImmutabilityViolationMessage =>
         "A prova assinada é imutável: não pode ser alterada nem eliminada.";
+}
 
+/// <summary>
+///     Revocation event of a signed consent. The proof stays intact; the effective state is proof minus
+///     revocations.
+/// </summary>
+public sealed class DocumentRevocation : ClinicEntity, IImmutableRecord
+{
     private DocumentRevocation() { }
 
     public DocumentRevocation(
@@ -355,17 +407,25 @@ public sealed class DocumentRevocation : ClinicEntity, IImmutableRecord
     public DocumentRevocationScope Scope { get; private set; }
     public string RevokedByUserId { get; private set; } = "";
     public DateTimeOffset RevokedAtUtc { get; private set; }
+
+    string IImmutableRecord.ImmutabilityViolationMessage =>
+        "A prova assinada é imutável: não pode ser alterada nem eliminada.";
 }
 
-/// <summary>Exit PIN of one team member for the tablet signing mode. Only a hash is stored; it never
-/// authenticates the team API. Wrong guesses also count here, across every request of the member, so
-/// spraying the PIN over many tablets still locks the credential for a while.</summary>
+/// <summary>
+///     Exit PIN of one team member for the tablet signing mode. Only a hash is stored; it never
+///     authenticates the team API. Wrong guesses also count here, across every request of the member, so
+///     spraying the PIN over many tablets still locks the credential for a while.
+/// </summary>
 public sealed class StaffPinCredential
 {
-    /// <summary>Aggregate cap per credential inside <see cref="UnlockFailureWindow"/>: higher than the
-    /// per-request <see cref="SigningRequest.MaxUnlockFailures"/>, so one locked request does not lock
-    /// the member elsewhere, but repeated guessing across requests does.</summary>
+    /// <summary>
+    ///     Aggregate cap per credential inside <see cref="UnlockFailureWindow" />: higher than the
+    ///     per-request <see cref="SigningRequest.MaxUnlockFailures" />, so one locked request does not lock
+    ///     the member elsewhere, but repeated guessing across requests does.
+    /// </summary>
     public const int MaxUnlockFailures = 10;
+
     public static readonly TimeSpan UnlockFailureWindow = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan UnlockLockDuration = TimeSpan.FromMinutes(15);
 
@@ -387,8 +447,10 @@ public sealed class StaffPinCredential
     public string UpdatedByUserId { get; private set; } = "";
     public int Version { get; private set; }
 
-    public static bool IsValidFormat(string? pin) =>
-        pin is { Length: >= 4 and <= 8 } && pin.All(char.IsAsciiDigit);
+    public static bool IsValidFormat(string? pin)
+    {
+        return pin is { Length: >= 4 and <= 8 } && pin.All(char.IsAsciiDigit);
+    }
 
     public void Set(string pinHash, string actorId, DateTimeOffset now)
     {
@@ -401,10 +463,15 @@ public sealed class StaffPinCredential
         Version++;
     }
 
-    public bool IsLocked(DateTimeOffset now) => LockedUntilUtc is { } until && until > now;
+    public bool IsLocked(DateTimeOffset now)
+    {
+        return LockedUntilUtc is { } until && until > now;
+    }
 
-    /// <summary>Counts one wrong guess inside the current window; reaching the cap locks every PIN
-    /// unlock of this credential for <see cref="UnlockLockDuration"/>. Team login is unaffected.</summary>
+    /// <summary>
+    ///     Counts one wrong guess inside the current window; reaching the cap locks every PIN
+    ///     unlock of this credential for <see cref="UnlockLockDuration" />. Team login is unaffected.
+    /// </summary>
     public void Failed(DateTimeOffset now)
     {
         var at = now.ToUniversalTime();
@@ -413,19 +480,24 @@ public sealed class StaffPinCredential
             FailureWindowStartedAtUtc = at;
             FailedCount = 0;
         }
+
         if (++FailedCount >= MaxUnlockFailures)
         {
             FailedCount = 0;
             FailureWindowStartedAtUtc = null;
             LockedUntilUtc = at + UnlockLockDuration;
         }
+
         Version++;
     }
 
     public void Succeeded()
     {
         if (FailedCount == 0 && FailureWindowStartedAtUtc is null && LockedUntilUtc is null)
+        {
             return;
+        }
+
         FailedCount = 0;
         FailureWindowStartedAtUtc = null;
         LockedUntilUtc = null;
