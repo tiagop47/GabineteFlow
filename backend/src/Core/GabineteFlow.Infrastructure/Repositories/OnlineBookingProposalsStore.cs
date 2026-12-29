@@ -239,7 +239,7 @@ internal sealed class OnlineBookingProposalsStore(
 
         var effectiveExpiresAt = appointment.EffectiveRequestExpiresAt;
         if (
-            (appointment.PendingApproval && effectiveExpiresAt <= now)
+            (appointment.PendingApproval && (!effectiveExpiresAt.HasValue || effectiveExpiresAt.Value <= now))
             || appointment.ProposalStatus == AppointmentProposalStatus.Expired
         )
             throw new ConflictException(
