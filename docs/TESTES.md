@@ -17,18 +17,24 @@ As suites de integração incluem as fontes comuns de `backend/Tests/Shared/Inte
 
 ## Execução
 
-Na raiz do repositório, executar uma suite unitária sem servidor de base de dados:
+Na raiz, escolher o comando da tarefa. O SDK vem de [global.json](../backend/global.json) e o CSharpier do manifesto em `backend/`.
 
-```powershell
-dotnet test backend/Tests/Application.Tests --artifacts-path .local/application-tests
+```bash
+(cd backend && dotnet tool restore && dotnet csharpier check .)
+dotnet build GabineteFlow.slnx -m:2 -v q
+dotnet test backend/Tests/Domain.Tests --no-build --verbosity minimal
+dotnet test backend/Tests/Application.Tests --filter FullyQualifiedName~EquipmentBoard --artifacts-path .local/application-tests
 dotnet test backend/Tests/Infrastructure.Tests --artifacts-path .local/infrastructure-tests
 ```
 
+Usar `--no-build` só após compilar a mesma configuração. Em paralelo, separar worktrees e pastas de artefactos.
+
 A escrita de contactos no XD é testada num MariaDB descartável (`GABINETEFLOW_TEST_XD_MARIADB`, com o `root` desse servidor, nunca o XD real), com a conta limitada que o produto exige. O CI (`.github/workflows/ci.yml`) cria-o automaticamente; sem a variável, esses testes são ignorados.
 
-Para executar separadamente as integrações, configurar `GABINETEFLOW_TEST_POSTGRES` para um PostgreSQL de testes com permissão `CREATE DATABASE`:
+Para o PostgreSQL local, `docker compose up -d` na raiz expõe `127.0.0.1:55432`. Para executar separadamente as integrações, configurar `GABINETEFLOW_TEST_POSTGRES` para um PostgreSQL de testes com permissão `CREATE DATABASE`:
 
 ```powershell
+dotnet test backend/Tests/Admin.Tests --artifacts-path .local/admin-tests
 dotnet test backend/Tests/Api.Integration.Tests --artifacts-path .local/api-integration-tests
 dotnet test backend/Tests/Infrastructure.Integration.Tests --artifacts-path .local/infrastructure-integration-tests
 ```
@@ -45,11 +51,18 @@ WHERE datname LIKE 'gabineteflow\_test\_%';
 
 O `WITH (FORCE)` termina ligações restantes. Confirmar sempre a lista antes de executar os `DROP` gerados; nunca remover bases fora do prefixo.
 
-A validação integral corre automaticamente no GitHub Actions (`.github/workflows/ci.yml`) em cada push ou PR para `main`, incluindo auditoria de dependências (`scripts/Auditar-Dependencias.ps1`), CSharpier, build Release, todas as suites `.NET` contra PostgreSQL 18 e MariaDB 10.11 em RAM (`tmpfs`), Prettier, ESLint (`--max-warnings 0`), `lint:ui`, `lint:contrast`, build Angular, Vitest e os 5 testes VPS (`instalar`, `atualizar`, `publicar`, `backup-agent`, `gf-clientes`).
+A validação integral corre automaticamente no GitHub Actions (`.github/workflows/ci.yml`) em cada push ou PR para `main` ou `dev`, incluindo auditoria de dependências (`scripts/Auditar-Dependencias.ps1`), CSharpier, build Release, todas as suites `.NET` contra PostgreSQL 18 e MariaDB 10.11 em RAM (`tmpfs`), Prettier, ESLint (`--max-warnings 0`), `lint:ui`, `lint:contrast`, build Angular, Vitest e os 5 testes VPS (`instalar`, `atualizar`, `publicar`, `backup-agent`, `gf-clientes`).
 
 ## Frontend: unitários, regressão visual e E2E
 
-Na pasta `frontend/` (ou com `npm --prefix frontend`):
+Usar Node 24. A partir da raiz, prefixar scripts com `npm --prefix frontend run`. Na pasta `frontend/` executar os comandos abaixo conforme a tarefa.
+
+```bash
+npx ng test --watch=false --include 'src/app/features/agenda/online-requests.spec.ts'
+npm run format:check && npm run lint && npm run lint:ui && npm run lint:contrast
+```
+
+O [Playwright](../frontend/playwright.visual.config.ts) separa imagens por plataforma. Em Linux, `GF_VISUAL_WORKERS=2 npm run e2e:visual -- --ignore-snapshots` verifica os cenários funcionais sem comparar imagens. Preservar as referências de Windows.
 
 - **Unitários (Vitest):** `npm test` (ou filtrado com `npx ng test --watch=false --include <ficheiro>`).
 - **Isolamento dos testes Angular:** os ficheiros de teste podem partilhar o ambiente do browser no mesmo processo. `frontend/src/test-cleanup.ts` (em `setupFiles`) repõe simulações e limpa `localStorage`/`sessionStorage` depois de cada teste. Também simula `showModal`/`close`, que o jsdom não implementa. Não simular métodos de ciclo de vida de componentes (por exemplo `Dialog.prototype.ngAfterViewInit`): o efeito pode sobreviver à reposição. Uma falha que depende da ordem indica estado partilhado: reproduzir com os dois ficheiros em sequência em vez de repetir até passar.
