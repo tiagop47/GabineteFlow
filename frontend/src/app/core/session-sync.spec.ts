@@ -37,10 +37,7 @@ describe('SessionSync', () => {
     ['reauthenticated sem userId', { type: 'reauthenticated' }],
     ['signing-mode sem active', { type: 'signing-mode' }],
     ['signing-mode com active textual', { type: 'signing-mode', active: 'yes' }],
-    [
-      'default-establishment sem establishmentId',
-      { type: 'default-establishment' },
-    ],
+    ['default-establishment sem establishmentId', { type: 'default-establishment' }],
     [
       'default-establishment com id numérico',
       { type: 'default-establishment', establishmentId: 9 },
