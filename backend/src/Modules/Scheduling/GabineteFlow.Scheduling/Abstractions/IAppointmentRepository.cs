@@ -17,19 +17,6 @@ public sealed record AppointmentSeriesPlan(
 // Implementations must enforce tenant scope and persist booking, idempotency and audit atomically.
 public interface IAppointmentRepository
 {
-    Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
-        ClinicContext context,
-        PreviewAppointmentSeriesRequest request,
-        CancellationToken ct
-    );
-
-    Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
-        ClinicContext context,
-        ScheduleAppointmentSeriesRequest request,
-        string key,
-        CancellationToken ct
-    );
-
     // The application passes the parsed plan directly, avoiding a second validation and parse.
     Task<AppointmentSeriesPreviewResponse> PreviewAppointmentSeriesAsync(
         ClinicContext context,

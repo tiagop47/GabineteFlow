@@ -52,7 +52,7 @@ public sealed class AppointmentSeriesTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(91)]
+    [InlineData(89)]
     public async Task Commit_requires_a_key_with_room_for_slot_suffixes(int length)
     {
         await Assert.ThrowsAsync<DomainException>(() =>
@@ -96,5 +96,23 @@ public sealed class AppointmentSeriesTests
                 application.ScheduleSeriesAsync(context, request, "series", default)
             );
         }
+    }
+
+    [Fact]
+    public void PrepareSeries_normalizes_blank_notes_and_caps_the_key_at_88_characters()
+    {
+        var key = new string('k', 88);
+        var (blank, blankKey, blankHash) = AppointmentApplication.PrepareSeries(
+            valid with { AdministrativeNotes = "   " },
+            key
+        );
+        var (none, _, noneHash) = AppointmentApplication.PrepareSeries(valid, key);
+        Assert.Equal(key, blankKey);
+        Assert.Null(blank.AdministrativeNotes);
+        Assert.Equal(none.AdministrativeNotes, blank.AdministrativeNotes);
+        Assert.Equal(noneHash, blankHash);
+        Assert.Throws<DomainException>(() =>
+            AppointmentApplication.PrepareSeries(valid, new string('k', 89))
+        );
     }
 }

@@ -118,10 +118,31 @@ internal sealed class AppointmentNotificationInterceptor(
             }
         }
 
+        // A series booking adds every slot in one save: the patient gets one immediate confirmation
+        // (for the first session) plus a reminder before each session, not N confirmations at once.
+        var confirmationSuppressed = db
+            .ChangeTracker.Entries<Appointment>()
+            .Where(x => x.State == EntityState.Added)
+            .Select(x => x.Entity)
+            .Where(a => !a.PendingApproval && a.Status != AppointmentStatus.Cancelled)
+            .GroupBy(a => (a.ClinicId, a.PatientId))
+            .Where(g => g.Count() > 1)
+            .SelectMany(g =>
+                g.OrderBy(a => a.StartsAt).ThenBy(a => a.Id).Skip(1).Select(a => a.Id)
+            )
+            .ToHashSet();
+
         var now = clock.GetUtcNow();
         foreach (var (appointment, @event) in changes)
         {
-            await PlanAppointmentAsync(db, appointment, @event, now, ct);
+            await PlanAppointmentAsync(
+                db,
+                appointment,
+                @event,
+                now,
+                ct,
+                confirmationSuppressed.Contains(appointment.Id)
+            );
         }
     }
 
@@ -155,7 +176,8 @@ internal sealed class AppointmentNotificationInterceptor(
         Appointment appointment,
         AppointmentEvent @event,
         DateTimeOffset now,
-        CancellationToken ct
+        CancellationToken ct,
+        bool suppressConfirmation = false
     )
     {
         if (db.Database.CurrentTransaction is not null)
@@ -224,6 +246,16 @@ internal sealed class AppointmentNotificationInterceptor(
                 await ChannelLicensedAsync(appointment.OrganizationId, "email", ct)
             )
         );
+
+        if (suppressConfirmation)
+        {
+            plan = plan with
+            {
+                Messages = plan
+                    .Messages.Where(m => m.MessageType != AppointmentNotificationPlanner.Confirmation)
+                    .ToArray(),
+            };
+        }
 
         EnqueuePlannedMessages(db, appointment, plan, readiness);
         if (@event is AppointmentEvent.Cancelled or AppointmentEvent.Rescheduled)

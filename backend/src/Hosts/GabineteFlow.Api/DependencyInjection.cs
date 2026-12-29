@@ -273,6 +273,8 @@ public static class DependencyInjection
             }
 
             o.AddFixedWindowPolicy("smart-scheduling", 60, TimeSpan.FromMinutes(1), UserOrAddress);
+            // Series preview runs a conflict query per slot (up to 24) on every call.
+            o.AddFixedWindowPolicy("appointment-series-preview", 30, TimeSpan.FromMinutes(1), UserOrAddress);
             o.AddFixedWindowPolicy("communications", 30, TimeSpan.FromMinutes(1), UserOrAddress);
             // Public booking page: browsing slots, and the much rarer request submission.
             o.AddFixedWindowPolicy("public-booking", 60, TimeSpan.FromMinutes(1));
