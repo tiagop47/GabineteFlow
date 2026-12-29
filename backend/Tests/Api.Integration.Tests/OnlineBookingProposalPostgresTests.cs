@@ -314,9 +314,7 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 version: proposed.Version
             )
         )
-        {
             Assert.Equal(HttpStatusCode.OK, cancelRes.StatusCode);
-        }
 
         await Assert.ThrowsAsync<ConflictException>(() =>
             WithPortalAsync(portal => portal.DeclineProposalAsync(target, owner, first.Id, 1, default))
@@ -403,7 +401,6 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 $"UPDATE \"Appointments\" SET \"ProposalExpiresAt\" = CURRENT_TIMESTAMP - interval '1 minute' WHERE \"Id\" = {third.Id}"
             );
         }
-
         var beforeSweep = Assert.Single(
             (
                 await WithPortalAsync(portal => portal.ListPortalRequestsAsync(target, owner, 1, default))
@@ -579,6 +576,72 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         Assert.NotEqual(competingProposedSlot, loser.StartsAt);
     }
 
+    [PostgresFact]
+    public async Task Proposals_and_acceptance_reject_slots_crossing_clinic_midnight()
+    {
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        while (day.DayOfWeek != DayOfWeek.Monday)
+            day = day.AddDays(1);
+        var s = await ConfigureAsync(
+            day,
+            [
+                new WeeklyWindow((int)day.DayOfWeek, 22 * 60, 24 * 60),
+                new WeeklyWindow((int)day.AddDays(1).DayOfWeek, 0, 2 * 60),
+            ]
+        );
+        using var staff = s.Staff;
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var dayEndUtc = GabineteFlow.Domain.Rules.LocalDayStartUtc(day.AddDays(1), zone);
+        var crossingStart = dayEndUtc.AddMinutes(-15); // 23:45 local, ends 00:15 next day.
+        var midnightStart = dayEndUtc.AddMinutes(-30); // 23:30 local, ends exactly at 00:00.
+
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        var queued = await QueueRequestAsync(s, target, "portal-midnight-owner", "918100041");
+
+        using var rejected = await OnlineBookingTests.Send(
+            staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{queued.Id}/propose",
+            new ProposeOnlineRequest(crossingStart.ToString("O")),
+            version: queued.Version
+        );
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+
+        var proposed = await ProposeAsync(staff, queued.Id, queued.Version, midnightStart);
+        Assert.Equal(AppointmentProposalStatus.Proposed, proposed.ProposalStatus);
+        Assert.Equal(midnightStart, proposed.ProposedStartsAt);
+        Assert.Equal(dayEndUtc, proposed.ProposedEndsAt);
+
+        var seeded = await QueueRequestAsync(s, target, "portal-midnight-seeded", "918100042");
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var appointment = await db.Appointments.SingleAsync(x =>
+                x.ClinicId == target.ClinicId && x.Id == seeded.Id
+            );
+            appointment.ProposeAlternative(
+                crossingStart,
+                crossingStart.AddMinutes(30),
+                DateTimeOffset.UtcNow
+            );
+            await db.SaveChangesAsync();
+        }
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            WithPortalAsync(portal =>
+                portal.AcceptProposalAsync(target, "portal-midnight-seeded", seeded.Id, 1, default)
+            )
+        );
+        await using (var verifyScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var persisted = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == seeded.Id);
+            Assert.True(persisted.PendingApproval);
+            Assert.Equal(AppointmentStatus.Scheduled, persisted.Status);
+            Assert.Equal(AppointmentProposalStatus.Proposed, persisted.ProposalStatus);
+        }
+    }
+
     private async Task<T> WithPortalAsync<T>(Func<PublicBookingApplicationService, Task<T>> action)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -635,12 +698,9 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
             {
                 selected.Add(slot);
                 if (selected.Count == count)
-                {
                     break;
-                }
             }
         }
-
         Assert.Equal(count, selected.Count);
         return [.. selected];
     }
@@ -663,7 +723,10 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         return (await res.Content.ReadFromJsonAsync<PendingOnlineRequest>(ApiJson))!;
     }
 
-    private async Task<Setup> ConfigureAsync()
+    private async Task<Setup> ConfigureAsync(
+        DateOnly? specificDay = null,
+        IReadOnlyList<WeeklyWindow>? windows = null
+    )
     {
         var staff = fixture.Client();
         using (
@@ -674,9 +737,7 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 new { username = "admin", password = fixture.Password }
             )
         )
-        {
             Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
-        }
 
         var marker = Guid.NewGuid().ToString("N")[..8];
         using var serviceRes = await OnlineBookingTests.Send(
@@ -695,12 +756,12 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
             .GetProperty("id")
             .GetGuid();
 
-        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
-        while (day.DayOfWeek != DayOfWeek.Monday)
+        var day = specificDay ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        if (specificDay is null)
         {
-            day = day.AddDays(1);
+            while (day.DayOfWeek != DayOfWeek.Monday)
+                day = day.AddDays(1);
         }
-
         var practitionerId = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Lote4 {marker}");
         using (
             var hours = await OnlineBookingTests.Send(
@@ -709,15 +770,13 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 $"/api/practitioners/{practitionerId}/availability",
                 new AvailabilityDefinition(
                     true,
-                    [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)],
+                    windows ?? [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)],
                     [],
                     0
                 )
             )
         )
-        {
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
-        }
 
         var slug = "lote4-" + marker;
         var currentSettings = await staff.GetAsync("/api/online-booking/settings");
@@ -733,9 +792,7 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 new SaveOnlineBookingSettings(true, slug, 1, 30, [serviceId], null, settingsVersion)
             )
         )
-        {
             Assert.Equal(HttpStatusCode.OK, putSettings.StatusCode);
-        }
 
         using var visitor = fixture.Client();
         var slots = await visitor.GetFromJsonAsync<PublicSlot[]>(
@@ -743,13 +800,6 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         );
         Assert.NotNull(slots);
         Assert.True(slots.Length >= 4);
-        return new Setup(
-            staff,
-            slug,
-            serviceId,
-            practitionerId,
-            day,
-            slots.Select(x => x.StartsAt).ToArray()
-        );
+        return new(staff, slug, serviceId, practitionerId, day, slots.Select(x => x.StartsAt).ToArray());
     }
 }

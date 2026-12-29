@@ -550,6 +550,18 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
             .Select(x => PublishedPhotos(clinic).Any(photo => photo.PractitionerId == x.Id))
             .SingleOrDefaultAsync(ct);
 
+    public Task<byte[]?> GetVisiblePublicPhotoAsync(Guid clinic, Guid subjectId, CancellationToken ct) =>
+        PublishedPhotos(clinic)
+            .Where(photo =>
+                photo.PractitionerId == subjectId
+                && (
+                    BookablePractitioners(clinic).Any(practitioner => practitioner.Id == subjectId)
+                    || PublishedEquipment(clinic).Any(equipment => equipment.Id == subjectId)
+                )
+            )
+            .Select(photo => photo.Png)
+            .SingleOrDefaultAsync(ct);
+
     public async Task<IReadOnlyList<PublicEquipmentAvailability>> ListPublishedEquipmentStateAsync(
         Guid clinic,
         CancellationToken ct

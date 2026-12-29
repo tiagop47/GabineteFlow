@@ -53,11 +53,6 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         Mock<IOrganizationModules> modules
     )
     {
-        var photoStore = new Mock<IOnlineBookingPhotoRepository>();
-        var photo = new OnlineBookingPhoto(Clinic, Subject);
-        photo.Update([1], true);
-        photoStore.Setup(x => x.GetAsync(Clinic, Subject, It.IsAny<CancellationToken>())).ReturnsAsync(photo);
-        var photos = new OnlineBookingPhotoService(photoStore.Object);
         var online = CreateOnlineBooking(
             booking.Object,
             new Mock<IClinicRepository>().Object,
@@ -69,7 +64,6 @@ public sealed class SuspendedEstablishmentPublicAccessTests
             booking.Object,
             modules.Object,
             online,
-            photos,
             stores.Object,
             NullLogger<PublicBookingApplicationService>.Instance
         );
@@ -125,15 +119,8 @@ public sealed class SuspendedEstablishmentPublicAccessTests
             .Setup(x => x.ListPublishedEquipmentStateAsync(Clinic, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         booking
-            .Setup(x =>
-                x.IsPublicPractitionerPhotoVisibleAsync(Clinic, Subject, It.IsAny<CancellationToken>())
-            )
-            .ReturnsAsync(true);
-        booking
-            .Setup(x =>
-                x.IsPublicEquipmentPhotoVisibleAsync(Clinic, It.IsAny<Guid>(), It.IsAny<CancellationToken>())
-            )
-            .ReturnsAsync(false);
+            .Setup(x => x.GetVisiblePublicPhotoAsync(Clinic, Subject, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new byte[] { 1 });
         booking
             .Setup(x => x.GetEnabledHomeAsync(Clinic, Slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PublicHomeContent("Gabinete", "UTC", "Apresentação", null, [], [], []));

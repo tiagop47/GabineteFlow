@@ -1310,6 +1310,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             fixture,
             $"Foto rascunho {marker}"
         );
+        var sharedSubject = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Sujeito partilhado {marker}"
+        );
 
         // A second clinic of the same organization: its rows must stay invisible to the first clinic.
         var otherClinic = Guid.NewGuid();
@@ -1366,6 +1370,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 ),
                 new PractitionerAvailability(clinic, inactiveStaff.PractitionerId, "Europe/Lisbon", enforced),
                 new PractitionerAvailability(clinic, draftPhoto.PractitionerId, "Europe/Lisbon", enforced),
+                new PractitionerAvailability(clinic, sharedSubject.PractitionerId, "Europe/Lisbon", enforced),
                 new PractitionerAvailability(
                     otherClinic,
                     otherPractitioner.PractitionerId,
@@ -1396,6 +1401,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 Photo(clinic, inactiveStaff.PractitionerId, true),
                 Photo(clinic, draftPhoto.PractitionerId, false),
                 Photo(otherClinic, otherPractitioner.PractitionerId, true),
+                Photo(otherClinic, sharedSubject.PractitionerId, true),
                 Photo(clinic, machine.Id, true),
                 Photo(clinic, draftMachine.Id, true),
                 Photo(clinic, inactiveMachine.Id, true),
@@ -1457,6 +1463,12 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, otherMachine.Id, ct));
         Assert.True(await repository.IsPublicEquipmentPhotoVisibleAsync(otherClinic, otherMachine.Id, ct));
 
+        // A foreign-clinic photo row cannot make a local bookable subject visible by sharing its ID.
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, sharedSubject.PractitionerId, ct)
+        );
+        Assert.Null(await repository.GetVisiblePublicPhotoAsync(clinic, sharedSubject.PractitionerId, ct));
+
         // Point checks are single EXISTS probes: no catalog scan, no slug lookup, no ordering.
         counter.Reads.Clear();
         Assert.True(
@@ -1473,6 +1485,14 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         Assert.Contains("EXISTS", equipmentSql);
         Assert.DoesNotContain("Slug", equipmentSql);
         Assert.DoesNotContain("ORDER BY", equipmentSql);
+
+        counter.Reads.Clear();
+        var publicPhoto = await repository.GetVisiblePublicPhotoAsync(clinic, visible.PractitionerId, ct);
+        Assert.Equal(png, publicPhoto);
+        var photoSql = Assert.Single(counter.Reads);
+        Assert.Contains("EXISTS", photoSql);
+        Assert.DoesNotContain("Slug", photoSql);
+        Assert.DoesNotContain("ORDER BY", photoSql);
     }
 
     private sealed class PhotoVisibilitySql : DbCommandInterceptor

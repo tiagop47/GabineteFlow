@@ -11,7 +11,6 @@ public sealed class PublicBookingApplicationService(
     IOnlineBookingPortalRepository portal,
     IOrganizationModules modules,
     OnlineBookingService booking,
-    OnlineBookingPhotoService photos,
     IPublicStoreDirectory stores,
     ILogger<PublicBookingApplicationService> logger
 )
@@ -38,9 +37,7 @@ public sealed class PublicBookingApplicationService(
             || scope.ClinicIds.Count == 0
             || !await modules.HasModuleAsync(scope.OrganizationId, OnlineBookingModule.Code, ct)
         )
-        {
-            return new PublicCompanyHomePage("", []);
-        }
+            return new("", []);
 
         var rows = await catalog.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
         var built = new List<(Guid ClinicId, PublicHomePage Home)>(rows.Count);
@@ -49,7 +46,10 @@ public sealed class PublicBookingApplicationService(
             try
             {
                 var home = await booking.GetHomeAsync(
-                    new PublicBookingTarget(row.ClinicId, scope.OrganizationId) { ClinicName = row.Name },
+                    new PublicBookingTarget(ClinicId: row.ClinicId, OrganizationId: scope.OrganizationId)
+                    {
+                        ClinicName = row.Name,
+                    },
                     row.Slug,
                     ct
                 );
@@ -67,10 +67,7 @@ public sealed class PublicBookingApplicationService(
             || currentScope.OrganizationId != scope.OrganizationId
             || !await modules.HasModuleAsync(currentScope.OrganizationId, OnlineBookingModule.Code, ct)
         )
-        {
-            return new PublicCompanyHomePage("", []);
-        }
-
+            return new("", []);
         var activeIds = currentScope.ClinicIds.ToHashSet();
         var active = built
             .Where(item => activeIds.Contains(item.ClinicId))
@@ -83,45 +80,32 @@ public sealed class PublicBookingApplicationService(
             ?? scope.OrganizationName
             ?? zones.FirstOrDefault()?.ClinicName
             ?? "";
-        return new PublicCompanyHomePage(companyName, zones);
+        return new(companyName, zones);
     }
 
-    /// <summary>
-    ///     Published stores of the installation for the anonymous chooser (/lojas). Empty while the
-    ///     company is not provisioned, inactive or the OnlineBooking module is not licensed; unpublished and
-    ///     inactive establishments never appear.
-    /// </summary>
+    /// <summary>Published stores of the installation for the anonymous chooser (/lojas). Empty while the
+    /// company is not provisioned, inactive or the OnlineBooking module is not licensed; unpublished and
+    /// inactive establishments never appear.</summary>
     public async Task<PublicStoreList> GetStoresAsync(CancellationToken ct)
     {
         var scope = await stores.GetScopeAsync(ct);
         if (scope is null || scope.ClinicIds.Count == 0)
-        {
-            return new PublicStoreList([]);
-        }
-
+            return new([]);
         if (!await modules.HasModuleAsync(scope.OrganizationId, OnlineBookingModule.Code, ct))
-        {
-            return new PublicStoreList([]);
-        }
-
+            return new([]);
         var rows = await catalog.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
-        return new PublicStoreList(rows.Select(MapStore).ToList());
+        return new(rows.Select(MapStore).ToList());
     }
 
-    /// <summary>
-    ///     The store directory is auxiliary: a failure there must not take the clinic page down.
-    ///     Only technical type names reach the log — provider and database errors may quote data.
-    /// </summary>
+    /// <summary>The store directory is auxiliary: a failure there must not take the clinic page down.
+    /// Only technical type names reach the log — provider and database errors may quote data.</summary>
     private async Task<bool> HasOtherPublishedStoreAsync(PublicBookingTarget target, CancellationToken ct)
     {
         try
         {
             var scope = await stores.GetScopeAsync(ct);
             if (scope is null || scope.OrganizationId != target.OrganizationId || scope.ClinicIds.Count < 2)
-            {
                 return false;
-            }
-
             var rows = await catalog.ListPublishedStoresAsync(scope.OrganizationId, scope.ClinicIds, ct);
             return rows.Any(row => row.ClinicId != target.ClinicId);
         }
@@ -144,16 +128,12 @@ public sealed class PublicBookingApplicationService(
             current is not null && types.Count < 4;
             current = current.InnerException
         )
-        {
             types.Add(current.GetType().Name);
-        }
-
         return string.Join('>', types);
     }
 
-    private static PublicStoreItem MapStore(PublicStoreRow row)
-    {
-        return new PublicStoreItem(
+    private static PublicStoreItem MapStore(PublicStoreRow row) =>
+        new(
             row.Slug,
             row.Name,
             row.AddressLine,
@@ -163,7 +143,6 @@ public sealed class PublicBookingApplicationService(
             row.HasCoverImage ? $"/api/public/booking/{Uri.EscapeDataString(row.Slug)}/cover" : null,
             row.BookingEnabled
         );
-    }
 
     public async Task<byte[]> GetCoverAsync(string slug, CancellationToken ct)
     {
@@ -177,18 +156,9 @@ public sealed class PublicBookingApplicationService(
     public async Task<byte[]> GetPhotoAsync(string slug, Guid subjectId, CancellationToken ct)
     {
         var target = await ResolveActivePublicAccessAsync(slug, ct);
-
-        if (await booking.IsPublicPractitionerPhotoVisibleAsync(target, subjectId, ct))
-        {
-            return await photos.GetPublishedAsync(target.ClinicId, subjectId, ct);
-        }
-
-        if (await booking.IsPublicEquipmentPhotoVisibleAsync(target, subjectId, ct))
-        {
-            return await photos.GetPublishedEquipmentAsync(target.ClinicId, subjectId, ct);
-        }
-
-        throw new NotFoundException();
+        return await booking.GetVisiblePublicPhotoAsync(target, subjectId, ct) is { Length: > 0 } png
+            ? png
+            : throw new NotFoundException();
     }
 
     public async Task<PublicBookingPrivacy> GetPrivacyAsync(string slug, CancellationToken ct)
@@ -221,10 +191,7 @@ public sealed class PublicBookingApplicationService(
     public Task<IReadOnlyList<PublicEquipmentAvailability>> GetEquipmentAvailabilityAsync(
         PublicBookingTarget target,
         CancellationToken ct
-    )
-    {
-        return booking.GetEquipmentAvailabilityAsync(target, ct);
-    }
+    ) => booking.GetEquipmentAvailabilityAsync(target, ct);
 
     public Task<OnlineBookingReceipt> RequestAsync(
         PublicBookingTarget target,
@@ -232,29 +199,20 @@ public sealed class PublicBookingApplicationService(
         string key,
         string? portalOwnerId,
         CancellationToken ct
-    )
-    {
-        return booking.RequestAsync(target, request, key, ct, portalOwnerId);
-    }
+    ) => booking.RequestAsync(target, request, key, ct, portalOwnerId);
 
     public Task<PortalBookingRequests> ListPortalRequestsAsync(
         PublicBookingTarget target,
         string ownerId,
         int page,
         CancellationToken ct
-    )
-    {
-        return booking.ListPortalRequestsAsync(target, ownerId, page, ct);
-    }
+    ) => booking.ListPortalRequestsAsync(target, ownerId, page, ct);
 
     public Task<PortalOwnContact?> GetPortalOwnContactAsync(
         PublicBookingTarget target,
         string ownerId,
         CancellationToken ct
-    )
-    {
-        return portal.GetPortalOwnContactAsync(target, ownerId, ct);
-    }
+    ) => portal.GetPortalOwnContactAsync(target, ownerId, ct);
 
     public Task<PortalBookingRequest> AcceptProposalAsync(
         PublicBookingTarget target,
@@ -262,9 +220,8 @@ public sealed class PublicBookingApplicationService(
         Guid appointmentId,
         int proposalVersion,
         CancellationToken ct
-    )
-    {
-        return booking.AcceptProposalAsync(
+    ) =>
+        booking.AcceptProposalAsync(
             target,
             ownerId,
             appointmentId,
@@ -272,7 +229,6 @@ public sealed class PublicBookingApplicationService(
             token => modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, token),
             ct
         );
-    }
 
     public Task<PortalBookingRequest> DeclineProposalAsync(
         PublicBookingTarget target,
@@ -280,9 +236,8 @@ public sealed class PublicBookingApplicationService(
         Guid appointmentId,
         int proposalVersion,
         CancellationToken ct
-    )
-    {
-        return booking.DeclineProposalAsync(
+    ) =>
+        booking.DeclineProposalAsync(
             target,
             ownerId,
             appointmentId,
@@ -290,30 +245,19 @@ public sealed class PublicBookingApplicationService(
             token => modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, token),
             ct
         );
-    }
 
-    public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct)
-    {
-        return await RequireActiveAsync(await ResolveEnabledAsync(NormalizeSlug(slug), ct), ct);
-    }
+    public async Task<PublicBookingTarget> ResolveAsync(string slug, CancellationToken ct) =>
+        await RequireActiveAsync(await ResolveEnabledAsync(NormalizeSlug(slug), ct), ct);
 
-    public async Task<PublicBookingTarget> ResolvePortalAccessAsync(string slug, CancellationToken ct)
-    {
-        return await RequireLicensedAsync(
-            await catalog.FindPortalAccessBySlugAsync(NormalizeSlug(slug), ct),
-            ct
-        );
-    }
+    public async Task<PublicBookingTarget> ResolvePortalAccessAsync(string slug, CancellationToken ct) =>
+        await RequireLicensedAsync(await catalog.FindPortalAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
 
     public Task<PortalPreIntakeView?> GetPortalPreIntakeAsync(
         PublicBookingTarget target,
         string ownerId,
         Guid appointmentId,
         CancellationToken ct
-    )
-    {
-        return booking.GetPortalPreIntakeAsync(target, ownerId, appointmentId, ct);
-    }
+    ) => booking.GetPortalPreIntakeAsync(target, ownerId, appointmentId, ct);
 
     public Task<PortalPreIntakeView> SavePortalPreIntakeAsync(
         PublicBookingTarget target,
@@ -321,10 +265,7 @@ public sealed class PublicBookingApplicationService(
         Guid appointmentId,
         SavePortalPreIntakeRequest request,
         CancellationToken ct
-    )
-    {
-        return booking.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, ct);
-    }
+    ) => booking.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, ct);
 
     public Task<PortalPreIntakeView> RevokePortalPreIntakeAsync(
         PublicBookingTarget target,
@@ -332,27 +273,17 @@ public sealed class PublicBookingApplicationService(
         Guid appointmentId,
         int? version,
         CancellationToken ct
-    )
-    {
-        return booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, ct);
-    }
+    ) => booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, ct);
 
-    public async Task<PublicBookingTarget> ResolvePublicAccessAsync(string slug, CancellationToken ct)
-    {
-        return await RequireLicensedAsync(
-            await catalog.FindPublicAccessBySlugAsync(NormalizeSlug(slug), ct),
-            ct
-        );
-    }
+    public async Task<PublicBookingTarget> ResolvePublicAccessAsync(string slug, CancellationToken ct) =>
+        await RequireLicensedAsync(await catalog.FindPublicAccessBySlugAsync(NormalizeSlug(slug), ct), ct);
 
-    /// <summary>
-    ///     For content of the establishment itself, also behind a portal session. The customer's own data
-    ///     uses <see cref="ResolvePublicAccessAsync" />, which stays available while it is suspended.
-    /// </summary>
-    public async Task<PublicBookingTarget> ResolveActivePublicAccessAsync(string slug, CancellationToken ct)
-    {
-        return await RequireActiveAsync(await ResolvePublicAccessAsync(slug, ct), ct);
-    }
+    /// <summary>For content of the establishment itself, also behind a portal session. The customer's own data
+    /// uses <see cref="ResolvePublicAccessAsync"/>, which stays available while it is suspended.</summary>
+    public async Task<PublicBookingTarget> ResolveActivePublicAccessAsync(
+        string slug,
+        CancellationToken ct
+    ) => await RequireActiveAsync(await ResolvePublicAccessAsync(slug, ct), ct);
 
     private static string NormalizeSlug(string slug)
     {
@@ -366,18 +297,14 @@ public sealed class PublicBookingApplicationService(
         }
     }
 
-    private async Task<PublicBookingTarget> ResolveEnabledAsync(string slug, CancellationToken ct)
-    {
-        return await RequireLicensedAsync(await catalog.FindEnabledBySlugAsync(slug, ct), ct);
-    }
+    private async Task<PublicBookingTarget> ResolveEnabledAsync(string slug, CancellationToken ct) =>
+        await RequireLicensedAsync(await catalog.FindEnabledBySlugAsync(slug, ct), ct);
 
-    private async Task<PublicBookingTarget> ResolvePublicPageAsync(string slug, CancellationToken ct)
-    {
-        return await RequireActiveAsync(
+    private async Task<PublicBookingTarget> ResolvePublicPageAsync(string slug, CancellationToken ct) =>
+        await RequireActiveAsync(
             await RequireLicensedAsync(await catalog.FindPublicPageBySlugAsync(slug, ct), ct),
             ct
         );
-    }
 
     // Suspended establishments answer 404 like unknown slugs on every public read and booking write.
     // Portal-own-data resolvers stay open so customers keep session, requests, decline and consent rights.
@@ -387,10 +314,7 @@ public sealed class PublicBookingApplicationService(
     )
     {
         if (!await stores.IsActiveAsync(target.ClinicId, ct))
-        {
             throw new NotFoundException();
-        }
-
         return target;
     }
 
@@ -403,10 +327,7 @@ public sealed class PublicBookingApplicationService(
             target is null
             || !await modules.HasModuleAsync(target.OrganizationId, OnlineBookingModule.Code, ct)
         )
-        {
             throw new NotFoundException();
-        }
-
         return target;
     }
 }

@@ -25,7 +25,8 @@ public sealed partial class TeamAndOwnAgendaTests
         Guid Service,
         Guid Practitioner,
         Guid StaffMember,
-        DateTimeOffset[] Slots
+        DateTimeOffset[] Slots,
+        DateOnly Day
     );
 
     [PostgresFact]
@@ -179,6 +180,64 @@ public sealed partial class TeamAndOwnAgendaTests
     }
 
     [PostgresFact]
+    public async Task Online_request_refuses_slot_crossing_clinic_midnight_after_concurrent_duration_increase()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        ServiceView service;
+        using (
+            var createdService = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/services",
+                new CreateService("Meia-noite lock", 30, 35)
+            )
+        )
+        {
+            Assert.Equal(HttpStatusCode.Created, createdService.StatusCode);
+            service = (await createdService.Content.ReadFromJsonAsync<ServiceView>())!;
+        }
+
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        while (day.DayOfWeek != DayOfWeek.Monday)
+            day = day.AddDays(1);
+        var page = await PublishOnlinePage(
+            world,
+            leader,
+            service.Id,
+            day,
+            [
+                new WeeklyWindow((int)day.DayOfWeek, 22 * 60, 24 * 60),
+                new WeeklyWindow((int)day.AddDays(1).DayOfWeek, 0, 2 * 60),
+            ]
+        );
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var dayEndUtc = GabineteFlow.Domain.Rules.LocalDayStartUtc(day.AddDays(1), zone);
+        var start = dayEndUtc.AddMinutes(-30); // 23:30 local with a 30-minute service ends at 00:00.
+        Assert.Contains(page.Slots, slot => slot == start);
+
+        // The last 30-minute slot fits until clinic midnight; lengthening the service to 60 minutes crosses it.
+        await using var held = await HoldLock(db =>
+            AvailabilityRepository.LockServiceAsync(db, world.Clinic, page.Service, default)
+        );
+        var durationChange = Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/services/{page.Service}",
+            new UpdateService(service.Name, 60, service.Price, null, service.Version)
+        );
+        await held.WaitForQueued(1, durationChange);
+        var request = RequestOnline(world, page, start);
+        await held.WaitForQueued(2, request);
+        await held.Release();
+
+        using var updated = await durationChange;
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        await Assert.ThrowsAsync<ConflictException>(() => request);
+        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic);
+    }
+
+    [PostgresFact]
     public async Task Online_request_refuses_slot_overlapped_by_concurrent_equipment_cleanup_increase()
     {
         await using var world = await CreateWorld();
@@ -214,7 +273,7 @@ public sealed partial class TeamAndOwnAgendaTests
         using var updated = await cleanupChange;
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         await Assert.ThrowsAsync<ConflictException>(() => request);
-        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic, 1);
+        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic, expectedAcceptedBookings: 1);
     }
 
     [PostgresFact]
@@ -285,7 +344,9 @@ public sealed partial class TeamAndOwnAgendaTests
     private async Task<OnlinePage> PublishOnlinePage(
         World world,
         HttpClient leader,
-        Guid? existingServiceId = null
+        Guid? existingServiceId = null,
+        DateOnly? specificDay = null,
+        IReadOnlyList<WeeklyWindow>? windows = null
     )
     {
         await using (
@@ -309,20 +370,24 @@ public sealed partial class TeamAndOwnAgendaTests
             );
             await admin.SaveChangesAsync();
         }
-
         var employee = await Employee(world, leader);
         var service = existingServiceId ?? (await Resources(world.Clinic)).Service;
-        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
-        while (day.DayOfWeek != DayOfWeek.Monday)
+        var day = specificDay ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        if (specificDay is null)
         {
-            day = day.AddDays(1);
+            while (day.DayOfWeek != DayOfWeek.Monday)
+                day = day.AddDays(1);
         }
-
         using var hours = await Send(
             leader,
             HttpMethod.Put,
             $"/api/practitioners/{employee.Practitioner}/availability",
-            new AvailabilityDefinition(true, [new WeeklyWindow(1, 9 * 60, 12 * 60)], [], 0)
+            new AvailabilityDefinition(
+                true,
+                windows ?? [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)],
+                [],
+                0
+            )
         );
         Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
         var slug = "locks-" + Guid.NewGuid().ToString("N")[..8];
@@ -336,12 +401,13 @@ public sealed partial class TeamAndOwnAgendaTests
         var slots = await leader.GetFromJsonAsync<JsonElement[]>(
             $"/api/public/booking/{slug}/slots?serviceId={service}&date={day:yyyy-MM-dd}"
         );
-        return new OnlinePage(
+        return new(
             slug,
             service,
             employee.Practitioner,
             employee.Member.Id,
-            slots!.Select(x => x.GetProperty("startsAt").GetDateTimeOffset()).Order().ToArray()
+            slots!.Select(x => x.GetProperty("startsAt").GetDateTimeOffset()).Order().ToArray(),
+            day
         );
     }
 
@@ -349,9 +415,8 @@ public sealed partial class TeamAndOwnAgendaTests
         World world,
         OnlinePage page,
         DateTimeOffset start
-    )
-    {
-        return WithPortal(
+    ) =>
+        WithPortal(
             world,
             (portal, target) =>
                 portal.RequestAsync(
@@ -371,7 +436,6 @@ public sealed partial class TeamAndOwnAgendaTests
                 ),
             page.Slug
         );
-    }
 
     private static async Task<T> WithPortal<T>(
         World world,
@@ -384,10 +448,8 @@ public sealed partial class TeamAndOwnAgendaTests
         return await action(portal, await portal.ResolveAsync(slug, default));
     }
 
-    private Task<HeldAdvisoryLock> HoldClinicSchedule(Guid clinic)
-    {
-        return HoldLock(db => AvailabilityRepository.LockClinicAsync(db, clinic, default));
-    }
+    private Task<HeldAdvisoryLock> HoldClinicSchedule(Guid clinic) =>
+        HoldLock(db => AvailabilityRepository.LockClinicAsync(db, clinic, default));
 
     private async Task<HeldAdvisoryLock> HoldLock(Func<ApplicationDbContext, Task> acquire)
     {
@@ -396,7 +458,7 @@ public sealed partial class TeamAndOwnAgendaTests
         );
         await db.Database.BeginTransactionAsync();
         await acquire(db);
-        return new HeldAdvisoryLock(db);
+        return new(db);
     }
 
     // A third connection that holds a scheduling lock so the test decides who queues for it first.
@@ -412,25 +474,15 @@ public sealed partial class TeamAndOwnAgendaTests
                     )
                     .SingleAsync();
                 if (queued >= writers)
-                {
                     return;
-                }
-
                 Assert.False(writer.IsCompleted, "The writer finished without queueing for the lock.");
                 await Task.Delay(50);
             }
-
             Assert.Fail($"Expected {writers} writers queued for the advisory lock.");
         }
 
-        public Task Release()
-        {
-            return db.Database.CommitTransactionAsync();
-        }
+        public Task Release() => db.Database.CommitTransactionAsync();
 
-        public ValueTask DisposeAsync()
-        {
-            return db.DisposeAsync();
-        }
+        public ValueTask DisposeAsync() => db.DisposeAsync();
     }
 }

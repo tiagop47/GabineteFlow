@@ -838,7 +838,8 @@ internal sealed class OnlineBookingProposalsStore(
                 start,
                 end,
                 OnlineBookingService.StepMinutes,
-                ct
+                ct,
+                withinSingleClinicDay: true
             );
         }
         catch (NotFoundException)
