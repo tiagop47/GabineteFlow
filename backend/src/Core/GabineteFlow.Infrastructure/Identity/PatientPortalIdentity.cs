@@ -24,7 +24,9 @@ public sealed class PatientPortalIdentity(
     {
         var key = configuration["Communications:RecipientHashKey"];
         if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
+        {
             return false;
+        }
 
         var now = clock.GetUtcNow();
         var hash = Convert.ToHexString(
@@ -48,10 +50,13 @@ public sealed class PatientPortalIdentity(
                 ct
             ) == 1;
         if (!reserved)
+        {
             return false;
+        }
+
         var digest = TokenHash(token);
         db.PatientPortalLinks.Add(
-            new()
+            new PatientPortalLink
             {
                 ClinicId = clinicId,
                 ContactHash = digest,
@@ -79,7 +84,9 @@ public sealed class PatientPortalIdentity(
         );
         var link = await valid.AsNoTracking().SingleOrDefaultAsync(ct);
         if (link?.ProtectedEmail is not { } protectedEmail)
+        {
             return null;
+        }
 
         string email;
         try
@@ -100,11 +107,16 @@ public sealed class PatientPortalIdentity(
                 ct
             ) != 1
         )
+        {
             return null;
+        }
 
         var key = configuration["Communications:RecipientHashKey"];
         if (string.IsNullOrWhiteSpace(key) || key.Length < 32)
+        {
             return null;
+        }
+
         var username = AccountName(clinicId, email, key);
         // Two live links for the same new mailbox may be redeemed simultaneously.
         await db.Database.ExecuteSqlInterpolatedAsync(
@@ -125,13 +137,18 @@ public sealed class PatientPortalIdentity(
                 !(await users.CreateAsync(user)).Succeeded
                 || !(await users.AddToRoleAsync(user, IPatientPortalIdentity.Role)).Succeeded
             )
+            {
                 throw new InvalidOperationException("Não foi possível criar a conta do portal.");
+            }
         }
+
         if (user.ClinicId != clinicId || !await IsPatientAsync(user) || await users.IsLockedOutAsync(user))
+        {
             return null;
+        }
 
         await transaction.CommitAsync(ct);
-        return new(user.Id, user.SecurityStamp!, CanonicalEmail(email));
+        return new PatientPortalCredential(user.Id, user.SecurityStamp!, CanonicalEmail(email));
     }
 
     public async Task<bool> IsCurrentAsync(Guid clinicId, string userId, string securityStamp)
@@ -145,8 +162,10 @@ public sealed class PatientPortalIdentity(
             && !await users.IsLockedOutAsync(user);
     }
 
-    private static string TokenHash(string token) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    private static string TokenHash(string token)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    }
 
     internal static string CanonicalEmail(string email)
     {
@@ -164,9 +183,11 @@ public sealed class PatientPortalIdentity(
         return $"portal-v2-{Convert.ToHexString(hash)}";
     }
 
-    private async Task<bool> IsPatientAsync(AppUser user) =>
-        user.EmailConfirmed
-        && !user.TwoFactorEnabled
-        && !string.IsNullOrEmpty(user.SecurityStamp)
-        && (await users.GetRolesAsync(user)) is [IPatientPortalIdentity.Role];
+    private async Task<bool> IsPatientAsync(AppUser user)
+    {
+        return user.EmailConfirmed
+            && !user.TwoFactorEnabled
+            && !string.IsNullOrEmpty(user.SecurityStamp)
+            && (await users.GetRolesAsync(user)) is [IPatientPortalIdentity.Role];
+    }
 }

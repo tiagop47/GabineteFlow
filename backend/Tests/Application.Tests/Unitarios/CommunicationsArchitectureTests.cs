@@ -71,11 +71,13 @@ public sealed class CommunicationsArchitectureTests
         RegexOptions.IgnoreCase
     );
 
-    private static IEnumerable<Assembly> ApplicationAssemblies() =>
-        Directory
+    private static IEnumerable<Assembly> ApplicationAssemblies()
+    {
+        return Directory
             .GetFiles(AppContext.BaseDirectory, "GabineteFlow.*.dll")
             .Select(path => Assembly.Load(AssemblyName.GetAssemblyName(path)))
             .Where(assembly => assembly != Module);
+    }
 
     [Fact]
     public void Module_depends_only_on_the_shared_domain()

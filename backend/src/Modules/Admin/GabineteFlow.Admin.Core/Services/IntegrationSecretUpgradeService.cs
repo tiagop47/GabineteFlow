@@ -41,16 +41,22 @@ public sealed class IntegrationSecretUpgradeService(
                     : IntegrationConfigSerializer.Deserialize(item.EncryptedConfiguration)
                         is not { Host.Length: > 0, User.Length: > 0 }
             )
+            {
                 continue;
+            }
+
             var encrypted = protection.Protect(
                 item.OrganizationId,
                 item.EncryptedConfiguration,
                 item.Provider
             );
             if (encrypted.Length > 4000)
+            {
                 throw new InvalidOperationException(
                     "A configuração de integração excede o tamanho permitido após cifragem."
                 );
+            }
+
             // Another instance or an administrator may have saved it since our read. Never overwrite that edit.
             changed += await database
                 .IntegrationConnections.Where(x =>
@@ -64,6 +70,7 @@ public sealed class IntegrationSecretUpgradeService(
                     ct
                 );
         }
+
         return changed;
     }
 }

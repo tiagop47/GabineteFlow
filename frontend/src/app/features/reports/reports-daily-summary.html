@@ -67,7 +67,7 @@
       <div>
         <p class="m-0 text-sm font-medium text-muted">Total do dia</p>
         <p class="mt-1 mb-0 text-2xl font-semibold text-ink tabular-nums">
-          {{ summary.revenue.total | currency: 'EUR' }}
+          {{ euros(summary.revenue.total) }}
         </p>
         <p class="mt-1 mb-0 text-xs text-muted">Data: {{ summary.date | date: 'dd/MM/yyyy' }}</p>
       </div>
@@ -155,7 +155,7 @@
                 </ul>
               </td>
               <td data-label="Valor" class="text-right font-semibold tabular-nums">
-                {{ client.total | currency: 'EUR' }}
+                {{ euros(client.total) }}
               </td>
             </tr>
             }
@@ -165,7 +165,7 @@
               <td>Total do dia</td>
               <td></td>
               <td data-label="Valor" class="text-right font-semibold tabular-nums">
-                {{ summary.revenue.total | currency: 'EUR' }}
+                {{ euros(summary.revenue.total) }}
               </td>
             </tr>
           </tfoot>

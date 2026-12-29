@@ -15,7 +15,7 @@ public sealed class PlatformErrorRetentionTests
     [AdminPostgresFact]
     public async Task Purge_uses_configured_age_in_batches_for_resolved_and_unresolved_errors()
     {
-        var database = "gf_error_retention_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_err_ret_" + Guid.NewGuid().ToString("N");
         var server = TestPostgres.ConnectionString!;
         var connection = new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false };
         var options = new DbContextOptionsBuilder<AdminDbContext>()
@@ -49,7 +49,10 @@ public sealed class PlatformErrorRetentionTests
                 {
                     var error = new PlatformError("Fixture", "Exception", null, "/fixture", "GET");
                     if (i % 2 == 0)
+                    {
                         error.MarkAsResolved("fixture", null);
+                    }
+
                     db.Add(error);
                     db.Entry(error).Property(x => x.CreatedAt).CurrentValue = now.AddDays(-16);
                     return error;

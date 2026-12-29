@@ -39,7 +39,15 @@ if (args[0] == "schema")
 }
 var repository = new AdminRepository(db);
 var protection = IntegrationSecretRegistration.Create(builder.Configuration, builder.Environment);
-var integrations = new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection);
+var integrations = new IntegrationAdminService(
+    repository,
+    repository,
+    repository,
+    repository,
+    repository,
+    TimeProvider.System,
+    secretProtection: protection
+);
 var accounts = new ClinicAccountService(db, TimeProvider.System);
 var administrators = new PlatformOwnerCredentials(db, TimeProvider.System);
 const string ownerPassword = "DisposableAdmin123!";

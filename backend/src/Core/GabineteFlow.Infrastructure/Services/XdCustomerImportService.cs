@@ -12,8 +12,8 @@ using Microsoft.Extensions.Logging;
 namespace GabineteFlow.Infrastructure.Services;
 
 /// <summary>
-/// Keeps XD customers flowing in while the XD is reachable, so that patient search never has to wait for
-/// it. A clinic without XD does nothing here, and a failure in one clinic only waits for the next run.
+///     Keeps XD customers flowing in while the XD is reachable, so that patient search never has to wait for
+///     it. A clinic without XD does nothing here, and a failure in one clinic only waits for the next run.
 /// </summary>
 public sealed class XdCustomerImportService(
     IServiceScopeFactory scopes,
@@ -45,13 +45,16 @@ public sealed class XdCustomerImportService(
             try
             {
                 if (await ImportClinicAsync(clinic, organization, ct))
+                {
                     imported++;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 logger.LogWarning("Falhou a importação automática do XD: {ErrorType}", ex.GetType().Name);
             }
         }
+
         return imported;
     }
 
@@ -64,7 +67,10 @@ public sealed class XdCustomerImportService(
                 .GetRequiredService<IOrganizationModules>()
                 .HasModuleAsync(organization, "XdSync", ct)
         )
+        {
             return false;
+        }
+
         var context = new ClinicContext(clinic, Actor);
         var xd = new EstablishmentXdService(
             context,
@@ -73,12 +79,18 @@ public sealed class XdCustomerImportService(
             logs.CreateLogger<EstablishmentXdService>()
         );
         if (!xd.Capabilities.CustomerRead)
+        {
             return false;
-        var store = services.GetRequiredService<IClinicRepository>();
+        }
+
+        var store = services.GetRequiredService<IWorkspaceCatalogRepository>();
         var links = services.GetRequiredService<IXdCustomerLinkRepository>();
         // The first import is a person's decision, after seeing the preview: until a record is linked, wait.
         if ((await links.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct)).Count == 0)
+        {
             return false;
+        }
+
         var sync = new XdCustomerSyncApplicationService(store, links, xd, clock);
         return await TrySyncAsync(() => sync.SyncAllXdCustomersAsync(context, ct));
     }
@@ -102,13 +114,19 @@ public sealed class XdCustomerImportService(
         var configuredMinutes = configuration["Xd:CustomerImportMinutes"];
         var parsed = int.TryParse(configuredMinutes, out var minutes);
         if (parsed && minutes <= 0)
+        {
             return; // Explicitly disabled.
+        }
+
         if (!parsed || minutes > 71582)
         {
             minutes = 15;
             if (configuredMinutes is not null)
+            {
                 logger.LogWarning("Xd:CustomerImportMinutes invalid; using {Minutes} minutes.", minutes);
+            }
         }
+
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(minutes), clock);
         try
         {

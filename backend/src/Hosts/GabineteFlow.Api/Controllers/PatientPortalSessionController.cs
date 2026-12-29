@@ -1,18 +1,14 @@
-using System.Net.Mail;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using GabineteFlow.Api.PatientPortal;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
-using GabineteFlow.Communications;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace GabineteFlow.Api.Controllers;
 
@@ -20,65 +16,29 @@ namespace GabineteFlow.Api.Controllers;
 [Route("api/patient-portal/session")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class PatientPortalSessionController(
-    IPatientPortalIdentity identity,
+    PatientPortalMagicLinkService magicLinks,
     PublicBookingApplicationService booking,
-    PatientPortalPacksService packs,
-    IPatientPortalLinkDelivery delivery,
-    IConfiguration configuration
+    PatientPortalPacksService packs
 ) : ControllerBase
 {
-    public sealed record LinkRequest(string? Email, string? BookingResume = null);
-
-    public sealed record RedeemRequest(string? Token);
-
     [HttpPost("{slug}/link")]
     [AllowAnonymous]
     [EnableRateLimiting("patient-portal-link")]
     public async Task<IActionResult> RequestLink(string slug, LinkRequest request, CancellationToken ct)
     {
-        var email = request.Email?.Trim();
-        if (
-            email is not { Length: > 0 and <= 254 }
-            || !MailAddress.TryCreate(email, out var address)
-            || !string.Equals(address.Address, email, StringComparison.Ordinal)
-        )
-            return BadRequest();
-        var resume = request.BookingResume;
-        if (
-            !string.IsNullOrEmpty(resume)
-            && (resume.Length > 320 || !resume.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_'))
-        )
-            return BadRequest();
-
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
-        if (
-            !delivery.IsReady(target.OrganizationId)
-            || !Uri.TryCreate(configuration["PatientPortal:PublicOrigin"], UriKind.Absolute, out var origin)
-            || origin.Scheme != Uri.UriSchemeHttps
-            || origin.PathAndQuery != "/"
-            || origin.UserInfo.Length != 0
-            || origin.Fragment.Length != 0
-        )
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-
-        var hashKey = configuration["Communications:RecipientHashKey"];
-        if (string.IsNullOrWhiteSpace(hashKey) || hashKey.Length < 32)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-
-        var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        var fragment = $"link={token}";
-        if (!string.IsNullOrEmpty(resume))
-            fragment += $"&resume={resume}";
-        var link = new UriBuilder(new Uri(origin, $"/marcar/{slug.Trim().ToLowerInvariant()}/conta"))
+        return await magicLinks.RequestLinkAsync(
+            target,
+            slug,
+            request.Email,
+            request.BookingResume,
+            ct
+        ) switch
         {
-            Fragment = fragment,
-        }.Uri;
-        if (
-            await identity.IssueLinkAsync(target.ClinicId, email, token, ct)
-            && !await delivery.SendAsync(target.OrganizationId, email, link, ct, target.ClinicName)
-        )
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        return Accepted();
+            PortalLinkRequestOutcome.InvalidInput => BadRequest(),
+            PortalLinkRequestOutcome.Unavailable => StatusCode(StatusCodes.Status503ServiceUnavailable),
+            _ => Accepted(),
+        };
     }
 
     [HttpPost("{slug}/redeem")]
@@ -86,29 +46,14 @@ public sealed class PatientPortalSessionController(
     [EnableRateLimiting("patient-portal-redeem")]
     public async Task<IActionResult> Redeem(string slug, RedeemRequest request, CancellationToken ct)
     {
-        if (
-            request.Token is not { Length: 43 } token
-            || !token.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
-        )
-            return Unauthorized();
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
-        var credential = await identity.RedeemLinkAsync(target.ClinicId, token, ct);
-        if (credential is null)
-            return Unauthorized();
-        var claims = new List<Claim>
+        var principal = await magicLinks.RedeemAsync(target, request.Token, ct);
+        if (principal is null)
         {
-            new(ClaimTypes.NameIdentifier, credential.UserId),
-            new(ClaimTypes.Role, IPatientPortalIdentity.Role),
-            new(PatientPortalSession.Stamp, credential.SecurityStamp),
-            new(PatientPortalSession.Clinic, target.ClinicId.ToString()),
-        };
-        // The redeemed mailbox stays inside the protected cookie, separate from the generated username.
-        if (!string.IsNullOrEmpty(credential.VerifiedEmail))
-            claims.Add(new(PatientPortalSession.VerifiedEmail, credential.VerifiedEmail));
-        await HttpContext.SignInAsync(
-            PatientPortalSession.Scheme,
-            new ClaimsPrincipal(new ClaimsIdentity(claims, PatientPortalSession.Scheme))
-        );
+            return Unauthorized();
+        }
+
+        await HttpContext.SignInAsync(PatientPortalSession.Scheme, principal);
         return NoContent();
     }
 
@@ -122,7 +67,10 @@ public sealed class PatientPortalSessionController(
     {
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (User.FindFirstValue(PatientPortalSession.Clinic) != target.ClinicId.ToString())
+        {
             return Unauthorized();
+        }
+
         var ownerId = User.FindFirstValue(ClaimTypes.NameIdentifier);
         var own = ownerId is null ? null : await booking.GetPortalOwnContactAsync(target, ownerId, ct);
         var email = User.FindFirstValue(PatientPortalSession.VerifiedEmail);
@@ -150,10 +98,16 @@ public sealed class PatientPortalSessionController(
     )
     {
         if (page is < 1 or > 1_000_000)
+        {
             return BadRequest();
+        }
+
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
+        {
             return Unauthorized();
+        }
+
         return Ok(await booking.ListPortalRequestsAsync(target, ownerId, page, ct));
     }
 
@@ -169,10 +123,16 @@ public sealed class PatientPortalSessionController(
     )
     {
         if (string.IsNullOrWhiteSpace(key))
+        {
             return Problem(statusCode: 400, title: "Falta o cabeçalho Idempotency-Key.");
+        }
+
         var target = await booking.ResolveAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
+        {
             return Unauthorized();
+        }
+
         var receipt = await booking.RequestAsync(target, request, key, ownerId, ct);
         return StatusCode(201, receipt);
     }
@@ -188,7 +148,10 @@ public sealed class PatientPortalSessionController(
     {
         var target = await booking.ResolvePortalAccessAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
+        {
             return Unauthorized();
+        }
+
         var view = await booking.GetPortalPreIntakeAsync(target, ownerId, appointmentId, ct);
         return view is null ? NoContent() : Ok(view);
     }
@@ -205,7 +168,10 @@ public sealed class PatientPortalSessionController(
     {
         var target = await booking.ResolvePortalAccessAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
+        {
             return Unauthorized();
+        }
+
         return Ok(await booking.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, ct));
     }
 
@@ -221,7 +187,10 @@ public sealed class PatientPortalSessionController(
     {
         var target = await booking.ResolvePortalAccessAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
+        {
             return Unauthorized();
+        }
+
         return Ok(
             await booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, request?.Version, ct)
         );
@@ -237,11 +206,17 @@ public sealed class PatientPortalSessionController(
     {
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
+        {
             return Unauthorized();
+        }
+
         // Sessions minted before the mailbox claim existed fail closed: without the verified
         // email there is no proof the account may read the bound patient's packs.
         if (string.IsNullOrWhiteSpace(User.FindFirstValue(PatientPortalSession.VerifiedEmail)))
+        {
             return Unauthorized();
+        }
+
         return Ok(
             await packs.ListAsync(
                 target,
@@ -263,10 +238,16 @@ public sealed class PatientPortalSessionController(
     )
     {
         if (request.ProposalVersion < 1)
+        {
             return BadRequest();
+        }
+
         var target = await booking.ResolveAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
+        {
             return Unauthorized();
+        }
+
         return Ok(await booking.AcceptProposalAsync(target, ownerId, id, request.ProposalVersion, ct));
     }
 
@@ -281,15 +262,27 @@ public sealed class PatientPortalSessionController(
     )
     {
         if (request.ProposalVersion < 1)
+        {
             return BadRequest();
+        }
+
         var target = await booking.ResolvePublicAccessAsync(slug, ct);
         if (PortalOwner(target) is not { } ownerId)
+        {
             return Unauthorized();
+        }
+
         return Ok(await booking.DeclineProposalAsync(target, ownerId, id, request.ProposalVersion, ct));
     }
 
-    private string? PortalOwner(PublicBookingTarget target) =>
-        User.FindFirstValue(PatientPortalSession.Clinic) == target.ClinicId.ToString()
+    private string? PortalOwner(PublicBookingTarget target)
+    {
+        return User.FindFirstValue(PatientPortalSession.Clinic) == target.ClinicId.ToString()
             ? User.FindFirstValue(ClaimTypes.NameIdentifier)
             : null;
+    }
+
+    public sealed record LinkRequest(string? Email, string? BookingResume = null);
+
+    public sealed record RedeemRequest(string? Token);
 }

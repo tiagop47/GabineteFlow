@@ -1,4 +1,5 @@
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -15,7 +16,7 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
             .Property(x => x.FiscalChannel)
             .HasConversion<string>()
             .HasMaxLength(20)
-            .HasDefaultValue(Domain.Enums.FiscalChannel.SemDocumento);
+            .HasDefaultValue(FiscalChannel.SemDocumento);
         builder.Property(x => x.Method).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.Amount).HasPrecision(8, 2);
         builder.Property(x => x.Description).HasMaxLength(250);

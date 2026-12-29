@@ -13,9 +13,12 @@ public sealed class PatientPrivacyRepository(
     ApplicationDbContext db,
     TimeProvider clock,
     ICommunicationPrivacyService communications,
-    IRecipientPreferencesService preferences
+    IRecipientPreferencesService preferences,
+    ICallerContextAccessor? caller = null
 ) : IPatientPrivacyRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+
     public async Task AuditAsync(ClinicContext context, string action, Guid resource, CancellationToken ct)
     {
         db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));
@@ -51,47 +54,60 @@ public sealed class PatientPrivacyRepository(
         CancellationToken ct
     )
     {
-        var appointment = await db
+        // One left join: authorization facts and the submitted answers come from a single
+        // PostgreSQL snapshot, so a concurrent submit/revoke cannot split the two reads.
+        var row = await db
             .Appointments.AsNoTracking()
-            .Where(x => x.ClinicId == clinicId && x.Id == appointmentId)
-            .Select(x => new
-            {
-                x.PatientId,
-                x.PractitionerId,
-                x.Status,
-                x.PendingApproval,
-                x.ClinicalAccessAuthorized,
-            })
-            .SingleOrDefaultAsync(ct);
-        if (appointment is null)
-            return null;
-        var intake = await db
-            .AppointmentPreIntakes.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinicId
-                && x.AppointmentId == appointmentId
-                && x.Status == PreIntakeStatus.Submitted
+                && x.Id == appointmentId
+                && (scope.SessionOrganization == null || x.OrganizationId == scope.SessionOrganization)
             )
-            .Select(x => new ClinicalPreIntakeView(
-                x.Id,
-                x.AppointmentId,
-                x.PatientId,
-                x.MainReason ?? "",
-                x.AllergiesOrContraindications,
-                x.CurrentMedicationOrConditions,
-                x.AdditionalNotes,
-                x.ConsentAcceptedAtUtc ?? x.UpdatedAtUtc,
-                x.ConsentVersion ?? "",
-                x.SubmittedAtUtc ?? x.UpdatedAtUtc,
-                x.UpdatedAtUtc
-            ))
+            .GroupJoin(
+                db.AppointmentPreIntakes.AsNoTracking()
+                    .Where(x => x.ClinicId == clinicId && x.Status == PreIntakeStatus.Submitted),
+                appointment => appointment.Id,
+                intake => intake.AppointmentId,
+                (appointment, intakes) => new { appointment, intakes }
+            )
+            .SelectMany(
+                x => x.intakes.DefaultIfEmpty(),
+                (x, intake) => new { appointment = x.appointment, intake }
+            )
+            .Select(x => new
+            {
+                x.appointment.PatientId,
+                x.appointment.PractitionerId,
+                x.appointment.Status,
+                x.appointment.PendingApproval,
+                x.appointment.ClinicalAccessAuthorized,
+                x.intake,
+            })
             .SingleOrDefaultAsync(ct);
+        if (row is null)
+            return null;
+        var intakeRow = row.intake;
+        var intake = intakeRow is null
+            ? null
+            : new ClinicalPreIntakeView(
+                intakeRow.Id,
+                intakeRow.AppointmentId,
+                intakeRow.PatientId,
+                intakeRow.MainReason ?? "",
+                intakeRow.AllergiesOrContraindications,
+                intakeRow.CurrentMedicationOrConditions,
+                intakeRow.AdditionalNotes,
+                intakeRow.ConsentAcceptedAtUtc ?? intakeRow.UpdatedAtUtc,
+                intakeRow.ConsentVersion ?? "",
+                intakeRow.SubmittedAtUtc ?? intakeRow.UpdatedAtUtc,
+                intakeRow.UpdatedAtUtc
+            );
         return new(
-            appointment.PatientId,
-            appointment.PractitionerId,
-            appointment.Status,
-            appointment.PendingApproval,
-            appointment.ClinicalAccessAuthorized,
+            row.PatientId,
+            row.PractitionerId,
+            row.Status,
+            row.PendingApproval,
+            row.ClinicalAccessAuthorized,
             intake
         );
     }

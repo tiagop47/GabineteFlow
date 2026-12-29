@@ -9,9 +9,13 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider clock)
-    : ISessionPacksRepository
+public sealed class SessionPacksRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    ICallerContextAccessor? caller = null
+) : ISessionPacksRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
     private const string SettledConflict = "A marcação já está liquidada ou não pode ser liquidada com pack.";
 
     public async Task<IReadOnlyList<SessionPackTemplateView>> ListTemplatesAsync(
@@ -238,6 +242,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             "Idempotency-Key"
         );
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var organization = await OrganizationAsync(context.ClinicId, ct);
         var replay = await ReplayAsync(context.ClinicId, key, appointmentId, packId, ct);
         if (replay is not null)
         {
@@ -266,6 +271,13 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             || appointment.ExpectedPrice <= 0
         )
             throw new ConflictException(SettledConflict);
+        if (
+            !await db.Patients.AnyAsync(
+                x => x.OrganizationId == organization && x.Id == appointment.PatientId,
+                ct
+            )
+        )
+            throw new NotFoundException();
 
         // Same atomic compare-and-set as cash movements and settle-free: only one settlement wins.
         var claimed = await AppointmentPaymentClaim.TryClaimForSessionPackAsync(
@@ -558,12 +570,8 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         );
     }
 
-    private async Task<Guid> OrganizationAsync(Guid clinic, CancellationToken ct) =>
-        await db
-            .ClinicOrganizations.Where(x => x.ClinicId == clinic)
-            .Select(x => (Guid?)x.OrganizationId)
-            .SingleOrDefaultAsync(ct)
-        ?? throw new DomainException("O gabinete não tem organização operacional definida.");
+    private Task<Guid> OrganizationAsync(Guid clinic, CancellationToken ct) =>
+        scope.RequireOrganizationIdAsync(clinic, ct);
 
     private void Audit(ClinicContext context, string action, Guid resource) =>
         db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));

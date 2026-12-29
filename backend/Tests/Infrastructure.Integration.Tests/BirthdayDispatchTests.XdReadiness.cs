@@ -15,7 +15,7 @@ public sealed partial class BirthdayDispatchTests
     [PostgresFact]
     public async Task Unconfigured_Xd_denies_a_planned_birthday_without_spending_an_attempt()
     {
-        var scenario = await SetupAsync(linked: true, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(true, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
@@ -72,7 +72,7 @@ public sealed partial class BirthdayDispatchTests
     [PostgresFact]
     public async Task Unavailable_Xd_license_storage_remains_retryable_when_the_database_error_is_wrapped()
     {
-        var scenario = await SetupAsync(linked: true);
+        var scenario = await SetupAsync(true);
         await using var factory = scenario.Factory;
         var modules = new Mock<IOrganizationModules>();
         modules
@@ -104,21 +104,23 @@ public sealed partial class BirthdayDispatchTests
             Guid clinic,
             IReadOnlyCollection<string> keys,
             CancellationToken ct
-        ) =>
-            NotConfigured ? throw new XdNotConfiguredException()
-            : Unavailable ? throw new XdUnavailableException()
-            : Task.FromResult(
-                new BirthdaySourceSnapshot(
-                    ConnectionId,
-                    keys.Where(Dates.ContainsKey)
-                        .SelectMany(x =>
-                            Enumerable.Repeat(
-                                new CustomerBirthday(x, Dates[x], int.Parse(x[4..]) + CustomerIdOffset),
-                                Ambiguous ? 2 : 1
+        )
+        {
+            return NotConfigured ? throw new XdNotConfiguredException()
+                : Unavailable ? throw new XdUnavailableException()
+                : Task.FromResult(
+                    new BirthdaySourceSnapshot(
+                        ConnectionId,
+                        keys.Where(Dates.ContainsKey)
+                            .SelectMany(x =>
+                                Enumerable.Repeat(
+                                    new CustomerBirthday(x, Dates[x], int.Parse(x[4..]) + CustomerIdOffset),
+                                    Ambiguous ? 2 : 1
+                                )
                             )
-                        )
-                        .ToArray()
-                )
-            );
+                            .ToArray()
+                    )
+                );
+        }
     }
 }

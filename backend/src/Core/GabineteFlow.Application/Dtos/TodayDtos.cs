@@ -3,8 +3,8 @@ using GabineteFlow.Domain.Enums;
 namespace GabineteFlow.Application.Dtos;
 
 /// <summary>
-/// One clinic day for the "Hoje" screen: the agenda plus what needs a decision now.
-/// Optional attention items only appear when the signed-in role and licensed modules allow them.
+///     One clinic day for the "Hoje" screen: the agenda plus what needs a decision now.
+///     Optional attention items only appear when the signed-in role and licensed modules allow them.
 /// </summary>
 public sealed record TodayView(
     DateOnly Date,
@@ -52,7 +52,7 @@ public sealed record TodayExpiringPacks(int Count, IReadOnlyList<TodayExpiringPa
 public sealed record TodayPreIntakeFlags(bool HasPreIntake, bool PreIntakePending);
 
 /// <summary>
-/// Stable kind codes: online-requests, appointments-to-confirm, communication-problems,
-/// xd-contacts and cash-not-open. The frontend owns the Portuguese copy and destination.
+///     Stable kind codes: online-requests, appointments-to-confirm, communication-problems,
+///     xd-contacts and cash-not-open. The frontend owns the Portuguese copy and destination.
 /// </summary>
 public sealed record TodayAttentionView(string Kind, int Count);

@@ -29,35 +29,48 @@ public sealed class EstablishmentResolutionMiddleware(
 
         var header = await TryReadRequestedEstablishment(http);
         if (!header.Allowed)
+        {
             return;
+        }
+
         var requested = header.Requested;
 
         var resolution = await ResolveTenantAsync(http, entitlements, userId, requested);
         if (resolution is null)
+        {
             return;
+        }
 
         if (!await ApplyResolutionAsync(http, resolution, userId, requested))
+        {
             return;
+        }
 
         await next(http);
     }
 
     // Resolve only tenant-authorized endpoints, including readiness and OpenAPI.
-    private static bool IsTenantRequest(HttpContext http) =>
-        http.User.Identity?.IsAuthenticated == true
-        && http.GetEndpoint()
-            ?.Metadata.GetOrderedMetadata<IAuthorizeData>()
-            .Any(a => a.Policy is "Clinic" or "Admin") == true;
+    private static bool IsTenantRequest(HttpContext http)
+    {
+        return http.User.Identity?.IsAuthenticated == true
+            && http.GetEndpoint()
+                ?.Metadata.GetOrderedMetadata<IAuthorizeData>()
+                .Any(a => a.Policy is "Clinic" or "Admin") == true;
+    }
 
     private async Task<(bool Allowed, Guid? Requested)> TryReadRequestedEstablishment(HttpContext http)
     {
         if (!http.Request.Headers.TryGetValue(HeaderName, out var values))
+        {
             return (true, null);
+        }
+
         if (values.Count != 1 || !Guid.TryParse(values[0], out var id) || id == Guid.Empty)
         {
             await Reject(http, 400, "InvalidEstablishmentId");
             return (false, null);
         }
+
         return (true, id);
     }
 
@@ -84,6 +97,7 @@ public sealed class EstablishmentResolutionMiddleware(
             await Reject(http, 503, "TenantAuthorizationUnavailable");
             return null;
         }
+
         // null means "503 already written"; a provider that returns nothing must still fail loudly.
         return resolution
             ?? throw new InvalidOperationException("Establishment resolution returned no result.");
@@ -137,14 +151,16 @@ public sealed class EstablishmentResolutionMiddleware(
         EstablishmentExecutionContext? tenant,
         string userId,
         Guid? requested
-    ) =>
-        tenant is not null
-        && tenant.OrganizationId != Guid.Empty
-        && tenant.EstablishmentId != Guid.Empty
-        && tenant.UserId == userId
-        && (!requested.HasValue || requested == tenant.EstablishmentId)
-        && tenant.UserRole is "Admin" or "Reception" or "Practitioner"
-        && tenant.OrganizationRole is "Member" or "Leader";
+    )
+    {
+        return tenant is not null
+            && tenant.OrganizationId != Guid.Empty
+            && tenant.EstablishmentId != Guid.Empty
+            && tenant.UserId == userId
+            && (!requested.HasValue || requested == tenant.EstablishmentId)
+            && tenant.UserRole is "Admin" or "Reception" or "Practitioner"
+            && tenant.OrganizationRole is "Member" or "Leader";
+    }
 
     // Replace role claims for this request; never persist establishment roles in the cookie.
     private static void ScopePrincipal(HttpContext http, EstablishmentExecutionContext tenant)
@@ -168,12 +184,14 @@ public sealed class EstablishmentResolutionMiddleware(
         http.User = principal;
     }
 
-    private static Task Reject(HttpContext http, int status, string code, string? reason = null) =>
-        Results
+    private static Task Reject(HttpContext http, int status, string code, string? reason = null)
+    {
+        return Results
             .Problem(
                 statusCode: status,
                 title: "Não foi possível autorizar o acesso ao estabelecimento.",
                 extensions: new Dictionary<string, object?> { ["code"] = code, ["reason"] = reason }
             )
             .ExecuteAsync(http);
+    }
 }

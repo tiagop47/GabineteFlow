@@ -9,32 +9,53 @@ public sealed class SaleRulesTests
     private static readonly Guid Clinic = Guid.NewGuid();
     private static readonly DateTimeOffset Now = new(2026, 11, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private static Article Item(decimal price = 10m, decimal tax = 23m, Guid? clinic = null) =>
-        new(clinic ?? Clinic, "Creme", price, tax, ArticleKind.Product);
+    private static Article Item(decimal price = 10m, decimal tax = 23m, Guid? clinic = null)
+    {
+        return new Article(clinic ?? Clinic, "Creme", price, tax, ArticleKind.Product);
+    }
 
-    private static Article XdItem(decimal price = 10m, bool discontinued = false) =>
-        Article.FromXd(Clinic, "SM58", "Creme XD", price, 23m, ArticleKind.Product, null, discontinued);
+    private static Article XdItem(decimal price = 10m, bool discontinued = false)
+    {
+        return Article.FromXd(
+            Clinic,
+            "SM58",
+            "Creme XD",
+            price,
+            23m,
+            ArticleKind.Product,
+            null,
+            discontinued
+        );
+    }
 
-    private static Sale Sell(params (Article, int)[] items) =>
-        Sale.Create(Clinic, items, PaymentMethod.Cash, null, "actor", Now, "key-1");
+    private static Sale Sell(params (Article, int)[] items)
+    {
+        return Sale.Create(Clinic, items, PaymentMethod.Cash, null, "actor", Now, "key-1");
+    }
 
     [Theory]
     [InlineData(-1)]
     [InlineData(1000000)]
     [InlineData(1.234)]
-    public void Article_refuses_invalid_prices(double price) =>
+    public void Article_refuses_invalid_prices(double price)
+    {
         Assert.Throws<DomainException>(() => Item((decimal)price));
+    }
 
     [Theory]
     [InlineData(-1)]
     [InlineData(100.01)]
     [InlineData(23.123)]
-    public void Article_refuses_invalid_tax_rates(double rate) =>
+    public void Article_refuses_invalid_tax_rates(double rate)
+    {
         Assert.Throws<DomainException>(() => Item(tax: (decimal)rate));
+    }
 
     [Fact]
-    public void Article_refuses_an_unknown_kind() =>
+    public void Article_refuses_an_unknown_kind()
+    {
         Assert.Throws<DomainException>(() => new Article(Clinic, "Creme", 1m, 23m, (ArticleKind)99));
+    }
 
     [Fact]
     public void An_imported_article_can_only_change_through_the_xd()
@@ -70,13 +91,13 @@ public sealed class SaleRulesTests
     public void Only_active_priced_articles_not_discontinued_can_be_sold()
     {
         Assert.True(Item().Sellable);
-        Assert.False(Item(price: 0m).Sellable);
+        Assert.False(Item(0m).Sellable);
         Assert.False(XdItem(discontinued: true).Sellable);
         var inactive = Item();
         inactive.SetActive(false);
         Assert.False(inactive.Sellable);
         Assert.Throws<ConflictException>(() => Sell((inactive, 1)));
-        Assert.Throws<ConflictException>(() => Sell((Item(price: 0m), 1)));
+        Assert.Throws<ConflictException>(() => Sell((Item(0m), 1)));
     }
 
     [Fact]
@@ -106,8 +127,10 @@ public sealed class SaleRulesTests
     [InlineData(0)]
     [InlineData(-1)]
     [InlineData(1000)]
-    public void Sale_refuses_invalid_quantities(int quantity) =>
+    public void Sale_refuses_invalid_quantities(int quantity)
+    {
         Assert.Throws<DomainException>(() => Sell((Item(), quantity)));
+    }
 
     [Fact]
     public void A_negative_entry_cannot_offset_a_positive_one()
@@ -133,14 +156,18 @@ public sealed class SaleRulesTests
     }
 
     [Fact]
-    public void Sale_refuses_articles_of_another_clinic() =>
+    public void Sale_refuses_articles_of_another_clinic()
+    {
         Assert.Throws<NotFoundException>(() => Sell((Item(clinic: Guid.NewGuid()), 1)));
+    }
 
     [Fact]
-    public void Sale_refuses_an_unknown_payment_method() =>
+    public void Sale_refuses_an_unknown_payment_method()
+    {
         Assert.Throws<DomainException>(() =>
             Sale.Create(Clinic, [(Item(), 1)], (PaymentMethod)99, null, "actor", Now, "key")
         );
+    }
 
     [Fact]
     public void A_sale_is_voided_once_with_a_reason()
@@ -177,6 +204,7 @@ public sealed class SaleRulesTests
             parents[id] = parent;
             parent = id;
         }
+
         var family = new ArticleFamily(Clinic, "Funda");
         parents[family.Id] = null;
         Assert.Throws<DomainException>(() => family.MoveTo(parent, parents));
@@ -188,13 +216,14 @@ public sealed class SaleRulesTests
         var top = new ArticleFamily(Clinic, "Topo");
         var moved = new ArticleFamily(Clinic, "Movida");
         var parents = new Dictionary<Guid, Guid?> { [top.Id] = null, [moved.Id] = null };
-        Guid parent = top.Id;
+        var parent = top.Id;
         for (var i = 1; i < ArticleFamily.MaxDepth - 1; i++)
         {
             var id = Guid.NewGuid();
             parents[id] = parent;
             parent = id;
         }
+
         parents[Guid.NewGuid()] = moved.Id;
         Assert.Throws<DomainException>(() => moved.MoveTo(parent, parents));
         Assert.Null(moved.ParentId);

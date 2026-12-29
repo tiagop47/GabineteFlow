@@ -84,7 +84,11 @@ public sealed class CashAndConcurrencyUnitTests
             Mock.Of<IXdCustomerLinkRepository>(),
             xd.Object,
             clock.Object
-        ).PerformBlindCashCloseAsync(context, new("2031-04-15", 0, 0, 0, null), default);
+        ).PerformBlindCashCloseAsync(
+            context,
+            new BlindCashCloseRequest("2031-04-15", 0, 0, 0, null),
+            default
+        );
 
         Assert.Equal("Exato", result.Status);
         Assert.Equal(["CloseCashDay", "XdDailyTotals", "XdEmployeeTotals"], order);
@@ -283,13 +287,6 @@ public sealed class CashAndConcurrencyUnitTests
         Assert.Equal(DateOnly.FromDateTime(capturedVoidAt.UtcDateTime), capturedVoidDay);
     }
 
-    [Fact]
-    public void StaleVersionException_uses_generic_pt_pt_message()
-    {
-        var ex = new StaleVersionException();
-        Assert.Equal("O registo foi alterado. Atualize antes de guardar.", ex.Message);
-    }
-
     [Theory]
     [InlineData("2026-03-29", "Europe/Lisbon")] // DST spring forward (23h day)
     [InlineData("2026-10-25", "Europe/Lisbon")] // DST fall back (25h day)
@@ -338,7 +335,9 @@ public sealed class CashAndConcurrencyUnitTests
                 zone
             );
         if (allowed)
+        {
             act();
+        }
         else
         {
             var ex = Assert.Throws<DomainException>(act);

@@ -5,9 +5,12 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling.Availability;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
@@ -20,11 +23,11 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
     {
         const string day = "2032-04-05";
         var admin = await Login(fixture.Client(), "admin");
-        var cleaningMachine = await Machine(admin, "Solário A " + Suffix(), cleanup: 5);
+        var cleaningMachine = await Machine(admin, "Solário A " + Suffix(), 5);
         var cleaningService = await MachineService(admin, "Solário A 20 " + Suffix(), cleaningMachine);
-        var parallelMachine = await Machine(admin, "Solário B " + Suffix(), cleanup: 0);
+        var parallelMachine = await Machine(admin, "Solário B " + Suffix(), 0);
         var parallelService = await MachineService(admin, "Solário B 20 " + Suffix(), parallelMachine);
-        var brokenMachine = await Machine(admin, "Solário C " + Suffix(), cleanup: 0, maintenance: true);
+        var brokenMachine = await Machine(admin, "Solário C " + Suffix(), 0, maintenance: true);
         var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional quadro");
         var first = await Patient(admin, "Ana Fictícia Quadro");
         var second = await Patient(admin, "Bruno Fictício Quadro");
@@ -93,7 +96,7 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
     public async Task Board_needs_team_agenda_permission_and_never_shows_other_clinics_machines()
     {
         var admin = await Login(fixture.Client(), "admin");
-        var own = await Machine(admin, "Solário acesso " + Suffix(), cleanup: 0);
+        var own = await Machine(admin, "Solário acesso " + Suffix(), 0);
         var foreign = await SeedForeignEquipment();
 
         var denied = await FixtureStaffProvisioning.PractitionerAccountAsync(
@@ -117,6 +120,7 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
             staff.SetPermissions([StaffPermissions.TeamAgenda]);
             await db.SaveChangesAsync();
         }
+
         var board = await Login(fixture.Client(), allowed.Username);
         var response = await board.GetAsync("/api/equipment/board");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -135,17 +139,11 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
         const string day = "2032-04-06";
         var date = DateOnly.Parse(day);
         var admin = await Login(fixture.Client(), "admin");
-        var published = await Machine(admin, "Solário público " + Suffix(), cleanup: 5, published: true);
+        var published = await Machine(admin, "Solário público " + Suffix(), 5, true);
         var service = await MachineService(admin, "Sessão pública 20 " + Suffix(), published);
-        var hidden = await Machine(admin, "Solário interno " + Suffix(), cleanup: 0);
+        var hidden = await Machine(admin, "Solário interno " + Suffix(), 0);
         var hiddenService = await MachineService(admin, "Sessão interna " + Suffix(), hidden);
-        var broken = await Machine(
-            admin,
-            "Solário avariado " + Suffix(),
-            cleanup: 0,
-            published: true,
-            maintenance: true
-        );
+        var broken = await Machine(admin, "Solário avariado " + Suffix(), 0, true, true);
         var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional público");
         var hours = await Send(
             admin,
@@ -212,7 +210,7 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
         // 2030-09-09 is Monday; practitioner only works on Wednesday (day +2), so today has no slots.
         var today = new DateOnly(2030, 9, 9);
         var wednesday = today.AddDays(2);
-        var published = await Machine(admin, "Solário 7 dias " + Suffix(), cleanup: 5, published: true);
+        var published = await Machine(admin, "Solário 7 dias " + Suffix(), 5, true);
         var service = await MachineService(admin, "Sessão 7 dias " + Suffix(), published);
         var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional 7 dias");
         var hours = await Send(
@@ -257,32 +255,161 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
         Assert.Equal(service, item.GetProperty("serviceId").GetGuid());
     }
 
+    [PostgresFact]
+    public async Task Public_equipment_availability_is_cached_per_clinic_for_sixty_seconds()
+    {
+        var admin = await Login(fixture.Client(), "admin");
+        var machine = await Machine(admin, "Solário cache " + Suffix(), cleanup: 0, published: true);
+        var service = await MachineService(admin, "Sessão cache 20 " + Suffix(), machine);
+        var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, "Profissional cache");
+        var hours = await Send(
+            admin,
+            HttpMethod.Put,
+            $"/api/practitioners/{practitioner}/availability",
+            new AvailabilityDefinition(true, [new WeeklyWindow(6, 9 * 60, 12 * 60)], [], 0)
+        );
+        Assert.True(hours.StatusCode == HttpStatusCode.OK, await hours.Content.ReadAsStringAsync());
+        var slug = "cache-" + Suffix();
+        var settings = await Send(
+            admin,
+            HttpMethod.Put,
+            "/api/online-booking/settings",
+            new SaveOnlineBookingSettings(true, slug, 0, 30, [service], null, await SettingsVersion(admin))
+        );
+        Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
+        var otherSlug = await SeedSecondBookingClinicAsync();
+
+        var cache = new TestMemoryCache();
+        using var host = fixture.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IMemoryCache>();
+                services.AddSingleton<IMemoryCache>(cache);
+            })
+        );
+        using var visitor = host.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+
+        var first = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{slug}/equipment-availability"
+        );
+        Assert.Contains(first.EnumerateArray(), x => x.GetProperty("equipmentId").GetGuid() == machine);
+
+        // Unpublishing does not reach the warm cache: the machine stays listed until expiry.
+        var current = Assert.Single(
+            (await admin.GetFromJsonAsync<JsonElement>("/api/equipment")).EnumerateArray(),
+            x => x.GetProperty("id").GetGuid() == machine
+        );
+        var unpublished = await Send(
+            admin,
+            HttpMethod.Put,
+            $"/api/equipment/{machine}",
+            new
+            {
+                name = current.GetProperty("name").GetString(),
+                active = true,
+                version = current.GetProperty("version").GetInt32(),
+                published = false,
+            }
+        );
+        Assert.True(
+            unpublished.StatusCode == HttpStatusCode.OK,
+            await unpublished.Content.ReadAsStringAsync()
+        );
+
+        var warm = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{slug}/equipment-availability"
+        );
+        Assert.Contains(warm.EnumerateArray(), x => x.GetProperty("equipmentId").GetGuid() == machine);
+
+        // The cache is keyed per clinic: another establishment neither evicts nor leaks entries.
+        var other = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{otherSlug}/equipment-availability"
+        );
+        Assert.Empty(other.EnumerateArray());
+        var warmAgain = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{slug}/equipment-availability"
+        );
+        Assert.Contains(warmAgain.EnumerateArray(), x => x.GetProperty("equipmentId").GetGuid() == machine);
+
+        cache.UtcNow = cache.UtcNow.AddSeconds(61);
+        var expired = await visitor.GetFromJsonAsync<JsonElement>(
+            $"/api/public/booking/{slug}/equipment-availability"
+        );
+        Assert.DoesNotContain(
+            expired.EnumerateArray(),
+            x => x.GetProperty("equipmentId").GetGuid() == machine
+        );
+    }
+
+    private async Task<string> SeedSecondBookingClinicAsync()
+    {
+        var clinicId = Guid.NewGuid();
+        var slug = "outra-" + Suffix();
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var organization = await db
+            .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+        db.Clinics.Add(new Clinic(clinicId, "Outra loja", "Europe/Lisbon"));
+        db.ClinicOrganizations.Add(new ClinicOrganization(clinicId, organization));
+        var service = new Service(clinicId, "Consulta", 30, 20);
+        var settings = new OnlineBookingSettings(clinicId, slug);
+        settings.Update(true, slug, 0, 180, [service.Id], null);
+        db.AddRange(service, settings);
+        await db.SaveChangesAsync();
+        return slug;
+    }
+
     private static async Task<int> SettingsVersion(HttpClient client)
     {
         // Scenarios share the fixture's clinic, so settings may already exist.
         var response = await client.GetAsync("/api/online-booking/settings");
         if (response.StatusCode == HttpStatusCode.NoContent)
+        {
             return 0;
+        }
+
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<OnlineBookingSettingsView>())!.Version;
     }
 
-    private HttpClient ClockClient(DateTimeOffset now) =>
-        fixture
+    private HttpClient ClockClient(DateTimeOffset now)
+    {
+        return fixture
             .Factory.WithWebHostBuilder(builder =>
                 builder.ConfigureTestServices(services =>
                     services.AddSingleton<TimeProvider>(new FixedClock(now))
                 )
             )
-            .CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+            .CreateClient(
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
+            );
+    }
 
-    private static DateTimeOffset At(string day, string time) =>
-        DateTimeOffset.Parse($"{day}T{time}:00+00:00");
+    private static DateTimeOffset At(string day, string time)
+    {
+        return DateTimeOffset.Parse($"{day}T{time}:00+00:00");
+    }
 
-    private static string Suffix() => Guid.NewGuid().ToString("N")[..6];
+    private static string Suffix()
+    {
+        return Guid.NewGuid().ToString("N")[..6];
+    }
 
-    private static JsonElement Item(JsonElement board, Guid id) =>
-        Assert.Single(board.GetProperty("items").EnumerateArray(), x => x.GetProperty("id").GetGuid() == id);
+    private static JsonElement Item(JsonElement board, Guid id)
+    {
+        return Assert.Single(
+            board.GetProperty("items").EnumerateArray(),
+            x => x.GetProperty("id").GetGuid() == id
+        );
+    }
 
     private async Task<HttpClient> Login(HttpClient client, string username)
     {
@@ -302,8 +429,9 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
         int cleanup,
         bool published = false,
         bool maintenance = false
-    ) =>
-        await Created(
+    )
+    {
+        return await Created(
             await Send(
                 client,
                 HttpMethod.Post,
@@ -317,9 +445,11 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
                 }
             )
         );
+    }
 
-    private static async Task<Guid> MachineService(HttpClient client, string name, Guid machine) =>
-        await Created(
+    private static async Task<Guid> MachineService(HttpClient client, string name, Guid machine)
+    {
+        return await Created(
             await Send(
                 client,
                 HttpMethod.Post,
@@ -334,9 +464,12 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
                 }
             )
         );
+    }
 
-    private static async Task<Guid> Patient(HttpClient client, string name) =>
-        await Created(await Send(client, HttpMethod.Post, "/api/patients", new { name }));
+    private static async Task<Guid> Patient(HttpClient client, string name)
+    {
+        return await Created(await Send(client, HttpMethod.Post, "/api/patients", new { name }));
+    }
 
     private static async Task<Guid> Book(
         HttpClient client,
@@ -344,8 +477,9 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
         Guid patient,
         Guid service,
         string startsAt
-    ) =>
-        await Created(
+    )
+    {
+        return await Created(
             await Send(
                 client,
                 HttpMethod.Post,
@@ -357,9 +491,10 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
                     practitionerId = practitioner,
                     startsAt,
                 },
-                key: Guid.NewGuid().ToString()
+                Guid.NewGuid().ToString()
             )
         );
+    }
 
     private async Task<Guid> SeedForeignEquipment()
     {
@@ -401,12 +536,18 @@ public sealed class EquipmentBoardTests(PostgresFixture fixture) : IClassFixture
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         return await client.SendAsync(request);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 }

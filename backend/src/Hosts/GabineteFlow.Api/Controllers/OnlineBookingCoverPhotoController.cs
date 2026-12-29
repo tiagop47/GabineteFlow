@@ -6,8 +6,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace GabineteFlow.Api.Controllers;
 
-/// <summary>Homepage cover image (Admin only). The image becomes public only while the page itself is
-/// published; visibility is never stored on the cover.</summary>
+/// <summary>
+///     Homepage cover image (Admin only). The image becomes public only while the page itself is
+///     published; visibility is never stored on the cover.
+/// </summary>
 [ApiController]
 [Route("api/online-booking/cover-photo")]
 [Authorize(Policy = "Admin")]
@@ -45,10 +47,13 @@ public sealed class OnlineBookingCoverPhotoController(
                 ? header[3..^1]
             : header;
         if (!int.TryParse(value, out var version) || version < 0)
+        {
             return Problem(
                 statusCode: StatusCodes.Status412PreconditionFailed,
                 title: "Indique a versão da imagem de capa no cabeçalho If-Match."
             );
+        }
+
         Response.Headers.CacheControl = "no-store";
         return Ok(await cover.DeleteAsync(context, version, ct));
     }

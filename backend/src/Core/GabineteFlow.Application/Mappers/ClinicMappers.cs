@@ -6,24 +6,6 @@ namespace GabineteFlow.Application.Mappers;
 
 public static class ClinicMappers
 {
-    public static Patient ToEntity(this CreatePatient dto, Guid organization, DateTimeOffset now) =>
-        new(organization, dto.Name, now, dto.Email, dto.Phone, dto.TaxNumber, dto.BirthDate);
-
-    public static Service ToEntity(this CreateService dto, Guid clinic) =>
-        new(
-            clinic,
-            dto.Name,
-            dto.DurationMinutes,
-            dto.Price,
-            dto.TypeId,
-            dto.EquipmentId,
-            dto.Description,
-            dto.OccupiesPractitioner
-        );
-
-    public static Practitioner ToEntity(this CreatePractitioner dto, Guid clinic) =>
-        new(clinic, dto.Name, dto.TypeId);
-
     // Used inside Select: list reads ask the database for what the API returns and load no entities.
     public static readonly Expression<Func<Patient, PatientView>> AsPatientView = x => new PatientView(
         x.Id,
@@ -78,8 +60,47 @@ public static class ClinicMappers
             x.Version
         );
 
-    public static PatientView ToDto(this Patient entity) =>
-        new(
+    public static Patient ToEntity(
+        this CreatePatient dto,
+        Guid organization,
+        DateTimeOffset now,
+        DateOnly? today = null
+    )
+    {
+        return new Patient(
+            organization,
+            dto.Name,
+            now,
+            dto.Email,
+            dto.Phone,
+            dto.TaxNumber,
+            dto.BirthDate,
+            today
+        );
+    }
+
+    public static Service ToEntity(this CreateService dto, Guid clinic)
+    {
+        return new Service(
+            clinic,
+            dto.Name,
+            dto.DurationMinutes,
+            dto.Price,
+            dto.TypeId,
+            dto.EquipmentId,
+            dto.Description,
+            dto.OccupiesPractitioner
+        );
+    }
+
+    public static Practitioner ToEntity(this CreatePractitioner dto, Guid clinic)
+    {
+        return new Practitioner(clinic, dto.Name, dto.TypeId);
+    }
+
+    public static PatientView ToDto(this Patient entity)
+    {
+        return new PatientView(
             entity.Id,
             entity.OrganizationId,
             entity.Name,
@@ -95,9 +116,11 @@ public static class ClinicMappers
             null,
             entity.IsArchived
         );
+    }
 
-    public static ServiceView ToDto(this Service entity) =>
-        new(
+    public static ServiceView ToDto(this Service entity)
+    {
+        return new ServiceView(
             entity.Id,
             entity.ClinicId,
             entity.Name,
@@ -110,19 +133,28 @@ public static class ClinicMappers
             entity.Description,
             entity.OccupiesPractitioner
         );
+    }
 
-    public static PractitionerView ToDto(this Practitioner entity) =>
-        new(entity.Id, entity.ClinicId, entity.Name, entity.Active, entity.TypeId, entity.Version);
+    public static PractitionerView ToDto(this Practitioner entity)
+    {
+        return new PractitionerView(
+            entity.Id,
+            entity.ClinicId,
+            entity.Name,
+            entity.Active,
+            entity.TypeId,
+            entity.Version
+        );
+    }
 
-    public static WorkspaceView ToDto(this Clinic entity) =>
-        new(entity.Id, entity.Name, entity.TimeZone, entity.TicketWidthMm);
+    public static WorkspaceView ToDto(this Clinic entity)
+    {
+        return new WorkspaceView(entity.Id, entity.Name, entity.TimeZone, entity.TicketWidthMm);
+    }
 
-    public static AppointmentView ToDto(
-        this Appointment entity,
-        string patientName,
-        string practitionerName
-    ) =>
-        new(
+    public static AppointmentView ToDto(this Appointment entity, string patientName, string practitionerName)
+    {
+        return new AppointmentView(
             entity.Id,
             entity.PatientId,
             patientName,
@@ -142,9 +174,11 @@ public static class ClinicMappers
             entity.ClinicalAccessAuthorized,
             entity.PaymentRecorded
         );
+    }
 
-    public static ClinicalRecordView ToDto(this ClinicalRecord entity) =>
-        new(
+    public static ClinicalRecordView ToDto(this ClinicalRecord entity)
+    {
+        return new ClinicalRecordView(
             entity.Id,
             entity.PatientId,
             entity.AppointmentId,
@@ -161,4 +195,5 @@ public static class ClinicMappers
             entity.UpdatedAt,
             entity.Version
         );
+    }
 }

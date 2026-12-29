@@ -122,6 +122,8 @@ public sealed class SalesHistoryAndExportScopeTests
         Assert.Equal(101, Assert.Single(export.XdContacts).XdCustomerId);
     }
 
-    private static SaleView Sale(DateTimeOffset at) =>
-        new(Guid.NewGuid(), "V-1", null, null, PaymentMethod.Cash, 10m, at, null, null, []);
+    private static SaleView Sale(DateTimeOffset at)
+    {
+        return new SaleView(Guid.NewGuid(), "V-1", null, null, PaymentMethod.Cash, 10m, at, null, null, []);
+    }
 }

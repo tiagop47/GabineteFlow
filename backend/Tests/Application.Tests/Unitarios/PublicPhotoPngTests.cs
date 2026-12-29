@@ -42,7 +42,10 @@ public sealed class PublicPhotoPngTests
                 new byte[PublicPhotoPng.MaxBytes + 1],
             }
         )
+        {
             Assert.Throws<DomainException>(() => PublicPhotoPng.Normalize(Convert.ToBase64String(bytes)));
+        }
+
         Assert.Throws<DomainException>(() => PublicPhotoPng.Normalize("not base64"));
     }
 
@@ -51,32 +54,38 @@ public sealed class PublicPhotoPngTests
     [InlineData(641, 1)]
     [InlineData(1, 641)]
     [InlineData(uint.MaxValue, uint.MaxValue)]
-    public void Rejects_invalid_or_excessive_dimensions_before_inflation(uint width, uint height) =>
+    public void Rejects_invalid_or_excessive_dimensions_before_inflation(uint width, uint height)
+    {
         Assert.Throws<DomainException>(() =>
             PublicPhotoPng.Normalize(Convert.ToBase64String(Image(width, height)))
         );
+    }
 
     [Fact]
     public void Rejects_invalid_scanlines_and_decompression_bombs()
     {
         foreach (var pixels in new[] { new byte[] { 5, 0, 0, 0, 0 }, new byte[4], new byte[1024 * 1024] })
+        {
             Assert.Throws<DomainException>(() =>
                 PublicPhotoPng.Normalize(Convert.ToBase64String(Image(pixels: pixels)))
             );
+        }
     }
 
     [Fact]
-    public void Rejects_truncated_zlib_even_if_the_scanline_can_be_decoded() =>
+    public void Rejects_truncated_zlib_even_if_the_scanline_can_be_decoded()
+    {
         Assert.Throws<DomainException>(() =>
             PublicPhotoPng.Normalize(Convert.ToBase64String(Image(truncate: true)))
         );
+    }
 
     [Fact]
     public void Cover_accepts_exact_16x9_dimensions_up_to_1200_pixels()
     {
         foreach (var (width, height) in new[] { (16u, 9u), (64u, 36u), (320u, 180u), (1200u, 675u) })
         {
-            var input = Image(width, height, pixels: Scanlines(width, height));
+            var input = Image(width, height, Scanlines(width, height));
             var clean = PublicPhotoPng.Normalize(Convert.ToBase64String(input), PublicPhotoPng.Cover);
             Assert.Equal(
                 clean,
@@ -92,13 +101,15 @@ public sealed class PublicPhotoPngTests
     [InlineData(32u, 20u)] // close but not exact 16:9
     [InlineData(1216u, 684u)] // above the 1200 px width limit
     [InlineData(1200u, 676u)] // exact width, wrong height
-    public void Cover_rejects_dimensions_outside_the_16x9_contract(uint width, uint height) =>
+    public void Cover_rejects_dimensions_outside_the_16x9_contract(uint width, uint height)
+    {
         Assert.Throws<DomainException>(() =>
             PublicPhotoPng.Normalize(
-                Convert.ToBase64String(Image(width, height, pixels: Scanlines(width, height))),
+                Convert.ToBase64String(Image(width, height, Scanlines(width, height))),
                 PublicPhotoPng.Cover
             )
         );
+    }
 
     [Fact]
     public void Cover_rejects_chunk_types_that_are_not_ascii_letters()
@@ -122,9 +133,7 @@ public sealed class PublicPhotoPngTests
             )
         );
         // The default spec is unchanged: non-square images up to 640 × 640 are still accepted.
-        var clean = PublicPhotoPng.Normalize(
-            Convert.ToBase64String(Image(64, 36, pixels: Scanlines(64, 36)))
-        );
+        var clean = PublicPhotoPng.Normalize(Convert.ToBase64String(Image(64, 36, Scanlines(64, 36))));
         Assert.NotEmpty(clean);
     }
 
@@ -143,7 +152,10 @@ public sealed class PublicPhotoPngTests
         Chunk(output, "tEXt", Encoding.UTF8.GetBytes("Comment\0fict"));
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, true))
+        {
             zlib.Write([0, 255, 0, 0, 255]);
+        }
+
         Chunk(output, "IDAT", compressed.ToArray());
         Chunk(output, "IEND", []);
 
@@ -176,10 +188,16 @@ public sealed class PublicPhotoPngTests
         ihdr[9] = 6;
         Chunk(output, "IHDR", ihdr);
         if (extra is not null)
+        {
             Chunk(output, "tEXt", Encoding.UTF8.GetBytes("Comment\0" + extra));
+        }
+
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, true))
+        {
             zlib.Write(pixels ?? [0, 255, 0, 0, 255]);
+        }
+
         Chunk(output, "IDAT", truncate ? compressed.ToArray()[..^4] : compressed.ToArray());
         Chunk(output, "IEND", []);
         return output.ToArray();
@@ -198,14 +216,19 @@ public sealed class PublicPhotoPngTests
         Chunk(output, type, [1, 2, 3]);
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, true))
+        {
             zlib.Write(Scanlines(16, 9));
+        }
+
         Chunk(output, "IDAT", compressed.ToArray());
         Chunk(output, "IEND", []);
         return output.ToArray();
     }
 
-    private static void Chunk(Stream output, string type, byte[] bytes) =>
+    private static void Chunk(Stream output, string type, byte[] bytes)
+    {
         Chunk(output, Encoding.ASCII.GetBytes(type), bytes);
+    }
 
     private static void Chunk(Stream output, byte[] type, byte[] bytes)
     {
@@ -214,13 +237,16 @@ public sealed class PublicPhotoPngTests
         output.Write(number);
         var payload = type.Concat(bytes).ToArray();
         output.Write(payload);
-        uint checksum = 0xffffffff;
+        var checksum = 0xffffffff;
         foreach (var value in payload)
         {
             checksum ^= value;
             for (var i = 0; i < 8; i++)
+            {
                 checksum = (checksum & 1) != 0 ? 0xedb88320 ^ (checksum >> 1) : checksum >> 1;
+            }
         }
+
         BinaryPrimitives.WriteUInt32BigEndian(number, ~checksum);
         output.Write(number);
     }

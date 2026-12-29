@@ -11,11 +11,16 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 public sealed class XdCustomerLinkRepositoryScopeTests(PostgresFixture fixture)
     : IClassFixture<PostgresFixture>
 {
-    private ApplicationDbContext AppDb() =>
-        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options);
+    private ApplicationDbContext AppDb()
+    {
+        return new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+    }
 
-    private static ICallerContextAccessor SessionOf(Guid organization) =>
-        new FixedCallerContext(
+    private static ICallerContextAccessor SessionOf(Guid organization)
+    {
+        return new FixedCallerContext(
             new EstablishmentExecutionContext(
                 organization,
                 Guid.NewGuid(),
@@ -24,6 +29,7 @@ public sealed class XdCustomerLinkRepositoryScopeTests(PostgresFixture fixture)
                 new HashSet<string>()
             )
         );
+    }
 
     [PostgresFact]
     public async Task A_session_of_another_organization_neither_sees_nor_links_this_clinics_patients()

@@ -12,14 +12,20 @@ public sealed class UsersController(AdminApplicationService adminService, AdminR
     public async Task<ActionResult<IReadOnlyList<UserAccessView>>> ListOrganizationUsers(
         Guid organizationId,
         CancellationToken ct
-    ) => Ok(await queries.ListUserAccessesAsync(organizationId, null, ct));
+    )
+    {
+        return Ok(await queries.ListUserAccessesAsync(organizationId, null, ct));
+    }
 
     [HttpGet("establishments/{establishmentId:guid}/users")]
     public async Task<ActionResult<IReadOnlyList<UserAccessView>>> ListEstablishmentUsers(
         Guid organizationId,
         Guid establishmentId,
         CancellationToken ct
-    ) => Ok(await queries.ListUserAccessesAsync(organizationId, establishmentId, ct));
+    )
+    {
+        return Ok(await queries.ListUserAccessesAsync(organizationId, establishmentId, ct));
+    }
 
     [HttpPost("establishments/{establishmentId:guid}/users")]
     public async Task<ActionResult<UserAccessView>> AssociateUser(

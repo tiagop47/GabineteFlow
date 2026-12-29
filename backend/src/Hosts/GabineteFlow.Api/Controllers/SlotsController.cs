@@ -1,6 +1,7 @@
 using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -13,12 +14,17 @@ public sealed class SlotsController(ISlotApplicationService slots, ClinicContext
 {
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.ReadOwnAvailability)]
-    public async Task<ActionResult<GabineteFlow.Scheduling.Abstractions.SlotSearchResult>> Search(
+    public async Task<ActionResult<SlotSearchResult>> Search(
         Guid practitionerId,
         Guid serviceId,
         string from,
         string to,
         CancellationToken ct,
         int stepMinutes = 15
-    ) => Ok(await slots.SearchAsync(context.ClinicId, practitionerId, serviceId, from, to, stepMinutes, ct));
+    )
+    {
+        return Ok(
+            await slots.SearchAsync(context.ClinicId, practitionerId, serviceId, from, to, stepMinutes, ct)
+        );
+    }
 }

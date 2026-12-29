@@ -111,6 +111,8 @@ public sealed partial class SigningTests
                 )
                 .SingleAsync(timeout.Token) < waiters
         )
+        {
             await Task.Delay(20, timeout.Token);
+        }
     }
 }

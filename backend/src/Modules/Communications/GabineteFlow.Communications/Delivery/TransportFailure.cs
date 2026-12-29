@@ -7,18 +7,22 @@ namespace GabineteFlow.Communications;
 /// same error type but may come after the request arrived, so anything else counts as an unknown outcome.</summary>
 internal static class TransportFailure
 {
-    public static bool NothingLeft(HttpRequestException ex) =>
-        ex.HttpRequestError is HttpRequestError.NameResolutionError or HttpRequestError.SecureConnectionError
-        || (
-            ex.HttpRequestError == HttpRequestError.ConnectionError
-            && ex.InnerException
-                is SocketException
-                {
-                    SocketErrorCode: SocketError.ConnectionRefused
-                        or SocketError.HostUnreachable
-                        or SocketError.NetworkUnreachable
-                        or SocketError.AddressNotAvailable
-                        or SocketError.HostNotFound
-                }
-        );
+    public static bool NothingLeft(HttpRequestException ex)
+    {
+        return ex.HttpRequestError
+                is HttpRequestError.NameResolutionError
+                    or HttpRequestError.SecureConnectionError
+            || (
+                ex.HttpRequestError == HttpRequestError.ConnectionError
+                && ex.InnerException
+                    is SocketException
+                    {
+                        SocketErrorCode: SocketError.ConnectionRefused
+                            or SocketError.HostUnreachable
+                            or SocketError.NetworkUnreachable
+                            or SocketError.AddressNotAvailable
+                            or SocketError.HostNotFound
+                    }
+            );
+    }
 }

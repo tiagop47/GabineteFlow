@@ -1,4 +1,4 @@
-import { computed, effect, inject, Injectable, linkedSignal, untracked } from '@angular/core';
+import { computed, inject, Injectable, linkedSignal } from '@angular/core';
 import { Session } from '../../core/auth';
 
 @Injectable({ providedIn: 'root' })
@@ -16,10 +16,6 @@ export class PatientListState {
   });
 
   constructor() {
-    effect(() => {
-      this.context();
-      // Reset the cached search even while the list is unmounted.
-      untracked(this.request);
-    });
+    this.session.onContextCleared(() => this.request.set({ query: '', page: 1 }));
   }
 }

@@ -482,7 +482,7 @@ public sealed class PublicHomeHttpTests
     public async Task Home_without_profile_uses_defaults_and_reports_booking_unavailable_without_people()
     {
         using var root = new ControllerTests.ControllerFactory();
-        var (booking, _) = HomeRepository(root.ClinicId, null, bookable: false);
+        var (booking, _) = HomeRepository(root.ClinicId, null, false);
         using var factory = Public(root, booking);
         using var client = Client(factory);
         var home = await client.GetFromJsonAsync<JsonElement>($"/api/public/booking/{Slug}/home");
@@ -627,49 +627,11 @@ public sealed class PublicHomeHttpTests
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
     }
 
-    [Fact]
-    public async Task Catalog_type_archive_returns_the_active_state_and_rejects_stale_versions()
-    {
-        using var factory = new ControllerTests.ControllerFactory();
-        var type = new CatalogType(factory.ClinicId, "Service", "Laser");
-        type.SetActive(false);
-        var context = new ClinicContext(factory.ClinicId, "actor");
-        factory
-            .Repository.Setup(r =>
-                r.SetCatalogTypeActiveAsync(
-                    context,
-                    type.Id,
-                    new ChangeActive(false, 1),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(type);
-        factory
-            .Repository.Setup(r =>
-                r.SetCatalogTypeActiveAsync(
-                    context,
-                    type.Id,
-                    new ChangeActive(false, 5),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ThrowsAsync(new StaleVersionException());
-        using var client = factory.Client();
-        using var ok = await Put(client, $"/api/catalog-types/{type.Id}/active", new ChangeActive(false, 1));
-        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
-        var view = await ok.Content.ReadFromJsonAsync<CatalogTypeView>();
-        Assert.False(view!.Active);
-        Assert.Equal(2, view.Version);
-        Assert.Equal(
-            HttpStatusCode.PreconditionFailed,
-            (await Put(client, $"/api/catalog-types/{type.Id}/active", new ChangeActive(false, 5))).StatusCode
-        );
-    }
-
     // ---- Helpers ---------------------------------------------------------------------------------------------
 
-    private static SavePublicProfile Profile(int version) =>
-        new(
+    private static SavePublicProfile Profile(int version)
+    {
+        return new SavePublicProfile(
             "Cuidamos de si",
             "Texto\ncom linhas",
             null,
@@ -685,6 +647,7 @@ public sealed class PublicHomeHttpTests
             true,
             version
         );
+    }
 
     private sealed record HomeIds(Guid Service, Guid Person, Guid Machine);
 
@@ -744,8 +707,9 @@ public sealed class PublicHomeHttpTests
         Mock<IOnlineBookingRepository> booking,
         string role = "Admin",
         bool licensed = true
-    ) =>
-        root.WithWebHostBuilder(builder =>
+    )
+    {
+        return root.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IOnlineBookingRepository>();
@@ -758,7 +722,7 @@ public sealed class PublicHomeHttpTests
                     .ReturnsAsync(
                         new EstablishmentAccessResult(
                             EstablishmentAccessStatus.Authorized,
-                            new(
+                            new EstablishmentExecutionContext(
                                 root.ClinicId,
                                 root.ClinicId,
                                 "actor",
@@ -773,11 +737,16 @@ public sealed class PublicHomeHttpTests
                 services.AddSingleton(rights.Object);
             })
         );
+    }
 
     private static HttpClient Client(WebApplicationFactory<Program> factory, string role = "Admin")
     {
         var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Test-Role", role);
         return client;
@@ -800,7 +769,9 @@ public sealed class PublicHomeHttpTests
         UrlEncoder encoder
     ) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
-            Task.FromResult(AuthenticateResult.NoResult());
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            return Task.FromResult(AuthenticateResult.NoResult());
+        }
     }
 }

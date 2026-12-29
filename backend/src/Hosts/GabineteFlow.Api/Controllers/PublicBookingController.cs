@@ -7,9 +7,11 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace GabineteFlow.Api.Controllers;
 
-/// <summary>Anonymous booking page of one clinic. The public address is the only input that selects a tenant:
-/// it is resolved with system access, then every query runs inside that organization (fail-closed otherwise).
-/// Unknown, disabled and unlicensed addresses all answer 404, so addresses cannot be probed.</summary>
+/// <summary>
+///     Anonymous booking page of one clinic. The public address is the only input that selects a tenant:
+///     it is resolved with system access, then every query runs inside that organization (fail-closed otherwise).
+///     Unknown, disabled and unlicensed addresses all answer 404, so addresses cannot be probed.
+/// </summary>
 [ApiController]
 [Route("api/public/booking/{slug}")]
 [AllowAnonymous]
@@ -41,8 +43,10 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
         return Ok(await booking.GetCompanyHomeAsync(ct));
     }
 
-    /// <summary>Store chooser of the installation (/lojas): only published pages of active establishments.
-    /// Lives outside the {slug} route so a clinic literally named "stores" keeps its own address.</summary>
+    /// <summary>
+    ///     Store chooser of the installation (/lojas): only published pages of active establishments.
+    ///     Lives outside the {slug} route so a clinic literally named "stores" keeps its own address.
+    /// </summary>
     [HttpGet("~/api/public/stores")]
     public async Task<ActionResult<PublicStoreList>> Stores(CancellationToken ct)
     {
@@ -50,8 +54,10 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
         return Ok(await booking.GetStoresAsync(ct));
     }
 
-    /// <summary>Cover image of the public homepage; follows the same publication rule as /home
-    /// (PagePublished ?? Enabled), revalidated inside the image query.</summary>
+    /// <summary>
+    ///     Cover image of the public homepage; follows the same publication rule as /home
+    ///     (PagePublished ?? Enabled), revalidated inside the image query.
+    /// </summary>
     [HttpGet("cover")]
     public async Task<IActionResult> Cover(string slug, CancellationToken ct)
     {
@@ -62,8 +68,10 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
 
     [HttpGet("privacy")]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-    public async Task<ActionResult<PublicBookingPrivacy>> Privacy(string slug, CancellationToken ct) =>
-        Ok(await booking.GetPrivacyAsync(slug, ct));
+    public async Task<ActionResult<PublicBookingPrivacy>> Privacy(string slug, CancellationToken ct)
+    {
+        return Ok(await booking.GetPrivacyAsync(slug, ct));
+    }
 
     /// <summary>Estimated next free start within 7 days per published machine; cached 60s per clinic, no personal data.</summary>
     [HttpGet("equipment-availability")]
@@ -79,7 +87,10 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
             cache.TryGetValue(cacheKey, out IReadOnlyList<PublicEquipmentAvailability>? cached)
             && cached is not null
         )
+        {
             return Ok(cached);
+        }
+
         var availability = await booking.GetEquipmentAvailabilityAsync(target, ct);
         cache.Set(
             cacheKey,

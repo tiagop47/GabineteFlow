@@ -77,9 +77,9 @@ public sealed class CommunicationsModuleTests
             TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon"),
             Now,
             sending,
-            CommunicationsLicensed: true,
-            SmsLicensed: true,
-            EmailLicensed: true
+            true,
+            true,
+            true
         );
     }
 
@@ -162,8 +162,10 @@ public sealed class CommunicationsModuleTests
     [InlineData("91234567a", null)]
     [InlineData("", null)]
     [InlineData(null, null)]
-    public void Portuguese_mobiles_are_recognised_without_a_prefix(string? phone, string? expected) =>
+    public void Portuguese_mobiles_are_recognised_without_a_prefix(string? phone, string? expected)
+    {
         Assert.Equal(expected, AppointmentNotificationPlanner.InternationalPhone(phone));
+    }
 
     [Fact]
     public void A_local_mobile_gets_the_confirmation_and_the_reminder_at_the_international_number()
@@ -196,11 +198,21 @@ public sealed class CommunicationsModuleTests
     public void Sender_follows_the_uSendit_originator_rules(string sender, bool valid)
     {
         var settings = new CommunicationSettings(Guid.NewGuid(), Now);
-        void Change() => settings.Change(true, false, sender, null, null, 24, null, null, null, null, Now);
+
+        void Change()
+        {
+            settings.Change(true, false, sender, null, null, 24, null, null, null, null, Now);
+        }
+
         if (valid)
+        {
             Change();
+        }
         else
+        {
             Assert.Throws<DomainException>(Change);
+        }
+
         Assert.Throws<DomainException>(() =>
             settings.Change(true, false, null, null, null, 24, null, null, null, null, Now)
         );
@@ -212,8 +224,10 @@ public sealed class CommunicationsModuleTests
     [Fact]
     public void SendMessage_results_map_to_accepted_rejected_or_unknown()
     {
-        GatewayResult Map(string body) =>
-            UsenditSmsGateway.Interpret(UsenditSmsGateway.ParseQueryStringResult(body));
+        GatewayResult Map(string body)
+        {
+            return UsenditSmsGateway.Interpret(UsenditSmsGateway.ParseQueryStringResult(body));
+        }
 
         var guid = Guid.NewGuid();
         var accepted = Map(
@@ -253,7 +267,7 @@ public sealed class CommunicationsModuleTests
     [Fact]
     public void Sms_price_for_a_legacy_large_tariff_retains_the_full_cost()
     {
-        var pricing = new SmsPricing(CreditsPerSegmentPortugal: 1_431_655_766);
+        var pricing = new SmsPricing(1_431_655_766);
         Assert.Equal(4_294_967_298L, pricing.Credits("351912000000", 3));
     }
 
@@ -293,14 +307,20 @@ public sealed class CommunicationsModuleTests
         Assert.Equal(
             DeliveryOutcome.Unknown,
             (
-                await Gateway(new StubHandler(_ => new(HttpStatusCode.InternalServerError)), config)
+                await Gateway(
+                        new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError)),
+                        config
+                    )
                     .SendAsync(submission, default)
             ).Outcome
         );
         Assert.Equal(
             DeliveryOutcome.Rejected,
             (
-                await Gateway(new StubHandler(_ => new(HttpStatusCode.BadRequest)), config)
+                await Gateway(
+                        new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.BadRequest)),
+                        config
+                    )
                     .SendAsync(submission, default)
             ).Outcome
         );
@@ -387,14 +407,23 @@ public sealed class CommunicationsModuleTests
             )
             .Build();
         var id = Guid.NewGuid();
-        string Events(string status, string inner) =>
-            $"""<GetPartnerEventsResult xmlns="http://api.usendit.pt/v2/"><PartnerEventsStatus>{status}</PartnerEventsStatus><PartnerEvents>{inner}</PartnerEvents></GetPartnerEventsResult>""";
-        async Task<GatewayResult> Reconcile(string body) =>
-            await Gateway(
-                    new StubHandler(_ => new(HttpStatusCode.OK) { Content = new StringContent(body) }),
+
+        string Events(string status, string inner)
+        {
+            return $"""<GetPartnerEventsResult xmlns="http://api.usendit.pt/v2/"><PartnerEventsStatus>{status}</PartnerEventsStatus><PartnerEvents>{inner}</PartnerEvents></GetPartnerEventsResult>""";
+        }
+
+        async Task<GatewayResult> Reconcile(string body)
+        {
+            return await Gateway(
+                    new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(body),
+                    }),
                     config
                 )
                 .ReconcileAsync(id, default);
+        }
 
         var found = await Reconcile(
             Events(
@@ -431,12 +460,21 @@ public sealed class CommunicationsModuleTests
         Assert.Equal(DeliveryOutcome.Unknown, (await Reconcile("not xml")).Outcome);
     }
 
-    private static UsenditSmsGateway Gateway(StubHandler handler, IConfiguration config) =>
-        new(new StubFactory(handler), config, NullLogger<UsenditSmsGateway>.Instance);
+    private static UsenditSmsGateway Gateway(StubHandler handler, IConfiguration config)
+    {
+        return new UsenditSmsGateway(
+            new StubFactory(handler),
+            config,
+            NullLogger<UsenditSmsGateway>.Instance
+        );
+    }
 
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+        public HttpClient CreateClient(string name)
+        {
+            return new HttpClient(handler, false);
+        }
     }
 
     private sealed class StubHandler(Func<HttpRequestMessage, HttpResponseMessage> respond)
@@ -445,7 +483,10 @@ public sealed class CommunicationsModuleTests
         public HttpRequestMessage? Last { get; private set; }
         private string? body;
 
-        public Task<string> LastBody() => Task.FromResult(body ?? "");
+        public Task<string> LastBody()
+        {
+            return Task.FromResult(body ?? "");
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,

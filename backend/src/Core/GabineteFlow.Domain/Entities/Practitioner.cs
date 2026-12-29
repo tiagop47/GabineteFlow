@@ -25,5 +25,8 @@ public sealed class Practitioner : ClinicEntity
         Version++;
     }
 
-    public void Deactivate() => Active = false;
+    public void Deactivate()
+    {
+        Active = false;
+    }
 }

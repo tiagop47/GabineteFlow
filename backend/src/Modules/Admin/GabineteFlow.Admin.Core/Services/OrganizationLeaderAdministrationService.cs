@@ -12,12 +12,14 @@ public sealed class OrganizationLeaderAdministrationService(AdminDbContext db, T
     public async Task<IReadOnlyList<OrganizationLeaderView>> ListAsync(
         Guid organizationId,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .OrganizationLeaders.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId)
             .Select(x => new OrganizationLeaderView(x.UserId, x.Active, x.Version))
             .ToListAsync(ct);
+    }
 
     /// <returns>Null when the supplied version has become obsolete.</returns>
     public async Task<OrganizationLeaderView?> SetAsync(
@@ -35,26 +37,40 @@ public sealed class OrganizationLeaderAdministrationService(AdminDbContext db, T
             .ForUpdate()
             .SingleOrDefaultAsync(ct);
         if (subscriptionId == Guid.Empty)
+        {
             throw new AdminNotFoundException("Organização não encontrada.");
+        }
+
         if (!await db.Accounts.AnyAsync(x => x.Id == userId, ct))
+        {
             throw new AdminNotFoundException("Conta não encontrada.");
+        }
+
         var leader = await db.OrganizationLeaders.SingleOrDefaultAsync(
             x => x.OrganizationId == organizationId && x.UserId == userId,
             ct
         );
         if ((leader?.Version ?? 0) != request.Version)
+        {
             return null;
+        }
+
         if (leader is null)
         {
-            leader = new(organizationId, userId);
+            leader = new OrganizationLeader(organizationId, userId);
             db.OrganizationLeaders.Add(leader);
             if (!request.Active)
+            {
                 leader.SetActive(false);
+            }
         }
         else
+        {
             leader.SetActive(request.Active);
+        }
+
         db.CommercialAuditEntries.Add(
-            new(
+            new CommercialAuditEntry(
                 Guid.NewGuid(),
                 actor,
                 "Organization.LeaderChanged",
@@ -66,6 +82,6 @@ public sealed class OrganizationLeaderAdministrationService(AdminDbContext db, T
         );
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        return new(leader.UserId, leader.Active, leader.Version);
+        return new OrganizationLeaderView(leader.UserId, leader.Active, leader.Version);
     }
 }

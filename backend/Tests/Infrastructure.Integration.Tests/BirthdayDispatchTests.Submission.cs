@@ -16,14 +16,17 @@ public sealed partial class BirthdayDispatchTests
     [InlineData(null)]
     public async Task Abandoned_claim_is_sent_only_when_submission_had_not_started(bool? submissionStarted)
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
         var plan = Assert.Single(await MessagesAsync(scenario));
         await WriteAbandonedClaimAsync(scenario, plan.Id, submissionStarted);
         if (submissionStarted == false)
+        {
             await SeedInterruptedReservationsAsync(scenario, plan);
+        }
+
         var durableMarkerAtSubmission = false;
         scenario.Sms.ObserveSubmission = async _ =>
         {
@@ -52,7 +55,9 @@ public sealed partial class BirthdayDispatchTests
             Assert.False(await db.Set<CommunicationReservation>().AnyAsync(x => x.Id == plan.Id));
         }
         else
+        {
             Assert.Empty(scenario.Sms.Sent);
+        }
     }
 
     private async Task SeedInterruptedReservationsAsync(Scenario scenario, OutboxMessage plan)
@@ -86,7 +91,7 @@ public sealed partial class BirthdayDispatchTests
         string? submittedOutcome
     )
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
@@ -95,12 +100,22 @@ public sealed partial class BirthdayDispatchTests
         var original = Assert.Single(await MessagesAsync(scenario));
         var unsent = submittedOutcome is null;
         if (unsent)
+        {
             await CorrectBirthDateAsync(scenario);
+        }
         else
-            scenario.Sms.Result = new(Enum.Parse<DeliveryOutcome>(submittedOutcome!), "fixture-birthday");
+        {
+            scenario.Sms.Result = new GatewayResult(
+                Enum.Parse<DeliveryOutcome>(submittedOutcome!),
+                "fixture-birthday"
+            );
+        }
+
         await worker.ProcessBatchAsync(default);
         if (!unsent)
+        {
             await CorrectBirthDateAsync(scenario);
+        }
 
         scenario.Clock.Now = scenario.Clock.Now.AddDays(1);
         await dispatcher.RunOnceAsync(default);
@@ -119,6 +134,7 @@ public sealed partial class BirthdayDispatchTests
             Assert.Equal(original.ExpiresAt, replanned.ExpiresAt);
             await worker.ProcessBatchAsync(default);
         }
+
         Assert.Single(scenario.Sms.Sent, x => x.MessageId == original.Id);
     }
 
@@ -128,7 +144,7 @@ public sealed partial class BirthdayDispatchTests
     [InlineData("failed-before-submission")]
     public async Task Restored_sms_stays_out_of_the_send_queue_and_can_reconcile(string snapshotState)
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         var dispatcher = factory.Services.GetRequiredService<BirthdayDispatcher>();
@@ -136,7 +152,10 @@ public sealed partial class BirthdayDispatchTests
         var restored = Assert.Single(await MessagesAsync(scenario));
         var worker = factory.Services.GetRequiredService<OutboxProcessor>();
         if (snapshotState == "processing")
+        {
             await WriteAbandonedClaimAsync(scenario, restored.Id, false);
+        }
+
         if (snapshotState == "failed-before-submission")
         {
             await CorrectBirthDateAsync(scenario);
@@ -153,7 +172,10 @@ public sealed partial class BirthdayDispatchTests
         await worker.ProcessBatchAsync(default);
         Assert.Equal(OutboxMessageStatus.Unknown, Assert.Single(await MessagesAsync(scenario)).Status);
 
-        scenario.Sms.ReconciliationResult = new(DeliveryOutcome.Accepted, "fixture-after-backup");
+        scenario.Sms.ReconciliationResult = new GatewayResult(
+            DeliveryOutcome.Accepted,
+            "fixture-after-backup"
+        );
         await worker.ReconcileAsync(default);
         var reconciled = Assert.Single(await MessagesAsync(scenario));
         Assert.Equal("fixture-after-backup", reconciled.ExternalMessageId);

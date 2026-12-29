@@ -26,21 +26,34 @@ internal sealed partial class OutboxProcessor
             ct.ThrowIfCancellationRequested();
             var accountLoad = await LoadAccountOverlayAsync(services, item, attempt, ct);
             if (!accountLoad.Loaded)
+            {
                 return;
+            }
+
             using var account = (configuration as SmsAccountConfiguration)?.Begin(accountLoad.Overlay);
 
             if (RejectExpiredMessage(attempt))
+            {
                 return;
+            }
+
             var context = await ResolveSendContextAsync(services, db, attempt, accountLoad.UnreadyReason, ct);
             if (context is null)
+            {
                 return;
+            }
+
             if (!await CheckRecipientAndProviderAsync(attempt, context, ct))
+            {
                 return;
+            }
 
             var sms = message.Channel == "sms";
             var reserved = await ReserveForSubmissionAsync(db, item, attempt, context, ct);
             if (reserved is null)
+            {
                 return;
+            }
 
             // From here the request may have arrived, even when the call throws.
             attempted = true;
@@ -50,7 +63,10 @@ internal sealed partial class OutboxProcessor
                 && result.Outcome == DeliveryOutcome.Accepted
                 && configuration is SmsAccountConfiguration { StoredAccounts: true }
             )
+            {
                 acceptedSms.Add(message.OrganizationId);
+            }
+
             await ApplyOutcomeAsync(attempt, context, result, sms, reserved.Value);
         }
         catch (Exception ex) when (!attempted)
@@ -63,7 +79,21 @@ internal sealed partial class OutboxProcessor
         }
         finally
         {
-            await CompleteDispatchAsync(db, item, attempt, attempted);
+            try
+            {
+                await CompleteDispatchAsync(db, item, attempt, attempted);
+            }
+            finally
+            {
+                // A failed persistence step does not undo a provider attempt.
+                if (attempted)
+                {
+                    CommunicationsTelemetry.DispatchAttempts.Add(
+                        1,
+                        new KeyValuePair<string, object?>("channel", item.Channel)
+                    );
+                }
+            }
         }
     }
 
@@ -88,7 +118,7 @@ internal sealed partial class OutboxProcessor
         );
     }
 
-    private sealed class DispatchAttempt(
+    internal sealed class DispatchAttempt(
         OutboxMessage message,
         ISmsCredits credits,
         IRecipientCooldown cooldown,
@@ -107,7 +137,9 @@ internal sealed partial class OutboxProcessor
         public void SetSmsRefundReason(string reason)
         {
             if (Message.Channel == "sms")
+            {
                 RefundReason = reason;
+            }
         }
     }
 
@@ -122,11 +154,13 @@ internal sealed partial class OutboxProcessor
         Claimed item,
         DispatchAttempt attempt,
         CancellationToken ct
-    ) =>
+    )
+    {
         // Resolve only the account for this channel. SMS mode must never affect queued email.
-        attempt.Message.Channel == "sms"
+        return attempt.Message.Channel == "sms"
             ? LoadSmsAccountOverlayAsync(services, item, attempt, ct)
             : LoadEmailAccountOverlayAsync(services, item, attempt.Message, ct);
+    }
 
     private async Task<AccountLoadResult> LoadSmsAccountOverlayAsync(
         IServiceProvider services,
@@ -136,10 +170,13 @@ internal sealed partial class OutboxProcessor
     )
     {
         if (services.GetService<ISmsAccountSource>() is not { } accountSource)
-            return new(true, null);
+        {
+            return new AccountLoadResult(true, null);
+        }
+
         try
         {
-            return new(true, await accountSource.LoadAsync(item.OrganizationId, ct));
+            return new AccountLoadResult(true, await accountSource.LoadAsync(item.OrganizationId, ct));
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -152,19 +189,24 @@ internal sealed partial class OutboxProcessor
             );
             // Mandatory SMS retry up to their deadline instead of burning the bounded 5-attempt budget.
             if (HasMandatorySmsDeadline(attempt.Message))
-                return new(
+            {
+                return new AccountLoadResult(
                     true,
                     SmsAccountConfiguration.BlankCredentials,
                     "Conta SMS da organização ilegível; nova tentativa automática."
                 );
+            }
 
             attempt.Message.MarkFailed(
                 "Conta SMS da organização ilegível; envio de SMS bloqueado.",
                 clock.GetUtcNow()
             );
             if (attempt.Message.Status == OutboxMessageStatus.Failed)
+            {
                 attempt.SetSmsRefundReason("Conta SMS da organização ilegível");
-            return new(false, SmsAccountConfiguration.BlankCredentials);
+            }
+
+            return new AccountLoadResult(false, SmsAccountConfiguration.BlankCredentials);
         }
     }
 
@@ -192,13 +234,14 @@ internal sealed partial class OutboxProcessor
                     "Conta Resend da organização ilegível; envio de email bloqueado.",
                     clock.GetUtcNow()
                 );
-                return new(false, null);
+                return new AccountLoadResult(false, null);
             }
         }
+
         var platformMode = (configuration as SmsAccountConfiguration)?.Baseline[
             "Communications:Delivery:Mode"
         ];
-        return new(true, EmailAccountSettings.For(emailAccount, platformMode));
+        return new AccountLoadResult(true, EmailAccountSettings.For(emailAccount, platformMode));
     }
 
     private bool RejectExpiredMessage(DispatchAttempt attempt)
@@ -210,6 +253,7 @@ internal sealed partial class OutboxProcessor
             attempt.SetSmsRefundReason("SMS de aniversário expirado");
             return true;
         }
+
         return false;
     }
 
@@ -231,23 +275,37 @@ internal sealed partial class OutboxProcessor
             return null;
         }
 
-        var context = await ResolveAsync(services, db, message, clock.GetUtcNow(), channelReady, ct);
+        var context = await OutboxDispatchResolver.ResolveAsync(
+            services,
+            db,
+            message,
+            clock.GetUtcNow(),
+            channelReady,
+            ct
+        );
         if (context.Denied == "quiet_hours")
         {
             message.Postpone(clock.GetUtcNow().AddMinutes(30));
             return null;
         }
+
         if (context.Denied is { } denied)
         {
             var error = "Não enviado: " + denied;
             if (context.DenialKind == DispatchDenialKind.FailedBeforeRetry)
+            {
                 message.FailBeforeRetry(error, clock.GetUtcNow());
+            }
             else
+            {
                 message.MarkRejected(error, clock.GetUtcNow());
+            }
+
             // A retry may hold the reservation of an earlier attempt that never reached the provider.
             attempt.SetSmsRefundReason("SMS não enviado: " + denied);
             return null;
         }
+
         var retryReason = channelReady
             ? context.RetryReason
             : unreadyReason ?? "Canal por configurar; ver o estado dos envios em Comunicações.";
@@ -256,6 +314,7 @@ internal sealed partial class OutboxProcessor
             ScheduleProvenRetry(attempt, context, retryReason);
             return null;
         }
+
         if (context.RetryDeadline is { } retryDeadline && message.AttemptCount > 0)
         {
             var now = clock.GetUtcNow();
@@ -268,7 +327,9 @@ internal sealed partial class OutboxProcessor
 
         // Before every check on the recipient: the allowed list and the cooldown judge the current contact.
         if (context.CurrentRecipient is { } currentRecipient)
+        {
             message.RedirectTo(currentRecipient);
+        }
 
         return context;
     }
@@ -278,7 +339,9 @@ internal sealed partial class OutboxProcessor
         var message = attempt.Message;
         MarkNotAttempted(message, reason, clock.GetUtcNow(), context.RetryDeadline, context.TimeZone);
         if (message.Status == OutboxMessageStatus.Failed)
+        {
             attempt.SetSmsRefundReason("SMS sem horário útil para nova tentativa");
+        }
     }
 
     private void Postpone(DispatchAttempt attempt, DispatchContext context, DateTimeOffset next)
@@ -289,10 +352,16 @@ internal sealed partial class OutboxProcessor
             message.Postpone(next);
             return;
         }
+
         if (context.RetryDeadline is not null)
+        {
             next = WithinSendingWindow(next, context.TimeZone);
+        }
+
         if (next < deadline)
+        {
             message.Postpone(next);
+        }
         else
         {
             message.FailBeforeRetry(RetryDeadlinePassed, clock.GetUtcNow());
@@ -317,12 +386,14 @@ internal sealed partial class OutboxProcessor
             attempt.SetSmsRefundReason("Destinatário fora da lista permitida");
             return false;
         }
+
         if (await attempt.Safeguards.BlockedUntilAsync(message.Channel, ct) is { } blockedUntil)
         {
             // The provider failed repeatedly: wait without counting an attempt.
             Postpone(attempt, context, blockedUntil);
             return false;
         }
+
         return true;
     }
 
@@ -344,6 +415,7 @@ internal sealed partial class OutboxProcessor
             attempt.SetSmsRefundReason("Preço por segmento SMS não confirmado");
             return null;
         }
+
         var cost = sms
             ? ConfirmedPricing!.Credits(
                 message.Recipient.TrimStart('+'),
@@ -352,16 +424,18 @@ internal sealed partial class OutboxProcessor
             : 0;
         if (sms && cost is < 1 or > int.MaxValue)
         {
-            RejectBeforeProvider(attempt, "custo do SMS fora do intervalo");
+            SendFence.RejectBeforeProvider(attempt, "custo do SMS fora do intervalo");
             return null;
         }
+
         var reserved = (int)cost;
         var quotaUnits = sms ? reserved : 1;
         if (sms && attempt.Safeguards.ExceedsDailyLimit(message.Channel, quotaUnits))
         {
-            RejectBeforeProvider(attempt, "custo do SMS acima do limite diário");
+            SendFence.RejectBeforeProvider(attempt, "custo do SMS acima do limite diário");
             return null;
         }
+
         if (
             !await attempt.Safeguards.TryConsumeQuotaAsync(
                 message.OrganizationId,
@@ -375,9 +449,13 @@ internal sealed partial class OutboxProcessor
             // Defer to the next UTC day within the sending window, without counting an attempt.
             Postpone(attempt, context, AfterDailyLimit(clock.GetUtcNow(), context.TimeZone));
             if (message.Status == OutboxMessageStatus.Pending)
+            {
                 message.Note("Limite diário de envios atingido; adiada para amanhã.");
+            }
+
             return null;
         }
+
         if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
         {
             if (!await attempt.Credits.TryReserveAsync(message.OrganizationId, message.Id, reserved, ct))
@@ -390,6 +468,7 @@ internal sealed partial class OutboxProcessor
                 return null;
             }
         }
+
         return reserved;
     }
 
@@ -430,9 +509,13 @@ internal sealed partial class OutboxProcessor
                 clock.GetUtcNow()
             );
             if (message.Status == OutboxMessageStatus.Failed)
+            {
                 attempt.SetSmsRefundReason("Bloqueado pelo intervalo entre mensagens");
+            }
+
             return false;
         }
+
         return true;
     }
 

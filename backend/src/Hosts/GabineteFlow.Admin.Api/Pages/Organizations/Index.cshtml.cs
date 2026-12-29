@@ -27,7 +27,7 @@ public sealed class IndexModel(
             await applicationService.SuspendSubscriptionAsync(
                 actorId,
                 orgId,
-                new(reason ?? "Suspensão manual pelo administrador da plataforma"),
+                new SuspendSubscriptionRequest(reason ?? "Suspensão manual pelo administrador da plataforma"),
                 ct
             );
             TempData["Success"] = "Subscrição suspensa com sucesso. Operações bloqueadas.";

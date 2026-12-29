@@ -21,7 +21,9 @@ public sealed class AdminReadPoolTests(PostgresFixture fixture) : IClassFixture<
         await using var transaction = await save.BeginTransactionAsync();
 
         await using (var shared = new NpgsqlConnection(clinic))
+        {
             await Assert.ThrowsAsync<NpgsqlException>(() => shared.OpenAsync());
+        }
 
         var separate = DependencyInjection.AdminReadPool(clinic);
         Assert.Equal(1, new NpgsqlConnectionStringBuilder(separate).MaxPoolSize);

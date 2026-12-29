@@ -21,6 +21,7 @@ public sealed class AdminMetricsTests(PostgresFixture fixture) : IClassFixture<P
                 .Select(x => x.OrganizationId)
                 .SingleAsync();
         }
+
         await using var admin = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
         );
@@ -35,6 +36,7 @@ public sealed class AdminMetricsTests(PostgresFixture fixture) : IClassFixture<P
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             foreach (var daysAgo in new[] { 0, 0, 0, 10, 10, 40 })
+            {
                 db.AuditEntries.Add(
                     new AuditEntry(
                         fixture.ClinicId,
@@ -44,6 +46,8 @@ public sealed class AdminMetricsTests(PostgresFixture fixture) : IClassFixture<P
                         now.AddDays(-daysAgo)
                     )
                 );
+            }
+
             await db.SaveChangesAsync();
         }
 

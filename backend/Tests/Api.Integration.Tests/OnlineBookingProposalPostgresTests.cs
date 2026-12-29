@@ -68,12 +68,31 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         Assert.Equal(AppointmentProposalStatus.None, queued.ProposalStatus);
         Assert.Equal(0, queued.ProposalVersion);
 
-        var proposalSlots = await staff.GetFromJsonAsync<PublicSlot[]>(
-            $"/api/online-booking/requests/{queued.Id}/proposal-slots?date={s.Day:yyyy-MM-dd}"
-        );
+        var proposalSlotPath =
+            $"/api/online-booking/requests/{queued.Id}/proposal-slots?date={s.Day:yyyy-MM-dd}";
+        var proposalSlots = await staff.GetFromJsonAsync<PublicSlot[]>(proposalSlotPath);
         Assert.NotNull(proposalSlots);
         Assert.Contains(proposalSlots, slot => slot.StartsAt == s.Slots[1]);
         Assert.Contains(proposalSlots, slot => slot.StartsAt == s.Slots[2]);
+
+        await using (var ownerScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var ownerDb = ownerScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await ownerDb.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE \"Appointments\" SET \"PortalRequestOwnerId\" = {"   "} WHERE \"Id\" = {queued.Id}"
+            );
+            try
+            {
+                using var whitespaceResponse = await staff.GetAsync(proposalSlotPath);
+                Assert.Equal(HttpStatusCode.Conflict, whitespaceResponse.StatusCode);
+            }
+            finally
+            {
+                await ownerDb.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE \"Appointments\" SET \"PortalRequestOwnerId\" = {owner} WHERE \"Id\" = {queued.Id}"
+                );
+            }
+        }
 
         var firstProposal = await ProposeAsync(staff, queued.Id, queued.Version, s.Slots[1]);
         Assert.Equal(AppointmentProposalStatus.Proposed, firstProposal.ProposalStatus);
@@ -144,14 +163,13 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         );
     }
 
-    [PostgresFact]
-    public async Task Changing_service_duration_keeps_the_proposal_pending_when_the_owner_tries_to_accept()
+    private async Task<PendingOnlineRequest> QueueRequestAsync(
+        Setup s,
+        PublicBookingTarget target,
+        string owner,
+        string phone
+    )
     {
-        var s = await ConfigureAsync();
-        using var staff = s.Staff;
-        const string owner = "portal-duration-owner";
-        const string phone = "918100031";
-        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
         await WithPortalAsync(portal =>
             portal.RequestAsync(
                 target,
@@ -169,10 +187,55 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 default
             )
         );
-        var queued = Assert.Single(
-            (await staff.GetFromJsonAsync<PendingOnlineRequest[]>("/api/online-booking/requests", ApiJson))!,
+        return Assert.Single(
+            (
+                await s.Staff.GetFromJsonAsync<PendingOnlineRequest[]>(
+                    "/api/online-booking/requests",
+                    ApiJson
+                )
+            )!,
             x => x.PatientPhone == phone
         );
+    }
+
+    [PostgresFact]
+    public async Task Missing_request_deadline_blocks_both_proposal_slots_and_proposing()
+    {
+        var s = await ConfigureAsync();
+        using var staff = s.Staff;
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        var queued = await QueueRequestAsync(s, target, "portal-no-deadline-owner", "918100032");
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var request = db.Appointments.Where(x => x.ClinicId == target.ClinicId && x.Id == queued.Id);
+        await request.ExecuteUpdateAsync(setters =>
+            setters.SetProperty(x => x.OnlineRequestExpiresAt, (DateTimeOffset?)null)
+        );
+
+        using var slots = await staff.GetAsync(
+            $"/api/online-booking/requests/{queued.Id}/proposal-slots?date={s.Day:yyyy-MM-dd}"
+        );
+        Assert.Equal(HttpStatusCode.Conflict, slots.StatusCode);
+        using var proposal = await OnlineBookingTests.Send(
+            staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{queued.Id}/propose",
+            new ProposeOnlineRequest(s.Slots[1].ToString("O")),
+            version: queued.Version
+        );
+        Assert.Equal(HttpStatusCode.Conflict, proposal.StatusCode);
+        Assert.Equal(queued.Version, await request.Select(x => x.Version).SingleAsync());
+    }
+
+    [PostgresFact]
+    public async Task Changing_service_duration_keeps_the_proposal_pending_when_the_owner_tries_to_accept()
+    {
+        var s = await ConfigureAsync();
+        using var staff = s.Staff;
+        const string owner = "portal-duration-owner";
+        const string phone = "918100031";
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        var queued = await QueueRequestAsync(s, target, owner, phone);
         var proposed = await ProposeAsync(staff, queued.Id, queued.Version, s.Slots[1]);
         using var changedService = await OnlineBookingTests.Send(
             staff,
@@ -513,6 +576,116 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         Assert.NotEqual(competingProposedSlot, loser.StartsAt);
     }
 
+    [PostgresFact]
+    public async Task Proposals_and_acceptance_reject_slots_crossing_clinic_midnight()
+    {
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        while (day.DayOfWeek != DayOfWeek.Monday)
+            day = day.AddDays(1);
+        var s = await ConfigureAsync(
+            day,
+            [
+                new WeeklyWindow((int)day.DayOfWeek, 22 * 60, 24 * 60),
+                new WeeklyWindow((int)day.AddDays(1).DayOfWeek, 0, 2 * 60),
+            ]
+        );
+        using var staff = s.Staff;
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var dayEndUtc = GabineteFlow.Domain.Rules.LocalDayStartUtc(day.AddDays(1), zone);
+        var crossingStart = dayEndUtc.AddMinutes(-15); // 23:45 local, ends 00:15 next day.
+        var midnightStart = dayEndUtc.AddMinutes(-30); // 23:30 local, ends exactly at 00:00.
+
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        var queued = await QueueRequestAsync(s, target, "portal-midnight-owner", "918100041");
+
+        using var rejected = await OnlineBookingTests.Send(
+            staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{queued.Id}/propose",
+            new ProposeOnlineRequest(crossingStart.ToString("O")),
+            version: queued.Version
+        );
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+
+        var proposed = await ProposeAsync(staff, queued.Id, queued.Version, midnightStart);
+        Assert.Equal(AppointmentProposalStatus.Proposed, proposed.ProposalStatus);
+        Assert.Equal(midnightStart, proposed.ProposedStartsAt);
+        Assert.Equal(dayEndUtc, proposed.ProposedEndsAt);
+
+        var seeded = await QueueRequestAsync(s, target, "portal-midnight-seeded", "918100042");
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var appointment = await db.Appointments.SingleAsync(x =>
+                x.ClinicId == target.ClinicId && x.Id == seeded.Id
+            );
+            appointment.ProposeAlternative(
+                crossingStart,
+                crossingStart.AddMinutes(30),
+                DateTimeOffset.UtcNow
+            );
+            await db.SaveChangesAsync();
+        }
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            WithPortalAsync(portal =>
+                portal.AcceptProposalAsync(target, "portal-midnight-seeded", seeded.Id, 1, default)
+            )
+        );
+        await using (var verifyScope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var persisted = await db.Appointments.AsNoTracking().SingleAsync(x => x.Id == seeded.Id);
+            Assert.True(persisted.PendingApproval);
+            Assert.Equal(AppointmentStatus.Scheduled, persisted.Status);
+            Assert.Equal(AppointmentProposalStatus.Proposed, persisted.ProposalStatus);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Propose_rejects_unaligned_starts_and_slots_ending_past_the_booking_window()
+    {
+        var s = await ConfigureAsync();
+        using var staff = s.Staff;
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        var queued = await QueueRequestAsync(s, target, "portal-window-owner", "918100051");
+
+        var unaligned = s.Slots[1].AddMinutes(7);
+        using (
+            var rejected = await OnlineBookingTests.Send(
+                staff,
+                HttpMethod.Post,
+                $"/api/online-booking/requests/{queued.Id}/propose",
+                new ProposeOnlineRequest(unaligned.ToString("O")),
+                version: queued.Version
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+
+        // Aligned start inside the window whose 30-minute end crosses `latest` (now + MaxDaysAhead).
+        var probe = DateTimeOffset.UtcNow.AddDays(30).AddMinutes(-20);
+        var floor = new DateTimeOffset(
+            probe.Year,
+            probe.Month,
+            probe.Day,
+            probe.Hour,
+            probe.Minute - probe.Minute % 15,
+            0,
+            probe.Offset
+        );
+        var overflowing = floor < probe ? floor.AddMinutes(15) : floor;
+        using (
+            var rejectedEnd = await OnlineBookingTests.Send(
+                staff,
+                HttpMethod.Post,
+                $"/api/online-booking/requests/{queued.Id}/propose",
+                new ProposeOnlineRequest(overflowing.ToString("O")),
+                version: queued.Version
+            )
+        )
+            Assert.Equal(HttpStatusCode.Conflict, rejectedEnd.StatusCode);
+    }
+
     private async Task<T> WithPortalAsync<T>(Func<PublicBookingApplicationService, Task<T>> action)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -594,7 +767,10 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         return (await res.Content.ReadFromJsonAsync<PendingOnlineRequest>(ApiJson))!;
     }
 
-    private async Task<Setup> ConfigureAsync()
+    private async Task<Setup> ConfigureAsync(
+        DateOnly? specificDay = null,
+        IReadOnlyList<WeeklyWindow>? windows = null
+    )
     {
         var staff = fixture.Client();
         using (
@@ -624,9 +800,12 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
             .GetProperty("id")
             .GetGuid();
 
-        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
-        while (day.DayOfWeek != DayOfWeek.Monday)
-            day = day.AddDays(1);
+        var day = specificDay ?? DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        if (specificDay is null)
+        {
+            while (day.DayOfWeek != DayOfWeek.Monday)
+                day = day.AddDays(1);
+        }
         var practitionerId = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Lote4 {marker}");
         using (
             var hours = await OnlineBookingTests.Send(
@@ -635,7 +814,7 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 $"/api/practitioners/{practitionerId}/availability",
                 new AvailabilityDefinition(
                     true,
-                    [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)],
+                    windows ?? [new WeeklyWindow((int)day.DayOfWeek, 9 * 60, 12 * 60)],
                     [],
                     0
                 )

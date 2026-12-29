@@ -59,7 +59,13 @@ describe('Equipa: confirmação de revogação', () => {
         provideRouter([]),
         { provide: TeamApi, useValue: api },
         { provide: Auth, useValue: {} },
-        { provide: Session, useValue: { user: signal({ id: 'leader', clinicId: 'clinic-a' }) } },
+        {
+          provide: Session,
+          useValue: {
+            user: signal({ id: 'leader', clinicId: 'clinic-a' }),
+            contextEpoch: signal(0),
+          },
+        },
         { provide: ClinicApi, useValue: { practitioners: () => of([]) } },
       ],
     });

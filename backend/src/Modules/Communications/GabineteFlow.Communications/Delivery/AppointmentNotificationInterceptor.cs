@@ -20,6 +20,7 @@ internal sealed class AppointmentNotificationInterceptor(
 ) : SaveChangesInterceptor
 {
     private bool planning;
+
     private bool StoredAccounts => services.GetService<SmsAccountConfiguration>()?.StoredAccounts == true;
 
     public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -49,12 +50,16 @@ internal sealed class AppointmentNotificationInterceptor(
         {
             RecordDisabledOutcomes(disabledDb);
         }
+
         if (eventData.Context is { } context && Composed(context))
+        {
             await CommunicationPrivacyService.ProtectNewMessagesAsync(
                 context,
                 services.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(),
                 cancellationToken
             );
+        }
+
         return result;
     }
 
@@ -70,26 +75,37 @@ internal sealed class AppointmentNotificationInterceptor(
             && Composed(db)
             && Changes(db).Any()
         )
+        {
             throw new InvalidOperationException(
                 "Use SaveChangesAsync para alterações de consultas com notificações."
             );
+        }
+
         return result;
     }
 
-    private static bool Composed(DbContext db) =>
-        db.Model.FindEntityType(typeof(Appointment)) is not null
-        && db.Model.FindEntityType(typeof(OutboxMessage)) is not null;
+    private static bool Composed(DbContext db)
+    {
+        return db.Model.FindEntityType(typeof(Appointment)) is not null
+            && db.Model.FindEntityType(typeof(OutboxMessage)) is not null;
+    }
 
     private async Task PlanAsync(DbContext db, CancellationToken ct)
     {
         var changes = Changes(db).OrderBy(x => x.Appointment.Id).ToList();
         if (changes.Count == 0)
+        {
             return;
+        }
+
         if (db.Database.CurrentTransaction is not null)
         {
             // Follow the global lock order (AvailabilityRepository): appointment-notify -> message-privacy -> outbox rows.
             foreach (var (appointment, _) in changes)
+            {
                 await db.LockAppointmentNotificationsAsync(appointment.Id, ct);
+            }
+
             foreach (
                 var key in changes
                     .Select(x => (x.Appointment.OrganizationId, x.Appointment.PatientId))
@@ -97,18 +113,26 @@ internal sealed class AppointmentNotificationInterceptor(
                     .OrderBy(x => x.OrganizationId)
                     .ThenBy(x => x.PatientId)
             )
+            {
                 await db.LockPatientMessagesAsync(key.OrganizationId, key.PatientId, ct);
+            }
         }
+
         var now = clock.GetUtcNow();
         foreach (var (appointment, @event) in changes)
+        {
             await PlanAppointmentAsync(db, appointment, @event, now, ct);
+        }
     }
 
     private sealed record ChannelReadiness(bool SmsReady, bool EmailReady)
     {
         public bool AnyReady => SmsReady || EmailReady;
 
-        public bool IsReady(string channel) => channel == "sms" ? SmsReady : EmailReady;
+        public bool IsReady(string channel)
+        {
+            return channel == "sms" ? SmsReady : EmailReady;
+        }
     }
 
     private sealed record PatientContactSnapshot(string Name, string? Phone, string? Email, bool Active);
@@ -145,9 +169,12 @@ internal sealed class AppointmentNotificationInterceptor(
         if (@event is AppointmentEvent.Rescheduled or AppointmentEvent.Cancelled)
         {
             if (db.Database.CurrentTransaction is null)
+            {
                 throw new InvalidOperationException(
                     "A retirada de notificações exige a transação da consulta."
                 );
+            }
+
             await WithdrawPendingAsync(db, appointment.Id, ct);
         }
 
@@ -161,6 +188,7 @@ internal sealed class AppointmentNotificationInterceptor(
                     appointment.StartsAt <= now ? "past_appointment" : missingReason ?? "unavailable";
                 outcomes?.Record(appointment.Id, @event, PlannedNoticeOutcome.None(null, reason));
             }
+
             return;
         }
 
@@ -199,6 +227,7 @@ internal sealed class AppointmentNotificationInterceptor(
 
         EnqueuePlannedMessages(db, appointment, plan, readiness);
         if (@event is AppointmentEvent.Cancelled or AppointmentEvent.Rescheduled)
+        {
             outcomes?.Record(
                 appointment.Id,
                 @event,
@@ -213,17 +242,24 @@ internal sealed class AppointmentNotificationInterceptor(
                     readiness.EmailReady
                 )
             );
+        }
     }
 
     private void RecordDisabledOutcomes(DbContext db)
     {
         if (outcomes is null)
+        {
             return;
+        }
+
         var now = clock.GetUtcNow();
         foreach (var (appointment, @event) in Changes(db))
         {
             if (@event is not (AppointmentEvent.Cancelled or AppointmentEvent.Rescheduled))
+            {
                 continue;
+            }
+
             var reason = appointment.StartsAt <= now ? "past_appointment" : "sms_disabled";
             outcomes.Record(appointment.Id, @event, PlannedNoticeOutcome.None(null, reason));
         }
@@ -262,7 +298,10 @@ internal sealed class AppointmentNotificationInterceptor(
         try
         {
             if (services.GetService<ISmsAccountSource>() is { } accountSource)
+            {
                 return (true, await accountSource.LoadAsync(organizationId, ct));
+            }
+
             return (true, null);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
@@ -281,7 +320,10 @@ internal sealed class AppointmentNotificationInterceptor(
         try
         {
             if (services.GetService<IEmailAccountSource>() is { } emailAccountSource)
+            {
                 return (true, await emailAccountSource.LoadAsync(organizationId, ct));
+            }
+
             return (true, null);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
@@ -305,7 +347,9 @@ internal sealed class AppointmentNotificationInterceptor(
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.ClinicId == appointment.ClinicId, ct);
         if (settings is null)
+        {
             return (null, "no_template");
+        }
 
         var templateIds = new[]
         {
@@ -318,7 +362,9 @@ internal sealed class AppointmentNotificationInterceptor(
             .Select(x => x!.Value)
             .ToArray();
         if (templateIds.Length == 0)
+        {
             return (null, "no_template");
+        }
 
         var templates = await db.Set<MessageTemplate>()
             .AsNoTracking()
@@ -350,7 +396,9 @@ internal sealed class AppointmentNotificationInterceptor(
             .Select(x => x.Name)
             .SingleOrDefaultAsync(ct);
         if (patient is null || practitioner is null)
+        {
             return (null, "unavailable");
+        }
 
         return (
             new AppointmentPlanningData(settings, templates, patient, preferences, clinic, practitioner),
@@ -366,17 +414,23 @@ internal sealed class AppointmentNotificationInterceptor(
     )
     {
         foreach (var reason in plan.Skipped)
+        {
             logger.LogInformation(
                 "Notificação da consulta {Appointment} não planeada: {Reason}",
                 appointment.Id,
                 reason
             );
+        }
+
         foreach (var message in plan.Messages.Where(m => !readiness.IsReady(m.Channel)))
+        {
             logger.LogInformation(
                 "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
                 appointment.Id,
                 message.Channel
             );
+        }
+
         // Only channels that can actually send get queued: nothing piles up behind a missing credential.
         foreach (var message in plan.Messages.Where(m => readiness.IsReady(m.Channel)))
         {
@@ -396,6 +450,7 @@ internal sealed class AppointmentNotificationInterceptor(
                 );
                 continue;
             }
+
             db.Set<OutboxMessage>()
                 .Add(
                     OutboxMessage.Create(
@@ -419,15 +474,19 @@ internal sealed class AppointmentNotificationInterceptor(
     }
 
     // Resolved only when something is planned, so contexts built outside the API keep working.
-    private Task<bool> LicensedAsync(Guid organizationId, CancellationToken ct) =>
-        services.GetService<ICommunicationsLicensing>() is { } licensing
+    private Task<bool> LicensedAsync(Guid organizationId, CancellationToken ct)
+    {
+        return services.GetService<ICommunicationsLicensing>() is { } licensing
             ? licensing.IsLicensedAsync(organizationId, ct)
             : Task.FromResult(false);
+    }
 
-    private Task<bool> ChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct) =>
-        services.GetService<ICommunicationsLicensing>() is { } licensing
+    private Task<bool> ChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct)
+    {
+        return services.GetService<ICommunicationsLicensing>() is { } licensing
             ? licensing.IsChannelLicensedAsync(organizationId, channel, ct)
             : Task.FromResult(false);
+    }
 
     // Messages of the old time or of a cancelled appointment that nobody tried to send yet.
     // Conditional SQL update prevents overwriting rows concurrently claimed or transitioned by OutboxProcessor.
@@ -455,7 +514,9 @@ internal sealed class AppointmentNotificationInterceptor(
                 )
                 .ToList()
         )
+        {
             tracked.State = EntityState.Detached;
+        }
     }
 
     internal static IEnumerable<(Appointment Appointment, AppointmentEvent Event)> Changes(DbContext db)
@@ -466,11 +527,18 @@ internal sealed class AppointmentNotificationInterceptor(
             if (entry.State == EntityState.Added)
             {
                 if (!appointment.PendingApproval && appointment.Status != AppointmentStatus.Cancelled)
+                {
                     yield return (appointment, AppointmentEvent.Booked);
+                }
+
                 continue;
             }
+
             if (entry.State != EntityState.Modified)
+            {
                 continue;
+            }
+
             if (
                 Changed(entry, nameof(Appointment.Status))
                 && appointment.Status == AppointmentStatus.Cancelled
@@ -478,14 +546,18 @@ internal sealed class AppointmentNotificationInterceptor(
             {
                 // Unverified/pending online requests never send cancellation notifications when declined or closed.
                 if (entry.Property(nameof(Appointment.PendingApproval)).OriginalValue is not true)
+                {
                     yield return (appointment, AppointmentEvent.Cancelled);
+                }
             }
             else if (
                 Changed(entry, nameof(Appointment.PendingApproval))
                 && !appointment.PendingApproval
                 && appointment.Status != AppointmentStatus.Cancelled
             )
+            {
                 yield return (appointment, AppointmentEvent.Booked);
+            }
             else if (
                 (
                     Changed(entry, nameof(Appointment.StartsAt))
@@ -494,7 +566,9 @@ internal sealed class AppointmentNotificationInterceptor(
                 && appointment.Status != AppointmentStatus.Cancelled
                 && !appointment.PendingApproval
             )
+            {
                 yield return (appointment, AppointmentEvent.Rescheduled);
+            }
         }
     }
 

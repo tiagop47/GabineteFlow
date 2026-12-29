@@ -17,17 +17,29 @@ internal sealed class PortalEmailBudget(IConfiguration source) : IConfiguration
                 is "Communications:Limits:EmailsPerOrganizationPerDay"
                     or "Communications:Limits:EmailsPlatformPerDay"
             )
+            {
                 return int.TryParse(value, out var limit) && limit > 0
                     ? (limit / 2).ToString(CultureInfo.InvariantCulture)
                     : "0";
+            }
+
             return value;
         }
         set => throw new NotSupportedException();
     }
 
-    public IEnumerable<IConfigurationSection> GetChildren() => source.GetChildren();
+    public IEnumerable<IConfigurationSection> GetChildren()
+    {
+        return source.GetChildren();
+    }
 
-    public IChangeToken GetReloadToken() => source.GetReloadToken();
+    public IChangeToken GetReloadToken()
+    {
+        return source.GetReloadToken();
+    }
 
-    public IConfigurationSection GetSection(string key) => source.GetSection(key);
+    public IConfigurationSection GetSection(string key)
+    {
+        return source.GetSection(key);
+    }
 }

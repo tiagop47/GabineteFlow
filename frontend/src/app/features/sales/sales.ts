@@ -13,7 +13,14 @@ import { Session } from '../../core/auth';
 import type { PosDraft } from '../../core/pos-draft.guard';
 import { ReloadProtection } from '../../core/app-update';
 import { euros, countLabel } from '../../core/format';
-import { Article, ArticleKind, PAYMENT_METHOD_OPTIONS, Patient, Sale } from '../../core/models';
+import {
+  Article,
+  ArticleKind,
+  PAYMENT_METHOD_LABELS,
+  PAYMENT_METHOD_OPTIONS,
+  Patient,
+  Sale,
+} from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { LoadError } from '../../shared/load-error';
@@ -64,6 +71,7 @@ export class Sales implements OnInit, PosDraft {
   protected readonly countLabel = countLabel;
   protected readonly euros = euros;
   protected readonly methods = PAYMENT_METHOD_OPTIONS;
+  protected readonly methodLabels = PAYMENT_METHOD_LABELS;
   protected readonly skeletonTiles = [1, 2, 3, 4, 5, 6];
 
   private readonly reloadProtection = inject(ReloadProtection);
@@ -105,6 +113,9 @@ export class Sales implements OnInit, PosDraft {
   protected readonly recoveryUnreadable = this.sales.recoveryUnreadable;
   protected readonly unreadableRecoveryKey = this.sales.unreadableRecoveryKey;
   protected readonly recoveryNote = this.sales.recoveryNote;
+  protected readonly recoveryMismatch = this.sales.recoveryMismatch;
+  protected readonly recoveryRejectedNotFound = this.sales.recoveryRejectedNotFound;
+  protected readonly confirmingDiscardMismatch = this.sales.confirmingDiscardMismatch;
   protected readonly preselectNotice = this.sales.preselectNotice;
   protected readonly recoveryAction = this.sales.recoveryAction;
   protected readonly packTemplates = this.sales.packTemplates;
@@ -330,5 +341,17 @@ export class Sales implements OnInit, PosDraft {
 
   protected recover(): Promise<void> {
     return this.sales.recover();
+  }
+
+  protected requestDiscardMismatch(): void {
+    this.sales.requestDiscardMismatch();
+  }
+
+  protected cancelDiscardMismatch(): void {
+    this.sales.cancelDiscardMismatch();
+  }
+
+  protected discardMismatchedAttempt(): void {
+    this.sales.discardMismatchedAttempt();
   }
 }

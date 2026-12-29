@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -10,6 +11,7 @@ using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.Availability;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -186,8 +188,13 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
             var to = DateOnly.Parse(report.GetProperty("toDate").GetString()!);
             var expectedMinutes = 0.0;
             for (var d = from; d <= to; d = d.AddDays(1))
+            {
                 if ((int)d.DayOfWeek == windowDay)
+                {
                     expectedMinutes += 600;
+                }
+            }
+
             Assert.Equal(
                 Math.Round(expectedMinutes / 60.0, 1),
                 item.GetProperty("availableHours").GetDouble(),
@@ -378,8 +385,8 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
             HttpMethod.Post,
             $"/api/appointments/{kept.Id}/reschedule",
             new { startsAt = kept.Start.AddDays(1).ToString("O"), durationMinutes = 30 },
-            key: Guid.NewGuid().ToString(),
-            version: kept.Version
+            Guid.NewGuid().ToString(),
+            kept.Version
         );
         Assert.Equal(HttpStatusCode.Conflict, reschedule.StatusCode);
         Assert.Contains("manutenção", await reschedule.Content.ReadAsStringAsync());
@@ -404,7 +411,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
     [PostgresFact]
     public async Task PatientPortalEquipment_uses_published_equipment_and_elapsed_availability_only()
     {
-        var s = await Seed(published: true);
+        var s = await Seed(true);
         using var staff = s.Client;
         var now = new DateTimeOffset(2026, 11, 22, 12, 0, 0, TimeSpan.Zero);
         await SetAvailability(s.Practitioner, (int)now.DayOfWeek, 8 * 60, 18 * 60);
@@ -418,6 +425,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         var target = await booking.ResolvePublicAccessAsync(slug, default);
         var clock = new FixedClock(now);
         var portal = new PatientPortalEquipmentService(
+            services.GetRequiredService<IOnlineBookingRepository>(),
             services.GetRequiredService<IOnlineBookingRepository>(),
             new EquipmentUtilizationService(
                 services.GetRequiredService<IEquipmentRepository>(),
@@ -479,6 +487,136 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         );
     }
 
+    [PostgresFact]
+    public async Task Utilization_aggregates_in_sql_and_portal_never_queries_future_appointments()
+    {
+        var s = await Seed(true);
+        var idle = await Created(
+            await Send(
+                s.Client,
+                HttpMethod.Post,
+                "/api/equipment",
+                new { name = "Parada " + Guid.NewGuid().ToString("N")[..6], published = true }
+            )
+        );
+
+        // The period is yesterday (UTC): the completed booking must already have started for
+        // /complete to accept it, and the clipped booking ends just after periodEnd.
+        var yesterday = DateOnly.Parse(Yesterday());
+        var periodStart = new DateTimeOffset(yesterday.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var periodEnd = periodStart.AddDays(1);
+        var nowUtc = periodEnd;
+
+        var completed = await Read(await Book(s, s.MachineService, $"{yesterday:yyyy-MM-dd}T10:00:00+00:00"));
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await Send(
+                    s.Client,
+                    HttpMethod.Post,
+                    $"/api/appointments/{completed.Id}/complete",
+                    null,
+                    version: completed.Version
+                )
+            ).StatusCode
+        );
+        await Book(s, s.MachineService, $"{yesterday:yyyy-MM-dd}T11:00:00+00:00");
+        // Ends 20 minutes after periodEnd: staff reports count all 30, the portal clips to 10.
+        await Book(s, s.MachineService, $"{yesterday:yyyy-MM-dd}T23:50:00+00:00");
+        var futureStart = new DateTimeOffset(DateTime.UtcNow.AddDays(1).Date.AddHours(9), TimeSpan.Zero);
+        await Book(s, s.MachineService, futureStart.ToString("O"));
+
+        var sql = new RecordingInterceptor();
+        await using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql(fixture.Connection)
+                .AddInterceptors(sql)
+                .Options
+        );
+        var repository = new EquipmentRepository(db, TimeProvider.System);
+
+        var staff = await repository.GetUtilizationAsync(
+            fixture.ClinicId,
+            yesterday,
+            yesterday,
+            periodStart,
+            periodEnd,
+            nowUtc,
+            null,
+            default
+        );
+        var machine = staff.Single(x => x.Id == s.Machine);
+        Assert.Equal(3, machine.ScheduledSessions);
+        Assert.Equal(1, machine.CompletedSessions);
+        Assert.Equal(1.5, machine.BookedHours);
+        Assert.Equal(1, machine.FutureScheduledCount);
+        Assert.Equal(futureStart, machine.NextAppointmentStartsAtUtc);
+        var idleStaff = staff.Single(x => x.Id == idle);
+        Assert.Equal(0, idleStaff.ScheduledSessions);
+        Assert.Equal(0, idleStaff.CompletedSessions);
+        Assert.Equal(0.0, idleStaff.BookedHours);
+        Assert.Equal(0, idleStaff.FutureScheduledCount);
+        Assert.Null(idleStaff.NextAppointmentStartsAtUtc);
+
+        var appointmentSql = sql.AppointmentCommands.ToList();
+        Assert.Equal(2, appointmentSql.Count);
+        Assert.All(
+            appointmentSql,
+            command => Assert.Contains("group by", command, StringComparison.OrdinalIgnoreCase)
+        );
+        Assert.Single(
+            appointmentSql,
+            command => command.Contains("sum(", StringComparison.OrdinalIgnoreCase)
+        );
+        Assert.Single(
+            appointmentSql,
+            command => command.Contains("min(", StringComparison.OrdinalIgnoreCase)
+        );
+
+        sql.Commands.Clear();
+        var portal = await repository.GetUtilizationAsync(
+            fixture.ClinicId,
+            yesterday,
+            yesterday,
+            periodStart,
+            periodEnd,
+            nowUtc,
+            [s.Machine, idle],
+            default
+        );
+        var portalMachine = portal.Single(x => x.Id == s.Machine);
+        Assert.Equal(3, portalMachine.ScheduledSessions);
+        Assert.Equal(1, portalMachine.CompletedSessions);
+        Assert.Equal(1.2, portalMachine.BookedHours, 3);
+        Assert.Equal(0, portalMachine.FutureScheduledCount);
+        Assert.Null(portalMachine.NextAppointmentStartsAtUtc);
+        Assert.All(portal, x => Assert.Equal(0, x.FutureScheduledCount));
+
+        var portalSql = sql.AppointmentCommands.ToList();
+        Assert.Single(portalSql);
+        Assert.Contains("group by", portalSql[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("sum(", portalSql[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class RecordingInterceptor : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+
+        public IReadOnlyList<string> AppointmentCommands =>
+            Commands.Where(command => command.Contains("\"Appointments\"")).ToList();
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
     private sealed record Setup(
         HttpClient Client,
         Guid Machine,
@@ -492,7 +630,10 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 
     private async Task<Setup> Seed(bool published = false)
@@ -536,7 +677,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         var patient = await Created(
             await Send(client, HttpMethod.Post, "/api/patients", new { name = "Paciente " + suffix })
         );
-        return new(client, machine, machineService, plainService, practitioner, patient);
+        return new Setup(client, machine, machineService, plainService, practitioner, patient);
     }
 
     private async Task<string> EnableOnlineBooking(Setup s)
@@ -582,11 +723,13 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         await db.SaveChangesAsync();
     }
 
-    private async Task<Guid> ExtraPractitioner() =>
-        await FixtureStaffProvisioning.PractitionerAsync(
+    private async Task<Guid> ExtraPractitioner()
+    {
+        return await FixtureStaffProvisioning.PractitionerAsync(
             fixture,
             "Extra " + Guid.NewGuid().ToString("N")[..6]
         );
+    }
 
     private async Task<string> PractitionerUsername(Guid practitioner)
     {
@@ -621,32 +764,48 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
     {
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         return day;
     }
 
-    private static string Yesterday() =>
-        DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd");
+    private static string Yesterday()
+    {
+        return DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-1).ToString("yyyy-MM-dd");
+    }
 
     private static (DateTimeOffset Start, DateTimeOffset End) PeriodBounds(JsonElement report)
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById(report.GetProperty("timeZone").GetString()!);
-        DateTimeOffset Bound(string date) =>
-            new(
+
+        DateTimeOffset Bound(string date)
+        {
+            return new DateTimeOffset(
                 TimeZoneInfo.ConvertTimeToUtc(DateOnly.Parse(date).ToDateTime(TimeOnly.MinValue), zone),
                 TimeSpan.Zero
             );
+        }
+
         return (
             Bound(report.GetProperty("fromDate").GetString()!),
             Bound(report.GetProperty("toDate").GetString()!).AddDays(1)
         );
     }
 
-    private static JsonElement Item(JsonElement report, Guid equipment) =>
-        report.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == equipment);
+    private static JsonElement Item(JsonElement report, Guid equipment)
+    {
+        return report
+            .GetProperty("items")
+            .EnumerateArray()
+            .Single(x => x.GetProperty("id").GetGuid() == equipment);
+    }
 
-    private async Task<JsonElement> Utilization(HttpClient client, string period) =>
-        await client.GetFromJsonAsync<JsonElement>($"/api/equipment/utilization?period={period}");
+    private async Task<JsonElement> Utilization(HttpClient client, string period)
+    {
+        return await client.GetFromJsonAsync<JsonElement>($"/api/equipment/utilization?period={period}");
+    }
 
     private async Task<HttpResponseMessage> Update(Setup s, bool inMaintenance)
     {
@@ -690,8 +849,9 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
             .ToList();
     }
 
-    private Task<HttpResponseMessage> Book(Setup s, Guid service, string startsAt) =>
-        Send(
+    private Task<HttpResponseMessage> Book(Setup s, Guid service, string startsAt)
+    {
+        return Send(
             s.Client,
             HttpMethod.Post,
             "/api/appointments",
@@ -702,8 +862,9 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
                 practitionerId = s.Practitioner,
                 startsAt,
             },
-            key: Guid.NewGuid().ToString()
+            Guid.NewGuid().ToString()
         );
+    }
 
     private static async Task<JsonElement> Body(HttpResponseMessage response)
     {
@@ -721,7 +882,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
             await response.Content.ReadAsStringAsync()
         );
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return new(
+        return new Booking(
             body.GetProperty("id").GetGuid(),
             body.GetProperty("version").GetInt32(),
             body.GetProperty("startsAt").GetDateTimeOffset()
@@ -774,9 +935,15 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version is not null)
+        {
             request.Headers.Add("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 }

@@ -1,13 +1,20 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : ITodayQueries
+public sealed class TodayQueries(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    ICallerContextAccessor? caller = null
+) : ITodayQueries
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+
     public Task<int> CountPendingOnlineRequestsAsync(Guid clinicId, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
@@ -16,6 +23,10 @@ public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : 
             .CountAsync(
                 appointment =>
                     appointment.ClinicId == clinicId
+                    && (
+                        scope.SessionOrganization == null
+                        || appointment.OrganizationId == scope.SessionOrganization
+                    )
                     && appointment.Patient.OrganizationId == appointment.OrganizationId
                     && appointment.Practitioner.ClinicId == appointment.ClinicId
                     && appointment.PendingApproval
@@ -25,17 +36,18 @@ public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : 
                             ? appointment.ProposalExpiresAt > now && appointment.ProposedEndsAt > now
                             : appointment.OnlineRequestExpiresAt > now
                                 && appointment.EndsAt > now
-                                && appointment.StartsAt
-                                    > now.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                                && appointment.StartsAt > now.AddMinutes(-Rules.MaxDurationMinutes)
                     ),
                 ct
             );
     }
 
-    public Task<int> CountXdContactIssuesAsync(Guid clinicId, CancellationToken ct) =>
-        db
+    public Task<int> CountXdContactIssuesAsync(Guid clinicId, CancellationToken ct)
+    {
+        return db
             .XdContactStates.AsNoTracking()
             .CountAsync(x => x.ClinicId == clinicId && x.Issue != XdContactIssue.None, ct);
+    }
 
     public async Task<TodayExpiringPacks> GetExpiringPacksAsync(
         Guid clinicId,
@@ -44,8 +56,7 @@ public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : 
         CancellationToken ct
     )
     {
-        var clinicOrganization = db.ClinicOrganizations.AsNoTracking().Where(c => c.ClinicId == clinicId);
-
+        var organizations = scope.Organizations(clinicId);
         var eligible = db
             .PatientSessionPacks.AsNoTracking()
             .Where(pack =>
@@ -62,7 +73,7 @@ public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : 
                 patient => patient.Id,
                 (pack, patient) => new { pack, patient }
             )
-            .Where(x => clinicOrganization.Any(c => c.OrganizationId == x.patient.OrganizationId));
+            .Where(x => organizations.Contains(x.patient.OrganizationId));
 
         var count = await eligible.CountAsync(ct);
         var items = await eligible
@@ -91,15 +102,16 @@ public sealed class TodayQueries(ApplicationDbContext db, TimeProvider clock) : 
     )
     {
         if (appointmentIds.Count == 0)
+        {
             return new Dictionary<Guid, TodayPreIntakeFlags>();
+        }
 
+        var organizations = scope.Organizations(clinicId);
         var flags =
             from appointment in db.Appointments.AsNoTracking()
             where appointment.ClinicId == clinicId && appointmentIds.Contains(appointment.Id)
             let eligible = appointment.Origin == "Online"
-                && db.ClinicOrganizations.Any(c =>
-                    c.ClinicId == appointment.ClinicId && c.OrganizationId == appointment.OrganizationId
-                )
+                && organizations.Contains(appointment.OrganizationId)
                 && db.Patients.Any(patient =>
                     patient.Id == appointment.PatientId
                     && patient.OrganizationId == appointment.OrganizationId

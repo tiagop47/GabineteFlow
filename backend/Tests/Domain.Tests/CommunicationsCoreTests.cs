@@ -65,7 +65,7 @@ public sealed class CommunicationsCoreTests
         Assert.Throws<DomainException>(() =>
             TemplateRenderer.Render(
                 "{{nome_paciente}}{{nome_paciente}}",
-                new Dictionary<string, string?> { ["nome_paciente"] = new string('a', 11000) }
+                new Dictionary<string, string?> { ["nome_paciente"] = new('a', 11000) }
             )
         );
     }
@@ -124,7 +124,9 @@ public sealed class CommunicationsCoreTests
                 "a" + '\udfff' + "b",
             }
         )
+        {
             Assert.Throws<DomainException>(() => SmsSegmentEstimator.Estimate(text));
+        }
     }
 
     [Fact]
@@ -230,23 +232,25 @@ public sealed class CommunicationsCoreTests
         Assert.False(hours.Contains(new TimeOnly(0, 0)));
     }
 
-    private static CommunicationPolicyContext Eligible() =>
-        new(
+    private static CommunicationPolicyContext Eligible()
+    {
+        return new CommunicationPolicyContext(
             CommunicationChannel.Sms,
             CommunicationPurpose.Transactional,
-            SendingEnabled: true,
-            OrganizationEnabled: true,
-            CommunicationsLicensed: true,
-            SmsLicensed: true,
-            EmailLicensed: true,
-            Authorized: true,
-            ChannelEnabled: true,
-            HasRecipient: true,
-            Preferences: new RecipientPreferences(
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            new RecipientPreferences(
                 false,
                 new ChannelPreferences(true, true),
                 new ChannelPreferences(true, true)
             ),
-            LocalTime: new TimeOnly(12, 0)
+            new TimeOnly(12, 0)
         );
+    }
 }

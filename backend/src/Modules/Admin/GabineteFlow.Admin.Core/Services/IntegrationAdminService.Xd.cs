@@ -16,7 +16,7 @@ public sealed partial class IntegrationAdminService
         CancellationToken ct
     )
     {
-        return await repository.ExecuteInTransactionAsync(
+        return await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var existing = await LoadEditableIntegrationAsync(
@@ -46,7 +46,7 @@ public sealed partial class IntegrationAdminService
                 );
 
                 await AuditPriorIntegrationAssignmentsAsync(actorId, connection.Id, estIds, now, ct);
-                await repository.SetEstablishmentIntegrationsAsync(connection.Id, estIds, ct);
+                await integrations.SetEstablishmentIntegrationsAsync(connection.Id, estIds, ct);
 
                 await AddIntegrationAuditAsync(
                     actorId,
@@ -70,11 +70,17 @@ public sealed partial class IntegrationAdminService
     )
     {
         var estIds = assignedEstablishmentIds.Distinct().ToList();
-        var owners = await repository.ListEstablishmentOwnersAsync(estIds, ct);
+        var owners = await integrations.ListEstablishmentOwnersAsync(estIds, ct);
         if (owners.Count != estIds.Count)
+        {
             throw new AdminNotFoundException("Estabelecimento não encontrado.");
+        }
+
         if (owners.Any(x => x.OrganizationId != organizationId))
+        {
             throw new AdminConflictException("O estabelecimento não pertence à organização.");
+        }
+
         return estIds;
     }
 
@@ -98,7 +104,10 @@ public sealed partial class IntegrationAdminService
         var rawConfig = RequireSecretProtection()
             .Protect(organizationId, IntegrationConfigSerializer.Serialize(config), IntegrationProvider.Xd);
         if (rawConfig.Length > 4000)
+        {
             throw new AdminDomainException("A configuração XD excede o tamanho permitido após cifragem.");
+        }
+
         return rawConfig;
     }
 
@@ -109,7 +118,9 @@ public sealed partial class IntegrationAdminService
     )
     {
         if (!string.IsNullOrEmpty(requestedPassword) || existing is null)
+        {
             return requestedPassword ?? "";
+        }
 
         var prevConfig =
             IntegrationConfigSerializer.DeserializeXd(
@@ -123,43 +134,14 @@ public sealed partial class IntegrationAdminService
         return prevConfig.Password ?? "";
     }
 
-    public async Task<TestIntegrationResult> TestXdIntegrationAsync(
+    public Task<TestIntegrationResult> TestXdIntegrationAsync(
         ConfigureXdIntegrationRequest request,
         CancellationToken ct
     )
     {
-        try
-        {
-            var builder = new MySqlConnector.MySqlConnectionStringBuilder
-            {
-                Server = request.Host.Trim(),
-                Port = (uint)(request.Port > 0 ? request.Port : 3308),
-                Database = string.IsNullOrWhiteSpace(request.Database) ? "xd" : request.Database.Trim(),
-                UserID = request.User.Trim(),
-                Password = request.Password ?? "",
-                ConnectionTimeout = 3,
-                DefaultCommandTimeout = 3,
-                SslMode = MySqlConnector.MySqlSslMode.Preferred,
-            };
-
-            await using var conn = new MySqlConnector.MySqlConnection(builder.ConnectionString);
-            await conn.OpenAsync(ct);
-            var version = conn.ServerVersion;
-            await conn.CloseAsync();
-            return new TestIntegrationResult(
-                true,
-                $"Ligação bem-sucedida! Servidor XD: MariaDB/MySQL {version}",
-                version
-            );
-        }
-        catch (Exception) when (!ct.IsCancellationRequested)
-        {
-            return new TestIntegrationResult(
-                false,
-                "Não foi possível ligar ao XD. Verifique os dados de ligação e tente novamente.",
-                null
-            );
-        }
+        return xdConnectionTester is not null
+            ? xdConnectionTester.TestConnectionAsync(request, ct)
+            : throw new InvalidOperationException("IXdConnectionTester não está registado.");
     }
 
     private async Task AuditPriorIntegrationAssignmentsAsync(
@@ -170,18 +152,22 @@ public sealed partial class IntegrationAdminService
         CancellationToken ct
     )
     {
-        var prior = (await repository.ListEstablishmentIdsForIntegrationAsync(connectionId, ct))
+        var prior = (await integrations.ListEstablishmentIdsForIntegrationAsync(connectionId, ct))
             .Select(id => (EstablishmentId: id, IntegrationId: connectionId))
             .ToHashSet();
         foreach (var id in establishmentIds)
         {
-            var connection = await repository.GetIntegrationByEstablishmentAsync(id, ct);
+            var connection = await integrations.GetIntegrationByEstablishmentAsync(id, ct);
             if (connection is not null)
+            {
                 prior.Add((id, connection.Id));
+            }
         }
+
         foreach (var pair in prior)
-            await repository.AddAuditEntryAsync(
-                new(
+        {
+            await audit.AddAuditEntryAsync(
+                new CommercialAuditEntry(
                     Guid.NewGuid(),
                     actorId,
                     "Integration.AssignmentBeforeChange",
@@ -192,9 +178,12 @@ public sealed partial class IntegrationAdminService
                 ),
                 ct
             );
+        }
+
         foreach (var id in establishmentIds)
-            await repository.AddAuditEntryAsync(
-                new(
+        {
+            await audit.AddAuditEntryAsync(
+                new CommercialAuditEntry(
                     Guid.NewGuid(),
                     actorId,
                     "Integration.Assigned",
@@ -205,5 +194,6 @@ public sealed partial class IntegrationAdminService
                 ),
                 ct
             );
+        }
     }
 }

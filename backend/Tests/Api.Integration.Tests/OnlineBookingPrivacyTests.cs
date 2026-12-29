@@ -5,6 +5,7 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -62,7 +63,9 @@ public sealed class OnlineBookingPrivacyTests
                 services.AddSingleton(modules.Object);
             })
         );
-        using var client = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = factory.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         using var response = await client.GetAsync("/api/public/booking/primeiro/privacy");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl!.NoStore);

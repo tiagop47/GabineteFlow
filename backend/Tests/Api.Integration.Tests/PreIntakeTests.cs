@@ -12,6 +12,7 @@ using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.Availability;
 using GabineteFlow.Tests.Integration;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -454,7 +455,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             var viewed = await db
                 .AuditEntries.AsNoTracking()
                 .CountAsync(x => x.Action == "PreIntake.Viewed" && x.ResourceId == clinical.Id);
-            Assert.True(viewed >= 2);
+            Assert.Equal(2, viewed);
         }
 
         // Export includes the pre-intake; anonymization clears all four fields and the portal owner.
@@ -516,6 +517,358 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             );
             Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
         }
+    }
+
+    [PostgresFact]
+    public async Task Backoffice_pre_intake_matrix_refuses_unauthorized_branches_and_audits_each_authorized_read()
+    {
+        var clinicId = fixture.ClinicId;
+        var organizationId = await OrganizationIdAsync(clinicId);
+        var patientId = await CreatePatientAsync(organizationId, "Paciente Matriz Pré");
+        var serviceId = await CreateServiceIdAsync(clinicId);
+        var (practitionerId, practitionerUsername, _) =
+            await FixtureStaffProvisioning.PractitionerAccountAsync(
+                fixture,
+                "Matriz " + Guid.NewGuid().ToString("N")[..8]
+            );
+        var (_, otherUsername, _) = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            "Colega " + Guid.NewGuid().ToString("N")[..8]
+        );
+        var orphanUsername = await CreateOrphanPractitionerAsync();
+        var practitionerUserId = await UserIdAsync(practitionerUsername);
+        var adminUserId = await UserIdAsync("admin");
+
+        var now = DateTimeOffset.UtcNow;
+        var slot = now.AddDays(3);
+        var acceptedProposalId = await SeedAppointmentAsync(
+            organizationId,
+            patientId,
+            serviceId,
+            practitionerId,
+            slot,
+            proposal: true,
+            portalOwner: "owner-proposal"
+        );
+        var acceptedIntakeId = await SeedSubmittedPreIntakeAsync(
+            organizationId,
+            acceptedProposalId,
+            patientId,
+            "owner-proposal"
+        );
+        var cancelledId = await SeedAppointmentAsync(
+            organizationId,
+            patientId,
+            serviceId,
+            practitionerId,
+            slot.AddHours(1),
+            clinicalAccess: true,
+            cancelled: true,
+            portalOwner: "owner-cancelled"
+        );
+        var cancelledIntakeId = await SeedSubmittedPreIntakeAsync(
+            organizationId,
+            cancelledId,
+            patientId,
+            "owner-cancelled"
+        );
+        var pendingId = await SeedAppointmentAsync(
+            organizationId,
+            patientId,
+            serviceId,
+            practitionerId,
+            slot.AddHours(2),
+            pendingApproval: true,
+            portalOwner: "owner-pending"
+        );
+        var pendingIntakeId = await SeedSubmittedPreIntakeAsync(
+            organizationId,
+            pendingId,
+            patientId,
+            "owner-pending"
+        );
+        var noIntakeId = await SeedAppointmentAsync(
+            organizationId,
+            patientId,
+            serviceId,
+            practitionerId,
+            slot.AddHours(3),
+            clinicalAccess: true,
+            portalOwner: "owner-empty"
+        );
+        var fullId = await SeedAppointmentAsync(
+            organizationId,
+            patientId,
+            serviceId,
+            practitionerId,
+            slot.AddHours(4),
+            clinicalAccess: true,
+            portalOwner: "owner-full"
+        );
+        var fullIntakeId = await SeedSubmittedPreIntakeAsync(organizationId, fullId, patientId, "owner-full");
+
+        using var practitioner = await LoginAsync(practitionerUsername);
+        using var other = await LoginAsync(otherUsername);
+        using var orphan = await LoginAsync(orphanUsername);
+        using var admin = await LoginStaffAsync();
+
+        // Every unauthorized branch is refused before any audit row is written.
+        foreach (var refusedId in new[] { acceptedProposalId, cancelledId, pendingId })
+        {
+            Assert.Equal(
+                HttpStatusCode.Forbidden,
+                (await practitioner.GetAsync($"/api/appointments/{refusedId}/pre-intake")).StatusCode
+            );
+        }
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await other.GetAsync($"/api/appointments/{fullId}/pre-intake")).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await orphan.GetAsync($"/api/appointments/{fullId}/pre-intake")).StatusCode
+        );
+        using var reception = fixture.Client();
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (
+                await OnlineBookingTests.Send(
+                    reception,
+                    HttpMethod.Post,
+                    "/api/auth/login",
+                    new { username = "reception", password = fixture.Password }
+                )
+            ).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await reception.GetAsync($"/api/appointments/{fullId}/pre-intake")).StatusCode
+        );
+        foreach (var resource in new[] { acceptedIntakeId, cancelledIntakeId, pendingIntakeId, fullIntakeId })
+            Assert.Equal(0, await ViewedCountAsync(resource));
+
+        // Admin bypasses the clinical gate by design; each read is audited against the intake.
+        foreach (
+            var (appointmentId, intakeId) in new[]
+            {
+                (acceptedProposalId, acceptedIntakeId),
+                (cancelledId, cancelledIntakeId),
+                (pendingId, pendingIntakeId),
+                (fullId, fullIntakeId),
+            }
+        )
+        {
+            using var res = await admin.GetAsync($"/api/appointments/{appointmentId}/pre-intake");
+            Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+            Assert.Equal(1, await ViewedCountAsync(intakeId));
+            Assert.Equal(adminUserId, await LastViewedActorAsync(intakeId));
+        }
+
+        // Authorized access with no submitted pre-intake: 204 for the practitioner, audited on the appointment.
+        using (var empty = await practitioner.GetAsync($"/api/appointments/{noIntakeId}/pre-intake"))
+            Assert.Equal(HttpStatusCode.NoContent, empty.StatusCode);
+        Assert.Equal(1, await ViewedCountAsync(noIntakeId));
+        Assert.Equal(practitionerUserId, await LastViewedActorAsync(noIntakeId));
+        using (var emptyAdmin = await admin.GetAsync($"/api/appointments/{noIntakeId}/pre-intake"))
+            Assert.Equal(HttpStatusCode.NoContent, emptyAdmin.StatusCode);
+        Assert.Equal(2, await ViewedCountAsync(noIntakeId));
+
+        // The assigned practitioner reads the submitted answers; a second actor adds exactly one row.
+        ClinicalPreIntakeView? clinical;
+        using (var ok = await practitioner.GetAsync($"/api/appointments/{fullId}/pre-intake"))
+        {
+            Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+            clinical = await ok.Content.ReadFromJsonAsync<ClinicalPreIntakeView>(ApiJson);
+        }
+        Assert.NotNull(clinical);
+        Assert.Equal(fullIntakeId, clinical.Id);
+        Assert.Equal(fullId, clinical.AppointmentId);
+        Assert.Equal(2, await ViewedCountAsync(fullIntakeId));
+        Assert.Equal(practitionerUserId, await LastViewedActorAsync(fullIntakeId));
+
+        // Service-level scope branches that HTTP cannot reach: OwnAgendaOnly off or no practitioner.
+        var context = new ClinicContext(clinicId, "matrix-scope-test");
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var privacy = scope.ServiceProvider.GetRequiredService<PatientPrivacyService>();
+            var access = scope.ServiceProvider.GetRequiredService<AgendaAccessContext>();
+            access.OwnAgendaOnly = false;
+            access.PractitionerId = practitionerId;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                privacy.AppointmentPreIntakeAsync(context, fullId, admin: false, default)
+            );
+            access.OwnAgendaOnly = true;
+            access.PractitionerId = null;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+                privacy.AppointmentPreIntakeAsync(context, fullId, admin: false, default)
+            );
+        }
+        Assert.Equal(2, await ViewedCountAsync(fullIntakeId));
+    }
+
+    private async Task<Guid> OrganizationIdAsync(Guid clinicId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await db
+            .ClinicOrganizations.Where(x => x.ClinicId == clinicId)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+    }
+
+    private async Task<Guid> CreatePatientAsync(Guid organizationId, string name)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var patient = new Patient(
+            organizationId,
+            name,
+            DateTimeOffset.UtcNow,
+            $"{Guid.NewGuid():N}@test.local",
+            "912000000"
+        );
+        db.Patients.Add(patient);
+        await db.SaveChangesAsync();
+        return patient.Id;
+    }
+
+    private async Task<Guid> CreateServiceIdAsync(Guid clinicId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var service = new Service(clinicId, "Consulta matriz " + Guid.NewGuid().ToString("N")[..8], 30, 20m);
+        db.Services.Add(service);
+        await db.SaveChangesAsync();
+        return service.Id;
+    }
+
+    private async Task<string> CreateOrphanPractitionerAsync()
+    {
+        var username = "orphan-" + Guid.NewGuid().ToString("N")[..12];
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = new AppUser { UserName = username, ClinicId = fixture.ClinicId };
+        var created = await users.CreateAsync(user, fixture.Password);
+        Assert.True(created.Succeeded, string.Join(';', created.Errors.Select(e => e.Code)));
+        var role = await users.AddToRoleAsync(user, "Practitioner");
+        Assert.True(role.Succeeded, string.Join(';', role.Errors.Select(e => e.Code)));
+        return username;
+    }
+
+    private async Task<string> UserIdAsync(string username)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        return (await users.FindByNameAsync(username))!.Id;
+    }
+
+    private async Task<Guid> SeedAppointmentAsync(
+        Guid organizationId,
+        Guid patientId,
+        Guid serviceId,
+        Guid practitionerId,
+        DateTimeOffset startsAt,
+        bool pendingApproval = false,
+        bool proposal = false,
+        bool clinicalAccess = false,
+        bool cancelled = false,
+        string? portalOwner = null
+    )
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var patient = await db.Patients.SingleAsync(x => x.Id == patientId);
+        var service = await db.Services.SingleAsync(x => x.Id == serviceId);
+        var practitioner = await db.Practitioners.SingleAsync(x => x.Id == practitionerId);
+        var appointment = Appointment.Schedule(
+            fixture.ClinicId,
+            patient,
+            service,
+            practitioner,
+            startsAt,
+            30,
+            20m,
+            null
+        );
+        var now = DateTimeOffset.UtcNow;
+        appointment.MarkOnlineRequest(now, portalOwner);
+        if (proposal)
+        {
+            var proposedStart = startsAt.AddHours(2);
+            appointment.ProposeAlternative(proposedStart, proposedStart.AddMinutes(30), now);
+            appointment.AcceptProposal(1, now);
+        }
+        else if (!pendingApproval)
+        {
+            appointment.ApproveOnlineRequest();
+        }
+        if (clinicalAccess)
+            appointment.AuthorizeClinicalAccess(initial: true);
+        if (cancelled)
+            appointment.Transition(AppointmentStatus.Cancelled, now);
+        db.Appointments.Add(appointment);
+        await db.SaveChangesAsync();
+        return appointment.Id;
+    }
+
+    private async Task<Guid> SeedSubmittedPreIntakeAsync(
+        Guid organizationId,
+        Guid appointmentId,
+        Guid patientId,
+        string portalOwner
+    )
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var intake = new AppointmentPreIntake(
+            fixture.ClinicId,
+            organizationId,
+            appointmentId,
+            patientId,
+            portalOwner
+        );
+        intake.Submit("Motivo matriz", "Alergias matriz", null, null, DateTimeOffset.UtcNow);
+        db.AppointmentPreIntakes.Add(intake);
+        await db.SaveChangesAsync();
+        return intake.Id;
+    }
+
+    private async Task<int> ViewedCountAsync(Guid resourceId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await db.AuditEntries.CountAsync(x =>
+            x.Action == "PreIntake.Viewed" && x.ResourceId == resourceId
+        );
+    }
+
+    private async Task<string?> LastViewedActorAsync(Guid resourceId)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await db
+            .AuditEntries.AsNoTracking()
+            .Where(x => x.Action == "PreIntake.Viewed" && x.ResourceId == resourceId)
+            .OrderByDescending(x => x.At)
+            .Select(x => x.ActorId)
+            .FirstOrDefaultAsync();
+    }
+
+    private async Task<HttpClient> LoginAsync(string username)
+    {
+        var client = fixture.Client();
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (
+                await OnlineBookingTests.Send(
+                    client,
+                    HttpMethod.Post,
+                    "/api/auth/login",
+                    new { username, password = fixture.Password }
+                )
+            ).StatusCode
+        );
+        return client;
     }
 
     private static SavePortalPreIntakeRequest ValidPreIntake(int version) =>

@@ -53,7 +53,10 @@ public sealed class AdminConcurrencyUnitTests
         {
             SubscriptionForUpdateCount++;
             if (InsideTransactionDepth > 0)
+            {
                 SubscriptionLockedInsideTransaction = true;
+            }
+
             return inner.GetSubscriptionForUpdateAsync(organizationId, ct);
         }
 
@@ -61,201 +64,318 @@ public sealed class AdminConcurrencyUnitTests
             Guid organizationId,
             Guid? establishmentId,
             CancellationToken ct
-        ) => inner.ListUserAccessViewsAsync(organizationId, establishmentId, ct);
+        )
+        {
+            return inner.ListUserAccessViewsAsync(organizationId, establishmentId, ct);
+        }
 
-        public Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct) =>
-            inner.GetOrganizationViewAsync(organizationId, ct);
+        public Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct)
+        {
+            return inner.GetOrganizationViewAsync(organizationId, ct);
+        }
 
         public Task<EstablishmentView?> GetEstablishmentViewAsync(
             Guid organizationId,
             Guid establishmentId,
             CancellationToken ct
-        ) => inner.GetEstablishmentViewAsync(organizationId, establishmentId, ct);
+        )
+        {
+            return inner.GetEstablishmentViewAsync(organizationId, establishmentId, ct);
+        }
 
         public Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(
             CancellationToken ct
-        ) => inner.ListAuthorizationOrganizationsAsync(ct);
+        )
+        {
+            return inner.ListAuthorizationOrganizationsAsync(ct);
+        }
 
         public Task<IReadOnlyList<AuthorizedEstablishment>> ListAuthorizedEstablishmentsAsync(
             string userId,
             Guid organizationId,
             CancellationToken ct
-        ) => inner.ListAuthorizedEstablishmentsAsync(userId, organizationId, ct);
+        )
+        {
+            return inner.ListAuthorizedEstablishmentsAsync(userId, organizationId, ct);
+        }
 
         public Task<AuthorizationSubscription?> GetAuthorizationSubscriptionAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => inner.GetAuthorizationSubscriptionAsync(organizationId, ct);
+        )
+        {
+            return inner.GetAuthorizationSubscriptionAsync(organizationId, ct);
+        }
 
         public Task<IReadOnlyList<string>> ListAuthorizationModulesAsync(
             Guid subscriptionId,
             CancellationToken ct
-        ) => inner.ListAuthorizationModulesAsync(subscriptionId, ct);
+        )
+        {
+            return inner.ListAuthorizationModulesAsync(subscriptionId, ct);
+        }
 
-        public Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct) =>
-            inner.ListOrganizationsAsync(ct);
+        public Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct)
+        {
+            return inner.ListOrganizationsAsync(ct);
+        }
 
-        public Task<Organization?> GetOrganizationAsync(Guid id, CancellationToken ct) =>
-            inner.GetOrganizationAsync(id, ct);
+        public Task<Organization?> GetOrganizationAsync(Guid id, CancellationToken ct)
+        {
+            return inner.GetOrganizationAsync(id, ct);
+        }
 
-        public Task AddOrganizationAsync(Organization org, CancellationToken ct) =>
-            inner.AddOrganizationAsync(org, ct);
+        public Task AddOrganizationAsync(Organization org, CancellationToken ct)
+        {
+            return inner.AddOrganizationAsync(org, ct);
+        }
 
-        public Task UpdateOrganizationAsync(Organization org, CancellationToken ct) =>
-            inner.UpdateOrganizationAsync(org, ct);
+        public Task UpdateOrganizationAsync(Organization org, CancellationToken ct)
+        {
+            return inner.UpdateOrganizationAsync(org, ct);
+        }
 
         public Task<IReadOnlyList<EstablishmentView>> ListEstablishmentsAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => inner.ListEstablishmentsAsync(organizationId, ct);
+        )
+        {
+            return inner.ListEstablishmentsAsync(organizationId, ct);
+        }
 
-        public Task<Establishment?> GetEstablishmentAsync(Guid id, CancellationToken ct) =>
-            inner.GetEstablishmentAsync(id, ct);
+        public Task<Establishment?> GetEstablishmentAsync(Guid id, CancellationToken ct)
+        {
+            return inner.GetEstablishmentAsync(id, ct);
+        }
 
-        public Task AddEstablishmentAsync(Establishment est, CancellationToken ct) =>
-            inner.AddEstablishmentAsync(est, ct);
+        public Task AddEstablishmentAsync(Establishment est, CancellationToken ct)
+        {
+            return inner.AddEstablishmentAsync(est, ct);
+        }
 
-        public Task UpdateEstablishmentAsync(Establishment est, CancellationToken ct) =>
-            inner.UpdateEstablishmentAsync(est, ct);
+        public Task UpdateEstablishmentAsync(Establishment est, CancellationToken ct)
+        {
+            return inner.UpdateEstablishmentAsync(est, ct);
+        }
 
         public Task<Subscription?> GetSubscriptionByOrganizationAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => inner.GetSubscriptionByOrganizationAsync(organizationId, ct);
+        )
+        {
+            return inner.GetSubscriptionByOrganizationAsync(organizationId, ct);
+        }
 
-        public Task<Subscription?> GetSubscriptionAsync(Guid id, CancellationToken ct) =>
-            inner.GetSubscriptionAsync(id, ct);
+        public Task<Subscription?> GetSubscriptionAsync(Guid id, CancellationToken ct)
+        {
+            return inner.GetSubscriptionAsync(id, ct);
+        }
 
-        public Task AddSubscriptionAsync(Subscription sub, CancellationToken ct) =>
-            inner.AddSubscriptionAsync(sub, ct);
+        public Task AddSubscriptionAsync(Subscription sub, CancellationToken ct)
+        {
+            return inner.AddSubscriptionAsync(sub, ct);
+        }
 
-        public Task UpdateSubscriptionAsync(Subscription sub, CancellationToken ct) =>
-            inner.UpdateSubscriptionAsync(sub, ct);
+        public Task UpdateSubscriptionAsync(Subscription sub, CancellationToken ct)
+        {
+            return inner.UpdateSubscriptionAsync(sub, ct);
+        }
 
         public Task<IReadOnlyList<SubscriptionModule>> ListModulesAsync(
             Guid subscriptionId,
             CancellationToken ct
-        ) => inner.ListModulesAsync(subscriptionId, ct);
+        )
+        {
+            return inner.ListModulesAsync(subscriptionId, ct);
+        }
 
-        public Task AddModuleAsync(SubscriptionModule module, CancellationToken ct) =>
-            inner.AddModuleAsync(module, ct);
+        public Task AddModuleAsync(SubscriptionModule module, CancellationToken ct)
+        {
+            return inner.AddModuleAsync(module, ct);
+        }
 
-        public Task UpdateModuleAsync(SubscriptionModule module, CancellationToken ct) =>
-            inner.UpdateModuleAsync(module, ct);
+        public Task UpdateModuleAsync(SubscriptionModule module, CancellationToken ct)
+        {
+            return inner.UpdateModuleAsync(module, ct);
+        }
 
         public Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByOrganizationAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => inner.ListUserAccessesByOrganizationAsync(organizationId, ct);
+        )
+        {
+            return inner.ListUserAccessesByOrganizationAsync(organizationId, ct);
+        }
 
         public Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByEstablishmentAsync(
             Guid establishmentId,
             CancellationToken ct
-        ) => inner.ListUserAccessesByEstablishmentAsync(establishmentId, ct);
+        )
+        {
+            return inner.ListUserAccessesByEstablishmentAsync(establishmentId, ct);
+        }
 
         public Task<IReadOnlyList<EstablishmentAccess>> ListActiveUserAccessesAsync(
             string userId,
             CancellationToken ct
-        ) => inner.ListActiveUserAccessesAsync(userId, ct);
+        )
+        {
+            return inner.ListActiveUserAccessesAsync(userId, ct);
+        }
 
         public Task<EstablishmentAccess?> GetUserAccessAsync(
             Guid establishmentId,
             string userId,
             CancellationToken ct
-        ) => inner.GetUserAccessAsync(establishmentId, userId, ct);
+        )
+        {
+            return inner.GetUserAccessAsync(establishmentId, userId, ct);
+        }
 
         public Task<int> CountDistinctActiveUsersInOrganizationAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => inner.CountDistinctActiveUsersInOrganizationAsync(organizationId, ct);
+        )
+        {
+            return inner.CountDistinctActiveUsersInOrganizationAsync(organizationId, ct);
+        }
 
-        public Task AddUserAccessAsync(EstablishmentAccess access, CancellationToken ct) =>
-            inner.AddUserAccessAsync(access, ct);
+        public Task AddUserAccessAsync(EstablishmentAccess access, CancellationToken ct)
+        {
+            return inner.AddUserAccessAsync(access, ct);
+        }
 
-        public Task UpdateUserAccessAsync(EstablishmentAccess access, CancellationToken ct) =>
-            inner.UpdateUserAccessAsync(access, ct);
+        public Task UpdateUserAccessAsync(EstablishmentAccess access, CancellationToken ct)
+        {
+            return inner.UpdateUserAccessAsync(access, ct);
+        }
 
-        public Task AddAuditEntryAsync(CommercialAuditEntry audit, CancellationToken ct) =>
-            inner.AddAuditEntryAsync(audit, ct);
+        public Task AddAuditEntryAsync(CommercialAuditEntry audit, CancellationToken ct)
+        {
+            return inner.AddAuditEntryAsync(audit, ct);
+        }
 
         public Task<IReadOnlyList<CommercialAuditView>> ListAuditEntriesAsync(
             Guid? targetId,
             int limit,
             CancellationToken ct
-        ) => inner.ListAuditEntriesAsync(targetId, limit, ct);
+        )
+        {
+            return inner.ListAuditEntriesAsync(targetId, limit, ct);
+        }
 
         public Task<IReadOnlyList<IntegrationConnection>> ListIntegrationsByOrganizationAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => inner.ListIntegrationsByOrganizationAsync(organizationId, ct);
+        )
+        {
+            return inner.ListIntegrationsByOrganizationAsync(organizationId, ct);
+        }
 
-        public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct) =>
-            inner.HasUnresolvedSmsSubmissionsAsync(organizationId, ct);
+        public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct)
+        {
+            return inner.HasUnresolvedSmsSubmissionsAsync(organizationId, ct);
+        }
 
-        public Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct) =>
-            inner.ListOpenUnknownSmsAsync(organizationId, ct);
+        public Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct)
+        {
+            return inner.ListOpenUnknownSmsAsync(organizationId, ct);
+        }
 
         public Task<IReadOnlyList<Guid>> CloseUnknownSmsWithoutResendAsync(
             Guid organizationId,
             DateTimeOffset closedAt,
             Guid[] reviewedIds,
             CancellationToken ct
-        ) => inner.CloseUnknownSmsWithoutResendAsync(organizationId, closedAt, reviewedIds, ct);
+        )
+        {
+            return inner.CloseUnknownSmsWithoutResendAsync(organizationId, closedAt, reviewedIds, ct);
+        }
 
-        public Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct) =>
-            inner.GetIntegrationAsync(id, ct);
+        public Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct)
+        {
+            return inner.GetIntegrationAsync(id, ct);
+        }
 
         public Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
             Guid establishmentId,
             CancellationToken ct
-        ) => inner.GetIntegrationByEstablishmentAsync(establishmentId, ct);
+        )
+        {
+            return inner.GetIntegrationByEstablishmentAsync(establishmentId, ct);
+        }
 
-        public Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct) =>
-            inner.AddIntegrationConnectionAsync(connection, ct);
+        public Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
+        {
+            return inner.AddIntegrationConnectionAsync(connection, ct);
+        }
 
-        public Task UpdateIntegrationConnectionAsync(
-            IntegrationConnection connection,
-            CancellationToken ct
-        ) => inner.UpdateIntegrationConnectionAsync(connection, ct);
+        public Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct)
+        {
+            return inner.UpdateIntegrationConnectionAsync(connection, ct);
+        }
 
-        public Task DeleteIntegrationConnectionAsync(Guid id, CancellationToken ct) =>
-            inner.DeleteIntegrationConnectionAsync(id, ct);
+        public Task DeleteIntegrationConnectionAsync(Guid id, CancellationToken ct)
+        {
+            return inner.DeleteIntegrationConnectionAsync(id, ct);
+        }
 
         public Task<IReadOnlyList<IntegrationEstablishmentView>> ListIntegrationEstablishmentsAsync(
             IReadOnlyCollection<Guid> integrationIds,
             CancellationToken ct
-        ) => inner.ListIntegrationEstablishmentsAsync(integrationIds, ct);
+        )
+        {
+            return inner.ListIntegrationEstablishmentsAsync(integrationIds, ct);
+        }
 
         public Task<IReadOnlyList<EstablishmentOwnerView>> ListEstablishmentOwnersAsync(
             IReadOnlyCollection<Guid> establishmentIds,
             CancellationToken ct
-        ) => inner.ListEstablishmentOwnersAsync(establishmentIds, ct);
+        )
+        {
+            return inner.ListEstablishmentOwnersAsync(establishmentIds, ct);
+        }
 
         public Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
             Guid integrationId,
             CancellationToken ct
-        ) => inner.ListEstablishmentIdsForIntegrationAsync(integrationId, ct);
+        )
+        {
+            return inner.ListEstablishmentIdsForIntegrationAsync(integrationId, ct);
+        }
 
         public Task SetEstablishmentIntegrationsAsync(
             Guid integrationId,
             IEnumerable<Guid> establishmentIds,
             CancellationToken ct
-        ) => inner.SetEstablishmentIntegrationsAsync(integrationId, establishmentIds, ct);
+        )
+        {
+            return inner.SetEstablishmentIntegrationsAsync(integrationId, establishmentIds, ct);
+        }
 
         public Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(
             CancellationToken ct
-        ) => inner.GetPostgresOperationalMetricsAsync(ct);
+        )
+        {
+            return inner.GetPostgresOperationalMetricsAsync(ct);
+        }
 
         public Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(
             Guid? organizationId,
             int days,
             CancellationToken ct
-        ) => inner.GetRealDailyTelemetryPointsAsync(organizationId, days, ct);
+        )
+        {
+            return inner.GetRealDailyTelemetryPointsAsync(organizationId, days, ct);
+        }
 
         public Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(
             DateTimeOffset now,
             CancellationToken ct
-        ) => inner.GetOrganizationActivityAsync(now, ct);
+        )
+        {
+            return inner.GetOrganizationActivityAsync(now, ct);
+        }
     }
 
     [Fact]
@@ -275,13 +395,18 @@ public sealed class AdminConcurrencyUnitTests
         );
         inner.Subscriptions.Add(sub);
         inner.SubscriptionModules.Add(
-            new(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, now)
+            new SubscriptionModule(Guid.NewGuid(), sub.Id, "Core", ModuleScope.Organization, null, now)
         );
-        var service = new SubscriptionAdminService(repo, TimeProvider.System);
+        var service = new SubscriptionAdminService(repo, repo, repo, TimeProvider.System);
 
-        await service.AssignModuleAsync("actor", orgId, new("Communications"), default);
+        await service.AssignModuleAsync("actor", orgId, new AssignModuleRequest("Communications"), default);
         await service.RevokeModuleAsync("actor", orgId, "Communications", null, default);
-        await service.SuspendSubscriptionAsync("actor", orgId, new("Manutenção"), default);
+        await service.SuspendSubscriptionAsync(
+            "actor",
+            orgId,
+            new SuspendSubscriptionRequest("Manutenção"),
+            default
+        );
         await service.ReactivateSubscriptionAsync("actor", orgId, now.AddMonths(2), default);
 
         Assert.Equal(4, repo.TransactionCount);

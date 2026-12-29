@@ -32,7 +32,9 @@ public static class PatientPortalSession
                     .HttpContext.RequestServices.GetRequiredService<IPatientPortalIdentity>()
                     .IsCurrentAsync(clinicId, id, stamp)
             )
+            {
                 context.RejectPrincipal();
+            }
         };
         options.Events.OnRedirectToLogin = context =>
         {

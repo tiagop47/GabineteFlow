@@ -38,7 +38,9 @@ public sealed partial class SchedulingConcurrencyTests
         Assert.True(await creationAudit.AnyAsync());
         using var retention = new DataRetentionService(
             fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>(),
-            new ConfigurationBuilder().AddInMemoryCollection([new("Retention:AuditDays", "1")]).Build(),
+            new ConfigurationBuilder()
+                .AddInMemoryCollection([new KeyValuePair<string, string?>("Retention:AuditDays", "1")])
+                .Build(),
             TimeProvider.System,
             NullLogger<DataRetentionService>.Instance
         );
@@ -61,6 +63,11 @@ public sealed partial class SchedulingConcurrencyTests
         Assert.True(provisional.CreatedOnline);
     }
 
+    private sealed class SeedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     private async Task<(Guid AppointmentId, Guid UnverifiedPatientId)> SeedPendingRequestAsync(
         Guid serviceId,
         Guid practitionerId,
@@ -72,6 +79,27 @@ public sealed partial class SchedulingConcurrencyTests
     {
         var context = new ClinicContext(fixture.ClinicId, OnlineBookingService.Actor);
         await using var db = Database();
+        var settings = await db.OnlineBookingSettings.SingleOrDefaultAsync(x =>
+            x.ClinicId == fixture.ClinicId
+        );
+        if (settings is null)
+        {
+            settings = new OnlineBookingSettings(fixture.ClinicId, $"sched-{fixture.ClinicId:N}"[..24]);
+            db.OnlineBookingSettings.Add(settings);
+        }
+        var serviceIds = settings.ServiceIds.Append(serviceId).Distinct().ToList();
+        settings.Update(
+            true,
+            settings.Slug,
+            0,
+            180,
+            serviceIds,
+            settings.Intro,
+            settings.PrivacyNotice,
+            settings.PreIntakeEnabled
+        );
+        await db.SaveChangesAsync();
+
         var patientId = await new OnlineBookingRepository(db).CreateUnverifiedPatientAsync(
             fixture.ClinicId,
             $"Online {tag}",
@@ -80,17 +108,15 @@ public sealed partial class SchedulingConcurrencyTests
             patientCreatedAt ?? DateTimeOffset.UtcNow,
             default
         );
-        var app = new AppointmentApplication(
-            new ClinicRepository(db, TimeProvider.System),
-            TimeProvider.System
-        );
+        var seedClock = new SeedClock(slot.AddDays(-7));
+        var app = new AppointmentApplication(new ClinicRepository(db, seedClock), seedClock);
         var created = await app.ScheduleAsync(
             context,
             new ScheduleAppointment(patientId, serviceId, practitionerId, slot.ToString("O")),
             $"seed-{tag}-{Guid.NewGuid():N}",
             default,
-            onlineRequest: true,
-            portalOwnerId: portalOwnerId
+            true,
+            portalOwnerId
         );
         return (created.Appointment.Id, patientId);
     }

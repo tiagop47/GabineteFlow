@@ -19,19 +19,24 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
     [BindProperty]
     public TimeOnly DailyAt { get; set; } = new(3, 0);
 
-    [BindProperty, StringLength(80)]
+    [BindProperty]
+    [StringLength(80)]
     public string TimeZone { get; set; } = "Europe/Lisbon";
 
-    [BindProperty, Range(1, 365)]
+    [BindProperty]
+    [Range(1, 365)]
     public int LocalRetentionDays { get; set; } = 30;
 
-    [BindProperty, Range(1, 3650)]
+    [BindProperty]
+    [Range(1, 3650)]
     public int RemoteRetentionDays { get; set; } = 90;
 
-    [BindProperty, Range(0, 90)]
+    [BindProperty]
+    [Range(0, 90)]
     public int RestoreTestIntervalDays { get; set; } = 7;
 
-    [BindProperty, StringLength(1000)]
+    [BindProperty]
+    [StringLength(1000)]
     public string? EncryptionRecipients { get; set; }
 
     [BindProperty]
@@ -40,22 +45,28 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
     [BindProperty]
     public Guid? DestinationId { get; set; }
 
-    [BindProperty, StringLength(100)]
+    [BindProperty]
+    [StringLength(100)]
     public string DestinationName { get; set; } = "";
 
-    [BindProperty, StringLength(253)]
+    [BindProperty]
+    [StringLength(253)]
     public string Host { get; set; } = "";
 
-    [BindProperty, Range(1, 65535)]
+    [BindProperty]
+    [Range(1, 65535)]
     public int Port { get; set; } = 22;
 
-    [BindProperty, StringLength(32)]
+    [BindProperty]
+    [StringLength(32)]
     public string Username { get; set; } = "";
 
-    [BindProperty, StringLength(251)]
+    [BindProperty]
+    [StringLength(251)]
     public string RemoteDirectory { get; set; } = "/backups/gabineteflow";
 
-    [BindProperty, StringLength(2100)]
+    [BindProperty]
+    [StringLength(2100)]
     public string? HostKey { get; set; }
 
     private string Actor => User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
@@ -84,6 +95,7 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
             policy.Version
         );
         if (Editing is { } d)
+        {
             (DestinationId, DestinationName, Host, Port, Username, RemoteDirectory, HostKey) = (
                 d.Id,
                 d.Name,
@@ -93,14 +105,16 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
                 d.RemoteDirectory,
                 d.HostKey
             );
+        }
     }
 
-    public Task<IActionResult> OnPostPolicyAsync(CancellationToken ct) =>
-        Run(
+    public Task<IActionResult> OnPostPolicyAsync(CancellationToken ct)
+    {
+        return Run(
             () =>
                 backups.SavePolicyAsync(
                     Actor,
-                    new(
+                    new SaveBackupPolicy(
                         Enabled,
                         DailyAt,
                         TimeZone,
@@ -114,6 +128,7 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
                 ),
             "Política de backup guardada. O servidor aplica-a no próximo ciclo (até 1 minuto)."
         );
+    }
 
     public Task<IActionResult> OnPostDestinationAsync(CancellationToken ct)
     {
@@ -134,36 +149,47 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
         );
     }
 
-    public Task<IActionResult> OnPostTestAsync(Guid id, CancellationToken ct) =>
-        Run(
+    public Task<IActionResult> OnPostTestAsync(Guid id, CancellationToken ct)
+    {
+        return Run(
             () => backups.RequestTestAsync(id, ct),
             "Teste de ligação pedido. O resultado aparece em menos de 1 minuto."
         );
+    }
 
-    public Task<IActionResult> OnPostTrustAsync(Guid id, CancellationToken ct) =>
-        Run(
+    public Task<IActionResult> OnPostTrustAsync(Guid id, CancellationToken ct)
+    {
+        return Run(
             () => backups.TrustObservedHostKeyAsync(Actor, id, ct),
             "Chave do servidor confirmada. Os envios para este destino ficam ativos."
         );
+    }
 
-    public Task<IActionResult> OnPostToggleAsync(Guid id, bool active, CancellationToken ct) =>
-        Run(
+    public Task<IActionResult> OnPostToggleAsync(Guid id, bool active, CancellationToken ct)
+    {
+        return Run(
             () => backups.SetDestinationActiveAsync(Actor, id, active, ct),
             active ? "Destino ativado." : "Destino desativado. O histórico é conservado."
         );
+    }
 
-    public Task<IActionResult> OnPostRunAsync(CancellationToken ct) =>
-        Run(
+    public Task<IActionResult> OnPostRunAsync(CancellationToken ct)
+    {
+        return Run(
             () => backups.RequestRunAsync(Actor, ct),
             "Backup pedido. O servidor inicia-o em menos de 1 minuto."
         );
+    }
 
     private async Task<IActionResult> Run(Func<Task> action, string success)
     {
         // The page has several forms and every [BindProperty] is validated on every handler:
         // only the fields this form posted count. Field rules themselves live in the domain.
         foreach (var key in ModelState.Keys.Where(k => !Request.Form.ContainsKey(k)).ToList())
+        {
             ModelState.Remove(key);
+        }
+
         if (!ModelState.IsValid)
         {
             TempData["Error"] = string.Join(
@@ -172,6 +198,7 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
             );
             return RedirectToPage();
         }
+
         try
         {
             await action();
@@ -185,6 +212,7 @@ public sealed class IndexModel(BackupAdministrationService backups) : PageModel
                 "Não foi possível executar a operação de cópia de segurança."
             );
         }
+
         return RedirectToPage();
     }
 

@@ -2,9 +2,14 @@
 
 ## Começar
 
-- [Estado e aceitação de produção](ESTADO-PRODUTO.md): épico multi-instância e presença pública, bloqueios e provas pendentes.
-- [Próximas funcionalidades de retenção](ESTADO-PRODUTO.md#próximas-funcionalidades-de-retenção).
-- Aceitação com pessoas e aparelhos reais: [receção em 30 minutos](ACEITACAO-RECECAO.md) e [telemóvel (Android e iPhone)](ACEITACAO-TELEMOVEL.md).
+Escolha a tarefa e abra apenas a secção indicada. Para localizar um assunto no terminal, use `rg -n -i 'termo' docs/README.md` e depois `rg -n '^##|termo' docs/<ficheiro>.md`.
+
+| Tarefa | Entrada |
+| --- | --- |
+| Validar uma instalação | [Provas em falta](ESTADO-PRODUTO.md#falta-fechar-antes-de-aceitar-a-instalação) · [Segurança](ESTADO-PRODUTO.md#segurança-e-privacidade) |
+| Avaliar escala | [Multi-instância](ESTADO-PRODUTO.md#épico-plataforma-multi-instância-e-presença-pública) · [Critérios para uma VPS](ESCALABILIDADE-UBUNTU.md#o-que-medir-para-aceitar-uma-vps) |
+| Avaliar a interface | [Pendências UI](ESTADO-PRODUTO.md#auditoria-uiux-de-07112026) · [Receção](ACEITACAO-RECECAO.md) · [Telemóvel](ACEITACAO-TELEMOVEL.md) |
+| Planear trabalho | [Pendências](ESTADO-PRODUTO.md#outras-pendências) · [Retenção](ESTADO-PRODUTO.md#próximas-funcionalidades-de-retenção) |
 
 ## Instalação e operação
 
@@ -49,6 +54,14 @@
 - [Testes e requisitos](TESTES.md).
 - [Guia de UI e componentes](UI-GUIDELINES.md).
 - [Frontend](../frontend/README.md).
+
+## Histórico de medições
+
+- [Migração para Ubuntu e referência perf78](RETOMA-BACKEND-UBUNTU.md) · [Agenda antes e depois](ESCALABILIDADE-UBUNTU.md#agenda-diária-após-o-agrupamento) · [Leituras concorrentes](ESCALABILIDADE-UBUNTU.md#ensaio-local-de-leituras-concorrentes).
+
+## Delegação no Ubuntu
+
+O coordenador consulta `porch --list-agents`. Usar perfis baratos/gratuitos (`devin-swe-2-flash-max`, ou OpenCode gratuito quando houver quota) em **3–5 workers `porch` em paralelo** para pesquisa read-only, revisões ou implementação `CODE-ONLY` em `git worktree`s disjuntos (sem correr builds/testes dentro dos workers), seguido de **validação centralizada** no coordenador. Manter máx. 2 builds/testes pesados em simultâneo (`.NET`, `ng build`, Vitest, Docker, Playwright em `4C/8T`, `9.1 GiB RAM`, com `--artifacts-path .local/<tarefa>`). Usar perfis de fronteira (`agy-gemini-4-neon`, `codex`) para decisões de desenho e revisões independentes de diff entre modelos. Seguir os perfis e limites do `AGENTS.md` global. Enviar caminhos e um contrato claro por agente. Pedir evidências curtas com ficheiro e linha.
 
 ## Manter esta documentação
 

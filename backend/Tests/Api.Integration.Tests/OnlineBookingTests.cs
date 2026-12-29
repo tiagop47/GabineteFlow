@@ -35,7 +35,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Portal_reads_only_its_own_submissions_and_retains_them_after_approval()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var staff = s.Staff;
         using var visitor = Anonymous();
         var slots = await Slots(visitor, s, null);
@@ -114,7 +114,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Equivalent_phone_formats_share_one_pending_limit_under_concurrency()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null))[0];
         using var initial = await Request(visitor, s, slot, null, "918000071");
@@ -131,15 +131,18 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         finally
         {
             foreach (var attempt in attempts)
+            {
                 attempt.Dispose();
+            }
         }
+
         Assert.Equal(2, (await PendingFrom(s, "918000071", "+351918000071")).Length);
     }
 
     [PostgresFact]
     public async Task Foreign_contacts_with_the_same_suffix_do_not_share_a_limit_or_duplicate_suggestion()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         await NewPatient(s.Staff, "Contacto estrangeiro fictício", "+33918000072");
         var slot = (await Slots(visitor, s, null))[0];
@@ -156,7 +159,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Page_offers_working_hours_and_only_approval_reserves_the_slot()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var page = await visitor.GetFromJsonAsync<JsonElement>($"/api/public/booking/{s.Slug}");
         Assert.Single(page.GetProperty("services").EnumerateArray());
@@ -201,10 +204,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Bots_missing_consent_and_unknown_or_disabled_pages_are_refused_without_writing()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null))[0];
-        using var bot = await Request(visitor, s, slot, null, "912000002", website: "http://spam");
+        using var bot = await Request(visitor, s, slot, null, "912000002", "http://spam");
         Assert.Equal(HttpStatusCode.BadRequest, bot.StatusCode);
         using var noConsent = await Request(visitor, s, slot, null, "912000003", consent: false);
         Assert.Equal(HttpStatusCode.BadRequest, noConsent.StatusCode);
@@ -242,7 +245,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Unverified_parallel_requests_do_not_consume_capacity_and_only_one_can_be_approved()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         using var otherVisitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null)).Min();
@@ -254,7 +257,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         );
         Assert.All(results, r => Assert.Equal(HttpStatusCode.Created, r.StatusCode));
         foreach (var result in results)
+        {
             result.Dispose();
+        }
+
         Assert.Contains(slot, await Slots(visitor, s, null));
         var pending = (await s.Staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!
             .Where(r => r.GetProperty("startsAt").GetDateTimeOffset() == slot)
@@ -286,7 +292,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Public_receipt_replays_after_approval_and_rejects_changed_payload_without_creating_patients()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null)).Min();
         var key = Guid.NewGuid().ToString();
@@ -348,7 +354,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Online_approval_cannot_book_an_archived_patient()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var staff = s.Staff;
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var start = (await Slots(visitor, s, null))[0];
@@ -411,7 +417,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Expired_requests_cannot_be_approved_and_public_contacts_never_reuse_a_verified_patient()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null)).Min();
         var phone = "915000001";
@@ -437,6 +443,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 $"UPDATE \"Appointments\" SET \"OnlineRequestExpiresAt\" = CURRENT_TIMESTAMP - interval '1 minute' WHERE \"Id\" = {id}"
             );
         }
+
         using var expired = await Send(
             s.Staff,
             HttpMethod.Post,
@@ -459,6 +466,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 )
             );
         }
+
         Assert.Contains(slot, await Slots(visitor, s, null));
     }
 
@@ -471,7 +479,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             .Range(1, 179)
             .Select(today.AddDays)
             .First(day => zone.GetUtcOffset(day.ToDateTime(new TimeOnly(12, 0))) != TimeSpan.Zero);
-        var s = await Configure(practitioners: 1, specificDay: summer);
+        var s = await Configure(1, summer);
         using var visitor = Anonymous();
         var starts = await Slots(visitor, s, s.Practitioners[0]);
         Assert.NotEmpty(starts);
@@ -490,7 +498,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Empty_team_availability_is_diagnosed_and_cannot_be_published_until_hours_are_configured()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         var person = s.Practitioners[0];
         var availability = await s.Staff.GetFromJsonAsync<JsonElement>(
             $"/api/practitioners/{person}/availability"
@@ -569,7 +577,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Team_slot_search_uses_constant_database_queries()
     {
-        var s = await Configure(practitioners: 4);
+        var s = await Configure(4);
         var counter = new QueryCounter();
         await using var db = new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
@@ -606,6 +614,190 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         Assert.Equal(one[s.Practitioners[0]].Items, team[s.Practitioners[0]].Items);
     }
 
+    [PostgresFact]
+    public async Task First_slots_match_individual_searches_with_constant_queries_per_board()
+    {
+        var setup = await Configure(4);
+        using var client = setup.Staff;
+        var counter = new QueryCounter();
+        await using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql(fixture.Connection)
+                .AddInterceptors(counter)
+                .Options
+        );
+        var access = new AgendaAccessContext();
+        var repository = new SlotRepository(db, access);
+        var clinic = fixture.ClinicId;
+        var from = new DateTimeOffset(setup.Day.ToDateTime(new TimeOnly(9, 0)), TimeSpan.Zero);
+        var to = from.AddHours(4);
+        var team = setup.Practitioners.OrderDescending().ToArray();
+        var services = new List<Guid>();
+        var expected = new Dictionary<Guid, AvailableSlot>();
+        for (var i = 0; i < 16; i++)
+        {
+            var machine = new Domain.Entities.Equipment(
+                clinic,
+                $"Quadro {i}",
+                inMaintenance: i == 7,
+                cleanupMinutes: i % 3 * 5
+            );
+            var service = new Domain.Entities.Service(
+                clinic,
+                $"Sessão {i}",
+                20 + i % 3 * 5,
+                25,
+                equipmentId: machine.Id,
+                occupiesPractitioner: i % 2 == 0
+            );
+            db.AddRange(machine, service);
+            services.Add(service.Id);
+        }
+
+        await db.SaveChangesAsync();
+        foreach (var service in services)
+        {
+            var individual = await repository.SearchManyAsync(clinic, team, service, from, to, 5, default);
+            var first = individual
+                .Values.SelectMany(x => x.Items)
+                .OrderBy(x => x.StartsAt)
+                .ThenBy(x => x.PractitionerId)
+                .FirstOrDefault();
+            if (first is not null)
+            {
+                expected.Add(service, first);
+            }
+        }
+
+        Assert.Equal(15, expected.Count);
+        Assert.DoesNotContain(services[7], expected.Keys);
+        Assert.All(expected.Values, slot => Assert.Equal(team.Min(), slot.PractitionerId));
+        foreach (var count in new[] { 1, 2, 8, 16 })
+        {
+            counter.Count = 0;
+            var subset = services.Take(count).ToArray();
+            var actual = await repository.FirstByServiceAsync(clinic, team, subset, from, to, 5, default);
+            Assert.Equal(6, counter.Count);
+            Assert.Equal(
+                expected.Where(x => subset.Contains(x.Key)).OrderBy(x => x.Key),
+                actual.OrderBy(x => x.Key)
+            );
+        }
+
+        access.OwnAgendaOnly = true;
+        access.PractitionerId = team[0];
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            repository.FirstByServiceAsync(clinic, team, services, from, to, 5, default)
+        );
+    }
+
+    [PostgresFact]
+    public async Task Online_booking_never_offers_or_accepts_a_slot_crossing_clinic_midnight()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        while (day.DayOfWeek != DayOfWeek.Monday)
+            day = day.AddDays(1);
+        var s = await Configure(practitioners: 1, specificDay: day);
+        var person = s.Practitioners[0];
+        var nextDay = day.AddDays(1);
+        var availability = await s.Staff.GetFromJsonAsync<JsonElement>(
+            $"/api/practitioners/{person}/availability"
+        );
+        using var hours = await Send(
+            s.Staff,
+            HttpMethod.Put,
+            $"/api/practitioners/{person}/availability",
+            new AvailabilityDefinition(
+                true,
+                [
+                    new WeeklyWindow((int)day.DayOfWeek, 22 * 60, 24 * 60),
+                    new WeeklyWindow((int)nextDay.DayOfWeek, 0, 2 * 60),
+                ],
+                [],
+                availability.GetProperty("version").GetInt32()
+            )
+        );
+        Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+
+        // Clinic-local midnight ending `day`, in UTC; 23:30/23:45/00:00 local sit on either side.
+        var dayEndUtc = GabineteFlow.Domain.Rules.LocalDayStartUtc(nextDay, zone);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var repository = new SlotRepository(db, new AgendaAccessContext());
+        var team = new[] { person };
+        var services = new[] { s.Service };
+
+        // 23:30–00:00 ends exactly at clinic midnight: still offered.
+        var atMidnight = await repository.FirstByServiceAsync(
+            fixture.ClinicId,
+            team,
+            services,
+            dayEndUtc.AddMinutes(-30),
+            dayEndUtc.AddHours(2),
+            15,
+            default,
+            withinSingleClinicDay: true
+        );
+        var endingAtMidnight = Assert.Single(atMidnight).Value;
+        Assert.Equal(dayEndUtc.AddMinutes(-30), endingAtMidnight.StartsAt);
+        Assert.Equal(dayEndUtc, endingAtMidnight.EndsAt);
+
+        // 23:45–00:15 crosses clinic midnight: skipped, the next offer is 00:00–00:30.
+        var crossed = await repository.FirstByServiceAsync(
+            fixture.ClinicId,
+            team,
+            services,
+            dayEndUtc.AddMinutes(-15),
+            dayEndUtc.AddHours(2),
+            15,
+            default,
+            withinSingleClinicDay: true
+        );
+        var nextDaySlot = Assert.Single(crossed).Value;
+        Assert.Equal(dayEndUtc, nextDaySlot.StartsAt);
+        Assert.Equal(dayEndUtc.AddMinutes(30), nextDaySlot.EndsAt);
+
+        // Internal board searches keep the previous behaviour and still allow the crossing slot.
+        var internalSearch = await repository.FirstByServiceAsync(
+            fixture.ClinicId,
+            team,
+            services,
+            dayEndUtc.AddMinutes(-15),
+            dayEndUtc.AddHours(2),
+            15,
+            default
+        );
+        var crossing = Assert.Single(internalSearch).Value;
+        Assert.Equal(dayEndUtc.AddMinutes(-15), crossing.StartsAt);
+        Assert.Equal(dayEndUtc.AddMinutes(15), crossing.EndsAt);
+
+        var booking = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
+        var target = await booking.ResolveAsync(s.Slug, default);
+        OnlineBookingRequest Req(DateTimeOffset start, string phone) =>
+            new(s.Service, person, start.ToString("O"), "Pessoa Meia-Noite", phone, null, true);
+
+        var accepted = await booking.RequestAsync(
+            target,
+            Req(dayEndUtc.AddMinutes(-30), "917700001"),
+            Guid.NewGuid().ToString("N"),
+            null,
+            default
+        );
+        Assert.Equal(dayEndUtc.AddMinutes(-30), accepted.StartsAt);
+        Assert.Equal(dayEndUtc, accepted.EndsAt);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            booking.RequestAsync(
+                target,
+                Req(dayEndUtc.AddMinutes(-15), "917700002"),
+                Guid.NewGuid().ToString("N"),
+                null,
+                default
+            )
+        );
+    }
+
     private sealed class QueryCounter : DbCommandInterceptor
     {
         public int Count { get; set; }
@@ -625,7 +817,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Concurrent_retries_create_only_one_public_patient_and_receipt()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var slot = (await Slots(visitor, s, null)).Min();
         var key = Guid.NewGuid().ToString();
@@ -650,7 +842,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         var receipts = await Task.WhenAll(results.Select(response => response.Content.ReadAsStringAsync()));
         Assert.Single(receipts.Distinct());
         foreach (var response in results)
+        {
             response.Dispose();
+        }
+
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.Equal(1, await db.Patients.CountAsync(x => x.Phone == "916000001"));
@@ -660,7 +855,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Public_home_shows_only_this_clinic_published_active_items_and_honours_hidden_sections()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var staff = s.Staff;
         var marker = Guid.NewGuid().ToString("N")[..6];
         var unpublishedService = await Created(
@@ -689,7 +884,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, publish.StatusCode);
+        }
+
         var unpublished = await Created(
             await Send(staff, HttpMethod.Post, "/api/equipment", new { name = $"Interna {marker}" })
         );
@@ -729,7 +927,9 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, retire.StatusCode);
+        }
 
         Guid foreignService;
         Guid foreignMachine;
@@ -747,6 +947,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             foreignService = service.Id;
             foreignMachine = machine.Id;
         }
+
         var deactivate = await Send(
             staff,
             HttpMethod.Put,
@@ -817,7 +1018,9 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        }
 
         using var visitor = Anonymous();
         var raw = await visitor.GetStringAsync($"/api/public/booking/{s.Slug}/home");
@@ -869,7 +1072,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, showPrices.StatusCode);
+        }
+
         var withPricesProfile = (
             await staff.GetFromJsonAsync<PublicProfileView>("/api/online-booking/profile")
         )!;
@@ -907,7 +1113,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, hide.StatusCode);
+        }
+
         var hidden = await visitor.GetFromJsonAsync<JsonElement>($"/api/public/booking/{s.Slug}/home");
         Assert.Equal(0, hidden.GetProperty("services").GetArrayLength());
         Assert.Equal(0, hidden.GetProperty("team").GetArrayLength());
@@ -923,7 +1132,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Home_query_rechecks_the_resolved_address_after_the_slug_changes()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var staff = s.Staff;
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var repository = new OnlineBookingRepository(
@@ -957,7 +1166,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Staff_can_disable_the_page_with_a_previously_published_service_that_is_now_inactive()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var staff = s.Staff;
         using var visitor = Anonymous();
         var bookingUrl = $"/api/public/booking/{s.Slug}";
@@ -1005,7 +1214,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Archived_service_type_stays_on_existing_services_but_cannot_be_newly_assigned()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var staff = s.Staff;
         var marker = Guid.NewGuid().ToString("N")[..6];
         var typeResponse = await Send(
@@ -1077,6 +1286,232 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         Assert.False(types!.Single(x => x.Id == type.Id).Active);
     }
 
+    [PostgresFact]
+    public async Task Public_photo_visibility_checks_a_single_bookable_subject_per_clinic()
+    {
+        var clinic = fixture.ClinicId;
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var png = new byte[] { 137, 80, 78, 71 };
+
+        var visible = await FixtureStaffProvisioning.PractitionerAccountAsync(fixture, $"Visivel {marker}");
+        var noHours = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Sem horario {marker}"
+        );
+        var unenforced = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Nao imposto {marker}"
+        );
+        var inactiveStaff = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Equipa inativa {marker}"
+        );
+        var draftPhoto = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Foto rascunho {marker}"
+        );
+        var sharedSubject = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Sujeito partilhado {marker}"
+        );
+
+        // A second clinic of the same organization: its rows must stay invisible to the first clinic.
+        var otherClinic = Guid.NewGuid();
+        Guid organization;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            organization = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == clinic)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            db.AddRange(
+                new Domain.Entities.Clinic(otherClinic, $"Outro gabinete {marker}"),
+                new Domain.Entities.ClinicOrganization(otherClinic, organization)
+            );
+            await db.SaveChangesAsync();
+        }
+        var otherPractitioner = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Outro gabinete {marker}",
+            otherClinic
+        );
+
+        var machine = new Domain.Entities.Equipment(clinic, $"Laser {marker}", published: true);
+        var draftMachine = new Domain.Entities.Equipment(clinic, $"Rascunho {marker}", published: false);
+        var inactiveMachine = new Domain.Entities.Equipment(clinic, $"Inativa {marker}", published: true);
+        inactiveMachine.Update(inactiveMachine.Name, false, true, null);
+        var noPhotoMachine = new Domain.Entities.Equipment(clinic, $"Sem foto {marker}", published: true);
+        var draftPhotoMachine = new Domain.Entities.Equipment(
+            clinic,
+            $"Foto rascunho {marker}",
+            published: true
+        );
+        var otherMachine = new Domain.Entities.Equipment(
+            otherClinic,
+            $"Laser outro {marker}",
+            published: true
+        );
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var enforced = new AvailabilityDefinition(true, [new WeeklyWindow(1, 540, 720)], [], 0);
+            db.PractitionerAvailability.AddRange(
+                new PractitionerAvailability(clinic, visible.PractitionerId, "Europe/Lisbon", enforced),
+                new PractitionerAvailability(
+                    clinic,
+                    unenforced.PractitionerId,
+                    "Europe/Lisbon",
+                    enforced with
+                    {
+                        Enforced = false,
+                    }
+                ),
+                new PractitionerAvailability(clinic, inactiveStaff.PractitionerId, "Europe/Lisbon", enforced),
+                new PractitionerAvailability(clinic, draftPhoto.PractitionerId, "Europe/Lisbon", enforced),
+                new PractitionerAvailability(clinic, sharedSubject.PractitionerId, "Europe/Lisbon", enforced),
+                new PractitionerAvailability(
+                    otherClinic,
+                    otherPractitioner.PractitionerId,
+                    "Europe/Lisbon",
+                    enforced
+                )
+            );
+            var staff = await db.StaffMembers.SingleAsync(x => x.Id == inactiveStaff.StaffMemberId);
+            staff.Change(staff.Name, false, 0);
+
+            Domain.Entities.OnlineBookingPhoto Photo(Guid owner, Guid subject, bool published)
+            {
+                var photo = new Domain.Entities.OnlineBookingPhoto(owner, subject);
+                photo.Update(png, published);
+                return photo;
+            }
+
+            db.AddRange(
+                machine,
+                draftMachine,
+                inactiveMachine,
+                noPhotoMachine,
+                draftPhotoMachine,
+                otherMachine,
+                Photo(clinic, visible.PractitionerId, true),
+                Photo(clinic, noHours.PractitionerId, true),
+                Photo(clinic, unenforced.PractitionerId, true),
+                Photo(clinic, inactiveStaff.PractitionerId, true),
+                Photo(clinic, draftPhoto.PractitionerId, false),
+                Photo(otherClinic, otherPractitioner.PractitionerId, true),
+                Photo(otherClinic, sharedSubject.PractitionerId, true),
+                Photo(clinic, machine.Id, true),
+                Photo(clinic, draftMachine.Id, true),
+                Photo(clinic, inactiveMachine.Id, true),
+                Photo(clinic, draftPhotoMachine.Id, false),
+                Photo(otherClinic, otherMachine.Id, true)
+            );
+            await db.SaveChangesAsync();
+        }
+
+        var counter = new PhotoVisibilitySql();
+        await using var instrumented = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql(fixture.Connection)
+                .AddInterceptors(counter)
+                .Options
+        );
+        var repository = new OnlineBookingRepository(instrumented);
+        var ct = CancellationToken.None;
+
+        Assert.True(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, visible.PractitionerId, ct)
+        );
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, noHours.PractitionerId, ct)
+        );
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, unenforced.PractitionerId, ct)
+        );
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, inactiveStaff.PractitionerId, ct)
+        );
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, draftPhoto.PractitionerId, ct)
+        );
+        Assert.False(await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, Guid.NewGuid(), ct));
+
+        Assert.True(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, machine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, draftMachine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, inactiveMachine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, noPhotoMachine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, draftPhotoMachine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, Guid.NewGuid(), ct));
+
+        // Tenant isolation runs both ways: each clinic sees only its own published subjects.
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(
+                clinic,
+                otherPractitioner.PractitionerId,
+                ct
+            )
+        );
+        Assert.True(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(
+                otherClinic,
+                otherPractitioner.PractitionerId,
+                ct
+            )
+        );
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, otherMachine.Id, ct));
+        Assert.True(await repository.IsPublicEquipmentPhotoVisibleAsync(otherClinic, otherMachine.Id, ct));
+
+        // A foreign-clinic photo row cannot make a local bookable subject visible by sharing its ID.
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, sharedSubject.PractitionerId, ct)
+        );
+        Assert.Null(await repository.GetVisiblePublicPhotoAsync(clinic, sharedSubject.PractitionerId, ct));
+
+        // Point checks are single EXISTS probes: no catalog scan, no slug lookup, no ordering.
+        counter.Reads.Clear();
+        Assert.True(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, visible.PractitionerId, ct)
+        );
+        var practitionerSql = Assert.Single(counter.Reads);
+        Assert.Contains("EXISTS", practitionerSql);
+        Assert.DoesNotContain("Slug", practitionerSql);
+        Assert.DoesNotContain("ORDER BY", practitionerSql);
+
+        counter.Reads.Clear();
+        Assert.True(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, machine.Id, ct));
+        var equipmentSql = Assert.Single(counter.Reads);
+        Assert.Contains("EXISTS", equipmentSql);
+        Assert.DoesNotContain("Slug", equipmentSql);
+        Assert.DoesNotContain("ORDER BY", equipmentSql);
+
+        counter.Reads.Clear();
+        var publicPhoto = await repository.GetVisiblePublicPhotoAsync(clinic, visible.PractitionerId, ct);
+        Assert.Equal(png, publicPhoto);
+        var photoSql = Assert.Single(counter.Reads);
+        Assert.Contains("EXISTS", photoSql);
+        Assert.DoesNotContain("Slug", photoSql);
+        Assert.DoesNotContain("ORDER BY", photoSql);
+    }
+
+    private sealed class PhotoVisibilitySql : DbCommandInterceptor
+    {
+        public List<string> Reads { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken ct = default
+        )
+        {
+            if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+                Reads.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private async Task<Setup> Configure(int practitioners, DateOnly? specificDay = null)
     {
         var staff = fixture.Client();
@@ -1100,9 +1535,13 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                     .Practitioners.Where(x => x.ClinicId == fixture.ClinicId && x.Active)
                     .ToListAsync()
             )
+            {
                 old.Deactivate();
+            }
+
             await db.SaveChangesAsync();
         }
+
         var marker = Guid.NewGuid().ToString("N")[..8];
         var service = await Created(
             await Send(
@@ -1120,7 +1559,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         // A Monday at least a week ahead, inside the 180-day window.
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         day = specificDay ?? day;
         var people = new Guid[practitioners];
         for (var i = 0; i < practitioners; i++)
@@ -1139,6 +1581,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             );
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
         }
+
         var slug = "teste-" + marker;
         using var saved = await Send(
             staff,
@@ -1155,7 +1598,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             )
         );
         Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync());
-        return new(staff, slug, service, people, day);
+        return new Setup(staff, slug, service, people, day);
     }
 
     private static async Task<int> SettingsVersion(HttpClient staff)
@@ -1169,13 +1612,15 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task The_reception_chooses_the_existing_record_and_nothing_merges_by_itself()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var existing = await NewPatient(s.Staff, "Cliente Habitual", "+351917000001");
         var slot = (await Slots(visitor, s, null))[0];
 
         using (var created = await Request(visitor, s, slot, null, "917000001"))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
 
         var request = Assert.Single(await PendingFrom(s, "917000001"));
         var unverified = request.GetProperty("patientId").GetGuid();
@@ -1194,7 +1639,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 version: version
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        }
+
         Assert.Single(await PendingFrom(s, "917000001"));
 
         using var accepted = await Send(
@@ -1224,12 +1672,15 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Choosing_a_record_that_is_busy_at_that_time_is_refused_and_keeps_the_request()
     {
-        var s = await Configure(practitioners: 2);
+        var s = await Configure(2);
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, PortalEmail());
         var existing = await NewPatient(s.Staff, "Cliente Ocupado", "+351917000002");
         var slot = (await Slots(visitor, s, null))[0];
         using (var first = await Request(visitor, s, slot, s.Practitioners[0], "917000002"))
+        {
             Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
         var firstRequest = Assert.Single(await PendingFrom(s, "917000002"));
         using (
             var taken = await Send(
@@ -1240,10 +1691,15 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 version: firstRequest.GetProperty("version").GetInt32()
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
+        }
 
         using (var second = await Request(visitor, s, slot, s.Practitioners[1], "917000002"))
+        {
             Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        }
+
         var secondRequest = Assert.Single(await PendingFrom(s, "917000002"));
         using var refused = await Send(
             s.Staff,
@@ -1260,7 +1716,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Anonymous_visitors_read_the_page_but_cannot_submit_requests()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         using var visitor = Anonymous();
         var slot = (await Slots(visitor, s, null))[0];
         var body = new OnlineBookingRequest(
@@ -1283,6 +1739,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             using var response = await Send(visitor, HttpMethod.Post, url, body, Guid.NewGuid().ToString());
             Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         }
+
         Assert.Equal(
             HttpStatusCode.Unauthorized,
             (await visitor.GetAsync($"/api/patient-portal/session/{s.Slug}")).StatusCode
@@ -1293,7 +1750,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Portal_session_contact_only_describes_the_owners_pending_request()
     {
-        var s = await Configure(practitioners: 1);
+        var s = await Configure(1);
         var email = PortalEmail();
         using var visitor = await AuthenticatePortalVisitorAsync(Anonymous(), s.Slug, email);
         var slots = await Slots(visitor, s, null);
@@ -1327,7 +1784,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
 
         const string approvedPhone = "912000030";
         using (var created = await Request(visitor, s, slots[0], null, approvedPhone))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
         await AssertContactAsync(visitor, s.Slug, $"Paciente Online {approvedPhone}", approvedPhone);
 
         // A second clinic of the same company never sees this account's pending contact.
@@ -1354,6 +1814,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             await db.SaveChangesAsync();
             otherClinic = other.Id;
         }
+
         using var foreign = await AuthenticatePortalVisitorAsync(Anonymous(), otherSlug, email, otherClinic);
         await AssertContactAsync(foreign, otherSlug, null, null);
         Assert.Equal(
@@ -1376,7 +1837,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         const string expiredPhone = "912000031";
         var expiredSlot = slots.First(x => x >= slots[0].AddMinutes(30));
         using (var created = await Request(visitor, s, expiredSlot, null, expiredPhone))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
         await AssertContactAsync(visitor, s.Slug, $"Paciente Online {expiredPhone}", expiredPhone);
         var expiring = Assert.Single(await PendingFrom(s, expiredPhone));
         var expiringId = expiring.GetProperty("id").GetGuid();
@@ -1387,11 +1851,15 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 $"UPDATE \"Appointments\" SET \"OnlineRequestExpiresAt\" = CURRENT_TIMESTAMP - interval '1 minute' WHERE \"Id\" = {expiringId}"
             );
         }
+
         await AssertContactAsync(visitor, s.Slug, null, null);
 
         const string inactivePhone = "912000032";
         using (var created = await Request(visitor, s, slots[2], null, inactivePhone))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
         var inactive = Assert.Single(await PendingFrom(s, inactivePhone));
         var inactivePatient = inactive.GetProperty("patientId").GetGuid();
         var record = await s.Staff.GetFromJsonAsync<PatientView>($"/api/patients/{inactivePatient}");
@@ -1406,7 +1874,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
 
         const string anonymizedPhone = "912000033";
         using (var created = await Request(visitor, s, slots[3], null, anonymizedPhone))
+        {
             Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
         var anonymized = Assert.Single(await PendingFrom(s, anonymizedPhone));
         var anonymizedPatient = anonymized.GetProperty("patientId").GetGuid();
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
@@ -1418,6 +1889,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             patient.Anonymize("Paciente anonimizado");
             await db.SaveChangesAsync();
         }
+
         await AssertContactAsync(visitor, s.Slug, null, null);
     }
 
@@ -1428,9 +1900,15 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private HttpClient Anonymous() => fixture.Client();
+    private HttpClient Anonymous()
+    {
+        return fixture.Client();
+    }
 
-    private static string PortalEmail() => $"portal-{Guid.NewGuid():N}@example.invalid";
+    private static string PortalEmail()
+    {
+        return $"portal-{Guid.NewGuid():N}@example.invalid";
+    }
 
     // Mints the sign-in link through the real identity store, then redeems it over HTTP.
     private async Task<HttpClient> AuthenticatePortalVisitorAsync(
@@ -1450,6 +1928,7 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
             var identity = scope.ServiceProvider.GetRequiredService<IPatientPortalIdentity>();
             Assert.True(await identity.IssueLinkAsync(clinicId ?? fixture.ClinicId, email, token, default));
         }
+
         using var redeem = await Send(
             visitor,
             HttpMethod.Post,
@@ -1489,8 +1968,9 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         string phone,
         string? website = null,
         bool consent = true
-    ) =>
-        Send(
+    )
+    {
+        return Send(
             visitor,
             HttpMethod.Post,
             $"/api/public/booking/{s.Slug}/requests",
@@ -1504,8 +1984,9 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                 consent,
                 website
             ),
-            key: Guid.NewGuid().ToString()
+            Guid.NewGuid().ToString()
         );
+    }
 
     internal static async Task<HttpResponseMessage> Send(
         HttpClient client,
@@ -1522,9 +2003,15 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         };
         request.Headers.Add("X-CSRF-TOKEN", await CsrfTokenAsync(client, url));
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version is not null)
+        {
             request.Headers.Add("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 
@@ -1554,9 +2041,13 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
                     return view.Token;
                 }
             }
+
             if (cache.Token is { } cached)
+            {
                 return cached;
+            }
         }
+
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
         return csrf.GetProperty("token").GetString();
     }
@@ -1565,7 +2056,10 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
     {
         var segments = url.Split('?', '#')[0].Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (segments.Length < 4 || segments[0] != "api")
+        {
             return null;
+        }
+
         return segments[1] switch
         {
             "patient-portal" when segments[2] == "session" => segments[3],

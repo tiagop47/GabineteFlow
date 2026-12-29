@@ -1,4 +1,3 @@
-using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,12 +11,14 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class CashOpeningController(CashOpeningService service, ClinicContext context) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<CashOpeningStatus>> Get(
-        [FromQuery] DateOnly? date,
-        CancellationToken ct
-    ) => Ok(await service.GetStatusAsync(context.ClinicId, ct, date));
+    public async Task<ActionResult<CashOpeningStatus>> Get([FromQuery] DateOnly? date, CancellationToken ct)
+    {
+        return Ok(await service.GetStatusAsync(context.ClinicId, ct, date));
+    }
 
     [HttpPost]
-    public async Task<ActionResult<CashOpeningStatus>> Open(OpenCashRegister request, CancellationToken ct) =>
-        Ok(await service.OpenAsync(context, request, ct));
+    public async Task<ActionResult<CashOpeningStatus>> Open(OpenCashRegister request, CancellationToken ct)
+    {
+        return Ok(await service.OpenAsync(context, request, ct));
+    }
 }

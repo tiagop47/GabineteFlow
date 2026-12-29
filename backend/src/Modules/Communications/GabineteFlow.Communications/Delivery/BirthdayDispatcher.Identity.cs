@@ -18,7 +18,9 @@ internal sealed partial class BirthdayDispatcher
                 || pageContext.XdSnapshot is null
                 || pageContext.XdSnapshot.ConnectionId == Guid.Empty
             )
+            {
                 return (null, null, "Ligação ou data XD indisponível neste gabinete");
+            }
 
             var matches = pageContext
                 .XdSnapshot.Customers.Where(x =>
@@ -26,7 +28,10 @@ internal sealed partial class BirthdayDispatcher
                 )
                 .ToArray();
             if (matches.Length != 1 || matches[0].CustomerId != link.CustomerId)
+            {
                 return (null, link, "Identidade XD ausente ou ambígua");
+            }
+
             return (matches[0].BirthDate, link, null);
         }
 
@@ -35,7 +40,9 @@ internal sealed partial class BirthdayDispatcher
             && lastClinic != clinicContext.ClinicId
             && pageContext.SendingClinics.Contains(lastClinic)
         )
+        {
             return (null, null, "A cargo de outro gabinete");
+        }
 
         return (patient.BirthDate, null, null);
     }

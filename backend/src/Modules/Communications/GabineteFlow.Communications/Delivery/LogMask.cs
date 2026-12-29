@@ -7,10 +7,16 @@ internal static class LogMask
     {
         var text = value?.Trim() ?? "";
         if (text.Length == 0)
+        {
             return "—";
+        }
+
         var at = text.IndexOf('@');
         if (at > 0)
+        {
             return $"{text[0]}***@{text[(at + 1)..]}";
+        }
+
         var digits = text.Where(char.IsDigit).ToArray();
         return digits.Length <= 2 ? "***" : $"***{new string(digits[^2..])}";
     }

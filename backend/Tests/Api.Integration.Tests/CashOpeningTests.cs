@@ -21,11 +21,20 @@ public sealed class CashOpeningTests(PostgresFixture fixture) : IClassFixture<Po
         Assert.Equal(JsonValueKind.Null, empty.GetProperty("suggestedAmount").ValueKind);
 
         using (var older = await CashTestClient.Close(client, "2020-01-10", 10m))
+        {
             Assert.Equal(HttpStatusCode.OK, older.StatusCode);
+        }
+
         using (var latest = await CashTestClient.Close(client, "2020-01-11", 50m))
+        {
             Assert.Equal(HttpStatusCode.OK, latest.StatusCode);
+        }
+
         using (var reopened = await CashTestClient.Close(client, "2020-01-12", 999m))
+        {
             Assert.Equal(HttpStatusCode.OK, reopened.StatusCode);
+        }
+
         using (
             var undone = await CashTestClient.Send(
                 client,
@@ -33,7 +42,9 @@ public sealed class CashOpeningTests(PostgresFixture fixture) : IClassFixture<Po
                 new { reason = "Contagem errada" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, undone.StatusCode);
+        }
 
         var before = await CashTestClient.Status(client);
         Assert.Equal(50m, before.GetProperty("suggestedAmount").GetDecimal());
@@ -52,9 +63,14 @@ public sealed class CashOpeningTests(PostgresFixture fixture) : IClassFixture<Po
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
+        }
+
         using (var negative = await CashTestClient.Open(client, -1m))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, negative.StatusCode);
+        }
 
         using var opened = await CashTestClient.Open(client, 45m);
         Assert.Equal(HttpStatusCode.OK, opened.StatusCode);
@@ -71,13 +87,15 @@ public sealed class CashOpeningTests(PostgresFixture fixture) : IClassFixture<Po
     }
 
     [Fact]
-    public void Practitioners_stay_blocked_by_the_default_deny_filter() =>
+    public void Practitioners_stay_blocked_by_the_default_deny_filter()
+    {
         Assert.DoesNotContain(
             typeof(CashOpeningController).GetMethods(
                 BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly
             ),
             method => method.GetCustomAttributes<EmployeeAccessAttribute>().Any()
         );
+    }
 }
 
 public sealed class CashOpeningConcurrencyTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
@@ -133,7 +151,9 @@ public sealed class CashOpeningAfterManualFloatTests(PostgresFixture fixture) : 
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, manual.StatusCode);
+        }
 
         Assert.True((await CashTestClient.Status(client)).GetProperty("opened").GetBoolean());
         using var opened = await CashTestClient.Open(client, 20m);
@@ -149,7 +169,9 @@ public sealed class CashOpeningOnClosedDayTests(PostgresFixture fixture) : IClas
         using var client = await CashTestClient.Login(fixture);
         var today = (await CashTestClient.Status(client)).GetProperty("date").GetString()!;
         using (var closed = await CashTestClient.Close(client, today, 0m))
+        {
             Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        }
 
         using var opened = await CashTestClient.Open(client, 5m);
 
@@ -173,22 +195,30 @@ internal static class CashTestClient
         return client;
     }
 
-    public static Task<JsonElement> Status(HttpClient client) => client.GetFromJsonAsync<JsonElement>(Url);
+    public static Task<JsonElement> Status(HttpClient client)
+    {
+        return client.GetFromJsonAsync<JsonElement>(Url);
+    }
 
-    public static async Task<HttpResponseMessage> Open(HttpClient client, decimal amount) =>
-        await Send(
+    public static async Task<HttpResponseMessage> Open(HttpClient client, decimal amount)
+    {
+        return await Send(
             client,
             Url,
             new { amount, date = (await Status(client)).GetProperty("date").GetString() }
         );
+    }
 
-    public static async Task<decimal> Drawer(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>("/api/cash-register/summary"))
+    public static async Task<decimal> Drawer(HttpClient client)
+    {
+        return (await client.GetFromJsonAsync<JsonElement>("/api/cash-register/summary"))
             .GetProperty("expectedCashDrawer")
             .GetDecimal();
+    }
 
-    public static Task<HttpResponseMessage> Close(HttpClient client, string day, decimal cash) =>
-        Send(
+    public static Task<HttpResponseMessage> Close(HttpClient client, string day, decimal cash)
+    {
+        return Send(
             client,
             "/api/reports/blind-close",
             new
@@ -199,6 +229,7 @@ internal static class CashTestClient
                 countedMbWay = 0m,
             }
         );
+    }
 
     public static async Task<HttpResponseMessage> Send(HttpClient client, string url, object body)
     {
@@ -218,20 +249,22 @@ public sealed class CashOpeningStaleSuggestionTests(PostgresFixture fixture) : I
         var today = DateOnly.Parse((await CashTestClient.Status(client)).GetProperty("date").GetString()!);
         var closed = today.AddDays(-5);
         using (var close = await CashTestClient.Close(client, closed.ToString("yyyy-MM-dd"), 50m))
+        {
             Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+        }
+
         Assert.False(
             (await CashTestClient.Status(client)).GetProperty("movementsSinceLastClose").GetBoolean()
         );
 
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
-            var db =
-                scope.ServiceProvider.GetRequiredService<GabineteFlow.Infrastructure.ApplicationDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<Infrastructure.ApplicationDbContext>();
             db.CashMovements.Add(
-                GabineteFlow.Domain.Entities.CashMovement.Create(
+                Domain.Entities.CashMovement.Create(
                     fixture.ClinicId,
-                    GabineteFlow.Domain.Enums.CashMovementType.Income,
-                    GabineteFlow.Domain.Enums.PaymentMethod.Cash,
+                    Domain.Enums.CashMovementType.Income,
+                    Domain.Enums.PaymentMethod.Cash,
                     10m,
                     "Dia sem fecho",
                     "teste",

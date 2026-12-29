@@ -72,13 +72,18 @@ public sealed class SmsRobustnessTests
         );
         Assert.Equal(useful ? OutboxMessageStatus.Pending : OutboxMessageStatus.Failed, message.Status);
         if (useful)
+        {
             Assert.Equal(next, message.NextAttemptAt);
+        }
         else
+        {
             Assert.Contains("contacte o paciente", message.LastError);
+        }
     }
 
-    private static OutboxMessage RetryMessage(string type) =>
-        OutboxMessage.Create(
+    private static OutboxMessage RetryMessage(string type)
+    {
+        return OutboxMessage.Create(
             Guid.NewGuid(),
             Guid.NewGuid(),
             "sms",
@@ -89,6 +94,7 @@ public sealed class SmsRobustnessTests
             "key",
             type
         );
+    }
 
     [Fact]
     public async Task An_exception_during_the_provider_exchange_is_not_proof_of_no_send()
@@ -108,7 +114,7 @@ public sealed class SmsRobustnessTests
             NullLogger<UsenditSmsGateway>.Instance
         );
         var result = await gateway.SendAsync(
-            new(Guid.NewGuid(), "+351900000000", "Teste", "Gabinete"),
+            new SmsSubmission(Guid.NewGuid(), "+351900000000", "Teste", "Gabinete"),
             default
         );
         Assert.Equal(DeliveryOutcome.Unknown, result.Outcome);
@@ -116,12 +122,18 @@ public sealed class SmsRobustnessTests
 
     private sealed class InterruptedExchange : HttpMessageHandler, IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+        public HttpClient CreateClient(string name)
+        {
+            return new HttpClient(this, false);
+        }
 
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken ct
-        ) => throw new InvalidOperationException("Falha sintética depois de iniciar o pedido.");
+        )
+        {
+            throw new InvalidOperationException("Falha sintética depois de iniciar o pedido.");
+        }
     }
 
     [Theory]
@@ -140,7 +152,7 @@ public sealed class SmsRobustnessTests
     [Fact]
     public void An_emoji_is_kept_so_the_estimate_still_refuses_it()
     {
-        Assert.Throws<GabineteFlow.Domain.Exceptions.DomainException>(() =>
+        Assert.Throws<Domain.Exceptions.DomainException>(() =>
             SmsSegmentEstimator.Estimate(SmsSegmentEstimator.ToGsm("Ana 🎂"))
         );
     }
@@ -166,8 +178,10 @@ public sealed class SmsRobustnessTests
     [InlineData("351212345678", null)] // landline with country code: not guessed
     [InlineData("212345678", null)]
     [InlineData("912345678 / 934567890", null)] // which one is the patient's is not guessed
-    public void Portuguese_mobiles_are_recognised_without_guessing(string phone, string? expected) =>
+    public void Portuguese_mobiles_are_recognised_without_guessing(string phone, string? expected)
+    {
         Assert.Equal(expected, AppointmentNotificationPlanner.InternationalPhone(phone));
+    }
 
     [Theory]
     [InlineData(429, "NotAttempted")]
@@ -178,10 +192,10 @@ public sealed class SmsRobustnessTests
     [InlineData(404, "Rejected")]
     [InlineData(500, "Unknown")]
     [InlineData(503, "Unknown")]
-    public void Http_errors_never_lose_a_retryable_sms_nor_repeat_a_possible_one(
-        int status,
-        string expected
-    ) => Assert.Equal(Enum.Parse<DeliveryOutcome>(expected), UsenditSmsGateway.HttpOutcome(status));
+    public void Http_errors_never_lose_a_retryable_sms_nor_repeat_a_possible_one(int status, string expected)
+    {
+        Assert.Equal(Enum.Parse<DeliveryOutcome>(expected), UsenditSmsGateway.HttpOutcome(status));
+    }
 
     [Theory]
     // Winter: midnight UTC is midnight in Lisbon, so it waits for 08:00 (08:00 UTC).
@@ -191,13 +205,11 @@ public sealed class SmsRobustnessTests
     // The Azores (UTC-1 in winter): midnight UTC is 23:00 of the same day locally, so 08:00 of the next day.
     [InlineData("2026-01-15T18:00:00Z", "Atlantic/Azores", "2026-01-16T09:00:00Z")]
     [InlineData("2026-01-15T18:00:00Z", "Invalid/Zone", "2026-01-16T08:00:00Z")]
-    public void A_daily_limit_never_sends_in_the_middle_of_the_night(
-        string now,
-        string zone,
-        string expected
-    ) =>
+    public void A_daily_limit_never_sends_in_the_middle_of_the_night(string now, string zone, string expected)
+    {
         Assert.Equal(
             DateTimeOffset.Parse(expected),
             OutboxProcessor.AfterDailyLimit(DateTimeOffset.Parse(now), zone)
         );
+    }
 }

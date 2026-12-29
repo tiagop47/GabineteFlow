@@ -25,7 +25,7 @@
     (closed)="confirmingPreset.set(false)"
   >
     <p class="m-0">
-      Os {{ rows.length }} intervalos atuais vão ser substituídos pelos dias úteis (09:00–13:00 e
+      Os {{ rows().length }} intervalos atuais vão ser substituídos pelos dias úteis (09:00–13:00 e
       14:00–18:00). Pode descartar as alterações antes de guardar.
     </p>
     <div class="mt-6 flex flex-wrap justify-end gap-2">
@@ -98,8 +98,8 @@
         ><input
           type="checkbox"
           name="enforced"
-          [(ngModel)]="enforced"
-          (ngModelChange)="onDraftEdited()"
+          [ngModel]="enforced()"
+          (ngModelChange)="onEnforcedChange($event)"
         />
         Usar este horário nas sugestões de vagas</label
       >
@@ -115,7 +115,7 @@
           type="button"
           gfButton
           variant="secondary"
-          [disabled]="rows.length >= 56"
+          [disabled]="rows().length >= 56"
           (click)="addWindow()"
         >
           Adicionar intervalo
@@ -136,14 +136,14 @@
           </button>
         </div>
       </gf-alert>
-      } } @for (row of rows; track $index; let i = $index) {
+      } } @for (row of rows(); track $index; let i = $index) {
       <div class="window-row">
         <label
           >Dia<select
             gfField
             [name]="'day-' + i"
-            [(ngModel)]="row.dayOfWeek"
-            (ngModelChange)="onDraftEdited()"
+            [ngModel]="row.dayOfWeek"
+            (ngModelChange)="onRowDayChange(i, $event)"
           >
             @for (day of days; track day.value) {
             <option [ngValue]="day.value">{{ day.label }}</option>
@@ -159,8 +159,8 @@
             [name]="'start-' + i"
             [attr.aria-invalid]="rowError(i)?.start ? 'true' : null"
             [attr.aria-describedby]="rowError(i)?.start ? 'start-error-' + i : null"
-            [(ngModel)]="row.start"
-            (ngModelChange)="onRowTimeChange(i)"
+            [ngModel]="row.start"
+            (ngModelChange)="onRowFieldChange(i, 'start', $event)"
           />
           @if (rowError(i)?.start; as err) {
           <span [id]="'start-error-' + i" class="text-xs text-danger" role="alert">{{ err }}</span>
@@ -178,8 +178,8 @@
             [name]="'end-' + i"
             [attr.aria-invalid]="rowError(i)?.end ? 'true' : null"
             [attr.aria-describedby]="rowError(i)?.end ? 'end-error-' + i : null"
-            [(ngModel)]="row.end"
-            (ngModelChange)="onRowTimeChange(i)"
+            [ngModel]="row.end"
+            (ngModelChange)="onRowFieldChange(i, 'end', $event)"
             (blur)="normalizeEndTime(i)"
           />
           @if (rowError(i)?.end; as err) {
@@ -211,8 +211,8 @@
             name="closedDate"
             [attr.aria-invalid]="closedDateError() ? 'true' : null"
             [attr.aria-describedby]="closedDateError() ? 'closed-date-error' : null"
-            [(ngModel)]="newClosedDate"
-            (ngModelChange)="onClosedDateChange()"
+            [ngModel]="newClosedDate()"
+            (ngModelChange)="onClosedDateChange($event)"
             min="2000-01-01"
             max="2100-12-31"
           />
@@ -224,7 +224,7 @@
           type="button"
           gfButton
           variant="secondary"
-          [disabled]="!newClosedDate.trim() || closedDates.length >= 400"
+          [disabled]="!newClosedDate().trim() || closedDates().length >= 400"
           (click)="addClosedDate()"
         >
           Adicionar ausência
@@ -247,7 +247,7 @@
       </gf-alert>
       } }
       <ul>
-        @for (date of closedDates; track date) {
+        @for (date of closedDates(); track date) {
         <li>
           {{ formatDate(date) }}
           <button

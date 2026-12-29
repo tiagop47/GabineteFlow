@@ -5,7 +5,8 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Application.Services;
 
 public sealed class PatientPortalEquipmentService(
-    IOnlineBookingRepository booking,
+    IOnlineBookingConfigurationRepository configuration,
+    IOnlineBookingPublicCatalogRepository catalog,
     EquipmentUtilizationService utilization,
     TimeProvider clock
 )
@@ -18,40 +19,47 @@ public sealed class PatientPortalEquipmentService(
     )
     {
         if (string.IsNullOrWhiteSpace(portalOwnerId) || string.IsNullOrWhiteSpace(verifiedEmail))
+        {
             throw new UnauthorizedAccessException();
+        }
 
-        var settings = await booking.GetSettingsAsync(target.ClinicId, ct) ?? throw new NotFoundException();
-        var catalog = await booking.ListPublishedEquipmentForBookingAsync(target.ClinicId, ct);
+        var settings =
+            await configuration.GetSettingsAsync(target.ClinicId, ct) ?? throw new NotFoundException();
+        var machines = await catalog.ListPublishedEquipmentForBookingAsync(target.ClinicId, ct);
         var now = clock.GetUtcNow();
-        if (catalog.Count == 0)
-            return new([], now);
+        if (machines.Count == 0)
+        {
+            return new PatientPortalEquipmentResponse([], now);
+        }
 
         var report = await utilization.GetForPortalAsync(
             target.ClinicId,
-            catalog.Select(x => x.Id).ToArray(),
+            machines.Select(x => x.Id).ToArray(),
             now,
             ct
         );
         var equipmentById = report.Items.ToDictionary(x => x.Id);
         var publicServices = settings.Enabled
-            ? await booking.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct)
+            ? await configuration.ListServicesAsync(target.ClinicId, settings.ServiceIds, ct)
             : [];
         var servicesByEquipment = publicServices.ToLookup(
             x => x.EquipmentId,
             x => new PublicPortalEquipmentService(x.Id, x.Name, x.DurationMinutes)
         );
         var items = new List<PatientPortalEquipmentItem>();
-        foreach (var entry in catalog)
+        foreach (var entry in machines)
         {
             if (!equipmentById.TryGetValue(entry.Id, out var equipment))
+            {
                 continue;
+            }
 
             decimal? percent =
                 !equipment.InMaintenance && equipment.UtilizationPercent is { } usage
                     ? (decimal)Math.Clamp(usage, 0, 100)
                     : null;
             items.Add(
-                new(
+                new PatientPortalEquipmentItem(
                     entry.Id,
                     entry.Name,
                     string.IsNullOrWhiteSpace(equipment.PublicDescription)
@@ -73,7 +81,7 @@ public sealed class PatientPortalEquipmentService(
             );
         }
 
-        return new(
+        return new PatientPortalEquipmentResponse(
             items
                 .OrderBy(x => x.InMaintenance)
                 .ThenBy(x =>

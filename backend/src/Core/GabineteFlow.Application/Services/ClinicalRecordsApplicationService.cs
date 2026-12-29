@@ -7,18 +7,28 @@ using GabineteFlow.Application.Mappers;
 using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
 
 namespace GabineteFlow.Application.Services;
 
-public sealed class ClinicalRecordsApplicationService(IClinicRepository store, TimeProvider clock)
+public sealed class ClinicalRecordsApplicationService(
+    IClinicalRecordsRepository records,
+    IAppointmentRepository appointments,
+    IPatientRepository patients,
+    TimeProvider clock
+)
 {
+    public ClinicalRecordsApplicationService(IClinicRepository store, TimeProvider clock)
+        : this(store, store, store, clock) { }
+
     public Task<AppointmentView> AuthorizeClinicalAccessAsync(
         ClinicContext context,
         Guid id,
         int version,
         CancellationToken ct
-    ) =>
-        store.UpdateAppointmentAsync(
+    )
+    {
+        return appointments.UpdateAppointmentAsync(
             context,
             id,
             version,
@@ -26,6 +36,7 @@ public sealed class ClinicalRecordsApplicationService(IClinicRepository store, T
             "Appointment.ClinicalAccessAuthorized",
             ct
         );
+    }
 
     public async Task<ClinicalRecordView> AddClinicalRecordAsync(
         ClinicContext context,
@@ -38,7 +49,7 @@ public sealed class ClinicalRecordsApplicationService(IClinicRepository store, T
         if (idempotencyKey is null)
         {
             var created = await BuildClinicalRecordAsync(context, patientId, request, ct);
-            return (await store.AddClinicalRecordAsync(created, context.ActorId, ct)).ToDto();
+            return (await records.AddClinicalRecordAsync(created, context.ActorId, ct)).ToDto();
         }
 
         var key = Rules.Text(idempotencyKey, 100, "Idempotency-Key");
@@ -59,7 +70,7 @@ public sealed class ClinicalRecordsApplicationService(IClinicRepository store, T
         var requestHash = Convert.ToHexString(
             SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(normalizedRequest))
         );
-        var record = await store.AddIdempotentClinicalRecordAsync(
+        var record = await records.AddIdempotentClinicalRecordAsync(
             context,
             keyHash,
             requestHash,
@@ -80,23 +91,30 @@ public sealed class ClinicalRecordsApplicationService(IClinicRepository store, T
         Rules.Identifier(request.PractitionerId, "Profissional");
 
         var patient =
-            await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
+            await appointments.GetPatientAsync(context.ClinicId, patientId, ct)
+            ?? throw new NotFoundException();
         if (!patient.Active)
+        {
             throw new DomainException("O paciente encontra-se inativo.");
+        }
 
         var practitioner =
-            await store.GetPractitionerAsync(context.ClinicId, request.PractitionerId, ct)
+            await appointments.GetPractitionerAsync(context.ClinicId, request.PractitionerId, ct)
             ?? throw new NotFoundException();
         if (!practitioner.Active)
+        {
             throw new DomainException("O profissional selecionado encontra-se inativo.");
+        }
 
         if (request.AppointmentId.HasValue)
         {
             var apt =
-                await store.GetAppointmentAsync(context.ClinicId, request.AppointmentId.Value, ct)
+                await appointments.GetAppointmentAsync(context.ClinicId, request.AppointmentId.Value, ct)
                 ?? throw new NotFoundException();
             if (apt.PatientId != patientId)
+            {
                 throw new DomainException("A consulta indicada não pertence a este paciente.");
+            }
         }
 
         var now = clock.GetUtcNow();
@@ -130,13 +148,18 @@ public sealed class ClinicalRecordsApplicationService(IClinicRepository store, T
         Rules.Identifier(recordId, "Registo Clínico");
 
         var record =
-            await store.GetClinicalRecordAsync(context.ClinicId, recordId, ct)
+            await records.GetClinicalRecordAsync(context.ClinicId, recordId, ct)
             ?? throw new NotFoundException();
         if (record.PatientId != patientId)
+        {
             throw new DomainException("A nota clínica não pertence ao paciente indicado.");
+        }
 
         if (request.Version < 1 || record.Version != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         var now = clock.GetUtcNow();
         record.Update(
             request.Type,
@@ -148,7 +171,7 @@ public sealed class ClinicalRecordsApplicationService(IClinicRepository store, T
             now
         );
 
-        await store.UpdateClinicalRecordAsync(record, context.ActorId, ct);
+        await records.UpdateClinicalRecordAsync(record, context.ActorId, ct);
         return record.ToDto();
     }
 
@@ -160,14 +183,10 @@ public sealed class ClinicalRecordsApplicationService(IClinicRepository store, T
     {
         Rules.Identifier(patientId, "Paciente");
         var patient =
-            await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
+            await appointments.GetPatientAsync(context.ClinicId, patientId, ct)
+            ?? throw new NotFoundException();
 
-        return await store.ListClinicalRecordsByPatientAsync(
-            context.ClinicId,
-            patientId,
-            includeConfidential: true,
-            ct
-        );
+        return await records.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, ct);
     }
 
     public async Task<IReadOnlyList<PatientPreIntakeExport>> ListPatientPreIntakesAsync(
@@ -177,14 +196,20 @@ public sealed class ClinicalRecordsApplicationService(IClinicRepository store, T
     )
     {
         Rules.Identifier(patientId, "Paciente");
-        if (await store.GetPatientAsync(clinic, patientId, ct) is null)
+        if (await appointments.GetPatientAsync(clinic, patientId, ct) is null)
+        {
             throw new NotFoundException();
-        return await store.ListPatientPreIntakesAsync(clinic, patientId, ct);
+        }
+
+        return await records.ListPatientPreIntakesAsync(clinic, patientId, ct);
     }
 
     public Task<IReadOnlyList<Guid>> AuthorizedHistoryClinicsAsync(
         Guid clinic,
         CancellationToken ct,
         bool clinical = false
-    ) => store.AuthorizedHistoryClinicsAsync(clinic, ct, clinical);
+    )
+    {
+        return patients.AuthorizedHistoryClinicsAsync(clinic, ct, clinical);
+    }
 }

@@ -1,16 +1,19 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Application.Services;
 
 /// <summary>
-/// Aggregated view of the clinic day used by the "Hoje" screen. Reuses the agenda, online booking,
-/// cash-opening and communications services so the dashboard never invents a parallel source of truth.
+///     Aggregated view of the clinic day used by the "Hoje" screen. Reuses the agenda, online booking,
+///     cash-opening and communications services so the dashboard never invents a parallel source of truth.
 /// </summary>
 public sealed class TodayService(
-    IClinicApplicationService clinic,
+    IWorkspaceCatalogApplicationService workspace,
+    IAppointmentApplicationService appointments,
+    IXdCustomerApplicationService xdCustomers,
     OnlineBookingService booking,
     CashOpeningService cash,
     ICommunicationHealthReader communications,
@@ -18,6 +21,16 @@ public sealed class TodayService(
     ITodayQueries? todayQueries = null
 )
 {
+    public TodayService(
+        IClinicApplicationService clinic,
+        OnlineBookingService booking,
+        CashOpeningService cash,
+        ICommunicationHealthReader communications,
+        TimeProvider clock,
+        ITodayQueries? todayQueries = null
+    )
+        : this(clinic, clinic, clinic, booking, cash, communications, clock, todayQueries) { }
+
     public async Task<TodayView> GetAsync(
         Guid clinicId,
         string role,
@@ -25,14 +38,14 @@ public sealed class TodayService(
         CancellationToken ct
     )
     {
-        var workspace = await clinic.GetWorkspaceAsync(clinicId, ct);
-        var zone = TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone);
+        var workspaceView = await workspace.GetWorkspaceAsync(clinicId, ct);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(workspaceView.TimeZone);
         var now = clock.GetUtcNow();
         var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var from = StartOfDay(date, zone);
         var to = StartOfDay(date.AddDays(1), zone);
 
-        var appointments = await clinic.ListAppointmentsAsync(
+        var dayAppointments = await appointments.ListAppointmentsAsync(
             clinicId,
             from.ToString("O"),
             to.ToString("O"),
@@ -41,16 +54,16 @@ public sealed class TodayService(
         );
         var onlineBookingLicensed = ModuleCatalog.IsLicensed(activeModules, ModuleCatalog.OnlineBooking);
         var preIntakeFlags =
-            todayQueries is not null && appointments.Count > 0
+            todayQueries is not null && dayAppointments.Count > 0
                 ? await todayQueries.GetPreIntakeFlagsAsync(
                     clinicId,
-                    appointments.Select(x => x.Id).ToArray(),
+                    dayAppointments.Select(x => x.Id).ToArray(),
                     now,
                     onlineBookingLicensed,
                     ct
                 )
                 : null;
-        var agenda = Summarize(appointments, now, preIntakeFlags);
+        var agenda = Summarize(dayAppointments, now, preIntakeFlags);
         var attention = new List<TodayAttentionView>();
         var staff = role is "Admin" or "Reception";
 
@@ -60,11 +73,15 @@ public sealed class TodayService(
                 ? await todayQueries.CountPendingOnlineRequestsAsync(clinicId, ct)
                 : (await booking.ListPendingAsync(clinicId, ct)).Count;
             if (pendingCount > 0)
+            {
                 attention.Add(new TodayAttentionView("online-requests", pendingCount));
+            }
         }
 
         if (agenda.PendingConfirmation > 0)
+        {
             attention.Add(new TodayAttentionView("appointments-to-confirm", agenda.PendingConfirmation));
+        }
 
         if (role == "Admin" && ModuleCatalog.IsLicensed(activeModules, ModuleCatalog.Communications))
         {
@@ -72,21 +89,27 @@ public sealed class TodayService(
             // Failed, overdue and unknown messages all need a person; the dashboard does not choose.
             var problems = health.FailedLast24Hours + health.OverdueMessages + health.UnknownMessages;
             if (problems > 0)
+            {
                 attention.Add(new TodayAttentionView("communication-problems", problems));
+            }
         }
 
         if (staff)
         {
             var issueCount = todayQueries is not null
                 ? await todayQueries.CountXdContactIssuesAsync(clinicId, ct)
-                : (await clinic.XdContactIssuesAsync(clinicId, ct)).Count;
+                : (await xdCustomers.XdContactIssuesAsync(clinicId, ct)).Count;
             if (issueCount > 0)
+            {
                 attention.Add(new TodayAttentionView("xd-contacts", issueCount));
+            }
 
             // Opened=false is the truthful v1 signal: no float has been declared for today yet.
             var cashStatus = await cash.GetStatusAsync(clinicId, ct);
             if (!cashStatus.Opened)
+            {
                 attention.Add(new TodayAttentionView("cash-not-open", 1));
+            }
         }
 
         TodayExpiringPacks? expiringPacks = null;
@@ -100,7 +123,7 @@ public sealed class TodayService(
             );
         }
 
-        return new TodayView(date, workspace.TimeZone, now, agenda, attention, expiringPacks);
+        return new TodayView(date, workspaceView.TimeZone, now, agenda, attention, expiringPacks);
     }
 
     private static TodayAgendaView Summarize(
@@ -149,6 +172,8 @@ public sealed class TodayService(
         );
     }
 
-    private static DateTimeOffset StartOfDay(DateOnly date, TimeZoneInfo zone) =>
-        GabineteFlow.Domain.Rules.LocalDayStart(date, zone);
+    private static DateTimeOffset StartOfDay(DateOnly date, TimeZoneInfo zone)
+    {
+        return Rules.LocalDayStart(date, zone);
+    }
 }

@@ -10,14 +10,14 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Hosting;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Caching.Memory;
-using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Api.Public;
 
-/// <summary>The index.html used by the SPA, read from wwwroot when published. Tests and unpublished
-/// builds get a minimal skeleton so the same injection path is always exercised.</summary>
+/// <summary>
+///     The index.html used by the SPA, read from wwwroot when published. Tests and unpublished
+///     builds get a minimal skeleton so the same injection path is always exercised.
+/// </summary>
 public interface IPublicPageTemplate
 {
     string Read();
@@ -40,15 +40,20 @@ public sealed class WwwrootPublicPageTemplate(IWebHostEnvironment environment) :
         {
             var path = Path.Combine(root, "index.html");
             if (File.Exists(path))
+            {
                 return File.ReadAllText(path);
+            }
         }
+
         return Skeleton;
     }
 }
 
-/// <summary>Renders link-preview tags into the HTML served for the two anonymous Angular routes.
-/// Crawlers do not run JavaScript, so the tags must exist in the server response. Each route reads
-/// its own public DTO and follows the same access rules as its public API.</summary>
+/// <summary>
+///     Renders link-preview tags into the HTML served for the two anonymous Angular routes.
+///     Crawlers do not run JavaScript, so the tags must exist in the server response. Each route reads
+///     its own public DTO and follows the same access rules as its public API.
+/// </summary>
 public sealed class PublicPageMetadata(
     PublicBookingApplicationService booking,
     IPublicPageTemplate template,
@@ -59,10 +64,12 @@ public sealed class PublicPageMetadata(
 {
     private const int CacheSeconds = 30;
     private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(CacheSeconds);
+
     private static readonly Regex TitleTag = new(
         "<title\\b[^>]*>.*?</title>",
         RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant
     );
+
     private static readonly Regex StaffInstallTag = new(
         """<(?:link\b[^>]*?\srel\s*=\s*(?<quote>["']?)(?:manifest|apple-touch-icon|apple-touch-startup-image)\k<quote>|meta\b[^>]*?\sname\s*=\s*(?<quote>["']?)(?:apple-mobile-web-app-title|apple-mobile-web-app-capable|mobile-web-app-capable|apple-mobile-web-app-status-bar-style|application-name|theme-color|color-scheme)\k<quote>)(?=[\s/>])[^>]*>""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
@@ -73,8 +80,19 @@ public sealed class PublicPageMetadata(
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
     );
 
-    public IResult RenderPublicShell(HttpContext http) =>
-        HtmlResponse(http, Inject(template.Read(), "<title>GabineteFlow</title>"), StatusCodes.Status200OK);
+    private static readonly JsonSerializerOptions JsonLdOptions = new()
+    {
+        Encoder = JavaScriptEncoder.Default,
+    };
+
+    public IResult RenderPublicShell(HttpContext http)
+    {
+        return HtmlResponse(
+            http,
+            Inject(template.Read(), "<title>GabineteFlow</title>"),
+            StatusCodes.Status200OK
+        );
+    }
 
     internal static string NotFoundPage(string? knownSlug = null)
     {
@@ -94,18 +112,23 @@ public sealed class PublicPageMetadata(
         );
     }
 
-    /// <summary>Static fallback for the public page routes: a failed read must still answer HTML,
-    /// never problem+json, and carries no clinic data. Never cached, so the next request retries.</summary>
-    internal static string UnavailablePage() =>
-        StatusPage(
+    /// <summary>
+    ///     Static fallback for the public page routes: a failed read must still answer HTML,
+    ///     never problem+json, and carries no clinic data. Never cached, so the next request retries.
+    /// </summary>
+    internal static string UnavailablePage()
+    {
+        return StatusPage(
             "Serviço temporariamente indisponível",
             "Não foi possível carregar a página. Tente novamente dentro de momentos.",
             "",
             "Tentar novamente"
         );
+    }
 
-    private static string StatusPage(string title, string message, string actionHref, string actionLabel) =>
-        $$"""
+    private static string StatusPage(string title, string message, string actionHref, string actionLabel)
+    {
+        return $$"""
             <!doctype html>
             <html lang="pt-PT">
               <head>
@@ -209,6 +232,7 @@ public sealed class PublicPageMetadata(
               </body>
             </html>
             """;
+    }
 
     public async Task<IResult> RenderAsync(
         HttpContext http,
@@ -220,7 +244,9 @@ public sealed class PublicPageMetadata(
         var origin = $"{http.Request.Scheme}://{http.Request.Host}";
         var key = (Route: bookingPage ? "public-meta:m" : "public-meta:g", Slug: slug, Origin: origin);
         if (cache.TryGetValue(key, out CachedPage? hit) && hit is not null)
+        {
             return Respond(http, hit);
+        }
 
         CachedPage page;
         try
@@ -228,7 +254,7 @@ public sealed class PublicPageMetadata(
             if (bookingPage)
             {
                 var bookingDetails = await booking.GetPageAsync(slug, ct);
-                page = new(
+                page = new CachedPage(
                     false,
                     BuildHtml(
                         origin,
@@ -242,7 +268,7 @@ public sealed class PublicPageMetadata(
             else
             {
                 var home = await booking.GetHomeAsync(slug, ct);
-                page = new(
+                page = new CachedPage(
                     false,
                     BuildHtml(
                         origin,
@@ -253,7 +279,7 @@ public sealed class PublicPageMetadata(
                         home.CoverImageUrl,
                         home.Tagline,
                         home.Contacts,
-                        homepage: true
+                        true
                     )
                 );
             }
@@ -261,7 +287,7 @@ public sealed class PublicPageMetadata(
         catch (NotFoundException)
         {
             // Invalid, disabled or unlicensed address: no clinic data reaches the response.
-            page = new(true, NotFoundPage());
+            page = new CachedPage(true, NotFoundPage());
         }
         catch (Exception ex)
             when (ex is not OperationCanceledException || !http.RequestAborted.IsCancellationRequested)
@@ -270,6 +296,7 @@ public sealed class PublicPageMetadata(
             // visitor without the SPA. The fallback carries no clinic data and is not cached.
             return await UnavailableAsync(http, ex);
         }
+
         cache.Set(
             key,
             page,
@@ -278,28 +305,39 @@ public sealed class PublicPageMetadata(
         return Respond(http, page);
     }
 
-    public IResult RenderAccountShell(HttpContext http) =>
-        HtmlResponse(
+    public IResult RenderAccountShell(HttpContext http)
+    {
+        return HtmlResponse(
             http,
             Inject(template.Read(), "<title>Área de cliente · GabineteFlow</title>"),
             StatusCodes.Status200OK
         );
+    }
 
     /// <summary>Store chooser (/lojas): static link-preview tags, cached per origin like the clinic pages.</summary>
-    public IResult RenderStoresShell(HttpContext http) =>
-        RenderCached(http, "public-meta:lojas", origin => StoresHtml(origin));
+    public IResult RenderStoresShell(HttpContext http)
+    {
+        return RenderCached(http, "public-meta:lojas", origin => StoresHtml(origin));
+    }
 
-    /// <summary>Root (/): anonymous visitors are redirected client-side to the store chooser, so the
-    /// page shares the /lojas preview tags but keeps the staff install metadata.</summary>
-    public IResult RenderRootShell(HttpContext http) =>
-        RenderCached(http, "public-meta:raiz", origin => StoresHtml(origin, keepStaffInstall: true));
+    /// <summary>
+    ///     Root (/): anonymous visitors are redirected client-side to the store chooser, so the
+    ///     page shares the /lojas preview tags but keeps the staff install metadata.
+    /// </summary>
+    public IResult RenderRootShell(HttpContext http)
+    {
+        return RenderCached(http, "public-meta:raiz", origin => StoresHtml(origin, true));
+    }
 
     private IResult RenderCached(HttpContext http, string route, Func<string, string> html)
     {
         var origin = $"{http.Request.Scheme}://{http.Request.Host}";
         var key = (Route: route, Slug: "", Origin: origin);
         if (cache.TryGetValue(key, out CachedPage? hit) && hit is not null)
+        {
             return Respond(http, hit);
+        }
+
         var page = new CachedPage(false, html(origin));
         cache.Set(
             key,
@@ -360,7 +398,10 @@ public sealed class PublicPageMetadata(
         );
         http.Response.Headers.CacheControl = "no-store";
         if (transient)
+        {
             http.Response.Headers.RetryAfter = "1";
+        }
+
         return HtmlResponse(http, UnavailablePage(), status);
     }
 
@@ -378,7 +419,9 @@ public sealed class PublicPageMetadata(
     {
         const string contentType = "text/html; charset=utf-8";
         if (!HttpMethods.IsHead(http.Request.Method))
+        {
             return Results.Content(html, contentType, statusCode: statusCode);
+        }
 
         http.Response.ContentType = contentType;
         http.Response.ContentLength = Encoding.UTF8.GetByteCount(html);
@@ -445,6 +488,7 @@ public sealed class PublicPageMetadata(
                     .Append("<meta property=\"og:image:height\" content=\"675\" />");
             }
         }
+
         tags.Append("<meta name=\"twitter:card\" content=\"")
             .Append(image is null ? "summary" : "summary_large_image")
             .Append("\" />")
@@ -455,17 +499,24 @@ public sealed class PublicPageMetadata(
             .Append(description)
             .Append("\" />");
         if (image is not null)
+        {
             tags.Append("<meta name=\"twitter:image\" content=\"").Append(Encode(image)).Append("\" />");
+        }
+
         if (homepage)
+        {
             tags.Append("<script type=\"application/ld+json\">")
                 .Append(MedicalBusinessJsonLd(pageUrl, clinicName, image, contacts))
                 .Append("</script>");
+        }
 
         return Inject(template.Read(), tags.ToString());
     }
 
-    /// <summary>Local-search structured data for the public homepage. Contacts arrive already gated by
-    /// ShowContacts; the HTML-safe encoder makes a </script> breakout impossible.</summary>
+    /// <summary>
+    ///     Local-search structured data for the public homepage. Contacts arrive already gated by
+    ///     ShowContacts; the HTML-safe encoder makes a </script> breakout impossible.
+    /// </summary>
     private static string MedicalBusinessJsonLd(
         string pageUrl,
         string clinicName,
@@ -481,39 +532,58 @@ public sealed class PublicPageMetadata(
             ["url"] = pageUrl,
         };
         if (!string.IsNullOrWhiteSpace(image))
+        {
             business["image"] = image;
+        }
+
         if (Clean(contacts?.Phone) is { } phone)
+        {
             business["telephone"] = phone;
+        }
+
         if (Clean(contacts?.Email) is { } email)
+        {
             business["email"] = email;
+        }
+
         if (contacts is not null)
         {
             var address = new JsonObject { ["@type"] = "PostalAddress" };
             if (Clean(contacts.AddressLine) is { } street)
+            {
                 address["streetAddress"] = street;
+            }
+
             if (Clean(contacts.PostalCode) is { } postalCode)
+            {
                 address["postalCode"] = postalCode;
+            }
+
             if (Clean(contacts.City) is { } city)
+            {
                 address["addressLocality"] = city;
+            }
+
             if (address.Count > 1)
             {
                 address["addressCountry"] = "PT";
                 business["address"] = address;
             }
         }
+
         return JsonSerializer.Serialize(business, JsonLdOptions);
     }
 
-    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    private static readonly JsonSerializerOptions JsonLdOptions = new()
+    private static string? Clean(string? value)
     {
-        Encoder = JavaScriptEncoder.Default,
-    };
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    }
 
-    /// <summary>Replaces the SPA title and prepends the tags before &lt;/head&gt;, keeping the
-    /// published index.html shell (scripts, styles and root element) intact. Staff install tags are
-    /// dropped unless the page is also the staff entry point (root).</summary>
+    /// <summary>
+    ///     Replaces the SPA title and prepends the tags before &lt;/head&gt;, keeping the
+    ///     published index.html shell (scripts, styles and root element) intact. Staff install tags are
+    ///     dropped unless the page is also the staff entry point (root).
+    /// </summary>
     internal static string Inject(string html, string tags, bool keepStaffInstall = false)
     {
         var cleaned = keepStaffInstall ? html : StaffInstallTag.Replace(html, string.Empty);
@@ -525,6 +595,7 @@ public sealed class PublicPageMetadata(
             );
             tags += """<meta name="theme-color" content="#244f46" />""";
         }
+
         var withoutTitle = TitleTag.Replace(cleaned, string.Empty);
         var index = withoutTitle.LastIndexOf("</head>", StringComparison.OrdinalIgnoreCase);
         return index < 0 ? withoutTitle + tags : withoutTitle.Insert(index, tags);
@@ -539,29 +610,41 @@ public sealed class PublicPageMetadata(
     {
         intro = intro?.Trim();
         if (!string.IsNullOrEmpty(intro))
+        {
             return intro;
+        }
+
         tagline = tagline?.Trim();
         if (!string.IsNullOrEmpty(tagline))
+        {
             return tagline;
+        }
+
         about = about?.Trim();
         if (!string.IsNullOrEmpty(about))
         {
             var flat = Regex.Replace(about, "\\s+", " ").Trim();
             return flat.Length <= 160 ? flat : flat[..160];
         }
+
         return $"Consulte os serviços, a equipa e os contactos de {clinicName}.";
     }
 
-    private static string? PublishedImage(string origin, IReadOnlyList<PublicPractitioner> team) =>
-        AbsoluteImage(
+    private static string? PublishedImage(string origin, IReadOnlyList<PublicPractitioner> team)
+    {
+        return AbsoluteImage(
             origin,
             team.Select(p => p.ImageUrl).FirstOrDefault(url => !string.IsNullOrWhiteSpace(url))
         );
+    }
 
     private static string? AbsoluteImage(string origin, string? relative)
     {
         if (relative is null)
+        {
             return null;
+        }
+
         try
         {
             var absolute = new Uri(new Uri(origin), relative);
@@ -579,7 +662,10 @@ public sealed class PublicPageMetadata(
         return $"{origin}{path}{Uri.EscapeDataString(slug)}";
     }
 
-    private static string Encode(string value) => WebUtility.HtmlEncode(value ?? string.Empty);
+    private static string Encode(string value)
+    {
+        return WebUtility.HtmlEncode(value ?? string.Empty);
+    }
 
     private sealed record CachedPage(bool NotFound, string Html);
 }

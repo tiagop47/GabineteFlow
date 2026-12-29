@@ -19,8 +19,10 @@ public sealed class EquipmentController(
 {
     [HttpGet]
     [Authorize(Policy = "Admin")]
-    public async Task<ActionResult<IReadOnlyList<EquipmentView>>> List(CancellationToken ct) =>
-        Ok(await equipment.ListAsync(context.ClinicId, ct));
+    public async Task<ActionResult<IReadOnlyList<EquipmentView>>> List(CancellationToken ct)
+    {
+        return Ok(await equipment.ListAsync(context.ClinicId, ct));
+    }
 
     [HttpPost]
     [Authorize(Policy = "Admin")]
@@ -36,7 +38,10 @@ public sealed class EquipmentController(
         Guid id,
         UpdateEquipment request,
         CancellationToken ct
-    ) => Ok(await equipment.UpdateAsync(context, id, request, ct));
+    )
+    {
+        return Ok(await equipment.UpdateAsync(context, id, request, ct));
+    }
 
     [HttpGet("utilization")]
     [Authorize(Policy = "Admin")]
@@ -47,8 +52,10 @@ public sealed class EquipmentController(
         return Ok(await utilization.GetAsync(context.ClinicId, period, ct));
     }
 
-    /// <summary>Live machine board for reception (patient names included, staff-only). Employees need the
-    /// team agenda permission; the billed-only variant keeps colleagues' sessions as occupation only.</summary>
+    /// <summary>
+    ///     Live machine board for reception (patient names included, staff-only). Employees need the
+    ///     team agenda permission; the billed-only variant keeps colleagues' sessions as occupation only.
+    /// </summary>
     [HttpGet("board")]
     [EmployeeAccess(EmployeeOperation.ReadTeamAgenda)]
     public async Task<ActionResult<EquipmentBoard>> Board(

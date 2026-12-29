@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -64,7 +65,10 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
         );
         Assert.True(results.Count(response => response.StatusCode == HttpStatusCode.Conflict) == 4, outcomes);
         foreach (var response in results)
+        {
             response.Dispose();
+        }
+
         var details = await secondClient.GetFromJsonAsync<JsonElement>(
             $"/api/appointments/{appointment}?enrichXd=false"
         );
@@ -148,6 +152,7 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
                 "ALTER TABLE \"CashMovements\" DROP CONSTRAINT \"test_payment_rollback\""
             );
         }
+
         using var retry = await Send(
             client,
             "/api/cash-register/movements",
@@ -186,8 +191,8 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
                 .Select(index =>
                     CashMovement.Create(
                         fixture.ClinicId,
-                        GabineteFlow.Domain.Enums.CashMovementType.Income,
-                        GabineteFlow.Domain.Enums.PaymentMethod.Cash,
+                        Domain.Enums.CashMovementType.Income,
+                        Domain.Enums.PaymentMethod.Cash,
                         35,
                         "Legacy receipt",
                         "legacy-operator",
@@ -198,7 +203,7 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
                 )
         );
         await db.SaveChangesAsync();
-        var migration = new GabineteFlow.Infrastructure.Migrations.AppointmentPaymentRecorded();
+        var migration = new Infrastructure.Migrations.AppointmentPaymentRecorded();
         var backfill = migration
             .UpOperations.OfType<Microsoft.EntityFrameworkCore.Migrations.Operations.SqlOperation>()
             .Single()
@@ -254,8 +259,12 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
         );
     }
 
-    private static async Task<string> Csrf(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf")).GetProperty("token").GetString()!;
+    private static async Task<string> Csrf(HttpClient client)
+    {
+        return (await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf"))
+            .GetProperty("token")
+            .GetString()!;
+    }
 
     private static async Task<HttpResponseMessage> Send(
         HttpClient client,
@@ -272,9 +281,15 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
         };
         request.Headers.Add("X-CSRF-TOKEN", await Csrf(client));
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version is not null)
+        {
             request.Headers.Add("If-Match", version);
+        }
+
         return await client.SendAsync(request);
     }
 
@@ -315,14 +330,16 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
         return (client, patient, service, practitioner);
     }
 
-    private static object Booking(Guid patient, Guid service, Guid practitioner, string? start = null) =>
-        new
+    private static object Booking(Guid patient, Guid service, Guid practitioner, string? start = null)
+    {
+        return new
         {
             patientId = patient,
             serviceId = service,
             practitionerId = practitioner,
             startsAt = start ?? "2026-10-02T15:00:00+01:00",
         };
+    }
 
     [PostgresFact]
     public async Task Anonymous_and_csrf_are_enforced()
@@ -391,9 +408,14 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
                 await db.AuditEntries.AnyAsync(x => x.ResourceId == id && x.Action == "Appointment.Created")
             );
         }
+
         await using var restarted = new TestFactory(fixture.Connection, fixture.ClinicId, fixture.Xd);
         using var freshClient = restarted.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         Assert.Equal(
             HttpStatusCode.NoContent,
@@ -523,7 +545,9 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
             )
         );
         foreach (var response in results)
+        {
             response.Dispose();
+        }
     }
 
     [PostgresFact]
@@ -547,7 +571,9 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
         Assert.Single(results, x => x.StatusCode == HttpStatusCode.OK);
         Assert.Single(results, x => x.StatusCode == HttpStatusCode.PreconditionFailed);
         foreach (var response in results)
+        {
             response.Dispose();
+        }
     }
 
     [PostgresFact]
@@ -577,6 +603,7 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
             ids.Add((await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
             response.Dispose();
         }
+
         var appointmentId = Assert.Single(ids.Distinct());
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -643,7 +670,9 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.Single(await db.Appointments.Where(x => x.PatientId == s.Patient).ToListAsync());
         foreach (var result in results)
+        {
             result.Dispose();
+        }
     }
 
     [PostgresFact]
@@ -687,10 +716,11 @@ public sealed partial class ApiTests(PostgresFixture fixture) : IClassFixture<Po
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.Clinics.Add(new(otherClinic, "Outro"));
+            db.Clinics.Add(new Clinic(otherClinic, "Outro"));
             db.Patients.Add(patient);
             await db.SaveChangesAsync();
         }
+
         Assert.Equal(
             HttpStatusCode.NotFound,
             (await client.GetAsync($"/api/patients/{patient.Id}")).StatusCode

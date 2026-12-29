@@ -1,7 +1,9 @@
 namespace GabineteFlow.Api.Middleware;
 
-/// <summary>Browser hardening for the SPA and the API: no framing, no third-party scripts,
-/// no plugins. Styles allow inline because Angular injects component styles at runtime.</summary>
+/// <summary>
+///     Browser hardening for the SPA and the API: no framing, no third-party scripts,
+///     no plugins. Styles allow inline because Angular injects component styles at runtime.
+/// </summary>
 public static class SecurityHeaders
 {
     public const string ContentSecurityPolicy =
@@ -11,8 +13,9 @@ public static class SecurityHeaders
     public static IApplicationBuilder UseSecurityHeaders(
         this IApplicationBuilder app,
         string contentSecurityPolicy = ContentSecurityPolicy
-    ) =>
-        app.Use(
+    )
+    {
+        return app.Use(
             async (http, next) =>
             {
                 var headers = http.Response.Headers;
@@ -26,4 +29,5 @@ public static class SecurityHeaders
                 await next();
             }
         );
+    }
 }

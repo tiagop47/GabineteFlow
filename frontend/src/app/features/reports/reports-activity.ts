@@ -16,6 +16,7 @@ import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { today, weekStart } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
+import { euros } from '../../core/format';
 import { ActivityReport } from '../../core/models';
 import { UiAlert, UiButton, UiCard, UiSkeleton } from '../../shared/ui/primitives';
 
@@ -39,6 +40,11 @@ export class ReportsActivity implements OnInit {
   private readonly api = inject(ClinicApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
+  protected readonly euros = euros;
+
+  protected averagePrice(revenue: number, count: number): string {
+    return euros(count > 0 ? revenue / count : 0);
+  }
 
   private readonly initialDate = today(this.session.timeZone());
   protected readonly actFrom = signal<string>(

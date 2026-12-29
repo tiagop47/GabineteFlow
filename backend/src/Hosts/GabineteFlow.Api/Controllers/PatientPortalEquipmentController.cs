@@ -31,7 +31,9 @@ public sealed class PatientPortalEquipmentController(
             || string.IsNullOrWhiteSpace(ownerId)
             || string.IsNullOrWhiteSpace(verifiedEmail)
         )
+        {
             return Unauthorized();
+        }
 
         return Ok(await service.ListAsync(target, ownerId, verifiedEmail, ct));
     }

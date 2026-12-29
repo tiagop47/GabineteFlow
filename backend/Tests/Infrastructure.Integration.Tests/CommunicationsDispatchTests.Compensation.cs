@@ -38,7 +38,9 @@ public sealed partial class CommunicationsDispatchTests
             );
             await using var ownedFactory = factory;
             failure.MessageId = reminder.Id;
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+            );
             using var worker = NewWorker(factory.Services, clock);
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             var pending = await ReadSmsAsync(factory.Services, reminder.Id);
@@ -90,7 +92,9 @@ public sealed partial class CommunicationsDispatchTests
             await db.SaveChangesAsync();
             clock.Now = clock.Now.AddSeconds(1);
             failure.MessageId = reminder.Id;
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+            );
             var logger = new RecordingLogger();
             using var worker = NewWorker(factory.Services, clock, logger);
 
@@ -112,7 +116,7 @@ public sealed partial class CommunicationsDispatchTests
 
             failure.MessageId = Guid.Empty;
             clock.Now = pending.NextAttemptAt;
-            sms.Results.Enqueue(new(DeliveryOutcome.Accepted, "fixture-reminder"));
+            sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.Accepted, "fixture-reminder"));
             using var restartedWorker = NewWorker(factory.Services, clock);
 
             Assert.Equal(1, await restartedWorker.ProcessBatchAsync(default));
@@ -137,7 +141,9 @@ public sealed partial class CommunicationsDispatchTests
             );
             await using var ownedFactory = factory;
             failure.MessageId = reminder.Id;
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+            );
             using var worker = NewWorker(factory.Services, clock);
 
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
@@ -163,7 +169,7 @@ public sealed partial class CommunicationsDispatchTests
 
             failure.MessageId = Guid.Empty;
             clock.Now = pending.NextAttemptAt;
-            sms.Results.Enqueue(new(DeliveryOutcome.Accepted, "fixture-legacy-retry"));
+            sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.Accepted, "fixture-legacy-retry"));
             using var restartedWorker = NewWorker(factory.Services, clock);
 
             Assert.Equal(1, await restartedWorker.ProcessBatchAsync(default));
@@ -195,7 +201,9 @@ public sealed partial class CommunicationsDispatchTests
             using var worker = NewWorker(factory.Services, clock);
             await worker.ReconcileWalletRefundsAsync(default);
             var balance = await credits.BalanceAsync(organization, default);
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+            );
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             Assert.True(await credits.BalanceAsync(organization, default) < balance);
 
@@ -211,16 +219,20 @@ public sealed partial class CommunicationsDispatchTests
             var services = factory.Services;
             var config = services.GetRequiredService<SmsAccountConfiguration>();
             var runtime = switchedToProviderBalance
-                ? new SmsAccountConfiguration(config.Baseline, storedAccounts: false, singleAccount: true)
+                ? new SmsAccountConfiguration(config.Baseline, false, true)
                 : config;
-            OutboxProcessor Restart() =>
-                new(
+
+            OutboxProcessor Restart()
+            {
+                return new OutboxProcessor(
                     services.GetRequiredService<IServiceScopeFactory>(),
                     services.GetRequiredService<IDeliveryGate>(),
                     clock,
                     runtime,
                     NullLogger<OutboxProcessor>.Instance
                 );
+            }
+
             clock.Now = clock.Now.AddDays(181);
             var retention = new OutboxRetention(
                 services.GetRequiredService<IServiceScopeFactory>(),
@@ -263,7 +275,9 @@ public sealed partial class CommunicationsDispatchTests
             using var worker = NewWorker(factory.Services, clock);
             await worker.ReconcileWalletRefundsAsync(default);
             var balance = await credits.BalanceAsync(organization, default);
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+            );
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             Assert.True(await credits.BalanceAsync(organization, default) < balance);
 
@@ -320,7 +334,7 @@ public sealed partial class CommunicationsDispatchTests
             var (factory, sms, clock, organization, reminder) = await ReminderDueAsync("+351912000899");
             await using var ownedFactory = factory;
             using var worker = NewWorker(factory.Services, clock);
-            sms.Results.Enqueue(new(DeliveryOutcome.Unknown, ErrorCode: "usendit_timeout"));
+            sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_timeout"));
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             var submitted = await ReadSmsAsync(factory.Services, reminder.Id);
             Assert.True(submitted.Status == OutboxMessageStatus.Unknown, submitted.LastError);
@@ -363,7 +377,9 @@ public sealed partial class CommunicationsDispatchTests
             using var worker = NewWorker(factory.Services, clock);
             await worker.ReconcileWalletRefundsAsync(default);
             var balance = await credits.BalanceAsync(organization, default);
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+            );
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             Assert.True(await credits.BalanceAsync(organization, default) < balance);
 
@@ -380,11 +396,7 @@ public sealed partial class CommunicationsDispatchTests
             var gateOff = new Mock<IDeliveryGate>();
             gateOff.SetupGet(x => x.SendingEnabled).Returns(false);
             var config = factory.Services.GetRequiredService<SmsAccountConfiguration>();
-            var legacyOff = new SmsAccountConfiguration(
-                config.Baseline,
-                storedAccounts: false,
-                singleAccount: false
-            );
+            var legacyOff = new SmsAccountConfiguration(config.Baseline, false, false);
             using var offWorker = new OutboxProcessor(
                 factory.Services.GetRequiredService<IServiceScopeFactory>(),
                 gateOff.Object,
@@ -412,7 +424,7 @@ public sealed partial class CommunicationsDispatchTests
                 }
             );
             await using var ownedFactory = factory;
-            sms.Results.Enqueue(new(DeliveryOutcome.Rejected, ErrorCode: "usendit_http_400"));
+            sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "usendit_http_400"));
 
             var worker = factory.Services.GetRequiredService<OutboxProcessor>();
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
@@ -450,7 +462,10 @@ public sealed partial class CommunicationsDispatchTests
                     command.CommandText.Contains("DELETE FROM communications.send_quota_usage")
                     && command.Parameters.Cast<DbParameter>().Any(x => Equals(x.Value, MessageId))
                 )
+                {
                     throw new InvalidOperationException(PrivateText, new ArgumentException(PrivateText));
+                }
+
                 return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
             }
         }

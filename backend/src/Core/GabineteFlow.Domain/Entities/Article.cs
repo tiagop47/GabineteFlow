@@ -4,9 +4,9 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Domain.Entities;
 
 /// <summary>
-/// Something sold at the till. The price includes VAT. An article imported from the XD follows the XD
-/// for its commercial data; the clinic only chooses whether to offer it. Articles are deactivated, never
-/// deleted: sales keep their own copy of what was sold.
+///     Something sold at the till. The price includes VAT. An article imported from the XD follows the XD
+///     for its commercial data; the clinic only chooses whether to offer it. Articles are deactivated, never
+///     deleted: sales keep their own copy of what was sold.
 /// </summary>
 public sealed class Article : ClinicEntity
 {
@@ -24,7 +24,24 @@ public sealed class Article : ClinicEntity
         Guid? familyId = null,
         string? code = null
     )
-        : base(clinicId) => Apply(name, price, taxRate, kind, familyId, code);
+        : base(clinicId)
+    {
+        Apply(name, price, taxRate, kind, familyId, code);
+    }
+
+    public int Version { get; private set; } = 1;
+    public string? Code { get; private set; }
+    public string Name { get; private set; } = "";
+    public ArticleKind Kind { get; private set; }
+    public decimal Price { get; private set; }
+    public decimal TaxRate { get; private set; }
+    public Guid? FamilyId { get; private set; }
+    public bool Active { get; private set; } = true;
+    public string? XdItemKey { get; private set; }
+    public bool DiscontinuedInXd { get; private set; }
+
+    /// <summary>A zero price means "not priced yet", never "free": gifts need an explicit decision.</summary>
+    public bool Sellable => Active && !DiscontinuedInXd && Price > 0;
 
     public static Article FromXd(
         Guid clinicId,
@@ -45,20 +62,6 @@ public sealed class Article : ClinicEntity
         };
     }
 
-    public int Version { get; private set; } = 1;
-    public string? Code { get; private set; }
-    public string Name { get; private set; } = "";
-    public ArticleKind Kind { get; private set; }
-    public decimal Price { get; private set; }
-    public decimal TaxRate { get; private set; }
-    public Guid? FamilyId { get; private set; }
-    public bool Active { get; private set; } = true;
-    public string? XdItemKey { get; private set; }
-    public bool DiscontinuedInXd { get; private set; }
-
-    /// <summary>A zero price means "not priced yet", never "free": gifts need an explicit decision.</summary>
-    public bool Sellable => Active && !DiscontinuedInXd && Price > 0;
-
     public void Update(
         string name,
         decimal price,
@@ -69,7 +72,10 @@ public sealed class Article : ClinicEntity
     )
     {
         if (XdItemKey is not null)
+        {
             throw new ConflictException("Este artigo vem do XD: altere-o no XD.");
+        }
+
         Apply(name, price, taxRate, kind, familyId, code);
         Version++;
     }
@@ -88,7 +94,10 @@ public sealed class Article : ClinicEntity
         Apply(name, price, taxRate, kind, familyId, Code);
         DiscontinuedInXd = discontinued;
         if (before == (Name, Price, TaxRate, Kind, FamilyId, DiscontinuedInXd))
+        {
             return false;
+        }
+
         Version++;
         return true;
     }
@@ -96,7 +105,10 @@ public sealed class Article : ClinicEntity
     public void SetActive(bool active)
     {
         if (Active == active)
+        {
             return;
+        }
+
         Active = active;
         Version++;
     }
@@ -111,7 +123,10 @@ public sealed class Article : ClinicEntity
     )
     {
         if (!Enum.IsDefined(kind))
+        {
             throw new DomainException("Indique se o artigo é um produto ou um serviço.");
+        }
+
         Rules.Price(price);
         Rules.TaxRate(taxRate);
         Name = Rules.Text(name, MaxNameLength, "Artigo");

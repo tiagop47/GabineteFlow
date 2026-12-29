@@ -51,10 +51,12 @@ public sealed class SupportContactRulesTests
         string name,
         string? email,
         string? schedule
-    ) =>
+    )
+    {
         Assert.Throws<AdminDomainException>(() =>
             Company().UpdateSupportContact(name, null, null, email, schedule)
         );
+    }
 
     [Fact]
     public void Text_is_trimmed_bounded_and_cleared_when_every_field_is_empty()
@@ -85,6 +87,8 @@ public sealed class SupportContactRulesTests
         Assert.Equal(3, organization.Version);
     }
 
-    private static Organization Company() =>
-        new(Guid.NewGuid(), "Empresa de teste", null, null, DateTimeOffset.UtcNow);
+    private static Organization Company()
+    {
+        return new Organization(Guid.NewGuid(), "Empresa de teste", null, null, DateTimeOffset.UtcNow);
+    }
 }

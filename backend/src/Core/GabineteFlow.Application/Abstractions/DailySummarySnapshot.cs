@@ -2,7 +2,7 @@ using GabineteFlow.Domain.Enums;
 
 namespace GabineteFlow.Application.Abstractions;
 
-/// <summary>Raw rows behind <see cref="Dtos.DailySummaryReport"/>, read in one RepeatableRead snapshot.</summary>
+/// <summary>Raw rows behind <see cref="Dtos.DailySummaryReport" />, read in one RepeatableRead snapshot.</summary>
 public sealed record DailySummaryMovementRow(
     Guid Id,
     Guid? AppointmentId,

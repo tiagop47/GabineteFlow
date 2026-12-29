@@ -7,7 +7,9 @@ public sealed class PlatformAdministrator
     public string Username { get; set; } = "";
     public string NormalizedUsername { get; set; } = "";
     public string PasswordHash { get; set; } = "";
+
     public string SecurityStamp { get; set; } = Guid.NewGuid().ToString("N");
+
     public bool Active { get; set; } = true;
     public int AccessFailedCount { get; set; }
     public DateTimeOffset? LockoutEnd { get; set; }

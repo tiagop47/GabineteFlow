@@ -2,7 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Subject, of, throwError, type Observable } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
-import { Patient } from '../../core/models';
+import { Session } from '../../core/auth';
+import { Patient, User } from '../../core/models';
 import { PatientEditor } from './patient-editor';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
@@ -163,6 +164,83 @@ describe('Data de nascimento na ficha', () => {
     expect(api.updatePatient.mock.calls[0][1]).toHaveProperty('birthDate', null);
   });
 
+  it('não bloqueia outros campos quando a data de nascimento do servidor ainda é hoje noutro fuso', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 2026-12-29T00:30Z já é 2026-12-29 em Lisboa mas ainda 2026-12-28 nos Açores (UTC-1).
+    vi.setSystemTime(new Date('2026-12-29T00:30:00Z'));
+    try {
+      const azores: User = {
+        id: 'user',
+        name: 'Utilizador',
+        roles: ['Reception'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Atlantic/Azores',
+        activeModules: ['Core'],
+        capabilities: [],
+      };
+      const { fixture, api, component } = await setup({
+        ...record,
+        birthDate: '2026-12-29',
+        birthDateReadOnly: false,
+      });
+      TestBed.inject(Session).user.set(azores);
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      const control = component['form'].controls.birthDate;
+      expect(control.hasError('futureDate')).toBe(false);
+
+      edit(host, 'phone', '912000703');
+      await component.submit();
+      expect(api.updatePatient).toHaveBeenCalledOnce();
+      const payload = api.updatePatient.mock.calls[0][1];
+      expect(payload).toMatchObject({ phone: '+351912000703' });
+      expect(payload).not.toHaveProperty('birthDate');
+
+      control.setValue('');
+      await component.submit();
+      expect(api.updatePatient).toHaveBeenCalledTimes(2);
+      expect(api.updatePatient.mock.calls[1][1]).toHaveProperty('birthDate', null);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it('continua a validar a data de nascimento quando o valor muda de facto noutro fuso', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-29T00:30:00Z'));
+    try {
+      const azores: User = {
+        id: 'user',
+        name: 'Utilizador',
+        roles: ['Reception'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Atlantic/Azores',
+        activeModules: ['Core'],
+        capabilities: [],
+      };
+      const { api, component } = await setup({
+        ...record,
+        birthDate: '2026-12-28',
+        birthDateReadOnly: false,
+      });
+      TestBed.inject(Session).user.set(azores);
+      const control = component['form'].controls.birthDate;
+
+      control.setValue('2000-01-01');
+      expect(control.hasError('futureDate')).toBe(false);
+      control.setValue('2026-12-29');
+      expect(control.hasError('futureDate')).toBe(true);
+      await component.submit();
+      expect(api.updatePatient).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
   it('bloqueia a submissão enquanto a marcação inicial carrega e envia a versão atualizada do servidor', async () => {
     const pending = new Subject<Patient>();
     const { fixture, api, component } = await setup(record, pending);
@@ -200,9 +278,10 @@ describe('Data de nascimento na ficha', () => {
         name: 'Nome que editei',
         phone: '+447700900123',
         email: 'outro@example.test',
-        birthDate: '1988-04-12',
       }),
     );
+    // A data veio do servidor e não foi alterada: não é reenviada no update.
+    expect(api.updatePatient.mock.calls[0][1]).not.toHaveProperty('birthDate');
   });
 
   it.each([
@@ -388,6 +467,61 @@ describe('Erros de validação no editor', () => {
     ]);
     expect(document.activeElement).toBe(date);
     expect(api.createPatient).not.toHaveBeenCalled();
+  });
+
+  it('compara a data de nascimento com o dia do gabinete e não com UTC', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 2026-12-29T00:30Z ainda é 2026-12-28 às 23:30 nos Açores (UTC-1).
+    vi.setSystemTime(new Date('2026-12-29T00:30:00Z'));
+    try {
+      const azores: User = {
+        id: 'user',
+        name: 'Utilizador',
+        roles: ['Reception'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Atlantic/Azores',
+        activeModules: ['Core'],
+        capabilities: [],
+      };
+      const { component } = await setup();
+      TestBed.inject(Session).user.set(azores);
+      const control = component['form'].controls.birthDate;
+
+      control.setValue('2026-12-28');
+      expect(control.hasError('futureDate')).toBe(false);
+      control.setValue('2026-12-29');
+      expect(control.hasError('futureDate')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('atravessa a meia-noite do gabinete e revalida a data sem a reintroduzir', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    // 2026-07-14T22:30Z são 23:30 em Lisboa (UTC+1): falta meia hora para o dia do gabinete virar.
+    vi.setSystemTime(new Date('2026-07-14T22:30:00Z'));
+    try {
+      const { component, fixture } = await setup();
+      expect(component['today']()).toBe('2026-07-14');
+      const control = component['form'].controls.birthDate;
+      control.setValue('2026-07-15');
+      fixture.detectChanges();
+      expect(control.hasError('futureDate')).toBe(true);
+
+      vi.advanceTimersByTime(31 * 60_000);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(component['today']()).toBe('2026-07-15');
+      expect(control.value).toBe('2026-07-15');
+      expect(control.hasError('futureDate')).toBe(false);
+      expect(control.touched).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 
   it('gera ids únicos por instância para os erros', async () => {

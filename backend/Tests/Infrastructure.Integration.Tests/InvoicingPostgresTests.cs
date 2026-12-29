@@ -18,17 +18,25 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
     {
         private DateTimeOffset now = new(2033, 5, 1, 12, 0, 0, TimeSpan.Zero);
 
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
 
-        public void Advance(int minutes) => now = now.AddMinutes(minutes);
+        public void Advance(int minutes)
+        {
+            now = now.AddMinutes(minutes);
+        }
     }
 
     private sealed class Licence : IInvoicingLicensing
     {
         public bool Active { get; set; } = true;
 
-        public Task<bool> HasModuleAsync(Guid organizationId, string module, CancellationToken ct) =>
-            Task.FromResult(Active && module == ModuleCatalog.Invoicing);
+        public Task<bool> HasModuleAsync(Guid organizationId, string module, CancellationToken ct)
+        {
+            return Task.FromResult(Active && module == ModuleCatalog.Invoicing);
+        }
     }
 
     private readonly Clock clock = new();
@@ -37,22 +45,29 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
     private readonly InvoicingWakeup wakeup = new();
     private static readonly TimeSpan BarrierTimeout = TimeSpan.FromSeconds(15);
 
-    private ApplicationDbContext AppDb(string? connection = null) =>
-        new(
+    private ApplicationDbContext AppDb(string? connection = null)
+    {
+        return new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql(connection ?? fixture.Connection)
                 .Options
         );
+    }
 
     private sealed class TestDatabase(ApplicationDbContext db) : IInvoicingDatabase
     {
         public DbContext Context => db;
     }
 
-    private FiscalPlanner Planner(ApplicationDbContext db) => new(new TestDatabase(db), licence, wakeup);
+    private FiscalPlanner Planner(ApplicationDbContext db)
+    {
+        return new FiscalPlanner(new TestDatabase(db), licence, wakeup);
+    }
 
-    private FiscalProcessor Processor(ApplicationDbContext db) =>
-        new(new TestDatabase(db), licence, clock, provider);
+    private FiscalProcessor Processor(ApplicationDbContext db)
+    {
+        return new FiscalProcessor(new TestDatabase(db), licence, clock, provider);
+    }
 
     private ClinicContext Context => new(fixture.ClinicId, "fiscal-test");
 
@@ -69,6 +84,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             settings = new InvoicingSettings { OrganizationId = organization };
             db.Add(settings);
         }
+
         settings.Active = true;
         settings.Paused = paused;
         settings.AutomaticRedraft = autoRedraft;
@@ -97,11 +113,11 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         var clinic = new ClinicRepository(db, clock);
         var article = await sales.AddArticleAsync(
             Context,
-            new($"Artigo {key}", 20m, 23m, ArticleKind.Product),
+            new CreateArticle($"Artigo {key}", 20m, 23m, ArticleKind.Product),
             default
         );
         var service = new SalesService(sales, clinic, clock);
-        var request = new CreateSale(PaymentMethod.Card, [new(article.Id, 1)]);
+        var request = new CreateSale(PaymentMethod.Card, [new SaleItem(article.Id, 1)]);
         var first = await service.SellAsync(Context, request, key, default);
         Assert.False(first.Replayed);
         if (replay)
@@ -116,6 +132,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             Assert.True(reused.Replayed);
             Assert.Equal(first.Sale.Id, reused.Sale.Id);
         }
+
         return first.Sale.Id;
     }
 
@@ -141,7 +158,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             sale,
             "Devolução integral",
             clock.GetUtcNow(),
-            new(2033, 5, 1),
+            new DateOnly(2033, 5, 1),
             default
         );
     }
@@ -159,6 +176,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
                 entered.SetResult();
                 await release.Task.WaitAsync(ct);
             }
+
             return null;
         };
         var first = TickAsync();
@@ -211,6 +229,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
                 entered.SetResult();
                 await Task.Delay(Timeout.InfiniteTimeSpan, ct);
             }
+
             return null;
         };
         var first = TickAsync(abandoned.Token);
@@ -254,6 +273,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             Assert.True(await TickAsync());
             Assert.Equal(FiscalState.DraftUnknown, (await ReadAsync(source)).State);
         }
+
         Assert.Equal(1, provider.Count(FiscalProviderOperation.Insert));
         Assert.Equal(0, provider.Count(FiscalProviderOperation.Close));
     }
@@ -332,6 +352,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
                 entered.SetResult();
                 await release.Task.WaitAsync(ct);
             }
+
             return null;
         };
         var closing = TickAsync();
@@ -397,7 +418,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             unknown.Scope,
             reference,
             unknown.Payload,
-            new(2033, 5, 1),
+            new DateOnly(2033, 5, 1),
             default
         );
         Assert.NotEqual(current.ProviderDocumentId, orphan.Value);
@@ -407,7 +428,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
                 unknown.Scope,
                 orphan.Value,
                 unknown.Payload,
-                new(2033, 5, 1),
+                new DateOnly(2033, 5, 1),
                 default
             );
             Assert.Equal(FiscalProviderOutcome.Success, external.Outcome);
@@ -450,7 +471,10 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         provider.After = (op, _) =>
         {
             if (op == FiscalProviderOperation.Insert)
+            {
                 clock.Advance(16);
+            }
+
             return Task.FromResult<FiscalProviderOutcome?>(null);
         };
         Assert.True(await TickAsync());
@@ -474,7 +498,10 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         await owner.OpenAsync();
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(directory.FullName, "GabineteFlow.slnx")))
+        {
             directory = directory.Parent ?? throw new InvalidOperationException("Repository root not found.");
+        }
+
         var grants = await File.ReadAllTextAsync(
             Path.Combine(directory.FullName, "deploy/vps/app-runtime-role.sql")
         );
@@ -482,17 +509,19 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         await using (
             var command = new NpgsqlCommand(
                 $"""
-                CREATE ROLE "{role}" LOGIN PASSWORD '{password}' NOSUPERUSER NOBYPASSRLS;
-                {grants[firstGrant..].Replace(
-                    "gabineteflow_runtime",
-                    $"\"{role}\"",
-                    StringComparison.Ordinal
-                )}
-                """,
+                 CREATE ROLE "{role}" LOGIN PASSWORD '{password}' NOSUPERUSER NOBYPASSRLS;
+                 {grants[firstGrant..].Replace(
+                     "gabineteflow_runtime",
+                     $"\"{role}\"",
+                     StringComparison.Ordinal
+                 )}
+                 """,
                 owner
             )
         )
+        {
             await command.ExecuteNonQueryAsync();
+        }
 
         try
         {
@@ -506,7 +535,9 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             var paid = await PayAsync(organization, runtime);
             Assert.Equal(FiscalDocumentType.InvoiceReceipt, (await ReadAsync(paid)).DocumentType);
             for (var i = 0; i < 4; i++)
+            {
                 Assert.True(await TickAsync(connection: runtime));
+            }
 
             Assert.Equal(FiscalState.Issued, (await ReadAsync(paid)).State);
             await VoidAsync(sale, runtime);
@@ -571,8 +602,8 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             "Pagamento sintético",
             Context.ActorId,
             now,
-            appointmentId: appointment.Id,
-            patientId: patient.Id
+            appointment.Id,
+            patient.Id
         );
         await clinic.AddCashMovementAsync(Context, movement, default);
         return movement.Id;
@@ -581,7 +612,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
     [PostgresFact]
     public async Task Paused_plans_without_sending_and_revocation_stops_existing_work()
     {
-        var (organization, source) = await SeedAsync(paused: true);
+        var (organization, source) = await SeedAsync(true);
         Assert.False(await TickAsync());
         Assert.Equal(FiscalState.Pending, (await ReadAsync(source)).State);
         await using (var db = AppDb())
@@ -612,18 +643,21 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             var clinic = new ClinicRepository(db, clock);
             var firstArticle = await sales.AddArticleAsync(
                 Context,
-                new($"Artigo A {key}", 15m, 23m, ArticleKind.Product),
+                new CreateArticle($"Artigo A {key}", 15m, 23m, ArticleKind.Product),
                 default
             );
             var secondArticle = await sales.AddArticleAsync(
                 Context,
-                new($"Artigo B {key}", 25m, 23m, ArticleKind.Product),
+                new CreateArticle($"Artigo B {key}", 25m, 23m, ArticleKind.Product),
                 default
             );
             var service = new SalesService(sales, clinic, clock);
             var created = await service.SellAsync(
                 Context,
-                new CreateSale(PaymentMethod.Card, [new(firstArticle.Id, 1), new(secondArticle.Id, 2)]),
+                new CreateSale(
+                    PaymentMethod.Card,
+                    [new SaleItem(firstArticle.Id, 1), new SaleItem(secondArticle.Id, 2)]
+                ),
                 key,
                 default
             );
@@ -646,6 +680,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
                 .Select(x => x.ProviderDocumentProductId)
                 .ToListAsync();
         }
+
         Assert.Equal(2, originalProductIds.Count);
         Assert.All(originalProductIds, id => Assert.True(id > 0));
 

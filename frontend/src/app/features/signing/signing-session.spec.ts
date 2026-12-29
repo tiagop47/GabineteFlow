@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Auth, Session } from '../../core/auth';
+import { SessionSync } from '../../core/session-sync';
 import { SigningHandoff } from './signing-handoff';
 import { SigningSession } from './signing-session';
 
@@ -95,6 +96,24 @@ describe('SigningSession', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('isola os outros separadores ao abrir, mesmo que a leitura do documento falhe', async () => {
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+    handoff.stage({ requestId: 'req-1', accessSecret: 'test', returnUrl: '/agenda' });
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/csrf').flush({ token: 't' });
+    const open = http.expectOne('/api/signing/session/open');
+    expect(mode).not.toHaveBeenCalled();
+    open.flush(null);
+    await Promise.resolve();
+    expect(TestBed.inject(Session).signingModeActive()).toBe(true);
+    expect(mode).toHaveBeenCalledWith(true);
+    http.expectOne('/api/signing/session').flush({}, { status: 503, statusText: 'Unavailable' });
+    await fixture.whenStable();
+    expect(mode).toHaveBeenCalledOnce();
+    expect(TestBed.inject(Session).signingModeActive()).toBe(true);
+  });
 
   it('mantém as opções por escolher, anuncia o que falta só ao confirmar e envia quando completo', async () => {
     const fixture = await bootstrapPendingSession();
@@ -238,31 +257,78 @@ describe('SigningSession', () => {
     expect(el.textContent).toContain('Imprimir / Guardar PDF');
   });
 
-  it('transitions to expired state on 410 and cancelled state on 409', async () => {
-    const expiredFixture = TestBed.createComponent(SigningSession);
-    expiredFixture.detectChanges();
-    http
-      .expectOne('/api/signing/session')
-      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
-    await Promise.resolve();
-    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
-    await expiredFixture.whenStable();
-    expiredFixture.detectChanges();
-    expect(expiredFixture.nativeElement.textContent).toContain('expirou');
+  function requireStaffReauthentication(): Session {
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'user',
+      name: 'Operador',
+      roles: ['Reception'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    session.reauthenticationRequired.set(true);
+    return session;
+  }
 
-    const cancelledFixture = TestBed.createComponent(SigningSession);
-    cancelledFixture.detectChanges();
-    http
-      .expectOne('/api/signing/session')
-      .flush({ code: 'SigningRequestCancelled' }, { status: 409, statusText: 'Conflict' });
+  it.each(['Pending', 'Signed'])('isola o tablet ao recarregar um pedido %s', async (status) => {
+    const session = requireStaffReauthentication();
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http.expectOne('/api/signing/session').flush({ status, csrfToken: 'session-csrf' });
     await Promise.resolve();
-    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
-    await cancelledFixture.whenStable();
-    cancelledFixture.detectChanges();
-    expect(cancelledFixture.nativeElement.textContent).toContain('cancelado');
+    if (status === 'Signed') {
+      http
+        .expectOne('/api/signing/session/copy')
+        .flush({}, { status: 503, statusText: 'Unavailable' });
+    }
+    await fixture.whenStable();
+    expect(session.user()).toBeNull();
+    expect(session.reauthenticationRequired()).toBe(false);
+    expect(session.signingModeActive()).toBe(true);
+    expect(mode).toHaveBeenCalledOnce();
+    expect(mode).toHaveBeenCalledWith(true);
+  });
+
+  it.each([
+    { status: 410, statusText: 'Gone', code: 'SigningSessionExpired', message: 'expirou' },
+    { status: 409, statusText: 'Conflict', code: 'SigningRequestCancelled', message: 'cancelado' },
+  ])(
+    'mantém o tablet isolado quando o pedido $message ($status)',
+    async ({ status, statusText, code, message }) => {
+      const session = requireStaffReauthentication();
+      const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+      const fixture = TestBed.createComponent(SigningSession);
+      fixture.detectChanges();
+      http.expectOne('/api/signing/session').flush({ code }, { status, statusText });
+      await Promise.resolve();
+      http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain(message);
+      expect(session.user()).toBeNull();
+      expect(session.reauthenticationRequired()).toBe(false);
+      expect(session.signingModeActive()).toBe(true);
+      expect(mode).toHaveBeenCalledOnce();
+      expect(mode).toHaveBeenCalledWith(true);
+    },
+  );
+
+  it('não bloqueia a saída de um tablet desativado noutro separador por haver rascunho', async () => {
+    const fixture = await bootstrapPendingSession();
+    const input = fixture.nativeElement.querySelector('input[type="text"]') as HTMLInputElement;
+    input.value = 'Assinante';
+    input.dispatchEvent(new Event('input'));
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    TestBed.inject(Session).signingModeActive.set(false);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
   });
 
   it('unlocks with PIN and returns to login when staff session is no longer valid', async () => {
+    const session = TestBed.inject(Session);
+    session.signingModeActive.set(true);
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
     const restoreSpy = vi.spyOn(auth, 'restore').mockResolvedValue(false);
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
@@ -276,6 +342,7 @@ describe('SigningSession', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    expect(mode).not.toHaveBeenCalled();
     (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
     fixture.detectChanges();
 
@@ -300,6 +367,9 @@ describe('SigningSession', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(restoreSpy).toHaveBeenCalled();
+    expect(session.signingModeActive()).toBe(false);
+    expect(mode).toHaveBeenCalledWith(false);
+    expect(mode).toHaveBeenCalledBefore(restoreSpy);
     expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
     fixture.destroy();
   });
@@ -407,12 +477,14 @@ describe('SigningSession', () => {
   });
 
   it('keeps PIN exit available when session was closed on another device (401 on GET /session, 200 on /session/csrf)', async () => {
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
     const fixture = TestBed.createComponent(SigningSession);
     fixture.detectChanges();
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionInvalid' }, { status: 401, statusText: 'Unauthorized' });
     await Promise.resolve();
+    expect(mode).not.toHaveBeenCalled();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'still-locked-csrf' });
     await Promise.resolve();
     http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
@@ -421,6 +493,8 @@ describe('SigningSession', () => {
 
     expect(fixture.nativeElement.textContent).toContain('cancelado');
     expect(fixture.nativeElement.textContent).toContain('Sair com PIN de funcionário');
+    expect(mode).toHaveBeenCalledWith(true);
+    expect(TestBed.inject(Session).signingModeActive()).toBe(true);
     fixture.destroy();
   });
 
@@ -473,6 +547,11 @@ describe('SigningSession', () => {
   });
 
   it('offers issuer vs witness after reload when hasDistinctIssuer is true and supports abandon to /entrar', async () => {
+    const session = TestBed.inject(Session);
+    const sync = TestBed.inject(SessionSync);
+    const mode = vi.spyOn(sync, 'broadcastSigningMode');
+    const logout = vi.spyOn(sync, 'broadcastLogout');
+    session.selectEstablishment('clinic');
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(SigningSession);
     fixture.detectChanges();
@@ -497,6 +576,8 @@ describe('SigningSession', () => {
     });
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(session.signingModeActive()).toBe(true);
+    expect(mode).toHaveBeenCalledWith(true);
 
     (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
     fixture.detectChanges();
@@ -519,10 +600,15 @@ describe('SigningSession', () => {
 
     const abandonReq = http.expectOne('/api/signing/session/abandon');
     expect(abandonReq.request.headers.get('X-CSRF-TOKEN')).toBe('csrf-pending');
+    expect(logout).not.toHaveBeenCalled();
     abandonReq.flush(null);
 
     await fixture.whenStable();
     await Promise.resolve();
+    expect(session.signingModeActive()).toBe(false);
+    expect(mode.mock.calls).toEqual([[true], [false]]);
+    expect(session.establishmentId()).toBeNull();
+    expect(logout).toHaveBeenCalledOnce();
     expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
     fixture.destroy();
   });
@@ -530,6 +616,7 @@ describe('SigningSession', () => {
   it('CX-121: oferece «Anular» após «Limpar» apenas em memória e elimina os traços quando a sessão termina', async () => {
     const setItemLocal = vi.spyOn(Storage.prototype, 'setItem');
     const fixture = await bootstrapPendingSession();
+    setItemLocal.mockClear();
     const el = fixture.nativeElement as HTMLElement;
     const component = fixture.componentInstance as unknown as {
       updateStrokes: (s: readonly (readonly [number, number])[]) => void;

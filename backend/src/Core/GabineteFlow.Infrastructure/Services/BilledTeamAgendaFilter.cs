@@ -9,10 +9,10 @@ using Microsoft.Extensions.Logging;
 namespace GabineteFlow.Infrastructure.Services;
 
 /// <summary>
-/// Team board for employees granted <c>StaffPermissions.TeamAgendaBilled</c>: every appointment of their own,
-/// and a colleague's only when the patient's XD customer has a sales invoice on that local day. XD does not
-/// link invoices to appointments, so customer and day are the match. Fails closed: if XD cannot answer or the
-/// company's XD licence is revoked, colleagues' appointments are hidden.
+///     Team board for employees granted <c>StaffPermissions.TeamAgendaBilled</c>: every appointment of their own,
+///     and a colleague's only when the patient's XD customer has a sales invoice on that local day. XD does not
+///     link invoices to appointments, so customer and day are the match. Fails closed: if XD cannot answer or the
+///     company's XD licence is revoked, colleagues' appointments are hidden.
 /// </summary>
 public sealed class BilledTeamAgendaFilter(
     ApplicationDbContext db,
@@ -25,7 +25,10 @@ public sealed class BilledTeamAgendaFilter(
     public async Task<TeamAgenda> ApplyAsync(Guid clinic, TeamAgenda agenda, CancellationToken ct)
     {
         if (!scope.TeamBoardBilledOnly)
+        {
             return agenda;
+        }
+
         var colleagues = agenda.Appointments.Where(x => x.PractitionerId != scope.PractitionerId).ToList();
         var billed = new HashSet<Guid>();
         if (colleagues.Count > 0)
@@ -42,6 +45,7 @@ public sealed class BilledTeamAgendaFilter(
                 );
             }
         }
+
         return agenda with
         {
             Appointments = agenda
@@ -61,7 +65,9 @@ public sealed class BilledTeamAgendaFilter(
             .Select(x => (Guid?)x.OrganizationId)
             .SingleOrDefaultAsync(ct);
         if (organization is not { } id || !await modules.HasModuleAsync(id, ModuleCatalog.XdSync, ct))
+        {
             return [];
+        }
 
         var connection = xd.ConnectionId;
         var patients = colleagues.Select(x => x.PatientId).Distinct().ToList();
@@ -73,11 +79,19 @@ public sealed class BilledTeamAgendaFilter(
             .Select(x => new { x.PatientId, x.CustomerKey })
             .ToListAsync(ct);
         if (references.Count == 0)
+        {
             return [];
+        }
+
         var zone = TimeZoneInfo.FindSystemTimeZoneById(
             await db.Clinics.Where(x => x.Id == clinic).Select(x => x.TimeZone).SingleAsync(ct)
         );
-        DateOnly Day(DateTimeOffset at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
+
+        DateOnly Day(DateTimeOffset at)
+        {
+            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
+        }
+
         var invoiced = (
             await xd.GetBilledDaysAsync(
                 references.Select(x => x.CustomerKey).ToArray(),
