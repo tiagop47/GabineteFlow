@@ -322,7 +322,8 @@ public sealed class OnlineBookingPublicCatalogService(
                 cursor,
                 chunkEnd,
                 OnlineBookingService.StepMinutes,
-                ct
+                ct,
+                withinSingleClinicDay: true
             );
             foreach (var (serviceId, slot) in found)
             {
@@ -444,12 +445,21 @@ public sealed class OnlineBookingPublicCatalogService(
         var practitioners = (await configuration.ListBookablePractitionersAsync(target.ClinicId, ct))
             .Where(p => requestedPractitionerId is null || p.Id == requestedPractitionerId)
             .ToList();
+        // Online booking never crosses clinic local midnight: clamp the recheck to the end of the
+        // requested slot's local day, so a 23:45 start cannot validate a 00:15 end the page never offers.
+        var (_, zone) = await catalog.GetClinicAsync(target.ClinicId, ct);
+        var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
+        var localDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(start, tz).DateTime);
+        var dayEndUtc = OnlineBookingSlotHelper.DayBounds(localDay, tz).End.ToUniversalTime();
+        var searchTo = start.AddHours(12) < dayEndUtc ? start.AddHours(12) : dayEndUtc;
+        if (searchTo <= start)
+            throw new ConflictException(Taken);
         var found = await slots.SearchManyAsync(
             target.ClinicId,
             practitioners.Select(p => p.Id).ToArray(),
             serviceId,
             start,
-            start.AddHours(12),
+            searchTo,
             OnlineBookingService.StepMinutes,
             ct
         );
