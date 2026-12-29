@@ -74,7 +74,7 @@ public sealed class AdminControllerArchitectureTests
     }
 
     [Fact]
-    public void Core_admin_application_services_do_not_depend_on_EntityFrameworkCore()
+    public void New_admin_services_do_not_introduce_persistence_dependencies()
     {
         var root = FindRoot();
         var servicesDir = Path.Combine(
@@ -86,25 +86,31 @@ public sealed class AdminControllerArchitectureTests
             "GabineteFlow.Admin.Core",
             "Services"
         );
-        foreach (
-            var file in new[]
-            {
-                "AdminApplicationService.cs",
-                "AdminReadService.cs",
-                "SubscriptionAdminService.cs",
-                "IntegrationAdminService.cs",
-                "IntegrationAdminService.Resend.cs",
-                "IntegrationAdminService.USendit.cs",
-                "IntegrationAdminService.Xd.cs",
-                "EstablishmentAccessService.cs",
-            }
-        )
+        // Record existing persistence users so every new file (including partials) is checked.
+        // Removing a dependency also requires removing its exception.
+        var existing = new[]
         {
-            var code = File.ReadAllText(Path.Combine(servicesDir, file));
-            Assert.DoesNotContain("Microsoft.EntityFrameworkCore", code, StringComparison.Ordinal);
-            Assert.DoesNotContain("AdminDbContext", code, StringComparison.Ordinal);
-            Assert.DoesNotContain("MySqlConnector", code, StringComparison.Ordinal);
+            "BackupAdministrationService.cs",
+            "ClinicAccountService.cs",
+            "InstallationProvisioningService.cs",
+            "IntegrationSecretUpgradeService.cs",
+            "OrganizationLeaderAdministrationService.cs",
+            "PlatformErrorRetentionService.cs",
+            "PlatformErrorService.cs",
+        };
+        var persistenceUsers = new List<string>();
+        foreach (var path in Directory.EnumerateFiles(servicesDir, "*.cs", SearchOption.AllDirectories))
+        {
+            var code = File.ReadAllText(path);
+            var file = Path.GetRelativePath(servicesDir, path);
+            Assert.False(code.Contains("MySqlConnector", StringComparison.Ordinal), file);
+            if (
+                code.Contains("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+                || code.Contains("AdminDbContext", StringComparison.Ordinal)
+            )
+                persistenceUsers.Add(file);
         }
+        Assert.Equal(existing, persistenceUsers.Order(StringComparer.Ordinal));
     }
 
     [Fact]
