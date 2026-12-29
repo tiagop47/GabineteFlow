@@ -817,11 +817,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.readiness.set(null);
       this.readinessState.set('error');
     } finally {
-      if (
-        !this.destroyed &&
-        seq === this.readinessLoadSeq &&
-        this.readinessState() === 'loading'
-      ) {
+      if (!this.destroyed && seq === this.readinessLoadSeq && this.readinessState() === 'loading') {
         this.readinessState.set('error');
       }
     }

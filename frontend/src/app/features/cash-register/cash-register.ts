@@ -626,9 +626,7 @@ export class CashRegister {
     const pending = this.pendingMovementContext;
     if (!pending) return false;
     const current = this.recoveryContext();
-    return (
-      !current || current.userId !== pending.userId || current.clinicId !== pending.clinicId
-    );
+    return !current || current.userId !== pending.userId || current.clinicId !== pending.clinicId;
   }
 
   private prepareManualMovementAttempt() {
