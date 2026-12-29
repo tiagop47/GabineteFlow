@@ -9,17 +9,14 @@ import {
   HostListener,
   inject,
   linkedSignal,
-  OnInit,
   signal,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter, firstValueFrom } from 'rxjs';
-import { Auth, EstablishmentChoice, Session } from '../core/auth';
-import type { PosDraft } from '../core/pos-draft.guard';
+import { filter } from 'rxjs';
+import { Auth, Session } from '../core/auth';
 import { ReloadProtection } from '../core/app-update';
-import type { UnsavedChangesLeave } from '../core/unsaved-changes-leave';
 import { errorMessage } from '../core/errors';
 import { Branding } from '../core/branding';
 import { supportContactLinks } from '../core/contact-links';
@@ -28,11 +25,12 @@ import { acquireBodyScrollLock } from '../core/scroll-lock';
 import { Dialog } from '../shared/dialog';
 import { Icon, type IconName } from '../shared/icon';
 import { CommunicationAlerts } from './communication-alerts';
+import { EstablishmentSwitcher, type SwitchablePage } from './establishment-switcher';
 import { InstallApp } from './install-app';
 import { ScreenLock } from '../core/screen-lock';
 import { compactScreen } from '../shared/paged';
 import { UiAlert, UiButton } from '../shared/ui/primitives';
-import { ToastOutlet, ToastService } from '../shared/ui/toast';
+import { ToastOutlet } from '../shared/ui/toast';
 
 interface NavItem {
   path: string;
@@ -48,9 +46,6 @@ interface NavGroup {
   items: NavItem[];
 }
 
-/** Pages may protect drafts through either the POS hook or the canDeactivate contract. */
-type SwitchablePage = Partial<PosDraft & UnsavedChangesLeave>;
-
 @Component({
   selector: 'gf-shell',
   imports: [
@@ -59,6 +54,7 @@ type SwitchablePage = Partial<PosDraft & UnsavedChangesLeave>;
     RouterOutlet,
     Icon,
     CommunicationAlerts,
+    EstablishmentSwitcher,
     InstallApp,
     ToastOutlet,
     UiAlert,
@@ -69,7 +65,7 @@ type SwitchablePage = Partial<PosDraft & UnsavedChangesLeave>;
   styleUrl: './shell.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class Shell implements OnInit {
+export class Shell {
   private readonly screenLock = inject(ScreenLock);
   protected readonly session = inject(Session);
   protected readonly branding = inject(Branding);
@@ -97,23 +93,19 @@ export class Shell implements OnInit {
   });
   private readonly auth = inject(Auth);
   private readonly router = inject(Router);
-  private readonly outlet = viewChild(RouterOutlet);
+  protected readonly outlet = viewChild(RouterOutlet);
+  private readonly establishmentSwitcher = viewChild(EstablishmentSwitcher);
   private readonly reloadProtection = inject(ReloadProtection);
-  private readonly toast = inject(ToastService);
   private readonly internalCrash = inject(InternalCrashState);
   protected readonly accountActionError = signal('');
-  protected readonly switcherError = signal('');
+  protected readonly switcherError = computed(() => this.establishmentSwitcher()?.error() ?? '');
   protected readonly busyAction = signal<'lock' | 'logout' | null>(null);
   protected readonly confirmAccountAction = signal<'lock' | 'logout' | null>(null);
   protected readonly busy = computed(() => this.busyAction() !== null);
   protected readonly routeAnnouncement = signal('');
-  protected readonly isSwitcherOpen = signal(false);
-  protected readonly switching = signal(false);
-  protected readonly switchingToId = signal<string | null>(null);
-  protected readonly loadingEstablishments = signal(false);
-  protected readonly establishments = signal<EstablishmentChoice[]>([]);
-  protected readonly establishmentsError = signal(false);
-  protected readonly switcherStatus = signal('');
+  protected readonly isSwitcherOpen = computed(
+    () => this.establishmentSwitcher()?.isOpen() ?? false,
+  );
   /** Mobile/tablet drawer (<1024px); on desktop the sidebar is always visible and this has no effect. */
   protected readonly navOpen = signal(false);
   protected readonly expandedGroups = signal<Record<string, boolean>>({});
@@ -254,10 +246,8 @@ export class Shell implements OnInit {
   private readonly navigation = viewChild<ElementRef<HTMLElement>>('navigation');
   private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
   private readonly navCloseButton = viewChild<ElementRef<HTMLButtonElement>>('navCloseButton');
-  private readonly switcher = viewChild<ElementRef<HTMLElement>>('switcher');
-  private readonly switcherButton = viewChild<ElementRef<HTMLButtonElement>>('switcherButton');
-  private establishmentsRequest = 0;
   private navSwipe: { id: number; x: number; y: number; opening: boolean } | null = null;
+  private readonly pendingTimers = new Set<ReturnType<typeof setTimeout>>();
 
   protected readonly compact = compactScreen();
   protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
@@ -269,6 +259,10 @@ export class Shell implements OnInit {
   protected readonly currentUrl = signal(this.router.url);
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      for (const timer of this.pendingTimers) clearTimeout(timer);
+      this.pendingTimers.clear();
+    });
     afterRenderEffect(() => {
       if (!this.drawerModal()) return;
       const sidebar = this.sidebar()?.nativeElement;
@@ -349,13 +343,23 @@ export class Shell implements OnInit {
     this.expandedGroups.set(next);
   }
 
+  private schedule(callback: () => void): void {
+    const timer = setTimeout(() => {
+      this.pendingTimers.delete(timer);
+      callback();
+    }, 0);
+    this.pendingTimers.add(timer);
+  }
+
   /** Route changes start at the page content; the skip link remains available for in-page jumps. */
   private focusMain(): void {
-    setTimeout(() => document.getElementById('main')?.focus(), 0);
+    this.schedule(() => document.getElementById('main')?.focus());
   }
 
   private announceRoute(): void {
-    setTimeout(() => this.routeAnnouncement.set(document.title.replace(' · GabineteFlow', '')), 0);
+    this.schedule(() =>
+      this.routeAnnouncement.set(document.title.replace(' · GabineteFlow', '')),
+    );
   }
 
   openNav(): void {
@@ -368,7 +372,7 @@ export class Shell implements OnInit {
     if (!this.navOpen()) return;
     this.cancelNavSwipe();
     this.navOpen.set(false);
-    setTimeout(() => {
+    this.schedule(() => {
       if (this.compact() && !this.navOpen()) this.menuButton()?.nativeElement.focus();
     });
   }
@@ -432,125 +436,13 @@ export class Shell implements OnInit {
     );
   }
 
-  async ngOnInit(): Promise<void> {
-    await this.fetchEstablishments();
-  }
-
-  async fetchEstablishments(): Promise<void> {
-    if (typeof this.auth.establishments !== 'function') return;
-    // Only the latest request may update the list; a slow earlier answer must not overwrite it.
-    const request = ++this.establishmentsRequest;
-    this.loadingEstablishments.set(true);
-    try {
-      const list = await this.auth.establishments();
-      if (request !== this.establishmentsRequest) return;
-      this.establishments.set(list || []);
-      this.establishmentsError.set(false);
-    } catch {
-      // A failed read is not "only one office": keep it distinguishable and retryable.
-      if (request === this.establishmentsRequest) this.establishmentsError.set(true);
-    } finally {
-      if (request === this.establishmentsRequest) this.loadingEstablishments.set(false);
-    }
-  }
-
-  async retryEstablishments(): Promise<void> {
-    await this.fetchEstablishments();
-    this.focusSwitcherOption();
-  }
-
-  toggleSwitcher(event?: MouseEvent): void {
-    event?.stopPropagation();
-    if (this.isSwitcherOpen()) {
-      this.closeSwitcher();
-      return;
-    }
-    this.openSwitcher();
-  }
-
-  openSwitcherFromKeyboard(event: Event): void {
-    event.preventDefault();
-    if (!this.isSwitcherOpen()) this.openSwitcher();
-    else this.focusSwitcherOption();
-  }
-
-  private openSwitcher(): void {
-    this.switcherStatus.set('');
-    this.switcherError.set('');
-    this.isSwitcherOpen.set(true);
-    this.focusSwitcherOption();
-    void this.fetchEstablishments().then(() => {
-      if (this.isSwitcherOpen() && !this.switcher()?.nativeElement.contains(document.activeElement))
-        this.focusSwitcherOption();
-    });
-  }
-
-  /** Focus lands on the current office (or the first control) so keyboard users start in the list. */
-  private focusSwitcherOption(): void {
-    setTimeout(() => {
-      const panel = document.getElementById('establishment-panel');
-      if (!panel) return;
-      const current = this.session.user()?.clinicId;
-      const options = this.switcherOptions();
-      const target =
-        options.find((option) => option.dataset['establishmentId'] === current) ??
-        options[0] ??
-        panel.querySelector<HTMLElement>('button, a');
-      target?.focus();
-    });
-  }
-
-  private switcherOptions(): HTMLButtonElement[] {
-    const panel = document.getElementById('establishment-panel');
-    return panel
-      ? Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-switcher-option]'))
-      : [];
-  }
-
   closeSwitcher(restoreFocus = false): void {
-    if (!this.isSwitcherOpen() && !this.switcherError()) return;
-    this.isSwitcherOpen.set(false);
-    this.switcherError.set('');
-    // Deferred: the trigger may still be disabled until the view reflects the end of a switch.
-    if (restoreFocus) setTimeout(() => this.switcherButton()?.nativeElement.focus());
+    this.establishmentSwitcher()?.close(restoreFocus);
   }
 
-  onSwitcherKeydown(event: KeyboardEvent): void {
-    const options = this.switcherOptions();
-    if (options.length === 0) return;
-    const index = options.indexOf(document.activeElement as HTMLButtonElement);
-    let next: number;
-    switch (event.key) {
-      case 'ArrowDown':
-        next = index < 0 ? 0 : (index + 1) % options.length;
-        break;
-      case 'ArrowUp':
-        next = index < 0 ? options.length - 1 : (index - 1 + options.length) % options.length;
-        break;
-      case 'Home':
-        next = 0;
-        break;
-      case 'End':
-        next = options.length - 1;
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
-    options[next].focus();
-  }
-
-  /** Tabbing out of the panel closes it without stealing focus from where the user went. */
-  onSwitcherFocusOut(event: FocusEvent): void {
-    const next = event.relatedTarget as Node | null;
-    if (this.isSwitcherOpen() && next && !this.switcher()?.nativeElement.contains(next)) {
-      this.closeSwitcher();
-    }
-  }
-
-  @HostListener('document:click')
-  onDocumentClick(): void {
-    this.closeSwitcher();
+  /** Entry point kept for callers holding the shell; the switch itself lives in the component. */
+  async switchEstablishment(id: string): Promise<void> {
+    await this.establishmentSwitcher()?.switchEstablishment(id);
   }
 
   @HostListener('document:keydown.escape')
@@ -563,91 +455,6 @@ export class Shell implements OnInit {
     } else {
       this.closeNav();
     }
-  }
-
-  setDefaultEstablishment(id: string): void {
-    this.session.setDefaultEstablishment(id);
-    const name = this.establishments().find((est) => est.id === id)?.name ?? 'Gabinete';
-    const message = `${name} é agora o gabinete predefinido.`;
-    this.switcherStatus.set(message);
-    this.toast.show(message, { tone: 'success' });
-    // The pressed button disappears; keep focus on the same row instead of dropping it on the body.
-    setTimeout(() =>
-      this.switcherOptions()
-        .find((option) => option.dataset['establishmentId'] === id)
-        ?.focus(),
-    );
-  }
-
-  async switchEstablishment(id: string): Promise<void> {
-    if (this.switching()) return;
-    if (id === this.session.user()?.clinicId) {
-      this.closeSwitcher(true);
-      return;
-    }
-    this.switching.set(true);
-    this.switchingToId.set(id);
-    this.switcherError.set('');
-    try {
-      const change = async () => {
-        if (typeof this.auth.selectEstablishment !== 'function') return;
-        await this.auth.selectEstablishment(id);
-        this.closeSwitcher();
-        const currentUrl = this.router.url;
-        const currentPage =
-          this.router.parseUrl(currentUrl).root.children['primary']?.segments[0]?.path;
-        const targetUrl =
-          !this.session.canReadAgenda() &&
-          ['estabelecimentos', 'hoje', 'agenda'].includes(currentPage ?? '')
-            ? '/meu-gabinete'
-            : currentPage === 'estabelecimentos'
-              ? '/hoje'
-              : currentUrl;
-        await this.router.navigateByUrl(targetUrl, { onSameUrlNavigation: 'reload' });
-      };
-      const outlet = this.outlet();
-      const page = outlet?.isActivated ? (outlet.component as SwitchablePage) : null;
-      if (page?.confirmEstablishmentSwitch) {
-        if (!(await page.confirmEstablishmentSwitch(change))) this.keepEstablishment();
-      } else {
-        await this.leavePageForSwitch(page, change);
-      }
-    } catch (err) {
-      this.switcherError.set(errorMessage(err));
-      // Refresh revoked choices while keeping the error next to the switcher.
-      if (this.isSwitcherOpen()) this.focusSwitcherOption();
-      void this.fetchEstablishments();
-    } finally {
-      this.switching.set(false);
-      this.switchingToId.set(null);
-    }
-  }
-
-  /**
-   * The outlet is keyed per establishment, so a switch destroys the page without running
-   * canDeactivate: apply the same unsaved-work rule here before changing the session.
-   */
-  private async leavePageForSwitch(
-    page: SwitchablePage | null,
-    change: () => Promise<void>,
-  ): Promise<void> {
-    if (page?.hasUnsavedChanges?.() && page.requestLeaveConfirmation) {
-      this.closeSwitcher();
-      const leave = await firstValueFrom(page.requestLeaveConfirmation(), { defaultValue: false });
-      if (leave) await change();
-      else this.keepEstablishment();
-      return;
-    }
-    if (this.reloadProtection.blocked() || document.querySelector('form.ng-dirty')) {
-      this.switcherError.set('Guarde ou descarte as alterações antes de mudar de gabinete.');
-      return;
-    }
-    await change();
-  }
-
-  private keepEstablishment(): void {
-    this.closeSwitcher();
-    setTimeout(() => this.switcherButton()?.nativeElement.focus());
   }
 
   private hasUnsavedWork(): boolean {
