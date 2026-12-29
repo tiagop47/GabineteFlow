@@ -1534,4 +1534,64 @@ describe('Preparar a marcação online', () => {
       fixture.destroy();
     }
   });
+
+  it('mantém apenas a resposta mais recente quando cargas do perfil se sobrepõem', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const first = new Subject<PublicProfile>();
+    const second = new Subject<PublicProfile>();
+    profile
+      .mockReturnValueOnce(of(defaultProfile))
+      .mockReturnValueOnce(first.asObservable())
+      .mockReturnValueOnce(second.asObservable());
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+
+    void component['loadProfile']();
+    void component['loadProfile']();
+    expect(profile).toHaveBeenCalledTimes(3);
+
+    second.next({ ...defaultProfile, tagline: 'Resposta recente', version: 7 });
+    second.complete();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    first.next({ ...defaultProfile, tagline: 'Resposta antiga', version: 9 });
+    first.complete();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(component['profileForm'].controls.tagline.value).toBe('Resposta recente');
+    expect(component['profileLoading']()).toBe(false);
+    expect(component['profileLoaded']()).toBe(true);
+    fixture.destroy();
+  });
+
+  it('ignora a resposta de guardar o perfil depois de trocar de estabelecimento', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const pending = new Subject<PublicProfile>();
+    saveProfile.mockReturnValue(pending.asObservable());
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    const session = TestBed.inject(Session);
+    const epochBefore = session.contextEpoch();
+
+    const saving = component['performProfileSave']();
+    expect(saveProfile).toHaveBeenCalled();
+
+    session.selectEstablishment('outra-clinica');
+    expect(session.contextEpoch()).toBeGreaterThan(epochBefore);
+
+    pending.next({ ...defaultProfile, tagline: 'Resposta antiga', version: 9 });
+    pending.complete();
+    await saving;
+    fixture.detectChanges();
+
+    expect(component['profileForm'].controls.tagline.value).not.toBe('Resposta antiga');
+    expect(component['profileNotice']()).toBeNull();
+    expect(component['profileError']()).toBeNull();
+    session.selectEstablishment(null);
+    fixture.destroy();
+  });
 });
