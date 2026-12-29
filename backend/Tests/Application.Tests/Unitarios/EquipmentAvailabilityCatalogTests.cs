@@ -64,7 +64,7 @@ public sealed class EquipmentAvailabilityCatalogTests
     }
 
     [Fact]
-    public async Task Searches_at_most_once_per_machine_using_its_shortest_published_service()
+    public async Task Batches_all_active_machines_in_one_call_using_each_shortest_published_service()
     {
         var now = DateTimeOffset.Parse("2026-11-09T09:00:00+00:00");
         var machineA = Guid.NewGuid();
@@ -93,13 +93,13 @@ public sealed class EquipmentAvailabilityCatalogTests
             [new PublicPractitioner(practitioner, "Ana")]
         );
 
-        var searchedServices = new List<Guid>();
+        var calls = new List<Guid[]>();
         slots
             .Setup(x =>
-                x.SearchManyAsync(
+                x.FirstByServiceAsync(
                     target.ClinicId,
                     It.IsAny<IReadOnlyList<Guid>>(),
-                    It.IsAny<Guid>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     OnlineBookingService.StepMinutes,
@@ -109,38 +109,54 @@ public sealed class EquipmentAvailabilityCatalogTests
             .Callback<
                 Guid,
                 IReadOnlyList<Guid>,
-                Guid,
+                IReadOnlyList<Guid>,
                 DateTimeOffset,
                 DateTimeOffset,
                 int,
                 CancellationToken
-            >((_, _, serviceId, _, _, _, _) => searchedServices.Add(serviceId))
+            >((_, _, serviceIds, _, _, _, _) => calls.Add(serviceIds.ToArray()))
             .ReturnsAsync(
                 (
                     Guid _,
                     IReadOnlyList<Guid> pIds,
-                    Guid serviceId,
+                    IReadOnlyList<Guid> serviceIds,
                     DateTimeOffset from,
                     DateTimeOffset _,
                     int _,
                     CancellationToken _
                 ) =>
-                    new Dictionary<Guid, SlotSearchResult>
-                    {
-                        [pIds[0]] = new(
-                            [new AvailableSlot(pIds[0], from.AddHours(1), from.AddHours(1).AddMinutes(15))],
-                            "Europe/Lisbon",
-                            false
-                        ),
-                    }
+                    serviceIds.ToDictionary(
+                        id => id,
+                        id => new AvailableSlot(
+                            pIds[0],
+                            from.AddHours(1),
+                            from.AddHours(1).AddMinutes(id == svcA15.Id ? 15 : 20)
+                        )
+                    )
             );
 
         var result = await sut.GetEquipmentAvailabilityAsync(target, CancellationToken.None);
 
-        Assert.Equal([svcA15.Id, svcB20.Id], searchedServices);
+        var searched = Assert.Single(calls);
+        Assert.Equal([svcA15.Id, svcB20.Id], searched);
+        slots.Verify(
+            x =>
+                x.SearchManyAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
         Assert.Equal(3, result.Count);
         Assert.Equal(svcA15.Id, result[0].ServiceId);
+        Assert.Equal(now.AddHours(1), result[0].NextFreeStartsAtUtc);
         Assert.Equal(svcB20.Id, result[1].ServiceId);
+        Assert.Equal(now.AddHours(1), result[1].NextFreeStartsAtUtc);
         Assert.Null(result[2].NextFreeStartsAtUtc);
         Assert.Null(result[2].ServiceId);
     }
@@ -167,10 +183,10 @@ public sealed class EquipmentAvailabilityCatalogTests
         var ranges = new List<(DateTimeOffset From, DateTimeOffset To)>();
         slots
             .Setup(x =>
-                x.SearchManyAsync(
+                x.FirstByServiceAsync(
                     target.ClinicId,
                     It.IsAny<IReadOnlyList<Guid>>(),
-                    svc.Id,
+                    It.IsAny<IReadOnlyList<Guid>>(),
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     OnlineBookingService.StepMinutes,
@@ -180,15 +196,13 @@ public sealed class EquipmentAvailabilityCatalogTests
             .Callback<
                 Guid,
                 IReadOnlyList<Guid>,
-                Guid,
+                IReadOnlyList<Guid>,
                 DateTimeOffset,
                 DateTimeOffset,
                 int,
                 CancellationToken
             >((_, _, _, from, to, _, _) => ranges.Add((from, to)))
-            .ReturnsAsync(
-                new Dictionary<Guid, SlotSearchResult> { [practitioner] = new([], "Europe/Lisbon", false) }
-            );
+            .ReturnsAsync(new Dictionary<Guid, AvailableSlot>());
 
         await sut.GetEquipmentAvailabilityAsync(target, CancellationToken.None);
 
@@ -196,6 +210,19 @@ public sealed class EquipmentAvailabilityCatalogTests
         Assert.Equal(now, from);
         Assert.Equal(expectedHorizonUtc, to);
         Assert.Equal(TimeSpan.FromHours(167), to - from);
+        slots.Verify(
+            x =>
+                x.SearchManyAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
     }
 
     [Fact]
@@ -221,10 +248,10 @@ public sealed class EquipmentAvailabilityCatalogTests
         var ranges = new List<(DateTimeOffset From, DateTimeOffset To)>();
         slots
             .Setup(x =>
-                x.SearchManyAsync(
+                x.FirstByServiceAsync(
                     target.ClinicId,
                     It.IsAny<IReadOnlyList<Guid>>(),
-                    svc.Id,
+                    It.IsAny<IReadOnlyList<Guid>>(),
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     OnlineBookingService.StepMinutes,
@@ -234,7 +261,7 @@ public sealed class EquipmentAvailabilityCatalogTests
             .Callback<
                 Guid,
                 IReadOnlyList<Guid>,
-                Guid,
+                IReadOnlyList<Guid>,
                 DateTimeOffset,
                 DateTimeOffset,
                 int,
@@ -244,21 +271,25 @@ public sealed class EquipmentAvailabilityCatalogTests
                 (
                     Guid _,
                     IReadOnlyList<Guid> _,
-                    Guid _,
+                    IReadOnlyList<Guid> serviceIds,
                     DateTimeOffset from,
                     DateTimeOffset to,
                     int _,
                     CancellationToken _
                 ) =>
                 {
-                    var items =
-                        lateSlot >= from && lateSlot.AddMinutes(20) <= to
-                            ? new[] { new AvailableSlot(practitioner, lateSlot, lateSlot.AddMinutes(20)) }
-                            : Array.Empty<AvailableSlot>();
-                    return new Dictionary<Guid, SlotSearchResult>
-                    {
-                        [practitioner] = new(items, "Europe/Lisbon", false),
-                    };
+                    var found = new Dictionary<Guid, AvailableSlot>();
+                    if (
+                        serviceIds.Contains(svc.Id)
+                        && lateSlot >= from
+                        && lateSlot.AddMinutes(svc.DurationMinutes) <= to
+                    )
+                        found[svc.Id] = new AvailableSlot(
+                            practitioner,
+                            lateSlot,
+                            lateSlot.AddMinutes(svc.DurationMinutes)
+                        );
+                    return found;
                 }
             );
 
@@ -269,5 +300,228 @@ public sealed class EquipmentAvailabilityCatalogTests
         var item = Assert.Single(result);
         Assert.Equal(lateSlot, item.NextFreeStartsAtUtc);
         Assert.Equal(svc.Id, item.ServiceId);
+        slots.Verify(
+            x =>
+                x.SearchManyAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Batches_multiple_machines_across_october_fall_back_dst_omitting_resolved_services()
+    {
+        var now = DateTimeOffset.Parse("2026-10-18T23:00:00+00:00");
+        var chunk1End = DateTimeOffset.Parse("2026-10-25T23:00:00+00:00");
+        var expectedHorizonUtc = DateTimeOffset.Parse("2026-10-26T00:00:00+00:00");
+
+        var machineA = Guid.NewGuid();
+        var machineB = Guid.NewGuid();
+        var machineC = Guid.NewGuid();
+        var machineMaint = Guid.NewGuid();
+        var practitioner = Guid.NewGuid();
+
+        var svcA = new PublicService(Guid.NewGuid(), "A 20m", 20, machineA);
+        var svcB = new PublicService(Guid.NewGuid(), "B 30m", 30, machineB);
+        var svcC = new PublicService(Guid.NewGuid(), "C 45m", 45, machineC);
+
+        var slotA = DateTimeOffset.Parse("2026-10-19T10:00:00+00:00");
+        var slotB = DateTimeOffset.Parse("2026-10-25T22:45:00+00:00"); // Straddles chunk1End (23:00Z).
+        var slotC = DateTimeOffset.Parse("2026-10-25T23:15:00+00:00"); // In the 169th hour.
+
+        var machines = new[]
+        {
+            new PublicEquipmentAvailability(machineA, "Máquina A", null, false, null, null),
+            new PublicEquipmentAvailability(machineB, "Máquina B", null, false, null, null),
+            new PublicEquipmentAvailability(machineC, "Máquina C", null, false, null, null),
+            new PublicEquipmentAvailability(machineMaint, "Máquina M", null, true, null, null),
+        };
+
+        var (sut, _, slots, target) = CreateSut(
+            now,
+            "Europe/Lisbon",
+            machines,
+            [svcA, svcB, svcC],
+            [new PublicPractitioner(practitioner, "Ana")]
+        );
+
+        var calls = new List<(Guid[] ServiceIds, DateTimeOffset From, DateTimeOffset To)>();
+        slots
+            .Setup(x =>
+                x.FirstByServiceAsync(
+                    target.ClinicId,
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    OnlineBookingService.StepMinutes,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .Callback<
+                Guid,
+                IReadOnlyList<Guid>,
+                IReadOnlyList<Guid>,
+                DateTimeOffset,
+                DateTimeOffset,
+                int,
+                CancellationToken
+            >((_, _, serviceIds, from, to, _, _) => calls.Add((serviceIds.ToArray(), from, to)))
+            .ReturnsAsync(
+                (
+                    Guid _,
+                    IReadOnlyList<Guid> _,
+                    IReadOnlyList<Guid> serviceIds,
+                    DateTimeOffset from,
+                    DateTimeOffset to,
+                    int _,
+                    CancellationToken _
+                ) =>
+                {
+                    var found = new Dictionary<Guid, AvailableSlot>();
+                    foreach (var (svc, start) in new[] { (svcA, slotA), (svcB, slotB), (svcC, slotC) })
+                    {
+                        if (
+                            serviceIds.Contains(svc.Id)
+                            && start >= from
+                            && start.AddMinutes(svc.DurationMinutes) <= to
+                        )
+                            found[svc.Id] = new AvailableSlot(
+                                practitioner,
+                                start,
+                                start.AddMinutes(svc.DurationMinutes)
+                            );
+                    }
+                    return found;
+                }
+            );
+
+        var result = await sut.GetEquipmentAvailabilityAsync(target, CancellationToken.None);
+
+        Assert.Equal(2, calls.Count);
+        Assert.Equal([svcA.Id, svcB.Id, svcC.Id], calls[0].ServiceIds);
+        Assert.Equal(now, calls[0].From);
+        Assert.Equal(chunk1End, calls[0].To);
+        Assert.Equal([svcB.Id, svcC.Id], calls[1].ServiceIds);
+        Assert.Equal(DateTimeOffset.Parse("2026-10-25T22:15:00+00:00"), calls[1].From);
+        Assert.Equal(expectedHorizonUtc, calls[1].To);
+        Assert.All(calls, c => Assert.True(c.To - c.From <= TimeSpan.FromDays(7)));
+
+        Assert.Equal(4, result.Count);
+        Assert.Equal((slotA, svcA.Id), (result[0].NextFreeStartsAtUtc, result[0].ServiceId));
+        Assert.Equal((slotB, svcB.Id), (result[1].NextFreeStartsAtUtc, result[1].ServiceId));
+        Assert.Equal((slotC, svcC.Id), (result[2].NextFreeStartsAtUtc, result[2].ServiceId));
+        Assert.Null(result[3].NextFreeStartsAtUtc);
+        Assert.Null(result[3].ServiceId);
+        slots.Verify(
+            x =>
+                x.SearchManyAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task Skips_slot_search_when_no_machine_is_eligible_or_window_cannot_fit_service()
+    {
+        var machineMaint = Guid.NewGuid();
+        var practitioner = Guid.NewGuid();
+        var svc = new PublicService(Guid.NewGuid(), "Sessão 60m", 60, machineMaint);
+
+        var (maintSut, _, maintSlots, maintTarget) = CreateSut(
+            DateTimeOffset.Parse("2026-11-09T09:00:00+00:00"),
+            "Europe/Lisbon",
+            [new PublicEquipmentAvailability(machineMaint, "Máquina M", null, true, null, null)],
+            [svc],
+            [new PublicPractitioner(practitioner, "Ana")]
+        );
+        var maintResult = await maintSut.GetEquipmentAvailabilityAsync(maintTarget, CancellationToken.None);
+        var maintItem = Assert.Single(maintResult);
+        Assert.Null(maintItem.NextFreeStartsAtUtc);
+        Assert.Null(maintItem.ServiceId);
+        maintSlots.Verify(
+            x =>
+                x.FirstByServiceAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+
+        // 2026-11-09T23:30Z leaves only 30 minutes before civil midnight, shorter than the 60m service.
+        var machineActive = Guid.NewGuid();
+        var longSvc = new PublicService(Guid.NewGuid(), "Sessão 60m", 60, machineActive);
+        var orgId = Guid.NewGuid();
+        var clinicId = Guid.NewGuid();
+        var shortSettings = new OnlineBookingSettings(clinicId, "loja-curta");
+        shortSettings.Update(true, "loja-curta", 167, 7, [longSvc.Id], null, null, false);
+        var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
+        booking
+            .Setup(x => x.GetSettingsAsync(clinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(shortSettings);
+        booking
+            .Setup(x => x.ListPublishedEquipmentStateAsync(clinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([
+                new PublicEquipmentAvailability(machineActive, "Máquina A", null, false, null, null),
+            ]);
+        booking
+            .Setup(x => x.GetClinicAsync(clinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(("Loja Curta", "Europe/Lisbon"));
+        booking
+            .Setup(x =>
+                x.ListServicesAsync(clinicId, It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync([longSvc]);
+        booking
+            .Setup(x => x.ListBookablePractitionersAsync(clinicId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new PublicPractitioner(practitioner, "Ana")]);
+        var shortSlots = new Mock<ISlotRepository>(MockBehavior.Strict);
+        var shortSut = new OnlineBookingPublicCatalogService(
+            booking.Object,
+            new Mock<IAppointmentApplication>(MockBehavior.Loose).Object,
+            shortSlots.Object,
+            new FixedTime(DateTimeOffset.Parse("2026-11-09T00:30:00+00:00"))
+        );
+
+        var shortResult = await shortSut.GetEquipmentAvailabilityAsync(
+            new PublicBookingTarget(clinicId, orgId),
+            CancellationToken.None
+        );
+
+        var shortItem = Assert.Single(shortResult);
+        Assert.Null(shortItem.NextFreeStartsAtUtc);
+        Assert.Null(shortItem.ServiceId);
+        shortSlots.Verify(
+            x =>
+                x.FirstByServiceAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<IReadOnlyList<Guid>>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<DateTimeOffset>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
     }
 }
