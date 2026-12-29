@@ -77,6 +77,11 @@ public sealed class GiftVoucherService(IGiftVoucherRepository vouchers)
             throw new DomainException("O valor a resgatar tem de ser superior a zero.");
         }
 
+        if (decimal.Round(request.Amount, 2) != request.Amount)
+        {
+            throw new DomainException("Indique um valor com no máximo 2 casas decimais.");
+        }
+
         if (request.Version < 1)
         {
             throw new DomainException("Versão inválida.");

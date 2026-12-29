@@ -124,6 +124,47 @@ public sealed class GiftVoucherTests
     }
 
     [Fact]
+    public void StatusAt_keeps_a_fully_redeemed_voucher_as_redeemed_after_expiry()
+    {
+        var voucher = Voucher(expiresAt: Now.AddDays(5));
+
+        voucher.Redeem(100m, Now);
+
+        Assert.Equal("Redeemed", voucher.StatusAt(Now));
+        Assert.Equal("Redeemed", voucher.StatusAt(Now.AddDays(10)));
+    }
+
+    [Fact]
+    public void Redeem_rejects_amounts_with_more_than_two_decimal_places()
+    {
+        var voucher = Voucher(50m);
+
+        Assert.Throws<DomainException>(() => voucher.Redeem(10.005m, Now));
+        Assert.Throws<DomainException>(() => voucher.Redeem(0.001m, Now));
+        Assert.Equal(50m, voucher.RemainingAmount);
+    }
+
+    [Fact]
+    public void Void_rejects_an_expired_voucher()
+    {
+        var expired = Voucher(expiresAt: Now.AddMinutes(-1));
+
+        Assert.Throws<ConflictException>(() => expired.Void("admin-1", "Expirado", Now));
+        Assert.Null(expired.VoidedAtUtc);
+    }
+
+    [Fact]
+    public void Void_ledger_entry_has_null_idempotency_key()
+    {
+        var entry = GiftVoucherLedgerEntry.Void(Guid.NewGuid(), Guid.NewGuid(), 50m, "admin-1", Now);
+
+        Assert.Null(entry.IdempotencyKey);
+        Assert.Equal(GiftVoucherLedgerKind.Void, entry.Kind);
+        Assert.Equal(-50m, entry.Delta);
+        Assert.Equal(0m, entry.BalanceAfter);
+    }
+
+    [Fact]
     public void Constructor_validates_amount_and_payment_method()
     {
         var clinic = Guid.NewGuid();

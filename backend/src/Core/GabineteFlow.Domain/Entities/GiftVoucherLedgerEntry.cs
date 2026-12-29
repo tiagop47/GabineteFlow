@@ -20,7 +20,7 @@ public sealed class GiftVoucherLedgerEntry : ClinicEntity, IImmutableRecord
         GiftVoucherLedgerKind kind,
         decimal delta,
         decimal balanceAfter,
-        string idempotencyKey,
+        string? idempotencyKey,
         string actorId,
         DateTimeOffset occurredAtUtc,
         string? reference = null
@@ -46,7 +46,10 @@ public sealed class GiftVoucherLedgerEntry : ClinicEntity, IImmutableRecord
         Kind = kind;
         Delta = delta;
         BalanceAfter = balanceAfter;
-        IdempotencyKey = Rules.Text(idempotencyKey, MaxIdempotencyKeyLength, "Idempotency-Key");
+        IdempotencyKey =
+            kind == GiftVoucherLedgerKind.Void && idempotencyKey is null
+                ? null
+                : Rules.Text(idempotencyKey, MaxIdempotencyKeyLength, "Idempotency-Key");
         Reference = Rules.PlainText(reference, MaxReferenceLength, "Referência");
         ActorId = Rules.Text(actorId, 450, "Utilizador");
         OccurredAtUtc = occurredAtUtc.ToUniversalTime();
@@ -56,7 +59,7 @@ public sealed class GiftVoucherLedgerEntry : ClinicEntity, IImmutableRecord
     public GiftVoucherLedgerKind Kind { get; private set; }
     public decimal Delta { get; private set; }
     public decimal BalanceAfter { get; private set; }
-    public string IdempotencyKey { get; private set; } = "";
+    public string? IdempotencyKey { get; private set; }
     public string? Reference { get; private set; }
     public string ActorId { get; private set; } = "";
     public DateTimeOffset OccurredAtUtc { get; private set; }
@@ -113,7 +116,6 @@ public sealed class GiftVoucherLedgerEntry : ClinicEntity, IImmutableRecord
         Guid clinicId,
         Guid voucherId,
         decimal previousRemaining,
-        string idempotencyKey,
         string actorId,
         DateTimeOffset at
     )
@@ -124,7 +126,7 @@ public sealed class GiftVoucherLedgerEntry : ClinicEntity, IImmutableRecord
             GiftVoucherLedgerKind.Void,
             -previousRemaining,
             0,
-            idempotencyKey,
+            idempotencyKey: null,
             actorId,
             at,
             reference: null

@@ -141,7 +141,7 @@ public sealed class CashRegisterApplicationService(
                 - summary
                     .Movements.Where(x =>
                         x.Type == CashMovementType.Expense
-                        && x.SaleId is not null
+                        && (x.SaleId is not null || x.GiftVoucherId is not null)
                         && x.FiscalChannel == FiscalChannel.Xd
                     )
                     .Sum(x => x.Amount)
