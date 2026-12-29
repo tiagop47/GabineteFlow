@@ -1,4 +1,4 @@
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -15,6 +15,7 @@ import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
+import { euros } from '../../core/format';
 import { DailySummaryClient, DailySummaryReport } from '../../core/models';
 import { DonutSlice, UiDonut } from '../../shared/ui/donut';
 import {
@@ -78,7 +79,6 @@ export function buildDailySummaryCsv(report: DailySummaryReport, clinicName: str
 @Component({
   selector: 'gf-reports-daily-summary',
   imports: [
-    CurrencyPipe,
     DatePipe,
     UiAlert,
     UiButton,
@@ -97,6 +97,7 @@ export class ReportsDailySummary implements OnInit {
   private readonly api = inject(ClinicApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
+  protected readonly euros = euros;
 
   protected readonly dailyDate = signal<string>(today(this.session.timeZone()));
   private readonly dailySummaryResult = signal<{
