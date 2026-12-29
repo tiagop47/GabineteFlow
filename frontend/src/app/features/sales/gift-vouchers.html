@@ -1,0 +1,430 @@
+<gf-page-header
+  title="Vales de oferta"
+  description="Emita, consulte e resgate vales e cartões de oferta."
+>
+  <div actions class="sales-actions">
+    <a
+      gfButton
+      variant="secondary"
+      class="inline-flex items-center gap-1.5 no-underline"
+      routerLink="/vendas"
+      ><gf-icon name="bag" /> POS</a
+    >
+    <button gfButton variant="primary" type="button" (click)="openIssue()">
+      <gf-icon name="plus" /> Emitir vale
+    </button>
+  </div>
+</gf-page-header>
+
+<section
+  gfCard
+  class="p-6 print:m-0! print:border-none! print:bg-transparent! print:p-0! print:shadow-none! compact:p-4.5"
+  aria-label="Vales de oferta"
+>
+  <label class="sales-search block" for="voucher-search">Procurar vale</label>
+  <div class="sales-search-box mt-1">
+    <gf-icon name="search" class="sales-search-icon" />
+    <input
+      id="voucher-search"
+      gfField
+      type="search"
+      autocomplete="off"
+      class="sales-search-input"
+      placeholder="Código, destinatário ou comprador…"
+      [ngModel]="query()"
+      (ngModelChange)="changeQuery($event)"
+    />
+  </div>
+  <div class="mt-4 flex flex-wrap gap-2" role="group" aria-label="Estado do vale">
+    @for (option of statusOptions; track option.value) {
+      <button
+        type="button"
+        class="sales-chip"
+        [class.active]="statusFilter() === option.value"
+        [attr.aria-pressed]="statusFilter() === option.value"
+        (click)="changeStatus(option.value)"
+      >
+        @if (statusFilter() === option.value) {
+          <gf-icon name="check" />
+        }
+        {{ option.label }}
+      </button>
+    }
+  </div>
+
+  @if (notice()) {
+    <gf-alert tone="success" class="mt-4">{{ notice() }}</gf-alert>
+  }
+  @if (error()) {
+    <gf-load-error class="mt-4" [busy]="loading()" (retry)="load()">{{ error() }}</gf-load-error>
+  }
+  @if (loading()) {
+    <p class="sr-only" role="status">A carregar vales.</p>
+    <div aria-hidden="true">
+      <gf-skeleton width="half" />
+      <gf-skeleton class="mt-4" />
+      <gf-skeleton class="mt-2" />
+      <gf-skeleton class="mt-2" width="three-quarters" />
+    </div>
+  } @else if (vouchers().length) {
+    <p class="sales-due mt-4">
+      <span>{{ countLabel(vouchers().length, 'vale', 'vales') }}</span>
+    </p>
+    <ul class="sales-families">
+      @for (voucher of vouchers(); track voucher.id) {
+        <li class="sales-history-row">
+          <div class="sales-line-name">
+            <strong>
+              <span class="font-mono tabular-nums">{{ voucher.code }}</span>
+              <gf-badge class="ml-2" [tone]="statusTone(voucher.status)">
+                {{ statusLabels[voucher.status] }}
+              </gf-badge>
+            </strong>
+            <small>
+              {{ voucher.recipientName ?? 'Sem destinatário' }}
+              @if (voucher.buyerName) {
+                · Comprador: {{ voucher.buyerName }}
+              }
+              · {{ methodLabels[voucher.paymentMethod] }}
+            </small>
+            <small>{{ expiryLabel(voucher) }}</small>
+            @if (voucher.status === 'Voided' && voucher.voidReason) {
+              <small class="sales-voided">Anulado: {{ voucher.voidReason }}</small>
+            }
+            @if (voucher.notes) {
+              <small>{{ voucher.notes }}</small>
+            }
+            <details class="mt-1">
+              <summary class="cursor-pointer text-sm font-medium text-brand-700">
+                Histórico ({{ voucher.entries.length }})
+              </summary>
+              <ul class="mt-2 flex flex-col gap-1.5">
+                @for (entry of voucher.entries; track entry.id) {
+                  <li class="text-sm text-ink">
+                    <span class="font-medium">{{ entryLabels[entry.kind] }}</span>
+                    ·
+                    <span class="tabular-nums"
+                      >{{ entry.delta >= 0 ? '+' : '' }}{{ euros(entry.delta) }}</span
+                    >
+                    · Saldo {{ euros(entry.balanceAfter) }}
+                    · {{ session.operatorName(entry.actorId) }}
+                    · {{ dateTime(entry.occurredAtUtc) }}
+                    @if (entry.reference) {
+                      · {{ entry.reference }}
+                    }
+                  </li>
+                }
+              </ul>
+            </details>
+          </div>
+          <div class="flex flex-col items-end gap-1">
+            <strong class="tabular-nums">{{ euros(voucher.remainingAmount) }}</strong>
+            <small>de {{ euros(voucher.initialAmount) }}</small>
+          </div>
+          <div class="sales-history-actions">
+            @if (canRedeem(voucher)) {
+              <button type="button" gfButton variant="secondary" (click)="openRedeem(voucher)">
+                Resgatar
+              </button>
+            }
+            <button type="button" gfButton variant="quiet" (click)="printing.set(voucher)">
+              <gf-icon name="printer" /> Imprimir / QR
+            </button>
+            @if (canVoid(voucher)) {
+              <button type="button" gfButton variant="danger" (click)="openVoid(voucher)">
+                Anular
+              </button>
+            }
+          </div>
+        </li>
+      }
+    </ul>
+  } @else if (!error()) {
+    <gf-empty-state
+      title="Não há vales"
+      description="Emita o primeiro vale de oferta para começar."
+    />
+  }
+</section>
+
+@if (issuing(); as form) {
+  <gf-dialog title="Emitir vale" [busy]="busy()" (closed)="requestCloseIssue()">
+    <form (ngSubmit)="confirmIssue()">
+      <div class="grid gap-4 sm:grid-cols-2">
+        <label for="gv-issue-amount"
+          >Montante (€)
+          <input
+            id="gv-issue-amount"
+            gfField
+            type="number"
+            name="amount"
+            min="0.01"
+            max="10000"
+            step="0.01"
+            required
+            [readOnly]="busy()"
+            [ngModel]="form.amount"
+            (ngModelChange)="updateIssue('amount', $event)"
+          />
+        </label>
+        <label for="gv-issue-method"
+          >Método de pagamento
+          <select
+            id="gv-issue-method"
+            gfField
+            name="method"
+            [disabled]="busy()"
+            [ngModel]="form.paymentMethod"
+            (ngModelChange)="updateIssue('paymentMethod', $event)"
+          >
+            @for (option of paymentMethods; track option.value) {
+              <option [value]="option.value">{{ option.label }}</option>
+            }
+          </select>
+        </label>
+        <label for="gv-issue-recipient"
+          >Destinatário (opcional)
+          <input
+            id="gv-issue-recipient"
+            gfField
+            type="text"
+            name="recipientName"
+            maxlength="120"
+            [readOnly]="busy()"
+            [ngModel]="form.recipientName"
+            (ngModelChange)="updateIssue('recipientName', $event)"
+          />
+        </label>
+        <label for="gv-issue-buyer"
+          >Comprador (opcional)
+          <input
+            id="gv-issue-buyer"
+            gfField
+            type="text"
+            name="buyerName"
+            maxlength="120"
+            [readOnly]="busy()"
+            [ngModel]="form.buyerName"
+            (ngModelChange)="updateIssue('buyerName', $event)"
+          />
+        </label>
+        <label for="gv-issue-validity"
+          >Validade (dias)
+          <input
+            id="gv-issue-validity"
+            gfField
+            type="number"
+            name="validityDays"
+            min="1"
+            step="1"
+            [readOnly]="busy()"
+            [ngModel]="form.validityDays"
+            (ngModelChange)="updateIssue('validityDays', $event)"
+          />
+        </label>
+        <label for="gv-issue-notes" class="sm:col-span-2"
+          >Notas (opcional)
+          <textarea
+            id="gv-issue-notes"
+            gfField
+            name="notes"
+            rows="2"
+            maxlength="500"
+            [readOnly]="busy()"
+            [ngModel]="form.notes"
+            (ngModelChange)="updateIssue('notes', $event)"
+          ></textarea>
+        </label>
+      </div>
+      @if (issueError()) {
+        <gf-alert id="gv-issue-error" tone="danger" class="mt-4">{{ issueError() }}</gf-alert>
+      }
+      <div
+        class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          [disabled]="busy()"
+          (click)="requestCloseIssue()"
+        >
+          Cancelar
+        </button>
+        <button gfButton variant="primary" type="submit" [disabled]="busy()">
+          {{ busy() ? 'A emitir…' : 'Emitir vale' }}
+        </button>
+      </div>
+    </form>
+  </gf-dialog>
+}
+
+@if (redeeming(); as target) {
+  <gf-dialog title="Resgatar vale" [busy]="busy()" (closed)="requestCloseRedeem()">
+    <form (ngSubmit)="confirmRedeem()">
+      <p class="m-0 text-sm text-muted">
+        Vale <span class="font-mono tabular-nums">{{ target.voucher.code }}</span> · saldo
+        {{ euros(target.voucher.remainingAmount) }} ·
+        {{ statusLabels[target.voucher.status] }}
+      </p>
+      <div class="mt-4 grid gap-4 sm:grid-cols-2">
+        <label for="gv-redeem-amount"
+          >Montante a resgatar (€)
+          <input
+            id="gv-redeem-amount"
+            gfField
+            type="number"
+            name="amount"
+            min="0.01"
+            [max]="target.voucher.remainingAmount"
+            step="0.01"
+            required
+            [readOnly]="busy()"
+            [ngModel]="target.amount"
+            (ngModelChange)="updateRedeem('amount', $event)"
+          />
+        </label>
+        <label for="gv-redeem-reference"
+          >Referência (opcional)
+          <input
+            id="gv-redeem-reference"
+            gfField
+            type="text"
+            name="reference"
+            maxlength="120"
+            placeholder="Marcação ou venda"
+            [readOnly]="busy()"
+            [ngModel]="target.reference"
+            (ngModelChange)="updateRedeem('reference', $event)"
+          />
+        </label>
+      </div>
+      @if (redeemError()) {
+        <gf-alert id="gv-redeem-error" tone="danger" class="mt-4">{{ redeemError() }}</gf-alert>
+      }
+      <div
+        class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          [disabled]="busy()"
+          (click)="requestCloseRedeem()"
+        >
+          Cancelar
+        </button>
+        <button gfButton variant="primary" type="submit" [disabled]="busy()">
+          {{ busy() ? 'A resgatar…' : 'Resgatar' }}
+        </button>
+      </div>
+    </form>
+  </gf-dialog>
+}
+
+@if (voiding(); as target) {
+  <gf-dialog title="Anular vale" [busy]="busy()" (closed)="requestCloseVoid()">
+    <form (ngSubmit)="confirmVoid()">
+      <p class="m-0 text-sm text-muted">
+        Vale <span class="font-mono tabular-nums">{{ target.voucher.code }}</span> ·
+        {{ euros(target.voucher.remainingAmount) }} por resgatar. A anulação é definitiva.
+      </p>
+      <label class="mt-4 block" for="gv-void-reason"
+        >Motivo
+        <textarea
+          id="gv-void-reason"
+          gfField
+          name="reason"
+          rows="2"
+          minlength="3"
+          maxlength="500"
+          required
+          [readOnly]="busy()"
+          [ngModel]="target.reason"
+          (ngModelChange)="updateVoidReason($event)"
+        ></textarea>
+      </label>
+      @if (voidError()) {
+        <gf-alert id="gv-void-error" tone="danger" class="mt-4">{{ voidError() }}</gf-alert>
+      }
+      <div
+        class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+      >
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          [disabled]="busy()"
+          (click)="requestCloseVoid()"
+        >
+          Cancelar
+        </button>
+        <button gfButton variant="danger" type="submit" [disabled]="busy()">
+          {{ busy() ? 'A anular…' : 'Anular vale' }}
+        </button>
+      </div>
+    </form>
+  </gf-dialog>
+}
+
+@if (printing(); as voucher) {
+  <gf-dialog title="Vale de oferta" (closed)="printing.set(null)">
+    <div
+      class="voucher-ticket mx-auto w-full max-w-xs rounded-xl border border-line bg-surface p-6 text-center"
+    >
+      <p class="m-0 text-xs font-semibold tracking-wide text-muted uppercase">
+        {{ session.user()?.clinicName || 'GabineteFlow' }}
+      </p>
+      <p class="mt-2 mb-0 font-mono text-2xl font-semibold tabular-nums">{{ voucher.code }}</p>
+      <p class="mt-1 mb-0 text-sm text-muted">
+        <gf-badge [tone]="statusTone(voucher.status)">
+          {{ statusLabels[voucher.status] }}
+        </gf-badge>
+      </p>
+      <p class="mt-4 mb-0 text-3xl font-semibold tabular-nums">
+        {{ euros(voucher.remainingAmount) }}
+      </p>
+      <p class="m-0 text-sm text-muted">de {{ euros(voucher.initialAmount) }}</p>
+      <dl class="mt-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-left text-sm">
+        @if (voucher.recipientName) {
+          <dt class="text-muted">Destinatário</dt>
+          <dd class="m-0">{{ voucher.recipientName }}</dd>
+        }
+        @if (voucher.buyerName) {
+          <dt class="text-muted">Comprador</dt>
+          <dd class="m-0">{{ voucher.buyerName }}</dd>
+        }
+        <dt class="text-muted">Pagamento</dt>
+        <dd class="m-0">{{ methodLabels[voucher.paymentMethod] }}</dd>
+        <dt class="text-muted">{{ voucher.expiresAtUtc ? 'Validade' : 'Emitido' }}</dt>
+        <dd class="m-0">
+          {{ voucher.expiresAtUtc ? dateTime(voucher.expiresAtUtc) : dateTime(voucher.issuedAtUtc) }}
+        </dd>
+        @if (voucher.notes) {
+          <dt class="text-muted">Notas</dt>
+          <dd class="m-0">{{ voucher.notes }}</dd>
+        }
+      </dl>
+      @if (printQr(); as qr) {
+        <div class="mt-4 flex justify-center" [innerHTML]="qr"></div>
+      }
+      @if (voucher.voidedAtUtc) {
+        <p class="sales-voided mt-3 text-sm">
+          Anulado em {{ dateTime(voucher.voidedAtUtc) }}: {{ voucher.voidReason }}
+        </p>
+      }
+    </div>
+    <div
+      class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
+    >
+      <button gfButton variant="secondary" type="button" (click)="printing.set(null)">
+        Fechar
+      </button>
+      <button gfButton variant="primary" type="button" (click)="printTicket()">
+        <gf-icon name="printer" /> Imprimir
+      </button>
+    </div>
+  </gf-dialog>
+}
+
+<gf-unsaved-leave-dialog [departure]="departure" />

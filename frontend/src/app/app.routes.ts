@@ -213,6 +213,15 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/sales-history').then((m) => m.SalesHistory),
       },
       {
+        path: 'vales',
+        canDeactivate: [confirmDraftDeparture],
+        runGuardsAndResolvers: 'always',
+        canActivate: [permitted('Finance.Read')],
+        title: 'Vales de oferta · GabineteFlow',
+        loadComponent: () =>
+          import('./features/sales/gift-vouchers').then((m) => m.GiftVouchers),
+      },
+      {
         path: 'equipamentos',
         title: 'Máquinas · GabineteFlow',
         canActivate: [administrator],
