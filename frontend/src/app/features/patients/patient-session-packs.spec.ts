@@ -357,6 +357,55 @@ describe('Packs de sessões do cliente', () => {
     fixture.destroy();
   });
 
+  it('emite appointmentsScheduled e recarrega os packs', async () => {
+    const { fixture } = setup(['Reception']);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const emitted: void[] = [];
+    fixture.componentInstance.appointmentsScheduled.subscribe(() => emitted.push(undefined));
+    fixture.componentInstance.onSeriesScheduled();
+    fixture.detectChanges();
+
+    expect(emitted).toHaveLength(1);
+    expect(fixture.componentInstance.seriesPack()).toBeNull();
+    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('oculta «Marcar série» para clientes inativos', async () => {
+    const { fixture } = setup(['Admin']);
+    fixture.componentRef.setInput('patient', {
+      id: 'patient-1',
+      name: 'Cliente Arquivado',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: false,
+    });
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(
+      Array.from(el.querySelectorAll('button')).some((b) =>
+        b.textContent?.includes('Marcar série'),
+      ),
+    ).toBe(false);
+    http.verify();
+    fixture.destroy();
+  });
+
   it('oculta «Vender pack» para utilizadores sem permissão de vendas e para clientes inativos', async () => {
     const { fixture } = setup(['Reception'], ['Patients.Manage']);
     const http = TestBed.inject(HttpTestingController);

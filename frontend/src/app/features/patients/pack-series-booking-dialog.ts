@@ -8,18 +8,21 @@ import {
   input,
   output,
   signal,
+  untracked,
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { forkJoin, firstValueFrom, Subscription } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { injectClinicOperation } from '../../core/clinic-operation';
-import { dateTimeLabel, today } from '../../core/clinic-time';
+import { addDays, dateTimeLabel, toInstant, today } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { countLabel, euros } from '../../core/format';
 import {
   AppointmentSeriesPreview,
   Practitioner,
+  PreviewAppointmentSeries,
   ScheduleAppointmentSeries,
   Service,
 } from '../../core/models';
@@ -34,12 +37,15 @@ import {
   generateSeriesDrafts,
 } from './pack-series-schedule';
 
+const PREVIEW_DEBOUNCE_MS = 250;
+
 export interface PackSeriesBookingPack {
   id: string;
   name: string;
   serviceId: string | null;
   serviceName: string | null;
   remainingSessions: number;
+  expiresAtUtc?: string | null;
 }
 
 /**
@@ -79,8 +85,12 @@ export class PackSeriesBookingDialog {
   protected readonly startTime = signal('10:00');
   protected readonly cadence = signal<SeriesCadence>('weekly');
   protected readonly slots = signal<SeriesSlotDraft[]>([]);
+  protected readonly manualSlotEdits = signal(false);
   protected readonly notes = signal('');
-  protected readonly preview = signal<AppointmentSeriesPreview | null>(null);
+  protected readonly preview = signal<{
+    fingerprint: string;
+    result: AppointmentSeriesPreview;
+  } | null>(null);
   protected readonly previewLoading = signal(false);
   protected readonly previewError = signal('');
   protected readonly submitting = signal(false);
@@ -96,14 +106,25 @@ export class PackSeriesBookingDialog {
       this.pack()?.serviceName ??
       '',
   );
+  private readonly bodyFingerprint = computed(() => {
+    const body = this.previewBody();
+    return body === null ? null : JSON.stringify(body);
+  });
+  /** Preview result only while it still matches the current slot/parameter fingerprint. */
+  protected readonly currentPreview = computed(() => {
+    const pending = this.preview();
+    return pending !== null && pending.fingerprint === this.bodyFingerprint()
+      ? pending.result
+      : null;
+  });
   protected readonly previewByIndex = computed(() => {
     const map = new Map<number, AppointmentSeriesPreview['slots'][number]>();
-    for (const slot of this.preview()?.slots ?? []) map.set(slot.index, slot);
+    for (const slot of this.currentPreview()?.slots ?? []) map.set(slot.index, slot);
     return map;
   });
   protected readonly canConfirm = computed(
     () =>
-      !!this.preview()?.canCommit &&
+      !!this.currentPreview()?.canCommit &&
       !this.optionsLoading() &&
       !this.optionsError() &&
       this.slots().length > 0,
@@ -115,6 +136,7 @@ export class PackSeriesBookingDialog {
 
   private attempt: { fingerprint: string; key: string } | null = null;
   private catalogSub: Subscription | null = null;
+  private openEpoch: number | null = null;
 
   private readonly previewBody = computed(() => {
     if (!this.open()) return null;
@@ -133,10 +155,31 @@ export class PackSeriesBookingDialog {
 
   constructor() {
     effect((onCleanup) => {
-      if (!this.open()) return;
-      this.resetForOpen();
-      this.loadCatalogs();
+      const epoch = this.session.contextEpoch();
+      if (!this.open()) {
+        this.openEpoch = null;
+        return;
+      }
+      if (this.openEpoch !== null && this.openEpoch !== epoch) {
+        this.closed.emit();
+        return;
+      }
+      this.openEpoch = epoch;
+      untracked(() => {
+        this.resetForOpen();
+        this.loadCatalogs();
+      });
       onCleanup(() => this.catalogSub?.unsubscribe());
+    });
+
+    effect(() => {
+      if (!this.open()) return;
+      this.sessionCount();
+      this.cadence();
+      this.startDate();
+      this.startTime();
+      if (this.manualSlotEdits()) return;
+      untracked(() => this.regenerateSlots());
     });
 
     effect((onCleanup) => {
@@ -148,23 +191,17 @@ export class PackSeriesBookingDialog {
         this.previewLoading.set(false);
         return;
       }
-      const ticket = this.previewOperation.begin();
+      const fingerprint = JSON.stringify(body);
       this.previewLoading.set(true);
       this.previewError.set('');
-      const sub = this.api.previewAppointmentSeries(body).subscribe({
-        next: (result) => {
-          if (!ticket.current()) return;
-          this.preview.set(result);
-          this.previewLoading.set(false);
-        },
-        error: (e) => {
-          if (!ticket.current()) return;
-          this.preview.set(null);
-          this.previewError.set(errorMessage(e));
-          this.previewLoading.set(false);
-        },
+      let sub: Subscription | null = null;
+      const timer = setTimeout(() => {
+        sub = this.fetchPreview(body, fingerprint);
+      }, PREVIEW_DEBOUNCE_MS);
+      onCleanup(() => {
+        clearTimeout(timer);
+        sub?.unsubscribe();
       });
-      onCleanup(() => sub.unsubscribe());
     });
   }
 
@@ -174,15 +211,50 @@ export class PackSeriesBookingDialog {
     this.serviceId.set(this.pack()?.serviceId ?? '');
     this.practitionerId.set('');
     this.sessionCount.set(count);
-    this.startDate.set(today(this.session.timeZone()));
+    this.startDate.set(this.defaultStartDate(this.session.timeZone()));
     this.startTime.set('10:00');
     this.cadence.set('weekly');
+    this.manualSlotEdits.set(false);
     this.notes.set('');
     this.slots.set(generateSeriesDrafts(this.startDate(), this.startTime(), count, 'weekly'));
     this.preview.set(null);
     this.previewError.set('');
+    this.previewLoading.set(false);
     this.error.set('');
     this.attempt = null;
+  }
+
+  /** Tomorrow when 10:00 today has already passed in the clinic zone; today otherwise. */
+  private defaultStartDate(zone: string): string {
+    const date = today(zone);
+    try {
+      if (Date.parse(toInstant(`${date}T10:00`, zone)) <= Date.now()) {
+        return addDays(date, 1);
+      }
+    } catch {
+      // 10:00 does not exist on this date (DST gap): keep today.
+    }
+    return date;
+  }
+
+  private fetchPreview(body: PreviewAppointmentSeries, fingerprint: string): Subscription {
+    const ticket = this.previewOperation.begin();
+    this.previewLoading.set(true);
+    const sub = this.api.previewAppointmentSeries(body).subscribe({
+      next: (result) => {
+        if (!ticket.current()) return;
+        this.preview.set({ fingerprint, result });
+        this.previewLoading.set(false);
+      },
+      error: (e) => {
+        if (!ticket.current()) return;
+        this.preview.set(null);
+        this.previewError.set(errorMessage(e));
+        this.previewLoading.set(false);
+      },
+    });
+    this.destroyRef.onDestroy(() => sub.unsubscribe());
+    return sub;
   }
 
   private prefillPractitioner(): void {
@@ -228,6 +300,11 @@ export class PackSeriesBookingDialog {
   }
 
   protected regenerate(): void {
+    this.manualSlotEdits.set(false);
+    this.regenerateSlots();
+  }
+
+  private regenerateSlots(): void {
     try {
       this.slots.set(
         generateSeriesDrafts(
@@ -243,6 +320,7 @@ export class PackSeriesBookingDialog {
   }
 
   protected updateSlot(index: number, field: 'date' | 'time', value: string): void {
+    this.manualSlotEdits.set(true);
     this.slots.update((list) =>
       list.map((slot, i) => {
         if (i !== index) return slot;
@@ -253,11 +331,36 @@ export class PackSeriesBookingDialog {
 
   protected removeSlot(index: number): void {
     if (this.slots().length <= 1) return;
+    this.manualSlotEdits.set(true);
     this.slots.update((list) => list.filter((_, i) => i !== index));
   }
 
   protected slotStatus(index: number) {
     return this.previewByIndex().get(index) ?? null;
+  }
+
+  /** True when the slot draft is not a valid local date-time (e.g. a DST gap). */
+  protected slotInvalidTime(index: number): boolean {
+    const draft = this.slots()[index];
+    if (!draft?.date || !draft?.time) return false;
+    return draftToIsoInstant(draft, this.session.timeZone()) === null;
+  }
+
+  /** True when the slot ends after the pack expiry (uses the preview end when available). */
+  protected slotPastPackExpiry(index: number): boolean {
+    const expiry = this.pack()?.expiresAtUtc;
+    const draft = this.slots()[index];
+    if (!expiry || !draft) return false;
+    const expiryMs = Date.parse(expiry);
+    if (Number.isNaN(expiryMs)) return false;
+    const status = this.slotStatus(index);
+    const iso =
+      status?.endsAt ??
+      status?.startsAt ??
+      draftToIsoInstant(draft, this.session.timeZone());
+    if (!iso) return false;
+    const ms = Date.parse(iso);
+    return !Number.isNaN(ms) && ms > expiryMs;
   }
 
   protected slotLabel(index: number): string {
@@ -266,7 +369,7 @@ export class PackSeriesBookingDialog {
 
   async submit(): Promise<void> {
     const body = this.previewBody();
-    const preview = this.preview();
+    const preview = this.currentPreview();
     if (!body || !preview?.canCommit || this.submitting() || this.previewLoading()) return;
     this.error.set('');
     const fingerprint = JSON.stringify({
@@ -282,7 +385,6 @@ export class PackSeriesBookingDialog {
         : (this.attempt = { fingerprint, key: crypto.randomUUID() });
     const payload: ScheduleAppointmentSeries = {
       ...body,
-      expectedPrice: preview.expectedPrice,
       administrativeNotes: this.notes().trim() || null,
     };
     this.submitting.set(true);
@@ -300,6 +402,10 @@ export class PackSeriesBookingDialog {
     } catch (e) {
       if (!ticket.current()) return;
       this.error.set(errorMessage(e));
+      if (e instanceof HttpErrorResponse && e.status === 409) {
+        const fresh = this.previewBody();
+        if (fresh) this.fetchPreview(fresh, JSON.stringify(fresh));
+      }
     } finally {
       if (!this.destroyRef.destroyed) this.submitting.set(false);
     }
