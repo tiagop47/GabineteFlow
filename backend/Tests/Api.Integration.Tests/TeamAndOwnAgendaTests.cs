@@ -3195,12 +3195,58 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             .SingleAsync();
         var patient = new Patient(foreignOrg, "Private foreign patient", DateTimeOffset.UtcNow);
         db.Patients.Add(patient);
+        var practitioner = new Practitioner(world.Clinic, "Profissional isolado");
+        db.Practitioners.Add(practitioner);
         await db.SaveChangesAsync();
+        var resources = await Resources(world.Clinic);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             UPDATE "ClinicOrganizations" SET "OrganizationId" = {foreignOrg} WHERE "ClinicId" = {world.Clinic}
             """
         );
+        var article = new Article(
+            world.Clinic,
+            "Artigo isolado",
+            10m,
+            23m,
+            GabineteFlow.Domain.Enums.ArticleKind.Product
+        );
+        var packArticle = new Article(
+            world.Clinic,
+            "Pack isolado",
+            50m,
+            23m,
+            GabineteFlow.Domain.Enums.ArticleKind.Product
+        );
+        var packTemplate = new SessionPackTemplate(world.Clinic, packArticle.Id, null, 5, null);
+        var packSale = Sale.Create(
+            world.Clinic,
+            [(packArticle, 1)],
+            GabineteFlow.Domain.Enums.PaymentMethod.Cash,
+            patient.Id,
+            "seed",
+            DateTimeOffset.UtcNow,
+            $"seed-{Guid.NewGuid():N}"
+        );
+        var pack = new PatientSessionPack(
+            world.Clinic,
+            patient.Id,
+            packTemplate.Id,
+            packSale.Id,
+            packSale.Lines[0].Id,
+            "Pack isolado",
+            null,
+            5,
+            DateTimeOffset.UtcNow,
+            null
+        );
+        var appointmentId = await SeedExistingAppointment(
+            world.Clinic,
+            (patient.Id, resources.Service),
+            practitioner.Id
+        );
+        db.AddRange(article, packArticle, packTemplate, packSale, pack);
+        await db.SaveChangesAsync();
         var search = await leader.GetFromJsonAsync<PatientView[]>("/api/patients");
         Assert.Empty(search!);
         Assert.Equal(
@@ -3214,6 +3260,98 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             new { name = "Must fail closed" }
         );
         Assert.Equal(HttpStatusCode.BadRequest, created.StatusCode);
+
+        // Sales and session packs resolve the same caller-scoped organization: patient sales
+        // listing, sale creation (plain and pack-bearing), pack listing and pack redemption all
+        // fail closed and leave no sale, cash, pack, ledger or fiscal side effect behind.
+        var salesKey = $"sale-{Guid.NewGuid():N}";
+        var packSaleKey = $"pack-{Guid.NewGuid():N}";
+        var settleKey = $"settle-{Guid.NewGuid():N}";
+        var salesBefore = await db.Sales.CountAsync(x => x.ClinicId == world.Clinic);
+        var movementsBefore = await db.CashMovements.CountAsync(x => x.ClinicId == world.Clinic);
+        var packsBefore = await db.PatientSessionPacks.CountAsync(x => x.ClinicId == world.Clinic);
+        var ledgerBefore = await db.SessionPackLedgerEntries.CountAsync(x => x.ClinicId == world.Clinic);
+        var fiscalBefore = await db.Set<GabineteFlow.Invoicing.FiscalDocument>()
+            .CountAsync(x => x.ClinicId == world.Clinic);
+
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await leader.GetAsync($"/api/sales/by-patient/{patient.Id}")).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await leader.GetAsync($"/api/session-packs/patients/{patient.Id}")).StatusCode
+        );
+        using (
+            var sale = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/sales",
+                new
+                {
+                    method = "Cash",
+                    patientId = patient.Id,
+                    items = new[] { new { articleId = article.Id, quantity = 1 } },
+                },
+                key: salesKey
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, sale.StatusCode);
+        using (
+            var packSaleRequest = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/sales",
+                new
+                {
+                    method = "Cash",
+                    patientId = patient.Id,
+                    items = new[] { new { articleId = packArticle.Id, quantity = 1 } },
+                },
+                key: packSaleKey
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, packSaleRequest.StatusCode);
+        using (
+            var settle = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/appointments/{appointmentId}/settle-pack",
+                new { },
+                key: settleKey
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, settle.StatusCode);
+
+        Assert.Equal(salesBefore, await db.Sales.CountAsync(x => x.ClinicId == world.Clinic));
+        Assert.Equal(movementsBefore, await db.CashMovements.CountAsync(x => x.ClinicId == world.Clinic));
+        Assert.Equal(packsBefore, await db.PatientSessionPacks.CountAsync(x => x.ClinicId == world.Clinic));
+        Assert.Equal(
+            ledgerBefore,
+            await db.SessionPackLedgerEntries.CountAsync(x => x.ClinicId == world.Clinic)
+        );
+        Assert.Equal(
+            fiscalBefore,
+            await db.Set<GabineteFlow.Invoicing.FiscalDocument>().CountAsync(x => x.ClinicId == world.Clinic)
+        );
+        Assert.False(
+            await db.Sales.AnyAsync(x =>
+                x.ClinicId == world.Clinic
+                && (x.IdempotencyKey == salesKey || x.IdempotencyKey == packSaleKey)
+            )
+        );
+        var storedPack = await db
+            .PatientSessionPacks.AsNoTracking()
+            .SingleAsync(x => x.ClinicId == world.Clinic && x.Id == pack.Id);
+        Assert.Equal(5, storedPack.RemainingSessions);
+        Assert.Null(storedPack.VoidedAtUtc);
+        Assert.False(
+            await db
+                .Appointments.AsNoTracking()
+                .Where(x => x.Id == appointmentId)
+                .Select(x => x.PaymentRecorded)
+                .SingleAsync()
+        );
     }
 
     [PostgresFact]

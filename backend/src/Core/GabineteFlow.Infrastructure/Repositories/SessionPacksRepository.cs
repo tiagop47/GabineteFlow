@@ -9,9 +9,13 @@ using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider clock)
-    : ISessionPacksRepository
+public sealed class SessionPacksRepository(
+    ApplicationDbContext db,
+    TimeProvider clock,
+    ICallerContextAccessor? caller = null
+) : ISessionPacksRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
     private const string SettledConflict = "A marcação já está liquidada ou não pode ser liquidada com pack.";
 
     public async Task<IReadOnlyList<SessionPackTemplateView>> ListTemplatesAsync(
@@ -43,12 +47,9 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             ) ?? throw new NotFoundException();
         // The XD bills its own articles: a pack template only ever points at a local article.
         if (article.XdItemKey is not null)
-        {
             throw new DomainException(
                 "Os packs de sessões só podem usar artigos locais. Os artigos do XD são faturados pelo XD."
             );
-        }
-
         await EnsureServiceAsync(context.ClinicId, request.ServiceId, ct);
         if (
             await db.SessionPackTemplates.AnyAsync(
@@ -56,10 +57,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 ct
             )
         )
-        {
             throw new ConflictException("Este artigo já tem um modelo de pack de sessões.");
-        }
-
         var template = new SessionPackTemplate(
             context.ClinicId,
             article.Id,
@@ -90,10 +88,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 ct
             ) ?? throw new NotFoundException();
         if (template.Version != request.Version)
-        {
             throw new StaleVersionException();
-        }
-
         await EnsureServiceAsync(context.ClinicId, request.ServiceId, ct);
         template.Update(request.ServiceId, request.SessionCount, request.ValidityDays, request.Active);
         Audit(context, "SessionPackTemplate.Updated", id);
@@ -111,10 +106,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
     {
         var organization = await OrganizationAsync(clinic, ct);
         if (!await db.Patients.AnyAsync(x => x.OrganizationId == organization && x.Id == patientId, ct))
-        {
             throw new NotFoundException();
-        }
-
         return await ListPacksAsync([clinic], patientId, ct);
     }
 
@@ -122,9 +114,45 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         IReadOnlyCollection<Guid> clinicIds,
         Guid patientId,
         CancellationToken ct
+    ) => ListPacksAsync(clinicIds, patientId, ct);
+
+    private async Task<IReadOnlyList<PatientSessionPackView>> ListPacksAsync(
+        IReadOnlyCollection<Guid> clinicIds,
+        Guid patientId,
+        CancellationToken ct
     )
     {
-        return ListPacksAsync(clinicIds, patientId, ct);
+        var now = clock.GetUtcNow();
+        var packs = await db
+            .PatientSessionPacks.AsNoTracking()
+            .Where(x => clinicIds.Contains(x.ClinicId) && x.PatientId == patientId)
+            .OrderBy(x => x.ClinicId)
+            .ThenByDescending(x => x.PurchasedAtUtc)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(ct);
+        var packIds = packs.Select(x => x.Id).ToList();
+        var entries = await db
+            .SessionPackLedgerEntries.AsNoTracking()
+            .Where(x => packIds.Contains(x.PackId))
+            .OrderByDescending(x => x.OccurredAtUtc)
+            .ThenByDescending(x => x.Id)
+            .ToListAsync(ct);
+        var byPack = entries.GroupBy(x => x.PackId).ToDictionary(x => x.Key, x => x.ToList());
+        // Service names are clinic-scoped: resolve each clinic's own catalog.
+        var serviceNames = new Dictionary<Guid, string>();
+        foreach (var group in packs.Where(x => x.ServiceId.HasValue).GroupBy(x => x.ClinicId))
+        {
+            var names = await ServiceNamesAsync(
+                group.Key,
+                group.Select(x => x.ServiceId!.Value).Distinct().ToList(),
+                ct
+            );
+            foreach (var (id, name) in names)
+                serviceNames[id] = name;
+        }
+        return packs
+            .Select(pack => PackView(pack, byPack.GetValueOrDefault(pack.Id) ?? [], serviceNames, now))
+            .ToList();
     }
 
     public async Task<PatientSessionPackView> AdjustPackAsync(
@@ -136,15 +164,9 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
     {
         var reason = Rules.Text(request.Reason, SessionPackLedgerEntry.MaxReasonLength, "Motivo");
         if (reason.Length < 3)
-        {
             throw new DomainException("Indique o motivo do ajuste (mínimo 3 caracteres).");
-        }
-
         if (request.Delta == 0)
-        {
             throw new DomainException("O ajuste tem de alterar o saldo de sessões.");
-        }
-
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var probe =
             await db
@@ -165,25 +187,16 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         if (patient.IsAnonymized || !patient.Active)
-        {
             throw new ConflictException("O cliente tem de estar ativo para ajustar um pack de sessões.");
-        }
-
         var pack =
             await db.PatientSessionPacks.SingleOrDefaultAsync(
                 x => x.ClinicId == context.ClinicId && x.Id == packId,
                 ct
             ) ?? throw new NotFoundException();
         if (pack.VoidedAtUtc is not null)
-        {
             throw new ConflictException("Este pack foi anulado e já não pode ser ajustado.");
-        }
-
         if (pack.Version != request.Version)
-        {
             throw new StaleVersionException();
-        }
-
         pack.Adjust(request.Delta);
         var now = clock.GetUtcNow();
         db.SessionPackLedgerEntries.Add(
@@ -229,6 +242,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             "Idempotency-Key"
         );
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var organization = await OrganizationAsync(context.ClinicId, ct);
         var replay = await ReplayAsync(context.ClinicId, key, appointmentId, packId, ct);
         if (replay is not null)
         {
@@ -256,9 +270,14 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             || appointment.Status == AppointmentStatus.Cancelled
             || appointment.ExpectedPrice <= 0
         )
-        {
             throw new ConflictException(SettledConflict);
-        }
+        if (
+            !await db.Patients.AnyAsync(
+                x => x.OrganizationId == organization && x.Id == appointment.PatientId,
+                ct
+            )
+        )
+            throw new NotFoundException();
 
         // Same atomic compare-and-set as cash movements and settle-free: only one settlement wins.
         var claimed = await AppointmentPaymentClaim.TryClaimForSessionPackAsync(
@@ -298,10 +317,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                 ct
             );
         if (consumed != 1)
-        {
             throw new ConflictException("O pack já não tem sessões disponíveis. Atualize e tente novamente.");
-        }
-
         var after = await db
             .PatientSessionPacks.AsNoTracking()
             .Where(x => x.ClinicId == context.ClinicId && x.Id == pack.Id)
@@ -343,7 +359,6 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             return await ReplayAsync(context.ClinicId, key, appointmentId, packId, ct)
                 ?? throw new ConflictException("Esta marcação já foi liquidada com pack.");
         }
-
         return new SettleWithPackResponse(
             appointmentId,
             pack.Id,
@@ -352,48 +367,6 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             after.GrantedSessions,
             after.ConsumedSessions
         );
-    }
-
-    private async Task<IReadOnlyList<PatientSessionPackView>> ListPacksAsync(
-        IReadOnlyCollection<Guid> clinicIds,
-        Guid patientId,
-        CancellationToken ct
-    )
-    {
-        var now = clock.GetUtcNow();
-        var packs = await db
-            .PatientSessionPacks.AsNoTracking()
-            .Where(x => clinicIds.Contains(x.ClinicId) && x.PatientId == patientId)
-            .OrderBy(x => x.ClinicId)
-            .ThenByDescending(x => x.PurchasedAtUtc)
-            .ThenByDescending(x => x.Id)
-            .ToListAsync(ct);
-        var packIds = packs.Select(x => x.Id).ToList();
-        var entries = await db
-            .SessionPackLedgerEntries.AsNoTracking()
-            .Where(x => packIds.Contains(x.PackId))
-            .OrderByDescending(x => x.OccurredAtUtc)
-            .ThenByDescending(x => x.Id)
-            .ToListAsync(ct);
-        var byPack = entries.GroupBy(x => x.PackId).ToDictionary(x => x.Key, x => x.ToList());
-        // Service names are clinic-scoped: resolve each clinic's own catalog.
-        var serviceNames = new Dictionary<Guid, string>();
-        foreach (var group in packs.Where(x => x.ServiceId.HasValue).GroupBy(x => x.ClinicId))
-        {
-            var names = await ServiceNamesAsync(
-                group.Key,
-                group.Select(x => x.ServiceId!.Value).Distinct().ToList(),
-                ct
-            );
-            foreach (var (id, name) in names)
-            {
-                serviceNames[id] = name;
-            }
-        }
-
-        return packs
-            .Select(pack => PackView(pack, byPack.GetValueOrDefault(pack.Id) ?? [], serviceNames, now))
-            .ToList();
     }
 
     private async Task<PatientSessionPack> SelectPackAsync(
@@ -413,18 +386,11 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
                     .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == requested, ct)
                 ?? throw new NotFoundException();
             if (candidate.PatientId != patientId)
-            {
                 throw new NotFoundException();
-            }
-
             if (!Eligible(candidate, serviceId, now))
-            {
                 throw new ConflictException("O pack indicado não está disponível para esta marcação.");
-            }
-
             return candidate;
         }
-
         return await db
                 .PatientSessionPacks.AsNoTracking()
                 .Where(x =>
@@ -444,13 +410,11 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             ?? throw new ConflictException("O cliente não tem packs de sessões disponíveis.");
     }
 
-    private static bool Eligible(PatientSessionPack pack, Guid serviceId, DateTimeOffset now)
-    {
-        return pack.VoidedAtUtc == null
-            && pack.RemainingSessions > 0
-            && (pack.ExpiresAtUtc == null || pack.ExpiresAtUtc > now)
-            && (pack.ServiceId == null || pack.ServiceId == serviceId);
-    }
+    private static bool Eligible(PatientSessionPack pack, Guid serviceId, DateTimeOffset now) =>
+        pack.VoidedAtUtc == null
+        && pack.RemainingSessions > 0
+        && (pack.ExpiresAtUtc == null || pack.ExpiresAtUtc > now)
+        && (pack.ServiceId == null || pack.ServiceId == serviceId);
 
     private async Task<SettleWithPackResponse?> ReplayAsync(
         Guid clinic,
@@ -475,23 +439,15 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             })
             .SingleOrDefaultAsync(ct);
         if (entry is null)
-        {
             return null;
-        }
-
         if (
             entry.Kind != SessionPackLedgerKind.Consume
             || entry.AppointmentId != appointmentId
             || (requestedPackId.HasValue && requestedPackId != entry.PackId)
         )
-        {
             throw new ConflictException("Idempotency-Key já usada noutra operação.");
-        }
-
         if (entry.SettlementExplicitPack is { } explicitPack && explicitPack != requestedPackId.HasValue)
-        {
             throw new ConflictException("Idempotency-Key já usada noutra operação.");
-        }
 
         var pack = await db
             .PatientSessionPacks.AsNoTracking()
@@ -521,24 +477,20 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
     private async Task EnsureServiceAsync(Guid clinic, Guid? serviceId, CancellationToken ct)
     {
         if (serviceId is { } id && !await db.Services.AnyAsync(x => x.ClinicId == clinic && x.Id == id, ct))
-        {
             throw new NotFoundException();
-        }
     }
 
     private async Task<Dictionary<Guid, string>> ServiceNamesAsync(
         Guid clinic,
         IReadOnlyCollection<Guid> serviceIds,
         CancellationToken ct
-    )
-    {
-        return serviceIds.Count == 0
+    ) =>
+        serviceIds.Count == 0
             ? []
             : await db
                 .Services.AsNoTracking()
                 .Where(x => x.ClinicId == clinic && serviceIds.Contains(x.Id))
                 .ToDictionaryAsync(x => x.Id, x => x.Name, ct);
-    }
 
     private async Task<TemplateNames> NamesAsync(
         Guid clinic,
@@ -552,7 +504,7 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             .Select(x => x.ServiceId!.Value)
             .Distinct()
             .ToList();
-        return new TemplateNames(
+        return new(
             await db
                 .Articles.AsNoTracking()
                 .Where(x => x.ClinicId == clinic && articleIds.Contains(x.Id))
@@ -561,9 +513,10 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         );
     }
 
-    private static SessionPackTemplateView View(SessionPackTemplate template, TemplateNames names)
-    {
-        return new SessionPackTemplateView(
+    private sealed record TemplateNames(Dictionary<Guid, string> Articles, Dictionary<Guid, string> Services);
+
+    private static SessionPackTemplateView View(SessionPackTemplate template, TemplateNames names) =>
+        new(
             template.Id,
             template.ArticleId,
             names.Articles.GetValueOrDefault(template.ArticleId) ?? "",
@@ -574,7 +527,6 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
             template.Active,
             template.Version
         );
-    }
 
     private static PatientSessionPackView PackView(
         PatientSessionPack pack,
@@ -618,21 +570,11 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         );
     }
 
-    private async Task<Guid> OrganizationAsync(Guid clinic, CancellationToken ct)
-    {
-        return await db
-                .ClinicOrganizations.Where(x => x.ClinicId == clinic)
-                .Select(x => (Guid?)x.OrganizationId)
-                .SingleOrDefaultAsync(ct)
-            ?? throw new DomainException("O gabinete não tem organização operacional definida.");
-    }
+    private Task<Guid> OrganizationAsync(Guid clinic, CancellationToken ct) =>
+        scope.RequireOrganizationIdAsync(clinic, ct);
 
-    private void Audit(ClinicContext context, string action, Guid resource)
-    {
-        db.AuditEntries.Add(
-            new AuditEntry(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow())
-        );
-    }
+    private void Audit(ClinicContext context, string action, Guid resource) =>
+        db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));
 
     private async Task Save(CancellationToken ct)
     {
@@ -646,10 +588,6 @@ public sealed class SessionPacksRepository(ApplicationDbContext db, TimeProvider
         }
     }
 
-    private static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        return ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
-    }
-
-    private sealed record TemplateNames(Dictionary<Guid, string> Articles, Dictionary<Guid, string> Services);
+    private static bool IsUniqueViolation(DbUpdateException ex) =>
+        ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation };
 }
