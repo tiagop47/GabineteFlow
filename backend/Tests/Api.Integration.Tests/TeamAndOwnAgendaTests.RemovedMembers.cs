@@ -33,7 +33,9 @@ public sealed partial class TeamAndOwnAgendaTests
         Assert.Equal(1, await removalAudit.ExecuteUpdateAsync(x => x.SetProperty(a => a.At, expiredAt)));
         using var retention = new DataRetentionService(
             services.GetRequiredService<IServiceScopeFactory>(),
-            new ConfigurationBuilder().AddInMemoryCollection([new("Retention:AuditDays", "1")]).Build(),
+            new ConfigurationBuilder()
+                .AddInMemoryCollection([new KeyValuePair<string, string?>("Retention:AuditDays", "1")])
+                .Build(),
             TimeProvider.System,
             NullLogger<DataRetentionService>.Instance
         );

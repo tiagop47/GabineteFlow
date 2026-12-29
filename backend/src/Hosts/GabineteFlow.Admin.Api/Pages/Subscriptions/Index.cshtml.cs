@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
-using GabineteFlow.Admin.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -10,12 +9,6 @@ namespace GabineteFlow.Admin.Api.Pages.Subscriptions;
 public sealed class IndexModel(AdminReadService readService, AdminApplicationService applicationService)
     : PageModel
 {
-    public sealed record SubItem(
-        OrganizationView Organization,
-        SubscriptionSummaryView Subscription,
-        IReadOnlyList<OrganizationModuleSummaryView> Modules
-    );
-
     public IReadOnlyList<SubItem> Items { get; private set; } = [];
 
     public async Task OnGetAsync(CancellationToken ct)
@@ -42,7 +35,7 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
                 await applicationService.AssignModuleAsync(
                     actorId,
                     orgId,
-                    new(moduleCode, ModuleScope.Organization, null),
+                    new AssignModuleRequest(moduleCode),
                     ct
                 );
                 TempData["Success"] = $"Módulo '{moduleCode}' ativado com sucesso.";
@@ -60,4 +53,10 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
 
         return RedirectToPage();
     }
+
+    public sealed record SubItem(
+        OrganizationView Organization,
+        SubscriptionSummaryView Subscription,
+        IReadOnlyList<OrganizationModuleSummaryView> Modules
+    );
 }

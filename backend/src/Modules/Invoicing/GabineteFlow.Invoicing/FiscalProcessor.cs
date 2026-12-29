@@ -23,7 +23,9 @@ internal sealed partial class FiscalProcessor(
     internal async Task<bool> ProcessOneAsync(CancellationToken ct)
     {
         if (provider is null)
+        {
             return false;
+        }
 
         var settings = await Db.Set<InvoicingSettings>()
             .AsNoTracking()
@@ -32,7 +34,9 @@ internal sealed partial class FiscalProcessor(
         foreach (var setting in settings.Where(x => x.Ready))
         {
             if (await IsLicensedAsync(setting.OrganizationId, ct) && await ProcessCompanyAsync(setting, ct))
+            {
                 return true;
+            }
         }
 
         return false;
@@ -52,16 +56,25 @@ internal sealed partial class FiscalProcessor(
                 )
                 .SingleAsync(ct);
             if (!locked)
+            {
                 return false;
+            }
 
             var work = await ClaimAsync(settings, ct);
             if (work is null)
+            {
                 return false;
+            }
 
             if (work.OrphansOnly)
+            {
                 await ReconcileOrphansAsync(work, ct);
+            }
             else
+            {
                 await ProcessAsync(work, ct);
+            }
+
             return true;
         }
         finally
@@ -69,10 +82,12 @@ internal sealed partial class FiscalProcessor(
             try
             {
                 if (locked)
+                {
                     await Db.Database.ExecuteSqlInterpolatedAsync(
                         $"SELECT pg_advisory_unlock(hashtextextended({key}, 0))",
                         CancellationToken.None
                     );
+                }
             }
             finally
             {
@@ -81,11 +96,14 @@ internal sealed partial class FiscalProcessor(
         }
     }
 
-    private Task<bool> IsLicensedAsync(Guid organization, CancellationToken ct) =>
-        modules.HasModuleAsync(organization, ModuleCatalog.Invoicing, ct);
+    private Task<bool> IsLicensedAsync(Guid organization, CancellationToken ct)
+    {
+        return modules.HasModuleAsync(organization, ModuleCatalog.Invoicing, ct);
+    }
 
-    private Task<bool> CanSendAsync(FiscalDocument document, CancellationToken ct) =>
-        Db.Set<InvoicingSettings>()
+    private Task<bool> CanSendAsync(FiscalDocument document, CancellationToken ct)
+    {
+        return Db.Set<InvoicingSettings>()
             .AnyAsync(
                 x =>
                     x.OrganizationId == document.OrganizationId
@@ -96,19 +114,22 @@ internal sealed partial class FiscalProcessor(
                     && x.DocumentSetId == document.DocumentSetId,
                 ct
             );
+    }
 
-    private static bool IsDue(FiscalDocument document, DateTimeOffset now) =>
-        document.NextRunAt <= now
-        && (
-            document.State
-                is FiscalState.Pending
-                    or FiscalState.Drafting
-                    or FiscalState.DraftUnknown
-                    or FiscalState.Drafted
-                    or FiscalState.Closing
-                    or FiscalState.CloseUnknown
-            || document.State == FiscalState.Review && document.CloseUncertain
-        );
+    private static bool IsDue(FiscalDocument document, DateTimeOffset now)
+    {
+        return document.NextRunAt <= now
+            && (
+                document.State
+                    is FiscalState.Pending
+                        or FiscalState.Drafting
+                        or FiscalState.DraftUnknown
+                        or FiscalState.Drafted
+                        or FiscalState.Closing
+                        or FiscalState.CloseUnknown
+                || (document.State == FiscalState.Review && document.CloseUncertain)
+            );
+    }
 
     private async Task<Work?> ClaimAsync(InvoicingSettings settings, CancellationToken ct)
     {
@@ -143,7 +164,9 @@ internal sealed partial class FiscalProcessor(
             .ForUpdateSkipLocked()
             .FirstOrDefaultAsync(ct);
         if (document is null || !await CanSendAsync(document, ct))
+        {
             return null;
+        }
 
         var orphansOnly =
             !IsDue(document, now)
@@ -153,15 +176,20 @@ internal sealed partial class FiscalProcessor(
             );
         var state = document.State;
         if (state == FiscalState.Drafting)
+        {
             state = FiscalState.DraftUnknown;
+        }
         else if (state == FiscalState.Closing)
         {
             state = FiscalState.CloseUnknown;
             document.CloseUncertain = true;
         }
+
         var expiredWrite = state != document.State;
         if (expiredWrite)
+        {
             FiscalPlanner.Transition(Db, document, state, "LeaseExpired", now);
+        }
 
         FiscalDocumentAttempt attempt;
         if (!orphansOnly && state == FiscalState.Pending)
@@ -176,10 +204,14 @@ internal sealed partial class FiscalProcessor(
             FiscalPlanner.Transition(Db, document, FiscalState.Drafting, "AttemptClaimed", now);
         }
         else
+        {
             attempt = await LoadAttemptAsync(document, ct);
+        }
 
         if (expiredWrite)
+        {
             Record(attempt, new FiscalProviderResult<bool>(FiscalProviderOutcome.Unknown));
+        }
 
         document.LeaseUntil = now + LeaseDuration;
         document.Version++;
@@ -190,9 +222,11 @@ internal sealed partial class FiscalProcessor(
         return new Work(document, attempt, orphansOnly);
     }
 
-    private Task<FiscalDocumentAttempt> LoadAttemptAsync(FiscalDocument doc, CancellationToken ct) =>
-        Db.Set<FiscalDocumentAttempt>()
+    private Task<FiscalDocumentAttempt> LoadAttemptAsync(FiscalDocument doc, CancellationToken ct)
+    {
+        return Db.Set<FiscalDocumentAttempt>()
             .SingleAsync(x => x.FiscalDocumentId == doc.Id && x.AttemptNumber == doc.ActiveAttemptNumber, ct);
+    }
 
     // Every result is fenced by state, attempt and lease under the same row lock as a business void.
     // EF includes Version in the UPDATE predicate. A void may increment Version without revoking the lease.
@@ -217,7 +251,9 @@ internal sealed partial class FiscalProcessor(
             .ForUpdate()
             .SingleOrDefaultAsync(ct);
         if (doc is null || doc.LeaseUntil <= Now)
+        {
             return null;
+        }
 
         var attempt = await LoadAttemptAsync(doc, ct);
         doc.Version++;
@@ -227,8 +263,9 @@ internal sealed partial class FiscalProcessor(
         return new Work(doc, attempt, work.OrphansOnly);
     }
 
-    private Task<Work?> FinishAsync(Work work, FiscalState state, string code, CancellationToken ct) =>
-        UpdateAsync(
+    private Task<Work?> FinishAsync(Work work, FiscalState state, string code, CancellationToken ct)
+    {
+        return UpdateAsync(
             work,
             (doc, attempt) =>
             {
@@ -237,6 +274,7 @@ internal sealed partial class FiscalProcessor(
             },
             ct
         );
+    }
 
     private void Next(
         FiscalDocument doc,
@@ -262,7 +300,7 @@ internal sealed partial class FiscalProcessor(
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return new(FiscalProviderOutcome.Unknown);
+            return new FiscalProviderResult<T>(FiscalProviderOutcome.Unknown);
         }
     }
 
@@ -314,7 +352,9 @@ internal sealed partial class FiscalProcessor(
             ct
         );
         if (started is null || !maySend)
+        {
             return;
+        }
 
         var doc = started.Document;
         var result = await CallAsync(
@@ -359,6 +399,7 @@ internal sealed partial class FiscalProcessor(
                         Next(locked, attempt, FiscalState.DraftUnknown, "DraftUnknown", 1);
                         break;
                 }
+
                 return Task.CompletedTask;
             },
             ct

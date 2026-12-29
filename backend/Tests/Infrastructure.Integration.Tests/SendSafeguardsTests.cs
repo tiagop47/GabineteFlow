@@ -9,8 +9,9 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
 {
     private NpgsqlDataSource? source;
 
-    private SendSafeguards Safeguards(params (string Key, string Value)[] settings) =>
-        new(
+    private SendSafeguards Safeguards(params (string Key, string Value)[] settings)
+    {
+        return new SendSafeguards(
             // The recipient rules never touch the database; without a test server they still run.
             source ??= NpgsqlDataSource.Create(fixture.Connection is { Length: > 0 } c ? c : "Host=unused"),
             new ConfigurationBuilder()
@@ -20,6 +21,7 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
                 .Build(),
             TimeProvider.System
         );
+    }
 
     [Fact]
     public void Only_listed_recipients_are_reachable_until_the_restriction_is_lifted()
@@ -157,7 +159,7 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
         await using var makeLegacy = source!.CreateCommand(
             """UPDATE communications.send_quota_usage SET "Units" = NULL WHERE "MessageId" = $1"""
         );
-        makeLegacy.Parameters.Add(new() { Value = legacy });
+        makeLegacy.Parameters.Add(new NpgsqlParameter { Value = legacy });
         Assert.Equal(1, await makeLegacy.ExecuteNonQueryAsync());
         Assert.False(await guard.TryConsumeQuotaAsync(organization, known, "sms", 8, default));
         Assert.False(await guard.TryConsumeQuotaAsync(organization, legacy, "sms", 7, default));
@@ -173,8 +175,8 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
         await using var usage = source.CreateCommand(
             """SELECT "MessageId" FROM communications.send_quota_usage WHERE "MessageId" IN ($1, $2)"""
         );
-        usage.Parameters.Add(new() { Value = known });
-        usage.Parameters.Add(new() { Value = legacy });
+        usage.Parameters.Add(new NpgsqlParameter { Value = known });
+        usage.Parameters.Add(new NpgsqlParameter { Value = legacy });
         Assert.Equal(legacy, await usage.ExecuteScalarAsync());
     }
 
@@ -210,7 +212,10 @@ public sealed class SendSafeguardsTests(PostgresFixture fixture) : IClassFixture
     {
         public DateTimeOffset Now { get; set; }
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     [PostgresFact]

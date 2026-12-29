@@ -1,3 +1,5 @@
+using GabineteFlow.Api.PatientPortal;
+using GabineteFlow.Api.Signing;
 using GabineteFlow.Application.Security;
 using GabineteFlow.Hosting;
 using Microsoft.AspNetCore.Authorization;
@@ -5,8 +7,8 @@ using Microsoft.AspNetCore.Authorization;
 namespace GabineteFlow.Api.Middleware;
 
 /// <summary>
-/// An account whose password was set by someone else can only change it, read its session or sign out
-/// until it has chosen its own password.
+///     An account whose password was set by someone else can only change it, read its session or sign out
+///     until it has chosen its own password.
 /// </summary>
 public sealed class PasswordChangeRequiredMiddleware(RequestDelegate next)
 {
@@ -27,8 +29,8 @@ public sealed class PasswordChangeRequiredMiddleware(RequestDelegate next)
                 .GetEndpoint()
                 ?.Metadata.GetOrderedMetadata<IAuthorizeData>()
                 .Any(a =>
-                    a.AuthenticationSchemes == GabineteFlow.Api.PatientPortal.PatientPortalSession.Scheme
-                    || a.AuthenticationSchemes == GabineteFlow.Api.Signing.SigningSession.Scheme
+                    a.AuthenticationSchemes == PatientPortalSession.Scheme
+                    || a.AuthenticationSchemes == SigningSession.Scheme
                 ) == true;
         if (
             !isPatientPortalSession
@@ -50,6 +52,7 @@ public sealed class PasswordChangeRequiredMiddleware(RequestDelegate next)
             );
             return;
         }
+
         await next(context);
     }
 }

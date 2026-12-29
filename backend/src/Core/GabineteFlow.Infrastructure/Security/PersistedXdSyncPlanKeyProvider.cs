@@ -7,9 +7,9 @@ using Microsoft.Extensions.Configuration;
 namespace GabineteFlow.Infrastructure.Security;
 
 /// <summary>
-/// Persists the HMAC key used for XD customer sync plan tokens inside the shared DataProtection
-/// key directory (protected by DataProtection) so preview/confirm tokens survive restarts and
-/// multi-instance routing.
+///     Persists the HMAC key used for XD customer sync plan tokens inside the shared DataProtection
+///     key directory (protected by DataProtection) so preview/confirm tokens survive restarts and
+///     multi-instance routing.
 /// </summary>
 public sealed class PersistedXdSyncPlanKeyProvider(
     IDataProtectionProvider protection,
@@ -25,12 +25,16 @@ public sealed class PersistedXdSyncPlanKeyProvider(
     public byte[] GetKey()
     {
         if (cached is { } key)
+        {
             return key;
+        }
 
         lock (sync)
         {
             if (cached is { } existing)
+            {
                 return existing;
+            }
 
             cached = LoadOrCreateKey();
             return cached;
@@ -40,7 +44,9 @@ public sealed class PersistedXdSyncPlanKeyProvider(
     private byte[] LoadOrCreateKey()
     {
         if (configuration["XdSync:PlanKey"] is { Length: >= 16 } configured)
+        {
             return SHA256.HashData(Encoding.UTF8.GetBytes(configured));
+        }
 
         var directory = configuration["DataProtection:Path"] is { Length: > 0 } configuredPath
             ? configuredPath
@@ -50,7 +56,9 @@ public sealed class PersistedXdSyncPlanKeyProvider(
         var protector = protection.CreateProtector(ProtectorPurpose);
 
         if (TryReadProtectedKey(path, protector) is { } loaded)
+        {
             return loaded;
+        }
 
         var fresh = RandomNumberGenerator.GetBytes(32);
         var protectedBytes = protector.Protect(fresh);
@@ -58,14 +66,17 @@ public sealed class PersistedXdSyncPlanKeyProvider(
         {
             using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             stream.Write(protectedBytes);
-            stream.Flush(flushToDisk: true);
+            stream.Flush(true);
             return fresh;
         }
         catch (IOException)
         {
             // Another instance created the key concurrently; read the winner so all nodes agree.
             if (TryReadProtectedKey(path, protector) is { } winner)
+            {
                 return winner;
+            }
+
             throw;
         }
     }
@@ -73,10 +84,16 @@ public sealed class PersistedXdSyncPlanKeyProvider(
     private static byte[]? TryReadProtectedKey(string path, IDataProtector protector)
     {
         if (!File.Exists(path))
+        {
             return null;
+        }
+
         var raw = File.ReadAllBytes(path);
         if (raw.Length == 0)
+        {
             return null;
+        }
+
         var key = protector.Unprotect(raw);
         return key.Length >= 32 ? key : null;
     }

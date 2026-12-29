@@ -6,9 +6,9 @@ import { Observable, of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { User } from '../../core/models';
+import { confirmDraftDeparture } from '../../core/pos-draft.guard';
 import { AvailabilityApi } from '../availability/availability-api';
-import { OnlineBookingApi, PublicProfile } from './online-booking-api';
-import { onlineBookingLeaveGuard } from './online-booking-leave.guard';
+import { OnlineBookingApi, OnlineBookingSettings, PublicProfile } from './online-booking-api';
 import { OnlineBookingSettingsPage } from './online-booking-settings';
 
 describe('Contrato HTTP da imagem de capa', () => {
@@ -86,8 +86,6 @@ describe('Preparar a marcação online', () => {
     equipmentPhoto.mockReturnValue(
       of({ equipmentId: 'eq-1', pngBase64: null, published: false, version: 0 }),
     );
-    HTMLDialogElement.prototype.showModal = vi.fn();
-    HTMLDialogElement.prototype.close = vi.fn();
     TestBed.configureTestingModule({
       imports: [OnlineBookingSettingsPage],
       providers: [
@@ -515,6 +513,108 @@ describe('Preparar a marcação online', () => {
       }),
     );
     expect(fixture.componentInstance['form'].controls.preIntakeEnabled.value).toBe(true);
+    fixture.destroy();
+  });
+
+  it('mantém a ativação e a privacidade editadas enquanto guarda as regras', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const pending = new Subject<OnlineBookingSettings>();
+    saveSettings.mockReturnValueOnce(pending);
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    const root = fixture.nativeElement as HTMLElement;
+    const enabled = root.querySelector<HTMLInputElement>('input[formcontrolname="enabled"]')!;
+    const privacy = root.querySelector<HTMLTextAreaElement>(
+      'textarea[formcontrolname="privacyNotice"]',
+    )!;
+    const preIntake = root.querySelector<HTMLInputElement>(
+      'input[formcontrolname="preIntakeEnabled"]',
+    )!;
+
+    enabled.click();
+    const saving = component['performSettingsSave']();
+    const submitted = saveSettings.mock.calls[0][0] as OnlineBookingSettings;
+    expect(submitted).toMatchObject({ enabled: false, preIntakeEnabled: false, version: 1 });
+    fixture.detectChanges();
+
+    enabled.click();
+    privacy.value = 'Aviso atualizado.';
+    privacy.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    preIntake.click();
+    pending.next({ ...submitted, version: 2 });
+    await saving;
+    fixture.detectChanges();
+
+    const draft = { enabled: true, privacyNotice: 'Aviso atualizado.', preIntakeEnabled: true };
+    expect(component['form'].getRawValue()).toMatchObject(draft);
+    expect(component['form'].dirty).toBe(true);
+    expect(component.hasUnsavedChanges()).toBe(true);
+    expect(component['notice']()).toContain('alterações mais recentes por guardar');
+    expect(component['publicUrl']()).toBeNull();
+    expect(component['saving']()).toBe(false);
+
+    saveSettings.mockReturnValueOnce(of({ ...submitted, ...draft, version: 3 }));
+    await component['performSettingsSave']();
+    expect(saveSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...draft, version: 2 }),
+    );
+    expect(component.hasUnsavedChanges()).toBe(false);
+    fixture.destroy();
+  });
+
+  it('mantém os serviços selecionados enquanto guarda as regras', async () => {
+    const pending = new Subject<OnlineBookingSettings>();
+    saveSettings.mockReturnValueOnce(pending);
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+
+    component['toggle']('consulta');
+    const saving = component['performSettingsSave']();
+    const submitted = saveSettings.mock.calls[0][0] as OnlineBookingSettings;
+    expect(submitted.serviceIds).toEqual(['consulta']);
+    component['toggle']('avaliação');
+    pending.next({ ...submitted, version: 2 });
+    await saving;
+
+    const serviceIds = ['consulta', 'avaliação'];
+    expect(component['selected']()).toEqual(new Set(serviceIds));
+    expect(component['form'].dirty).toBe(true);
+    expect(component['notice']()).toContain('alterações mais recentes por guardar');
+    expect(component.hasUnsavedChanges()).toBe(true);
+
+    saveSettings.mockReturnValueOnce(of({ ...submitted, serviceIds, version: 3 }));
+    await component['performSettingsSave']();
+    expect(saveSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ serviceIds, version: 2 }),
+    );
+    expect(component.hasUnsavedChanges()).toBe(false);
+    fixture.destroy();
+  });
+
+  it('ignora a resposta de guardar regras anterior ao recarregamento', async () => {
+    const pending = new Subject<OnlineBookingSettings>();
+    saveSettings.mockReturnValueOnce(pending);
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    component['toggle']('consulta');
+    const saving = component['performSettingsSave']();
+    const submitted = saveSettings.mock.calls[0][0] as OnlineBookingSettings;
+    vi.spyOn(TestBed.inject(OnlineBookingApi), 'settings').mockReturnValueOnce(
+      of({ ...submitted, serviceIds: [], version: 3 }),
+    );
+
+    await component['loadSettingsAndServices']();
+    pending.next({ ...submitted, version: 2 });
+    await saving;
+
+    expect(component['version']).toBe(3);
+    expect(component['selected']().size).toBe(0);
+    expect(component.hasUnsavedChanges()).toBe(false);
+    expect(component['notice']()).toBeNull();
+    expect(component['saving']()).toBe(false);
     fixture.destroy();
   });
 
@@ -977,6 +1077,104 @@ describe('Preparar a marcação online', () => {
       expect.objectContaining({ pagePublished: false, version: 4 }),
     );
     expect(statusHomeLink()).toBeUndefined();
+    fixture.destroy();
+  });
+
+  it('mantém a publicação editada enquanto guarda o perfil e usa a nova versão ao guardar de novo', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const pending = new Subject<PublicProfile>();
+    saveProfile.mockReturnValueOnce(pending);
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    const root = fixture.nativeElement as HTMLElement;
+    const choose = (mode: 'hidden' | 'published') =>
+      root
+        .querySelector<HTMLInputElement>(
+          `input[formcontrolname="pagePublishedMode"][value="${mode}"]`,
+        )!
+        .click();
+
+    choose('hidden');
+    const saving = component['performProfileSave']();
+    expect(saveProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ pagePublished: false, version: 0 }),
+    );
+    fixture.detectChanges();
+
+    choose('published');
+    pending.next({ ...defaultProfile, pagePublished: false, version: 1 });
+    await saving;
+    fixture.detectChanges();
+
+    expect(component['profileForm'].controls.pagePublishedMode.value).toBe('published');
+    expect(component['profileForm'].dirty).toBe(true);
+    expect(component.hasUnsavedChanges()).toBe(true);
+    expect(component['profileNotice']()).toContain('alterações mais recentes por guardar');
+    expect(component['publicHomeUrl']()).toBeNull();
+    expect(component['profileSaving']()).toBe(false);
+
+    saveProfile.mockReturnValueOnce(of({ ...defaultProfile, pagePublished: true, version: 2 }));
+    await component['performProfileSave']();
+    expect(saveProfile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pagePublished: true, version: 1 }),
+    );
+    expect(component.hasUnsavedChanges()).toBe(false);
+    fixture.destroy();
+  });
+
+  it.each([
+    { action: 'escrever', highlights: ['Estacionamento'], draft: 'Elevador' },
+    { action: 'adicionar', highlights: ['Estacionamento', 'Elevador'], draft: '' },
+    { action: 'remover', highlights: [], draft: '' },
+  ])(
+    'preserva a edição ao $action um destaque enquanto guarda o perfil',
+    async ({ action, highlights, draft }) => {
+      const original = { ...defaultProfile, highlights: ['Estacionamento'] };
+      profile.mockReturnValueOnce(of(original));
+      const pending = new Subject<PublicProfile>();
+      saveProfile.mockReturnValueOnce(pending);
+      const fixture = await openSettings();
+      const component = fixture.componentInstance;
+      const saving = component['performProfileSave']();
+
+      if (action === 'escrever') component['onHighlightInput']('Elevador');
+      if (action === 'adicionar') {
+        component['newHighlight'].set('Elevador');
+        component['addHighlight']();
+      }
+      if (action === 'remover') component['removeHighlight'](0);
+      pending.next({ ...original, version: 1 });
+      await saving;
+
+      expect(component['highlights']()).toEqual(highlights);
+      expect(component['newHighlight']()).toBe(draft);
+      expect(component['profileForm'].dirty).toBe(true);
+      expect(component['profileNotice']()).toContain('alterações mais recentes por guardar');
+      expect(component.hasUnsavedChanges()).toBe(true);
+      fixture.destroy();
+    },
+  );
+
+  it('ignora a resposta de guardar o perfil anterior ao recarregamento', async () => {
+    const pending = new Subject<PublicProfile>();
+    saveProfile.mockReturnValueOnce(pending);
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    component['onHighlightInput']('Estacionamento');
+    const saving = component['performProfileSave']();
+    profile.mockReturnValueOnce(of({ ...defaultProfile, highlights: ['Elevador'], version: 2 }));
+
+    await component['loadProfile']();
+    pending.next({ ...defaultProfile, highlights: ['Estacionamento'], version: 1 });
+    await saving;
+
+    expect(component['profileVersion']).toBe(2);
+    expect(component['highlights']()).toEqual(['Elevador']);
+    expect(component.hasUnsavedChanges()).toBe(false);
+    expect(component['profileNotice']()).toBeNull();
+    expect(component['profileSaving']()).toBe(false);
     fixture.destroy();
   });
 
@@ -1445,7 +1643,12 @@ describe('Preparar a marcação online', () => {
 
   const leave = (component: OnlineBookingSettingsPage, url = '/hoje') =>
     TestBed.runInInjectionContext(() =>
-      onlineBookingLeaveGuard(component, {} as never, {} as never, { url } as never),
+      confirmDraftDeparture(
+        component,
+        {} as never,
+        { url: '/marcacao-online?tab=marcacao' } as never,
+        { url } as never,
+      ),
     );
 
   it('bloquear o ecrã, terminar sessão ou perder a sessão não espera pela confirmação do rascunho', async () => {
@@ -1484,6 +1687,7 @@ describe('Preparar a marcação online', () => {
       fixture.detectChanges();
       expect(component.hasUnsavedChanges()).toBe(true);
 
+      expect(leave(component, '/marcacao-online?tab=pagina-publica')).toBe(true);
       const decision = leave(component);
       expect(decision).not.toBe(true);
       const values: boolean[] = [];
@@ -1533,5 +1737,65 @@ describe('Preparar a marcação online', () => {
     } finally {
       fixture.destroy();
     }
+  });
+
+  it('mantém apenas a resposta mais recente quando cargas do perfil se sobrepõem', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const first = new Subject<PublicProfile>();
+    const second = new Subject<PublicProfile>();
+    profile
+      .mockReturnValueOnce(of(defaultProfile))
+      .mockReturnValueOnce(first.asObservable())
+      .mockReturnValueOnce(second.asObservable());
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+
+    void component['loadProfile']();
+    void component['loadProfile']();
+    expect(profile).toHaveBeenCalledTimes(3);
+
+    second.next({ ...defaultProfile, tagline: 'Resposta recente', version: 7 });
+    second.complete();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    first.next({ ...defaultProfile, tagline: 'Resposta antiga', version: 9 });
+    first.complete();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    expect(component['profileForm'].controls.tagline.value).toBe('Resposta recente');
+    expect(component['profileLoading']()).toBe(false);
+    expect(component['profileLoaded']()).toBe(true);
+    fixture.destroy();
+  });
+
+  it('ignora a resposta de guardar o perfil depois de trocar de estabelecimento', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const pending = new Subject<PublicProfile>();
+    saveProfile.mockReturnValue(pending.asObservable());
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    const session = TestBed.inject(Session);
+    const epochBefore = session.contextEpoch();
+
+    const saving = component['performProfileSave']();
+    expect(saveProfile).toHaveBeenCalled();
+
+    session.selectEstablishment('outra-clinica');
+    expect(session.contextEpoch()).toBeGreaterThan(epochBefore);
+
+    pending.next({ ...defaultProfile, tagline: 'Resposta antiga', version: 9 });
+    pending.complete();
+    await saving;
+    fixture.detectChanges();
+
+    expect(component['profileForm'].controls.tagline.value).not.toBe('Resposta antiga');
+    expect(component['profileNotice']()).toBeNull();
+    expect(component['profileError']()).toBeNull();
+    session.selectEstablishment(null);
+    fixture.destroy();
   });
 });

@@ -1,4 +1,5 @@
 using GabineteFlow.Admin.Api.Pages.Integrations;
+using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
@@ -23,7 +24,7 @@ public sealed class USenditCompanySelectionTests
         var connection = AddCompany(repository, "Encrypted", "company-user", "Company", "Sandbox");
         repository.IntegrationConnections.Clear();
         repository.IntegrationConnections.Add(
-            new(
+            new IntegrationConnection(
                 connection.Id,
                 connection.OrganizationId,
                 connection.Name,
@@ -35,8 +36,16 @@ public sealed class USenditCompanySelectionTests
         var application = new AdminApplicationService(
             repository,
             TimeProvider.System,
-            new SubscriptionAdminService(repository, TimeProvider.System),
-            new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection)
+            new SubscriptionAdminService(repository, repository, repository, TimeProvider.System),
+            new IntegrationAdminService(
+                repository,
+                repository,
+                repository,
+                repository,
+                repository,
+                TimeProvider.System,
+                secretProtection: protection
+            )
         );
         var page = new IndexModel(new AdminReadService(repository, protection), application);
 
@@ -116,9 +125,11 @@ public sealed class USenditCompanySelectionTests
     {
         var repository = new InMemoryAdminRepository();
         for (var index = 0; index < companyCount; index++)
+        {
             repository.Organizations.Add(
                 new Organization(Guid.NewGuid(), $"Empresa {index}", null, null, DateTimeOffset.UtcNow)
             );
+        }
 
         var page = CreatePage(repository);
         using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
@@ -204,9 +215,12 @@ public sealed class USenditCompanySelectionTests
     {
         var repository = new InMemoryAdminRepository();
         for (var index = 0; index < companyCount; index++)
+        {
             repository.Organizations.Add(
                 new Organization(Guid.NewGuid(), $"Empresa {index}", null, null, DateTimeOffset.UtcNow)
             );
+        }
+
         var page = CreatePage(repository);
         // Unreachable on purpose: a provider attempt would replace the refusal with its own message.
         page.Host = "127.0.0.1";
@@ -234,6 +248,10 @@ public sealed class USenditCompanySelectionTests
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
         var integrations = new IntegrationAdminService(
             repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -241,14 +259,24 @@ public sealed class USenditCompanySelectionTests
             "actor",
             org.Id,
             null,
-            new("Gateway SMS", "subuser", "palavra-passe-ficticia", "Clinica", "Sandbox", 1, 4, 200, 1000),
+            new ConfigureUSenditIntegrationRequest(
+                "Gateway SMS",
+                "subuser",
+                "palavra-passe-ficticia",
+                "Clinica",
+                "Sandbox",
+                1,
+                4,
+                200,
+                1000
+            ),
             default
         );
 
         var application = new AdminApplicationService(
             repository,
             TimeProvider.System,
-            new SubscriptionAdminService(repository, TimeProvider.System),
+            new SubscriptionAdminService(repository, repository, repository, TimeProvider.System),
             integrations
         );
         using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
@@ -345,8 +373,16 @@ public sealed class USenditCompanySelectionTests
         var application = new AdminApplicationService(
             repository,
             TimeProvider.System,
-            new SubscriptionAdminService(repository, TimeProvider.System),
-            new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection)
+            new SubscriptionAdminService(repository, repository, repository, TimeProvider.System),
+            new IntegrationAdminService(
+                repository,
+                repository,
+                repository,
+                repository,
+                repository,
+                TimeProvider.System,
+                secretProtection: protection
+            )
         );
         var context = new DefaultHttpContext();
         return new IndexModel(new AdminReadService(repository, protection), application)
@@ -372,7 +408,9 @@ public sealed class USenditCompanySelectionTests
             org.Id,
             "Gateway",
             IntegrationProvider.USendit,
-            IntegrationConfigSerializer.SerializeUSendit(new(user, "secret", sender, mode, 1, 4, 300, 2000)),
+            IntegrationConfigSerializer.SerializeUSendit(
+                new USenditConnectionConfig(user, "secret", sender, mode, 1, 4, 300, 2000)
+            ),
             now
         );
         repository.IntegrationConnections.Add(connection);

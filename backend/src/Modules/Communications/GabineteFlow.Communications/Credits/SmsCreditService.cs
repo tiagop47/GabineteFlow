@@ -24,17 +24,24 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
     )
     {
         if (credits <= 0)
+        {
             throw new ArgumentOutOfRangeException(nameof(credits));
+        }
+
         return await InTransactionAsync(
             async (connection, tx) =>
             {
                 // Lock the wallet row first so concurrent reserves, retries, refunds and settlements serialize.
                 var balance = await LockWalletAsync(connection, tx, organizationId, ct);
                 if (balance is null)
+                {
                     return (false, false);
+                }
+
                 // Already reserved by an earlier attempt (even if the remaining balance is now 0): keep it,
                 // unless it was already refunded or settled.
                 if (await ReservedAsync(connection, tx, organizationId, messageId, ct) is not null)
+                {
                     return (
                         !await HasEntryAsync(
                             connection,
@@ -54,8 +61,13 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                             ),
                         false
                     );
+                }
+
                 if (balance.Value < credits)
+                {
                     return (false, false);
+                }
+
                 var after = await ScalarAsync(
                     connection,
                     tx,
@@ -69,7 +81,10 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                     organizationId
                 );
                 if (after is null)
+                {
                     return (false, false);
+                }
+
                 var inserted = await InsertEntryAsync(
                     connection,
                     tx,
@@ -86,6 +101,24 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             },
             ct
         );
+    }
+
+    public async Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId)>> ListPendingRefundsAsync(
+        DbContext db,
+        int batchSize,
+        CancellationToken ct
+    )
+    {
+        return (
+            await PendingRefunds(db)
+                .OrderBy(x => x.FailedAt ?? x.CreatedAt)
+                .ThenBy(x => x.Id)
+                .Select(x => new { x.OrganizationId, x.Id })
+                .Take(batchSize)
+                .ToListAsync(ct)
+        )
+            .Select(x => (x.OrganizationId, x.Id))
+            .ToArray();
     }
 
     internal static IQueryable<OutboxMessage> PendingRefunds(DbContext db)
@@ -114,12 +147,14 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             );
     }
 
-    public Task RefundAsync(Guid organizationId, Guid messageId, string reason, CancellationToken ct) =>
-        InTransactionAsync(
+    public Task RefundAsync(Guid organizationId, Guid messageId, string reason, CancellationToken ct)
+    {
+        return InTransactionAsync(
             async (connection, tx) =>
                 (true, await RefundInTransactionAsync(connection, tx, organizationId, messageId, reason, ct)),
             ct
         );
+    }
 
     // Dispatch calls this inside the transaction that marks a message Failed so a crash after commit never
     // leaves reserved SMS credits un-refunded. Lock order: outbox -> quotas/reservations -> sms_wallets.
@@ -133,14 +168,20 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
     )
     {
         if (await LockWalletAsync(connection, tx, organizationId, ct) is null)
+        {
             return false;
+        }
+
         var reserved = await ReservedAsync(connection, tx, organizationId, messageId, ct);
         if (
             reserved is null
             || await HasEntryAsync(connection, tx, organizationId, messageId, SmsLedgerKind.Refund, ct)
             || await HasEntryAsync(connection, tx, organizationId, messageId, SmsLedgerKind.Settle, ct)
         )
+        {
             return false;
+        }
+
         var after = await CreditAsync(connection, tx, organizationId, reserved.Value, ct);
         return await InsertEntryAsync(
             connection,
@@ -156,13 +197,17 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         );
     }
 
-    public Task SettleAsync(Guid organizationId, Guid messageId, int? creditsSpent, CancellationToken ct) =>
-        InTransactionAsync(
+    public Task SettleAsync(Guid organizationId, Guid messageId, int? creditsSpent, CancellationToken ct)
+    {
+        return InTransactionAsync(
             async (connection, tx) =>
             {
                 var balance = await LockWalletAsync(connection, tx, organizationId, ct);
                 if (balance is null)
+                {
                     return (true, false);
+                }
+
                 var reserved = await ReservedAsync(connection, tx, organizationId, messageId, ct);
                 if (
                     reserved is null
@@ -183,7 +228,10 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                         ct
                     )
                 )
+                {
                     return (true, false);
+                }
+
                 // Positive difference returns unused credits; negative charges what the provider billed above the
                 // estimate, capped at the available balance so the wallet never goes negative.
                 var actual = creditsSpent ?? reserved.Value;
@@ -209,13 +257,14 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             },
             ct
         );
+    }
 
     public async Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct)
     {
         await using var command = dataSource.CreateCommand(
             $"""SELECT "Balance" FROM {Wallets} WHERE "OrganizationId" = $1"""
         );
-        command.Parameters.Add(new() { Value = organizationId });
+        command.Parameters.Add(new NpgsqlParameter { Value = organizationId });
         return await command.ExecuteScalarAsync(ct) is int balance ? balance : null;
     }
 
@@ -229,15 +278,27 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
     )
     {
         if (organizationId == Guid.Empty)
+        {
             throw new DomainException("Organização inválida.");
+        }
+
         if (requestId == Guid.Empty)
+        {
             throw new DomainException("Identificador de pedido inválido.");
+        }
+
         if (amount == 0 || amount is < -1_000_000 or > 1_000_000)
+        {
             throw new DomainException(
                 "Indique uma quantidade de créditos diferente de zero (máx. 1 000 000)."
             );
+        }
+
         if (string.IsNullOrWhiteSpace(actorId))
+        {
             throw new DomainException("Operador inválido.");
+        }
+
         var why = Reason(reason);
         var balance = 0;
         await InTransactionAsync(
@@ -253,10 +314,11 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                     )
                 )
                 {
-                    create.Parameters.Add(new() { Value = organizationId });
-                    create.Parameters.Add(new() { Value = clock.GetUtcNow() });
+                    create.Parameters.Add(new NpgsqlParameter { Value = organizationId });
+                    create.Parameters.Add(new NpgsqlParameter { Value = clock.GetUtcNow() });
                     await create.ExecuteNonQueryAsync(ct);
                 }
+
                 // Serialize replays with this wallet's adjustments, including its first movement.
                 await LockWalletAsync(connection, tx, organizationId, ct);
                 await using (
@@ -270,8 +332,8 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                     )
                 )
                 {
-                    replay.Parameters.Add(new() { Value = organizationId });
-                    replay.Parameters.Add(new() { Value = requestId });
+                    replay.Parameters.Add(new NpgsqlParameter { Value = organizationId });
+                    replay.Parameters.Add(new NpgsqlParameter { Value = requestId });
                     await using var row = await replay.ExecuteReaderAsync(ct);
                     if (await row.ReadAsync(ct))
                     {
@@ -280,11 +342,15 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                             || row.GetString(1) != why
                             || row.GetString(2) != actorId
                         )
+                        {
                             throw new ConflictException("Este pedido já foi usado para outro ajuste.");
+                        }
+
                         balance = row.GetInt32(3);
                         return (true, false);
                     }
                 }
+
                 balance =
                     amount > 0
                         ? await CreditAsync(connection, tx, organizationId, amount, ct)
@@ -317,7 +383,10 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                     requestId
                 );
                 if (!inserted)
+                {
                     throw new ConflictException("Este pedido já foi usado para outro ajuste.");
+                }
+
                 return (true, true);
             },
             ct
@@ -333,7 +402,16 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         await using var reader = await command.ExecuteReaderAsync(ct);
         var wallets = new List<SmsWalletView>();
         while (await reader.ReadAsync(ct))
-            wallets.Add(new(reader.GetGuid(0), reader.GetInt32(1), reader.GetFieldValue<DateTimeOffset>(2)));
+        {
+            wallets.Add(
+                new SmsWalletView(
+                    reader.GetGuid(0),
+                    reader.GetInt32(1),
+                    reader.GetFieldValue<DateTimeOffset>(2)
+                )
+            );
+        }
+
         return wallets;
     }
 
@@ -349,13 +427,14 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             WHERE "OrganizationId" = $1 ORDER BY "At" DESC LIMIT $2
             """
         );
-        command.Parameters.Add(new() { Value = organizationId });
-        command.Parameters.Add(new() { Value = Math.Clamp(take, 1, 500) });
+        command.Parameters.Add(new NpgsqlParameter { Value = organizationId });
+        command.Parameters.Add(new NpgsqlParameter { Value = Math.Clamp(take, 1, 500) });
         await using var reader = await command.ExecuteReaderAsync(ct);
         var entries = new List<SmsLedgerView>();
         while (await reader.ReadAsync(ct))
+        {
             entries.Add(
-                new(
+                new SmsLedgerView(
                     reader.GetFieldValue<DateTimeOffset>(0),
                     Enum.Parse<SmsLedgerKind>(reader.GetString(1)),
                     reader.GetInt32(2),
@@ -365,13 +444,17 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                     reader.GetString(6)
                 )
             );
+        }
+
         return entries;
     }
 
-    private static string Reason(string reason) =>
-        string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 200
+    private static string Reason(string reason)
+    {
+        return string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 200
             ? throw new DomainException("Indique o motivo (até 200 caracteres).")
             : reason.Trim();
+    }
 
     private async Task<int> CreditAsync(
         NpgsqlConnection connection,
@@ -379,32 +462,36 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         Guid organizationId,
         int amount,
         CancellationToken ct
-    ) =>
-        await ScalarAsync(
-            connection,
-            tx,
-            $"""
-            UPDATE {Wallets} SET "Balance" = "Balance" + $1, "UpdatedAt" = $2 WHERE "OrganizationId" = $3 RETURNING "Balance"
-            """,
-            ct,
-            amount,
-            clock.GetUtcNow(),
-            organizationId
-        ) ?? throw new NotFoundException();
+    )
+    {
+        return await ScalarAsync(
+                connection,
+                tx,
+                $"""
+                UPDATE {Wallets} SET "Balance" = "Balance" + $1, "UpdatedAt" = $2 WHERE "OrganizationId" = $3 RETURNING "Balance"
+                """,
+                ct,
+                amount,
+                clock.GetUtcNow(),
+                organizationId
+            ) ?? throw new NotFoundException();
+    }
 
     private static Task<int?> LockWalletAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction tx,
         Guid organizationId,
         CancellationToken ct
-    ) =>
-        ScalarAsync(
+    )
+    {
+        return ScalarAsync(
             connection,
             tx,
             $"""SELECT "Balance" FROM {Wallets} WHERE "OrganizationId" = $1 FOR UPDATE""",
             ct,
             organizationId
         );
+    }
 
     private static async Task<int?> ReservedAsync(
         NpgsqlConnection connection,
@@ -412,8 +499,9 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         Guid organizationId,
         Guid messageId,
         CancellationToken ct
-    ) =>
-        await ScalarAsync(
+    )
+    {
+        return await ScalarAsync(
             connection,
             tx,
             $"""SELECT -"Amount" FROM {Ledger} WHERE "OrganizationId" = $1 AND "MessageId" = $2 AND "Kind" = $3""",
@@ -422,6 +510,7 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             messageId,
             nameof(SmsLedgerKind.Reserve)
         );
+    }
 
     private static async Task<bool> HasEntryAsync(
         NpgsqlConnection connection,
@@ -430,8 +519,9 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         Guid messageId,
         SmsLedgerKind kind,
         CancellationToken ct
-    ) =>
-        await ScalarAsync(
+    )
+    {
+        return await ScalarAsync(
             connection,
             tx,
             $"""SELECT 1 FROM {Ledger} WHERE "OrganizationId" = $1 AND "MessageId" = $2 AND "Kind" = $3""",
@@ -441,6 +531,7 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             kind.ToString()
         )
             is not null;
+    }
 
     private async Task<bool> InsertEntryAsync(
         NpgsqlConnection connection,
@@ -478,9 +569,16 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
                 clock.GetUtcNow(),
             }
         )
-            command.Parameters.Add(new() { Value = value ?? DBNull.Value });
+        {
+            command.Parameters.Add(new NpgsqlParameter { Value = value ?? DBNull.Value });
+        }
+
         command.Parameters.Add(
-            new() { NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid, Value = (object?)requestId ?? DBNull.Value }
+            new NpgsqlParameter
+            {
+                NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid,
+                Value = (object?)requestId ?? DBNull.Value,
+            }
         );
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }
@@ -495,7 +593,10 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
     {
         await using var command = new NpgsqlCommand(sql, connection, tx);
         foreach (var value in parameters)
-            command.Parameters.Add(new() { Value = value });
+        {
+            command.Parameters.Add(new NpgsqlParameter { Value = value });
+        }
+
         return await command.ExecuteScalarAsync(ct) is int value2 ? value2 : null;
     }
 
@@ -509,9 +610,14 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         await using var tx = await connection.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         var (result, commit) = await work(connection, tx);
         if (commit)
+        {
             await tx.CommitAsync(ct);
+        }
         else
+        {
             await tx.RollbackAsync(ct);
+        }
+
         return result;
     }
 }

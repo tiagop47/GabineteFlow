@@ -25,7 +25,10 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
         public required Guid Connection { get; init; }
         public List<XdCustomer> Customers { get; } = [];
 
-        public ValueTask DisposeAsync() => Scope.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return Scope.DisposeAsync();
+        }
     }
 
     private async Task<World> WorldAsync(bool writing = false)
@@ -39,9 +42,9 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
         var world = new World
         {
             Scope = scope,
-            Context = new(fixture.ClinicId, "xd-contact-test"),
+            Context = new ClinicContext(fixture.ClinicId, "xd-contact-test"),
             Xd = xd,
-            App = new(
+            App = new ClinicApplication(
                 services.GetRequiredService<IClinicRepository>(),
                 services.GetRequiredService<IXdCustomerLinkRepository>(),
                 xd.Object,
@@ -75,8 +78,14 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
         world.Customers[index] = world.Customers[index] with { Phone = phone, SyncStamp = stamp };
     }
 
-    private static async Task<string?> PhoneAsync(World world, Guid patient) =>
-        await world.Db.Patients.AsNoTracking().Where(x => x.Id == patient).Select(x => x.Phone).SingleAsync();
+    private static async Task<string?> PhoneAsync(World world, Guid patient)
+    {
+        return await world
+            .Db.Patients.AsNoTracking()
+            .Where(x => x.Id == patient)
+            .Select(x => x.Phone)
+            .SingleAsync();
+    }
 
     [PostgresFact]
     public async Task A_number_changed_in_the_xd_updates_the_record_and_leaves_an_audit_without_the_value()
@@ -123,7 +132,7 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
             (issue.Field, issue.Issue, issue.AppValue, issue.XdValue)
         );
 
-        await world.App.ResolveXdContactIssueAsync(world.Context, issue.Id, useXd: true, default);
+        await world.App.ResolveXdContactIssueAsync(world.Context, issue.Id, true, default);
 
         world.Db.ChangeTracker.Clear();
         Assert.Equal("912100013", await PhoneAsync(world, patient));
@@ -136,7 +145,7 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
     [PostgresFact]
     public async Task A_write_lost_to_an_open_record_in_the_xd_is_reported_and_not_retried()
     {
-        await using var world = await WorldAsync(writing: true);
+        await using var world = await WorldAsync(true);
         var (patient, customer) = await LinkedAsync(world, "912100021");
         await world.App.SyncAllXdCustomersAsync(world.Context, default);
         var tracked = await world.Db.Patients.SingleAsync(x => x.Id == patient);
@@ -228,11 +237,19 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
         await using var world = await WorldAsync();
         var local = await world.App.CreatePatientAsync(
             world.Context,
-            new("Só na aplicação", Phone: "912100041"),
+            new CreatePatient("Só na aplicação", Phone: "912100041"),
             default
         );
         world.Customers.Add(
-            new(Interlocked.Increment(ref nextCustomer), "NOVO", "Só no XD", null, null, null, false)
+            new XdCustomer(
+                Interlocked.Increment(ref nextCustomer),
+                "NOVO",
+                "Só no XD",
+                null,
+                null,
+                null,
+                false
+            )
         );
         var patients = await world.Db.Patients.CountAsync();
 
@@ -255,10 +272,10 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
         var sharedA = Interlocked.Increment(ref nextCustomer);
         var sharedB = Interlocked.Increment(ref nextCustomer);
         world.Customers.AddRange([
-            new(firstId, "KEY-COLLIDE", "Primeiro Cliente", null, null, null, false),
-            new(collidingId, "key-collide", "Segundo Mesmo Key", null, null, null, false),
-            new(sharedA, "SHARED-BATCH", "Partilhado A", null, null, null, false),
-            new(sharedB, "shared-batch", "Partilhado B", null, null, null, false),
+            new XdCustomer(firstId, "KEY-COLLIDE", "Primeiro Cliente", null, null, null, false),
+            new XdCustomer(collidingId, "key-collide", "Segundo Mesmo Key", null, null, null, false),
+            new XdCustomer(sharedA, "SHARED-BATCH", "Partilhado A", null, null, null, false),
+            new XdCustomer(sharedB, "shared-batch", "Partilhado B", null, null, null, false),
         ]);
         world
             .Xd.Setup(x => x.GetCustomerAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
@@ -269,7 +286,11 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
             world.App.ImportPatientAsync(world.Context, collidingId, default)
         );
 
-        var otherLocal = await world.App.CreatePatientAsync(world.Context, new("Ficha Local"), default);
+        var otherLocal = await world.App.CreatePatientAsync(
+            world.Context,
+            new CreatePatient("Ficha Local"),
+            default
+        );
         await Assert.ThrowsAsync<ConflictException>(() =>
             world.App.LinkPatientAsync(world.Context, otherLocal.Id, collidingId, default)
         );

@@ -23,7 +23,7 @@ public sealed record AvailabilityView(
     int Version
 );
 
-public sealed class PractitionerAvailability
+public sealed class PractitionerAvailability : Domain.Entities.INonDeletableEntity
 {
     private PractitionerAvailability() { }
 
@@ -54,7 +54,10 @@ public sealed class PractitionerAvailability
     public void Apply(string timeZone, AvailabilityDefinition definition)
     {
         if (definition.Version != Version)
+        {
             throw new StaleVersionException();
+        }
+
         if (
             definition.Windows is null
             || definition.ClosedDates is null
@@ -62,7 +65,10 @@ public sealed class PractitionerAvailability
             || definition.ClosedDates.Count > 400
             || definition.Windows.Any(x => x is null)
         )
+        {
             throw new DomainException("Indique até 56 intervalos semanais e 400 dias de ausência.");
+        }
+
         var windows = definition.Windows.OrderBy(x => x.DayOfWeek).ThenBy(x => x.StartMinute).ToArray();
         WeeklyWindow? previous = null;
         foreach (var window in windows)
@@ -73,20 +79,29 @@ public sealed class PractitionerAvailability
                 || window.EndMinute > 1440
                 || window.EndMinute <= window.StartMinute
             )
+            {
                 throw new DomainException(
                     "Intervalo semanal inválido. Use minutos entre 0 e 1440, sem atravessar a meia-noite."
                 );
+            }
+
             if (
                 previous is not null
                 && previous.DayOfWeek == window.DayOfWeek
                 && previous.EndMinute > window.StartMinute
             )
+            {
                 throw new DomainException("Os intervalos de disponibilidade não podem sobrepor-se.");
+            }
+
             previous = window;
         }
 
         if (definition.ClosedDates.Any(x => x.Year is < 2000 or > 2100))
+        {
             throw new DomainException("Indique ausências entre 2000 e 2100.");
+        }
+
         try
         {
             _ = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
@@ -106,9 +121,15 @@ public sealed class PractitionerAvailability
     public bool Allows(DateTimeOffset start, DateTimeOffset end)
     {
         if (end <= start || end - start > TimeSpan.FromDays(1))
+        {
             return false;
+        }
+
         if (!Enforced)
+        {
             return true;
+        }
+
         var zone = TimeZoneInfo.FindSystemTimeZoneById(TimeZone);
         var windows = Windows;
         var closed = ClosedDates.ToHashSet();
@@ -125,7 +146,10 @@ public sealed class PractitionerAvailability
             var last = TimeZoneInfo.ConvertTime(next.AddTicks(-1), zone);
             var date = DateOnly.FromDateTime(first.DateTime);
             if (date != DateOnly.FromDateTime(last.DateTime) || closed.Contains(date))
+            {
                 return false;
+            }
+
             var from = first.TimeOfDay.TotalMinutes;
             var to = last.TimeOfDay.TotalMinutes;
             if (
@@ -133,13 +157,18 @@ public sealed class PractitionerAvailability
                     x.DayOfWeek == (int)first.DayOfWeek && x.StartMinute <= from && x.EndMinute > to
                 )
             )
+            {
                 return false;
+            }
+
             cursor = next;
         }
 
         return true;
     }
 
-    public AvailabilityView ToView() =>
-        new(PractitionerId, TimeZone, Enforced, Windows, ClosedDates, Version);
+    public AvailabilityView ToView()
+    {
+        return new AvailabilityView(PractitionerId, TimeZone, Enforced, Windows, ClosedDates, Version);
+    }
 }

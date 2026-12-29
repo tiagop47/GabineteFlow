@@ -11,13 +11,6 @@ namespace GabineteFlow.Admin.Api.Pages.Credits;
 /// <summary>SMS credits of each organization, drawn from the platform's own uSendit account.</summary>
 public sealed class IndexModel(ISmsCreditAdministration credits, AdminReadService organizations) : PageModel
 {
-    public sealed record WalletRow(
-        Guid OrganizationId,
-        string OrganizationName,
-        int Balance,
-        DateTimeOffset? UpdatedAt
-    );
-
     public IReadOnlyList<WalletRow> Wallets { get; private set; } = [];
     public IReadOnlyList<SmsLedgerView> Ledger { get; private set; } = [];
     public WalletRow? Selected => Wallets.FirstOrDefault(x => x.OrganizationId == Org);
@@ -25,10 +18,12 @@ public sealed class IndexModel(ISmsCreditAdministration credits, AdminReadServic
     [BindProperty(SupportsGet = true)]
     public Guid? Org { get; set; }
 
-    [BindProperty, Range(-1_000_000, 1_000_000)]
+    [BindProperty]
+    [Range(-1_000_000, 1_000_000)]
     public int Amount { get; set; }
 
-    [BindProperty, StringLength(200)]
+    [BindProperty]
+    [StringLength(200)]
     public string Reason { get; set; } = "";
 
     [BindProperty]
@@ -50,7 +45,10 @@ public sealed class IndexModel(ISmsCreditAdministration credits, AdminReadServic
             .OrderBy(x => x.OrganizationName)
             .ToList();
         if (Selected is null)
+        {
             Org = null;
+        }
+
         if (Org is { } organization)
         {
             RequestId = Guid.NewGuid();
@@ -65,8 +63,11 @@ public sealed class IndexModel(ISmsCreditAdministration credits, AdminReadServic
             TempData["Error"] = "Escolha a empresa e indique uma quantidade e o motivo.";
             return RedirectToPage(new { org = Org });
         }
+
         if (await organizations.GetOrganizationAsync(organization, ct) is null)
+        {
             return NotFound();
+        }
 
         try
         {
@@ -81,6 +82,14 @@ public sealed class IndexModel(ISmsCreditAdministration credits, AdminReadServic
         {
             return new ConflictObjectResult(ex.Message);
         }
+
         return RedirectToPage(new { org = organization });
     }
+
+    public sealed record WalletRow(
+        Guid OrganizationId,
+        string OrganizationName,
+        int Balance,
+        DateTimeOffset? UpdatedAt
+    );
 }

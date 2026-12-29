@@ -27,7 +27,7 @@ public sealed class XdSyncPlanKeyTests
         }
         finally
         {
-            Directory.Delete(tempDir, recursive: true);
+            Directory.Delete(tempDir, true);
         }
     }
 
@@ -58,7 +58,7 @@ public sealed class XdSyncPlanKeyTests
         }
         finally
         {
-            Directory.Delete(tempDir, recursive: true);
+            Directory.Delete(tempDir, true);
         }
     }
 }

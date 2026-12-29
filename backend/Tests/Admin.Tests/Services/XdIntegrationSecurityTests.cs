@@ -16,7 +16,7 @@ public sealed class XdIntegrationSecurityTests
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
         var organization = Guid.NewGuid();
         var raw = IntegrationConfigSerializer.Serialize(
-            new("xd.internal", 3308, "xd", "reader", "private-secret", 1)
+            new XdConnectionConfig("xd.internal", 3308, "xd", "reader", "private-secret", 1)
         );
         var encrypted = protection.Protect(organization, raw, IntegrationProvider.Xd);
 
@@ -60,6 +60,10 @@ public sealed class XdIntegrationSecurityTests
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
         var service = new IntegrationAdminService(
             repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -99,6 +103,10 @@ public sealed class XdIntegrationSecurityTests
         Assert.Equal("new.internal", config.Host);
 
         var wrongKey = new IntegrationAdminService(
+            repository,
+            repository,
+            repository,
+            repository,
             repository,
             TimeProvider.System,
             secretProtection: new IntegrationSecretProtection(new EphemeralDataProtectionProvider())

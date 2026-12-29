@@ -10,8 +10,12 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 /// never from a clinic outside the requested scope, and without the 1000-row cap of the screen lists.</summary>
 public sealed class PatientExportScopeTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
-    private ApplicationDbContext AppDb() =>
-        new(new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options);
+    private ApplicationDbContext AppDb()
+    {
+        return new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+    }
 
     [PostgresFact]
     public async Task Export_lists_every_purchase_of_the_authorized_clinics_and_none_outside_them()
@@ -70,14 +74,15 @@ public sealed class PatientExportScopeTests(PostgresFixture fixture) : IClassFix
             );
             setup.AddRange(reference, new XdContactState(clinic, reference.Id, XdContactField.Phone));
         }
+
         await setup.SaveChangesAsync();
 
         await using var db = AppDb();
         var exported = await new PatientPrivacyRepository(
             db,
             TimeProvider.System,
-            new Mock<GabineteFlow.Communications.ICommunicationPrivacyService>().Object,
-            new Mock<GabineteFlow.Communications.IRecipientPreferencesService>().Object
+            new Mock<Communications.ICommunicationPrivacyService>().Object,
+            new Mock<Communications.IRecipientPreferencesService>().Object
         ).XdContactsAsync([fixture.ClinicId, authorized], patient.Id, default);
 
         Assert.Equal([baseCustomer, baseCustomer + 1], exported.Select(x => x.XdCustomerId).Order());
@@ -108,8 +113,9 @@ public sealed class PatientExportScopeTests(PostgresFixture fixture) : IClassFix
         return (patient, authorized.Id, outside.Id);
     }
 
-    private static Sale PatientSale(Guid clinic, Article article, Guid patient, DateTimeOffset at) =>
-        Sale.Create(
+    private static Sale PatientSale(Guid clinic, Article article, Guid patient, DateTimeOffset at)
+    {
+        return Sale.Create(
             clinic,
             [(article, 1)],
             PaymentMethod.Cash,
@@ -118,4 +124,5 @@ public sealed class PatientExportScopeTests(PostgresFixture fixture) : IClassFix
             at,
             Guid.NewGuid().ToString("N")
         );
+    }
 }

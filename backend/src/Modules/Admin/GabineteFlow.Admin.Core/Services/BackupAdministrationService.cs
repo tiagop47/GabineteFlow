@@ -70,18 +70,23 @@ public sealed class BackupAdministrationService(AdminDbContext db, TimeProvider 
             .Select(x => new { Verified = x.RestoreVerified == true, At = x.FinishedAt ?? x.RequestedAt })
             .FirstOrDefaultAsync(ct);
         var restoreFailure = lastRestore is { Verified: false } ? lastRestore.At : (DateTimeOffset?)null;
-        return new(policy, destinations, runs, lastOffsite, online, restoreFailure);
+        return new BackupOverview(policy, destinations, runs, lastOffsite, online, restoreFailure);
     }
 
     public async Task SavePolicyAsync(string actor, SaveBackupPolicy request, CancellationToken ct)
     {
         var policy = await db.BackupPolicies.SingleOrDefaultAsync(ct);
         if (policy is null)
+        {
             db.BackupPolicies.Add(policy = new BackupPolicy(clock.GetUtcNow()));
+        }
         else if (policy.Version != request.Version)
+        {
             throw new AdminDomainException(
                 "A política foi alterada entretanto. Recarregue a página e repita."
             );
+        }
+
         policy.Update(
             request.Enabled,
             request.DailyAt,
@@ -143,7 +148,10 @@ public sealed class BackupAdministrationService(AdminDbContext db, TimeProvider 
             request.HostKey
         );
         if (destination.Active)
+        {
             destination.RequestTest(clock.GetUtcNow());
+        }
+
         Audit(actor, "Backup.DestinationUpdated", "BackupDestination", id, Describe(destination));
         await SaveAsync(ct);
     }
@@ -152,9 +160,14 @@ public sealed class BackupAdministrationService(AdminDbContext db, TimeProvider 
     {
         var destination = await Destination(id, ct);
         if (active)
+        {
             destination.Activate();
+        }
         else
+        {
             destination.Deactivate();
+        }
+
         Audit(
             actor,
             active ? "Backup.DestinationActivated" : "Backup.DestinationDeactivated",
@@ -190,7 +203,10 @@ public sealed class BackupAdministrationService(AdminDbContext db, TimeProvider 
     {
         // A request made while a backup is running is queued; only one pending request at a time.
         if (await db.BackupRuns.AnyAsync(x => x.Status == BackupRunStatus.Requested, ct))
+        {
             throw new AdminDomainException("Já existe um backup pedido, à espera do servidor.");
+        }
+
         var run = BackupRun.Request(actor, clock.GetUtcNow());
         db.BackupRuns.Add(run);
         Audit(actor, "Backup.RunRequested", "BackupRun", run.Id, null);
@@ -198,9 +214,11 @@ public sealed class BackupAdministrationService(AdminDbContext db, TimeProvider 
         return run.Id;
     }
 
-    private async Task<BackupDestination> Destination(Guid id, CancellationToken ct) =>
-        await db.BackupDestinations.SingleOrDefaultAsync(x => x.Id == id, ct)
-        ?? throw new AdminDomainException("Destino de backup não encontrado.");
+    private async Task<BackupDestination> Destination(Guid id, CancellationToken ct)
+    {
+        return await db.BackupDestinations.SingleOrDefaultAsync(x => x.Id == id, ct)
+            ?? throw new AdminDomainException("Destino de backup não encontrado.");
+    }
 
     private async Task SaveAsync(CancellationToken ct)
     {
@@ -221,9 +239,10 @@ public sealed class BackupAdministrationService(AdminDbContext db, TimeProvider 
         }
     }
 
-    private void Audit(string actor, string action, string type, Guid id, string? details) =>
+    private void Audit(string actor, string action, string type, Guid id, string? details)
+    {
         db.CommercialAuditEntries.Add(
-            new(
+            new CommercialAuditEntry(
                 Guid.NewGuid(),
                 actor.Length > 100 ? actor[..100] : actor,
                 action,
@@ -233,7 +252,10 @@ public sealed class BackupAdministrationService(AdminDbContext db, TimeProvider 
                 clock.GetUtcNow()
             )
         );
+    }
 
-    private static string Describe(BackupDestination d) =>
-        $"{d.Username}@{d.Host}:{d.Port}{d.RemoteDirectory};HostKey={BackupDestination.Fingerprint(d.HostKey) ?? "por confirmar"}";
+    private static string Describe(BackupDestination d)
+    {
+        return $"{d.Username}@{d.Host}:{d.Port}{d.RemoteDirectory};HostKey={BackupDestination.Fingerprint(d.HostKey) ?? "por confirmar"}";
+    }
 }

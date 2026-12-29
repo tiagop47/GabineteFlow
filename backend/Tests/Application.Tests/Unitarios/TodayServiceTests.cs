@@ -6,6 +6,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Scheduling.Abstractions;
+using GabineteFlow.Scheduling.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
@@ -312,10 +313,36 @@ public sealed class TodayServiceTests
         Assert.Contains(result.Attention, x => x.Kind == "xd-contacts" && x.Count == 101);
     }
 
+    private static OnlineBookingService CreateOnlineBooking(
+        IOnlineBookingRepository booking,
+        IClinicRepository store,
+        ISlotRepository slots,
+        TimeProvider clock
+    ) =>
+        new(
+            new OnlineBookingConfigurationService(booking, store),
+            new OnlineBookingRequestsService(
+                booking,
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            ),
+            new OnlineBookingPortalRequestsService(booking, clock),
+            new OnlineBookingPublicCatalogService(
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            )
+        );
+
     private TodayService Service(ITodayQueries? queries = null) =>
         new(
             clinic.Object,
-            new OnlineBookingService(booking.Object, clinics.Object, Mock.Of<ISlotRepository>(), clock),
+            CreateOnlineBooking(booking.Object, clinics.Object, Mock.Of<ISlotRepository>(), clock),
             new CashOpeningService(cashStore.Object, clinics.Object, clock),
             communications.Object,
             clock,

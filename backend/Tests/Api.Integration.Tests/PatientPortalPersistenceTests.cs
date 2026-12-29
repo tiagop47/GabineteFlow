@@ -83,8 +83,14 @@ public sealed class PatientPortalPersistenceTests(PostgresFixture fixture) : ICl
     {
         private DateTimeOffset now = DateTimeOffset.UtcNow;
 
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
 
-        public void Advance(TimeSpan interval) => now += interval;
+        public void Advance(TimeSpan interval)
+        {
+            now += interval;
+        }
     }
 }

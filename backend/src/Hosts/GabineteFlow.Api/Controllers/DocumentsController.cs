@@ -6,14 +6,20 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace GabineteFlow.Api.Controllers;
 
-/// <summary>Team side of tablet signatures (slice A: RGPD/marketing consent, included in Core). Practitioners
-/// are refused by the employee filter (no [EmployeeAccess]); proofs and revocations are leader-only in the
-/// service.</summary>
+/// <summary>
+///     Team side of tablet signatures (slice A: RGPD/marketing consent, included in Core). Practitioners
+///     are refused by the employee filter (no [EmployeeAccess]); proofs and revocations are leader-only in the
+///     service.
+/// </summary>
 [ApiController]
 [Route("api/documents")]
 [Authorize(Policy = "Clinic", Roles = "Admin,Reception")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public sealed class DocumentsController(IDocumentSigningService signing) : ControllerBase
+public sealed class DocumentsController(
+    IDocumentTemplateService templates,
+    ISigningRequestService requests,
+    IStaffPinService pins
+) : ControllerBase
 {
     private EstablishmentExecutionContext Tenant =>
         HttpContext.Features.Get<EstablishmentExecutionContext>()!;
@@ -22,7 +28,10 @@ public sealed class DocumentsController(IDocumentSigningService signing) : Contr
     public async Task<ActionResult<IReadOnlyList<DocumentTemplateView>>> Templates(
         CancellationToken ct,
         DocumentKind? kind = null
-    ) => Ok(await signing.ListTemplatesAsync(Tenant, kind, ct));
+    )
+    {
+        return Ok(await templates.ListTemplatesAsync(Tenant, kind, ct));
+    }
 
     [HttpPost("templates/{templateKey}/versions")]
     public async Task<ActionResult<DocumentTemplateView>> Publish(
@@ -31,7 +40,7 @@ public sealed class DocumentsController(IDocumentSigningService signing) : Contr
         CancellationToken ct
     )
     {
-        var published = await signing.PublishTemplateAsync(Tenant, templateKey, request, ct);
+        var published = await templates.PublishTemplateAsync(Tenant, templateKey, request, ct);
         return Created($"/api/documents/templates?kind={published.Kind}", published);
     }
 
@@ -42,7 +51,7 @@ public sealed class DocumentsController(IDocumentSigningService signing) : Contr
         CancellationToken ct
     )
     {
-        var created = await signing.CreateRequestAsync(Tenant, request, ct);
+        var created = await requests.CreateRequestAsync(Tenant, request, ct);
         return Created($"/api/documents/signing-requests/{created.RequestId}", created);
     }
 
@@ -50,26 +59,35 @@ public sealed class DocumentsController(IDocumentSigningService signing) : Contr
     public async Task<ActionResult<IReadOnlyList<SigningRequestView>>> Requests(
         Guid patientId,
         CancellationToken ct
-    ) => Ok(await signing.ListRequestsAsync(Tenant, patientId, ct));
+    )
+    {
+        return Ok(await requests.ListRequestsAsync(Tenant, patientId, ct));
+    }
 
     [HttpGet("signing-requests/{id:guid}")]
-    public async Task<ActionResult<SigningRequestView>> GetRequest(Guid id, CancellationToken ct) =>
-        Ok(await signing.GetRequestAsync(Tenant, id, ct));
+    public async Task<ActionResult<SigningRequestView>> GetRequest(Guid id, CancellationToken ct)
+    {
+        return Ok(await requests.GetRequestAsync(Tenant, id, ct));
+    }
 
     [HttpPost("signing-requests/{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(Guid id, CancellationToken ct)
     {
-        await signing.CancelRequestAsync(Tenant, id, ct);
+        await requests.CancelRequestAsync(Tenant, id, ct);
         return NoContent();
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<SignedDocumentView>> Document(Guid id, CancellationToken ct) =>
-        Ok(await signing.GetDocumentAsync(Tenant, id, ct));
+    public async Task<ActionResult<SignedDocumentView>> Document(Guid id, CancellationToken ct)
+    {
+        return Ok(await requests.GetDocumentAsync(Tenant, id, ct));
+    }
 
     [HttpGet("{id:guid}/copy")]
-    public async Task<ActionResult<SignedDocumentCopy>> Copy(Guid id, CancellationToken ct) =>
-        Ok(await signing.GetDocumentCopyAsync(Tenant, id, ct));
+    public async Task<ActionResult<SignedDocumentCopy>> Copy(Guid id, CancellationToken ct)
+    {
+        return Ok(await requests.GetDocumentCopyAsync(Tenant, id, ct));
+    }
 
     [HttpPost("{id:guid}/revocations")]
     public async Task<ActionResult<DocumentRevocationView>> Revoke(
@@ -78,7 +96,7 @@ public sealed class DocumentsController(IDocumentSigningService signing) : Contr
         CancellationToken ct
     )
     {
-        var (revocation, created) = await signing.RevokeAsync(Tenant, id, request, ct);
+        var (revocation, created) = await requests.RevokeAsync(Tenant, id, request, ct);
         return created ? StatusCode(StatusCodes.Status201Created, revocation) : Ok(revocation);
     }
 
@@ -86,14 +104,14 @@ public sealed class DocumentsController(IDocumentSigningService signing) : Contr
     [HttpPut("~/api/team/members/{id:guid}/pin")]
     public async Task<IActionResult> SetPin(Guid id, SetStaffPin request, CancellationToken ct)
     {
-        await signing.SetPinAsync(Tenant, id, request, ct);
+        await pins.SetPinAsync(Tenant, id, request, ct);
         return NoContent();
     }
 
     [HttpDelete("~/api/team/members/{id:guid}/pin")]
     public async Task<IActionResult> RemovePin(Guid id, CancellationToken ct)
     {
-        await signing.RemovePinAsync(Tenant, id, ct);
+        await pins.RemovePinAsync(Tenant, id, ct);
         return NoContent();
     }
 }

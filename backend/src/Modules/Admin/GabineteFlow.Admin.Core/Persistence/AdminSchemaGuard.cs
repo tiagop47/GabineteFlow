@@ -20,8 +20,10 @@ public static class AdminSchemaGuard
             )
             .SingleAsync(ct);
         if (!operationalSchemaReady)
+        {
             throw new InvalidOperationException(
                 "Aplique primeiro as migrações da aplicação (Infrastructure). O Admin escreve em Clinics.Version."
             );
+        }
     }
 }

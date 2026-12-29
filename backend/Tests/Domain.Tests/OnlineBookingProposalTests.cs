@@ -70,7 +70,7 @@ public sealed class OnlineBookingProposalTests
     [Fact]
     public void Proposing_rejects_anonymous_expired_closed_and_past_slots()
     {
-        var anonymous = CreateOnlineRequest(ownerId: null);
+        var anonymous = CreateOnlineRequest(null);
         Assert.Throws<ConflictException>(() =>
             anonymous.ProposeAlternative(Now.AddHours(10), Now.AddHours(11), Now)
         );

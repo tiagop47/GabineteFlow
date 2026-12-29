@@ -1,5 +1,4 @@
-using System.Net;
-using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Threading.RateLimiting;
 using GabineteFlow.Admin.Api.Middleware;
@@ -15,7 +14,6 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Admin.Api;
@@ -24,15 +22,10 @@ public static class AdminDependencyInjection
 {
     public static WebApplicationBuilder AddAdminDependencies(this WebApplicationBuilder builder)
     {
-        builder.AddAdminDatabase();
+        var connectionString = builder.AddAdminDatabase();
         // Only the SMS credits wallet of the communications module (same database, schema "communications").
         // It also blocks every outbound HTTP client of the panel before it reaches a provider.
-        builder.Services.AddCommunications(
-            builder.Configuration,
-            CommunicationsHost.Admin,
-            builder.Configuration.GetConnectionString("Admin")
-                ?? throw new InvalidOperationException("Configure ConnectionStrings__Admin.")
-        );
+        builder.Services.AddCommunications(builder.Configuration, CommunicationsHost.Admin, connectionString);
         builder.AddDomainAndApplicationServices();
         builder.AddAdminSecurity();
         builder.AddWebServices();
@@ -40,7 +33,7 @@ public static class AdminDependencyInjection
         return builder;
     }
 
-    public static void AddAdminDatabase(this WebApplicationBuilder builder)
+    public static string AddAdminDatabase(this WebApplicationBuilder builder)
     {
         var connectionString =
             builder.Configuration.GetConnectionString("Admin")
@@ -55,26 +48,43 @@ public static class AdminDependencyInjection
             );
         }
 
-        if (string.IsNullOrWhiteSpace(connectionString) && !builder.Environment.IsDevelopment())
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
             throw new InvalidOperationException(
                 "Configure a connection string 'Admin', 'DefaultConnection' ou 'Postgres:ConnectionString' para a administração central."
             );
         }
 
-        connectionString ??=
-            "Host=localhost;Port=55432;Database=gabineteflow;Username=gabineteflow;Password=password123";
-
         builder.Services.AddDbContext<AdminDbContext>(options =>
         {
             options.UseNpgsql(connectionString);
         });
+
+        return connectionString;
     }
 
     public static void AddDomainAndApplicationServices(this WebApplicationBuilder builder)
     {
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddScoped<IAdminRepository, AdminRepository>();
+        builder.Services.AddScoped<IAdminOrganizationRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminSubscriptionRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminAuthorizationRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminAuditRepository>(sp => sp.GetRequiredService<IAdminRepository>());
+        builder.Services.AddScoped<IAdminIntegrationRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddScoped<IAdminTransactionRunner>(sp => sp.GetRequiredService<IAdminRepository>());
+        builder.Services.AddScoped<IAdminTelemetryRepository>(sp =>
+            sp.GetRequiredService<IAdminRepository>()
+        );
+        builder.Services.AddSingleton<IXdConnectionTester, MySqlXdConnectionTester>();
         builder.Services.AddScoped<SubscriptionAdminService>();
         builder.Services.AddIntegrationSecretProtection(builder.Configuration, builder.Environment);
         builder.Services.AddScoped<IntegrationSecretUpgradeService>();
@@ -83,14 +93,20 @@ public static class AdminDependencyInjection
             .Services.AddHttpClient("USenditCredentials", client => client.Timeout = TimeSpan.FromSeconds(15))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddScoped<ClinicAccountService>();
-        builder.Services.AddScoped<AdminApplicationService>();
+        builder.Services.AddScoped(sp => new AdminApplicationService(
+            sp.GetRequiredService<IAdminRepository>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<SubscriptionAdminService>(),
+            sp.GetRequiredService<IntegrationAdminService>(),
+            sp.GetService<IDockerTelemetryService>()
+        ));
         builder.Services.AddScoped<AdminReadService>();
         builder.Services.AddScoped<InstallationProvisioningService>();
         builder.Services.AddScoped<OrganizationLeaderAdministrationService>();
         builder.Services.AddScoped<BackupAdministrationService>();
         builder.Services.AddScoped<IDockerTelemetryService, DockerTelemetryService>();
         builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();
-        builder.Services.AddScoped<GabineteFlow.Hosting.IRequestErrorRecorder>(sp =>
+        builder.Services.AddScoped<IRequestErrorRecorder>(sp =>
             sp.GetRequiredService<IPlatformErrorService>()
         );
         builder.Services.AddSingleton<PlatformErrorRetentionService>();
@@ -146,17 +162,27 @@ public static class AdminDependencyInjection
                     options.Events.OnRedirectToLogin = ctx =>
                     {
                         if (ctx.Request.Path.StartsWithSegments("/admin/api"))
+                        {
                             ctx.Response.StatusCode = 401;
+                        }
                         else
+                        {
                             ctx.Response.Redirect("/admin/login");
+                        }
+
                         return Task.CompletedTask;
                     };
                     options.Events.OnRedirectToAccessDenied = ctx =>
                     {
                         if (ctx.Request.Path.StartsWithSegments("/admin/api"))
+                        {
                             ctx.Response.StatusCode = 403;
+                        }
                         else
+                        {
                             ctx.Response.Redirect("/admin/login");
+                        }
+
                         return Task.CompletedTask;
                     };
                     options.Events.OnValidatePrincipal = async ctx =>
@@ -202,13 +228,12 @@ public static class AdminDependencyInjection
                         ? RateLimitPartition.GetNoLimiter("no-limit-login-get")
                         : RateLimitPartition.GetFixedWindowLimiter(
                             HostingDefaults.ClientAddress(http),
-                            _ =>
-                                new()
-                                {
-                                    PermitLimit = loginLimit,
-                                    Window = TimeSpan.FromMinutes(1),
-                                    QueueLimit = 0,
-                                }
+                            _ => new FixedWindowRateLimiterOptions
+                            {
+                                PermitLimit = loginLimit,
+                                Window = TimeSpan.FromMinutes(1),
+                                QueueLimit = 0,
+                            }
                         )
             );
         });
@@ -247,6 +272,7 @@ public static class AdminDependencyInjection
             );
             return true;
         }
+
         if (args.Contains("--reset-admin-password"))
         {
             await using var scope = app.Services.CreateAsyncScope();
@@ -266,6 +292,7 @@ public static class AdminDependencyInjection
             );
             return true;
         }
+
         var initialize = app.Configuration.GetValue<bool?>("Setup:InitializeOnStart") != false;
         if (args.Contains("--migrate") || (app.Environment.IsDevelopment() && initialize))
         {
@@ -274,24 +301,31 @@ public static class AdminDependencyInjection
             await AdminSchemaGuard.EnsureOperationalSchemaReadyAsync(adminDb);
             await adminDb.Database.MigrateAsync();
             if (args.Contains("--migrate"))
+            {
                 return true;
+            }
+
             var devPassword = HostingDefaults.LocalDevelopmentSetting(
                 app.Environment.ContentRootPath,
                 "ADMIN_DEV_PASSWORD"
             );
             if (app.Environment.IsDevelopment() && devPassword is not null)
+            {
                 await scope
                     .ServiceProvider.GetRequiredService<PlatformOwnerCredentials>()
                     .EnsureDevelopmentPasswordAsync(
                         app.Configuration["PlatformOwner:Username"] ?? "admin",
                         devPassword
                     );
+            }
         }
 
         await using (var scope = app.Services.CreateAsyncScope())
+        {
             await scope
                 .ServiceProvider.GetRequiredService<IntegrationSecretUpgradeService>()
                 .ProtectLegacyAsync(CancellationToken.None);
+        }
 
         return false;
     }
@@ -309,7 +343,10 @@ public static class AdminDependencyInjection
         );
         app.UseForwardedHeaders();
         if (!app.Environment.IsDevelopment())
+        {
             app.UseHsts();
+        }
+
         app.UseHttpsRedirection();
         app.Use(
             async (http, next) =>
@@ -319,9 +356,7 @@ public static class AdminDependencyInjection
                 headers.Pragma = "no-cache";
                 headers.XContentTypeOptions = "nosniff";
                 // Only local scripts and server-rendered nonce-bearing blocks may execute.
-                var nonce = Convert.ToBase64String(
-                    System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)
-                );
+                var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
                 http.Items["CspNonce"] = nonce;
                 headers.ContentSecurityPolicy =
                     $"default-src 'self'; script-src 'self' 'nonce-{nonce}'; script-src-attr 'none'; style-src 'self' 'unsafe-inline'; "
@@ -362,6 +397,7 @@ public static class AdminDependencyInjection
                         return;
                     }
                 }
+
                 await next();
             }
         );

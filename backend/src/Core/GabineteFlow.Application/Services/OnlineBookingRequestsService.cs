@@ -9,44 +9,16 @@ using GabineteFlow.Scheduling.Services;
 namespace GabineteFlow.Application.Services;
 
 public sealed class OnlineBookingRequestsService(
-    IOnlineBookingRepository booking,
-    IClinicRepository store,
+    IOnlineBookingRequestsRepository requests,
+    IOnlineBookingConfigurationRepository configuration,
+    IOnlineBookingPublicCatalogRepository catalog,
+    IAppointmentApplication appointments,
     ISlotRepository slots,
     TimeProvider clock
 )
 {
     public Task<IReadOnlyList<PendingOnlineRequest>> ListPendingAsync(Guid clinic, CancellationToken ct) =>
-        booking.ListPendingAsync(clinic, clock.GetUtcNow(), ct);
-
-    public Task<PortalBookingRequests> ListPortalRequestsAsync(
-        PublicBookingTarget target,
-        string ownerId,
-        int page,
-        CancellationToken ct
-    ) => booking.ListPortalRequestsAsync(target, ownerId, page, clock.GetUtcNow(), ct);
-
-    public Task<PortalPreIntakeView?> GetPortalPreIntakeAsync(
-        PublicBookingTarget target,
-        string ownerId,
-        Guid appointmentId,
-        CancellationToken ct
-    ) => booking.GetPortalPreIntakeAsync(target, ownerId, appointmentId, clock.GetUtcNow(), ct);
-
-    public Task<PortalPreIntakeView> SavePortalPreIntakeAsync(
-        PublicBookingTarget target,
-        string ownerId,
-        Guid appointmentId,
-        SavePortalPreIntakeRequest request,
-        CancellationToken ct
-    ) => booking.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, clock.GetUtcNow(), ct);
-
-    public Task<PortalPreIntakeView> RevokePortalPreIntakeAsync(
-        PublicBookingTarget target,
-        string ownerId,
-        Guid appointmentId,
-        int? version,
-        CancellationToken ct
-    ) => booking.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, clock.GetUtcNow(), ct);
+        requests.ListPendingAsync(clinic, clock.GetUtcNow(), ct);
 
     public async Task<IReadOnlyList<PublicSlot>> GetProposalSlotsAsync(
         Guid clinic,
@@ -59,7 +31,7 @@ public sealed class OnlineBookingRequestsService(
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var day))
             throw new DomainException("Indique a data no formato AAAA-MM-DD.");
         var request =
-            await booking.GetProposalSlotTargetAsync(clinic, appointmentId, ct)
+            await requests.GetProposalSlotTargetAsync(clinic, appointmentId, ct)
             ?? throw new NotFoundException();
         var now = clock.GetUtcNow();
         if (
@@ -78,12 +50,12 @@ public sealed class OnlineBookingRequestsService(
             throw new ConflictException(
                 "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );
-        var settings = await booking.GetSettingsAsync(clinic, ct);
+        var settings = await configuration.GetSettingsAsync(clinic, ct);
         if (settings is null || !settings.Enabled)
             throw new ConflictException("A marcação online não está ativa neste gabinete.");
         if (!settings.ServiceIds.Contains(request.ServiceId))
             return [];
-        var (_, zone) = await booking.GetClinicAsync(clinic, ct);
+        var (_, zone) = await catalog.GetClinicAsync(clinic, ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
         var (dayStart, dayEnd) = OnlineBookingSlotHelper.DayBounds(day, tz);
         var (earliest, latest) = OnlineBookingSlotHelper.Window(settings, clock.GetUtcNow());
@@ -91,20 +63,28 @@ public sealed class OnlineBookingRequestsService(
         var to = dayEnd < latest ? dayEnd : latest;
         if (to <= from)
             return [];
-        var practitioner = (await booking.ListBookablePractitionersAsync(clinic, ct)).SingleOrDefault(p =>
-            p.Id == request.PractitionerId
+        var practitioner = (await configuration.ListBookablePractitionersAsync(clinic, ct)).SingleOrDefault(
+            p => p.Id == request.PractitionerId
         );
         if (practitioner is null)
             return [];
-        var service = (await booking.ListServicesAsync(clinic, [request.ServiceId], ct)).SingleOrDefault();
+        var service = (
+            await configuration.ListServicesAsync(clinic, [request.ServiceId], ct)
+        ).SingleOrDefault();
         if (service is null || service.EquipmentId != request.EquipmentId)
+            return [];
+        var alignedFrom = OnlineBookingSlotHelper
+            .Align(from, OnlineBookingService.StepMinutes)
+            .ToUniversalTime();
+        var toUtc = to.ToUniversalTime();
+        if (toUtc <= alignedFrom)
             return [];
         var found = await slots.SearchManyAsync(
             clinic,
             [practitioner.Id],
             request.ServiceId,
-            OnlineBookingSlotHelper.Align(from, OnlineBookingService.StepMinutes).ToUniversalTime(),
-            to.ToUniversalTime(),
+            alignedFrom,
+            toUtc,
             OnlineBookingService.StepMinutes,
             ct
         );
@@ -132,53 +112,7 @@ public sealed class OnlineBookingRequestsService(
         if (version < 1)
             throw new DomainException("Versão inválida.");
         var start = AppointmentApplication.ParseInstant(request.StartsAt);
-        return booking.ProposeAsync(context, appointmentId, version, start, clock.GetUtcNow(), ct);
-    }
-
-    public Task<PortalBookingRequest> AcceptProposalAsync(
-        PublicBookingTarget target,
-        string ownerId,
-        Guid appointmentId,
-        int proposalVersion,
-        Func<CancellationToken, Task<bool>> isLicensed,
-        CancellationToken ct
-    )
-    {
-        Rules.Identifier(appointmentId, "Marcação");
-        if (proposalVersion < 1)
-            throw new DomainException("Versão de proposta inválida.");
-        return booking.AcceptProposalAsync(
-            target,
-            ownerId,
-            appointmentId,
-            proposalVersion,
-            clock.GetUtcNow(),
-            isLicensed,
-            ct
-        );
-    }
-
-    public Task<PortalBookingRequest> DeclineProposalAsync(
-        PublicBookingTarget target,
-        string ownerId,
-        Guid appointmentId,
-        int proposalVersion,
-        Func<CancellationToken, Task<bool>> isLicensed,
-        CancellationToken ct
-    )
-    {
-        Rules.Identifier(appointmentId, "Marcação");
-        if (proposalVersion < 1)
-            throw new DomainException("Versão de proposta inválida.");
-        return booking.DeclineProposalAsync(
-            target,
-            ownerId,
-            appointmentId,
-            proposalVersion,
-            clock.GetUtcNow(),
-            isLicensed,
-            ct
-        );
+        return requests.ProposeAsync(context, appointmentId, version, start, clock.GetUtcNow(), ct);
     }
 
     public Task<AppointmentView> ApproveAsync(
@@ -187,12 +121,5 @@ public sealed class OnlineBookingRequestsService(
         int version,
         Guid? existingPatientId,
         CancellationToken ct
-    ) =>
-        new AppointmentApplication(store, clock).ApproveOnlineAsync(
-            context,
-            id,
-            version,
-            ct,
-            existingPatientId
-        );
+    ) => appointments.ApproveOnlineAsync(context, id, version, ct, existingPatientId);
 }

@@ -22,7 +22,12 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         string businessEventId,
         string? clientId,
         CancellationToken ct
-    ) => (await ReserveAsync(organizationId, channel, recipient, businessEventId, clientId, ct)).Acquired;
+    )
+    {
+        return (
+            await ReserveAsync(organizationId, channel, recipient, businessEventId, clientId, ct)
+        ).Acquired;
+    }
 
     public Task<RecipientReservation> ReserveAsync(
         Guid organizationId,
@@ -31,14 +36,18 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         string businessEventId,
         string? clientId,
         CancellationToken ct
-    ) => ReserveAsync(CreateKeys(organizationId, channel, recipient, businessEventId, clientId), ct);
+    )
+    {
+        return ReserveAsync(CreateKeys(organizationId, channel, recipient, businessEventId, clientId), ct);
+    }
 
     internal Task<RecipientReservation> ReserveMessageAsync(
         OutboxMessage message,
         string? clientId,
         CancellationToken ct
-    ) =>
-        ReserveAsync(
+    )
+    {
+        return ReserveAsync(
             CreateKeys(
                 message.OrganizationId,
                 message.Channel,
@@ -46,10 +55,11 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
                 message.EventKey,
                 clientId,
                 message.Id,
-                allowLegacyRelease: message.AttemptCount > 0
+                message.AttemptCount > 0
             ),
             ct
         );
+    }
 
     private sealed record ReservationKeys(
         Guid OrganizationId,
@@ -75,26 +85,34 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             organizationId == Guid.Empty
             || string.IsNullOrWhiteSpace(businessEventId)
             || businessEventId.Length > 200
-            || clientId is not null && (string.IsNullOrWhiteSpace(clientId) || clientId.Length > 200)
+            || (clientId is not null && (string.IsNullOrWhiteSpace(clientId) || clientId.Length > 200))
         )
+        {
             throw new ArgumentException("Empresa, cliente ou evento de negócio inválido.");
+        }
+
         var secret = configuration["Communications:RecipientHashKey"];
         if (secret is null || secret.Length < 32)
+        {
             throw new InvalidOperationException(
                 "Configure Communications:RecipientHashKey com um segredo estável de pelo menos 32 caracteres."
             );
+        }
+
         channel = channel.Trim().ToLowerInvariant();
         var contact = NormalizeRecipient(channel, recipient);
 
-        string Hash(string scope, string value) =>
-            Convert.ToHexString(
+        string Hash(string scope, string value)
+        {
+            return Convert.ToHexString(
                 HMACSHA256.HashData(
                     Encoding.UTF8.GetBytes(secret),
                     Encoding.UTF8.GetBytes($"{organizationId:N}:{scope}:{value}")
                 )
             );
+        }
 
-        return new(
+        return new ReservationKeys(
             organizationId,
             channel,
             Hash(channel, contact),
@@ -114,7 +132,10 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         );
         await LockEventAsync(connection, transaction, keys, ct);
         if (keys.MessageId is { } messageId)
+        {
             await ReleaseOwnedReservationAsync(connection, transaction, keys, messageId, ct);
+        }
+
         var (acquired, eventReserved, attemptedAt) = await InsertReservationAsync(
             connection,
             transaction,
@@ -126,7 +147,7 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
                 ? await ReadBlockingIntervalAsync(connection, transaction, keys, attemptedAt, ct)
                 : null;
         await transaction.CommitAsync(ct);
-        return new(acquired, remaining);
+        return new RecipientReservation(acquired, remaining);
     }
 
     private static async Task LockEventAsync(
@@ -142,7 +163,9 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             connection,
             transaction
         );
-        command.Parameters.Add(new() { Value = $"communications:event:{keys.Channel}:{keys.EventKey}" });
+        command.Parameters.Add(
+            new NpgsqlParameter { Value = $"communications:event:{keys.Channel}:{keys.EventKey}" }
+        );
         await command.ExecuteNonQueryAsync(ct);
     }
 
@@ -201,19 +224,19 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             connection,
             transaction
         );
-        command.Parameters.Add(new() { Value = keys.MessageId ?? Guid.NewGuid() });
-        command.Parameters.Add(new() { Value = keys.OrganizationId });
-        command.Parameters.Add(new() { Value = keys.Channel });
-        command.Parameters.Add(new() { Value = keys.RecipientKey });
+        command.Parameters.Add(new NpgsqlParameter { Value = keys.MessageId ?? Guid.NewGuid() });
+        command.Parameters.Add(new NpgsqlParameter { Value = keys.OrganizationId });
+        command.Parameters.Add(new NpgsqlParameter { Value = keys.Channel });
+        command.Parameters.Add(new NpgsqlParameter { Value = keys.RecipientKey });
         command.Parameters.Add(
-            new()
+            new NpgsqlParameter
             {
                 NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text,
                 Value = (object?)keys.ClientKey ?? DBNull.Value,
             }
         );
-        command.Parameters.Add(new() { Value = keys.EventKey });
-        command.Parameters.Add(new() { Value = MinimumIntervalSeconds });
+        command.Parameters.Add(new NpgsqlParameter { Value = keys.EventKey });
+        command.Parameters.Add(new NpgsqlParameter { Value = MinimumIntervalSeconds });
         await using var result = await command.ExecuteReaderAsync(ct);
         await result.ReadAsync(ct);
         return (result.GetBoolean(0), result.GetBoolean(1), result.GetDateTime(2));
@@ -243,21 +266,24 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             connection,
             transaction
         );
-        blockers.Parameters.Add(new() { Value = keys.OrganizationId });
-        blockers.Parameters.Add(new() { Value = keys.Channel });
-        blockers.Parameters.Add(new() { Value = keys.EventKey });
-        blockers.Parameters.Add(new() { Value = keys.RecipientKey });
+        blockers.Parameters.Add(new NpgsqlParameter { Value = keys.OrganizationId });
+        blockers.Parameters.Add(new NpgsqlParameter { Value = keys.Channel });
+        blockers.Parameters.Add(new NpgsqlParameter { Value = keys.EventKey });
+        blockers.Parameters.Add(new NpgsqlParameter { Value = keys.RecipientKey });
         blockers.Parameters.Add(
-            new()
+            new NpgsqlParameter
             {
                 NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text,
                 Value = (object?)keys.ClientKey ?? DBNull.Value,
             }
         );
-        blockers.Parameters.Add(new() { Value = attemptedAt });
-        blockers.Parameters.Add(new() { Value = MinimumIntervalSeconds });
+        blockers.Parameters.Add(new NpgsqlParameter { Value = attemptedAt });
+        blockers.Parameters.Add(new NpgsqlParameter { Value = MinimumIntervalSeconds });
         if (await blockers.ExecuteScalarAsync(ct) is TimeSpan interval)
+        {
             return interval > TimeSpan.Zero ? interval : TimeSpan.FromSeconds(1);
+        }
+
         return null;
     }
 
@@ -297,7 +323,10 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             || secret is null
             || secret.Length < 32
         )
+        {
             throw new ArgumentException("Empresa, evento de negócio ou chave de reserva inválidos.");
+        }
+
         return Convert.ToHexString(
             HMACSHA256.HashData(
                 Encoding.UTF8.GetBytes(secret),
@@ -315,9 +344,9 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             WHERE "OrganizationId" = $1 AND "Channel" = $2 AND "EventKey" = $3
             """
         );
-        command.Parameters.Add(new() { Value = organizationId });
-        command.Parameters.Add(new() { Value = channel.Trim().ToLowerInvariant() });
-        command.Parameters.Add(new() { Value = hash });
+        command.Parameters.Add(new NpgsqlParameter { Value = organizationId });
+        command.Parameters.Add(new NpgsqlParameter { Value = channel.Trim().ToLowerInvariant() });
+        command.Parameters.Add(new NpgsqlParameter { Value = hash });
         await command.ExecuteNonQueryAsync(ct);
     }
 
@@ -349,14 +378,20 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
         {
             value = string.Concat(value.Where(c => !char.IsWhiteSpace(c) && c is not ('-' or '(' or ')')));
             if (value.StartsWith("00", StringComparison.Ordinal))
+            {
                 value = "+" + value[2..];
+            }
+
             if (
                 value.Length is < 9 or > 16
                 || value[0] != '+'
                 || value[1] is < '1' or > '9'
                 || value[1..].Any(c => c is < '0' or > '9')
             )
+            {
                 throw new ArgumentException("Indique um número SMS internacional explícito.");
+            }
+
             return value;
         }
 
@@ -367,7 +402,10 @@ internal sealed class RecipientGuard(NpgsqlDataSource dataSource, IConfiguration
             && address.Address == value
             && !value.Any(char.IsWhiteSpace)
         )
+        {
             return value.ToLowerInvariant();
+        }
+
         throw new ArgumentException("Canal ou destinatário inválido.");
     }
 }

@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -27,6 +29,35 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         public bool SendingEnabled => true;
     }
 
+    private static async Task<long> CountDispatchesAsync(Func<Task> process)
+    {
+        using var activity = new Activity("test.outbox").SetIdFormat(ActivityIdFormat.W3C).Start();
+        using var listener = new MeterListener();
+        long count = 0;
+        listener.InstrumentPublished = (instrument, source) =>
+        {
+            if (
+                instrument.Meter.Name == "GabineteFlow.Communications"
+                && instrument.Name == "gabineteflow.communications.outbox.dispatched"
+            )
+            {
+                source.EnableMeasurementEvents(instrument);
+            }
+        };
+        listener.SetMeasurementEventCallback<long>(
+            (_, value, _, _) =>
+            {
+                if (Activity.Current?.TraceId == activity.TraceId)
+                {
+                    Interlocked.Add(ref count, value);
+                }
+            }
+        );
+        listener.Start();
+        await process();
+        return count;
+    }
+
     private sealed class FakeSms : ISmsGateway
     {
         public readonly List<SmsSubmission> Sent = [];
@@ -38,7 +69,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         {
             OnSend?.Invoke(message);
             lock (Sent)
+            {
                 Sent.Add(message);
+            }
+
             return Task.FromResult(
                 Results.TryDequeue(out var result)
                     ? result
@@ -57,8 +91,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
 
     private sealed class NoEmail : IEmailGateway
     {
-        public Task<GatewayResult> SendAsync(EmailSubmission message, CancellationToken ct) =>
+        public Task<GatewayResult> SendAsync(EmailSubmission message, CancellationToken ct)
+        {
             throw new InvalidOperationException("Email não faz parte deste cenário.");
+        }
     }
 
     [PostgresFact]
@@ -99,7 +135,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         await credits.SettleAsync(organization, settled, 1, default);
         Assert.Equal(4, await credits.BalanceAsync(organization, default));
 
-        await Assert.ThrowsAsync<GabineteFlow.Domain.Exceptions.DomainException>(() =>
+        await Assert.ThrowsAsync<Domain.Exceptions.DomainException>(() =>
             credits.AdjustAsync("operador", organization, -5, "Retirar demais", Guid.NewGuid(), default)
         );
         var ledger = await credits.LedgerAsync(organization, 500, default);
@@ -175,7 +211,9 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 }
             )
         )
+        {
             Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        }
 
         var service = await CreatedAsync(
             await SendAsync(
@@ -220,7 +258,9 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 }
             )
         )
+        {
             Assert.True(allowed.IsSuccessStatusCode, await allowed.Content.ReadAsStringAsync());
+        }
 
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
         await credits.AdjustAsync("operador", organization, 20, "Créditos do teste", Guid.NewGuid(), default);
@@ -237,7 +277,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 practitionerId = practitioner,
                 startsAt = "2031-07-01T09:00:00Z",
             },
-            key: Guid.NewGuid().ToString()
+            Guid.NewGuid().ToString()
         );
         Assert.True(booked.StatusCode == HttpStatusCode.Created, await booked.Content.ReadAsStringAsync());
         var appointment = (await booked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -248,7 +288,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
 
         // Two workers at once: the confirmation leaves exactly once; the reminder is not due yet.
         var worker = open.Services.GetRequiredService<OutboxProcessor>();
-        await Task.WhenAll(worker.ProcessBatchAsync(default), worker.ProcessBatchAsync(default));
+        var dispatches = await CountDispatchesAsync(() =>
+            Task.WhenAll(worker.ProcessBatchAsync(default), worker.ProcessBatchAsync(default))
+        );
+        Assert.Equal(1, dispatches);
         Assert.Single(sms.Sent);
         Assert.Equal("Gabinete", sms.Sent[0].Sender);
         Assert.Equal("+351912000333", sms.Sent[0].Recipient);
@@ -270,7 +313,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 version: 1
             )
         )
+        {
             Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync());
+        }
+
         Assert.Equal(
             [
                 "appointment.confirmation:Accepted",
@@ -318,7 +364,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 version: 2
             )
         )
+        {
             Assert.True(cancelled.IsSuccessStatusCode, await cancelled.Content.ReadAsStringAsync());
+        }
+
         var final = await MessagesAsync(appointment);
         Assert.DoesNotContain("appointment.reminder:Pending", final);
         Assert.Contains("appointment.cancellation:Pending", final);
@@ -337,7 +386,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 practitionerId = practitioner,
                 startsAt = "2031-07-03T09:00:00Z",
             },
-            key: Guid.NewGuid().ToString()
+            Guid.NewGuid().ToString()
         );
         Assert.Equal(HttpStatusCode.Created, other.StatusCode);
         var silent = (await other.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -364,6 +413,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             await db.SaveChangesAsync();
             inactive = model.Id;
         }
+
         await DeniedQueuedAsync("inactive-template", "+351912000333", inactive);
         await SqlAsync(
             $"UPDATE \"Appointments\" SET \"StartsAt\" = now() - interval '2 hours', \"EndsAt\" = now() - interval '90 minutes' WHERE \"Id\" = '{silent}'"
@@ -392,6 +442,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 db.Add(pending);
                 await db.SaveChangesAsync();
             }
+
             await worker.ProcessBatchAsync(default);
             await using var check = open.Services.CreateAsyncScope();
             var actual = await check
@@ -419,14 +470,15 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             string eventKey,
             string? clientId,
             CancellationToken ct
-        ) => throw new InvalidOperationException("Ligação à base de dados perdida (teste).");
+        )
+        {
+            throw new InvalidOperationException("Ligação à base de dados perdida (teste).");
+        }
 
-        public Task ReleaseAsync(
-            Guid organizationId,
-            string channel,
-            string eventKey,
-            CancellationToken ct
-        ) => Task.CompletedTask;
+        public Task ReleaseAsync(Guid organizationId, string channel, string eventKey, CancellationToken ct)
+        {
+            return Task.CompletedTask;
+        }
     }
 
     [PostgresFact]
@@ -477,6 +529,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             await DueAsync(appointment);
             await worker.ProcessBatchAsync(default);
         }
+
         // Bounded: five tries (MaxAttempts), then a final failure with the credits returned. Never a loop.
         Assert.Equal(5, sms.Sent.Count);
         Assert.Contains("appointment.confirmation:Failed", await MessagesAsync(appointment));
@@ -514,6 +567,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             await DueAsync(appointment);
             await worker.ProcessBatchAsync(default);
         }
+
         Assert.Empty(sms.Sent);
         Assert.Contains("appointment.confirmation:Failed", await MessagesAsync(appointment));
         Assert.Equal(before, await credits.BalanceAsync(organization, default));
@@ -578,7 +632,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             Assert.Equal("EMPRESA", submission.Sender);
         };
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
-        var balance = (await credits.BalanceAsync(organization, default)) ?? 0;
+        var balance = await credits.BalanceAsync(organization, default) ?? 0;
         await credits.AdjustAsync(
             "operador",
             organization,
@@ -626,7 +680,8 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         root["Communications:Delivery:Mode"] = "Sandbox";
         account.Enabled = false;
 
-        await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+        Assert.Equal(0, await CountDispatchesAsync(() => worker.ProcessBatchAsync(default)));
 
         Assert.Empty(sms.Sent);
         Assert.Contains("appointment.confirmation:Pending", await MessagesAsync(appointment));
@@ -682,7 +737,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         public Task<GatewayResult> SendAsync(EmailSubmission message, CancellationToken ct)
         {
             lock (Sent)
+            {
                 Sent.Add(message);
+            }
+
             return Task.FromResult(new GatewayResult(DeliveryOutcome.Accepted, "fake-" + message.MessageId));
         }
     }
@@ -758,6 +816,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             Assert.Equal(OutboxMessageStatus.Pending, stored.Status);
             Assert.Equal(0, stored.AttemptCount);
         }
+
         Assert.Empty(email.Sent);
         // Each channel resolves only its own account source.
         Assert.Empty(smsAccount.Requests);
@@ -795,7 +854,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         };
         // The organization of a single clinic has no wallet in the Admin: an empty one never blocks sending.
         var credits = new SmsCreditService(Ledger, TimeProvider.System);
-        var balance = (await credits.BalanceAsync(organization, default)) ?? 0;
+        var balance = await credits.BalanceAsync(organization, default) ?? 0;
         await credits.AdjustAsync(
             "operador",
             organization,
@@ -848,7 +907,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 version: 1
             )
         )
+        {
             Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync());
+        }
+
         await SqlAsync(
             $"""UPDATE communications.outbox_messages SET "Status" = 0, "NextAttemptAt" = now() WHERE "Id" = '{reminder}'"""
         );
@@ -1041,7 +1103,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 template.OrganizationId,
                 "Sem Telefone",
                 now,
-                email: "sem-telefone@example.test"
+                "sem-telefone@example.test"
             );
             var pEligible = new Patient(template.OrganizationId, "Elegivel", now, phone: "+351912000454");
             var practitioner = new Practitioner(clinicId, "Profissional Recuperacao");
@@ -1170,7 +1232,9 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 }
             )
         )
+        {
             Assert.True(refused.IsSuccessStatusCode, await refused.Content.ReadAsStringAsync());
+        }
 
         await DueAsync(appointment);
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
@@ -1215,7 +1279,9 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 }
             )
         )
+        {
             Assert.True(refused.IsSuccessStatusCode, await refused.Content.ReadAsStringAsync());
+        }
 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var actions = await scope
@@ -1342,7 +1408,9 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         sms.OnReconcile = id =>
         {
             if (id == failing)
+            {
                 throw new InvalidOperationException("Falha simulada.");
+            }
         };
         sms.Reconciliation = new GatewayResult(DeliveryOutcome.Accepted, "event:1");
 
@@ -1382,19 +1450,22 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             db.Add(message);
             await db.SaveChangesAsync();
         }
+
         await SqlAsync(
             $"UPDATE communications.outbox_messages SET \"Status\" = {(int)OutboxMessageStatus.Unknown}, \"NextAttemptAt\" = '{nextAttempt}' WHERE \"Id\" = '{message.Id}'"
         );
         return message.Id;
     }
 
-    private Task DueAsync(Guid appointment) =>
-        SqlAsync(
+    private Task DueAsync(Guid appointment)
+    {
+        return SqlAsync(
             $"""
             UPDATE communications.outbox_messages SET "NextAttemptAt" = now() - interval '1 minute'
             WHERE "AppointmentId" = '{appointment}' AND "MessageType" = 'appointment.confirmation' AND "Status" = 0
             """
         );
+    }
 
     /// <summary>An SMS-ready clinic, a patient with this phone (the only allowed recipient), credits and one booked
     /// appointment whose confirmation is due now. Providers are the given fakes. smsChoice is what is recorded on
@@ -1428,7 +1499,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             builder.UseSetting("Communications:Limits:SmsCreditsPerOrganizationPerDay", "1000");
             builder.UseSetting("Communications:Limits:SmsCreditsPlatformPerDay", "1000");
             foreach (var (key, value) in settings ?? new Dictionary<string, string>())
+            {
                 builder.UseSetting(key, value);
+            }
+
             builder.ConfigureTestServices(collection =>
             {
                 collection.RemoveAll<ISmsAccountSource>();
@@ -1479,7 +1553,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 }
             )
         )
+        {
             Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+        }
+
         var service = await CreatedAsync(
             await SendAsync(
                 client,
@@ -1525,6 +1602,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             );
             Assert.True(recorded.IsSuccessStatusCode, await recorded.Content.ReadAsStringAsync());
         }
+
         await new SmsCreditService(Ledger, TimeProvider.System).AdjustAsync(
             "operador",
             organization,
@@ -1548,7 +1626,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 practitionerId = practitioner,
                 startsAt = start.ToString("yyyy-MM-ddTHH:mm:ssZ"),
             },
-            key: Guid.NewGuid().ToString()
+            Guid.NewGuid().ToString()
         );
         Assert.True(booked.StatusCode == HttpStatusCode.Created, await booked.Content.ReadAsStringAsync());
         var appointment = (await booked.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -1557,8 +1635,10 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
 
     private NpgsqlDataSource Ledger => ledger ??= NpgsqlDataSource.Create(fixture.Connection);
 
-    private DbContextOptions<AdminDbContext> AdminOptions() =>
-        new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options;
+    private DbContextOptions<AdminDbContext> AdminOptions()
+    {
+        return new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options;
+    }
 
     // The admin schema lives in the same database; the wallet needs the organization row there.
     private async Task<Guid> OrganizationAsync(Guid? id)
@@ -1573,6 +1653,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
                 .Select(x => x.OrganizationId)
                 .SingleAsync();
         }
+
         await using var admin = new AdminDbContext(AdminOptions());
         await admin.Database.MigrateAsync();
         if (!await admin.Organizations.AnyAsync(x => x.Id == organization))
@@ -1582,6 +1663,7 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
             );
             await admin.SaveChangesAsync();
         }
+
         return organization;
     }
 
@@ -1612,7 +1694,11 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
     private async Task<HttpClient> LoginAsync(WebApplicationFactory<Program> factory)
     {
         var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         await LoginAsync(client);
         return client;
@@ -1645,9 +1731,15 @@ public sealed partial class CommunicationsDispatchTests(PostgresFixture fixture)
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version is not null)
+        {
             request.Headers.Add("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 

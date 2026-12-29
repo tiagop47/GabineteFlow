@@ -28,11 +28,15 @@ internal sealed class SmsBalanceMonitor(
     public void Schedule(Guid organization)
     {
         if (pending.TryAdd(organization, 0))
+        {
             scheduled.Writer.TryWrite(true);
+        }
     }
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
-        Task.WhenAll(MonitorBalancesAsync(stoppingToken), RefreshAfterSendingAsync(stoppingToken));
+    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        return Task.WhenAll(MonitorBalancesAsync(stoppingToken), RefreshAfterSendingAsync(stoppingToken));
+    }
 
     private async Task MonitorBalancesAsync(CancellationToken ct)
     {
@@ -50,6 +54,7 @@ internal sealed class SmsBalanceMonitor(
                 {
                     logger.LogError("SMS balance check failed ({ErrorType}).", ex.GetType().Name);
                 }
+
                 await Task.Delay(Interval, clock, ct);
             }
         }
@@ -67,7 +72,9 @@ internal sealed class SmsBalanceMonitor(
                 {
                     await RefreshScheduledAsync(ct);
                     if (!pending.IsEmpty)
+                    {
                         await Task.Delay(SmsBalanceRefresh.MinimumInterval, clock, ct);
+                    }
                 }
             }
         }
@@ -80,7 +87,9 @@ internal sealed class SmsBalanceMonitor(
         {
             // A batch that finishes during a reading leaves its own request pending.
             if (pending.TryRemove(organization, out _) && await RefreshOrganizationAsync(organization, ct))
+            {
                 pending.TryAdd(organization, 0);
+            }
         }
     }
 
@@ -88,6 +97,7 @@ internal sealed class SmsBalanceMonitor(
     {
         List<Guid> organizations;
         await using (var scope = scopes.CreateAsyncScope())
+        {
             organizations = await scope
                 .ServiceProvider.GetRequiredService<ICommunicationsDatabase>()
                 .Context.Set<ClinicOrganization>()
@@ -95,9 +105,12 @@ internal sealed class SmsBalanceMonitor(
                 .Select(x => x.OrganizationId)
                 .Distinct()
                 .ToListAsync(ct);
+        }
 
         foreach (var organization in organizations)
+        {
             await RefreshOrganizationAsync(organization, ct);
+        }
     }
 
     /// <returns>Whether a queued balance check should be retried on the next tick.</returns>

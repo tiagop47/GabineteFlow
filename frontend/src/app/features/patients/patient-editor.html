@@ -111,7 +111,7 @@
           [id]="domId('birthDate')"
           type="date"
           formControlName="birthDate"
-          [max]="today"
+          [max]="today()"
           autocomplete="bday"
           [attr.aria-invalid]="birthDateInvalid || null"
           [attr.aria-describedby]="domId('birthDate-help') + (birthDateInvalid ? ' ' + domId('birthDate-error') : '')"

@@ -31,7 +31,12 @@ export class ScreenLock {
     if (!user) return;
     // Hide the workspace even when the server cannot be reached or storage throws: persist the return
     // context best-effort, drop the in-memory session and open the lock before waiting for network I/O.
-    saveScreenLockReturn(user.name, this.router.url, user.clinicId, notice);
+    saveScreenLockReturn(
+      user.name,
+      this.router.url,
+      this.session.establishmentId() ?? user.clinicId,
+      notice,
+    );
     this.auth.clearContext();
     this.sessionSync.broadcastLock();
     // Ending the server session is best effort; a failure keeps the lock and never restores the session.

@@ -293,8 +293,9 @@ public sealed partial class CommunicationsConcurrencyTests
         string? deliveryOverride = null,
         SavedBalanceAccount? savedAccount = null,
         ILogger<SmsBalanceRefresh>? logger = null
-    ) =>
-        fixture.Factory.WithWebHostBuilder(builder =>
+    )
+    {
+        return fixture.Factory.WithWebHostBuilder(builder =>
         {
             builder.ConfigureTestServices(services =>
             {
@@ -316,24 +317,34 @@ public sealed partial class CommunicationsConcurrencyTests
                 services.RemoveAll<ISmsAccountSource>();
                 services.AddSingleton<ISmsAccountSource>(settings);
                 services.RemoveAll<SmsAccountConfiguration>();
-                services.AddSingleton(new SmsAccountConfiguration(baseline, stored, singleAccount: !stored));
+                services.AddSingleton(new SmsAccountConfiguration(baseline, stored, !stored));
                 services.RemoveAll<ISmsGateway>();
                 services.AddSingleton<ISmsGateway>(sms);
                 if (logger is not null)
+                {
                     services.AddSingleton(logger);
+                }
+
                 services.RemoveAll<ICommunicationsLicensing>();
                 services.AddSingleton<ICommunicationsLicensing, AllLicensed>();
             });
         });
+    }
 
     private sealed class BalanceLog : ILogger<SmsBalanceRefresh>
     {
         public List<Dictionary<string, object?>> Warnings { get; } = [];
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Warning;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return logLevel == LogLevel.Warning;
+        }
 
         public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
+            where TState : notnull
+        {
+            return null;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -344,7 +355,9 @@ public sealed partial class CommunicationsConcurrencyTests
         )
         {
             if (IsEnabled(logLevel) && state is IEnumerable<KeyValuePair<string, object?>> properties)
+            {
                 Warnings.Add(properties.ToDictionary());
+            }
         }
     }
 
@@ -369,11 +382,13 @@ public sealed partial class CommunicationsConcurrencyTests
         public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
             Guid organizationId,
             CancellationToken ct
-        ) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>?>(
+        )
+        {
+            return Task.FromResult<IReadOnlyDictionary<string, string?>?>(
                 Settings["Communications:Delivery:Mode"] is null
                     ? null
                     : new Dictionary<string, string?>(Settings)
             );
+        }
     }
 }

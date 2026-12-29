@@ -11,14 +11,16 @@ using Microsoft.Extensions.Options;
 
 namespace GabineteFlow.Api.Controllers;
 
-/// <summary>Opens the tablet signing mode. Kept apart from <see cref="SigningSessionController"/> on purpose:
-/// that controller authenticates only the SigningSession scheme, which would replace the caller identity with an
-/// anonymous one and break the CSRF token of /api/auth/csrf, bound to the team user on the same tablet.</summary>
+/// <summary>
+///     Opens the tablet signing mode. Kept apart from <see cref="SigningSessionController" /> on purpose:
+///     that controller authenticates only the SigningSession scheme, which would replace the caller identity with an
+///     anonymous one and break the CSRF token of /api/auth/csrf, bound to the team user on the same tablet.
+/// </summary>
 [ApiController]
 [Route("api/signing/session")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public sealed class SigningSessionOpenController(
-    IDocumentSigningService signing,
+    ISigningSessionService signing,
     IOptionsMonitor<CookieAuthenticationOptions> cookieOptions,
     TimeProvider clock
 ) : ControllerBase

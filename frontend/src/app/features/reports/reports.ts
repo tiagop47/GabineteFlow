@@ -9,7 +9,7 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { CommonModule, DatePipe, DecimalPipe } from '@angular/common';
+import { CommonModule, DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ReloadProtection } from '../../core/app-update';
@@ -21,6 +21,7 @@ import { timeLabel, today, localDate } from '../../core/clinic-time';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { ToastService } from '../../shared/ui/toast';
 import { errorMessage } from '../../core/errors';
+import { euros } from '../../core/format';
 import { Icon } from '../../shared/icon';
 import { ThermalTicket } from '../../domain/thermal-ticket';
 import { Dialog } from '../../shared/dialog';
@@ -41,7 +42,6 @@ function accessDenied(error: unknown): boolean {
     CommonModule,
     ReactiveFormsModule,
     DatePipe,
-    DecimalPipe,
     Icon,
     ThermalTicket,
     Dialog,
@@ -149,6 +149,13 @@ export class Reports {
       return of(false);
     }
     return this.departure.request();
+  }
+
+  protected readonly euros = euros;
+
+  protected signedEuros(value: number): string {
+    const clean = Math.abs(value) < 0.005 ? 0 : value;
+    return `${clean >= 0 ? '+' : ''}${euros(clean)}`;
   }
 
   protected closedAtLabel(instant: string): string {

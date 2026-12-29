@@ -10,19 +10,44 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 public sealed class DomainStateMigrationTests
 {
     [PostgresFact]
-    public Task Upgrade_recovers_only_audited_state_in_the_same_organization() =>
-        WithLegacyDatabase(
+    public Task Upgrade_recovers_only_audited_state_in_the_same_organization()
+    {
+        return WithLegacyDatabase(
             async (db, seed) =>
             {
                 var otherClinicId = Guid.NewGuid();
-                db.Clinics.Add(new(otherClinicId, "Outro gabinete"));
-                db.ClinicOrganizations.Add(new(otherClinicId, Guid.NewGuid()));
+                db.Clinics.Add(new Clinic(otherClinicId, "Outro gabinete"));
+                db.ClinicOrganizations.Add(new ClinicOrganization(otherClinicId, Guid.NewGuid()));
                 db.AuditEntries.AddRange(
-                    new(seed.ClinicId, seed.UserId, "Team.MemberDeleted", seed.StaffId, seed.At),
-                    new(seed.ClinicId, seed.UserId, "Team.MemberDeleted", seed.StaffId, seed.At.AddDays(1)),
-                    new(seed.ClinicId, seed.UserId, "Patient.CreatedOnline", seed.PatientId, seed.At),
-                    new(otherClinicId, seed.UserId, "Team.MemberDeleted", seed.OtherStaffId, seed.At),
-                    new(otherClinicId, seed.UserId, "Patient.CreatedOnline", seed.OtherPatientId, seed.At)
+                    new AuditEntry(seed.ClinicId, seed.UserId, "Team.MemberDeleted", seed.StaffId, seed.At),
+                    new AuditEntry(
+                        seed.ClinicId,
+                        seed.UserId,
+                        "Team.MemberDeleted",
+                        seed.StaffId,
+                        seed.At.AddDays(1)
+                    ),
+                    new AuditEntry(
+                        seed.ClinicId,
+                        seed.UserId,
+                        "Patient.CreatedOnline",
+                        seed.PatientId,
+                        seed.At
+                    ),
+                    new AuditEntry(
+                        otherClinicId,
+                        seed.UserId,
+                        "Team.MemberDeleted",
+                        seed.OtherStaffId,
+                        seed.At
+                    ),
+                    new AuditEntry(
+                        otherClinicId,
+                        seed.UserId,
+                        "Patient.CreatedOnline",
+                        seed.OtherPatientId,
+                        seed.At
+                    )
                 );
                 await db.SaveChangesAsync();
 
@@ -37,10 +62,12 @@ public sealed class DomainStateMigrationTests
                 Assert.False(db.Database.HasPendingModelChanges());
             }
         );
+    }
 
     [PostgresFact]
-    public Task Upgrade_reports_duplicate_proof_sequences_and_the_index_rejects_new_duplicates() =>
-        WithLegacyDatabase(
+    public Task Upgrade_reports_duplicate_proof_sequences_and_the_index_rejects_new_duplicates()
+    {
+        return WithLegacyDatabase(
             async (db, seed) =>
             {
                 var template = new DocumentTemplateVersion(
@@ -81,10 +108,12 @@ public sealed class DomainStateMigrationTests
                 Assert.Equal(2, await db.SignedDocuments.CountAsync());
             }
         );
+    }
 
     [PostgresFact]
-    public Task Upgrade_reports_case_collisions_and_the_xd_index_rejects_new_collisions() =>
-        WithLegacyDatabase(
+    public Task Upgrade_reports_case_collisions_and_the_xd_index_rejects_new_collisions()
+    {
+        return WithLegacyDatabase(
             async (db, seed) =>
             {
                 var connectionId = Guid.NewGuid();
@@ -119,6 +148,7 @@ public sealed class DomainStateMigrationTests
                 Assert.Equal(1, await db.CustomerReferences.CountAsync());
             }
         );
+    }
 
     private static async Task<SignedDocument> StoreProof(
         ApplicationDbContext db,
@@ -191,11 +221,16 @@ public sealed class DomainStateMigrationTests
 
     private static async Task WithLegacyDatabase(Func<ApplicationDbContext, LegacyRows, Task> check)
     {
-        var database = "gf_domain_state_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_domain_state_" + Guid.NewGuid().ToString("N");
+        var created = false;
         await using var server = new NpgsqlConnection(TestPostgres.ConnectionString);
         await server.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", server))
+        {
             await create.ExecuteNonQueryAsync();
+            created = true;
+        }
+
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(TestPostgres.ConnectionString)
@@ -211,16 +246,22 @@ public sealed class DomainStateMigrationTests
         }
         finally
         {
-            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", server);
-            await drop.ExecuteNonQueryAsync();
+            if (created && database.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+            {
+                await using var drop = new NpgsqlCommand(
+                    $"DROP DATABASE \"{database}\" WITH (FORCE)",
+                    server
+                );
+                await drop.ExecuteNonQueryAsync();
+            }
         }
     }
 
     private static async Task<LegacyRows> SeedLegacyRows(ApplicationDbContext db)
     {
         var seed = new LegacyRows();
-        db.Clinics.Add(new(seed.ClinicId, "Gabinete teste"));
-        db.ClinicOrganizations.Add(new(seed.ClinicId, seed.OrganizationId));
+        db.Clinics.Add(new Clinic(seed.ClinicId, "Gabinete teste"));
+        db.ClinicOrganizations.Add(new ClinicOrganization(seed.ClinicId, seed.OrganizationId));
         db.Users.AddRange(
             new AppUser
             {
@@ -259,8 +300,11 @@ public sealed class DomainStateMigrationTests
         public Guid OtherPatientId { get; } = Guid.NewGuid();
         public Guid StaffId { get; } = Guid.NewGuid();
         public Guid OtherStaffId { get; } = Guid.NewGuid();
+
         public string UserId { get; } = Guid.NewGuid().ToString("N");
+
         public string OtherUserId { get; } = Guid.NewGuid().ToString("N");
+
         public DateTimeOffset At { get; } = new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
     }
 }

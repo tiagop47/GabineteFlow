@@ -15,22 +15,7 @@ public sealed class PublicNewsAndProfileTests
         profile.Update(null, null, null, null, null, null, null, null, [], true, true, false, true);
         Assert.Null(profile.PagePublished);
 
-        profile.Update(
-            "Frase",
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            [],
-            true,
-            true,
-            false,
-            true,
-            pagePublished: true
-        );
+        profile.Update("Frase", null, null, null, null, null, null, null, [], true, true, false, true, true);
         Assert.True(profile.PagePublished);
 
         // Omitting pagePublished (null) preserves the previously persisted boolean.
@@ -51,7 +36,7 @@ public sealed class PublicNewsAndProfileTests
             true,
             false,
             true,
-            pagePublished: false
+            false
         );
         Assert.False(profile.PagePublished);
 

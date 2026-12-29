@@ -1,4 +1,4 @@
-import { CurrencyPipe, DatePipe } from '@angular/common';
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -14,7 +14,9 @@ import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { today } from '../../core/clinic-time';
+import { downloadBlob } from '../../core/download';
 import { errorMessage } from '../../core/errors';
+import { euros } from '../../core/format';
 import { DailySummaryClient, DailySummaryReport } from '../../core/models';
 import { DonutSlice, UiDonut } from '../../shared/ui/donut';
 import {
@@ -78,7 +80,6 @@ export function buildDailySummaryCsv(report: DailySummaryReport, clinicName: str
 @Component({
   selector: 'gf-reports-daily-summary',
   imports: [
-    CurrencyPipe,
     DatePipe,
     UiAlert,
     UiButton,
@@ -97,6 +98,7 @@ export class ReportsDailySummary implements OnInit {
   private readonly api = inject(ClinicApi);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(Session);
+  protected readonly euros = euros;
 
   protected readonly dailyDate = signal<string>(today(this.session.timeZone()));
   private readonly dailySummaryResult = signal<{
@@ -228,16 +230,6 @@ export class ReportsDailySummary implements OnInit {
     const clinicName = this.session.user()?.clinicName || 'GabineteFlow';
     const csv = buildDailySummaryCsv(current.report, clinicName);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `resumo-dia-${current.report.date}.csv`;
-    try {
-      document.body.appendChild(link);
-      link.click();
-    } finally {
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    downloadBlob(blob, `resumo-dia-${current.report.date}.csv`);
   }
 }

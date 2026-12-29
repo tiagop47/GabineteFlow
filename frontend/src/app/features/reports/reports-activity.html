@@ -88,13 +88,13 @@
 
       <div class="kpi-card">
         <span class="kpi-label">Faturação concluída</span>
-        <span class="kpi-value">{{ act.totalCompletedRevenue | number: '1.2-2' }} €</span>
+        <span class="kpi-value">{{ euros(act.totalCompletedRevenue) }}</span>
         <span class="kpi-sub">Valor de marcações já realizadas</span>
       </div>
 
       <div class="kpi-card">
         <span class="kpi-label">Faturação prevista</span>
-        <span class="kpi-value">{{ act.totalExpectedRevenue | number: '1.2-2' }} €</span>
+        <span class="kpi-value">{{ euros(act.totalExpectedRevenue) }}</span>
         <span class="kpi-sub">Total incluindo agendadas</span>
       </div>
 
@@ -136,11 +136,9 @@
               {{ p.noShowAppointments }}
             </td>
             <td class="num font-semibold" data-label="Faturação concluída">
-              {{ p.completedRevenue | number: '1.2-2' }} €
+              {{ euros(p.completedRevenue) }}
             </td>
-            <td class="num" data-label="Faturação prevista">
-              {{ p.expectedRevenue | number: '1.2-2' }} €
-            </td>
+            <td class="num" data-label="Faturação prevista">{{ euros(p.expectedRevenue) }}</td>
             <td class="num" data-label="% da clínica">
               {{ act.totalCompletedRevenue > 0 ? ((p.completedRevenue / act.totalCompletedRevenue) *
               100 | number: '1.1-1') : '0.0' }}%
@@ -177,11 +175,10 @@
             <td class="num" data-label="Total de marcações">{{ s.totalAppointments }}</td>
             <td class="num" data-label="Concluídas">{{ s.completedAppointments }}</td>
             <td class="num font-semibold" data-label="Faturação concluída">
-              {{ s.completedRevenue | number: '1.2-2' }} €
+              {{ euros(s.completedRevenue) }}
             </td>
             <td class="num" data-label="Preço médio praticado">
-              {{ s.completedAppointments > 0 ? (s.completedRevenue / s.completedAppointments |
-              number: '1.2-2') : '0.00' }} €
+              {{ averagePrice(s.completedRevenue, s.completedAppointments) }}
             </td>
           </tr>
           } @empty {

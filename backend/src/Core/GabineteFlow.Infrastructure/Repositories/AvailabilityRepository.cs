@@ -1,4 +1,5 @@
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
 using GabineteFlow.Scheduling.Abstractions;
@@ -10,18 +11,66 @@ namespace GabineteFlow.Infrastructure.Repositories;
 public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider clock)
     : IAvailabilityRepository
 {
+    public async Task<AvailabilityView> GetAsync(Guid clinic, Guid practitioner, CancellationToken ct)
+    {
+        var zone = await ResolveTimeZoneAsync(clinic, practitioner, false, ct);
+        var schedule = await db
+            .PractitionerAvailability.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.PractitionerId == practitioner, ct);
+        return schedule?.ToView() ?? new AvailabilityView(practitioner, zone, false, [], [], 0);
+    }
+
+    public async Task<AvailabilityView> UpdateAsync(
+        ClinicContext context,
+        Guid practitioner,
+        AvailabilityDefinition definition,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockClinicAsync(db, context.ClinicId, ct);
+        await LockAsync(db, context.ClinicId, practitioner, ct);
+        var zone = await ResolveTimeZoneAsync(context.ClinicId, practitioner, true, ct);
+        var schedule = await db.PractitionerAvailability.SingleOrDefaultAsync(
+            x => x.ClinicId == context.ClinicId && x.PractitionerId == practitioner,
+            ct
+        );
+        if (schedule is null)
+        {
+            schedule = new PractitionerAvailability(context.ClinicId, practitioner, zone, definition);
+            db.PractitionerAvailability.Add(schedule);
+        }
+        else
+        {
+            schedule.Apply(zone, definition);
+        }
+
+        var now = clock.GetUtcNow();
+        db.AuditEntries.Add(
+            new AuditEntry(context.ClinicId, context.ActorId, "Availability.Updated", practitioner, now)
+        );
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return schedule.ToView();
+    }
+
     // Shared by bookings, reschedules, transitions and availability changes on all API instances.
     public static Task LockAsync(
         ApplicationDbContext db,
         Guid clinic,
         Guid practitioner,
         CancellationToken ct
-    ) => db.Database.AdvisoryLockAsync($"schedule:{clinic}:{practitioner}", ct);
+    )
+    {
+        return db.Database.AdvisoryLockAsync($"schedule:{clinic}:{practitioner}", ct);
+    }
 
     // Clinic-level protocol shared with time-zone changes: zone updates and every writer that can
     // add a schedule or a future booking take it before reading the zone or checking schedules.
-    public static Task LockClinicAsync(ApplicationDbContext db, Guid clinic, CancellationToken ct) =>
-        db.Database.AdvisoryLockAsync($"clinic-schedule:{clinic}", ct);
+    public static Task LockClinicAsync(ApplicationDbContext db, Guid clinic, CancellationToken ct)
+    {
+        return db.Database.AdvisoryLockAsync($"clinic-schedule:{clinic}", ct);
+    }
 
     // Global lock order (single source of truth):
     // 0. clinic-schedule:{clinic} — time-zone changes, availability writes and appointment
@@ -42,7 +91,10 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         Guid clinic,
         Guid service,
         CancellationToken ct
-    ) => db.Database.AdvisoryLockAsync($"schedule-service:{clinic}:{service}", ct);
+    )
+    {
+        return db.Database.AdvisoryLockAsync($"schedule-service:{clinic}:{service}", ct);
+    }
 
     internal static async Task LockEquipmentAsync(
         ApplicationDbContext db,
@@ -52,7 +104,9 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
     )
     {
         if (equipment.HasValue)
+        {
             await db.Database.AdvisoryLockAsync($"schedule-equipment:{clinic}:{equipment}", ct);
+        }
     }
 
     // Always acquire practitioner/service/equipment/staff before patient, and patient before message-privacy.
@@ -61,7 +115,10 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         Guid clinic,
         Guid patient,
         CancellationToken ct
-    ) => db.Database.AdvisoryLockAsync($"schedule-patient:{patient}", ct);
+    )
+    {
+        return db.Database.AdvisoryLockAsync($"schedule-patient:{patient}", ct);
+    }
 
     // Deterministic Guid order prevents deadlocks when locking two patients (e.g. online duplicate merge).
     internal static async Task LockPatientsAsync(
@@ -77,6 +134,7 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
             await LockPatientAsync(db, clinic, first, ct);
             return;
         }
+
         if (first.CompareTo(other) < 0)
         {
             await LockPatientAsync(db, clinic, first, ct);
@@ -94,54 +152,15 @@ public sealed class AvailabilityRepository(ApplicationDbContext db, TimeProvider
         Guid practitioner,
         bool requireActive,
         CancellationToken ct
-    ) =>
-        await (
-            from p in db.Practitioners.AsNoTracking()
-            where p.ClinicId == clinic && p.Id == practitioner && (!requireActive || p.Active)
-            from c in db.Clinics.AsNoTracking()
-            where c.Id == clinic
-            select c.TimeZone
-        ).SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
-
-    public async Task<AvailabilityView> GetAsync(Guid clinic, Guid practitioner, CancellationToken ct)
-    {
-        var zone = await ResolveTimeZoneAsync(clinic, practitioner, requireActive: false, ct);
-        var schedule = await db
-            .PractitionerAvailability.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.PractitionerId == practitioner, ct);
-        return schedule?.ToView() ?? new(practitioner, zone, false, [], [], 0);
-    }
-
-    public async Task<AvailabilityView> UpdateAsync(
-        ClinicContext context,
-        Guid practitioner,
-        AvailabilityDefinition definition,
-        CancellationToken ct
     )
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await LockClinicAsync(db, context.ClinicId, ct);
-        await LockAsync(db, context.ClinicId, practitioner, ct);
-        var zone = await ResolveTimeZoneAsync(context.ClinicId, practitioner, requireActive: true, ct);
-        var schedule = await db.PractitionerAvailability.SingleOrDefaultAsync(
-            x => x.ClinicId == context.ClinicId && x.PractitionerId == practitioner,
-            ct
-        );
-        if (schedule is null)
-        {
-            schedule = new(context.ClinicId, practitioner, zone, definition);
-            db.PractitionerAvailability.Add(schedule);
-        }
-        else
-            schedule.Apply(zone, definition);
-
-        var now = clock.GetUtcNow();
-        db.AuditEntries.Add(
-            new(context.ClinicId, context.ActorId, "Availability.Updated", practitioner, now)
-        );
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        return schedule.ToView();
+        return await (
+                from p in db.Practitioners.AsNoTracking()
+                where p.ClinicId == clinic && p.Id == practitioner && (!requireActive || p.Active)
+                from c in db.Clinics.AsNoTracking()
+                where c.Id == clinic
+                select c.TimeZone
+            ).SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
     }
 
     internal static async Task<bool> IsWithinUsualHoursAsync(

@@ -19,12 +19,14 @@ public static class ExternalHttpSafety
             "Pedidos HTTP externos bloqueados por segurança de custos. Nenhum pedido foi enviado."
         );
 
-    internal static bool IsProviderEndpoint(Uri uri) =>
-        uri.Scheme == Uri.UriSchemeHttps
-        && uri.IsDefaultPort
-        && string.IsNullOrEmpty(uri.UserInfo)
-        && string.IsNullOrEmpty(uri.Query)
-        && string.IsNullOrEmpty(uri.Fragment);
+    internal static bool IsProviderEndpoint(Uri uri)
+    {
+        return uri.Scheme == Uri.UriSchemeHttps
+            && uri.IsDefaultPort
+            && string.IsNullOrEmpty(uri.UserInfo)
+            && string.IsNullOrEmpty(uri.Query)
+            && string.IsNullOrEmpty(uri.Fragment);
+    }
 
     public static IServiceCollection AddExternalHttpAllowance<T>(this IServiceCollection services)
         where T : class, IExternalHttpAllowance
@@ -48,12 +50,14 @@ public static class ExternalHttpSafety
     private sealed class ProviderOnlyFilter(IEnumerable<IExternalHttpAllowance> allowances)
         : IHttpMessageHandlerBuilderFilter
     {
-        public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next) =>
-            builder =>
+        public Action<HttpMessageHandlerBuilder> Configure(Action<HttpMessageHandlerBuilder> next)
+        {
+            return builder =>
             {
                 next(builder);
                 builder.AdditionalHandlers.Insert(0, new ProviderOnlyHandler(allowances, builder.Name));
             };
+        }
     }
 
     private sealed class ProviderOnlyHandler(
@@ -64,11 +68,14 @@ public static class ExternalHttpSafety
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken ct
-        ) =>
-            request.RequestUri is { Scheme: "https" } uri
-            && allowances.Any(x => x.Allows(clientName, request, uri))
+        )
+        {
+            return
+                request.RequestUri is { Scheme: "https" } uri
+                && allowances.Any(x => x.Allows(clientName, request, uri))
                 ? base.SendAsync(request, ct)
                 : throw new BlockedRequestException();
+        }
     }
 
     private sealed class CommunicationsAllowance(DeliveryConfiguration delivery) : IExternalHttpAllowance
@@ -76,7 +83,9 @@ public static class ExternalHttpSafety
         public bool Allows(string? clientName, HttpRequestMessage request, Uri uri)
         {
             if (!IsProviderEndpoint(uri))
+            {
                 return false;
+            }
 
             // Decisions are current for each request; an Admin-entered Resend URL cannot authorize its own host.
             var ready = new[] { delivery.Sms, delivery.Email }.Any(channel =>

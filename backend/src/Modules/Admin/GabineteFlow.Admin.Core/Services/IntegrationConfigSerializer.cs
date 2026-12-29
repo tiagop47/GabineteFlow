@@ -42,13 +42,18 @@ public static class IntegrationConfigSerializer
         WriteIndented = false,
     };
 
-    public static string Serialize(XdConnectionConfig config) =>
-        JsonSerializer.Serialize(config, JsonOptions);
+    public static string Serialize(XdConnectionConfig config)
+    {
+        return JsonSerializer.Serialize(config, JsonOptions);
+    }
 
     public static XdConnectionConfig? Deserialize(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
+        {
             return null;
+        }
+
         try
         {
             return JsonSerializer.Deserialize<XdConnectionConfig>(raw, JsonOptions);
@@ -71,8 +76,10 @@ public static class IntegrationConfigSerializer
         return readable is null ? null : Deserialize(readable);
     }
 
-    public static string SerializeUSendit(USenditConnectionConfig config) =>
-        JsonSerializer.Serialize(config, JsonOptions);
+    public static string SerializeUSendit(USenditConnectionConfig config)
+    {
+        return JsonSerializer.Serialize(config, JsonOptions);
+    }
 
     public static USenditConnectionConfig? DeserializeUSendit(
         string raw,
@@ -88,7 +95,10 @@ public static class IntegrationConfigSerializer
     public static USenditConnectionConfig? DeserializeUSendit(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
+        {
             return null;
+        }
+
         try
         {
             return JsonSerializer.Deserialize<USenditConnectionConfig>(raw, JsonOptions);
@@ -99,8 +109,10 @@ public static class IntegrationConfigSerializer
         }
     }
 
-    public static string SerializeResend(ResendConnectionConfig config) =>
-        JsonSerializer.Serialize(config, JsonOptions);
+    public static string SerializeResend(ResendConnectionConfig config)
+    {
+        return JsonSerializer.Serialize(config, JsonOptions);
+    }
 
     public static ResendConnectionConfig? DeserializeResend(
         string raw,
@@ -111,11 +123,17 @@ public static class IntegrationConfigSerializer
         // Stored Resend credentials are secrets: only the encrypted envelope is readable. A
         // plaintext JSON row means the write path was bypassed — fail closed instead of using it.
         if (string.IsNullOrWhiteSpace(raw))
+        {
             return null;
+        }
+
         if (!raw.StartsWith(IntegrationSecretProtection.ResendPrefix, StringComparison.Ordinal))
+        {
             throw new InvalidOperationException(
                 "A configuração Resend guardada não está cifrada (gf:resend:v1:)."
             );
+        }
+
         var readable = protection?.Read(organizationId, raw, IntegrationProvider.Resend);
         return readable is null ? null : DeserializeResend(readable);
     }
@@ -123,7 +141,10 @@ public static class IntegrationConfigSerializer
     public static ResendConnectionConfig? DeserializeResend(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
+        {
             return null;
+        }
+
         try
         {
             return JsonSerializer.Deserialize<ResendConnectionConfig>(raw, JsonOptions);

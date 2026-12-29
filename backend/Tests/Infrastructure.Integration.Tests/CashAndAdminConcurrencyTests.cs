@@ -33,6 +33,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
     {
         public TaskCompletionSource Reached { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TaskCompletionSource Continue { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -48,27 +49,37 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         }
     }
 
-    private ApplicationDbContext AppDb(params IInterceptor[] interceptors) =>
-        new(
+    private ApplicationDbContext AppDb(params IInterceptor[] interceptors)
+    {
+        return new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql(fixture.Connection)
                 .AddInterceptors(interceptors)
                 .Options
         );
+    }
 
-    private AdminDbContext AdminDb(params IInterceptor[] interceptors) =>
-        new(
+    private AdminDbContext AdminDb(params IInterceptor[] interceptors)
+    {
+        return new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>()
                 .UseNpgsql(fixture.Connection)
                 .AddInterceptors(interceptors)
                 .Options
         );
+    }
 
-    private static DateOnly UniqueDay(int offset) => new DateOnly(2034, 1, 1).AddDays(offset);
+    private static DateOnly UniqueDay(int offset)
+    {
+        return new DateOnly(2034, 1, 1).AddDays(offset);
+    }
 
     private sealed class FixedClock(DateTimeOffset instant) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => instant;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return instant;
+        }
     }
 
     // Finding 1: blind close computes Expected* inside CashDayLock so concurrent sales are never lost.
@@ -83,7 +94,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         await using var setup = AppDb();
         var article = await new SalesRepository(setup, clock).AddArticleAsync(
             context,
-            new("Produto corrida", 25m, 23m, ArticleKind.Product),
+            new CreateArticle("Produto corrida", 25m, 23m, ArticleKind.Product),
             default
         );
 
@@ -92,7 +103,11 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         await using var closeDb = AppDb();
 
         var saleRepo = new SalesRepository(saleDb, clock);
-        var loaded = await saleRepo.LoadSaleItemsAsync(fixture.ClinicId, [new(article.Id, 1)], default);
+        var loaded = await saleRepo.LoadSaleItemsAsync(
+            fixture.ClinicId,
+            [new SaleItem(article.Id, 1)],
+            default
+        );
         var sale = Sale.Create(
             fixture.ClinicId,
             loaded,
@@ -121,7 +136,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var closeRepo = new ClinicRepository(closeDb, clock);
         var closeTask = closeRepo.CloseCashDayAsync(
             context,
-            new(day.ToString("yyyy-MM-dd"), 25m, 0m, 0m, null),
+            new BlindCashCloseRequest(day.ToString("yyyy-MM-dd"), 25m, 0m, 0m, null),
             noon,
             "Fechado",
             default
@@ -142,6 +157,126 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var (closure, _) = await closeTask;
         Assert.Equal(25m, closure.ExpectedCash);
         Assert.Equal("Exato", closure.Status);
+    }
+
+    // A voided XD-channel sale must net to zero on the same fiscal channel: the reversal inherits
+    // the original income movement's FiscalChannel instead of silently falling back to SemDocumento.
+    [PostgresFact]
+    public async Task Voided_xd_sale_reconciles_to_zero_on_the_same_channel()
+    {
+        var day = UniqueDay(3600 + Random.Shared.Next(0, 200));
+        var noon = new DateTimeOffset(day.ToDateTime(new TimeOnly(12, 0)), TimeSpan.Zero);
+        var context = new ClinicContext(fixture.ClinicId, "xd-void");
+        var clock = new FixedClock(noon);
+        var dateString = day.ToString("yyyy-MM-dd");
+
+        Guid saleId;
+        await using (var setup = AppDb())
+        {
+            var repo = new SalesRepository(setup, clock);
+            var article = await repo.AddArticleAsync(
+                context,
+                new("Produto XD", 25m, 23m, ArticleKind.Product),
+                default
+            );
+            var loaded = await repo.LoadSaleItemsAsync(fixture.ClinicId, [new(article.Id, 1)], default);
+            var sale = Sale.Create(
+                fixture.ClinicId,
+                loaded,
+                PaymentMethod.Card,
+                null,
+                context.ActorId,
+                noon,
+                $"xd-{Guid.NewGuid():N}"
+            );
+            var income = CashMovement.Create(
+                fixture.ClinicId,
+                CashMovementType.Income,
+                PaymentMethod.Card,
+                25m,
+                $"Venda {sale.Reference}",
+                context.ActorId,
+                noon,
+                saleId: sale.Id
+            );
+            income.AssignFiscalChannel(FiscalChannel.Xd);
+            Assert.True(await repo.AddSaleAsync(context, sale, income, day, default));
+            saleId = sale.Id;
+
+            // Any Moloni-channel movement marks invoicing as in use, switching reconciliation
+            // to per-channel XD math (income minus sale-linked expenses on FiscalChannel.Xd).
+            var moloni = CashMovement.Create(
+                fixture.ClinicId,
+                CashMovementType.Income,
+                PaymentMethod.Cash,
+                10m,
+                "Atividade Moloni",
+                context.ActorId,
+                noon,
+                cashDate: day
+            );
+            moloni.AssignFiscalChannel(FiscalChannel.Moloni);
+            setup.CashMovements.Add(moloni);
+            await setup.SaveChangesAsync();
+        }
+
+        var xd = new Mock<IXdIntegrationService>();
+        xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, false, true));
+        xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync(Array.Empty<XdMethodTotal>());
+        xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default))
+            .ReturnsAsync(Array.Empty<XdEmployeeDailyTotal>());
+
+        CashRegisterApplicationService Service(ApplicationDbContext db) =>
+            new(
+                new CashRegisterRepository(db, clock),
+                new WorkspaceCatalogRepository(db, clock),
+                new ReportsRepository(db),
+                xd.Object,
+                clock
+            );
+
+        await using (var db = AppDb())
+        {
+            xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(true);
+            var before = await Service(db).GetCashReconciliationAsync(fixture.ClinicId, dateString, default);
+            Assert.True(before.XdConnected);
+            Assert.Equal(25m, before.Difference);
+            Assert.Contains(before.Discrepancies, d => d.Contains("superior"));
+        }
+
+        await using (var voidDb = AppDb())
+            await new SalesRepository(voidDb, clock).VoidSaleAsync(
+                context,
+                saleId,
+                "Devolução XD",
+                noon.AddHours(1),
+                day,
+                default
+            );
+
+        await using (var db = AppDb())
+        {
+            var channels = await db
+                .CashMovements.AsNoTracking()
+                .Where(x => x.ClinicId == fixture.ClinicId && x.SaleId == saleId)
+                .Select(x => new { x.Type, x.FiscalChannel })
+                .ToListAsync();
+            Assert.Equal(2, channels.Count);
+            Assert.All(channels, x => Assert.Equal(FiscalChannel.Xd, x.FiscalChannel));
+
+            xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(true);
+            var after = await Service(db).GetCashReconciliationAsync(fixture.ClinicId, dateString, default);
+            Assert.True(after.XdConnected);
+            Assert.Equal(0m, after.Difference);
+            Assert.Empty(after.Discrepancies);
+
+            xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(false);
+            var unverified = await Service(db)
+                .GetCashReconciliationAsync(fixture.ClinicId, dateString, default);
+            Assert.False(unverified.XdConnected);
+            Assert.Equal(0m, unverified.Difference);
+            Assert.Contains(unverified.Discrepancies, d => d.Contains("âmbito"));
+        }
     }
 
     // Finding 2a & 2b & 2c & 2d: CashDayLock on movements, float race, post-close rejection, idempotency, double reopen.
@@ -258,7 +393,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
 
         await repo.CloseCashDayAsync(
             context,
-            new(day.ToString("yyyy-MM-dd"), 15m, 0m, 0m, null),
+            new BlindCashCloseRequest(day.ToString("yyyy-MM-dd"), 15m, 0m, 0m, null),
             noon,
             "Fechado",
             default
@@ -331,7 +466,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         // No movement may ever be added to a closed day: if tomorrow is also closed, 409 is returned.
         await repo.CloseCashDayAsync(
             context,
-            new(nextDay.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+            new BlindCashCloseRequest(nextDay.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
             noon.AddDays(1),
             "Fechado",
             default
@@ -442,7 +577,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             var repo = new ClinicRepository(db, new FixedClock(noon1));
             await repo.CloseCashDayAsync(
                 context,
-                new(day1.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+                new BlindCashCloseRequest(day1.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
                 noon1,
                 "Fechado",
                 default
@@ -459,8 +594,8 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
                     "Pagamento consulta após fecho",
                     context.ActorId,
                     noon1,
-                    appointmentId: appt1.Id,
-                    patientId: appt1.PatientId,
+                    appt1.Id,
+                    appt1.PatientId,
                     idempotencyKey: payKey
                 ),
                 default
@@ -482,8 +617,8 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
                     "Pagamento consulta após fecho",
                     context.ActorId,
                     noon1.AddMinutes(5),
-                    appointmentId: appt1.Id,
-                    patientId: appt1.PatientId,
+                    appt1.Id,
+                    appt1.PatientId,
                     idempotencyKey: payKey
                 ),
                 default
@@ -532,15 +667,15 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
                     "Pagamento antes do fecho",
                     context.ActorId,
                     noon2,
-                    appointmentId: appt2.Id,
-                    patientId: appt2.PatientId
+                    appt2.Id,
+                    appt2.PatientId
                 ),
                 default
             );
             await pausePay.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
             var closeTask = new ClinicRepository(closeDb, new FixedClock(noon2)).CloseCashDayAsync(
                 context,
-                new(day2.ToString("yyyy-MM-dd"), 40m, 0m, 0m, null),
+                new BlindCashCloseRequest(day2.ToString("yyyy-MM-dd"), 40m, 0m, 0m, null),
                 noon2,
                 "Fechado",
                 default
@@ -554,6 +689,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             {
                 pausePay.Continue.TrySetResult();
             }
+
             var paid = await payTask;
             var (closure, _) = await closeTask;
             Assert.Equal(day2, paid.Movement.CashDate);
@@ -572,7 +708,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         {
             var closeTask = new ClinicRepository(closeDb, new FixedClock(noon3)).CloseCashDayAsync(
                 context,
-                new(day3.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+                new BlindCashCloseRequest(day3.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
                 noon3,
                 "Fechado",
                 default
@@ -591,8 +727,8 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
                     "Pagamento concorrente após fecho",
                     context.ActorId,
                     noon3,
-                    appointmentId: appt3.Id,
-                    patientId: appt3.PatientId
+                    appt3.Id,
+                    appt3.PatientId
                 ),
                 default
             );
@@ -605,6 +741,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             {
                 pauseClose.Continue.TrySetResult();
             }
+
             var (closure, _) = await closeTask;
             var paid = await payTask;
             Assert.Equal(0m, closure.ExpectedCash);
@@ -790,6 +927,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             stateSetup.XdContactStates.Add(contactState);
             await stateSetup.SaveChangesAsync();
         }
+
         var initialStateVersion = contactState.Version;
 
         // Snapshot loaded by a concurrent XD sync pass before reception resolves the issue.
@@ -811,8 +949,8 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
                 new XdCustomerLinkRepository(resolveDb1, clock).ResolveXdContactIssueAsync(
                     context,
                     contactState.Id,
-                    useXd: true,
-                    version: initialStateVersion,
+                    true,
+                    initialStateVersion,
                     default
                 )
             );
@@ -821,8 +959,8 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
                 new XdCustomerLinkRepository(resolveDb2, clock).ResolveXdContactIssueAsync(
                     context,
                     contactState.Id,
-                    useXd: false,
-                    version: initialStateVersion,
+                    false,
+                    initialStateVersion,
                     default
                 )
             );
@@ -863,7 +1001,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         await using var setup = AppDb();
         var family = await new SalesRepository(setup, TimeProvider.System).AddFamilyAsync(
             context,
-            new($"Família {Guid.NewGuid():N}"[..30]),
+            new CreateArticleFamily($"Família {Guid.NewGuid():N}"[..30]),
             default
         );
 
@@ -877,7 +1015,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var addArt = Record.ExceptionAsync(() =>
             new SalesRepository(artDb, TimeProvider.System).AddArticleAsync(
                 context,
-                new("Artigo Corrida", 10m, 23m, ArticleKind.Product, family.Id),
+                new CreateArticle("Artigo Corrida", 10m, 23m, ArticleKind.Product, family.Id),
                 default
             )
         );
@@ -891,6 +1029,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             pauseFamily.Continue.TrySetResult();
             await Task.WhenAll(deactivateFam, addArt).WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         Assert.Null(await deactivateFam);
         Assert.IsType<NotFoundException>(await addArt);
     }
@@ -926,12 +1065,24 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var modPause = new PauseSave();
         await using var db1 = AdminDb(modPause);
         await using var db2 = AdminDb();
-        var svc1 = new SubscriptionAdminService(new AdminRepository(db1), TimeProvider.System);
-        var svc2 = new SubscriptionAdminService(new AdminRepository(db2), TimeProvider.System);
+        var repository1 = new AdminRepository(db1);
+        var repository2 = new AdminRepository(db2);
+        var svc1 = new SubscriptionAdminService(repository1, repository1, repository1, TimeProvider.System);
+        var svc2 = new SubscriptionAdminService(repository2, repository2, repository2, TimeProvider.System);
 
-        var assign1 = svc1.AssignModuleAsync("actor", orgId, new("Communications"), default);
+        var assign1 = svc1.AssignModuleAsync(
+            "actor",
+            orgId,
+            new AssignModuleRequest("Communications"),
+            default
+        );
         await modPause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        var assign2 = svc2.AssignModuleAsync("actor", orgId, new("Communications"), default);
+        var assign2 = svc2.AssignModuleAsync(
+            "actor",
+            orgId,
+            new AssignModuleRequest("Communications"),
+            default
+        );
         try
         {
             await Task.Delay(200);
@@ -956,8 +1107,28 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var uPause = new PauseSave();
         await using var u1 = AdminDb(uPause);
         await using var u2 = AdminDb();
-        var int1 = new IntegrationAdminService(new AdminRepository(u1), TimeProvider.System, null, protector);
-        var int2 = new IntegrationAdminService(new AdminRepository(u2), TimeProvider.System, null, protector);
+        var repositoryU1 = new AdminRepository(u1);
+        var repositoryU2 = new AdminRepository(u2);
+        var int1 = new IntegrationAdminService(
+            repositoryU1,
+            repositoryU1,
+            repositoryU1,
+            repositoryU1,
+            repositoryU1,
+            TimeProvider.System,
+            null,
+            protector
+        );
+        var int2 = new IntegrationAdminService(
+            repositoryU2,
+            repositoryU2,
+            repositoryU2,
+            repositoryU2,
+            repositoryU2,
+            TimeProvider.System,
+            null,
+            protector
+        );
         var uReq = new ConfigureUSenditIntegrationRequest(
             "SMS",
             "user",
@@ -986,6 +1157,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             uPause.Continue.TrySetResult();
             await Task.WhenAll(uTask1, uTask2).WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         var uResults = new[] { await uTask1, await uTask2 };
         Assert.Single(uResults, x => x is null);
         Assert.Single(uResults, x => x is AdminConflictException);
@@ -994,14 +1166,24 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var xdPause = new PauseSave();
         await using var x1 = AdminDb(xdPause);
         await using var x2 = AdminDb();
+        var repositoryX1 = new AdminRepository(x1);
+        var repositoryX2 = new AdminRepository(x2);
         var xdSvc1 = new IntegrationAdminService(
-            new AdminRepository(x1),
+            repositoryX1,
+            repositoryX1,
+            repositoryX1,
+            repositoryX1,
+            repositoryX1,
             TimeProvider.System,
             null,
             protector
         );
         var xdSvc2 = new IntegrationAdminService(
-            new AdminRepository(x2),
+            repositoryX2,
+            repositoryX2,
+            repositoryX2,
+            repositoryX2,
+            repositoryX2,
             TimeProvider.System,
             null,
             protector
@@ -1021,6 +1203,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
             xdPause.Continue.TrySetResult();
             await Task.WhenAll(xdTask1, xdTask2).WaitAsync(TimeSpan.FromSeconds(10));
         }
+
         var mapped = await verify
             .EstablishmentIntegrations.AsNoTracking()
             .CountAsync(x => x.EstablishmentId == estId);
@@ -1048,7 +1231,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var future = await Assert.ThrowsAsync<DomainException>(() =>
             repo.CloseCashDayAsync(
                 context,
-                new(tomorrow.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+                new BlindCashCloseRequest(tomorrow.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
                 noon,
                 "Fechado",
                 default
@@ -1130,7 +1313,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         // Today and past days keep closing normally.
         var (todayClosure, _) = await repo.CloseCashDayAsync(
             context,
-            new(today.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+            new BlindCashCloseRequest(today.ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
             noon,
             "Fechado",
             default
@@ -1138,7 +1321,7 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         Assert.Equal(today, todayClosure.Date);
         await repo.CloseCashDayAsync(
             context,
-            new(today.AddDays(-1).ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
+            new BlindCashCloseRequest(today.AddDays(-1).ToString("yyyy-MM-dd"), 0m, 0m, 0m, null),
             noon,
             "Fechado",
             default

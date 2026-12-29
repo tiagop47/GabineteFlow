@@ -9,7 +9,9 @@ public sealed class XdConnectionFactAttribute : FactAttribute
     public XdConnectionFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GABINETEFLOW_TEST_XD_CONNECTION")))
+        {
             Skip = "Configure GABINETEFLOW_TEST_XD_CONNECTION para uma base XD de testes só de leitura.";
+        }
     }
 }
 

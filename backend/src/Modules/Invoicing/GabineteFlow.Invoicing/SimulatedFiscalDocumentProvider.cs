@@ -23,9 +23,13 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
         CancellationToken,
         Task<FiscalProviderOutcome?>
     >? Before { get; set; }
+
     public Func<FiscalProviderOperation, CancellationToken, Task<FiscalProviderOutcome?>>? After { get; set; }
 
-    public int Count(FiscalProviderOperation operation) => counts.GetValueOrDefault(operation);
+    public int Count(FiscalProviderOperation operation)
+    {
+        return counts.GetValueOrDefault(operation);
+    }
 
     public IReadOnlyCollection<ProviderDocument> Documents => documents.Values.ToArray();
 
@@ -35,30 +39,44 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
         FiscalPayload payload,
         DateOnly date,
         CancellationToken ct
-    ) =>
-        await RunAsync(
+    )
+    {
+        return await RunAsync(
             FiscalProviderOperation.Insert,
             () =>
             {
                 if (!HasValidCreditReferences(scope, payload))
-                    return new(FiscalProviderOutcome.ValidationRejected);
+                {
+                    return new FiscalProviderResult<long>(FiscalProviderOutcome.ValidationRejected);
+                }
+
                 var id = Interlocked.Increment(ref nextId);
-                documents[id] = new(id, scope, reference, payload, ProviderDocumentStatus.Draft, date);
+                documents[id] = new ProviderDocument(
+                    id,
+                    scope,
+                    reference,
+                    payload,
+                    ProviderDocumentStatus.Draft,
+                    date
+                );
                 return FiscalProviderResult<long>.Success(id);
             },
             ct
         );
+    }
 
     public Task<FiscalProviderResult<ProviderDocument>> GetOneAsync(
         FiscalProviderScope scope,
         long id,
         CancellationToken ct
-    ) =>
-        RunAsync(
+    )
+    {
+        return RunAsync(
             FiscalProviderOperation.GetOne,
             () => new FiscalProviderResult<ProviderDocument>(FiscalProviderOutcome.Success, Find(scope, id)),
             ct
         );
+    }
 
     public Task<FiscalProviderResult<bool>> CloseAsync(
         FiscalProviderScope scope,
@@ -66,8 +84,9 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
         FiscalPayload payload,
         DateOnly date,
         CancellationToken ct
-    ) =>
-        RunAsync(
+    )
+    {
+        return RunAsync(
             FiscalProviderOperation.Close,
             () =>
             {
@@ -76,7 +95,9 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
                     draft is not { Status: ProviderDocumentStatus.Draft }
                     || !HasValidCreditReferences(scope, payload)
                 )
-                    return new(FiscalProviderOutcome.ValidationRejected);
+                {
+                    return new FiscalProviderResult<bool>(FiscalProviderOutcome.ValidationRejected);
+                }
 
                 var issued = draft with
                 {
@@ -89,17 +110,19 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
                 };
                 return documents.TryUpdate(draft.Id, issued, draft)
                     ? FiscalProviderResult<bool>.Success(true)
-                    : new(FiscalProviderOutcome.ValidationRejected);
+                    : new FiscalProviderResult<bool>(FiscalProviderOutcome.ValidationRejected);
             },
             ct
         );
+    }
 
     public Task<FiscalProviderResult<IReadOnlyList<ProviderDocument>>> SearchAsync(
         FiscalProviderScope scope,
         string reference,
         CancellationToken ct
-    ) =>
-        RunAsync(
+    )
+    {
+        return RunAsync(
             FiscalProviderOperation.Search,
             () =>
                 FiscalProviderResult<IReadOnlyList<ProviderDocument>>.Success(
@@ -107,31 +130,36 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
                 ),
             ct
         );
+    }
 
     public Task<FiscalProviderResult<bool>> DeleteDraftAsync(
         FiscalProviderScope scope,
         long id,
         CancellationToken ct
-    ) =>
-        RunAsync(
+    )
+    {
+        return RunAsync(
             FiscalProviderOperation.DeleteDraft,
             () =>
             {
                 var draft = Find(scope, id);
                 return
-                    draft is { Status: ProviderDocumentStatus.Draft } && documents.TryRemove(new(id, draft))
+                    draft is { Status: ProviderDocumentStatus.Draft }
+                    && documents.TryRemove(new KeyValuePair<long, ProviderDocument>(id, draft))
                     ? FiscalProviderResult<bool>.Success(true)
-                    : new(FiscalProviderOutcome.ValidationRejected);
+                    : new FiscalProviderResult<bool>(FiscalProviderOutcome.ValidationRejected);
             },
             ct
         );
+    }
 
     public Task<FiscalProviderResult<bool>> CancelAsync(
         FiscalProviderScope scope,
         long id,
         CancellationToken ct
-    ) =>
-        RunAsync(
+    )
+    {
+        return RunAsync(
             FiscalProviderOperation.Cancel,
             () =>
             {
@@ -147,15 +175,19 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
                         issued
                     )
                     ? FiscalProviderResult<bool>.Success(true)
-                    : new(FiscalProviderOutcome.ValidationRejected);
+                    : new FiscalProviderResult<bool>(FiscalProviderOutcome.ValidationRejected);
             },
             ct
         );
+    }
 
     private bool HasValidCreditReferences(FiscalProviderScope scope, FiscalPayload payload)
     {
         if (payload.Type != FiscalDocumentType.CreditNote)
+        {
             return true;
+        }
+
         if (
             payload.PaymentMethod is not null
             || payload.RelatedProviderDocumentId is not long originalId
@@ -167,7 +199,9 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
                 }
             || payload.Lines.Length != originalProductIds.Count
         )
+        {
             return false;
+        }
 
         var seen = new HashSet<long>();
         for (var i = 0; i < payload.Lines.Length; i++)
@@ -177,13 +211,18 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
                 || relatedId != originalProductIds[i]
                 || !seen.Add(relatedId)
             )
+            {
                 return false;
+            }
         }
+
         return true;
     }
 
-    private ProviderDocument? Find(FiscalProviderScope scope, long id) =>
-        documents.TryGetValue(id, out var document) && document.Scope == scope ? document : null;
+    private ProviderDocument? Find(FiscalProviderScope scope, long id)
+    {
+        return documents.TryGetValue(id, out var document) && document.Scope == scope ? document : null;
+    }
 
     private async Task<FiscalProviderResult<T>> RunAsync<T>(
         FiscalProviderOperation operation,
@@ -194,11 +233,15 @@ internal sealed class SimulatedFiscalDocumentProvider : IFiscalDocumentProvider
         counts.AddOrUpdate(operation, 1, (_, count) => count + 1);
         var before = Before is null ? null : await Before(operation, ct);
         if (before is { } outcome && outcome != FiscalProviderOutcome.Success)
-            return new(outcome);
+        {
+            return new FiscalProviderResult<T>(outcome);
+        }
 
         var result = action();
         var after = After is null ? null : await After(operation, ct);
         // Once the effect took place, only a lost response may replace the actual result.
-        return after == FiscalProviderOutcome.Unknown ? new(FiscalProviderOutcome.Unknown) : result;
+        return after == FiscalProviderOutcome.Unknown
+            ? new FiscalProviderResult<T>(FiscalProviderOutcome.Unknown)
+            : result;
     }
 }

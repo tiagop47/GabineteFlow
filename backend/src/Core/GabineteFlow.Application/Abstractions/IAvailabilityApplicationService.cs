@@ -6,6 +6,7 @@ namespace GabineteFlow.Application.Abstractions;
 public interface IAvailabilityApplicationService
 {
     Task<AvailabilityView> GetAsync(Guid clinicId, Guid practitionerId, CancellationToken ct);
+
     Task<AvailabilityView> UpdateAsync(
         ClinicContext context,
         Guid practitionerId,

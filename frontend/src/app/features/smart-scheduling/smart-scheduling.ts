@@ -4,6 +4,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   Injector,
@@ -102,6 +103,25 @@ export class SmartScheduling {
     };
   });
   protected readonly entries = signal<WaitlistEntry[]>([]);
+  // Bumped when a waitlist deadline passes, so expiry is not left to incidental change detection.
+  private readonly clock = signal(0);
+  // Created in the injection context, so the timer dies with the component.
+  private readonly expiryTimer = effect((onCleanup) => {
+    this.clock();
+    const now = Date.now();
+    let next = Infinity;
+    for (const entry of this.entries()) {
+      if (entry.status !== 'Waiting') continue;
+      const end = Date.parse(entry.latestEnd);
+      if (end >= now) next = Math.min(next, end);
+    }
+    if (!Number.isFinite(next)) return;
+    const handle = setTimeout(
+      () => this.clock.update((tick) => tick + 1),
+      Math.min(Math.max(0, next - now + 1), 2_147_483_647),
+    );
+    onCleanup(() => clearTimeout(handle));
+  });
   protected readonly vacancies = signal<Vacancy[]>([]);
   protected readonly suggestions = signal<Suggestion[]>([]);
   protected readonly vacancyPages = paged(() => this.vacancies());
@@ -181,6 +201,7 @@ export class SmartScheduling {
       : `${withOffset.format(from)} – ${withOffset.format(to)}`;
   }
   protected state(entry: WaitlistEntry): string {
+    this.clock();
     return entry.status === 'Booked'
       ? 'Marcada'
       : entry.status === 'Cancelled'

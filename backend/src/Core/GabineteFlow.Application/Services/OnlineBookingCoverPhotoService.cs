@@ -6,12 +6,16 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Application.Services;
 
-/// <summary>Homepage cover image of one clinic. Admin-only management; the public read lives in
-/// <see cref="PublicBookingApplicationService"/> and revalidates the page publication in its query.</summary>
+/// <summary>
+///     Homepage cover image of one clinic. Admin-only management; the public read lives in
+///     <see cref="PublicBookingApplicationService" /> and revalidates the page publication in its query.
+/// </summary>
 public sealed class OnlineBookingCoverPhotoService(IOnlineBookingPhotoRepository photos)
 {
-    public async Task<OnlineBookingCoverPhotoView> GetAsync(Guid clinic, CancellationToken ct) =>
-        View(await photos.GetCoverAsync(clinic, ct));
+    public async Task<OnlineBookingCoverPhotoView> GetAsync(Guid clinic, CancellationToken ct)
+    {
+        return View(await photos.GetCoverAsync(clinic, ct));
+    }
 
     public async Task<OnlineBookingCoverPhotoView> SaveAsync(
         ClinicContext context,
@@ -21,7 +25,10 @@ public sealed class OnlineBookingCoverPhotoService(IOnlineBookingPhotoRepository
     {
         var photo = await photos.GetCoverAsync(context.ClinicId, ct);
         if ((photo?.Version ?? 0) != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         var png = PublicPhotoPng.Normalize(request.PngBase64 ?? "", PublicPhotoPng.Cover);
         var isNew = photo is null;
         photo ??= new OnlineBookingCoverPhoto(context.ClinicId);
@@ -39,15 +46,24 @@ public sealed class OnlineBookingCoverPhotoService(IOnlineBookingPhotoRepository
     {
         var photo = await photos.GetCoverAsync(context.ClinicId, ct);
         if ((photo?.Version ?? 0) != version)
+        {
             throw new StaleVersionException();
+        }
+
         if (photo?.Png is not null)
         {
             photo.Clear();
             await photos.SaveCoverAsync(photo, false, context, ct);
         }
+
         return View(photo);
     }
 
-    private static OnlineBookingCoverPhotoView View(OnlineBookingCoverPhoto? photo) =>
-        new(photo?.Png is { } png ? Convert.ToBase64String(png) : null, photo?.Version ?? 0);
+    private static OnlineBookingCoverPhotoView View(OnlineBookingCoverPhoto? photo)
+    {
+        return new OnlineBookingCoverPhotoView(
+            photo?.Png is { } png ? Convert.ToBase64String(png) : null,
+            photo?.Version ?? 0
+        );
+    }
 }

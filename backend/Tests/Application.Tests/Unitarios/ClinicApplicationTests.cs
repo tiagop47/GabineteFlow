@@ -41,10 +41,11 @@ public sealed class ClinicApplicationTests
         repository
             .Setup(r => r.GetOrganizationIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(context.ClinicId);
-        service = new(repository.Object, xdLinks.Object, xd.Object, new FixedClock());
+        service = new ClinicApplication(repository.Object, xdLinks.Object, xd.Object, new FixedClock());
     }
 
-    private void NoXdWrites() =>
+    private void NoXdWrites()
+    {
         xd.Verify(
             x =>
                 x.WriteCustomerContactAsync(
@@ -57,10 +58,14 @@ public sealed class ClinicApplicationTests
                 ),
             Times.Never
         );
+    }
 
     private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     [Theory]
@@ -78,7 +83,11 @@ public sealed class ClinicApplicationTests
             .Returns(Task.CompletedTask);
 
         // Act
-        var result = await service.CreatePatientAsync(context, new(" Ana ", " ana@example.com "), default);
+        var result = await service.CreatePatientAsync(
+            context,
+            new CreatePatient(" Ana ", " ana@example.com "),
+            default
+        );
 
         // Assert
         Assert.Equal("Ana", result.Name);
@@ -127,7 +136,11 @@ public sealed class ClinicApplicationTests
             .Returns(Task.CompletedTask);
 
         // Act
-        var result = await service.CreateServiceAsync(context, new(" Consulta ", 45, 35), default);
+        var result = await service.CreateServiceAsync(
+            context,
+            new CreateService(" Consulta ", 45, 35),
+            default
+        );
 
         // Assert
         var saved = services[result.Id];
@@ -168,7 +181,11 @@ public sealed class ClinicApplicationTests
             .Returns(Task.CompletedTask);
 
         // Act
-        var result = await service.CreatePractitionerAsync(context, new(" Maria "), default);
+        var result = await service.CreatePractitionerAsync(
+            context,
+            new CreatePractitioner(" Maria "),
+            default
+        );
 
         // Assert
         var saved = practitioners[result.Id];
@@ -529,7 +546,9 @@ public sealed class ClinicApplicationTests
                 {
                     patients[patient.Id] = patient;
                     if (reference is not null)
+                    {
                         references[patient.Id] = reference;
+                    }
                 }
             )
             .Returns(Task.CompletedTask);
@@ -559,13 +578,17 @@ public sealed class ClinicApplicationTests
 
         // Act
         if (inactive)
+        {
             await Assert.ThrowsAsync<ConflictException>(() =>
                 service.ImportPatientAsync(context, 42, default)
             );
+        }
         else
+        {
             await Assert.ThrowsAsync<NotFoundException>(() =>
                 service.ImportPatientAsync(context, 42, default)
             );
+        }
 
         // Assert
         repository.Verify(
@@ -810,9 +833,13 @@ public sealed class ClinicApplicationTests
                     if (entries.TryGetValue(key, out var saved))
                     {
                         if (saved.Request != request)
+                        {
                             throw new ConflictException("Chave repetida com dados diferentes.");
+                        }
+
                         return saved.Record;
                     }
+
                     entries.Add(key, (request, existing));
                     return existing;
                 }
@@ -966,7 +993,7 @@ public sealed class ClinicApplicationTests
             "Novo diagnóstico",
             "Nova prescrição",
             true,
-            Version: 1
+            1
         );
 
         var result = await service.UpdateClinicalRecordAsync(
@@ -988,7 +1015,31 @@ public sealed class ClinicApplicationTests
     }
 
     [Fact]
-    public async Task GetPatientClinicalTimeline_returns_records_ordered()
+    public async Task GetPatientClinicalTimeline_missing_patient_throws_not_found()
+    {
+        var patientId = Guid.NewGuid();
+        repository
+            .Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default))
+            .ReturnsAsync((Patient?)null);
+
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            service.GetPatientClinicalTimelineAsync(context, patientId, default)
+        );
+
+        repository.Verify(
+            r =>
+                r.ListClinicalRecordsByPatientAsync(
+                    It.IsAny<Guid>(),
+                    It.IsAny<Guid>(),
+                    It.IsAny<bool>(),
+                    It.IsAny<CancellationToken>()
+                ),
+            Times.Never
+        );
+    }
+
+    [Fact]
+    public async Task GetPatientClinicalTimeline_forwards_patient_and_returns_repository_records()
     {
         var patientId = Guid.NewGuid();
         var patient = new Patient(context.ClinicId, "Ana Silva", Now);
@@ -1007,15 +1058,20 @@ public sealed class ClinicApplicationTests
             Now,
             context.ActorId
         );
+        var expected = record.ToDto();
 
         repository.Setup(r => r.GetPatientAsync(context.ClinicId, patientId, default)).ReturnsAsync(patient);
         repository
             .Setup(r => r.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, default))
-            .ReturnsAsync(new List<ClinicalRecordView> { record.ToDto() });
+            .ReturnsAsync(new List<ClinicalRecordView> { expected });
 
         var timeline = await service.GetPatientClinicalTimelineAsync(context, patientId, default);
 
         Assert.Single(timeline);
-        Assert.Equal("Inicial", timeline[0].Title);
+        Assert.Equal(expected, timeline[0]);
+        repository.Verify(
+            r => r.ListClinicalRecordsByPatientAsync(context.ClinicId, patientId, true, default),
+            Times.Once
+        );
     }
 }

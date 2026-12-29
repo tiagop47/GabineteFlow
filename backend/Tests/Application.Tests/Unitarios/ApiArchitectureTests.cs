@@ -1,5 +1,9 @@
+using System.Text.RegularExpressions;
 using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Infrastructure;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
 
@@ -27,7 +31,77 @@ public sealed class ApiArchitectureTests
                 type.Name.EndsWith("DbContext", StringComparison.Ordinal),
                 $"{controller.Name}: {type.Name}"
             );
+            Assert.False(
+                type == typeof(GabineteFlow.Application.Services.ClinicApplication),
+                $"{controller.Name}: {type.Name}"
+            );
+            Assert.False(type == typeof(IClinicApplicationService), $"{controller.Name}: {type.Name}");
+            Assert.False(type == typeof(IClinicRepository), $"{controller.Name}: {type.Name}");
         }
+    }
+
+    [Fact]
+    public void Migrated_online_booking_services_do_not_inject_composite_repositories()
+    {
+        // Every public service in GabineteFlow.Application.Services must depend on segregated
+        // contracts only. ClinicApplication, CashRegisterApplicationService and
+        // ClinicalRecordsApplicationService still expose a compatibility constructor taking the
+        // composite IClinicRepository; that is the exact allowlist — IOnlineBookingRepository has
+        // no allowlist left.
+        var clinicRepositoryAllowlist = new[]
+        {
+            typeof(GabineteFlow.Application.Services.ClinicApplication),
+            typeof(GabineteFlow.Application.Services.CashRegisterApplicationService),
+            typeof(GabineteFlow.Application.Services.ClinicalRecordsApplicationService),
+        };
+        var services = typeof(GabineteFlow.Application.Services.OnlineBookingService)
+            .Assembly.GetTypes()
+            .Where(t =>
+                t is { IsClass: true, IsPublic: true } && t.Namespace == "GabineteFlow.Application.Services"
+            );
+        foreach (var service in services)
+        foreach (var parameter in service.GetConstructors().SelectMany(x => x.GetParameters()))
+        {
+            Assert.False(
+                parameter.ParameterType == typeof(IOnlineBookingRepository),
+                $"{service.Name}: {parameter.ParameterType.Name}"
+            );
+            if (parameter.ParameterType == typeof(IClinicRepository))
+                Assert.Contains(service, clinicRepositoryAllowlist);
+        }
+    }
+
+    [Fact]
+    public void OnlineBookingService_exposes_a_single_composition_constructor()
+    {
+        Assert.Single(typeof(GabineteFlow.Application.Services.OnlineBookingService).GetConstructors());
+    }
+
+    [Fact]
+    public void Online_booking_repository_aliases_resolve_to_one_scoped_instance()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:Clinic"] = "Host=unused;Database=unused;Username=unused",
+                }
+            )
+            .Build();
+        var services = new ServiceCollection();
+        services.AddInfrastructureServices(configuration);
+        using var provider = services.BuildServiceProvider();
+
+        using var scope = provider.CreateScope();
+        var sp = scope.ServiceProvider;
+        var repository = sp.GetRequiredService<IOnlineBookingRepository>();
+        Assert.Same(repository, sp.GetRequiredService<IOnlineBookingConfigurationRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IOnlineBookingPublicCatalogRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IOnlineBookingRequestsRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IOnlineBookingPortalRepository>());
+
+        using var otherScope = provider.CreateScope();
+        Assert.NotSame(repository, otherScope.ServiceProvider.GetRequiredService<IOnlineBookingRepository>());
     }
 
     [Fact]
@@ -72,16 +146,19 @@ public sealed class ApiArchitectureTests
         var domainRefs = typeof(GabineteFlow.Domain.Rules)
             .Assembly.GetReferencedAssemblies()
             .Select(x => x.Name!)
-            .Where(name => name.StartsWith("GabineteFlow", StringComparison.Ordinal))
             .ToArray();
-        Assert.Empty(domainRefs);
+        Assert.DoesNotContain(domainRefs, name => name.StartsWith("GabineteFlow", StringComparison.Ordinal));
+        AssertNoForbiddenFrameworkReferences(domainRefs);
 
         var schedulingRefs = typeof(GabineteFlow.Scheduling.Services.AppointmentApplication)
             .Assembly.GetReferencedAssemblies()
             .Select(x => x.Name!)
-            .Where(name => name.StartsWith("GabineteFlow", StringComparison.Ordinal))
             .ToArray();
-        Assert.Equal(["GabineteFlow.Domain"], schedulingRefs);
+        Assert.Equal(
+            ["GabineteFlow.Domain"],
+            schedulingRefs.Where(name => name.StartsWith("GabineteFlow", StringComparison.Ordinal))
+        );
+        AssertNoForbiddenFrameworkReferences(schedulingRefs);
 
         var applicationRefs = typeof(ITeamAdministrationService)
             .Assembly.GetReferencedAssemblies()
@@ -92,14 +169,7 @@ public sealed class ApiArchitectureTests
             .Order()
             .ToArray();
         Assert.Equal(["GabineteFlow.Domain", "GabineteFlow.Scheduling"], applicationProjectRefs);
-        Assert.DoesNotContain(
-            applicationRefs,
-            name =>
-                name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
-                || name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
-                || name.StartsWith("Npgsql", StringComparison.Ordinal)
-                || name == "Resend"
-        );
+        AssertNoForbiddenFrameworkReferences(applicationRefs);
 
         var invoicingAssembly = typeof(GabineteFlow.Invoicing.InvoicingModule).Assembly;
         var invoicingRefs = invoicingAssembly.GetReferencedAssemblies().Select(x => x.Name!).ToArray();
@@ -118,30 +188,113 @@ public sealed class ApiArchitectureTests
         );
 
         var root = FindRoot();
-        var repositoriesDir = Path.Combine(
-            root,
-            "backend",
-            "src",
-            "Core",
-            "GabineteFlow.Infrastructure",
-            "Repositories"
-        );
-        foreach (var path in Directory.EnumerateFiles(repositoriesDir, "*.cs", SearchOption.AllDirectories))
+        var infrastructureDir = Path.Combine(root, "backend", "src", "Core", "GabineteFlow.Infrastructure");
+        var httpUsers = new List<string>();
+        var clinicRepoUsers = new List<string>();
+        var clinicAppUsers = new List<string>();
+        foreach (
+            var path in Directory
+                .EnumerateFiles(infrastructureDir, "*.cs", SearchOption.AllDirectories)
+                .Where(path =>
+                    !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                    && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
+                )
+        )
         {
             var code = File.ReadAllText(path);
-            Assert.DoesNotContain("Microsoft.AspNetCore.Http", code, StringComparison.Ordinal);
-            Assert.DoesNotContain("IHttpContextAccessor", code, StringComparison.Ordinal);
+            var relative = Path.GetRelativePath(infrastructureDir, path).Replace('\\', '/');
+            if (
+                code.Contains("Microsoft.AspNetCore.Http", StringComparison.Ordinal)
+                || code.Contains("IHttpContextAccessor", StringComparison.Ordinal)
+            )
+                httpUsers.Add(relative);
+            if (code.Contains("IClinicRepository", StringComparison.Ordinal))
+                clinicRepoUsers.Add(relative);
+            if (code.Contains("IClinicApplicationService", StringComparison.Ordinal))
+                clinicAppUsers.Add(relative);
         }
+        Assert.Equal(["Identity/AuthenticationService.cs"], httpUsers.Order(StringComparer.Ordinal));
+        Assert.Equal(
+            ["DependencyInjection.cs", "Repositories/ClinicRepository.cs"],
+            clinicRepoUsers.Order(StringComparer.Ordinal)
+        );
+        Assert.Empty(clinicAppUsers);
 
-        // ISP guard: API controllers must depend on segregated interfaces, never monolithic clinic facades/repositories.
+        // API composition root and host code must not resolve IClinicRepository or fat IClinicApplicationService.
+        var apiDir = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api");
+        var apiClinicAppUsers = new List<string>();
+        var apiClinicAppImplUsers = new List<string>();
+        var clinicAppServiceLocator = new Regex(
+            @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?IClinicApplicationService\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?IClinicApplicationService\s*\)",
+            RegexOptions.Compiled
+        );
+        var clinicAppImplLocator = new Regex(
+            @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?ClinicApplication\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?ClinicApplication\s*\)",
+            RegexOptions.Compiled
+        );
+        foreach (
+            var path in Directory
+                .EnumerateFiles(apiDir, "*.cs", SearchOption.AllDirectories)
+                .Where(path =>
+                    !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                    && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}")
+                )
+        )
+        {
+            var code = File.ReadAllText(path);
+            var relative = Path.GetRelativePath(apiDir, path).Replace('\\', '/');
+            Assert.DoesNotContain("IClinicRepository", code, StringComparison.Ordinal);
+            Assert.DoesNotMatch(clinicAppServiceLocator, code);
+            if (relative != "DependencyInjection.cs")
+                Assert.DoesNotMatch(clinicAppImplLocator, code);
+            if (code.Contains("IClinicApplicationService", StringComparison.Ordinal))
+                apiClinicAppUsers.Add(relative);
+            if (code.Contains("ClinicApplication", StringComparison.Ordinal))
+                apiClinicAppImplUsers.Add(relative);
+        }
+        Assert.Equal(["DependencyInjection.cs"], apiClinicAppUsers.Order(StringComparer.Ordinal));
+        Assert.Equal(["DependencyInjection.cs"], apiClinicAppImplUsers.Order(StringComparer.Ordinal));
+
+        // ISP & DIP guard: API controllers must depend on segregated interfaces and avoid service locator.
         var controllersDir = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api", "Controllers");
         foreach (var path in Directory.EnumerateFiles(controllersDir, "*.cs", SearchOption.AllDirectories))
         {
             var code = File.ReadAllText(path);
             Assert.DoesNotContain("IClinicApplicationService", code, StringComparison.Ordinal);
             Assert.DoesNotContain("IClinicRepository", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("IDocumentSigningService", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("ITeamAdministrationService", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("RequestServices.GetService", code, StringComparison.Ordinal);
+            Assert.DoesNotContain("RequestServices.GetRequiredService", code, StringComparison.Ordinal);
         }
+
+        var signingLockPath = Path.Combine(
+            root,
+            "backend",
+            "src",
+            "Hosts",
+            "GabineteFlow.Api",
+            "Signing",
+            "SigningModeLockMiddleware.cs"
+        );
+        var signingLockCode = File.ReadAllText(signingLockPath);
+        Assert.DoesNotContain(
+            "RequestServices.GetRequiredService",
+            signingLockCode,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("IDocumentSigningService", signingLockCode, StringComparison.Ordinal);
     }
+
+    private static void AssertNoForbiddenFrameworkReferences(string[] references) =>
+        Assert.DoesNotContain(
+            references,
+            name =>
+                name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+                || name.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)
+                || name.StartsWith("Npgsql", StringComparison.Ordinal)
+                || name == "Resend"
+        );
 
     private static string FindRoot()
     {

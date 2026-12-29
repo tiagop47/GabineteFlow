@@ -8,6 +8,7 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -35,7 +36,9 @@ public sealed class PatientPortalEquipmentTests : IDisposable
     {
         using var client = CreateClient(null, null);
         if (authenticatedStaff)
+        {
             client.DefaultRequestHeaders.Add("X-Test-Role", "Admin");
+        }
 
         using var response = await client.GetAsync(Path);
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
@@ -91,18 +94,18 @@ public sealed class PatientPortalEquipmentTests : IDisposable
         _booking
             .Setup(x => x.ListPublishedEquipmentForBookingAsync(clinicId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
-                new(machine, "Máquina A", imageUrl),
-                new(maintenance, "Máquina B"),
-                new(withoutWindow, "Máquina C"),
-                new(low, "Máquina D"),
-                new(moderateMinimum, "Máquina F"),
-                new(moderate, "máquina E"),
+                new PublicPractitioner(machine, "Máquina A", imageUrl),
+                new PublicPractitioner(maintenance, "Máquina B"),
+                new PublicPractitioner(withoutWindow, "Máquina C"),
+                new PublicPractitioner(low, "Máquina D"),
+                new PublicPractitioner(moderateMinimum, "Máquina F"),
+                new PublicPractitioner(moderate, "máquina E"),
             ]);
         _booking
             .Setup(x => x.ListServicesAsync(clinicId, settings.ServiceIds, It.IsAny<CancellationToken>()))
             .ReturnsAsync([
-                new(serviceId, "Treino", 45, machine),
-                new(unrelatedServiceId, "Outro serviço", 30),
+                new PublicService(serviceId, "Treino", 45, machine),
+                new PublicService(unrelatedServiceId, "Outro serviço", 30),
             ]);
         _root
             .Repository.Setup(x => x.GetWorkspaceAsync(clinicId, It.IsAny<CancellationToken>()))
@@ -176,6 +179,7 @@ public sealed class PatientPortalEquipmentTests : IDisposable
             );
             Assert.Equal("Últimos 7 dias", item.GetProperty("periodLabel").GetString());
         }
+
         Assert.Equal(
             new decimal?[] { 34.9m, 70, 35, 100, null, null },
             items
@@ -238,7 +242,11 @@ public sealed class PatientPortalEquipmentTests : IDisposable
             })
         );
         var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         if (sessionClinic is { } clinicId)
         {
@@ -254,7 +262,10 @@ public sealed class PatientPortalEquipmentTests : IDisposable
                 new(PatientPortalSession.Clinic, clinicId.ToString()),
             };
             if (email is not null)
-                claims.Add(new(PatientPortalSession.VerifiedEmail, email));
+            {
+                claims.Add(new Claim(PatientPortalSession.VerifiedEmail, email));
+            }
+
             var principal = new ClaimsPrincipal(new ClaimsIdentity(claims, PatientPortalSession.Scheme));
             var ticket = new AuthenticationTicket(principal, PatientPortalSession.Scheme);
             client.DefaultRequestHeaders.Add(
@@ -262,19 +273,45 @@ public sealed class PatientPortalEquipmentTests : IDisposable
                 $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}"
             );
         }
+
         return client;
     }
 
-    private static EquipmentUtilizationItem Usage(Guid id, double? percent) =>
-        new(id, "Internal name", true, false, true, null, 1, 1, 2, 3, 8, percent, Now.AddHours(1), 1);
+    private static EquipmentUtilizationItem Usage(Guid id, double? percent)
+    {
+        return new EquipmentUtilizationItem(
+            id,
+            "Internal name",
+            true,
+            false,
+            true,
+            null,
+            1,
+            1,
+            2,
+            3,
+            8,
+            percent,
+            Now.AddHours(1),
+            1
+        );
+    }
 
-    private static void AssertFields(JsonElement element, params string[] fields) =>
+    private static void AssertFields(JsonElement element, params string[] fields)
+    {
         Assert.Equal(fields, element.EnumerateObject().Select(x => x.Name).Order(StringComparer.Ordinal));
+    }
 
-    public void Dispose() => _root.Dispose();
+    public void Dispose()
+    {
+        _root.Dispose();
+    }
 
     private sealed class FixedTimeProvider : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 }

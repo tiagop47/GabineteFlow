@@ -79,7 +79,7 @@ public sealed class SmartSchedulingTests
             },
             Candidate() with
             {
-                Availability = [new(now.AddHours(2), now.AddHours(3))],
+                Availability = [new AvailabilityWindow(now.AddHours(2), now.AddHours(3))],
             },
         };
         var match = Assert.Single(matcher.FindMatches(Context(), Vacancy(), candidates, now));
@@ -95,8 +95,11 @@ public sealed class SmartSchedulingTests
         {
             Availability =
             [
-                new(now.AddHours(1).AddMinutes(30), now.AddHours(2)),
-                new(now.AddHours(1).AddMinutes(10).ToOffset(TimeSpan.FromHours(1)), now.AddHours(2)),
+                new AvailabilityWindow(now.AddHours(1).AddMinutes(30), now.AddHours(2)),
+                new AvailabilityWindow(
+                    now.AddHours(1).AddMinutes(10).ToOffset(TimeSpan.FromHours(1)),
+                    now.AddHours(2)
+                ),
             ],
         };
         var match = Assert.Single(matcher.FindMatches(Context(), Vacancy(), [candidate], now));
@@ -184,19 +187,37 @@ public sealed class SmartSchedulingTests
     [Theory]
     [InlineData(0)]
     [InlineData(101)]
-    public void Limits_are_bounded(int limit) =>
+    public void Limits_are_bounded(int limit)
+    {
         Assert.Throws<DomainException>(() =>
             matcher.FindMatches(Context(), Vacancy(), [Candidate()], now, limit)
         );
+    }
 
-    private SmartSchedulingContext Context() =>
-        new(organization, new HashSet<Guid> { clinic }, new HashSet<string> { SmartSchedulingModule.Code });
+    private SmartSchedulingContext Context()
+    {
+        return new SmartSchedulingContext(
+            organization,
+            new HashSet<Guid> { clinic },
+            new HashSet<string> { SmartSchedulingModule.Code }
+        );
+    }
 
-    private AppointmentVacancy Vacancy() =>
-        new(organization, clinic, service, practitioner, now.AddHours(1), now.AddHours(2));
+    private AppointmentVacancy Vacancy()
+    {
+        return new AppointmentVacancy(
+            organization,
+            clinic,
+            service,
+            practitioner,
+            now.AddHours(1),
+            now.AddHours(2)
+        );
+    }
 
-    private WaitlistCandidate Candidate() =>
-        new(
+    private WaitlistCandidate Candidate()
+    {
+        return new WaitlistCandidate(
             Guid.NewGuid(),
             organization,
             Guid.NewGuid(),
@@ -204,14 +225,17 @@ public sealed class SmartSchedulingTests
             30,
             new HashSet<Guid> { clinic },
             null,
-            [new(now, now.AddDays(1))],
+            [new AvailabilityWindow(now, now.AddDays(1))],
             now.AddDays(-1)
         );
+    }
 
-    private static IEnumerable<WaitlistCandidate> MustNotReadCandidates() =>
-        Enumerable
+    private static IEnumerable<WaitlistCandidate> MustNotReadCandidates()
+    {
+        return Enumerable
             .Range(0, 1)
             .Select<int, WaitlistCandidate>(_ =>
                 throw new InvalidOperationException("Access must be checked before reading candidates.")
             );
+    }
 }

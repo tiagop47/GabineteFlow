@@ -5,6 +5,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   HostListener,
@@ -85,6 +86,7 @@ export class PatientDetail {
   private readonly api = inject(ClinicApi);
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly departure = new DraftDeparture();
   private readonly patientFormEditor = viewChild(PatientEditor);
   private readonly clinicalEditor = viewChild(ClinicalRecordEditor);
@@ -150,6 +152,8 @@ export class PatientDetail {
   protected readonly recordsRefresh = signal(0);
   protected readonly patientRefresh = signal(0);
   private lastPatientId: string | null = null;
+  private patientGeneration = 0;
+  private archiveSeq = 0;
 
   protected readonly archiveDialog = signal<'archive' | 'reactivate' | null>(null);
   protected readonly archiveBusy = signal(false);
@@ -220,6 +224,7 @@ export class PatientDetail {
       const idChanged = this.lastPatientId !== patientId;
       this.lastPatientId = patientId;
       if (idChanged) {
+        this.patientGeneration += 1;
         this.patientEditor.set(false);
         this.editor.set(false);
         this.recordEditor.set(false);
@@ -233,6 +238,7 @@ export class PatientDetail {
         this.archiveError.set('');
         this.archiveStale.set(false);
         this.archiveNotice.set('');
+        this.archiveBusy.set(false);
       }
       this.patientLoading.set(true);
       const sub = this.api.patient(patientId).subscribe({
@@ -395,6 +401,8 @@ export class PatientDetail {
   @HostListener('document:keydown.escape')
   protected onEscapeKey(): void {
     if (!this.moreOpen()) return;
+    // A native dialog owns Escape while open; collapsing the menu would fight it.
+    if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) return;
     this.moreOpen.set(false);
     this.moreTrigger()?.nativeElement.focus();
   }
@@ -444,26 +452,49 @@ export class PatientDetail {
     const current = this.patient();
     if (!mode || !current || this.archiveBusy()) return;
     const nextActive = mode === 'reactivate';
+    const targetId = current.id;
+    const generation = this.patientGeneration;
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.archiveSeq;
     this.archiveBusy.set(true);
     this.archiveError.set('');
     this.archiveStale.set(false);
     try {
       const updated = await firstValueFrom(this.api.setPatientActive(current, nextActive));
-      this.patient.set(updated);
-      this.archiveDialog.set(null);
-      this.archiveNotice.set(
-        nextActive
-          ? 'Cliente reativado. Pode voltar a registar marcações.'
-          : 'Cliente arquivado. O histórico e as marcações existentes mantêm-se.',
-      );
-    } catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 412) {
-        this.archiveStale.set(true);
+      if (this.isActivePatient(targetId, generation, epoch)) {
+        this.patient.set(updated);
+        this.archiveDialog.set(null);
+        this.archiveNotice.set(
+          nextActive
+            ? 'Cliente reativado. Pode voltar a registar marcações.'
+            : 'Cliente arquivado. O histórico e as marcações existentes mantêm-se.',
+        );
+      } else if (
+        !this.destroyRef.destroyed &&
+        this.id() === targetId &&
+        this.session.contextEpoch() === epoch
+      ) {
+        this.reloadPatient();
       }
-      this.archiveError.set(errorMessage(error));
+    } catch (error) {
+      if (this.isActivePatient(targetId, generation, epoch)) {
+        if (error instanceof HttpErrorResponse && error.status === 412) {
+          this.archiveStale.set(true);
+        }
+        this.archiveError.set(errorMessage(error));
+      }
     } finally {
-      this.archiveBusy.set(false);
+      if (!this.destroyRef.destroyed && seq === this.archiveSeq) this.archiveBusy.set(false);
     }
+  }
+
+  private isActivePatient(targetId: string, generation: number, epoch: number): boolean {
+    return (
+      !this.destroyRef.destroyed &&
+      this.id() === targetId &&
+      this.patientGeneration === generation &&
+      this.session.contextEpoch() === epoch
+    );
   }
 
   protected readonly euros = euros;

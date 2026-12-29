@@ -17,12 +17,12 @@ public sealed class SessionPackLedgerEntryTests
             Guid.NewGuid(),
             Guid.NewGuid(),
             "idem-key-1",
-            balanceAfter: 3,
-            actorId: "actor-1",
-            at: Now,
-            settlementExplicitPack: true,
-            grantedAfter: 5,
-            consumedAfter: 2
+            3,
+            "actor-1",
+            Now,
+            true,
+            5,
+            2
         );
 
         Assert.Equal(SessionPackLedgerKind.Consume, entry.Kind);
@@ -43,9 +43,9 @@ public sealed class SessionPackLedgerEntryTests
             Guid.NewGuid(),
             Guid.NewGuid(),
             "idem-key-legacy",
-            balanceAfter: 4,
-            actorId: "actor-1",
-            at: Now
+            4,
+            "actor-1",
+            Now
         );
 
         Assert.Null(entry.Reason);
@@ -69,12 +69,12 @@ public sealed class SessionPackLedgerEntryTests
                 patient,
                 appointment,
                 "idem-partial",
-                balanceAfter: 2,
-                actorId: "actor-1",
-                at: Now,
-                settlementExplicitPack: true,
-                grantedAfter: 5,
-                consumedAfter: null
+                2,
+                "actor-1",
+                Now,
+                true,
+                5,
+                null
             )
         );
         Assert.Throws<DomainException>(() =>
@@ -84,12 +84,12 @@ public sealed class SessionPackLedgerEntryTests
                 patient,
                 appointment,
                 "idem-zero-granted",
-                balanceAfter: 0,
-                actorId: "actor-1",
-                at: Now,
-                settlementExplicitPack: false,
-                grantedAfter: 0,
-                consumedAfter: 1
+                0,
+                "actor-1",
+                Now,
+                false,
+                0,
+                1
             )
         );
         Assert.Throws<DomainException>(() =>
@@ -99,12 +99,12 @@ public sealed class SessionPackLedgerEntryTests
                 patient,
                 appointment,
                 "idem-negative-consumed",
-                balanceAfter: 2,
-                actorId: "actor-1",
-                at: Now,
-                settlementExplicitPack: false,
-                grantedAfter: 3,
-                consumedAfter: -1
+                2,
+                "actor-1",
+                Now,
+                false,
+                3,
+                -1
             )
         );
     }

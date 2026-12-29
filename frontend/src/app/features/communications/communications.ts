@@ -14,7 +14,7 @@ import {
 } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute } from '@angular/router';
 import {
   AbstractControl,
@@ -24,9 +24,10 @@ import {
   ValidationErrors,
   Validators,
 } from '@angular/forms';
-import { distinctUntilChanged, firstValueFrom, map } from 'rxjs';
+import { distinctUntilChanged, firstValueFrom, map, type Observable } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
+import { injectClinicOperation, type ClinicOperation } from '../../core/clinic-operation';
 import { CommunicationsHealth } from '../../core/models';
 import { DraftDeparture } from '../../core/pos-draft.guard';
 import { errorMessage } from '../../core/errors';
@@ -37,85 +38,31 @@ import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { estimateSms } from './sms-segments';
-import { SmsBalance, SmsBalanceView } from './sms-balance';
+import { SmsBalance } from './sms-balance';
 import { dateTimeLabel } from '../../core/clinic-time';
+import {
+  CommunicationsApi,
+  type CommunicationLog,
+  type CommunicationSettings,
+  type CommunicationsSummary,
+  type MessageTemplate,
+  type SettingsPayload,
+  type TemplatePayload,
+} from './communications.api';
+import {
+  AUTOMATIC_EVENTS,
+  settingsDisableWarnings,
+  templateDeliveryWarnings,
+} from './delivery-warnings';
 
-/** Stored in the database (MessageTemplates); the page never holds templates of its own. */
-export interface MessageTemplate {
-  id: string;
-  name: string;
-  channel: 'sms' | 'email';
-  subject: string | null;
-  body: string;
-  active: boolean;
-  version: number;
-  updatedAt: string;
-}
-
-export interface CommunicationLog {
-  id: string;
-  sentAt: string;
-  recipientName: string;
-  recipientContact: string;
-  channel: string;
-  type: string | null;
-  status: 'Pending' | 'Processing' | 'Delivered' | 'Failed' | 'Accepted' | 'Unknown' | 'Cancelled';
-}
-
-export interface CommunicationsSummary extends SmsBalanceView {
-  clinicName: string;
-  totalPatients: number;
-  patientsWithPhone: number;
-  patientsWithEmail: number;
-  confirmedAppointments: number;
-  attendanceRate: number | null;
-  sendingEnabled: boolean;
-  /** Communications:Delivery:Mode of the platform. */
-  mode: 'Off' | 'Sandbox' | 'Live' | string;
-  /** Per channel: ready to send, or the settings still missing (names only, never values). */
-  channels?: { channel: 'sms' | 'email'; ready: boolean; missing: string[] }[] | null;
-  smsSentMonth: number;
-  emailsSentMonth: number;
-  /** The credits figure is the provider's own balance (uSendit), not the platform wallet. */
-  smsCreditsFromProvider?: boolean;
-  /** Real records of this clinic; null when there is none (never sample values). */
-  previewContext: {
-    nomePaciente: string | null;
-    emailPaciente: string | null;
-    telefonePaciente: string | null;
-    servico: string | null;
-    profissional: string | null;
-    nomeGabinete: string;
-  };
-}
-
-/** Automatic sends of this clinic (GET/PUT /api/communications/settings); all off until saved. */
-export interface CommunicationSettings {
-  saved: boolean;
-  smsEnabled: boolean;
-  emailEnabled: boolean;
-  birthdaySmsEnabled?: boolean;
-  birthdayCheckedAt?: string | null;
-  birthdayLastResult?: string | null;
-  smsSender: string | null;
-  confirmationTemplateId: string | null;
-  reminderTemplateId: string | null;
-  reminderHoursBefore: number;
-  rescheduleTemplateId: string | null;
-  cancellationTemplateId: string | null;
-  quietHoursStart: string | null;
-  quietHoursEnd: string | null;
-  version: number;
-}
+export type {
+  CommunicationLog,
+  CommunicationSettings,
+  CommunicationsSummary,
+  MessageTemplate,
+} from './communications.api';
 
 type Tab = 'templates' | 'automatic' | 'logs';
-
-export const AUTOMATIC_EVENTS = [
-  { key: 'confirmationTemplateId', label: 'Confirmação ao marcar' },
-  { key: 'reminderTemplateId', label: 'Lembrete antes da marcação' },
-  { key: 'rescheduleTemplateId', label: 'Aviso de alteração' },
-  { key: 'cancellationTemplateId', label: 'Aviso de cancelamento' },
-] as const;
 
 export const PLACEHOLDERS = [
   { key: 'nome_paciente', label: 'Nome do cliente' },
@@ -150,6 +97,7 @@ const TYPES: Record<string, string> = {
 };
 
 type ReadState = { status: 'idle' | 'loading' | 'ready' } | { status: 'error'; message: string };
+type ReadResource = 'summary' | 'templates' | 'settings' | 'logs';
 
 /** Quiet hours are a pair with different bounds; the backend rejects a lone hour or equal times. */
 function quietHoursError(control: AbstractControl): ValidationErrors | null {
@@ -194,7 +142,7 @@ function nonBlank(control: AbstractControl): ValidationErrors | null {
 })
 export class Communications implements OnInit {
   protected readonly session = inject(Session);
-  private readonly http = inject(HttpClient);
+  private readonly api = inject(CommunicationsApi);
   protected readonly departure = new DraftDeparture();
 
   protected readonly placeholders = PLACEHOLDERS;
@@ -399,21 +347,43 @@ export class Communications implements OnInit {
   protected loadLogs(): Promise<void> {
     return this.read<CommunicationLog[]>('logs', this.logsRead, (logs) => {
       this.logs.set(logs);
+      const healthOp = this.healthOp.begin();
       this.clinicApi
         .communicationsHealth()
         .pipe(takeUntilDestroyed(this.destroyRef))
         .subscribe({
-          next: (health) => this.recentFailures.set(health.recentFailures ?? []),
-          error: () => this.recentFailures.set([]),
+          next: (health) => {
+            if (healthOp.current()) this.recentFailures.set(health.recentFailures ?? []);
+          },
+          error: () => {
+            if (healthOp.current()) this.recentFailures.set([]);
+          },
         });
     });
   }
 
+  /** Independent concurrency guards: each resource read and the shared save track their own
+   *  in-flight operation so a stale completion cannot overwrite a newer clinic context. */
+  private readonly readOps: Record<ReadResource, ClinicOperation> = {
+    summary: injectClinicOperation(),
+    templates: injectClinicOperation(),
+    settings: injectClinicOperation(),
+    logs: injectClinicOperation(),
+  };
+  private readonly saveOp = injectClinicOperation();
+  private readonly healthOp = injectClinicOperation();
+  private readonly readers: Record<ReadResource, () => Observable<unknown>> = {
+    summary: () => this.api.summary(),
+    templates: () => this.api.templates(),
+    settings: () => this.api.settings(),
+    logs: () => this.api.logs(),
+  };
+
   /** In-flight reads, so a waiting save can await a load already started by ngOnInit. */
-  private readonly inflightReads = new Map<string, Promise<void>>();
+  private readonly inflightReads = new Map<ReadResource, Promise<void>>();
 
   private read<T>(
-    resource: 'summary' | 'templates' | 'settings' | 'logs',
+    resource: ReadResource,
     state: WritableSignal<ReadState>,
     apply: (value: T) => void,
   ): Promise<void> {
@@ -426,33 +396,41 @@ export class Communications implements OnInit {
   }
 
   private async performRead<T>(
-    resource: 'summary' | 'templates' | 'settings' | 'logs',
+    resource: ReadResource,
     state: WritableSignal<ReadState>,
     apply: (value: T) => void,
   ): Promise<void> {
+    const op = this.readOps[resource].begin();
     // Only the first load swaps the panel for skeletons; a retry or refresh keeps the
     // current content (and its focused button) until the answer arrives.
     const recovering = state().status === 'error';
     this.pendingReads.update((set) => new Set(set).add(resource));
     if (state().status === 'idle') state.set({ status: 'loading' });
     try {
-      apply(await firstValueFrom(this.http.get<T>(`/api/communications/${resource}`)));
+      const value = (await firstValueFrom(this.readers[resource]())) as T;
+      if (!op.current()) return;
+      apply(value);
       state.set({ status: 'ready' });
       if (recovering) this.focusRecovered(resource);
     } catch (error) {
+      if (!op.current()) return;
       state.set({ status: 'error', message: errorMessage(error) });
     } finally {
-      this.pendingReads.update((set) => {
-        const next = new Set(set);
-        next.delete(resource);
-        return next;
-      });
-      this.inflightReads.delete(resource);
+      if (op.ownsBusy()) {
+        this.pendingReads.update((set) => {
+          const next = new Set(set);
+          next.delete(resource);
+          return next;
+        });
+        this.inflightReads.delete(resource);
+        // A superseded read must not leave the panel stuck on skeletons.
+        if (!op.current() && state().status === 'loading') state.set({ status: 'idle' });
+      }
     }
   }
 
   /** After a retry succeeds the alert disappears; move focus to the recovered panel. */
-  private focusRecovered(resource: 'summary' | 'templates' | 'settings' | 'logs'): void {
+  private focusRecovered(resource: ReadResource): void {
     // The templates heading only exists on its own tab; on «Envios automáticos»
     // the recovered panel is the settings form.
     const target =
@@ -561,7 +539,13 @@ export class Communications implements OnInit {
     if (!deactivating && !channelChanged) return this.persistTemplate();
     // Fast path: definitions already loaded, the warning can be built synchronously.
     if (this.settingsRead().status === 'ready' && this.settings()) {
-      const warnings = this.templateDeliveryWarnings(current, deactivating, channelChanged);
+      const warnings = templateDeliveryWarnings(
+        this.settings(),
+        current,
+        deactivating,
+        channelChanged,
+        this.form.controls.channel.value,
+      );
       if (warnings.length === 0) return this.persistTemplate();
       this.pendingDisableAction = 'template';
       this.disableWarning.set(warnings);
@@ -579,6 +563,7 @@ export class Communications implements OnInit {
   ): Promise<void> {
     // Waiting for the settings is part of the save: lock the form and show
     // progress so a second click cannot queue another PUT or swap the template.
+    const op = this.saveOp.begin();
     this.saving.set(true);
     this.form.disable({ emitEvent: false });
     this.error.set(null);
@@ -586,22 +571,33 @@ export class Communications implements OnInit {
     let persist = false;
     try {
       if (!(await this.ensureSettingsReady())) {
-        this.error.set(
-          'Não foi possível confirmar os envios automáticos que usam este modelo. Tente novamente antes de alterar a entrega.',
-        );
+        if (op.current()) {
+          this.error.set(
+            'Não foi possível confirmar os envios automáticos que usam este modelo. Tente novamente antes de alterar a entrega.',
+          );
+        }
         return;
       }
+      if (!op.current()) return;
       // The form stayed locked during the wait; revalidate the target defensively.
       if (this.editing()?.id !== current.id) return;
-      const warnings = this.templateDeliveryWarnings(current, deactivating, channelChanged);
+      const warnings = templateDeliveryWarnings(
+        this.settings(),
+        current,
+        deactivating,
+        channelChanged,
+        this.form.controls.channel.value,
+      );
       if (warnings.length === 0) persist = true;
       else {
         this.pendingDisableAction = 'template';
         this.disableWarning.set(warnings);
       }
     } finally {
-      this.saving.set(false);
-      this.form.enable({ emitEvent: false });
+      if (op.ownsBusy()) {
+        this.saving.set(false);
+        this.form.enable({ emitEvent: false });
+      }
     }
     if (persist) await this.persistTemplate();
   }
@@ -617,42 +613,9 @@ export class Communications implements OnInit {
     return this.settingsRead().status === 'ready' && this.settings() !== null;
   }
 
-  /** Consequences of deactivating or changing the channel of a template used by automatic events. */
-  private templateDeliveryWarnings(
-    current: MessageTemplate,
-    deactivating: boolean,
-    channelChanged: boolean,
-  ): string[] {
-    const saved = this.settings();
-    if (!saved) return [];
-    const nextChannel = this.form.controls.channel.value;
-    const channelOn = (channel: 'sms' | 'email') =>
-      channel === 'sms' ? saved.smsEnabled : saved.emailEnabled;
-    const channelName = (channel: 'sms' | 'email') => (channel === 'sms' ? 'SMS' : 'Email');
-    const warnings: string[] = [];
-    for (const event of AUTOMATIC_EVENTS) {
-      if (saved[event.key] !== current.id) continue;
-      if (deactivating) {
-        warnings.push(
-          `Este modelo é usado em «${event.label}». Desativá-lo pode interromper esse envio automático.`,
-        );
-      }
-      if (channelChanged) {
-        const before = channelOn(current.channel) ? channelName(current.channel) : null;
-        const after = channelOn(nextChannel) ? channelName(nextChannel) : null;
-        if (before === null || before === after) continue;
-        warnings.push(
-          after === null
-            ? `«${event.label}» usa este modelo por ${before ?? channelName(current.channel)}; com ${channelName(nextChannel)} desligado nas definições, esse envio deixa de sair.`
-            : `«${event.label}» passa de ${before ?? 'sem canal ativo'} para ${after}: o canal anterior deixa de ser usado por este modelo.`,
-        );
-      }
-    }
-    return warnings;
-  }
-
   private async persistTemplate(): Promise<void> {
     if (this.templateLocked()) return;
+    const op = this.saveOp.begin();
     this.saving.set(true);
     // The form stays locked until the answer arrives: a late response must not
     // overwrite text typed or a template chosen after «Guardar».
@@ -662,19 +625,21 @@ export class Communications implements OnInit {
     this.notice.set(null);
     const value = this.form.getRawValue();
     const current = this.editing();
-    const request = {
-      ...value,
+    const request: TemplatePayload = {
+      name: value.name,
+      channel: value.channel,
       subject: value.channel === 'email' ? value.subject : null,
+      body: value.body,
+      active: value.active,
       version: current?.version ?? 0,
     };
     try {
       const saved = await firstValueFrom(
         current
-          ? this.http.put<MessageTemplate>(`/api/communications/templates/${current.id}`, request)
-          : this.http.post<MessageTemplate>('/api/communications/templates', request, {
-              headers: { 'Idempotency-Key': (this.createRequestId ??= crypto.randomUUID()) },
-            }),
+          ? this.api.updateTemplate(current.id, request)
+          : this.api.createTemplate(request, (this.createRequestId ??= crypto.randomUUID())),
       );
+      if (!op.current()) return;
       this.templates.update((list) =>
         [...list.filter((x) => x.id !== saved.id), saved].sort((a, b) =>
           a.name.localeCompare(b.name, 'pt'),
@@ -683,13 +648,16 @@ export class Communications implements OnInit {
       this.edit(saved);
       this.notice.set('Modelo guardado.');
     } catch (error) {
+      if (!op.current()) return;
       if (error instanceof HttpErrorResponse && error.status === 412) {
         this.templateStale.set(true);
       }
       this.error.set(errorMessage(error));
     } finally {
-      this.saving.set(false);
-      this.form.enable({ emitEvent: false });
+      if (op.ownsBusy()) {
+        this.saving.set(false);
+        this.form.enable({ emitEvent: false });
+      }
     }
   }
 
@@ -743,85 +711,17 @@ export class Communications implements OnInit {
       this.focusFirstInvalid(this.settingsFormEl()?.nativeElement);
       return Promise.resolve();
     }
-    const warnings = this.settingsDisableWarnings(this.settingsForm.getRawValue());
+    const warnings = settingsDisableWarnings(
+      this.settings(),
+      this.settingsForm.getRawValue(),
+      this.templates(),
+    );
     if (warnings.length > 0) {
       this.pendingDisableAction = 'settings';
       this.disableWarning.set(warnings);
       return Promise.resolve();
     }
     return this.persistSettings();
-  }
-
-  /** Turning off birthday SMS, a channel or an event template silences mandatory sends. */
-  private settingsDisableWarnings(v: {
-    birthdaySmsEnabled: boolean;
-    smsEnabled: boolean;
-    emailEnabled: boolean;
-    [key: string]: string | number | boolean;
-  }): string[] {
-    const saved = this.settings();
-    if (!saved) return [];
-    return [...this.channelDisableWarnings(saved, v), ...this.eventDisableWarnings(saved, v)];
-  }
-
-  private channelDisableWarnings(
-    saved: { birthdaySmsEnabled?: boolean; smsEnabled: boolean; emailEnabled: boolean },
-    next: { birthdaySmsEnabled: boolean; smsEnabled: boolean; emailEnabled: boolean },
-  ): string[] {
-    const warnings: string[] = [];
-    if (saved.birthdaySmsEnabled !== false && !next.birthdaySmsEnabled) {
-      warnings.push('Os SMS de aniversário deixam de ser enviados às 12:00 do dia do aniversário.');
-    }
-    if (saved.smsEnabled && !next.smsEnabled) {
-      warnings.push(
-        'Os SMS automáticos — confirmação, lembrete de 24 horas e avisos de alteração e cancelamento — deixam de ser enviados.',
-      );
-      // The birthday dispatcher also requires the SMS channel; it is not a template.
-      if (next.birthdaySmsEnabled && saved.birthdaySmsEnabled !== false) {
-        warnings.push(
-          'Os SMS de aniversário também deixam de ser enviados: o canal SMS fica desligado.',
-        );
-      }
-    }
-    if (saved.emailEnabled && !next.emailEnabled) {
-      warnings.push(
-        'Os emails automáticos — confirmação, lembrete e avisos — deixam de ser enviados.',
-      );
-    }
-    return warnings;
-  }
-
-  private eventDisableWarnings(
-    saved: CommunicationSettings,
-    next: { smsEnabled: boolean; emailEnabled: boolean; [key: string]: string | number | boolean },
-  ): string[] {
-    const warnings: string[] = [];
-    for (const event of AUTOMATIC_EVENTS) {
-      if (saved[event.key] && !next[event.key]) {
-        warnings.push(`«${event.label}» fica sem modelo e deixa de ser enviado.`);
-        continue;
-      }
-      const before = this.effectiveChannel(saved[event.key], saved);
-      const after = this.effectiveChannel(next[event.key], next);
-      if (before && after !== before && saved[event.key] !== next[event.key]) {
-        warnings.push(
-          after
-            ? `«${event.label}» passa de ${before} para ${after}. Quem só tiver contacto por ${before} deixa de receber este aviso.`
-            : `«${event.label}» deixa de ser enviado por ${before}.`,
-        );
-      }
-    }
-    return warnings;
-  }
-
-  private effectiveChannel(
-    templateId: unknown,
-    flags: { smsEnabled: boolean; emailEnabled: boolean },
-  ): 'SMS' | 'Email' | null {
-    const template = this.templates().find((item) => item.id === templateId && item.active);
-    if (template?.channel === 'sms' && flags.smsEnabled) return 'SMS';
-    if (template?.channel === 'email' && flags.emailEnabled) return 'Email';
-    return null;
   }
 
   protected cancelDisableWarning(): void {
@@ -855,6 +755,7 @@ export class Communications implements OnInit {
     if (this.settingsLocked()) return;
     const current = this.settings();
     if (!current) return;
+    const op = this.saveOp.begin();
     this.saving.set(true);
     // Lock the form until the answer arrives so a late response cannot drop edits.
     const formEnabled = this.settingsForm.enabled;
@@ -864,33 +765,36 @@ export class Communications implements OnInit {
     this.settingsNotice.set(null);
     const v = this.settingsForm.getRawValue();
     const optional = (x: string) => (x.trim() ? x.trim() : null);
+    const payload: SettingsPayload = {
+      smsEnabled: v.smsEnabled,
+      emailEnabled: v.emailEnabled,
+      birthdaySmsEnabled: v.birthdaySmsEnabled,
+      smsSender: optional(v.smsSender),
+      confirmationTemplateId: optional(v.confirmationTemplateId),
+      reminderTemplateId: optional(v.reminderTemplateId),
+      reminderHoursBefore: v.reminderHoursBefore,
+      rescheduleTemplateId: optional(v.rescheduleTemplateId),
+      cancellationTemplateId: optional(v.cancellationTemplateId),
+      quietHoursStart: optional(v.quietHoursStart),
+      quietHoursEnd: optional(v.quietHoursEnd),
+      version: current.version,
+    };
     try {
-      const saved = await firstValueFrom(
-        this.http.put<CommunicationSettings>('/api/communications/settings', {
-          smsEnabled: v.smsEnabled,
-          emailEnabled: v.emailEnabled,
-          birthdaySmsEnabled: v.birthdaySmsEnabled,
-          smsSender: optional(v.smsSender),
-          confirmationTemplateId: optional(v.confirmationTemplateId),
-          reminderTemplateId: optional(v.reminderTemplateId),
-          reminderHoursBefore: v.reminderHoursBefore,
-          rescheduleTemplateId: optional(v.rescheduleTemplateId),
-          cancellationTemplateId: optional(v.cancellationTemplateId),
-          quietHoursStart: optional(v.quietHoursStart),
-          quietHoursEnd: optional(v.quietHoursEnd),
-          version: current.version,
-        }),
-      );
+      const saved = await firstValueFrom(this.api.saveSettings(payload));
+      if (!op.current()) return;
       this.applySettings(saved);
       this.settingsNotice.set('Definições guardadas.');
     } catch (error) {
+      if (!op.current()) return;
       if (error instanceof HttpErrorResponse && error.status === 412) {
         this.settingsStale.set(true);
       }
       this.settingsError.set(errorMessage(error));
     } finally {
-      this.saving.set(false);
-      if (formEnabled) this.settingsForm.enable({ emitEvent: false });
+      if (op.ownsBusy()) {
+        this.saving.set(false);
+        if (formEnabled) this.settingsForm.enable({ emitEvent: false });
+      }
     }
   }
 

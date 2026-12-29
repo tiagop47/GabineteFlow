@@ -17,6 +17,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ReloadProtection } from '../../core/app-update';
+import { injectClinicOperation, type OperationTicket } from '../../core/clinic-operation';
 import { firstValueFrom, of } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -109,18 +110,19 @@ export class CashRegister {
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
   protected readonly departure = new DraftDeparture();
+  private readonly mutationOp = injectClinicOperation();
+  private readonly summaryOp = injectClinicOperation();
+  private readonly reconciliationOp = injectClinicOperation();
 
   // State
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
-  private loadVersion = 0;
   private readScope: CashReadScope | undefined;
   private readonly clinicId = computed(
     () => this.session.establishmentId() ?? this.session.user()?.clinicId ?? null,
   );
   protected readonly loadError = signal('');
   protected readonly reconNeedsRefresh = signal(true);
-  private destroyed = false;
   protected readonly reconLoading = signal(false);
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
@@ -139,6 +141,8 @@ export class CashRegister {
   protected readonly movementRecoveryUnreadable = signal(false);
   protected readonly showDiscardConfirm = signal(false);
   private movementKey = crypto.randomUUID();
+  private pendingMovementContext: { userId: string; clinicId: string } | null = null;
+  private manualDraftContext: { userId: string; clinicId: string } | null = null;
 
   // Data
   protected readonly summary = signal<CashRegisterSummary | null>(null);
@@ -223,9 +227,6 @@ export class CashRegister {
 
   constructor() {
     inject(ReloadProtection).register(() => this.hasUnsavedChanges(), this.destroyRef);
-    this.destroyRef.onDestroy(() => {
-      this.destroyed = true;
-    });
     this.restorePendingMovement();
     this.manualForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       if (!this.pendingMovement()) this.movementKey = crypto.randomUUID();
@@ -234,6 +235,19 @@ export class CashRegister {
       const date = this.selectedDate();
       const clinicId = this.clinicId();
       untracked(() => void this.loadData({ date, clinicId }));
+    });
+    let lastContextEpoch = this.session.contextEpoch();
+    effect(() => {
+      const epoch = this.session.contextEpoch();
+      if (epoch === lastContextEpoch) return;
+      lastContextEpoch = epoch;
+      untracked(() => {
+        this.showManualModal.set(false);
+        this.manualDraftContext = null;
+        if (!this.pendingMovement()) this.movementKey = crypto.randomUUID();
+        // A context switch invalidates in-flight reads; reload so the screen is never left blank.
+        void this.loadData();
+      });
     });
     void this.loadOpening();
   }
@@ -297,15 +311,17 @@ export class CashRegister {
       return;
     }
     this.openingFieldError.set('');
+    const op = this.mutationOp.begin();
     this.busy.set(true);
     this.openingError.set('');
     this.openingDayNotice.set('');
     this.notice.set('');
+    const clinicId = this.currentClinicId();
     try {
       const opened = await firstValueFrom(this.api.openCashRegister(amount, date));
-      if (this.destroyed) return;
+      if (!this.isActiveContext(op, clinicId)) return;
       if (date !== today(this.session.timeZone())) {
-        await this.refreshAfterOpeningDayChange(date, opened);
+        await this.refreshAfterOpeningDayChange(date, opened, op, clinicId);
         return;
       }
       this.cashState.setOpening(opened);
@@ -313,24 +329,29 @@ export class CashRegister {
       this.notice.set('Caixa aberta.');
       await this.loadData();
     } catch (err) {
-      await this.recoverFromOpeningError(date, err);
+      await this.recoverFromOpeningError(date, err, op, clinicId);
     } finally {
-      if (!this.destroyed) this.busy.set(false);
+      if (op.ownsBusy()) this.busy.set(false);
     }
   }
 
-  private async recoverFromOpeningError(date: string, err: unknown): Promise<void> {
-    if (this.destroyed) return;
+  private async recoverFromOpeningError(
+    date: string,
+    err: unknown,
+    op: OperationTicket,
+    clinicId: string | null,
+  ): Promise<void> {
+    if (!this.isActiveContext(op, clinicId)) return;
     this.openingError.set(errorMessage(err));
     const refreshed = await this.readOpeningDay(date);
-    if (this.destroyed) return;
+    if (!this.isActiveContext(op, clinicId)) return;
     const dayChanged =
       (refreshed?.currentDate ?? today(this.session.timeZone())) !== date ||
       (err instanceof HttpErrorResponse &&
         err.status === 409 &&
         err.error?.code === 'CashOpeningDateChanged');
     if (dayChanged) {
-      await this.refreshAfterOpeningDayChange(date, refreshed);
+      await this.refreshAfterOpeningDayChange(date, refreshed, op, clinicId);
       return;
     }
     if (!refreshed) return;
@@ -353,12 +374,14 @@ export class CashRegister {
   private async refreshAfterOpeningDayChange(
     date: string,
     previous: CashOpeningStatus | null,
+    op: OperationTicket,
+    clinicId: string | null,
   ): Promise<void> {
     this.showOpening.set(false);
     this.openingAmount.set(null);
     this.openingError.set('');
     await this.loadOpening(true);
-    if (this.destroyed) return;
+    if (!this.isActiveContext(op, clinicId)) return;
     const current = this.opening();
     if (current) this.selectedDate.set(current.date);
     if (current?.date === date && previous?.opened) {
@@ -376,17 +399,26 @@ export class CashRegister {
     );
   }
 
-  private isCurrentRead(scope: CashReadScope, version: number): boolean {
+  private isCurrentRead(scope: CashReadScope, op: OperationTicket): boolean {
+    return op.current() && scope.date === this.selectedDate() && scope.clinicId === this.clinicId();
+  }
+
+  private ownsRead(scope: CashReadScope, op: OperationTicket): boolean {
     return (
-      !this.destroyed &&
-      version === this.loadVersion &&
-      scope.date === this.selectedDate() &&
-      scope.clinicId === this.clinicId()
+      op.ownsBusy() && scope.date === this.selectedDate() && scope.clinicId === this.clinicId()
     );
   }
 
+  private currentClinicId(): string | null {
+    return this.clinicId();
+  }
+
+  private isActiveContext(op: OperationTicket, clinicId: string | null): boolean {
+    return op.current() && this.currentClinicId() === clinicId;
+  }
+
   async loadData(scope = { date: this.selectedDate(), clinicId: this.clinicId() }): Promise<void> {
-    const version = ++this.loadVersion;
+    const op = this.summaryOp.begin();
     this.loading.set(true);
     this.showSummaryTicket.set(false);
     if (this.readScope?.date !== scope.date || this.readScope.clinicId !== scope.clinicId) {
@@ -403,12 +435,12 @@ export class CashRegister {
 
     try {
       const result = await firstValueFrom(this.api.cashRegisterSummary(scope.date));
-      if (this.isCurrentRead(scope, version)) {
+      if (this.isCurrentRead(scope, op)) {
         this.summary.set(result);
         this.loadError.set('');
       }
     } catch (err) {
-      if (!this.isCurrentRead(scope, version)) return;
+      if (!this.isCurrentRead(scope, op)) return;
       if (noLongerAccessible(err)) {
         this.summary.set(null);
         this.reconciliation.set(null);
@@ -417,7 +449,7 @@ export class CashRegister {
       }
       this.loadError.set(errorMessage(err));
     } finally {
-      if (this.isCurrentRead(scope, version)) this.loading.set(false);
+      if (this.ownsRead(scope, op)) this.loading.set(false);
     }
   }
 
@@ -487,29 +519,31 @@ export class CashRegister {
 
   protected async loadReconciliation(): Promise<void> {
     const scope = this.readScope;
-    const version = this.loadVersion;
     if (
       this.activeTab() !== 'reconciliation' ||
       this.reconLoading() ||
       !scope ||
-      !this.isCurrentRead(scope, version)
+      this.destroyRef.destroyed ||
+      scope.date !== this.selectedDate() ||
+      scope.clinicId !== this.clinicId()
     ) {
       return;
     }
+    const op = this.reconciliationOp.begin();
     this.reconNeedsRefresh.set(false);
     this.reconLoading.set(true);
     try {
       const result = await firstValueFrom(this.api.cashReconciliation(scope.date));
-      if (this.isCurrentRead(scope, version) && !this.reconNeedsRefresh()) {
+      if (this.isCurrentRead(scope, op) && !this.reconNeedsRefresh()) {
         this.reconciliation.set(result);
         this.reconError.set('');
       }
     } catch (err) {
-      if (!this.isCurrentRead(scope, version) || this.reconNeedsRefresh()) return;
+      if (!this.isCurrentRead(scope, op) || this.reconNeedsRefresh()) return;
       if (noLongerAccessible(err)) this.reconciliation.set(null);
       this.reconError.set(errorMessage(err));
     } finally {
-      if (this.isCurrentRead(scope, version)) this.reconLoading.set(false);
+      if (this.ownsRead(scope, op)) this.reconLoading.set(false);
     }
   }
 
@@ -541,6 +575,7 @@ export class CashRegister {
       });
       this.movementKey = crypto.randomUUID();
     }
+    this.manualDraftContext = this.recoveryContext();
     this.showManualModal.set(true);
   }
 
@@ -569,26 +604,55 @@ export class CashRegister {
     if (this.busy() || this.movementRecoveryUnreadable()) return;
 
     const existing = this.pendingMovement();
+    const retry = existing !== null;
+    const error = this.showManualModal() ? this.movementError : this.recoveryError;
+    if (retry && this.pendingMovementContextMismatch()) {
+      error.set('Volte ao gabinete do movimento anterior para recuperar o registo.');
+      return;
+    }
+    if (!retry && this.manualDraftContextMismatch()) {
+      error.set('Volte ao gabinete original antes de registar o movimento.');
+      return;
+    }
     const attempt = existing ?? this.prepareManualMovementAttempt();
     if (!attempt) return;
-    const retry = existing !== null;
 
+    const op = this.mutationOp.begin();
     this.busy.set(true);
     this.notice.set('');
-    const error = this.showManualModal() ? this.movementError : this.recoveryError;
     error.set('');
     this.recoveryError.set('');
+    const clinicId = this.currentClinicId();
     try {
       const movement = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
       this.clearPendingMovement(attempt.key);
-      if (this.destroyed) return;
+      if (!this.isActiveContext(op, clinicId)) {
+        this.showManualModal.set(false);
+        this.manualDraftContext = null;
+        this.movementKey = crypto.randomUUID();
+        return;
+      }
       this.completeManualMovement(attempt, movement);
       await this.loadData();
     } catch (err) {
-      this.reportManualMovementFailure(attempt, retry, err, error);
+      this.reportManualMovementFailure(attempt, retry, err, error, op, clinicId);
     } finally {
-      if (!this.destroyed) this.busy.set(false);
+      if (op.ownsBusy()) this.busy.set(false);
     }
+  }
+
+  private pendingMovementContextMismatch(): boolean {
+    const pending = this.pendingMovementContext;
+    if (!pending) return false;
+    const current = this.recoveryContext();
+    return !current || current.userId !== pending.userId || current.clinicId !== pending.clinicId;
+  }
+
+  private manualDraftContextMismatch(): boolean {
+    const draft = this.manualDraftContext;
+    if (!draft) return false;
+    const current = this.recoveryContext();
+    return !current || current.userId !== draft.userId || current.clinicId !== draft.clinicId;
   }
 
   private prepareManualMovementAttempt() {
@@ -616,6 +680,7 @@ export class CashRegister {
         return null;
       }
     }
+    this.pendingMovementContext = context;
     this.pendingMovement.set(attempt);
     return attempt;
   }
@@ -632,6 +697,7 @@ export class CashRegister {
     movement: { notice?: string | null; createdAt: string },
   ): void {
     this.showManualModal.set(false);
+    this.manualDraftContext = null;
     this.notice.set(movement.notice || 'Movimento de caixa registado com sucesso.');
     if (attempt.body.type === 'Income') {
       this.activeTicket.set({
@@ -651,10 +717,13 @@ export class CashRegister {
     retry: boolean,
     err: unknown,
     error: ReturnType<typeof signal<string>>,
+    op: OperationTicket,
+    clinicId: string | null,
   ): void {
+    const active = this.isActiveContext(op, clinicId);
     if (definitelyRejectedMovement(err)) {
       if (!retry) this.clearPendingMovement(attempt.key);
-      if (this.destroyed) return;
+      if (!active) return;
       error.set(
         retry
           ? errorMessage(err) + ' O resultado da tentativa anterior continua por confirmar.'
@@ -662,7 +731,7 @@ export class CashRegister {
       );
       return;
     }
-    if (!this.destroyed) {
+    if (active) {
       error.set(
         'O resultado do movimento ficou por confirmar. Repita com a mesma chave para recuperar o registo sem o duplicar.',
       );
@@ -693,7 +762,7 @@ export class CashRegister {
 
   protected discardPendingMovement(): void {
     if (this.busy()) return;
-    const context = this.recoveryContext();
+    const context = this.pendingMovementContext ?? this.recoveryContext();
     if (context) {
       try {
         this.recoveryStore.discard(context.userId, context.clinicId);
@@ -702,6 +771,7 @@ export class CashRegister {
       }
     }
     this.pendingMovement.set(null);
+    this.pendingMovementContext = null;
     this.movementRecoveryUnreadable.set(false);
     this.movementError.set('');
     this.recoveryError.set('');
@@ -719,14 +789,18 @@ export class CashRegister {
     if (!context) return;
     try {
       const attempt = this.recoveryStore.read(context.userId, context.clinicId);
-      if (attempt) this.pendingMovement.set(attempt);
+      if (attempt) {
+        this.pendingMovement.set(attempt);
+        this.pendingMovementContext = context;
+      }
     } catch {
+      this.pendingMovementContext = context;
       this.movementRecoveryUnreadable.set(true);
     }
   }
 
   private clearPendingMovement(key: string): void {
-    const context = this.recoveryContext();
+    const context = this.pendingMovementContext ?? this.recoveryContext();
     if (context && key) {
       try {
         this.recoveryStore.clear(context.userId, context.clinicId, key);
@@ -734,7 +808,10 @@ export class CashRegister {
         /* Keep local clear even if browser storage fails. */
       }
     }
-    if (this.pendingMovement()?.key === key) this.pendingMovement.set(null);
+    if (this.pendingMovement()?.key === key) {
+      this.pendingMovement.set(null);
+      this.pendingMovementContext = null;
+    }
   }
 
   protected movementTone(type: CashMovementType): 'success' | 'info' | 'danger' | 'warning' {

@@ -47,15 +47,19 @@ public sealed class Organization
             Version++;
             return;
         }
+
         var name = SupportContactRules.DisplayName(displayName);
         var normalizedPhone = SupportContactRules.Phone(phone, "Telefone do suporte");
         var normalizedWhatsApp = SupportContactRules.Phone(whatsApp, "WhatsApp do suporte");
         var normalizedEmail = SupportContactRules.Email(email);
         var normalizedSchedule = SupportContactRules.Schedule(schedule);
         if (normalizedPhone is null && normalizedWhatsApp is null && normalizedEmail is null)
+        {
             throw new Exceptions.AdminDomainException(
                 "Contacto de suporte: indique pelo menos telefone, WhatsApp ou email."
             );
+        }
+
         SupportDisplayName = name;
         SupportPhone = normalizedPhone;
         SupportWhatsApp = normalizedWhatsApp;

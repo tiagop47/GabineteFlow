@@ -18,10 +18,12 @@ namespace GabineteFlow.Communications;
 /// <see cref="ICommunicationsLicensing"/>.</summary>
 public static class CommunicationsModule
 {
-    public static bool HasPendingCommunicationWrites(this DbContext db) =>
-        db.ChangeTracker.Entries<OutboxMessage>().Any(x => x.State == EntityState.Added)
-        || db.ChangeTracker.Entries<Appointment>()
-            .Any(x => x.State is EntityState.Added or EntityState.Modified);
+    public static bool HasPendingCommunicationWrites(this DbContext db)
+    {
+        return db.ChangeTracker.Entries<OutboxMessage>().Any(x => x.State == EntityState.Added)
+            || db.ChangeTracker.Entries<Appointment>()
+                .Any(x => x.State is EntityState.Added or EntityState.Modified);
+    }
 
     /// <summary>Keep the planning interceptor and its patient locks inside the save's transaction.</summary>
     public static async Task<int> SaveWithMessagePrivacyAsync(
@@ -36,7 +38,10 @@ public static class CommunicationsModule
                 : null;
         var result = await save();
         if (transaction is not null)
+        {
             await transaction.CommitAsync(ct);
+        }
+
         return result;
     }
 
@@ -46,22 +51,26 @@ public static class CommunicationsModule
         Guid organizationId,
         Guid patientId,
         CancellationToken ct
-    ) =>
-        db.Database.ExecuteSqlInterpolatedAsync(
+    )
+    {
+        return db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({$"message-privacy:{organizationId:N}:{patientId:N}"}, 0))",
             ct
         );
+    }
 
     /// <summary>PostgreSQL transaction lock serializing appointment notification planning and reminder recovery.</summary>
     internal static Task LockAppointmentNotificationsAsync(
         this DbContext db,
         Guid appointmentId,
         CancellationToken ct
-    ) =>
-        db.Database.ExecuteSqlInterpolatedAsync(
+    )
+    {
+        return db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({$"appointment-notify:{appointmentId:N}"}, 0))",
             ct
         );
+    }
 
     /// <summary>Uses only the Admin account for each organization, with no global credential fallback.</summary>
     public static IServiceCollection UseStoredSmsAccounts(this IServiceCollection services)
@@ -94,15 +103,21 @@ public static class CommunicationsModule
             .Where(x => channel is null || x.Channel == channel)
             .ToArray();
         if (channels.Any(x => x.Channel == "sms"))
+        {
             output.WriteLine(
                 "SMS: este diagnóstico verifica apenas a configuração local do processo. Para verificar a conta uSendit da empresa, use Admin → Integrações."
             );
+        }
+
         foreach (var item in channels)
         {
             output.WriteLine($"{item.Channel}: {(item.Ready ? "configurado" : "bloqueado")}");
             foreach (var missing in item.Missing)
+            {
                 output.WriteLine($"  - {missing}");
+            }
         }
+
         output.WriteLine(
             "Não verifica credenciais, DNS, saldo, licenças, modelos ou permissões dos pacientes. Não envia mensagens."
         );
@@ -151,13 +166,17 @@ public static class CommunicationsModule
         services.AddSingleton<ISmsCredits>(sp => sp.GetRequiredService<SmsCreditService>());
         services.AddSingleton<ISmsCreditAdministration>(sp => sp.GetRequiredService<SmsCreditService>());
         if (host == CommunicationsHost.Admin)
+        {
             return services;
+        }
 
         // Bound graceful shutdown above the 30 s provider HTTP timeout so in-flight sends can finish and persist.
         services.Configure<Microsoft.Extensions.Hosting.HostOptions>(options =>
         {
             if (options.ShutdownTimeout < TimeSpan.FromSeconds(35))
+            {
                 options.ShutdownTimeout = TimeSpan.FromSeconds(35);
+            }
         });
 
         services.AddScoped<ICommunicationsService, CommunicationsService>();
@@ -217,7 +236,10 @@ public static class CommunicationsModule
         // The dispatcher runs only when delivery was deliberately configured (Sandbox or Live); it still checks each
         // channel's readiness before every message.
         if (DeliveryConfiguration.ReadMode(configuration) != DeliveryMode.Off)
+        {
             services.AddHostedService(sp => sp.GetRequiredService<OutboxProcessor>());
+        }
+
         services.AddSingleton<ReminderRecovery>();
         services.AddHostedService(sp => sp.GetRequiredService<ReminderRecovery>());
         services.AddSingleton<SmsBalanceRefresh>();
@@ -231,8 +253,10 @@ public static class CommunicationsModule
     }
 
     /// <summary>A 307/308 cannot replay a provider POST to a destination the safety filter never checked.</summary>
-    internal static HttpMessageHandler CreateProviderPrimaryHandler() =>
-        new SocketsHttpHandler { AllowAutoRedirect = false };
+    internal static HttpMessageHandler CreateProviderPrimaryHandler()
+    {
+        return new SocketsHttpHandler { AllowAutoRedirect = false };
+    }
 
     /// <summary>Adds the module's tables to the application model.</summary>
     public static ModelBuilder ApplyCommunications(this ModelBuilder model)
@@ -266,7 +290,10 @@ public static class CommunicationsModule
     )
     {
         if (services.GetService<AppointmentNotificationInterceptor>() is { } interceptor)
+        {
             options.AddInterceptors(interceptor);
+        }
+
         return options;
     }
 }

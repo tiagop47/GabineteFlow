@@ -44,12 +44,14 @@ describe('Campo de palavra-passe partilhado', () => {
     fixture.detectChanges();
     expect(input.type).toBe('text');
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle.getAttribute('aria-label')).toBe('Mostrar palavra-passe');
     expect(toggle.hasAttribute('title')).toBe(false);
 
     toggle.click();
     fixture.detectChanges();
     expect(input.type).toBe('password');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(toggle.getAttribute('aria-label')).toBe('Mostrar palavra-passe');
     expect(toggle.hasAttribute('title')).toBe(false);
   });
 

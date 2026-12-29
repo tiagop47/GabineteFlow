@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <!-- Communications module (email, SMS, marketing). Depends only on Domain; hosts compose it through
-         CommunicationsModule (AddCommunications / ApplyCommunications / UseCommunications). -->
+       CommunicationsModule (AddCommunications / ApplyCommunications / UseCommunications). -->
     <ItemGroup>
         <PackageReference Include="Resend" Version="0.27.0" />
         <ProjectReference Include="../../../Core/GabineteFlow.Domain/GabineteFlow.Domain.csproj" />

@@ -202,7 +202,10 @@ public sealed class DeliveryConfigurationTests
                     new StringContent("")
                 )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        }
+
         Assert.Equal(1, probe.Calls);
 
         foreach (
@@ -213,9 +216,12 @@ public sealed class DeliveryConfigurationTests
                 "https://exemplo.invalid/", // any other host
             }
         )
+        {
             await Assert.ThrowsAsync<ExternalHttpSafety.BlockedRequestException>(() =>
                 factory.CreateClient().PostAsync(blocked, new StringContent(""))
             );
+        }
+
         Assert.Equal(1, probe.Calls);
 
         // Mode Off with the same credentials: nothing at all leaves.
@@ -239,10 +245,7 @@ public sealed class DeliveryConfigurationTests
         // A stored Resend.BaseUrl (Admin → Integrações) may point the SDK anywhere the Admin form
         // accepts, but ExternalHttpSafety only lets through api.resend.com and the platform
         // Resend:BaseUrl host — the stored value must not widen that list.
-        var accounts = new SmsAccountConfiguration(
-            Config("Sandbox", SmsReady, EmailReady),
-            storedAccounts: true
-        );
+        var accounts = new SmsAccountConfiguration(Config("Sandbox", SmsReady, EmailReady), true);
         var probe = new Probe();
         using var provider = Services(accounts, probe);
         var factory = provider.GetRequiredService<IHttpClientFactory>();

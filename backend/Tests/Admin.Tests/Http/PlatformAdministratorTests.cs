@@ -10,8 +10,12 @@ public sealed class PlatformAdministratorTests(AdminApiFixture fixture) : IClass
 {
     private const string Password = "InitialPassword123!";
 
-    private AdminDbContext Context() =>
-        new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.DatabaseConnection).Options);
+    private AdminDbContext Context()
+    {
+        return new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.DatabaseConnection).Options
+        );
+    }
 
     private async Task<PlatformAdministrator> AccountAsync()
     {
@@ -159,6 +163,7 @@ public sealed class PlatformAdministratorTests(AdminApiFixture fixture) : IClass
             Assert.Equal(hash, (await db.PlatformAdministrators.SingleAsync()).PasswordHash);
             Assert.Equal("PlatformAdmin.Provisioned", (await db.CommercialAuditEntries.SingleAsync()).Action);
         }
+
         await using var reloaded = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(empty.DatabaseConnection).Options
         );
@@ -206,9 +211,12 @@ public sealed class PlatformAdministratorTests(AdminApiFixture fixture) : IClass
         await using var db = Context();
         var credentials = new PlatformOwnerCredentials(db, TimeProvider.System);
         for (var i = 0; i < 5; i++)
+        {
             Assert.Null(
                 await credentials.ChangePasswordAsync(account.Id, "wrong-" + i, "BrandNewPassword456#")
             );
+        }
+
         // Locked: even the right current password is refused until the lockout ends.
         Assert.Null(await credentials.ChangePasswordAsync(account.Id, Password, "BrandNewPassword456#"));
         await using var verify = Context();
@@ -227,7 +235,10 @@ public sealed class PlatformAdministratorTests(AdminApiFixture fixture) : IClass
         var credentials = new PlatformOwnerCredentials(db, TimeProvider.System);
         var oldSession = PlatformOwnerCredentials.Principal(account);
         for (var i = 0; i < 5; i++)
+        {
             Assert.Null(await credentials.AuthenticateAsync(account.Username, "wrong"));
+        }
+
         Assert.Null(await credentials.AuthenticateAsync(account.Username, Password));
 
         var hash = new PasswordHasher<string>().HashPassword("any", "RecoveredPassword789$");
@@ -244,6 +255,9 @@ public sealed class PlatformAdministratorTests(AdminApiFixture fixture) : IClass
 
     private sealed class LaterClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddMinutes(16);
+        public override DateTimeOffset GetUtcNow()
+        {
+            return DateTimeOffset.UtcNow.AddMinutes(16);
+        }
     }
 }

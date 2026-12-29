@@ -46,7 +46,10 @@ internal sealed class MessageTemplate : ClinicEntity
     {
         var kind = channel?.Trim().ToLowerInvariant() ?? "";
         if (!Channels.Contains(kind))
+        {
             throw new DomainException("Canal inválido: use sms ou email.");
+        }
+
         Name = Rules.Text(name, 100, "Nome do modelo");
         Channel = kind;
         Subject = kind == "email" ? Rules.Text(subject, 150, "Assunto") : null;
@@ -54,7 +57,10 @@ internal sealed class MessageTemplate : ClinicEntity
         // uSendit only accepts GSM-7 or UCS-2: an emoji would make the message fail (or cost twice) when the
         // appointment is created, long after the clinic typed it. Refuse it here, where it can be corrected.
         if (kind == "sms")
+        {
             SmsSegmentEstimator.Estimate(Body);
+        }
+
         UpdatedAt = now.ToUniversalTime();
         Version++;
     }

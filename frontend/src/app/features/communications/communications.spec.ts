@@ -1,6 +1,6 @@
 import { registerLocaleData } from '@angular/common';
 import localePt from '@angular/common/locales/pt';
-import { LOCALE_ID } from '@angular/core';
+import { LOCALE_ID, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -43,7 +43,12 @@ function setup(admin = true) {
       { provide: LOCALE_ID, useValue: 'pt-PT' },
       {
         provide: Session,
-        useValue: { hasModule: () => true, isAdmin: () => admin, timeZone },
+        useValue: {
+          hasModule: () => true,
+          isAdmin: () => admin,
+          timeZone,
+          contextEpoch: signal(0),
+        },
       },
     ],
   });

@@ -33,7 +33,7 @@ public sealed class AdminApplicationServiceTests
             "PT987654321",
             "Sede Central",
             "Europe/Lisbon",
-            MaxActiveUsers: 0
+            0
         );
 
         var view = await service.CreateOrganizationAsync("admin-root", request, CancellationToken.None);
@@ -77,7 +77,7 @@ public sealed class AdminApplicationServiceTests
             SubscriptionStatus.Active,
             _now.AddDays(-5),
             _now.AddDays(25),
-            maxActiveUsers: 2
+            2
         );
 
         repo.Organizations.Add(org);
@@ -141,7 +141,7 @@ public sealed class AdminApplicationServiceTests
             SubscriptionStatus.Active,
             _now.AddDays(-5),
             _now.AddDays(25),
-            maxActiveUsers: 2
+            2
         );
 
         repo.Organizations.Add(org);

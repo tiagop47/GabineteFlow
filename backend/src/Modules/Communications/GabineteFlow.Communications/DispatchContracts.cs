@@ -15,6 +15,16 @@ internal interface ISmsCredits
 
     /// <summary>null when the organization has no wallet yet.</summary>
     Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct);
+
+    /// <summary>Terminal failed/cancelled SMS messages that still hold an unrefunded wallet debit.</summary>
+    Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId)>> ListPendingRefundsAsync(
+        Microsoft.EntityFrameworkCore.DbContext db,
+        int batchSize,
+        CancellationToken ct
+    )
+    {
+        return Task.FromResult<IReadOnlyList<(Guid OrganizationId, Guid MessageId)>>([]);
+    }
 }
 
 internal readonly record struct RecipientReservation(bool Acquired, TimeSpan? IntervalRemaining = null);
@@ -43,18 +53,23 @@ internal interface IDeliveryGate
     bool SendingEnabled { get; }
 
     /// <summary>This channel ("sms" or "email") is fully configured and may send.</summary>
-    bool ChannelReady(string channel) => SendingEnabled;
+    bool ChannelReady(string channel)
+    {
+        return SendingEnabled;
+    }
 }
 
 /// <summary>Uses the uSendit pricing in the API spec (5.2.4): 1 credit per segment in Portugal, 4 elsewhere,
 /// overridable because the provider may change them.</summary>
 internal sealed record SmsPricing(int CreditsPerSegmentPortugal = 1, int CreditsPerSegmentInternational = 4)
 {
-    public long Credits(string msisdn, int segments) =>
-        (long)segments
-        * (
-            msisdn.StartsWith("351", StringComparison.Ordinal)
-                ? CreditsPerSegmentPortugal
-                : CreditsPerSegmentInternational
-        );
+    public long Credits(string msisdn, int segments)
+    {
+        return (long)segments
+            * (
+                msisdn.StartsWith("351", StringComparison.Ordinal)
+                    ? CreditsPerSegmentPortugal
+                    : CreditsPerSegmentInternational
+            );
+    }
 }

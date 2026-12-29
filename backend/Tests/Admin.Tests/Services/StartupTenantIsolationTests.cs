@@ -12,7 +12,9 @@ public sealed class AdminPostgresFactAttribute : FactAttribute
     public AdminPostgresFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(TestPostgres.ConnectionString))
+        {
             Skip = "Configure GABINETEFLOW_TEST_POSTGRES for a disposable database test.";
+        }
     }
 }
 
@@ -22,7 +24,7 @@ public sealed class StartupTenantIsolationTests
     public async Task Startup_preserves_distinct_companies_memberships_and_commercial_state_in_real_database()
     {
         var server = TestPostgres.ConnectionString!;
-        var database = "gabineteflow_admin_startup_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_adm_start_" + Guid.NewGuid().ToString("N");
         var connection = new NpgsqlConnectionStringBuilder(server)
         {
             Database = database,
@@ -38,6 +40,7 @@ public sealed class StartupTenantIsolationTests
                 await command.ExecuteNonQueryAsync();
                 created = true;
             }
+
             await using var db = new AdminDbContext(
                 new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(connection).Options
             );
@@ -111,7 +114,7 @@ public sealed class StartupTenantIsolationTests
         }
         finally
         {
-            if (created && database.StartsWith("gabineteflow_admin_startup_", StringComparison.Ordinal))
+            if (created && database.StartsWith("gabineteflow_test_adm_start_", StringComparison.Ordinal))
             {
                 await using var root = new NpgsqlConnection(server);
                 await root.OpenAsync();

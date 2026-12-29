@@ -9,6 +9,7 @@ using GabineteFlow.Application.Mappers;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -97,7 +98,9 @@ public sealed class ControllerTests
                 !type.IsAbstract && typeof(Microsoft.AspNetCore.Mvc.ControllerBase).IsAssignableFrom(type)
             );
         foreach (var controller in controllers)
+        {
             Assert.NotNull(ActivatorUtilities.CreateInstance(scope.ServiceProvider, controller));
+        }
     }
 
     [Fact]
@@ -116,6 +119,7 @@ public sealed class ControllerTests
             );
             Assert.NotEqual(HttpStatusCode.TooManyRequests, counted.StatusCode);
         }
+
         using var limited = await SendRaw(client, HttpMethod.Put, "/api/communications/settings", "not json");
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
         Assert.NotNull(limited.Headers.RetryAfter);
@@ -420,7 +424,7 @@ public sealed class ControllerTests
             )
             .ReturnsAsync(
                 new CreatedAppointment(
-                    new(
+                    new AppointmentView(
                         id,
                         patient,
                         "Ana",
@@ -502,7 +506,10 @@ public sealed class ControllerTests
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         return await client.SendAsync(request);
     }
 
@@ -520,7 +527,10 @@ public sealed class ControllerTests
             builder.UseSetting("Clinic:Id", ClinicId.ToString());
             builder.UseSetting("ConnectionStrings:Clinic", "Host=localhost;Database=unused;Username=unused");
             if (trustedProxy is not null)
+            {
                 builder.UseSetting("Proxy:KnownProxies:0", trustedProxy);
+            }
+
             builder.UseSetting(
                 "DataProtection:Path",
                 Path.Combine(Path.GetTempPath(), "gabineteflow-test-keys")
@@ -536,11 +546,23 @@ public sealed class ControllerTests
                 services.RemoveAll<Microsoft.Extensions.Hosting.IHostedService>();
                 // The real error store would wait about 4 s per failed request for the absent database before
                 // swallowing the failure; a store that records nothing gives the same response at once.
-                services.RemoveAll<GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService>();
-                services.AddSingleton(Mock.Of<GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService>());
+                services.RemoveAll<Admin.Core.Abstractions.IPlatformErrorService>();
+                services.AddSingleton(Mock.Of<Admin.Core.Abstractions.IPlatformErrorService>());
                 services.Configure<HttpsRedirectionOptions>(options => options.HttpsPort = 443);
                 services.RemoveAll<IClinicRepository>();
                 services.AddSingleton(Repository.Object);
+                services.RemoveAll<IWorkspaceCatalogRepository>();
+                services.AddSingleton<IWorkspaceCatalogRepository>(Repository.Object);
+                services.RemoveAll<IPatientRepository>();
+                services.AddSingleton<IPatientRepository>(Repository.Object);
+                services.RemoveAll<IAppointmentRepository>();
+                services.AddSingleton<IAppointmentRepository>(Repository.Object);
+                services.RemoveAll<ICashRegisterRepository>();
+                services.AddSingleton<ICashRegisterRepository>(Repository.Object);
+                services.RemoveAll<IClinicalRecordsRepository>();
+                services.AddSingleton<IClinicalRecordsRepository>(Repository.Object);
+                services.RemoveAll<IReportsRepository>();
+                services.AddSingleton<IReportsRepository>(Repository.Object);
                 services.RemoveAll<IXdCustomerLinkRepository>();
                 services.AddSingleton(XdLinks.Object);
                 var rights = new Mock<IEstablishmentAccessService>();
@@ -555,7 +577,7 @@ public sealed class ControllerTests
                             return Task.FromResult(
                                 new EstablishmentAccessResult(
                                     EstablishmentAccessStatus.Authorized,
-                                    new(
+                                    new EstablishmentExecutionContext(
                                         ClinicId,
                                         ClinicId,
                                         user,
@@ -586,7 +608,11 @@ public sealed class ControllerTests
         public HttpClient Client()
         {
             var client = CreateClient(
-                new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
             );
             client.DefaultRequestHeaders.Add("X-Test-Role", "Admin");
             return client;
@@ -597,10 +623,15 @@ public sealed class ControllerTests
 
     private sealed class EmptyPublicStoreDirectory : IPublicStoreDirectory
     {
-        public Task<PublicStoreScope?> GetScopeAsync(CancellationToken ct) =>
-            Task.FromResult<PublicStoreScope?>(null);
+        public Task<PublicStoreScope?> GetScopeAsync(CancellationToken ct)
+        {
+            return Task.FromResult<PublicStoreScope?>(null);
+        }
 
-        public Task<bool> IsActiveAsync(Guid establishmentId, CancellationToken ct) => Task.FromResult(true);
+        public Task<bool> IsActiveAsync(Guid establishmentId, CancellationToken ct)
+        {
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class TestAuthentication(
@@ -616,7 +647,10 @@ public sealed class ControllerTests
                 ? identityHeader.ToString()
                 : "actor";
             if (userId == "anonymous")
+            {
                 return Task.FromResult(AuthenticateResult.NoResult());
+            }
+
             var identity = new ClaimsIdentity(
                 new[]
                 {
@@ -628,11 +662,14 @@ public sealed class ControllerTests
                 Scheme.Name
             );
             if (Request.Headers.ContainsKey("X-Test-Must-Change-Password"))
-                identity.AddClaim(
-                    new Claim(GabineteFlow.Application.Security.PasswordPolicy.MustChangeClaim, "true")
-                );
+            {
+                identity.AddClaim(new Claim(Application.Security.PasswordPolicy.MustChangeClaim, "true"));
+            }
+
             return Task.FromResult(
-                AuthenticateResult.Success(new(new ClaimsPrincipal(identity), Scheme.Name))
+                AuthenticateResult.Success(
+                    new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)
+                )
             );
         }
     }

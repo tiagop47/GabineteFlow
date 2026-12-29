@@ -21,7 +21,19 @@ public sealed class ResendIntegrationAdminTests
     private static IntegrationAdminService Service(
         InMemoryAdminRepository repository,
         IConfiguration? configuration = null
-    ) => new(repository, TimeProvider.System, secretProtection: Protection, configuration: configuration);
+    )
+    {
+        return new IntegrationAdminService(
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
+            TimeProvider.System,
+            secretProtection: Protection,
+            configuration: configuration
+        );
+    }
 
     private static InMemoryAdminRepository RepositoryWithOrganization(out Guid organizationId)
     {
@@ -33,8 +45,15 @@ public sealed class ResendIntegrationAdminTests
         return repository;
     }
 
-    private static ConfigureResendIntegrationRequest Request(string? baseUrl) =>
-        new("Resend", "re_teste123", "no-reply@exemplo.pt", BaseUrl: baseUrl);
+    private static ConfigureResendIntegrationRequest Request(string? baseUrl)
+    {
+        return new ConfigureResendIntegrationRequest(
+            "Resend",
+            "re_teste123",
+            "no-reply@exemplo.pt",
+            BaseUrl: baseUrl
+        );
+    }
 
     [Theory]
     [InlineData("")]

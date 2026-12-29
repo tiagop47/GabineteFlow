@@ -39,10 +39,13 @@ internal static class QueryExplainDataset
             .Concat(Enumerable.Range(1, Clinics - 1).Select(_ => Guid.NewGuid()))
             .ToArray();
         foreach (var clinic in clinics.Skip(1))
+        {
             db.AddRange(
                 new Clinic(clinic, $"Gabinete de teste {Array.IndexOf(clinics, clinic)}"),
                 new ClinicOrganization(clinic, organization)
             );
+        }
+
         await db.SaveChangesAsync();
         var hours = new AvailabilityDefinition(
             true,
@@ -59,12 +62,7 @@ internal static class QueryExplainDataset
                 .Range(1, 2)
                 .Select(i =>
                 {
-                    var equipment = new Equipment(
-                        clinic,
-                        $"Laser de teste {i}",
-                        published: true,
-                        cleanupMinutes: 5
-                    );
+                    var equipment = new Equipment(clinic, $"Laser de teste {i}", true, cleanupMinutes: 5);
                     var service = new Service(clinic, $"Laser {i}", 30, 45, equipmentId: equipment.Id);
                     db.AddRange(equipment, service);
                     return service;
@@ -80,12 +78,20 @@ internal static class QueryExplainDataset
                 var practitioner = await db
                     .Practitioners.AsNoTracking()
                     .SingleAsync(x => x.Id == id && x.ClinicId == clinic);
-                db.PractitionerAvailability.Add(new(clinic, id, "Europe/Lisbon", hours));
+                db.PractitionerAvailability.Add(
+                    new PractitionerAvailability(clinic, id, "Europe/Lisbon", hours)
+                );
                 resources.Add(
-                    new(practitioner, staffId, regular, machines[i / (Professionals / machines.Length)])
+                    new Resource(
+                        practitioner,
+                        staffId,
+                        regular,
+                        machines[i / (Professionals / machines.Length)]
+                    )
                 );
             }
         }
+
         var settings = new OnlineBookingSettings(fixture.ClinicId, Slug);
         settings.Update(true, Slug, 0, 30, [resources[0].Machine.Id], null);
         db.OnlineBookingSettings.Add(settings);
@@ -203,6 +209,7 @@ internal static class QueryExplainDataset
                                 );
                                 movements++;
                             }
+
                             if (status == AppointmentStatus.Completed && week >= -12 && appointments % 2 == 0)
                             {
                                 var message = Reminder(appointment, appointment.StartsAt.AddDays(-1));
@@ -216,11 +223,13 @@ internal static class QueryExplainDataset
                         {
                             appointment.MarkOnlineRequest(Now);
                         }
+
                         db.Appointments.Add(appointment);
                         appointments++;
                     }
                 }
             }
+
             await db.SaveChangesAsync();
             db.ChangeTracker.Clear();
             Assert.Equal(Clinics, mappings.Count);
@@ -267,8 +276,9 @@ internal static class QueryExplainDataset
         );
     }
 
-    private static OutboxMessage Reminder(Appointment appointment, DateTimeOffset due) =>
-        OutboxMessage.Create(
+    private static OutboxMessage Reminder(Appointment appointment, DateTimeOffset due)
+    {
+        return OutboxMessage.Create(
             appointment.ClinicId,
             appointment.OrganizationId,
             "sms",
@@ -283,4 +293,5 @@ internal static class QueryExplainDataset
             appointmentStartsAt: appointment.StartsAt,
             createdAt: due.AddDays(-2)
         );
+    }
 }

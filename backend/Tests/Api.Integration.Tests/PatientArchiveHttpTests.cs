@@ -169,7 +169,9 @@ public sealed class PatientArchiveHttpTests(PostgresFixture fixture) : IClassFix
                 )
                 .SingleAsync(timeout.Token) < count
         )
+        {
             await Task.Delay(20, timeout.Token);
+        }
     }
 
     private async Task<HttpClient> LoginAsync()
@@ -222,13 +224,24 @@ public sealed class PatientArchiveHttpTests(PostgresFixture fixture) : IClassFix
         Guid id,
         bool active,
         int version
-    ) => SendAsync(client, HttpMethod.Put, $"/api/patients/{id}/active", new ChangeActive(active, version));
+    )
+    {
+        return SendAsync(
+            client,
+            HttpMethod.Put,
+            $"/api/patients/{id}/active",
+            new ChangeActive(active, version)
+        );
+    }
 
     private static Task<HttpResponseMessage> BookAsync(
         HttpClient client,
         ScheduleAppointment request,
         string key
-    ) => SendAsync(client, HttpMethod.Post, "/api/appointments", request, key);
+    )
+    {
+        return SendAsync(client, HttpMethod.Post, "/api/appointments", request, key);
+    }
 
     private static async Task<HttpResponseMessage> SendAsync(
         HttpClient client,
@@ -243,9 +256,15 @@ public sealed class PatientArchiveHttpTests(PostgresFixture fixture) : IClassFix
         using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version.HasValue)
+        {
             request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 }

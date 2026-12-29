@@ -5,16 +5,22 @@ namespace GabineteFlow.Admin.Core.Services;
 
 public static class InstallationCompany
 {
-    public static OrganizationView? Resolve(IReadOnlyList<OrganizationView> companies) =>
-        SingleCompany(companies);
+    public static OrganizationView? Resolve(IReadOnlyList<OrganizationView> companies)
+    {
+        return SingleCompany(companies);
+    }
 
     public static AuthorizationOrganization? ResolveAuthorization(
         IReadOnlyList<AuthorizationOrganization> companies
-    ) => SingleCompany(companies);
+    )
+    {
+        return SingleCompany(companies);
+    }
 
     private static T? SingleCompany<T>(IReadOnlyList<T> companies)
-        where T : class =>
-        companies.Count switch
+        where T : class
+    {
+        return companies.Count switch
         {
             0 => null,
             1 => companies[0],
@@ -22,4 +28,5 @@ public static class InstallationCompany
                 "Esta instalação contém mais de uma empresa. Separe os dados por instalação antes de continuar."
             ),
         };
+    }
 }

@@ -3,8 +3,8 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Domain.Entities;
 
 /// <summary>
-/// Sessions granted to a patient by a till sale. The pack is a snapshot of what was bought: later
-/// changes to the template or article never rewrite it. Voided, never deleted.
+///     Sessions granted to a patient by a till sale. The pack is a snapshot of what was bought: later
+///     changes to the template or article never rewrite it. Voided, never deleted.
 /// </summary>
 public sealed class PatientSessionPack : ClinicEntity
 {
@@ -33,7 +33,10 @@ public sealed class PatientSessionPack : ClinicEntity
         Name = Rules.Text(name, MaxNameLength, "Pack");
         ServiceId = serviceId;
         if (grantedSessions < 1)
+        {
             throw new DomainException("O pack tem de conceder pelo menos uma sessão.");
+        }
+
         GrantedSessions = grantedSessions;
         RemainingSessions = grantedSessions;
         PurchasedAtUtc = purchasedAtUtc.ToUniversalTime();
@@ -48,6 +51,7 @@ public sealed class PatientSessionPack : ClinicEntity
 
     /// <summary>Service restriction snapshotted at purchase; null means any service of the clinic.</summary>
     public Guid? ServiceId { get; private set; }
+
     public int GrantedSessions { get; private set; }
     public int RemainingSessions { get; private set; }
     public int ConsumedSessions { get; private set; }
@@ -60,15 +64,27 @@ public sealed class PatientSessionPack : ClinicEntity
     public void Adjust(int delta)
     {
         if (VoidedAtUtc.HasValue)
+        {
             throw new ConflictException("Este pack foi anulado e já não pode ser ajustado.");
+        }
+
         if (delta == 0)
+        {
             throw new DomainException("O ajuste tem de alterar o saldo de sessões.");
+        }
+
         var remaining = RemainingSessions + delta;
         if (remaining < 0)
+        {
             throw new DomainException("O saldo de sessões não pode ficar negativo.");
+        }
+
         RemainingSessions = remaining;
         if (delta > 0)
+        {
             GrantedSessions += delta;
+        }
+
         Version++;
     }
 
@@ -76,7 +92,10 @@ public sealed class PatientSessionPack : ClinicEntity
     public void Void(DateTimeOffset at)
     {
         if (VoidedAtUtc.HasValue)
+        {
             throw new ConflictException("Este pack já foi anulado.");
+        }
+
         VoidedAtUtc = at.ToUniversalTime();
         RemainingSessions = 0;
         // Bumping the concurrency token makes any in-flight adjust lose with 412 instead of

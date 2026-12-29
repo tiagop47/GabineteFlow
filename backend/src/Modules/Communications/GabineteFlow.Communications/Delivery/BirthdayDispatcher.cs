@@ -14,16 +14,20 @@ internal static class BirthdaySchedule
 {
     public const string MessageType = "birthday";
 
-    public static bool Matches(DateOnly birthDate, DateOnly today) =>
-        birthDate <= today
-        && (
-            birthDate.Month == today.Month && birthDate.Day == today.Day
-            || birthDate.Month == 2
-                && birthDate.Day == 29
-                && !DateTime.IsLeapYear(today.Year)
-                && today.Month == 2
-                && today.Day == 28
-        );
+    public static bool Matches(DateOnly birthDate, DateOnly today)
+    {
+        return birthDate <= today
+            && (
+                (birthDate.Month == today.Month && birthDate.Day == today.Day)
+                || (
+                    birthDate.Month == 2
+                    && birthDate.Day == 29
+                    && !DateTime.IsLeapYear(today.Year)
+                    && today.Month == 2
+                    && today.Day == 28
+                )
+            );
+    }
 
     public static (DateOnly Day, DateTimeOffset Noon, DateTimeOffset End) Window(
         DateTimeOffset now,
@@ -34,7 +38,7 @@ internal static class BirthdaySchedule
         var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         return (
             day,
-            OutboxProcessor.LocalToUtc(day.ToDateTime(new(12, 0)), zone),
+            OutboxProcessor.LocalToUtc(day.ToDateTime(new TimeOnly(12, 0)), zone),
             OutboxProcessor.LocalToUtc(day.AddDays(1).ToDateTime(TimeOnly.MinValue), zone)
         );
     }
@@ -50,8 +54,10 @@ internal static class BirthdaySchedule
         return $"Parabens, {name}! A equipa de {SmsSegmentEstimator.ToGsm(clinicName)} deseja-lhe um feliz aniversario.";
     }
 
-    public static string Key(Guid organization, Guid patient, int year) =>
-        $"birthday:{organization:N}:{patient:N}:{year.ToString(CultureInfo.InvariantCulture)}";
+    public static string Key(Guid organization, Guid patient, int year)
+    {
+        return $"birthday:{organization:N}:{patient:N}:{year.ToString(CultureInfo.InvariantCulture)}";
+    }
 }
 
 /// <summary>Plans today's XD birthdays in the persistent outbox; never sends directly.</summary>
@@ -134,6 +140,7 @@ internal sealed partial class BirthdayDispatcher(
                 {
                     logger.LogError("Birthday planning failed ({ErrorType}).", ex.GetType().Name);
                 }
+
                 await Task.Delay(TimeSpan.FromMinutes(15), clock, stoppingToken);
             }
         }
@@ -164,6 +171,7 @@ internal sealed partial class BirthdayDispatcher(
                 );
             }
         }
+
         return total;
     }
 
@@ -188,7 +196,10 @@ internal sealed partial class BirthdayDispatcher(
                 ct
             );
             if (patients.Count == 0)
+            {
                 break;
+            }
+
             var pageContext = await LoadPageContextAsync(db, source, clinicContext, patients, ct);
             foreach (var patient in patients)
             {
@@ -198,14 +209,22 @@ internal sealed partial class BirthdayDispatcher(
                     IncrementCount(counts, skipReason);
                     continue;
                 }
+
                 if (await TryQueueBirthdayMessageAsync(db, candidate!, pageContext, counts, ct))
+                {
                     queued++;
+                }
             }
+
             if (patients.Count < pageSize)
+            {
                 break;
+            }
+
             // Keyset cursor on Id prevents concurrent inserts or deletes on earlier pages from skipping rows.
             afterId = patients[^1].Id;
         }
+
         return queued;
     }
 
@@ -219,7 +238,10 @@ internal sealed partial class BirthdayDispatcher(
     )
     {
         if (services.GetService<ISmsAccountSource>() is not { } accounts)
+        {
             return (true, null);
+        }
+
         try
         {
             return (true, await accounts.LoadAsync(organizationId, ct));
@@ -266,6 +288,7 @@ internal sealed partial class BirthdayDispatcher(
             );
             return false;
         }
+
         var licensing = services.GetRequiredService<ICommunicationsLicensing>();
         if (
             !await licensing.IsLicensedAsync(organizationId, ct)
@@ -275,6 +298,7 @@ internal sealed partial class BirthdayDispatcher(
             await ReportClinicResultAsync(db, clinicId, now, "Comunicações indisponíveis na subscrição.", ct);
             return false;
         }
+
         return true;
     }
 
@@ -288,7 +312,10 @@ internal sealed partial class BirthdayDispatcher(
     {
         var query = db.Set<Patient>().AsNoTracking().Where(x => x.OrganizationId == organizationId);
         if (afterId is { } lastId)
+        {
             query = query.Where(x => x.Id.CompareTo(lastId) > 0);
+        }
+
         return query
             .OrderBy(x => x.Id)
             .Take(pageSize)
@@ -404,7 +431,10 @@ internal sealed partial class BirthdayDispatcher(
     )
     {
         if (source is null || links.Count == 0)
+        {
             return null;
+        }
+
         try
         {
             return await source.ReadAsync(
@@ -431,21 +461,36 @@ internal sealed partial class BirthdayDispatcher(
     )
     {
         if (!patient.Active || patient.IsAnonymized)
+        {
             return (null, "Inativos");
+        }
 
         var (birthDate, link, dateSkipReason) = ResolvePatientBirthDate(clinicContext, pageContext, patient);
         if (dateSkipReason is not null)
+        {
             return (null, dateSkipReason);
+        }
+
         if (birthDate is null || birthDate > clinicContext.Window.Day)
+        {
             return (null, link is null ? "Sem data válida na ficha" : "Sem data XD válida");
+        }
+
         if (!BirthdaySchedule.Matches(birthDate.Value, clinicContext.Window.Day))
+        {
             return (null, "Aniversário noutro dia");
+        }
+
         if (pageContext.Preferences.TryGetValue(patient.Id, out var choice) && !choice.BirthdaySmsAllowed)
+        {
             return (null, "Recusas");
+        }
 
         var phone = TryNormalizeBirthdayPhone(patient.Phone);
         if (phone is null)
+        {
             return (null, "Sem telemóvel válido");
+        }
 
         var key = BirthdaySchedule.Key(
             clinicContext.OrganizationId,
@@ -453,12 +498,16 @@ internal sealed partial class BirthdayDispatcher(
             clinicContext.Window.Day.Year
         );
         if (pageContext.ExistingKeys.Contains(key))
+        {
             return (null, "Já agendados neste ano");
+        }
 
         var content = BirthdaySchedule.Content(patient.Name, clinicContext.ClinicName);
         var estimate = TryEstimateSms(content);
         if (estimate is null)
+        {
             return (null, "Texto SMS incompatível");
+        }
 
         var candidate = new BirthdayCandidate(
             clinicContext.ClinicId,
@@ -560,8 +609,9 @@ internal sealed partial class BirthdayDispatcher(
         DateTimeOffset now,
         string result,
         CancellationToken ct
-    ) =>
-        db.Set<CommunicationSettings>()
+    )
+    {
+        return db.Set<CommunicationSettings>()
             .Where(x => x.ClinicId == clinicId)
             .ExecuteUpdateAsync(
                 set =>
@@ -569,7 +619,10 @@ internal sealed partial class BirthdayDispatcher(
                         .SetProperty(x => x.BirthdayLastResult, result),
                 ct
             );
+    }
 
-    private static void IncrementCount(Dictionary<string, int> counts, string reason) =>
+    private static void IncrementCount(Dictionary<string, int> counts, string reason)
+    {
         counts[reason] = counts.GetValueOrDefault(reason) + 1;
+    }
 }

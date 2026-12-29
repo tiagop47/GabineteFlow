@@ -18,7 +18,7 @@ public sealed class XdArticleImportServiceTests
             .ThrowsAsync(new XdUnavailableException());
         await Assert.ThrowsAsync<XdUnavailableException>(() =>
             new XdArticleImportService(source.Object, repository.Object).ImportAsync(
-                new(Guid.NewGuid(), "actor"),
+                new ClinicContext(Guid.NewGuid(), "actor"),
                 default
             )
         );
@@ -36,7 +36,7 @@ public sealed class XdArticleImportServiceTests
             .ReturnsAsync(new XdArticleCatalog(Guid.NewGuid(), [], [], new HashSet<string>(), 0));
         await Assert.ThrowsAsync<XdUnavailableException>(() =>
             new XdArticleImportService(source.Object, repository.Object).ImportAsync(
-                new(Guid.NewGuid(), "actor"),
+                new ClinicContext(Guid.NewGuid(), "actor"),
                 default
             )
         );

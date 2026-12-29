@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
     <ItemGroup>
+        <ProjectReference Include="../GabineteFlow.Hosting/GabineteFlow.Hosting.csproj" />
         <ProjectReference Include="../../Modules/Admin/GabineteFlow.Admin.Core/GabineteFlow.Admin.Core.csproj" />
         <ProjectReference Include="../../Modules/Communications/GabineteFlow.Communications/GabineteFlow.Communications.csproj" />
         <PackageReference

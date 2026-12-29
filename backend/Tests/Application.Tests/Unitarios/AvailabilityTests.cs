@@ -5,8 +5,15 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 
 public sealed class AvailabilityTests
 {
-    private static PractitionerAvailability Create(params WeeklyWindow[] windows) =>
-        new(Guid.NewGuid(), Guid.NewGuid(), "Europe/Lisbon", new(true, windows, [], 0));
+    private static PractitionerAvailability Create(params WeeklyWindow[] windows)
+    {
+        return new PractitionerAvailability(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Europe/Lisbon",
+            new AvailabilityDefinition(true, windows, [], 0)
+        );
+    }
 
     [Theory]
     [InlineData("2030-01-07T09:00:00Z", "2030-01-07T10:00:00Z", true)]
@@ -18,7 +25,7 @@ public sealed class AvailabilityTests
     [InlineData("2026-07-06T08:00:00Z", "2026-07-06T09:00:00Z", true)]
     public void Uses_local_hours_and_checks_entire_interval(string from, string to, bool allowed)
     {
-        var schedule = Create(new(1, 9 * 60, 13 * 60), new(1, 14 * 60, 18 * 60));
+        var schedule = Create(new WeeklyWindow(1, 9 * 60, 13 * 60), new WeeklyWindow(1, 14 * 60, 18 * 60));
         Assert.Equal(allowed, schedule.Allows(DateTimeOffset.Parse(from), DateTimeOffset.Parse(to)));
     }
 
@@ -43,12 +50,17 @@ public sealed class AvailabilityTests
     [Fact]
     public void Adjacent_windows_allow_continuous_appointments_and_closed_dates_override_them()
     {
-        var schedule = Create(new(1, 540, 600), new(1, 600, 660));
+        var schedule = Create(new WeeklyWindow(1, 540, 600), new WeeklyWindow(1, 600, 660));
         var from = DateTimeOffset.Parse("2030-01-07T09:30:00Z");
         Assert.True(schedule.Allows(from, from.AddHours(1)));
-        schedule.Apply("Europe/Lisbon", new(true, schedule.Windows, [new(2030, 1, 7)], 1));
+        schedule.Apply(
+            "Europe/Lisbon",
+            new AvailabilityDefinition(true, schedule.Windows, [new DateOnly(2030, 1, 7)], 1)
+        );
         Assert.False(schedule.Allows(from, from.AddHours(1)));
-        Assert.Throws<StaleVersionException>(() => schedule.Apply("Europe/Lisbon", new(false, [], [], 1)));
+        Assert.Throws<StaleVersionException>(() =>
+            schedule.Apply("Europe/Lisbon", new AvailabilityDefinition(false, [], [], 1))
+        );
     }
 
     [Fact]
@@ -57,7 +69,9 @@ public sealed class AvailabilityTests
         var schedule = Create();
         var from = DateTimeOffset.Parse("2030-01-07T09:30:00Z");
         Assert.False(schedule.Allows(from, from.AddHours(1)));
-        Assert.Throws<DomainException>(() => Create(new(1, 540, 660), new(1, 600, 720)));
+        Assert.Throws<DomainException>(() =>
+            Create(new WeeklyWindow(1, 540, 660), new WeeklyWindow(1, 600, 720))
+        );
         Assert.Throws<DomainException>(() => Create(new WeeklyWindow(7, 540, 660)));
         Assert.Throws<DomainException>(() => Create(new WeeklyWindow(1, 600, 540)));
     }

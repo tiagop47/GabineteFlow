@@ -24,15 +24,21 @@ internal sealed class OutboxRetention(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (bool.TryParse(configuration["Retention:Enabled"], out var enabled) && !enabled)
+        {
             return;
+        }
+
         var configuredHours = configuration["Retention:IntervalHours"];
         // Timer durations are limited to just under 50 days.
         if (!int.TryParse(configuredHours, out var hours) || hours is < 1 or > 1193)
         {
             hours = 6;
             if (configuredHours is not null)
+            {
                 logger.LogWarning("Retention:IntervalHours invalid; using {Hours} hours.", hours);
+            }
         }
+
         var interval = TimeSpan.FromHours(hours);
         try
         {
@@ -43,7 +49,9 @@ internal sealed class OutboxRetention(
                 {
                     var removed = await RunOnceAsync(stoppingToken);
                     if (removed > 0)
+                    {
                         logger.LogInformation("Retenção: {Outbox} mensagens antigas removidas.", removed);
+                    }
                 }
                 catch (Exception ex)
                     when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
@@ -57,6 +65,7 @@ internal sealed class OutboxRetention(
                         interval
                     );
                 }
+
                 await Task.Delay(interval, clock, stoppingToken);
             }
         }
@@ -105,6 +114,7 @@ internal sealed class OutboxRetention(
                 .Take(Batch)
                 .ExecuteDeleteAsync(ct);
         } while (removed == Batch);
+
         return total;
     }
 
@@ -145,6 +155,7 @@ internal sealed class OutboxRetention(
                 .ExecuteDeleteAsync(ct);
             total += removed;
         } while (removed == Batch);
+
         return total;
     }
 
@@ -153,8 +164,9 @@ internal sealed class OutboxRetention(
         DateTimeOffset cutoff,
         DateTimeOffset birthdayCutoff,
         CancellationToken ct
-    ) =>
-        retained
+    )
+    {
+        return retained
             .Where(x =>
                 x.CreatedAt < cutoff
                 && (x.MessageType != BirthdaySchedule.MessageType || x.CreatedAt < birthdayCutoff)
@@ -169,7 +181,10 @@ internal sealed class OutboxRetention(
                         .SetProperty(x => x.LastError, (string?)null),
                 ct
             );
+    }
 
-    private int Days(string key, int fallback) =>
-        int.TryParse(configuration[key], out var value) && value >= 0 ? value : fallback;
+    private int Days(string key, int fallback)
+    {
+        return int.TryParse(configuration[key], out var value) && value >= 0 ? value : fallback;
+    }
 }

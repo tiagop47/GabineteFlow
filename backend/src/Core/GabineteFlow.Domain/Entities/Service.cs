@@ -35,6 +35,7 @@ public sealed class Service : ClinicEntity
 
     /// <summary>Specific machine required for the appointment.</summary>
     public Guid? EquipmentId { get; private set; }
+
     public bool OccupiesPractitioner { get; private set; } = true;
 
     public int Version { get; private set; } = 1;
@@ -43,6 +44,7 @@ public sealed class Service : ClinicEntity
 
     /// <summary>Plain text that may appear on the public homepage when the service is published online.</summary>
     public string? Description { get; private set; }
+
     public int DurationMinutes { get; private set; }
     public decimal Price { get; private set; }
     public bool Active { get; private set; } = true;
@@ -59,7 +61,10 @@ public sealed class Service : ClinicEntity
         decimal price,
         Guid? typeId,
         Guid? equipmentId = null
-    ) => Update(name, durationMinutes, price, typeId, equipmentId, Description);
+    )
+    {
+        Update(name, durationMinutes, price, typeId, equipmentId, Description);
+    }
 
     public void Update(
         string name,
@@ -104,10 +109,15 @@ public sealed class Service : ClinicEntity
     private static bool ValidateOccupancy(Guid? equipmentId, bool occupiesPractitioner)
     {
         if (!occupiesPractitioner && equipmentId is null)
+        {
             throw new DomainException("Selecione uma máquina para que o serviço ocupe só a máquina.");
+        }
+
         return occupiesPractitioner;
     }
 
-    private static string? ValidDescription(string? value) =>
-        Rules.PlainText(value, DescriptionMaxLength, "Descrição", multiline: true);
+    private static string? ValidDescription(string? value)
+    {
+        return Rules.PlainText(value, DescriptionMaxLength, "Descrição", true);
+    }
 }
