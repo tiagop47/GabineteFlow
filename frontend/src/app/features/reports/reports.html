@@ -438,7 +438,7 @@
       </h2>
       <p class="m-0 mt-1 text-sm">
         Diferença total (dinheiro + TPA + MB Way):
-        <strong>{{ res.totalDifference >= 0 ? '+' : '' }}{{ euros(res.totalDifference) }}</strong>
+        <strong>{{ signedEuros(res.totalDifference) }}</strong>
         · Operador: <strong>{{ session.operatorName(res.closedBy) }}</strong> · Registado a:
         <strong>{{ closedAtLabel(res.closedAt) }}</strong>
       </p>
@@ -471,7 +471,7 @@
             {{ euros(getXdMethodAmount('Dinheiro')) }}
           </td>
           <td class="num" data-label="Diferença de caixa">
-            <strong>{{ res.cashDifference >= 0 ? '+' : '' }}{{ euros(res.cashDifference) }}</strong>
+            <strong>{{ signedEuros(res.cashDifference) }}</strong>
           </td>
         </tr>
         <tr>
@@ -484,8 +484,7 @@
             {{ euros(getXdMethodAmount('Multibanco')) }}
           </td>
           <td class="num" data-label="Diferença de caixa">
-            {{ (res.countedCard - res.expectedCard) >= 0 ? '+' : '' }}{{ euros(res.countedCard -
-            res.expectedCard) }}
+            {{ signedEuros(res.countedCard - res.expectedCard) }}
           </td>
         </tr>
         <tr>
@@ -498,8 +497,7 @@
             {{ euros(getXdMethodAmount('MBWay')) }}
           </td>
           <td class="num" data-label="Diferença de caixa">
-            {{ (res.countedMbWay - res.expectedMbWay) >= 0 ? '+' : '' }}{{ euros(res.countedMbWay -
-            res.expectedMbWay) }}
+            {{ signedEuros(res.countedMbWay - res.expectedMbWay) }}
           </td>
         </tr>
         <tr class="total-row">
@@ -510,7 +508,7 @@
             {{ euros(res.reconciliation.xdTotal) }}
           </td>
           <td class="num" data-label="Diferença de caixa">
-            {{ res.totalDifference >= 0 ? '+' : '' }}{{ euros(res.totalDifference) }}
+            {{ signedEuros(res.totalDifference) }}
           </td>
         </tr>
       </tbody>

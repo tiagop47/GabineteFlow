@@ -339,6 +339,7 @@ export class OnlineBookingNewsEditor implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly session = inject(Session);
   private newsLoadSeq = 0;
+  private mutationSeq = 0;
 
   protected readonly statusMeta = NEWS_STATUS_META;
   protected readonly items = signal<OnlineBookingNewsItem[]>([]);
@@ -408,7 +409,7 @@ export class OnlineBookingNewsEditor implements OnInit {
       this.loaded.set(false);
       this.loadError.set(errorMessage(error));
     } finally {
-      if (this.isCurrentLoad(seq, epoch)) this.loading.set(false);
+      if (!this.destroyRef.destroyed && seq === this.newsLoadSeq) this.loading.set(false);
     }
   }
 
@@ -455,6 +456,7 @@ export class OnlineBookingNewsEditor implements OnInit {
     const body = this.form.controls.body.value.trim();
     const editing = this.editingItem();
     const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.busy.set(true);
     this.actionError.set(null);
     this.needsReload.set(false);
@@ -478,7 +480,7 @@ export class OnlineBookingNewsEditor implements OnInit {
       if (!this.isActiveContext(epoch)) return;
       this.handleMutationError(error);
     } finally {
-      if (this.isActiveContext(epoch)) this.busy.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
@@ -503,6 +505,7 @@ export class OnlineBookingNewsEditor implements OnInit {
   protected async publish(item: OnlineBookingNewsItem): Promise<void> {
     if (this.busy() || item.status === 'Published') return;
     const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.busy.set(true);
     this.actionError.set(null);
     this.needsReload.set(false);
@@ -517,13 +520,14 @@ export class OnlineBookingNewsEditor implements OnInit {
       if (!this.isActiveContext(epoch)) return;
       this.handleMutationError(error);
     } finally {
-      if (this.isActiveContext(epoch)) this.busy.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
   protected async withdraw(item: OnlineBookingNewsItem): Promise<void> {
     if (this.busy() || item.status !== 'Published') return;
     const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.busy.set(true);
     this.actionError.set(null);
     this.needsReload.set(false);
@@ -537,7 +541,7 @@ export class OnlineBookingNewsEditor implements OnInit {
       if (!this.isActiveContext(epoch)) return;
       this.handleMutationError(error);
     } finally {
-      if (this.isActiveContext(epoch)) this.busy.set(false);
+      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
