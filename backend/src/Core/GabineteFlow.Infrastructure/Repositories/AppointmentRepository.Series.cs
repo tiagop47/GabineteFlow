@@ -5,7 +5,6 @@ using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
 using GabineteFlow.Scheduling.Abstractions;
-using GabineteFlow.Scheduling.Services;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -14,23 +13,7 @@ namespace GabineteFlow.Infrastructure.Repositories;
 public sealed partial class AppointmentRepository
 {
     private const string SeriesOverlap = "Este horário sobrepõe-se a outro horário da série.";
-
-    public Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
-        ClinicContext context,
-        PreviewAppointmentSeriesRequest request,
-        CancellationToken ct
-    ) => PreviewAppointmentSeriesAsync(context, AppointmentApplication.PrepareSeries(request), ct);
-
-    public Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
-        ClinicContext context,
-        ScheduleAppointmentSeriesRequest request,
-        string key,
-        CancellationToken ct
-    )
-    {
-        var booking = AppointmentApplication.PrepareSeries(request, key);
-        return AddAppointmentSeriesAsync(context, booking.Plan, booking.Key, booking.Hash, ct);
-    }
+    private const string SeriesSlotUnavailable = "Horário indisponível.";
 
     public async Task<AppointmentSeriesPreviewResponse> PreviewAppointmentSeriesAsync(
         ClinicContext context,
@@ -85,7 +68,14 @@ public sealed partial class AppointmentRepository
             var reason =
                 conflict
                 ?? (overlaps[i] ? SeriesOverlap : null)
-                ?? await BookingConflictAsync(participants, start, end, cleanup, ct);
+                ?? await BookingConflictAsync(
+                    participants,
+                    start,
+                    end,
+                    cleanup,
+                    ct,
+                    access?.OwnAgendaOnly == true
+                );
             if (reason is not null)
                 slots[i] = new(i, start, end, "Conflict", reason);
             else if (schedule is not null && !schedule.Allows(start, end))
@@ -132,7 +122,8 @@ public sealed partial class AppointmentRepository
         DateTimeOffset start,
         DateTimeOffset end,
         int cleanup,
-        CancellationToken ct
+        CancellationToken ct,
+        bool ownAgendaOnly = false
     )
     {
         var (patient, service, practitioner, staff) = participants;
@@ -167,11 +158,16 @@ public sealed partial class AppointmentRepository
                         && x.EquipmentBusyUntilUtc > start
                 )
             )
+            // Own-agenda employees must not enumerate a patient's or machine's cross-clinic schedule.
             .Select(x =>
                 x.PatientId == patient.Id && x.StartsAt < end && x.EndsAt > start
-                    ? "Este cliente já tem outra marcação neste horário na organização."
+                    ? ownAgendaOnly
+                        ? SeriesSlotUnavailable
+                        : "Este cliente já tem outra marcação neste horário na organização."
                 : x.EquipmentId == service.EquipmentId && x.EquipmentBusyUntilUtc > start
-                    ? "A máquina deste serviço já está ocupada neste horário."
+                    ? ownAgendaOnly
+                        ? SeriesSlotUnavailable
+                        : "A máquina deste serviço já está ocupada neste horário."
                 : "O profissional já tem outra marcação neste horário."
             );
         if (service.OccupiesPractitioner && staff is not null)
@@ -196,9 +192,12 @@ public sealed partial class AppointmentRepository
         if (access?.OwnAgendaOnly == true && plan.PractitionerId != access.PractitionerId)
             throw new NotFoundException();
 
-        var keys = Enumerable.Range(0, plan.StartsAt.Count).Select(i => $"{key}#{i}").ToArray();
+        var keys = Enumerable
+            .Range(0, plan.StartsAt.Count)
+            .Select(i => $"series:{key}#{i}")
+            .ToArray();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.AdvisoryLockAsync($"{context.ClinicId}:{context.ActorId}:{key}", ct);
+        await db.Database.AdvisoryLockAsync($"series:{context.ClinicId}:{context.ActorId}:{key}", ct);
         var existing = await ReplaySeriesAsync(context, keys, hash, ct);
         if (existing is not null)
         {
@@ -242,12 +241,19 @@ public sealed partial class AppointmentRepository
             if (staff is not null)
                 appointment.AssignStaff(staff.OrganizationId, staff.Id);
             appointment.SetEquipmentCleanup(cleanup);
-            await ValidateNewAppointmentAsync(context.ClinicId, appointment, staff, ct);
             appointments[i] = appointment;
         }
+        await ValidateSeriesAsync(context, appointments, staff, ct);
+        var usualHours = await db
+            .PractitionerAvailability.AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.ClinicId == context.ClinicId && x.PractitionerId == plan.PractitionerId,
+                ct
+            );
         for (var i = 0; i < appointments.Length; i++)
         {
-            await AuditOutsideUsualHoursAsync(context, appointments[i], ct);
+            if (usualHours is not null && !usualHours.Allows(appointments[i].StartsAt, appointments[i].EndsAt))
+                Audit(context.ClinicId, context.ActorId, "Appointment.OutsideUsualHours", appointments[i].Id);
             StageNewAppointment(context, appointments[i], keys[i], hash);
         }
 
@@ -269,6 +275,32 @@ public sealed partial class AppointmentRepository
         return new(views, Replayed: false);
     }
 
+    // Same per-booking rules as ValidateNewAppointmentAsync, evaluated once for the whole series:
+    // team membership is shared, staff availability is checked in one batched candidate load.
+    private async Task ValidateSeriesAsync(
+        ClinicContext context,
+        IReadOnlyList<Appointment> appointments,
+        StaffMember? staff,
+        CancellationToken ct
+    )
+    {
+        if (
+            SessionOrganization.HasValue
+            && !await TeamPractitioners
+                .Active(db, context.ClinicId)
+                .AnyAsync(x => x.Id == appointments[0].PractitionerId, ct)
+        )
+            throw new NotFoundException();
+        foreach (var pending in appointments.Where(x => x.PendingApproval))
+        {
+            await ValidatePendingOnlineSlotAsync(context.ClinicId, pending, staff, ct);
+        }
+
+        var booked = appointments.Where(x => !x.PendingApproval).ToList();
+        if (staff is not null && booked.Count > 0 && booked.Any(x => x.BlocksPractitioner))
+            await StaffConcurrency.EnsureAvailableBatchAsync(db, booked, staff, ct);
+    }
+
     private async Task<CreatedAppointmentSeries?> ReplaySeriesAsync(
         ClinicContext context,
         string[] keys,
@@ -282,7 +314,7 @@ public sealed partial class AppointmentRepository
                 x.ClinicId == context.ClinicId && x.ActorId == context.ActorId && keys.Contains(x.Key)
             )
             .ToDictionaryAsync(x => x.Key, ct);
-        if (!records.ContainsKey(keys[0]))
+        if (records.Count == 0)
             return null;
         if (records.Count != keys.Length || records.Values.Any(record => record.RequestHash != hash))
             throw new ConflictException("Idempotency-Key já usada com dados diferentes.");

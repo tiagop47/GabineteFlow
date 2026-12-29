@@ -9,6 +9,7 @@ using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace GabineteFlow.Api.Controllers;
 
@@ -87,6 +88,7 @@ public sealed class AppointmentsController(
     }
 
     [HttpPost("series/preview")]
+    [EnableRateLimiting("appointment-series-preview")]
     [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
     public async Task<ActionResult<AppointmentSeriesPreviewResponse>> PreviewSeries(
         PreviewAppointmentSeriesRequest request,

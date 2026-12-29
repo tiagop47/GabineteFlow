@@ -112,7 +112,12 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
         string key
     )
     {
-        key = Rules.Text(key, 90, "Idempotency-Key");
+        // Series keys are namespaced per slot ("series:{key}#{i}") under the 100-char column limit.
+        key = Rules.Text(key, 88, "Idempotency-Key");
+        // Blank notes are the same intention as no notes: normalize before hashing and persisting.
+        var notes = string.IsNullOrWhiteSpace(request.AdministrativeNotes)
+            ? null
+            : request.AdministrativeNotes.Trim();
         var plan = ParseSeries(
             request.PatientId,
             request.ServiceId,
@@ -120,7 +125,7 @@ public sealed class AppointmentApplication(IAppointmentRepository store, TimePro
             request.StartsAt,
             request.DurationMinutes,
             request.ExpectedPrice,
-            request.AdministrativeNotes
+            notes
         );
         var canonical = new
         {

@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling.Availability;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -97,7 +100,7 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
         Assert.True(preview.CanCommit);
         Assert.Equal("Warning", preview.Slots[0].Status);
         Assert.Equal(45, preview.DurationMinutes);
-        var key = new string('s', 90);
+        var key = new string('s', 88);
         using var created = await CommitAsync(client, request, key);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         Assert.Equal("false", Assert.Single(created.Headers.GetValues("Idempotency-Replayed")));
@@ -152,7 +155,12 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
         var records = await db
             .IdempotencyRecords.Where(x => x.ClinicId == fixture.ClinicId && ids.Contains(x.AppointmentId))
             .ToDictionaryAsync(x => x.Key);
-        Assert.Equal(ids, Enumerable.Range(0, ids.Length).Select(i => records[$"{key}#{i}"].AppointmentId));
+        Assert.Equal(
+            ids,
+            Enumerable
+                .Range(0, ids.Length)
+                .Select(i => records[$"series:{key}#{i}"].AppointmentId)
+        );
         Assert.Single(records.Values.Select(x => x.RequestHash).Distinct());
         var audits = await db
             .AuditEntries.Where(x => x.ClinicId == fixture.ClinicId && ids.Contains(x.ResourceId))
@@ -249,6 +257,199 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
         Assert.Equal(HttpStatusCode.Forbidden, commit.StatusCode);
     }
 
+    [PostgresFact]
+    public async Task Blank_notes_replay_as_null_and_a_partial_key_collision_conflicts()
+    {
+        var seed = await SeedAsync();
+        using var client = await LoginAsync();
+        var key = Guid.NewGuid().ToString("N");
+        var request = seed.Request with
+        {
+            StartsAt = [At("09:00"), At("11:00")],
+            AdministrativeNotes = "   ",
+        };
+        using var created = await CommitAsync(client, request, key);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+
+        // Blank notes normalize to null before hashing: the same intention replays cleanly.
+        using var replay = await CommitAsync(client, request with { AdministrativeNotes = null }, key);
+        Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+        Assert.Equal("true", Assert.Single(replay.Headers.GetValues("Idempotency-Replayed")));
+
+        // A single booking squats on one slot key of the series namespace: any overlap with a
+        // stored series key must surface as an idempotency conflict, never a silent re-booking.
+        var seriesKey = Guid.NewGuid().ToString("N");
+        var squatted = $"series:{seriesKey}#1";
+        using var single = await OnlineBookingTests.Send(
+            client,
+            HttpMethod.Post,
+            "/api/appointments",
+            new ScheduleAppointment(
+                seed.Request.PatientId,
+                seed.Request.ServiceId,
+                seed.Request.PractitionerId,
+                At("15:00")
+            ),
+            squatted
+        );
+        Assert.Equal(HttpStatusCode.Created, single.StatusCode);
+
+        using var collision = await CommitAsync(
+            client,
+            seed.Request with { StartsAt = [At("09:00"), At("11:00")] },
+            seriesKey
+        );
+        Assert.Equal(HttpStatusCode.Conflict, collision.StatusCode);
+        var problem = await collision.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "Idempotency-Key já usada com dados diferentes.",
+            problem.GetProperty("title").GetString()
+        );
+    }
+
+    [PostgresFact]
+    public async Task Own_agenda_preview_redacts_cross_clinic_patient_conflicts()
+    {
+        var seed = await SeedAsync();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var organization = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == fixture.ClinicId)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            var clinic = new Clinic(Guid.NewGuid(), "Segundo gabinete");
+            var practitioner = new Practitioner(clinic.Id, "Colega do outro gabinete");
+            var service = new Service(clinic.Id, "Consulta", 30, 30);
+            var patient = await db.Patients.SingleAsync(x => x.Id == seed.Request.PatientId);
+            var appointment = Appointment.Schedule(
+                clinic.Id,
+                patient,
+                service,
+                practitioner,
+                DateTimeOffset.Parse(At("10:00")),
+                null,
+                null,
+                null
+            );
+            db.AddRange(clinic, new ClinicOrganization(clinic.Id, organization), practitioner, service, appointment);
+            await db.SaveChangesAsync();
+        }
+
+        var request = seed.Request with { StartsAt = [At("10:00")] };
+        using var admin = await LoginAsync();
+        var adminPreview = await PreviewAsync(admin, request);
+        var adminSlot = Assert.Single(adminPreview.Slots);
+        Assert.Equal("Conflict", adminSlot.Status);
+        Assert.Equal("Este cliente já tem outra marcação neste horário na organização.", adminSlot.Reason);
+
+        using var employee = await LoginAsync(seed.Username);
+        var employeePreview = await PreviewAsync(employee, request);
+        var employeeSlot = Assert.Single(employeePreview.Slots);
+        Assert.Equal("Conflict", employeeSlot.Status);
+        Assert.Equal("Horário indisponível.", employeeSlot.Reason);
+    }
+
+    [PostgresFact]
+    public async Task Series_commit_queues_one_confirmation_and_a_reminder_per_session()
+    {
+        var seed = await SeedAsync();
+        const string phone = "+351912345678";
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var now = DateTimeOffset.UtcNow;
+            var confirmation = new MessageTemplate(
+                fixture.ClinicId,
+                "Confirmação",
+                "sms",
+                null,
+                "Consulta confirmada para {{data_consulta}}",
+                now
+            );
+            var reminder = new MessageTemplate(
+                fixture.ClinicId,
+                "Lembrete",
+                "sms",
+                null,
+                "Lembrete da consulta de {{data_consulta}}",
+                now
+            );
+            var settings = new CommunicationSettings(fixture.ClinicId, now);
+            settings.Change(
+                true,
+                false,
+                "Gabinete",
+                confirmation.Id,
+                reminder.Id,
+                24,
+                null,
+                null,
+                null,
+                null,
+                now
+            );
+            db.AddRange(confirmation, reminder, settings);
+            await db.SaveChangesAsync();
+        }
+
+        await using var host = fixture.Factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Communications:Delivery:Mode", "Sandbox");
+            builder.UseSetting("USendit:Username", "test");
+            builder.UseSetting("USendit:Password", "test");
+            builder.UseSetting("USendit:CreditsPerSegmentPortugal", "1");
+            builder.UseSetting("USendit:CreditsPerSegmentInternational", "1");
+            builder.UseSetting("Communications:Limits:SmsCreditsPerOrganizationPerDay", "100");
+            builder.UseSetting("Communications:Limits:SmsCreditsPlatformPerDay", "100");
+            builder.UseSetting("Communications:AllowedRecipients:0", phone);
+        });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
+        );
+        using var login = await OnlineBookingTests.Send(
+            client,
+            HttpMethod.Post,
+            "/api/auth/login",
+            new { username = "admin", password = fixture.Password }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+
+        var request = seed.Request with { StartsAt = [At("14:00"), At("10:00"), At("12:00")] };
+        using var created = await CommitAsync(client, request, Guid.NewGuid().ToString("N"));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var result = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var appointmentIds = result
+            .GetProperty("appointments")
+            .EnumerateArray()
+            .Select(x => x.GetProperty("id").GetGuid())
+            .ToArray();
+
+        await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
+        var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var messages = await db
+            .Set<OutboxMessage>()
+            .AsNoTracking()
+            .Where(x => appointmentIds.Contains(x.AppointmentId!.Value))
+            .ToListAsync();
+        var confirmationMessages = messages
+            .Where(x => x.MessageType == AppointmentNotificationPlanner.Confirmation)
+            .ToList();
+        var reminderMessages = messages
+            .Where(x => x.MessageType == AppointmentNotificationPlanner.Reminder)
+            .ToList();
+        var confirmation = Assert.Single(confirmationMessages);
+        Assert.Equal(OutboxMessageStatus.Pending, confirmation.Status);
+        Assert.Equal(DateTimeOffset.Parse(At("10:00")), confirmation.AppointmentStartsAt!.Value);
+        Assert.Equal(3, reminderMessages.Count);
+        Assert.All(reminderMessages, x => Assert.Equal(OutboxMessageStatus.Pending, x.Status));
+        Assert.Equal(4, messages.Count);
+    }
+
     private sealed record Setup(
         ScheduleAppointmentSeriesRequest Request,
         Guid PlainService,
@@ -266,7 +467,12 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
             .ClinicOrganizations.Where(x => x.ClinicId == clinic)
             .Select(x => x.OrganizationId)
             .SingleAsync();
-        var patient = new Patient(organization, "Cliente da série", DateTimeOffset.UtcNow);
+        var patient = new Patient(
+            organization,
+            "Cliente da série",
+            DateTimeOffset.UtcNow,
+            phone: "912345678"
+        );
         var other = new Patient(organization, "Outro cliente", DateTimeOffset.UtcNow);
         var equipment = new Equipment(clinic, $"Laser {Guid.NewGuid():N}", cleanupMinutes: 10);
         var service = new Service(clinic, "Laser", 30, 40, equipmentId: equipment.Id);
