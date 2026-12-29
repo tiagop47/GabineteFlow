@@ -84,6 +84,7 @@ export class AppointmentDetailStore {
   private practitionersRequest = 0;
   private settlePackAttempt: { key: string; packId: string } | null = null;
   private lastAppointmentId = '';
+  private destroyed = false;
 
   readonly hasUncertainPayment = computed(() => this.paymentAttempt() !== null);
 
@@ -190,6 +191,9 @@ export class AppointmentDetailStore {
   });
 
   constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+    });
     const tick = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
       this.now.set(Date.now());
@@ -241,6 +245,7 @@ export class AppointmentDetailStore {
       this.settlePackResult.set(null);
       this.settlePackAttempt = null;
       this.notice.set(null);
+      this.busy.set(false);
       this.lastAppointmentId = id;
     }
     const subscription = this.api.appointment(id).subscribe({
@@ -329,6 +334,7 @@ export class AppointmentDetailStore {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) {
       return { ok: false };
     }
+    const targetId = this.data()!.appointment.id;
     this.busy.set(true);
     this.error.set('');
     this.notice.set(null);
@@ -337,15 +343,17 @@ export class AppointmentDetailStore {
       const appointment = await firstValueFrom(
         this.api.attendance(this.data()!.appointment, state),
       );
+      if (this.destroyed || this.appointmentId() !== targetId) return { ok: true };
       this.data.update((data) => (data ? { ...data, appointment } : data));
       onAnnounce?.(attendanceAnnouncements[state]);
       return { ok: true };
     } catch (err) {
+      if (this.destroyed || this.appointmentId() !== targetId) return { ok: false };
       const message = errorMessage(err);
       this.error.set(message);
       return { ok: false, error: message };
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed && this.appointmentId() === targetId) this.busy.set(false);
     }
   }
 
@@ -356,6 +364,7 @@ export class AppointmentDetailStore {
     if (!this.session.can('Appointments.Manage') || this.busy() || !this.data()) {
       return { ok: false };
     }
+    const targetId = this.data()!.appointment.id;
     this.busy.set(true);
     this.error.set('');
     this.notice.set(null);
@@ -364,6 +373,7 @@ export class AppointmentDetailStore {
       const appointment = await firstValueFrom(
         this.api.transition(this.data()!.appointment, action),
       );
+      if (this.destroyed || this.appointmentId() !== targetId) return { ok: true };
       this.data.update((data) => (data ? { ...data, appointment } : data));
       if (action === 'cancel') {
         this.settlePackResult.set(null);
@@ -373,11 +383,12 @@ export class AppointmentDetailStore {
       onAnnounce?.(actionAnnouncements[action]);
       return { ok: true };
     } catch (err) {
+      if (this.destroyed || this.appointmentId() !== targetId) return { ok: false };
       const message = errorMessage(err);
       this.error.set(message);
       return { ok: false, error: message };
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed && this.appointmentId() === targetId) this.busy.set(false);
     }
   }
 
@@ -413,7 +424,7 @@ export class AppointmentDetailStore {
           : this.api.reschedule(current, start, durationMinutes),
       );
       // The detail may have switched to another appointment while the request was in flight.
-      if (this.appointmentId() !== current.id) {
+      if (this.destroyed || this.appointmentId() !== current.id) {
         return { ok: true, changed: true };
       }
       this.data.update((data) => (data ? { ...data, appointment } : data));
@@ -423,11 +434,10 @@ export class AppointmentDetailStore {
       onAnnounce?.('Marcação reagendada.');
       return { ok: true, changed: true };
     } catch (err) {
-      if (
-        err instanceof HttpErrorResponse &&
-        err.status === 412 &&
-        current.id === this.appointmentId()
-      ) {
+      if (this.destroyed || this.appointmentId() !== current.id) {
+        return { ok: false, changed: false };
+      }
+      if (err instanceof HttpErrorResponse && err.status === 412) {
         this.rescheduleConflict.set('reload');
         this.reload();
         return { ok: false, changed: false };
@@ -436,7 +446,7 @@ export class AppointmentDetailStore {
       this.error.set(message);
       return { ok: false, changed: false, error: message };
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed && this.appointmentId() === current.id) this.busy.set(false);
     }
   }
 
@@ -451,18 +461,21 @@ export class AppointmentDetailStore {
     }
     const appt = this.data()?.appointment;
     if (!appt || this.data()?.payment || appt.paymentRecorded) return { ok: false };
+    const targetId = appt.id;
     this.busy.set(true);
     this.error.set('');
     try {
       const appointment = await firstValueFrom(this.api.settleFreeAppointment(appt));
+      if (this.destroyed || this.appointmentId() !== targetId) return { ok: true };
       this.data.update((data) => (data ? { ...data, appointment } : data));
       return { ok: true };
     } catch (err) {
+      if (this.destroyed || this.appointmentId() !== targetId) return { ok: false };
       const message = errorMessage(err);
       this.error.set(message);
       return { ok: false, error: message };
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed && this.appointmentId() === targetId) this.busy.set(false);
     }
   }
 
@@ -509,20 +522,23 @@ export class AppointmentDetailStore {
 
   async authorizeClinicalAccess(): Promise<{ ok: boolean; error?: string }> {
     if (this.session.ownAgendaOnly() || this.busy() || !this.data()) return { ok: false };
+    const targetId = this.data()!.appointment.id;
     this.busy.set(true);
     this.error.set('');
     try {
       const appointment = await firstValueFrom(
         this.api.authorizeClinicalAccess(this.data()!.appointment),
       );
+      if (this.destroyed || this.appointmentId() !== targetId) return { ok: true };
       this.data.update((data) => (data ? { ...data, appointment } : data));
       return { ok: true };
     } catch (err) {
+      if (this.destroyed || this.appointmentId() !== targetId) return { ok: false };
       const message = errorMessage(err);
       this.error.set(message);
       return { ok: false, error: message };
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed && this.appointmentId() === targetId) this.busy.set(false);
     }
   }
 
