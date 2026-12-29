@@ -7,15 +7,20 @@ using GabineteFlow.Domain.Commercial;
 
 namespace GabineteFlow.Admin.Core.Services;
 
-public sealed class SubscriptionAdminService(IAdminRepository repository, TimeProvider clock)
+public sealed class SubscriptionAdminService(
+    IAdminSubscriptionRepository subscriptions,
+    IAdminAuditRepository audit,
+    IAdminTransactionRunner transactions,
+    TimeProvider clock
+)
 {
     public async Task<SubscriptionView> GetSubscriptionAsync(Guid organizationId, CancellationToken ct)
     {
         var sub =
-            await repository.GetSubscriptionByOrganizationAsync(organizationId, ct)
+            await subscriptions.GetSubscriptionByOrganizationAsync(organizationId, ct)
             ?? throw new AdminNotFoundException("Subscrição não encontrada para esta organização.");
 
-        var modules = await repository.ListModulesAsync(sub.Id, ct);
+        var modules = await subscriptions.ListModulesAsync(sub.Id, ct);
         var now = clock.GetUtcNow();
 
         return new SubscriptionView(
@@ -48,18 +53,18 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
         CancellationToken ct
     )
     {
-        await repository.ExecuteInTransactionAsync(
+        await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var sub =
-                    await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
+                    await subscriptions.GetSubscriptionForUpdateAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
                 var now = clock.GetUtcNow();
                 sub.Suspend(request.Reason, now);
-                await repository.UpdateSubscriptionAsync(sub, ct);
+                await subscriptions.UpdateSubscriptionAsync(sub, ct);
 
-                await repository.AddAuditEntryAsync(
+                await audit.AddAuditEntryAsync(
                     new(
                         Guid.NewGuid(),
                         actorId,
@@ -83,18 +88,18 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
         CancellationToken ct
     )
     {
-        await repository.ExecuteInTransactionAsync(
+        await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var sub =
-                    await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
+                    await subscriptions.GetSubscriptionForUpdateAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
                 var now = clock.GetUtcNow();
                 sub.Reactivate(newPeriodEnd);
-                await repository.UpdateSubscriptionAsync(sub, ct);
+                await subscriptions.UpdateSubscriptionAsync(sub, ct);
 
-                await repository.AddAuditEntryAsync(
+                await audit.AddAuditEntryAsync(
                     new(
                         Guid.NewGuid(),
                         actorId,
@@ -127,14 +132,14 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
             ?? throw new AdminDomainException("Módulo comercial desconhecido.");
         request = request with { ModuleCode = definition.Code };
 
-        await repository.ExecuteInTransactionAsync(
+        await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var sub =
-                    await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
+                    await subscriptions.GetSubscriptionForUpdateAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
-                var modules = await repository.ListModulesAsync(sub.Id, ct);
+                var modules = await subscriptions.ListModulesAsync(sub.Id, ct);
                 var active = modules.Where(m => m.Active).Select(m => m.ModuleCode).ToArray();
                 if (definition.Dependencies.Any(dependency => !ModuleCatalog.IsLicensed(active, dependency)))
                     throw new AdminDomainException(
@@ -151,7 +156,7 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
                 if (existing is not null)
                 {
                     existing.Activate();
-                    await repository.UpdateModuleAsync(existing, ct);
+                    await subscriptions.UpdateModuleAsync(existing, ct);
                 }
                 else
                 {
@@ -163,10 +168,10 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
                         request.EstablishmentId,
                         now
                     );
-                    await repository.AddModuleAsync(newModule, ct);
+                    await subscriptions.AddModuleAsync(newModule, ct);
                 }
 
-                await repository.AddAuditEntryAsync(
+                await audit.AddAuditEntryAsync(
                     new(
                         Guid.NewGuid(),
                         actorId,
@@ -191,14 +196,14 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
         CancellationToken ct
     )
     {
-        await repository.ExecuteInTransactionAsync(
+        await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var sub =
-                    await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
+                    await subscriptions.GetSubscriptionForUpdateAsync(organizationId, ct)
                     ?? throw new AdminNotFoundException("Subscrição não encontrada.");
 
-                var modules = await repository.ListModulesAsync(sub.Id, ct);
+                var modules = await subscriptions.ListModulesAsync(sub.Id, ct);
                 var matching = modules
                     .Where(m =>
                         m.ModuleCode.Equals(moduleCode, StringComparison.OrdinalIgnoreCase)
@@ -222,10 +227,10 @@ public sealed class SubscriptionAdminService(IAdminRepository repository, TimePr
                     foreach (var existing in matching)
                     {
                         existing.Deactivate();
-                        await repository.UpdateModuleAsync(existing, ct);
+                        await subscriptions.UpdateModuleAsync(existing, ct);
                     }
 
-                    await repository.AddAuditEntryAsync(
+                    await audit.AddAuditEntryAsync(
                         new(
                             Guid.NewGuid(),
                             actorId,

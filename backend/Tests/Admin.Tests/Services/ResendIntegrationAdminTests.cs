@@ -21,7 +21,17 @@ public sealed class ResendIntegrationAdminTests
     private static IntegrationAdminService Service(
         InMemoryAdminRepository repository,
         IConfiguration? configuration = null
-    ) => new(repository, TimeProvider.System, secretProtection: Protection, configuration: configuration);
+    ) =>
+        new(
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
+            TimeProvider.System,
+            secretProtection: Protection,
+            configuration: configuration
+        );
 
     private static InMemoryAdminRepository RepositoryWithOrganization(out Guid organizationId)
     {

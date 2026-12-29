@@ -37,7 +37,14 @@ public sealed class LegacyMailgunIntegrationTests
             )
         );
 
-        var service = new IntegrationAdminService(repository, TimeProvider.System);
+        var service = new IntegrationAdminService(
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
+            TimeProvider.System
+        );
         var items = await service.ListIntegrationsAsync(default);
 
         var item = Assert.Single(items);

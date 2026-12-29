@@ -35,8 +35,16 @@ public sealed class USenditCompanySelectionTests
         var application = new AdminApplicationService(
             repository,
             TimeProvider.System,
-            new SubscriptionAdminService(repository, TimeProvider.System),
-            new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection)
+            new SubscriptionAdminService(repository, repository, repository, TimeProvider.System),
+            new IntegrationAdminService(
+                repository,
+                repository,
+                repository,
+                repository,
+                repository,
+                TimeProvider.System,
+                secretProtection: protection
+            )
         );
         var page = new IndexModel(new AdminReadService(repository, protection), application);
 
@@ -234,6 +242,10 @@ public sealed class USenditCompanySelectionTests
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
         var integrations = new IntegrationAdminService(
             repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -248,7 +260,7 @@ public sealed class USenditCompanySelectionTests
         var application = new AdminApplicationService(
             repository,
             TimeProvider.System,
-            new SubscriptionAdminService(repository, TimeProvider.System),
+            new SubscriptionAdminService(repository, repository, repository, TimeProvider.System),
             integrations
         );
         using var services = new ServiceCollection().AddLogging().BuildServiceProvider();
@@ -345,8 +357,16 @@ public sealed class USenditCompanySelectionTests
         var application = new AdminApplicationService(
             repository,
             TimeProvider.System,
-            new SubscriptionAdminService(repository, TimeProvider.System),
-            new IntegrationAdminService(repository, TimeProvider.System, secretProtection: protection)
+            new SubscriptionAdminService(repository, repository, repository, TimeProvider.System),
+            new IntegrationAdminService(
+                repository,
+                repository,
+                repository,
+                repository,
+                repository,
+                TimeProvider.System,
+                secretProtection: protection
+            )
         );
         var context = new DefaultHttpContext();
         return new IndexModel(new AdminReadService(repository, protection), application)
