@@ -95,16 +95,17 @@
 } @if (opening(); as status) { @if (!status.opened && selectedDate() === status.date) {
 <div class="opening-banner" role="status">
   <span>
-    A caixa de hoje ainda não foi aberta. @if (status.lastCloseDate) { O último fecho contou {{
-    euros(status.suggestedAmount!) }}. }
+    A caixa de hoje ainda não foi aberta. @if (status.lastCloseDate &&
+    status.suggestedAmount != null) { O último fecho contou {{ euros(status.suggestedAmount) }}. }
   </span>
   <button type="button" gfButton variant="primary" (click)="startOpening(status)">
     Abrir caixa
   </button>
 </div>
-} @if (status.opened && status.difference && selectedDate() === status.date) {
+} @if (status.opened && status.difference != null && status.difference !== 0 &&
+selectedDate() === status.date) {
 <gf-alert tone="warning" class="mb-4">
-  A abertura de hoje difere {{ euros(status.difference!) }} do último fecho.
+  A abertura de hoje difere {{ euros(status.difference) }} do último fecho.
 </gf-alert>
 } } @if (movementRecoveryUnreadable()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
@@ -682,8 +683,8 @@
 <gf-dialog title="Abrir caixa" [busy]="busy()" (closed)="requestCloseOpening()">
   @if (status.opened) {
   <gf-alert tone="success">
-    A caixa já está aberta. @if ((status.openedAmount ?? null) !== null) { Valor registado: {{
-    euros(status.openedAmount!) }}. } @else { A abertura foi registada como fundo de caixa. }
+    A caixa já está aberta. @if (status.openedAmount != null) { Valor registado: {{
+    euros(status.openedAmount) }}. } @else { A abertura foi registada como fundo de caixa. }
   </gf-alert>
   <div
     class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
@@ -702,11 +703,12 @@
   <form (ngSubmit)="confirmOpening()">
     <p>Dia da caixa: {{ dateLabel(status.date) }}.</p>
     @if (status.lastCloseDate) {
+    @if (status.suggestedAmount != null) {
     <p>
       Último fecho, a {{ dateLabel(status.lastCloseDate) }}: contados {{
-      euros(status.suggestedAmount!) }}.
+      euros(status.suggestedAmount) }}.
     </p>
-    } @else {
+    } } @else {
     <p>Ainda não há nenhum fecho anterior. Indique o dinheiro que está na gaveta.</p>
     } @if (status.movementsSinceLastClose) {
     <gf-alert tone="warning" class="mb-4">

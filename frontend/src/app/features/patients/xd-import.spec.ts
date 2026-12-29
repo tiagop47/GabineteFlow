@@ -88,6 +88,29 @@ describe('XdImport pesquisa', () => {
     expect(fixture.nativeElement.textContent).not.toContain('Resultado Antigo');
   });
 
+  it('ignora a resposta da pesquisa quando o contexto muda antes de chegar', async () => {
+    vi.useFakeTimers();
+    const pending = new Subject<XdCustomer[]>();
+    const xdCustomers = vi.fn(() => pending.asObservable());
+    const fixture = create({ xdCustomers, importPatient: vi.fn() });
+    const component = fixture.componentInstance;
+
+    component['query'].setValue('ana');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(xdCustomers).toHaveBeenCalledExactlyOnceWith('ana');
+
+    TestBed.inject(Session).bumpContextEpoch();
+    pending.next([{ ...customer, name: 'Resultado de outro contexto' }]);
+    pending.complete();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+
+    expect(component['customers']()).toEqual([]);
+    expect(component['loading']()).toBe(true);
+    expect(component['error']()).toBe('');
+    expect(fixture.nativeElement.textContent).not.toContain('Resultado de outro contexto');
+  });
+
   it('mostra o erro da pesquisa e limpa o estado de carregamento', async () => {
     vi.useFakeTimers();
     const xdCustomers = vi.fn(() =>

@@ -61,6 +61,8 @@ export class SettingsPractitionersSection {
   protected readonly showQuickPractitionerType = signal(false);
   protected readonly newPractitionerTypeName = signal('');
   protected readonly savingQuickType = signal(false);
+  private quickTypeSeq = 0;
+  private practitionerSaveSeq = 0;
 
   protected readonly practitioners = new PagedList((query, page, size) =>
     this.session.user()?.organizationId
@@ -103,6 +105,7 @@ export class SettingsPractitionersSection {
   protected async addQuickPractitionerType(): Promise<void> {
     const name = this.newPractitionerTypeName().trim();
     if (!name || this.savingQuickType()) return;
+    const seq = ++this.quickTypeSeq;
     this.savingQuickType.set(true);
     const epoch = this.session.contextEpoch();
     try {
@@ -119,7 +122,9 @@ export class SettingsPractitionersSection {
     } catch (error) {
       if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      if (this.isActiveContext(epoch)) this.savingQuickType.set(false);
+      if (!this.destroyRef.destroyed && seq === this.quickTypeSeq) {
+        this.savingQuickType.set(false);
+      }
     }
   }
 
@@ -140,6 +145,7 @@ export class SettingsPractitionersSection {
     }
     this.practitionerForm.markAllAsTouched();
     if (this.practitionerForm.invalid || this.savingPractitioner()) return;
+    const seq = ++this.practitionerSaveSeq;
     this.savingPractitioner.set(true);
     this.practitionersError.set('');
     this.practitionersErrorRef.set(null);
@@ -166,7 +172,9 @@ export class SettingsPractitionersSection {
     } catch (error) {
       if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      if (this.isActiveContext(epoch)) this.savingPractitioner.set(false);
+      if (!this.destroyRef.destroyed && seq === this.practitionerSaveSeq) {
+        this.savingPractitioner.set(false);
+      }
     }
   }
 

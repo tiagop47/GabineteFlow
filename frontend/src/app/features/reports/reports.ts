@@ -153,6 +153,11 @@ export class Reports {
 
   protected readonly euros = euros;
 
+  protected signedEuros(value: number): string {
+    const clean = Math.abs(value) < 0.005 ? 0 : value;
+    return `${clean >= 0 ? '+' : ''}${euros(clean)}`;
+  }
+
   protected closedAtLabel(instant: string): string {
     const zone = this.session.timeZone();
     const date = localDate(instant, zone).split('-').reverse().join('/');
