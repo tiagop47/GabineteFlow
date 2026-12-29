@@ -114,6 +114,7 @@ export class Sales implements OnInit, PosDraft {
   protected readonly unreadableRecoveryKey = this.sales.unreadableRecoveryKey;
   protected readonly recoveryNote = this.sales.recoveryNote;
   protected readonly recoveryMismatch = this.sales.recoveryMismatch;
+  protected readonly recoveryRejectedNotFound = this.sales.recoveryRejectedNotFound;
   protected readonly confirmingDiscardMismatch = this.sales.confirmingDiscardMismatch;
   protected readonly preselectNotice = this.sales.preselectNotice;
   protected readonly recoveryAction = this.sales.recoveryAction;

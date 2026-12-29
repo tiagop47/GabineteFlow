@@ -91,6 +91,7 @@ export class SalesStore {
   readonly unreadableRecoveryKey = signal<string | null>(null);
   readonly recoveryNote = signal('');
   readonly recoveryMismatch = signal<Sale | null>(null);
+  readonly recoveryRejectedNotFound = signal(false);
   readonly confirmingDiscardMismatch = signal(false);
   readonly preselectNotice = signal('');
   readonly recoveryAction = signal<'verifying' | 'retrying' | null>(null);
@@ -511,7 +512,8 @@ export class SalesStore {
   }
 
   requestDiscardMismatch(): void {
-    if (this.recoveryMismatch() && this.pending()) this.confirmingDiscardMismatch.set(true);
+    if ((this.recoveryMismatch() || this.recoveryRejectedNotFound()) && this.pending())
+      this.confirmingDiscardMismatch.set(true);
   }
 
   cancelDiscardMismatch(): void {
@@ -520,17 +522,19 @@ export class SalesStore {
 
   discardMismatchedAttempt(): void {
     const pending = this.pending();
-    if (!this.recoveryMismatch() || !pending) return;
+    if ((!this.recoveryMismatch() && !this.recoveryRejectedNotFound()) || !pending) return;
     this.clearAttempt(pending.key);
     this.saleKey = crypto.randomUUID();
     this.paymentError.set('');
     this.recoveryNote.set('');
+    this.recoveryRejectedNotFound.set(false);
     this.confirmingDiscardMismatch.set(false);
   }
 
   restoreAttempt(): void {
     const context = this.context();
     if (!context) return;
+    this.recoveryRejectedNotFound.set(false);
     try {
       const attempt = this.recoveryStore.read(context.userId, context.clinicId);
       if (attempt) {
@@ -618,6 +622,7 @@ export class SalesStore {
     this.busy.set(true);
     this.recoveryAction.set('retrying');
     this.paymentError.set('');
+    this.recoveryRejectedNotFound.set(false);
     try {
       const sale = await firstValueFrom(this.api.sell(attempt.body, attempt.key));
       this.confirm(sale, attempt.key);
@@ -633,14 +638,17 @@ export class SalesStore {
 
   private async settle(error: unknown, retry: boolean): Promise<void> {
     if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
+    const rejectedByServer =
+      error instanceof HttpErrorResponse &&
+      (error.status === 409 || definitelyRejected(error));
     const cashDayClosed =
       error instanceof HttpErrorResponse &&
       error.status === 409 &&
       error.error?.code === 'SalesCashDayClosed';
-    if (definitelyRejected(error) || (cashDayClosed && !retry)) {
+    if (!retry && (definitelyRejected(error) || cashDayClosed)) {
       // A rejection can rule out this request only. A previous request may still commit.
       const attempt = this.pending();
-      if (!retry && attempt) {
+      if (attempt) {
         this.clearAttempt(attempt.key);
         this.saleKey = crypto.randomUUID();
       }
@@ -651,16 +659,21 @@ export class SalesStore {
       const message = errorMessage(error);
       await this.verify(
         cashDayClosed ? message : `Não foi possível confirmar o registo da venda. ${message}`,
+        rejectedByServer,
       );
+      return;
+    }
+    if (retry && definitelyRejected(error)) {
+      await this.verify(errorMessage(error), true);
       return;
     }
     this.paymentError.set(
       'Não foi possível confirmar o registo da venda. Verifique antes de repetir.',
     );
-    await this.verify();
+    await this.verify(undefined, false);
   }
 
-  private async verify(conflictMessage?: string): Promise<void> {
+  private async verify(conflictMessage?: string, rejectedByServer = false): Promise<void> {
     const pending = this.pending();
     const key = pending?.key ?? this.unreadableRecoveryKey();
     if (!key) return;
@@ -671,6 +684,7 @@ export class SalesStore {
     try {
       const sale = await firstValueFrom(this.api.saleByKey(key));
       if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
+      this.recoveryRejectedNotFound.set(false);
       // A readable attempt must match the recorded sale before it can be confirmed;
       // a mismatch stays frozen so the operator can check the real sale first.
       if (pending && !this.saleMatchesAttempt(sale, pending)) {
@@ -687,6 +701,16 @@ export class SalesStore {
     } catch (error) {
       if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
       if (conflictMessage) this.paymentError.set(conflictMessage);
+      // A definite server rejection plus a 404 lookup means nothing was written:
+      // the frozen attempt can be discarded. Uncertain outcomes keep the safe flow.
+      if (
+        rejectedByServer &&
+        !this.recoveryUnreadable() &&
+        error instanceof HttpErrorResponse &&
+        error.status === 404
+      ) {
+        this.recoveryRejectedNotFound.set(true);
+      }
       this.showLookupResult(error);
     }
   }
@@ -724,6 +748,7 @@ export class SalesStore {
     if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
     this.clearAttempt(key);
     this.recoveryMismatch.set(null);
+    this.recoveryRejectedNotFound.set(false);
     this.confirmingDiscardMismatch.set(false);
     if (this.destroyed) return;
     this.ticket.set(sale);
@@ -753,6 +778,7 @@ export class SalesStore {
       this.recoveryUnreadable.set(false);
       this.recoveryContext = null;
       this.recoveryMismatch.set(null);
+      this.recoveryRejectedNotFound.set(false);
       this.confirmingDiscardMismatch.set(false);
     }
   }
