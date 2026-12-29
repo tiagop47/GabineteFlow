@@ -95,15 +95,16 @@
 } @if (opening(); as status) { @if (!status.opened && selectedDate() === status.date) {
 <div class="opening-banner" role="status">
   <span>
-    A caixa de hoje ainda não foi aberta. @if (status.lastCloseDate &&
-    status.suggestedAmount != null) { O último fecho contou {{ euros(status.suggestedAmount) }}. }
+    A caixa de hoje ainda não foi aberta. @if (status.lastCloseDate && status.suggestedAmount !==
+    null && status.suggestedAmount !== undefined) { O último fecho contou {{
+    euros(status.suggestedAmount) }}. }
   </span>
   <button type="button" gfButton variant="primary" (click)="startOpening(status)">
     Abrir caixa
   </button>
 </div>
-} @if (status.opened && status.difference != null && status.difference !== 0 &&
-selectedDate() === status.date) {
+} @if (status.opened && status.difference !== null && status.difference !== undefined &&
+status.difference !== 0 && selectedDate() === status.date) {
 <gf-alert tone="warning" class="mb-4">
   A abertura de hoje difere {{ euros(status.difference) }} do último fecho.
 </gf-alert>
@@ -683,8 +684,9 @@ selectedDate() === status.date) {
 <gf-dialog title="Abrir caixa" [busy]="busy()" (closed)="requestCloseOpening()">
   @if (status.opened) {
   <gf-alert tone="success">
-    A caixa já está aberta. @if (status.openedAmount != null) { Valor registado: {{
-    euros(status.openedAmount) }}. } @else { A abertura foi registada como fundo de caixa. }
+    A caixa já está aberta. @if (status.openedAmount !== null && status.openedAmount !== undefined)
+    { Valor registado: {{ euros(status.openedAmount) }}. } @else { A abertura foi registada como
+    fundo de caixa. }
   </gf-alert>
   <div
     class="mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
@@ -702,8 +704,8 @@ selectedDate() === status.date) {
   } @else {
   <form (ngSubmit)="confirmOpening()">
     <p>Dia da caixa: {{ dateLabel(status.date) }}.</p>
-    @if (status.lastCloseDate) {
-    @if (status.suggestedAmount != null) {
+    @if (status.lastCloseDate) { @if (status.suggestedAmount !== null && status.suggestedAmount !==
+    undefined) {
     <p>
       Último fecho, a {{ dateLabel(status.lastCloseDate) }}: contados {{
       euros(status.suggestedAmount) }}.
