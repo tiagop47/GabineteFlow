@@ -38,19 +38,19 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex: '^(\\.\\./)+features(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*features(/|$)',
               message: 'Layer violation: core/ must never import from features/.',
             },
             {
-              regex: '^(\\.\\./)+layout(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*layout(/|$)',
               message: 'Layer violation: core/ must never import from layout/.',
             },
             {
-              regex: '^(\\.\\./)+shared(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*shared(/|$)',
               message: 'Layer violation: core/ must never import from shared/.',
             },
             {
-              regex: '^(\\.\\./)+domain(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*domain(/|$)',
               message: 'Layer violation: core/ must never import from domain/.',
             },
           ],
@@ -67,11 +67,11 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex: '^(\\.\\./)+features(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*features(/|$)',
               message: 'Layer violation: layout/ must never import from features/.',
             },
             {
-              regex: '^(\\.\\./)+domain(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*domain(/|$)',
               message: 'Layer violation: layout/ must never import from domain/.',
             },
           ],
@@ -88,7 +88,7 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex: '^(\\.\\./)+(features|layout)(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*(features|layout)(/|$)',
               message: 'Layer violation: domain/ must never import from features/ or layout/.',
             },
           ],
@@ -105,15 +105,15 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex: '^(\\.\\./)+domain(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*domain(/|$)',
               message: 'Layer violation: shared/ must never import from domain/.',
             },
             {
-              regex: '^(\\.\\./)+features(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*features(/|$)',
               message: 'Layer violation: shared/ must never import from features/.',
             },
             {
-              regex: '^(\\.\\./)+layout(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*layout(/|$)',
               message: 'Layer violation: shared/ must never import from layout/.',
             },
           ],
@@ -130,7 +130,7 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex: '^(\\.\\./)+(core|domain|layout|features|dialog)(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*(core|domain|layout|features|dialog)(/|$)',
               message: 'Layer violation: shared/ui/ primitives must stay domain-agnostic.',
             },
           ],
@@ -147,7 +147,7 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex: '^(\\.\\./)+layout(/|$)',
+              regex: '^(\\.\\./)+(\\.\\/)*layout(/|$)',
               message: 'Layer violation: features/ must never import from layout/.',
             },
           ],

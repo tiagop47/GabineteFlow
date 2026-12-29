@@ -165,6 +165,20 @@ export class TeamMemberPanel {
       }
       if (current.id !== this.lastMemberId) this.syncFromSelection(current, true);
     });
+    // A context switch invalidates every pending confirmation and drops any shown temporary password.
+    let firstEpochRun = true;
+    effect(() => {
+      this.session.contextEpoch();
+      if (firstEpochRun) {
+        firstEpochRun = false;
+        return;
+      }
+      this.revoking.set(null);
+      this.resetting.set(null);
+      this.removing.set(null);
+      this.deactivating.set(null);
+      this.reset.set(null);
+    });
   }
 
   /** Synchronizes the form when the parent selects a member (including re-clicking the same row). */
@@ -427,8 +441,9 @@ export class TeamMemberPanel {
       await firstValueFrom(this.api.revoke(pending.member, pending.assignment));
       // Snapshot before emitting: clearing the selection makes the target inactive.
       const active = this.isActiveTarget(pending.member.id, epoch);
+      // A stale success still closes the confirmation: the write did happen server-side.
+      if (!this.destroyRef.destroyed) this.revoking.set(null);
       if (active) {
-        this.revoking.set(null);
         this.selectionCleared.emit();
         await this.reloadMembers()(false);
         if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
@@ -462,9 +477,11 @@ export class TeamMemberPanel {
       const { temporaryPassword } = await firstValueFrom(this.api.resetPassword(member.id));
       // The temporary password is shown once: it is delivered even if the selection moved on,
       // but never after the context changed or the panel was destroyed.
-      if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
+      if (!this.destroyRef.destroyed) {
         this.resetting.set(null);
-        this.reset.set({ name: member.name, password: temporaryPassword });
+        if (this.session.contextEpoch() === epoch) {
+          this.reset.set({ name: member.name, password: temporaryPassword });
+        }
       }
     } catch (e) {
       // The dialog stays open with the failure inline: nothing was reset, nothing is hidden.
@@ -493,8 +510,8 @@ export class TeamMemberPanel {
       await firstValueFrom(this.api.delete(member.id));
       // Snapshot before emitting: clearing the selection makes the target inactive.
       const active = this.isActiveTarget(member.id, epoch);
+      if (!this.destroyRef.destroyed) this.removing.set(null);
       if (active) {
-        this.removing.set(null);
         this.selectionCleared.emit();
         await this.reloadMembers()(true);
         if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
