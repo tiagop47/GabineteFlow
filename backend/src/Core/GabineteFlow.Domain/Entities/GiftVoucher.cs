@@ -84,13 +84,18 @@ public sealed class GiftVoucher : ClinicEntity
     public string IdempotencyKey { get; private set; } = "";
     public int Version { get; private set; } = 1;
 
-    /// <summary>Human-readable state at an instant; the order is voided, expired, redeemed, active.</summary>
+    /// <summary>Human-readable state at an instant; the order is voided, redeemed, expired, active.</summary>
     public string StatusAt(DateTimeOffset now)
     {
         var at = now.ToUniversalTime();
-        if (VoidedAtUtc is not null)
+        if (VoidedAtUtc.HasValue)
         {
             return "Voided";
+        }
+
+        if (RemainingAmount == 0)
+        {
+            return "Redeemed";
         }
 
         if (ExpiresAtUtc is { } expiry && expiry <= at)
@@ -98,7 +103,7 @@ public sealed class GiftVoucher : ClinicEntity
             return "Expired";
         }
 
-        return RemainingAmount == 0 ? "Redeemed" : "Active";
+        return "Active";
     }
 
     public void Redeem(decimal amount, DateTimeOffset now)
@@ -114,18 +119,22 @@ public sealed class GiftVoucher : ClinicEntity
             throw new ConflictException("O vale expirou e já não pode ser resgatado.");
         }
 
-        var value = decimal.Round(amount, 2);
-        if (value <= 0)
+        if (amount <= 0)
         {
             throw new DomainException("O valor a resgatar tem de ser superior a zero.");
         }
 
-        if (value > RemainingAmount)
+        if (decimal.Round(amount, 2) != amount)
+        {
+            throw new DomainException("Indique um valor com no máximo 2 casas decimais.");
+        }
+
+        if (amount > RemainingAmount)
         {
             throw new ConflictException("O valor a resgatar ultrapassa o saldo disponível do vale.");
         }
 
-        RemainingAmount = decimal.Round(RemainingAmount - value, 2);
+        RemainingAmount = decimal.Round(RemainingAmount - amount, 2);
         Version++;
     }
 
@@ -141,7 +150,13 @@ public sealed class GiftVoucher : ClinicEntity
             throw new ConflictException("Não é possível anular um vale que já teve resgates.");
         }
 
-        VoidedAtUtc = now.ToUniversalTime();
+        var at = now.ToUniversalTime();
+        if (ExpiresAtUtc.HasValue && ExpiresAtUtc.Value <= at)
+        {
+            throw new ConflictException("Não é possível anular um vale expirado.");
+        }
+
+        VoidedAtUtc = at;
         VoidedBy = Rules.Text(actor, 450, "Utilizador");
         VoidReason = Rules.Text(reason, MaxVoidReasonLength, "Motivo");
         RemainingAmount = 0;

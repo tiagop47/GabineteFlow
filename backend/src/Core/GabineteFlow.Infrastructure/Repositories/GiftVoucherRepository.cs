@@ -21,6 +21,8 @@ public sealed class GiftVoucherRepository(
     private const int MaxCodeAttempts = 3;
     private readonly ClinicOrganizationScope scope = new(db, caller);
 
+    private Guid? SessionOrganization => scope.SessionOrganization;
+
     private static readonly HashSet<string> Statuses = new(StringComparer.Ordinal)
     {
         "Active",
@@ -50,19 +52,26 @@ public sealed class GiftVoucherRepository(
         }
 
         var term = query?.Trim();
-        IQueryable<GiftVoucher> vouchers = db.GiftVouchers.AsNoTracking().Where(x => x.ClinicId == clinicId);
+        IQueryable<GiftVoucher> vouchers = db
+            .GiftVouchers.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinicId
+                && (
+                    SessionOrganization == null
+                    || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                )
+            );
         if (statusFilter is not null)
         {
             vouchers = statusFilter switch
             {
                 "Voided" => vouchers.Where(x => x.VoidedAtUtc != null),
+                "Redeemed" => vouchers.Where(x => x.VoidedAtUtc == null && x.RemainingAmount == 0),
                 "Expired" => vouchers.Where(x =>
-                    x.VoidedAtUtc == null && x.ExpiresAtUtc != null && x.ExpiresAtUtc <= now
-                ),
-                "Redeemed" => vouchers.Where(x =>
                     x.VoidedAtUtc == null
-                    && x.RemainingAmount == 0
-                    && (x.ExpiresAtUtc == null || x.ExpiresAtUtc > now)
+                    && x.RemainingAmount > 0
+                    && x.ExpiresAtUtc != null
+                    && x.ExpiresAtUtc <= now
                 ),
                 _ => vouchers.Where(x =>
                     x.VoidedAtUtc == null
@@ -74,12 +83,38 @@ public sealed class GiftVoucherRepository(
 
         if (!string.IsNullOrEmpty(term))
         {
-            var pattern = $"%{term}%";
+            var escaped = term.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            var pattern = $"%{escaped}%";
             vouchers = vouchers.Where(x =>
-                EF.Functions.ILike(x.Code, pattern)
-                || (x.RecipientName != null && EF.Functions.ILike(x.RecipientName, pattern))
-                || (x.BuyerName != null && EF.Functions.ILike(x.BuyerName, pattern))
-                || (x.Notes != null && EF.Functions.ILike(x.Notes, pattern))
+                EF.Functions.ILike(
+                    ApplicationDbContext.Unaccent(x.Code),
+                    ApplicationDbContext.Unaccent(pattern),
+                    "\\"
+                )
+                || (
+                    x.RecipientName != null
+                    && EF.Functions.ILike(
+                        ApplicationDbContext.Unaccent(x.RecipientName),
+                        ApplicationDbContext.Unaccent(pattern),
+                        "\\"
+                    )
+                )
+                || (
+                    x.BuyerName != null
+                    && EF.Functions.ILike(
+                        ApplicationDbContext.Unaccent(x.BuyerName),
+                        ApplicationDbContext.Unaccent(pattern),
+                        "\\"
+                    )
+                )
+                || (
+                    x.Notes != null
+                    && EF.Functions.ILike(
+                        ApplicationDbContext.Unaccent(x.Notes),
+                        ApplicationDbContext.Unaccent(pattern),
+                        "\\"
+                    )
+                )
             );
         }
 
@@ -99,7 +134,16 @@ public sealed class GiftVoucherRepository(
         var voucher =
             await db
                 .GiftVouchers.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.ClinicId == clinicId && x.Code == normalized, ct)
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.ClinicId == clinicId
+                        && x.Code == normalized
+                        && (
+                            SessionOrganization == null
+                            || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                        ),
+                    ct
+                )
             ?? throw new NotFoundException();
         return await ViewAsync(clinicId, voucher.Id, ct);
     }
@@ -121,7 +165,16 @@ public sealed class GiftVoucherRepository(
             await db.Database.AdvisoryLockAsync($"{context.ClinicId:N}:voucher:issue:{key}", ct);
             var existing = await db
                 .GiftVouchers.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.IdempotencyKey == key, ct);
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.ClinicId == context.ClinicId
+                        && x.IdempotencyKey == key
+                        && (
+                            SessionOrganization == null
+                            || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                        ),
+                    ct
+                );
             if (existing is not null)
             {
                 EnsureSameIssue(existing, request);
@@ -130,7 +183,18 @@ public sealed class GiftVoucherRepository(
             }
 
             await EnsureDayOpenAsync(context.ClinicId, day, ct);
-            await EnsurePatientAsync(context.ClinicId, request.PatientId, ct);
+            var organization = await scope.RequireOrganizationIdAsync(context.ClinicId, ct);
+            if (request.PatientId.HasValue)
+            {
+                await AvailabilityRepository.LockPatientAsync(
+                    db,
+                    context.ClinicId,
+                    request.PatientId.Value,
+                    ct
+                );
+            }
+
+            await EnsurePatientAsync(organization, request.PatientId, ct);
             var expiresAt = request.ValidityDays is { } days ? now.AddDays(days) : (DateTimeOffset?)null;
             var voucher = new GiftVoucher(
                 context.ClinicId,
@@ -207,10 +271,15 @@ public sealed class GiftVoucherRepository(
     )
     {
         var key = Rules.Text(idempotencyKey, GiftVoucher.MaxIdempotencyKeyLength, "Idempotency-Key");
+        var normalizedRef = Rules.PlainText(
+            request.Reference,
+            GiftVoucherLedgerEntry.MaxReferenceLength,
+            "Referência"
+        );
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // One redemption at a time per voucher: the advisory lock serializes retries and concurrent tills.
         await db.Database.AdvisoryLockAsync($"{context.ClinicId:N}:voucher:{id:N}", ct);
-        var replay = await RedeemReplayAsync(context.ClinicId, key, id, request.Amount, ct);
+        var replay = await RedeemReplayAsync(context.ClinicId, key, id, request.Amount, normalizedRef, ct);
         if (replay is not null)
         {
             await transaction.CommitAsync(ct);
@@ -218,7 +287,16 @@ public sealed class GiftVoucherRepository(
         }
 
         var voucher =
-            await db.GiftVouchers.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
+            await db.GiftVouchers.SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == context.ClinicId
+                    && x.Id == id
+                    && (
+                        SessionOrganization == null
+                        || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                    ),
+                ct
+            )
             ?? throw new NotFoundException();
         if (voucher.Version != request.Version)
         {
@@ -227,17 +305,16 @@ public sealed class GiftVoucherRepository(
 
         var now = clock.GetUtcNow();
         voucher.Redeem(request.Amount, now);
-        var applied = decimal.Round(request.Amount, 2);
         db.GiftVoucherLedgerEntries.Add(
             GiftVoucherLedgerEntry.Redeem(
                 context.ClinicId,
                 voucher.Id,
-                applied,
+                request.Amount,
                 voucher.RemainingAmount,
                 key,
                 context.ActorId,
                 now,
-                request.Reference
+                normalizedRef
             )
         );
         Audit(context, "GiftVoucher.Redeemed", voucher.Id);
@@ -255,7 +332,7 @@ public sealed class GiftVoucherRepository(
             await transaction.RollbackAsync(ct);
             db.ChangeTracker.Clear();
             // The same key may have won on another voucher while this one waited on its own lock.
-            return await RedeemReplayAsync(context.ClinicId, key, id, request.Amount, ct)
+            return await RedeemReplayAsync(context.ClinicId, key, id, request.Amount, normalizedRef, ct)
                 ?? throw new ConflictException("Idempotency-Key já usada noutra operação.");
         }
 
@@ -276,7 +353,16 @@ public sealed class GiftVoucherRepository(
         await db.Database.AdvisoryLockAsync($"{context.ClinicId:N}:voucher:{id:N}", ct);
         await EnsureDayOpenAsync(context.ClinicId, day, ct);
         var voucher =
-            await db.GiftVouchers.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
+            await db.GiftVouchers.SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == context.ClinicId
+                    && x.Id == id
+                    && (
+                        SessionOrganization == null
+                        || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                    ),
+                ct
+            )
             ?? throw new NotFoundException();
         if (voucher.Version != request.Version)
         {
@@ -290,7 +376,6 @@ public sealed class GiftVoucherRepository(
                 context.ClinicId,
                 voucher.Id,
                 remaining,
-                $"void:{voucher.Id:N}",
                 context.ActorId,
                 now
             )
@@ -301,12 +386,12 @@ public sealed class GiftVoucherRepository(
             CashMovementType.Expense,
             voucher.PaymentMethod,
             voucher.InitialAmount,
-            Truncate($"Anulação de vale {voucher.Code}: {request.Reason}"),
+            $"Anulação de vale {voucher.Code}",
             context.ActorId,
             now,
             patientId: voucher.PatientId,
             giftVoucherId: voucher.Id,
-            idempotencyKey: $"voucher-void:{voucher.Id:N}",
+            idempotencyKey: null,
             cashDate: day
         );
         db.CashMovements.Add(refund);
@@ -334,17 +419,26 @@ public sealed class GiftVoucherRepository(
         string key,
         Guid voucherId,
         decimal amount,
+        string? normalizedRef,
         CancellationToken ct
     )
     {
         var entry = await db
             .GiftVoucherLedgerEntries.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.IdempotencyKey == key)
+            .Where(x =>
+                x.ClinicId == clinic
+                && x.IdempotencyKey == key
+                && (
+                    SessionOrganization == null
+                    || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                )
+            )
             .Select(x => new
             {
                 x.Kind,
                 x.VoucherId,
                 x.Delta,
+                x.Reference,
             })
             .SingleOrDefaultAsync(ct);
         if (entry is null)
@@ -355,7 +449,8 @@ public sealed class GiftVoucherRepository(
         if (
             entry.Kind != GiftVoucherLedgerKind.Redeem
             || entry.VoucherId != voucherId
-            || entry.Delta != -decimal.Round(amount, 2)
+            || entry.Delta != -amount
+            || (entry.Reference ?? "") != (normalizedRef ?? "")
         )
         {
             throw new ConflictException("Idempotency-Key já usada noutra operação.");
@@ -373,7 +468,16 @@ public sealed class GiftVoucherRepository(
     {
         var existing = await db
             .GiftVouchers.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.ClinicId == clinic && x.IdempotencyKey == key, ct);
+            .SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == clinic
+                    && x.IdempotencyKey == key
+                    && (
+                        SessionOrganization == null
+                        || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                    ),
+                ct
+            );
         if (existing is null)
         {
             return null;
@@ -405,7 +509,16 @@ public sealed class GiftVoucherRepository(
     {
         var voucher = await db
             .GiftVouchers.AsNoTracking()
-            .SingleAsync(x => x.ClinicId == clinic && x.Id == id, ct);
+            .SingleAsync(
+                x =>
+                    x.ClinicId == clinic
+                    && x.Id == id
+                    && (
+                        SessionOrganization == null
+                        || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                    ),
+                ct
+            );
         var entries = await EntriesAsync(clinic, [id], ct);
         return View(voucher, entries.GetValueOrDefault(id) ?? [], clock.GetUtcNow());
     }
@@ -423,21 +536,27 @@ public sealed class GiftVoucherRepository(
 
         var entries = await db
             .GiftVoucherLedgerEntries.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && voucherIds.Contains(x.VoucherId))
+            .Where(x =>
+                x.ClinicId == clinic
+                && voucherIds.Contains(x.VoucherId)
+                && (
+                    SessionOrganization == null
+                    || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                )
+            )
             .OrderBy(x => x.OccurredAtUtc)
             .ThenBy(x => x.Id)
             .ToListAsync(ct);
         return entries.GroupBy(x => x.VoucherId).ToDictionary(x => x.Key, x => x.ToList());
     }
 
-    private async Task EnsurePatientAsync(Guid clinic, Guid? patientId, CancellationToken ct)
+    private async Task EnsurePatientAsync(Guid organization, Guid? patientId, CancellationToken ct)
     {
         if (patientId is not { } patient)
         {
             return;
         }
 
-        var organization = await scope.RequireOrganizationIdAsync(clinic, ct);
         var state =
             await db
                 .Patients.AsNoTracking()
@@ -503,8 +622,6 @@ public sealed class GiftVoucherRepository(
                 SqlState: PostgresErrorCodes.UniqueViolation,
                 ConstraintName: "IX_GiftVouchers_ClinicId_Code",
             };
-
-    private static string Truncate(string value) => value.Length <= 250 ? value : value[..250].TrimEnd();
 
     private static GiftVoucherView View(
         GiftVoucher voucher,

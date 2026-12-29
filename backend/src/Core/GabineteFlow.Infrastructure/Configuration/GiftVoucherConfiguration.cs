@@ -9,6 +9,7 @@ public sealed class GiftVoucherConfiguration : IEntityTypeConfiguration<GiftVouc
     public void Configure(EntityTypeBuilder<GiftVoucher> builder)
     {
         ClinicEntityConfiguration.Configure(builder);
+        OrganizationPatientConfiguration.Configure(builder);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.Property(x => x.Code).HasMaxLength(GiftVoucher.MaxCodeLength);
         builder.Property(x => x.InitialAmount).HasPrecision(10, 2);
@@ -49,7 +50,7 @@ public sealed class GiftVoucherLedgerEntryConfiguration : IEntityTypeConfigurati
 {
     public void Configure(EntityTypeBuilder<GiftVoucherLedgerEntry> builder)
     {
-        ClinicEntityConfiguration.Configure(builder);
+        OrganizationOwnedConfiguration.Configure(builder);
         builder.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.Delta).HasPrecision(10, 2);
         builder.Property(x => x.BalanceAfter).HasPrecision(10, 2);
@@ -63,8 +64,15 @@ public sealed class GiftVoucherLedgerEntryConfiguration : IEntityTypeConfigurati
             .HasPrincipalKey(x => new { x.ClinicId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(x => new { x.ClinicId, x.VoucherId });
+        builder
+            .HasIndex(x => new { x.ClinicId, x.VoucherId }, "IX_GiftVoucherLedgerEntries_VoidVoucher")
+            .IsUnique()
+            .HasFilter("\"Kind\" = 'Void'");
         // One idempotency key per clinic, ever: it replays the stored movement or conflicts.
-        builder.HasIndex(x => new { x.ClinicId, x.IdempotencyKey }).IsUnique();
+        builder
+            .HasIndex(x => new { x.ClinicId, x.IdempotencyKey })
+            .IsUnique()
+            .HasFilter("\"IdempotencyKey\" IS NOT NULL");
         builder.ToTable(t =>
         {
             t.HasCheckConstraint("gift_voucher_ledger_kind", "\"Kind\" IN ('Issue','Redeem','Void')");
