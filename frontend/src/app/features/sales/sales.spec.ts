@@ -1298,6 +1298,52 @@ describe('Sales', () => {
     expect(sessionStorage.getItem(recoveryStorageKey)).not.toBeNull();
   });
 
+  it('mantém o descarte elegível quando o Verificar manual volta a responder 404', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+
+    await page.recover();
+    fixture.detectChanges();
+
+    expect(api.saleByKey).toHaveBeenCalledTimes(2);
+    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+    expect(page.pending()).not.toBeNull();
+  });
+
+  it('esconde o descarte e limpa a orientação quando a repetição é recusada', async () => {
+    api.sell
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(page.recoveryNote()).toContain('descartar a tentativa');
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+
+    saleButton(root, 'Repetir venda')!.click();
+    await settle(fixture);
+    fixture.detectChanges();
+
+    expect(api.sell).toHaveBeenCalledTimes(2);
+    expect(page.recoveryRejectedNotFound()).toBe(false);
+    expect(page.recoveryNote()).toBe('');
+    expect(page.paymentError()).toContain('Não tem permissão');
+    expect(saleButton(root, 'Descartar tentativa')).toBeUndefined();
+    expect(page.pending()).not.toBeNull();
+  });
+
   it('verifica uma entrada ilegível pela chave recuperável e só liberta após encontrar a venda', async () => {
     const marker = JSON.stringify({ key: 'pending-key', body: { items: [] } });
     sessionStorage.setItem(recoveryStorageKey, marker);

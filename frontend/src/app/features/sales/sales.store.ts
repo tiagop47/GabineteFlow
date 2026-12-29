@@ -87,6 +87,7 @@ export class SalesStore {
   // Intenção congelada enquanto o resultado do registo ficar por confirmar.
   readonly pending = signal<SaleAttempt | null>(null);
   private recoveryContext: RecoveryContext | null = null;
+  private initialConflictRejected = false;
   readonly recoveryUnreadable = signal(false);
   readonly unreadableRecoveryKey = signal<string | null>(null);
   readonly recoveryNote = signal('');
@@ -503,7 +504,7 @@ export class SalesStore {
     this.recoveryRejectedNotFound.set(false);
     this.recoveryAction.set('verifying');
     try {
-      await this.verify();
+      await this.verify(undefined, this.initialConflictRejected);
     } finally {
       if (!this.destroyed) {
         this.busy.set(false);
@@ -529,6 +530,7 @@ export class SalesStore {
     this.paymentError.set('');
     this.recoveryNote.set('');
     this.recoveryRejectedNotFound.set(false);
+    this.initialConflictRejected = false;
     this.confirmingDiscardMismatch.set(false);
   }
 
@@ -536,6 +538,7 @@ export class SalesStore {
     const context = this.context();
     if (!context) return;
     this.recoveryRejectedNotFound.set(false);
+    this.initialConflictRejected = false;
     try {
       const attempt = this.recoveryStore.read(context.userId, context.clinicId);
       if (attempt) {
@@ -624,6 +627,7 @@ export class SalesStore {
     this.recoveryAction.set('retrying');
     this.paymentError.set('');
     this.recoveryRejectedNotFound.set(false);
+    this.initialConflictRejected = false;
     try {
       const sale = await firstValueFrom(this.api.sell(attempt.body, attempt.key));
       this.confirm(sale, attempt.key);
@@ -653,6 +657,7 @@ export class SalesStore {
       return;
     }
     if (isConflict) {
+      if (!retry) this.initialConflictRejected = true;
       const message = errorMessage(error);
       await this.verify(
         cashDayClosed ? message : `Não foi possível confirmar o registo da venda. ${message}`,
@@ -662,6 +667,9 @@ export class SalesStore {
     }
     if (retry && rejected) {
       // A rejection can rule out this request only. A previous request may still commit.
+      this.recoveryRejectedNotFound.set(false);
+      this.initialConflictRejected = false;
+      this.recoveryNote.set('');
       this.paymentError.set(errorMessage(error));
       return;
     }
@@ -768,6 +776,7 @@ export class SalesStore {
     this.clearAttempt(key);
     this.recoveryMismatch.set(null);
     this.recoveryRejectedNotFound.set(false);
+    this.initialConflictRejected = false;
     this.confirmingDiscardMismatch.set(false);
     if (this.destroyed) return;
     this.ticket.set(sale);
@@ -798,6 +807,7 @@ export class SalesStore {
       this.recoveryContext = null;
       this.recoveryMismatch.set(null);
       this.recoveryRejectedNotFound.set(false);
+      this.initialConflictRejected = false;
       this.confirmingDiscardMismatch.set(false);
     }
   }
