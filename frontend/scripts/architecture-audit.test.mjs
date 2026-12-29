@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const frontend = fileURLToPath(new URL('..', import.meta.url));
 
@@ -15,38 +17,18 @@ test('responsive.css stays frozen', async () => {
   );
 });
 
-// tsconfig files allow // and /* */ comments; strip them outside strings before parsing.
-const stripJsonComments = (text) => {
-  let out = '';
-  let inString = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inString) {
-      out += ch;
-      if (ch === '\\') out += text[++i] ?? '';
-      else if (ch === '"') inString = false;
-      continue;
+test('tsconfig files never declare path aliases', () => {
+  const names = readdirSync(frontend)
+    .filter((name) => /^tsconfig(\..+)?\.json$/.test(name))
+    .sort();
+  assert.ok(names.length > 0, 'no tsconfig*.json found under frontend/');
+  for (const name of names) {
+    const filePath = join(frontend, name);
+    const result = ts.readConfigFile(filePath, (p) => readFileSync(p, 'utf8'));
+    if (result.error) {
+      assert.fail(`${name}: ${ts.flattenDiagnosticMessageText(result.error.messageText, '\n')}`);
     }
-    if (ch === '"') {
-      inString = true;
-      out += ch;
-    } else if (ch === '/' && text[i + 1] === '/') {
-      while (i < text.length && text[i] !== '\n') i++;
-      out += '\n';
-    } else if (ch === '/' && text[i + 1] === '*') {
-      i += 2;
-      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i++;
-      i++;
-    } else {
-      out += ch;
-    }
-  }
-  return out;
-};
-
-test('tsconfig files never declare path aliases', async () => {
-  for (const name of ['tsconfig.json', 'tsconfig.app.json', 'tsconfig.spec.json']) {
-    const config = JSON.parse(stripJsonComments(await readFile(join(frontend, name), 'utf8')));
+    const config = result.config;
     assert.equal(config.compilerOptions?.paths, undefined, `${name} sets compilerOptions.paths`);
     assert.equal(
       config.compilerOptions?.baseUrl,
@@ -64,7 +46,12 @@ const listSources = async (dir) => {
   for (const entry of entries) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) files.push(...(await listSources(path)));
-    else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts')) {
+    else if (
+      entry.isFile() &&
+      entry.name.endsWith('.ts') &&
+      !entry.name.endsWith('.spec.ts') &&
+      entry.name !== 'test-cleanup.ts'
+    ) {
       files.push(path);
     }
   }
@@ -72,9 +59,9 @@ const listSources = async (dir) => {
 };
 
 test('browser storage stays inside the reviewed allowlist', async () => {
-  const appDir = join(frontend, 'src', 'app');
+  const srcDir = join(frontend, 'src');
   const offenders = [];
-  for (const file of await listSources(appDir)) {
+  for (const file of await listSources(srcDir)) {
     if (storagePattern.test(await readFile(file, 'utf8'))) {
       offenders.push(relative(frontend, file).split(sep).join('/'));
     }
