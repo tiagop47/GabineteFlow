@@ -173,9 +173,13 @@ public sealed partial class SchedulingConcurrencyTests
                     )
                     .SingleAsync(ct)
             )
+            {
                 return;
+            }
+
             await Task.Delay(20, ct);
         }
+
         Assert.Fail("The operation completed before waiting for the expected PostgreSQL lock.");
     }
 }

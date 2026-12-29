@@ -3,15 +3,12 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Security;
 using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Persistence.Postgres;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace GabineteFlow.Infrastructure.Services;
 
@@ -28,31 +25,6 @@ public sealed partial class TeamMemberService(
 
     private EstablishmentExecutionContext Workspace => scope.Workspace;
 
-    private Task<AdminDbContext> AdminAsync(CancellationToken ct) => scope.AdminAsync(ct);
-
-    private Task<Subscription> LockOrganizationAsync(AdminDbContext admin, CancellationToken ct) =>
-        scope.LockOrganizationAsync(admin, ct);
-
-    private Task<bool> IsActiveOrganizationEstablishmentAsync(
-        AdminDbContext admin,
-        Guid establishmentId,
-        CancellationToken ct
-    ) =>
-        admin.Establishments.AnyAsync(
-            x => x.Id == establishmentId && x.OrganizationId == Workspace.OrganizationId && x.Active,
-            ct
-        );
-
-    private Task<bool> IsActiveOrganizationLeaderAsync(
-        AdminDbContext admin,
-        string userId,
-        CancellationToken ct
-    ) =>
-        admin.OrganizationLeaders.AnyAsync(
-            x => x.OrganizationId == Workspace.OrganizationId && x.UserId == userId && x.Active,
-            ct
-        );
-
     public async Task<PagedResult<TeamMemberView>> ListAsync(
         string? query,
         int page,
@@ -62,7 +34,10 @@ public sealed partial class TeamMemberService(
     )
     {
         if (query?.Length > 100 || page is < 1 or > 10000 || pageSize is < 1 or > 100)
+        {
             throw new DomainException("Pesquisa ou paginação inválida.");
+        }
+
         await using var admin = await AdminAsync(ct);
         var org = Workspace.OrganizationId;
         var term = query?.Trim() ?? "";
@@ -158,7 +133,133 @@ public sealed partial class TeamMemberService(
                 );
             })
             .ToArray();
-        return new(result, page, pageSize, count);
+        return new PagedResult<TeamMemberView>(result, page, pageSize, count);
+    }
+
+    public async Task<TeamMemberView> EnsureLeaderMemberAsync(CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var admin = await AdminAsync(ct);
+        await LockOrganizationAsync(admin, ct);
+        var member = await db.StaffMembers.SingleOrDefaultAsync(
+            x => x.OrganizationId == Workspace.OrganizationId && x.UserId == Workspace.UserId,
+            ct
+        );
+        if (member is null)
+        {
+            var user = await users.FindByIdAsync(Workspace.UserId) ?? throw new NotFoundException();
+            member = new StaffMember(
+                Workspace.OrganizationId,
+                user.Id,
+                Rules.Text(user.UserName, 100, "Nome do líder")
+            );
+            db.StaffMembers.Add(member);
+            Audit("Team.LeaderMemberCreated", member.Id);
+            await db.SaveChangesAsync(ct);
+        }
+
+        var view = await ViewAsync(admin, member, ct);
+        await transaction.CommitAsync(ct);
+        return view;
+    }
+
+    /// <summary>
+    ///     Agenda profiles of one workspace with their owner in the team and how much history they hold,
+    ///     so the leader can give an old profile (with its appointments) to the right person.
+    /// </summary>
+    public async Task<IReadOnlyList<AgendaProfileView>> ListAgendaProfilesAsync(
+        Guid establishmentId,
+        CancellationToken ct
+    )
+    {
+        var organization = Workspace.OrganizationId;
+        if (
+            !await db.ClinicOrganizations.AnyAsync(
+                x => x.ClinicId == establishmentId && x.OrganizationId == organization,
+                ct
+            )
+        )
+        {
+            throw new NotFoundException();
+        }
+
+        var now = clock.GetUtcNow();
+        return await db
+            .Practitioners.AsNoTracking()
+            .Where(p => p.ClinicId == establishmentId)
+            .Select(p => new
+            {
+                p.Id,
+                p.Name,
+                p.Active,
+                Owner = db
+                    .PractitionerStaffLinks.Where(l =>
+                        l.ClinicId == establishmentId && l.PractitionerId == p.Id
+                    )
+                    .Join(
+                        db.StaffMembers,
+                        l => new { l.OrganizationId, Id = l.StaffMemberId },
+                        s => new { s.OrganizationId, s.Id },
+                        (l, s) => new { s.Id, s.Name }
+                    )
+                    .FirstOrDefault(),
+                Appointments = db.Appointments.Count(a =>
+                    a.ClinicId == establishmentId && a.PractitionerId == p.Id
+                ),
+                Upcoming = db.Appointments.Count(a =>
+                    a.ClinicId == establishmentId
+                    && a.PractitionerId == p.Id
+                    && a.StartsAt >= now
+                    && (a.Status == AppointmentStatus.Scheduled || a.Status == AppointmentStatus.Confirmed)
+                ),
+            })
+            .OrderBy(x => x.Owner != null)
+            .ThenBy(x => x.Name)
+            .ThenBy(x => x.Id)
+            .Select(x => new AgendaProfileView(
+                x.Id,
+                x.Name,
+                x.Active,
+                x.Owner == null ? null : x.Owner.Id,
+                x.Owner == null ? null : x.Owner.Name,
+                x.Appointments,
+                x.Upcoming
+            ))
+            .ToListAsync(ct);
+    }
+
+    private Task<AdminDbContext> AdminAsync(CancellationToken ct)
+    {
+        return scope.AdminAsync(ct);
+    }
+
+    private Task<Subscription> LockOrganizationAsync(AdminDbContext admin, CancellationToken ct)
+    {
+        return scope.LockOrganizationAsync(admin, ct);
+    }
+
+    private Task<bool> IsActiveOrganizationEstablishmentAsync(
+        AdminDbContext admin,
+        Guid establishmentId,
+        CancellationToken ct
+    )
+    {
+        return admin.Establishments.AnyAsync(
+            x => x.Id == establishmentId && x.OrganizationId == Workspace.OrganizationId && x.Active,
+            ct
+        );
+    }
+
+    private Task<bool> IsActiveOrganizationLeaderAsync(
+        AdminDbContext admin,
+        string userId,
+        CancellationToken ct
+    )
+    {
+        return admin.OrganizationLeaders.AnyAsync(
+            x => x.OrganizationId == Workspace.OrganizationId && x.UserId == userId && x.Active,
+            ct
+        );
     }
 
     private async Task<TeamMemberView> ViewAsync(
@@ -207,7 +308,7 @@ public sealed partial class TeamMemberService(
                     && x.Role is EstablishmentRole.Admin or EstablishmentRole.Reception
                 )
             );
-        return new(
+        return new TeamMemberView(
             staff.Id,
             staff.UserId,
             staff.Name,
@@ -232,33 +333,6 @@ public sealed partial class TeamMemberService(
         );
     }
 
-    public async Task<TeamMemberView> EnsureLeaderMemberAsync(CancellationToken ct)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await using var admin = await AdminAsync(ct);
-        await LockOrganizationAsync(admin, ct);
-        var member = await db.StaffMembers.SingleOrDefaultAsync(
-            x => x.OrganizationId == Workspace.OrganizationId && x.UserId == Workspace.UserId,
-            ct
-        );
-        if (member is null)
-        {
-            var user = await users.FindByIdAsync(Workspace.UserId) ?? throw new NotFoundException();
-            member = new StaffMember(
-                Workspace.OrganizationId,
-                user.Id,
-                Rules.Text(user.UserName, 100, "Nome do líder")
-            );
-            db.StaffMembers.Add(member);
-            Audit("Team.LeaderMemberCreated", member.Id);
-            await db.SaveChangesAsync(ct);
-        }
-
-        var view = await ViewAsync(admin, member, ct);
-        await transaction.CommitAsync(ct);
-        return view;
-    }
-
     private async Task<bool> IsOutsideInstallationAsync(AppUser user, CancellationToken ct)
     {
         return !await db.ClinicOrganizations.AnyAsync(
@@ -267,66 +341,10 @@ public sealed partial class TeamMemberService(
         );
     }
 
-    /// <summary>Agenda profiles of one workspace with their owner in the team and how much history they hold,
-    /// so the leader can give an old profile (with its appointments) to the right person.</summary>
-    public async Task<IReadOnlyList<AgendaProfileView>> ListAgendaProfilesAsync(
-        Guid establishmentId,
-        CancellationToken ct
-    )
+    private void Audit(string action, Guid id)
     {
-        var organization = Workspace.OrganizationId;
-        if (
-            !await db.ClinicOrganizations.AnyAsync(
-                x => x.ClinicId == establishmentId && x.OrganizationId == organization,
-                ct
-            )
-        )
-            throw new NotFoundException();
-        var now = clock.GetUtcNow();
-        return await db
-            .Practitioners.AsNoTracking()
-            .Where(p => p.ClinicId == establishmentId)
-            .Select(p => new
-            {
-                p.Id,
-                p.Name,
-                p.Active,
-                Owner = db
-                    .PractitionerStaffLinks.Where(l =>
-                        l.ClinicId == establishmentId && l.PractitionerId == p.Id
-                    )
-                    .Join(
-                        db.StaffMembers,
-                        l => new { l.OrganizationId, Id = l.StaffMemberId },
-                        s => new { s.OrganizationId, s.Id },
-                        (l, s) => new { s.Id, s.Name }
-                    )
-                    .FirstOrDefault(),
-                Appointments = db.Appointments.Count(a =>
-                    a.ClinicId == establishmentId && a.PractitionerId == p.Id
-                ),
-                Upcoming = db.Appointments.Count(a =>
-                    a.ClinicId == establishmentId
-                    && a.PractitionerId == p.Id
-                    && a.StartsAt >= now
-                    && (a.Status == AppointmentStatus.Scheduled || a.Status == AppointmentStatus.Confirmed)
-                ),
-            })
-            .OrderBy(x => x.Owner != null)
-            .ThenBy(x => x.Name)
-            .ThenBy(x => x.Id)
-            .Select(x => new AgendaProfileView(
-                x.Id,
-                x.Name,
-                x.Active,
-                x.Owner == null ? null : x.Owner.Id,
-                x.Owner == null ? null : x.Owner.Name,
-                x.Appointments,
-                x.Upcoming
-            ))
-            .ToListAsync(ct);
+        db.AuditEntries.Add(
+            new AuditEntry(Workspace.EstablishmentId, Workspace.UserId, action, id, clock.GetUtcNow())
+        );
     }
-
-    private void Audit(string action, Guid id) =>
-        db.AuditEntries.Add(new(Workspace.EstablishmentId, Workspace.UserId, action, id, clock.GetUtcNow()));
 }

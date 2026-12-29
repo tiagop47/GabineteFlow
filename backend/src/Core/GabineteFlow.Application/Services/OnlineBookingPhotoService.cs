@@ -34,11 +34,17 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
         await RequirePractitioner(context.ClinicId, practitioner, ct);
         var photo = await photos.GetAsync(context.ClinicId, practitioner, ct);
         if ((photo?.Version ?? 0) != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         if (request.Remove && (request.PngBase64 is not null || request.Published))
+        {
             throw new DomainException(
                 "Para remover a fotografia, retire a publicação e não envie outra imagem."
             );
+        }
+
         var png =
             request.Remove ? null
             : request.PngBase64 is { } value ? PublicPhotoPng.Normalize(value)
@@ -60,11 +66,17 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
         await RequireEquipment(context.ClinicId, equipment, ct);
         var photo = await photos.GetAsync(context.ClinicId, equipment, ct);
         if ((photo?.Version ?? 0) != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         if (request.Remove && (request.PngBase64 is not null || request.Published))
+        {
             throw new DomainException(
                 "Para remover a fotografia, retire a publicação e não envie outra imagem."
             );
+        }
+
         var png =
             request.Remove ? null
             : request.PngBase64 is { } value ? PublicPhotoPng.Normalize(value)
@@ -91,20 +103,26 @@ public sealed class OnlineBookingPhotoService(IOnlineBookingPhotoRepository phot
     private async Task RequirePractitioner(Guid clinic, Guid practitioner, CancellationToken ct)
     {
         if (!await photos.PractitionerExistsAsync(clinic, practitioner, ct))
+        {
             throw new NotFoundException();
+        }
     }
 
     private async Task RequireEquipment(Guid clinic, Guid equipment, CancellationToken ct)
     {
         if (!await photos.EquipmentExistsAsync(clinic, equipment, ct))
+        {
             throw new NotFoundException();
+        }
     }
 
-    private static OnlineBookingPhotoView View(Guid practitioner, OnlineBookingPhoto? photo) =>
-        new(
+    private static OnlineBookingPhotoView View(Guid practitioner, OnlineBookingPhoto? photo)
+    {
+        return new OnlineBookingPhotoView(
             practitioner,
             photo?.Png is { } png ? Convert.ToBase64String(png) : null,
             photo?.Published ?? false,
             photo?.Version ?? 0
         );
+    }
 }

@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace GabineteFlow.Infrastructure.Integrations;
 
 /// <summary>
-/// Isolates cross-schema establishment suspension checks from tenant-plane repositories.
+///     Isolates cross-schema establishment suspension checks from tenant-plane repositories.
 /// </summary>
 internal static class AdminEstablishmentStatusReader
 {
@@ -21,7 +21,10 @@ internal static class AdminEstablishmentStatusReader
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(db.Database.GetDbConnection()).Options
         );
         if (db.Database.CurrentTransaction is { } transaction)
+        {
             await admin.Database.UseTransactionAsync(transaction.GetDbTransaction(), ct);
+        }
+
         var active = await admin
             .Establishments.AsNoTracking()
             .Where(x => x.Id == clinic)
@@ -29,6 +32,8 @@ internal static class AdminEstablishmentStatusReader
             .Select(x => (bool?)x.Active)
             .SingleOrDefaultAsync(ct);
         if (active == false)
+        {
             throw new NotFoundException();
+        }
     }
 }

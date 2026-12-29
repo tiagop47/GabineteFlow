@@ -14,8 +14,9 @@ public sealed class SlotApplicationService(ISlotRepository slots) : ISlotApplica
         string to,
         int stepMinutes,
         CancellationToken ct
-    ) =>
-        slots.SearchAsync(
+    )
+    {
+        return slots.SearchAsync(
             clinicId,
             practitionerId,
             serviceId,
@@ -24,4 +25,5 @@ public sealed class SlotApplicationService(ISlotRepository slots) : ISlotApplica
             stepMinutes,
             ct
         );
+    }
 }

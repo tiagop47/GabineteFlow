@@ -7,11 +7,13 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Infrastructure.Integrations;
 
-/// <summary>Reads the active organization's encrypted Resend account from the Admin tables.
-/// Singleton like the gateways that consume it: each call opens its own scope so Admin edits take
-/// effect on the next send without an API restart. Null means "no stored account" and the platform
-/// Resend:* configuration applies; a stored row that cannot be decrypted or validated throws so the
-/// platform credentials are never substituted for a broken account.</summary>
+/// <summary>
+///     Reads the active organization's encrypted Resend account from the Admin tables.
+///     Singleton like the gateways that consume it: each call opens its own scope so Admin edits take
+///     effect on the next send without an API restart. Null means "no stored account" and the platform
+///     Resend:* configuration applies; a stored row that cannot be decrypted or validated throws so the
+///     platform credentials are never substituted for a broken account.
+/// </summary>
 public sealed class StoredEmailAccountSource(
     IServiceScopeFactory scopeFactory,
     IntegrationSecretProtection? secretProtection = null
@@ -20,11 +22,16 @@ public sealed class StoredEmailAccountSource(
     public async Task<EmailAccount?> LoadAsync(Guid organizationId, CancellationToken ct)
     {
         if (organizationId == Guid.Empty)
+        {
             return null;
+        }
+
         await using var scope = scopeFactory.CreateAsyncScope();
         var database = scope.ServiceProvider.GetService<AdminDbContext>();
         if (database is null)
+        {
             return null;
+        }
 
         var raw = await database
             .IntegrationConnections.AsNoTracking()
@@ -38,7 +45,9 @@ public sealed class StoredEmailAccountSource(
             .Select(x => x.EncryptedConfiguration)
             .FirstOrDefaultAsync(ct);
         if (raw is null)
+        {
             return null;
+        }
 
         var account = IntegrationConfigSerializer.DeserializeResend(raw, organizationId, secretProtection);
         if (
@@ -46,9 +55,11 @@ public sealed class StoredEmailAccountSource(
             || string.IsNullOrWhiteSpace(account.ApiKey)
             || string.IsNullOrWhiteSpace(account.FromEmail)
         )
+        {
             throw new InvalidOperationException(
                 "A configuração Resend guardada da organização está ilegível ou incompleta."
             );
+        }
 
         return new EmailAccount(
             account.ApiKey.Trim(),
@@ -63,11 +74,13 @@ public sealed class StoredEmailAccountSource(
     }
 }
 
-/// <summary>Every active stored Resend account with its webhook signing secret, decrypted per
-/// organization, so the shared webhook route authenticates callbacks of every per-organization
-/// account scoped to the organization that owns it. An account whose stored configuration cannot
-/// be read still counts as a stored account (null secret): the platform secret must never
-/// authorize its rows.</summary>
+/// <summary>
+///     Every active stored Resend account with its webhook signing secret, decrypted per
+///     organization, so the shared webhook route authenticates callbacks of every per-organization
+///     account scoped to the organization that owns it. An account whose stored configuration cannot
+///     be read still counts as a stored account (null secret): the platform secret must never
+///     authorize its rows.
+/// </summary>
 public sealed class StoredEmailWebhookSecrets(
     IServiceScopeFactory scopeFactory,
     IntegrationSecretProtection? secretProtection = null
@@ -78,7 +91,9 @@ public sealed class StoredEmailWebhookSecrets(
         await using var scope = scopeFactory.CreateAsyncScope();
         var database = scope.ServiceProvider.GetService<AdminDbContext>();
         if (database is null)
+        {
             return [];
+        }
 
         var rows = await database
             .IntegrationConnections.AsNoTracking()
@@ -102,8 +117,9 @@ public sealed class StoredEmailWebhookSecrets(
             {
                 account = null;
             }
+
             secrets.Add(
-                new(
+                new ResendWebhookSecret(
                     row.OrganizationId,
                     string.IsNullOrWhiteSpace(account?.WebhookSigningSecret)
                         ? null
@@ -111,6 +127,7 @@ public sealed class StoredEmailWebhookSecrets(
                 )
             );
         }
+
         return secrets;
     }
 }

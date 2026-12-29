@@ -13,7 +13,10 @@ public sealed class OnlineBookingSlotHelperTests
 {
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 
     [Theory]
@@ -124,13 +127,13 @@ public sealed class OnlineBookingSlotHelperTests
                     serviceId,
                     practitionerId,
                     equipmentId,
-                    PendingApproval: true,
+                    true,
                     AppointmentStatus.Scheduled,
                     "Online",
-                    HasPortalOwner: true,
-                    PatientActive: true,
-                    PatientAnonymized: false,
-                    EffectiveExpiresAt: CollapsedWindowNow.AddHours(1)
+                    true,
+                    true,
+                    false,
+                    CollapsedWindowNow.AddHours(1)
                 )
             );
         booking

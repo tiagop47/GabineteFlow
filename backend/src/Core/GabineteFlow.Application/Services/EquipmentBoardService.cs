@@ -1,12 +1,15 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
 
 namespace GabineteFlow.Application.Services;
 
-/// <summary>Reception board of the clinic's machines. Every status and time comes from the server clock;
-/// the next free start reuses the internal slot search, so cleanup and practitioner rules stay identical.</summary>
+/// <summary>
+///     Reception board of the clinic's machines. Every status and time comes from the server clock;
+///     the next free start reuses the internal slot search, so cleanup and practitioner rules stay identical.
+/// </summary>
 public sealed class EquipmentBoardService(
     IEquipmentRepository store,
     IWorkspaceCatalogRepository clinicStore,
@@ -30,7 +33,10 @@ public sealed class EquipmentBoardService(
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var day = today;
         if (date is not null && !DateOnly.TryParseExact(date, "yyyy-MM-dd", out day))
+        {
             throw new DomainException("Indique a data no formato AAAA-MM-DD.");
+        }
+
         var dayStart = LocalMidnight(day, zone);
         var dayEnd = LocalMidnight(day.AddDays(1), zone);
         var data = await store.GetBoardAsync(clinicId, dayStart, dayEnd, equipmentId, ct);
@@ -71,21 +77,27 @@ public sealed class EquipmentBoardService(
                 && firstByService is not null
                 && firstByService.TryGetValue(service, out var first)
             )
-                next = new(first.StartsAt, first.PractitionerId);
+            {
+                next = new NextFree(first.StartsAt, first.PractitionerId);
+            }
+
             items.Add(Compose(machine, data.Sessions, current, now, next, Identify));
         }
-        return new(day, workspace.TimeZone, now, items);
+
+        return new EquipmentBoard(day, workspace.TimeZone, now, items);
     }
 
     // Employees limited to billed colleagues never receive a colleague's client, appointment or
     // service here: the session stays only as occupation (times, duration, status).
-    private bool Identify(EquipmentBoardSessionRow session) =>
-        !scope.TeamBoardBilledOnly || session.PractitionerId == scope.PractitionerId;
+    private bool Identify(EquipmentBoardSessionRow session)
+    {
+        return !scope.TeamBoardBilledOnly || session.PractitionerId == scope.PractitionerId;
+    }
 
-    public sealed record NextFree(DateTimeOffset StartsAtUtc, Guid PractitionerId);
-
-    /// <summary>Pure status rule: a session runs in [start, end); cleaning runs in [end, busyUntil).
-    /// Inactive and maintenance win over occupation because no new session can start.</summary>
+    /// <summary>
+    ///     Pure status rule: a session runs in [start, end); cleaning runs in [end, busyUntil).
+    ///     Inactive and maintenance win over occupation because no new session can start.
+    /// </summary>
     public static EquipmentBoardItem Compose(
         EquipmentBoardMachineRow machine,
         IReadOnlyList<EquipmentBoardSessionRow> daySessions,
@@ -124,7 +136,7 @@ public sealed class EquipmentBoardService(
             })
             .ToList();
         var bookable = machine.Active && !machine.InMaintenance && next is not null;
-        return new(
+        return new EquipmentBoardItem(
             machine.Id,
             machine.Name,
             machine.ImageUrl,
@@ -143,8 +155,10 @@ public sealed class EquipmentBoardService(
         );
     }
 
-    private static DateTimeOffset LocalMidnight(DateOnly day, TimeZoneInfo zone) =>
-        GabineteFlow.Domain.Rules.LocalDayStartUtc(day, zone);
+    private static DateTimeOffset LocalMidnight(DateOnly day, TimeZoneInfo zone)
+    {
+        return Rules.LocalDayStartUtc(day, zone);
+    }
 
     // Next whole step at or after the instant, in UTC.
     private static DateTimeOffset Align(DateTimeOffset value)
@@ -153,7 +167,12 @@ public sealed class EquipmentBoardService(
         var floor = new DateTimeOffset(utc.Year, utc.Month, utc.Day, utc.Hour, utc.Minute, 0, TimeSpan.Zero);
         var minutes = (StepMinutes - floor.Minute % StepMinutes) % StepMinutes;
         if (minutes == 0 && floor < utc)
+        {
             minutes = StepMinutes;
+        }
+
         return floor.AddMinutes(minutes);
     }
+
+    public sealed record NextFree(DateTimeOffset StartsAtUtc, Guid PractitionerId);
 }

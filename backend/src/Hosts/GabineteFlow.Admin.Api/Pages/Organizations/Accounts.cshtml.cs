@@ -21,8 +21,10 @@ public sealed class AccountsModel(
 
     public string? ResetUserName { get; private set; }
 
-    public async Task<IActionResult> OnGetAsync(Guid orgId, CancellationToken ct) =>
-        await LoadAsync(orgId, ct);
+    public async Task<IActionResult> OnGetAsync(Guid orgId, CancellationToken ct)
+    {
+        return await LoadAsync(orgId, ct);
+    }
 
     public async Task<IActionResult> OnPostResetAsync(Guid orgId, string userId, CancellationToken ct)
     {
@@ -46,7 +48,10 @@ public sealed class AccountsModel(
             var actor = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "PlatformOwner";
             var found = await applicationService.RenameOrganizationAsync(actor, orgId, displayName, ct);
             if (!found)
+            {
                 return NotFound();
+            }
+
             TempData["Success"] = "Nome guardado. Aparece na aplicação ao recarregar a página.";
         }
         catch (AdminDomainException ex)
@@ -65,7 +70,10 @@ public sealed class AccountsModel(
     {
         var organization = await readService.GetOrganizationAsync(orgId, ct);
         if (organization is null)
+        {
             return NotFound();
+        }
+
         OrganizationName = organization.TradeName ?? organization.LegalName;
         DisplayName = organization.TradeName ?? "";
         Accounts = await accounts.ListAsync(orgId, ct);

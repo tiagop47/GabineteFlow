@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace GabineteFlow.Api.Signing;
 
-/// <summary>Isolated cookie of the tablet signing mode. It only authorizes /api/signing/session; team endpoints
-/// use the default (Identity) scheme and never read it, and the team cookie never authorizes these endpoints.
-/// No sliding expiration: the opening endpoint sets the ticket lifetime from the team cookie options.</summary>
+/// <summary>
+///     Isolated cookie of the tablet signing mode. It only authorizes /api/signing/session; team endpoints
+///     use the default (Identity) scheme and never read it, and the team cookie never authorizes these endpoints.
+///     No sliding expiration: the opening endpoint sets the ticket lifetime from the team cookie options.
+/// </summary>
 public static class SigningSession
 {
     public const string Scheme = "SigningSession";
@@ -34,22 +36,27 @@ public static class SigningSession
         };
     }
 
-    public static ClaimsPrincipal Principal(SigningSessionTicket ticket) =>
-        new(
+    public static ClaimsPrincipal Principal(SigningSessionTicket ticket)
+    {
+        return new ClaimsPrincipal(
             new ClaimsIdentity(
                 [
-                    new(ClaimTypes.NameIdentifier, ticket.RequestId.ToString()),
-                    new(Clinic, ticket.ClinicId.ToString()),
-                    new(Session, ticket.SessionId.ToString()),
+                    new Claim(ClaimTypes.NameIdentifier, ticket.RequestId.ToString()),
+                    new Claim(Clinic, ticket.ClinicId.ToString()),
+                    new Claim(Session, ticket.SessionId.ToString()),
                 ],
                 Scheme
             )
         );
+    }
 
-    public static SigningSessionClaims? Claims(ClaimsPrincipal user) =>
-        Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var request)
-        && Guid.TryParse(user.FindFirstValue(Clinic), out var clinic)
-        && Guid.TryParse(user.FindFirstValue(Session), out var session)
-            ? new(request, clinic, session)
+    public static SigningSessionClaims? Claims(ClaimsPrincipal user)
+    {
+        return
+            Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var request)
+            && Guid.TryParse(user.FindFirstValue(Clinic), out var clinic)
+            && Guid.TryParse(user.FindFirstValue(Session), out var session)
+            ? new SigningSessionClaims(request, clinic, session)
             : null;
+    }
 }

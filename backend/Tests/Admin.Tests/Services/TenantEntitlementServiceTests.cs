@@ -90,16 +90,25 @@ public sealed class EstablishmentAccessServiceTests
             _now.AddYears(-1)
         );
         if (scenario == "suspended")
+        {
             sub.Suspend("Administrative suspension", _now);
+        }
+
         if (scenario == "cancelled")
+        {
             sub.Cancel(_now);
+        }
+
         repo.Organizations.Add(org);
         repo.Establishments.Add(est);
         repo.EstablishmentAccesses.Add(
-            new(Guid.NewGuid(), org.Id, est.Id, "user", EstablishmentRole.Admin, _now)
+            new EstablishmentAccess(Guid.NewGuid(), org.Id, est.Id, "user", EstablishmentRole.Admin, _now)
         );
         if (scenario != "missing")
+        {
             repo.Subscriptions.Add(sub);
+        }
+
         var result = await new EstablishmentAccessService(repo, _clock).ResolveContextAsync(
             "user",
             est.Id,
@@ -329,6 +338,7 @@ public sealed class EstablishmentAccessServiceTests
             Assert.Contains("Core", revoked.Context!.ActiveModules);
             Assert.DoesNotContain(moduleCode, revoked.Context.ActiveModules);
         }
+
         Assert.Contains(repo.SubscriptionModules, module => module.Id == modComm.Id && !module.Active);
     }
 

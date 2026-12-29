@@ -2,6 +2,7 @@ using System.Security.Claims;
 using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Api.Public;
 using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Signing;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Hosting;
 using GabineteFlow.Scheduling.SmartScheduling;
@@ -39,7 +40,7 @@ public sealed class ExceptionMiddleware(
                 persistence == PersistenceFailure.Transient
             );
 
-            if (status == 503 && (persistence == PersistenceFailure.Transient))
+            if (status == 503 && persistence == PersistenceFailure.Transient)
             {
                 ctx.Response.Headers.RetryAfter = "1";
             }
@@ -59,16 +60,17 @@ public sealed class ExceptionMiddleware(
     }
 
     // Order matters: transient persistence failures must win over the conflict mappings below.
-    private static int StatusFor(Exception ex, PersistenceFailure persistence) =>
-        ex switch
+    private static int StatusFor(Exception ex, PersistenceFailure persistence)
+    {
+        return ex switch
         {
             // The server cut a body above the limit while it was being read (chunked requests).
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => 413,
             NotFoundException or AdminNotFoundException => 404,
-            GabineteFlow.Application.Signing.SigningSessionException signing => signing.Status,
+            SigningSessionException signing => signing.Status,
             // Deadlocks, serialization failures and lost connections are transient: never report them as a
             // scheduling conflict. 503 + Retry-After lets the client retry and keeps them visible in logs.
-            _ when (persistence == PersistenceFailure.Transient) => 503,
+            _ when persistence == PersistenceFailure.Transient => 503,
             ConflictException or AdminConflictException or SubscriptionLimitExceededException => 409,
             _ when persistence is PersistenceFailure.Concurrency or PersistenceFailure.Constraint => 409,
             StaleVersionException => 412,
@@ -80,6 +82,7 @@ public sealed class ExceptionMiddleware(
             XdUnavailableException or XdNotConfiguredException => 503,
             _ => 500,
         };
+    }
 
     private async Task LogFailureAsync(HttpContext ctx, Exception ex, int status)
     {
@@ -99,18 +102,22 @@ public sealed class ExceptionMiddleware(
             );
         }
         else if (status == 400)
+        {
             logger.LogWarning(
                 "Request 400 type={ErrorType} traceId={TraceId}",
                 ex.GetType().Name,
                 ctx.TraceIdentifier
             );
+        }
         else
+        {
             logger.LogInformation(
                 "Request {StatusCode} type={ErrorType} traceId={TraceId}",
                 status,
                 ex.GetType().Name,
                 ctx.TraceIdentifier
             );
+        }
     }
 
     private static Task WriteStatusPageAsync(HttpContext ctx, int status, PersistenceFailure persistence)
@@ -133,8 +140,9 @@ public sealed class ExceptionMiddleware(
         Exception ex,
         int status,
         PersistenceFailure persistence
-    ) =>
-        ex switch
+    )
+    {
+        return ex switch
         {
             _ when persistence == PersistenceFailure.Transient => (
                 "O sistema está momentaneamente ocupado. Tente novamente dentro de instantes.",
@@ -163,7 +171,7 @@ public sealed class ExceptionMiddleware(
                 "Só o líder ou colaboradores com papel de administração ou receção podem ter PIN de assinatura.",
                 "SigningPinRoleRequired"
             ),
-            GabineteFlow.Application.Signing.SigningSessionException signing => (
+            SigningSessionException signing => (
                 signing.Status == 410
                     ? "O pedido de assinatura expirou."
                     : "A sessão de assinatura não é válida.",
@@ -174,12 +182,15 @@ public sealed class ExceptionMiddleware(
                 string.IsNullOrWhiteSpace(ex.Message) ? HttpProblems.Title(status) : ex.Message,
                 "DomainRule"
             ),
-            _ => (HttpProblems.Title(status), (string?)null),
+            _ => (HttpProblems.Title(status), null),
         };
+    }
 
-    private static bool IsPageNavigation(HttpRequest request) =>
-        (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
-        && !request.Path.StartsWithSegments("/api")
-        && !request.Path.StartsWithSegments("/health")
-        && !request.Path.StartsWithSegments("/webhooks");
+    private static bool IsPageNavigation(HttpRequest request)
+    {
+        return (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method))
+            && !request.Path.StartsWithSegments("/api")
+            && !request.Path.StartsWithSegments("/health")
+            && !request.Path.StartsWithSegments("/webhooks");
+    }
 }

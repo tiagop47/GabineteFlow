@@ -8,7 +8,7 @@ internal sealed partial class OutboxProcessor
     private OutboxOutcomeRecorder? outcomeRecorder;
 
     private OutboxOutcomeRecorder OutcomeRecorder =>
-        outcomeRecorder ??= new(clock, configuration, walletRefunds, logger);
+        outcomeRecorder ??= new OutboxOutcomeRecorder(clock, configuration, walletRefunds, logger);
 
     private Task ApplyOutcomeAsync(
         DispatchAttempt attempt,
@@ -16,19 +16,30 @@ internal sealed partial class OutboxProcessor
         GatewayResult result,
         bool sms,
         int reserved
-    ) => OutcomeRecorder.ApplyOutcomeAsync(attempt, context, result, sms, reserved);
+    )
+    {
+        return OutcomeRecorder.ApplyOutcomeAsync(attempt, context, result, sms, reserved);
+    }
 
-    private void HandleBeforeSendFailure(DispatchAttempt attempt, Exception ex, CancellationToken ct) =>
+    private void HandleBeforeSendFailure(DispatchAttempt attempt, Exception ex, CancellationToken ct)
+    {
         OutcomeRecorder.HandleBeforeSendFailure(attempt, ex, ct);
+    }
 
-    private void HandleAfterSendFailure(OutboxMessage message, Exception ex) =>
+    private void HandleAfterSendFailure(OutboxMessage message, Exception ex)
+    {
         OutcomeRecorder.HandleAfterSendFailure(message, ex);
+    }
 
-    private Task CompleteDispatchAsync(DbContext db, Claimed item, DispatchAttempt attempt, bool attempted) =>
-        OutcomeRecorder.CompleteDispatchAsync(db, item, attempt, attempted);
+    private Task CompleteDispatchAsync(DbContext db, Claimed item, DispatchAttempt attempt, bool attempted)
+    {
+        return OutcomeRecorder.CompleteDispatchAsync(db, item, attempt, attempted);
+    }
 
-    private Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason) =>
-        OutcomeRecorder.TryRefundAsync(credits, message, reason);
+    private Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason)
+    {
+        return OutcomeRecorder.TryRefundAsync(credits, message, reason);
+    }
 
     internal static void MarkNotAttempted(
         OutboxMessage message,
@@ -36,5 +47,8 @@ internal sealed partial class OutboxProcessor
         DateTimeOffset now,
         DateTimeOffset? deadline,
         string? timeZone
-    ) => OutboxOutcomeRecorder.MarkNotAttempted(message, reason, now, deadline, timeZone);
+    )
+    {
+        OutboxOutcomeRecorder.MarkNotAttempted(message, reason, now, deadline, timeZone);
+    }
 }

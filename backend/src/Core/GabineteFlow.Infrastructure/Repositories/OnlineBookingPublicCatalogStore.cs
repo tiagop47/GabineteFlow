@@ -1,32 +1,29 @@
 using System.Data;
-using System.Text.Json;
-using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
-using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
 internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
 {
-    public async Task<PublicBookingTarget?> FindEnabledBySlugAsync(string slug, CancellationToken ct) =>
-        await (
+    public async Task<PublicBookingTarget?> FindEnabledBySlugAsync(string slug, CancellationToken ct)
+    {
+        return await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
             join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
             where settings.Slug == slug && settings.Enabled
             select new PublicBookingTarget(settings.ClinicId, owner.OrganizationId)
         ).SingleOrDefaultAsync(ct);
+    }
 
-    public async Task<PublicBookingTarget?> FindPublicPageBySlugAsync(string slug, CancellationToken ct) =>
-        await (
+    public async Task<PublicBookingTarget?> FindPublicPageBySlugAsync(string slug, CancellationToken ct)
+    {
+        return await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
             join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
             join profile in db.PublicProfiles.AsNoTracking()
@@ -42,9 +39,11 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                 )
             select new PublicBookingTarget(settings.ClinicId, owner.OrganizationId)
         ).SingleOrDefaultAsync(ct);
+    }
 
-    public async Task<byte[]?> GetCoverImageAsync(Guid clinic, string slug, CancellationToken ct) =>
-        await (
+    public async Task<byte[]?> GetCoverImageAsync(Guid clinic, string slug, CancellationToken ct)
+    {
+        return await (
             from cover in db.OnlineBookingCoverPhotos.AsNoTracking()
             join settings in db.OnlineBookingSettings.AsNoTracking()
                 on cover.ClinicId equals settings.ClinicId
@@ -62,17 +61,21 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                 )
             select cover.Png
         ).SingleOrDefaultAsync(ct);
+    }
 
-    public async Task<PublicBookingTarget?> FindPortalAccessBySlugAsync(string slug, CancellationToken ct) =>
-        await (
+    public async Task<PublicBookingTarget?> FindPortalAccessBySlugAsync(string slug, CancellationToken ct)
+    {
+        return await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
             join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
             where settings.Slug == slug
             select new PublicBookingTarget(settings.ClinicId, owner.OrganizationId)
         ).SingleOrDefaultAsync(ct);
+    }
 
-    public async Task<PublicBookingTarget?> FindPublicAccessBySlugAsync(string slug, CancellationToken ct) =>
-        await (
+    public async Task<PublicBookingTarget?> FindPublicAccessBySlugAsync(string slug, CancellationToken ct)
+    {
+        return await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
             join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
             join clinic in db.Clinics.AsNoTracking() on settings.ClinicId equals clinic.Id into clinics
@@ -89,9 +92,12 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                 ClinicName = clinic == null ? null : clinic.Name,
             }
         ).SingleOrDefaultAsync(ct);
+    }
 
-    public Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct) =>
-        db.OnlineBookingSettings.SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
+    public Task<OnlineBookingSettings?> GetSettingsAsync(Guid clinic, CancellationToken ct)
+    {
+        return db.OnlineBookingSettings.SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
+    }
 
     public async Task<PublicHomeContent?> GetEnabledHomeAsync(Guid clinic, string slug, CancellationToken ct)
     {
@@ -123,7 +129,10 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
             }
         ).SingleOrDefaultAsync(ct);
         if (home is null)
+        {
             return null;
+        }
+
         var services = await ListHomeServicesAsync(
             clinic,
             home.ServiceIds,
@@ -137,7 +146,7 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
             .OnlineBookingCoverPhotos.AsNoTracking()
             .AnyAsync(x => x.ClinicId == clinic && x.Png != null, ct);
         await snapshot.CommitAsync(ct);
-        return new(
+        return new PublicHomeContent(
             home.Name,
             home.TimeZone,
             home.Intro,
@@ -156,8 +165,9 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
         Guid organizationId,
         IReadOnlyCollection<Guid> clinicIds,
         CancellationToken ct
-    ) =>
-        await (
+    )
+    {
+        return await (
             from settings in db.OnlineBookingSettings.AsNoTracking()
             join owner in db.ClinicOrganizations.AsNoTracking() on settings.ClinicId equals owner.ClinicId
             join clinic in db.Clinics.AsNoTracking() on settings.ClinicId equals clinic.Id
@@ -190,12 +200,14 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                 settings.Enabled
             )
         ).ToListAsync(ct);
+    }
 
     private async Task<IReadOnlyList<PublicNewsItem>> ListPublishedNewsAsync(
         Guid clinic,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .PublicNews.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinic && x.Status == PublicNewsStatus.Published && x.PublishedAt != null
@@ -204,6 +216,7 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
             .ThenByDescending(x => x.Id)
             .Select(x => new PublicNewsItem(x.Id, x.Title, x.Body, x.PublishedAt!.Value))
             .ToListAsync(ct);
+    }
 
     public async Task SaveSettingsAsync(
         OnlineBookingSettings settings,
@@ -213,7 +226,10 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
     )
     {
         if (settings.ClinicId != context.ClinicId)
+        {
             throw new NotFoundException();
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.AdvisoryLockAsync($"online-booking-settings:{context.ClinicId}", ct);
         var existingServiceIds = await db
@@ -222,20 +238,32 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
             .Select(x => x.ServiceIds)
             .SingleOrDefaultAsync(ct);
         if (isNew && existingServiceIds is not null)
+        {
             throw new StaleVersionException();
+        }
+
         var added = settings.ServiceIds.Except(existingServiceIds ?? []).ToArray();
         if (added.Length > 0 && (await ListServicesAsync(context.ClinicId, added, ct)).Count != added.Length)
+        {
             throw new DomainException(
                 "Um dos serviços escolhidos não existe ou está inativo neste gabinete."
             );
+        }
+
         if (settings.Enabled && (await ListBookablePractitionersAsync(context.ClinicId, ct)).Count == 0)
+        {
             throw new DomainException(
                 "Configure a disponibilidade de pelo menos um profissional antes de ativar a marcação online."
             );
+        }
+
         if (isNew)
+        {
             db.OnlineBookingSettings.Add(settings);
+        }
+
         db.AuditEntries.Add(
-            new(
+            new AuditEntry(
                 context.ClinicId,
                 context.ActorId,
                 "OnlineBooking.SettingsUpdated",
@@ -258,7 +286,10 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
             // Two concurrent initial saves on the same clinic violate PK_OnlineBookingSettings (412),
             // whereas a slug already owned by another clinic violates IX_OnlineBookingSettings_Slug (409).
             if (string.Equals(pg.ConstraintName, "PK_OnlineBookingSettings", StringComparison.Ordinal))
+            {
                 throw new StaleVersionException();
+            }
+
             throw new ConflictException(
                 "Esse endereço já está a ser usado por outro gabinete. Escolha outro."
             );
@@ -281,18 +312,21 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
         Guid clinic,
         IReadOnlyList<Guid> ids,
         CancellationToken ct
-    ) =>
-        await PublishedServices(clinic, ids)
+    )
+    {
+        return await PublishedServices(clinic, ids)
             .Select(x => new PublicService(x.Id, x.Name, x.DurationMinutes, x.EquipmentId))
             .ToListAsync(ct);
+    }
 
     private async Task<IReadOnlyList<PublicHomeService>> ListHomeServicesAsync(
         Guid clinic,
         IReadOnlyList<Guid> ids,
         bool includePrices,
         CancellationToken ct
-    ) =>
-        await PublishedServices(clinic, ids)
+    )
+    {
+        return await PublishedServices(clinic, ids)
             .Select(x => new PublicHomeService(
                 x.Id,
                 x.Name,
@@ -305,21 +339,20 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                 includePrices ? x.Price : null
             ))
             .ToListAsync(ct);
+    }
 
     // One definition for the booking page and the homepage: chosen for online booking, active, this clinic.
-    private IQueryable<Service> PublishedServices(Guid clinic, IReadOnlyList<Guid> ids) =>
-        db
+    private IQueryable<Service> PublishedServices(Guid clinic, IReadOnlyList<Guid> ids)
+    {
+        return db
             .Services.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Active && ids.Contains(x.Id))
             .OrderBy(x => x.Name);
+    }
 
-    private sealed record HomeEquipment(PublicHomeEquipment Equipment, bool HasPhoto);
-
-    private async Task<IReadOnlyList<HomeEquipment>> ListHomeEquipmentAsync(
-        Guid clinic,
-        CancellationToken ct
-    ) =>
-        await db
+    private async Task<IReadOnlyList<HomeEquipment>> ListHomeEquipmentAsync(Guid clinic, CancellationToken ct)
+    {
+        return await db
             .Equipment.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Active && x.Published)
             .OrderBy(x => x.Name)
@@ -335,12 +368,19 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                     )
             ))
             .ToListAsync(ct);
+    }
 
-    public Task<PublicProfile?> GetProfileAsync(Guid clinic, CancellationToken ct) =>
-        db.PublicProfiles.SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
+    public Task<PublicProfile?> GetProfileAsync(Guid clinic, CancellationToken ct)
+    {
+        return db.PublicProfiles.SingleOrDefaultAsync(x => x.ClinicId == clinic, ct);
+    }
 
-    public Task<bool> HasCoverPhotoAsync(Guid clinic, CancellationToken ct) =>
-        db.OnlineBookingCoverPhotos.AsNoTracking().AnyAsync(p => p.ClinicId == clinic && p.Png != null, ct);
+    public Task<bool> HasCoverPhotoAsync(Guid clinic, CancellationToken ct)
+    {
+        return db
+            .OnlineBookingCoverPhotos.AsNoTracking()
+            .AnyAsync(p => p.ClinicId == clinic && p.Png != null, ct);
+    }
 
     public async Task SaveProfileAsync(
         PublicProfile profile,
@@ -350,12 +390,18 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
     )
     {
         if (profile.ClinicId != context.ClinicId)
+        {
             throw new NotFoundException();
+        }
+
         if (isNew)
+        {
             db.PublicProfiles.Add(profile);
+        }
+
         // Technical identifiers only: the profile text never goes to the audit trail.
         db.AuditEntries.Add(
-            new(
+            new AuditEntry(
                 context.ClinicId,
                 context.ActorId,
                 "OnlineBooking.ProfileUpdated",
@@ -382,8 +428,9 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
     public async Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(
         Guid clinic,
         CancellationToken ct
-    ) =>
-        await (
+    )
+    {
+        return await (
             from practitioner in TeamPractitioners.Active(db, clinic).AsNoTracking()
             where
                 practitioner.ClinicId == clinic
@@ -423,6 +470,7 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                     : null
             )
         ).ToListAsync(ct);
+    }
 
     public async Task<IReadOnlySet<Guid>> ListPublishedPhotoSubjectIdsAsync(
         Guid clinic,
@@ -431,7 +479,10 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
     )
     {
         if (subjectIds.Count == 0)
+        {
             return new HashSet<Guid>();
+        }
+
         var ids = await db.Set<OnlineBookingPhoto>()
             .AsNoTracking()
             .Where(photo =>
@@ -448,8 +499,9 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
     public async Task<IReadOnlyList<PublicPractitioner>> ListPublishedEquipmentForBookingAsync(
         Guid clinic,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .Equipment.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Active && x.Published)
             .OrderBy(x => x.Name)
@@ -473,12 +525,14 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                     : null
             ))
             .ToListAsync(ct);
+    }
 
     public async Task<IReadOnlyList<PublicEquipmentAvailability>> ListPublishedEquipmentStateAsync(
         Guid clinic,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .Equipment.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Active && x.Published)
             .OrderBy(x => x.Name)
@@ -505,4 +559,7 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                 null
             ))
             .ToListAsync(ct);
+    }
+
+    private sealed record HomeEquipment(PublicHomeEquipment Equipment, bool HasPhoto);
 }

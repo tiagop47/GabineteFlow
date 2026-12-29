@@ -19,7 +19,10 @@ internal interface ISendSafeguards
     Task<DateTimeOffset?> BlockedUntilAsync(string channel, CancellationToken ct);
 
     /// <summary>True when a single message's units can never fit in the configured daily limit.</summary>
-    bool ExceedsDailyLimit(string channel, int units) => false;
+    bool ExceedsDailyLimit(string channel, int units)
+    {
+        return false;
+    }
 
     /// <summary>Counts the message in today's limits of its organization and of the platform, all or nothing.
     /// A retry reuses only a reservation for the same day and number of units.</summary>
@@ -47,12 +50,14 @@ internal sealed record SendLimits(
 {
     public static SendLimits From(IConfiguration configuration)
     {
-        int Value(string key, int fallback) =>
-            int.TryParse(configuration[$"Communications:Limits:{key}"], out var value) && value >= 0
+        int Value(string key, int fallback)
+        {
+            return int.TryParse(configuration[$"Communications:Limits:{key}"], out var value) && value >= 0
                 ? value
                 : fallback;
+        }
 
-        return new(
+        return new SendLimits(
             // A missing/invalid budget must never authorize spending by a guessed default.
             Value("SmsCreditsPerOrganizationPerDay", 0),
             Value("EmailsPerOrganizationPerDay", 0),
@@ -63,10 +68,12 @@ internal sealed record SendLimits(
         );
     }
 
-    public (int Organization, int Platform) For(string channel) =>
-        channel == "sms"
+    public (int Organization, int Platform) For(string channel)
+    {
+        return channel == "sms"
             ? (SmsCreditsPerOrganizationPerDay, SmsCreditsPlatformPerDay)
             : (EmailsPerOrganizationPerDay, EmailsPlatformPerDay);
+    }
 }
 
 internal sealed class SendSafeguards(
@@ -96,15 +103,17 @@ internal sealed class SendSafeguards(
         .SelectMany(Normalized)
         .ToHashSet(StringComparer.Ordinal);
 
-    public bool RecipientAllowed(string channel, string recipient) =>
-        !restricted || Normalized(recipient, channel).Any(allowed.Contains);
+    public bool RecipientAllowed(string channel, string recipient)
+    {
+        return !restricted || Normalized(recipient, channel).Any(allowed.Contains);
+    }
 
     public async Task<DateTimeOffset?> BlockedUntilAsync(string channel, CancellationToken ct)
     {
         await using var command = dataSource.CreateCommand(
             $"""SELECT "OpenUntil" FROM {Health} WHERE "Channel" = $1"""
         );
-        command.Parameters.Add(new() { Value = channel });
+        command.Parameters.Add(new NpgsqlParameter { Value = channel });
         var until = await command.ExecuteScalarAsync(ct) is DateTime value
             ? new DateTimeOffset(value, TimeSpan.Zero)
             : (DateTimeOffset?)null;
@@ -127,7 +136,10 @@ internal sealed class SendSafeguards(
     {
         var (organizationLimit, platformLimit) = limits.For(channel);
         if (units <= 0 || units > organizationLimit || units > platformLimit)
+        {
             return false;
+        }
+
         var day = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -136,11 +148,19 @@ internal sealed class SendSafeguards(
         {
             var previous = await LockQuotaReservationAsync(transaction, messageId, ct);
             if (previous is null)
+            {
                 continue; // A concurrent release removed the conflicting row.
+            }
+
             if (previous.Value.Units is null)
+            {
                 return false; // The original debit of a legacy reservation cannot be reconstructed.
+            }
+
             if (previous.Value == (day, units))
+            {
                 return true;
+            }
 
             await using var release = new NpgsqlCommand(ReleaseQuotaSql, connection, transaction);
             release.Parameters.AddRange(ReleaseParameters(organizationId, messageId, channel));
@@ -180,9 +200,9 @@ internal sealed class SendSafeguards(
             transaction.Connection,
             transaction
         );
-        command.Parameters.Add(new() { Value = messageId });
-        command.Parameters.Add(new() { Value = day });
-        command.Parameters.Add(new() { Value = units });
+        command.Parameters.Add(new NpgsqlParameter { Value = messageId });
+        command.Parameters.Add(new NpgsqlParameter { Value = day });
+        command.Parameters.Add(new NpgsqlParameter { Value = units });
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
@@ -197,10 +217,13 @@ internal sealed class SendSafeguards(
             transaction.Connection,
             transaction
         );
-        command.Parameters.Add(new() { Value = messageId });
+        command.Parameters.Add(new NpgsqlParameter { Value = messageId });
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct))
+        {
             return null;
+        }
+
         return (reader.GetFieldValue<DateOnly>(0), reader.IsDBNull(1) ? null : reader.GetInt32(1));
     }
 
@@ -223,8 +246,15 @@ internal sealed class SendSafeguards(
           AND q."Scope" = '00000000-0000-0000-0000-000000000000'
         """;
 
-    private static NpgsqlParameter[] ReleaseParameters(Guid organizationId, Guid messageId, string channel) =>
-        [new("organizationId", organizationId), new("messageId", messageId), new("channel", channel)];
+    private static NpgsqlParameter[] ReleaseParameters(Guid organizationId, Guid messageId, string channel)
+    {
+        return
+        [
+            new NpgsqlParameter("organizationId", organizationId),
+            new NpgsqlParameter("messageId", messageId),
+            new NpgsqlParameter("channel", channel),
+        ];
+    }
 
     public async Task ReleaseAsync(Guid organizationId, Guid messageId, string channel, CancellationToken ct)
     {
@@ -235,12 +265,14 @@ internal sealed class SendSafeguards(
 
     // Dispatch calls this in the transaction that relinquishes Processing. Pending cannot be claimed
     // again until its previous quota is released. Legacy rows have no trustworthy amount.
-    internal static Task<int> ReleaseQuotaAsync(DbContext db, OutboxMessage message, CancellationToken ct) =>
-        db.Database.ExecuteSqlRawAsync(
+    internal static Task<int> ReleaseQuotaAsync(DbContext db, OutboxMessage message, CancellationToken ct)
+    {
+        return db.Database.ExecuteSqlRawAsync(
             ReleaseQuotaSql,
             ReleaseParameters(message.OrganizationId, message.Id, message.Channel),
             ct
         );
+    }
 
     public async Task RecordOutcomeAsync(string channel, DeliveryOutcome outcome, CancellationToken ct)
     {
@@ -262,10 +294,10 @@ internal sealed class SendSafeguards(
                 ON CONFLICT ("Channel") DO UPDATE SET "ConsecutiveFailures" = 0, "OpenUntil" = NULL, "UpdatedAt" = $4
                 """
         );
-        command.Parameters.Add(new() { Value = channel });
-        command.Parameters.Add(new() { Value = limits.FailuresBeforeBlocking });
-        command.Parameters.Add(new() { Value = now + limits.BlockFor });
-        command.Parameters.Add(new() { Value = now });
+        command.Parameters.Add(new NpgsqlParameter { Value = channel });
+        command.Parameters.Add(new NpgsqlParameter { Value = limits.FailuresBeforeBlocking });
+        command.Parameters.Add(new NpgsqlParameter { Value = now + limits.BlockFor });
+        command.Parameters.Add(new NpgsqlParameter { Value = now });
         await command.ExecuteNonQueryAsync(ct);
     }
 
@@ -290,17 +322,19 @@ internal sealed class SendSafeguards(
             connection,
             transaction
         );
-        command.Parameters.Add(new() { Value = scope });
-        command.Parameters.Add(new() { Value = channel });
-        command.Parameters.Add(new() { Value = day });
-        command.Parameters.Add(new() { Value = units });
-        command.Parameters.Add(new() { Value = limit });
+        command.Parameters.Add(new NpgsqlParameter { Value = scope });
+        command.Parameters.Add(new NpgsqlParameter { Value = channel });
+        command.Parameters.Add(new NpgsqlParameter { Value = day });
+        command.Parameters.Add(new NpgsqlParameter { Value = units });
+        command.Parameters.Add(new NpgsqlParameter { Value = limit });
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
     // Entries of the list may be numbers or addresses; each is kept in the form its channel normalizes to.
-    private static IEnumerable<string> Normalized(string value) =>
-        Normalized(value, "sms").Concat(Normalized(value, "email"));
+    private static IEnumerable<string> Normalized(string value)
+    {
+        return Normalized(value, "sms").Concat(Normalized(value, "email"));
+    }
 
     private static IEnumerable<string> Normalized(string value, string channel)
     {

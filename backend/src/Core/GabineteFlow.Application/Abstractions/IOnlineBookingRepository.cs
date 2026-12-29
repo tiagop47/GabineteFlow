@@ -1,7 +1,11 @@
+using GabineteFlow.Domain.Enums;
+
 namespace GabineteFlow.Application.Abstractions;
 
-/// <summary>Composed online-booking persistence facade. New consumers should inject the narrow
-/// segregated contract(s) from <c>SegregatedOnlineBookingRepositoryInterfaces.cs</c> (ISP).</summary>
+/// <summary>
+///     Composed online-booking persistence facade. New consumers should inject the narrow
+///     segregated contract(s) from <c>SegregatedOnlineBookingRepositoryInterfaces.cs</c> (ISP).
+/// </summary>
 public interface IOnlineBookingRepository
     : IOnlineBookingConfigurationRepository,
         IOnlineBookingPublicCatalogRepository,
@@ -13,7 +17,7 @@ public sealed record OnlineRequestSlotTarget(
     Guid PractitionerId,
     Guid? EquipmentId,
     bool PendingApproval,
-    GabineteFlow.Domain.Enums.AppointmentStatus Status,
+    AppointmentStatus Status,
     string Origin,
     bool HasPortalOwner,
     bool PatientActive,

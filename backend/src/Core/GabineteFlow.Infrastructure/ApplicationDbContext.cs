@@ -1,9 +1,11 @@
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure.Configuration;
 using GabineteFlow.Invoicing;
 using GabineteFlow.Persistence.Postgres;
-using Microsoft.AspNetCore.Identity;
+using GabineteFlow.Scheduling.Availability;
+using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,8 +19,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<StaffMember> StaffMembers => Set<StaffMember>();
     public DbSet<ClinicOrganization> ClinicOrganizations => Set<ClinicOrganization>();
     public DbSet<PractitionerStaffLink> PractitionerStaffLinks => Set<PractitionerStaffLink>();
-    public DbSet<GabineteFlow.Scheduling.Availability.PractitionerAvailability> PractitionerAvailability =>
-        Set<GabineteFlow.Scheduling.Availability.PractitionerAvailability>();
+
+    public DbSet<PractitionerAvailability> PractitionerAvailability => Set<PractitionerAvailability>();
+
     public DbSet<Clinic> Clinics => Set<Clinic>();
     public DbSet<Patient> Patients => Set<Patient>();
     public DbSet<Service> Services => Set<Service>();
@@ -46,8 +49,9 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<PublicNews> PublicNews => Set<PublicNews>();
     public DbSet<OnlineBookingCoverPhoto> OnlineBookingCoverPhotos => Set<OnlineBookingCoverPhoto>();
     internal DbSet<PatientPortalLink> PatientPortalLinks => Set<PatientPortalLink>();
-    public DbSet<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry> WaitlistEntries =>
-        Set<GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry>();
+
+    public DbSet<WaitlistEntry> WaitlistEntries => Set<WaitlistEntry>();
+
     public DbSet<SessionPackTemplate> SessionPackTemplates => Set<SessionPackTemplate>();
     public DbSet<PatientSessionPack> PatientSessionPacks => Set<PatientSessionPack>();
     public DbSet<SessionPackLedgerEntry> SessionPackLedgerEntries => Set<SessionPackLedgerEntry>();
@@ -57,8 +61,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     public DbSet<DocumentRevocation> DocumentRevocations => Set<DocumentRevocation>();
     public DbSet<StaffPinCredential> StaffPinCredentials => Set<StaffPinCredential>();
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-        SaveChangesAsync(true, cancellationToken);
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        return SaveChangesAsync(true, cancellationToken);
+    }
 
     public override async Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess,
@@ -79,16 +85,16 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
                     .Where(x => x.ClinicId == clinic)
                     .Select(x => (Guid?)x.OrganizationId)
                     .SingleOrDefaultAsync(ct)
-                ?? throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    "O gabinete não tem organização operacional definida."
-                );
+                ?? throw new DomainException("O gabinete não tem organização operacional definida.");
             var property = entry.Property<Guid>("OrganizationId");
             if (property.CurrentValue != Guid.Empty && property.CurrentValue != organization)
-                throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    "O cliente e o gabinete não pertencem à mesma organização."
-                );
+            {
+                throw new DomainException("O cliente e o gabinete não pertencem à mesma organização.");
+            }
+
             property.CurrentValue = organization;
         }
+
         return await this.SaveWithMessagePrivacyAsync(
             () => base.SaveChangesAsync(acceptAllChangesOnSuccess, ct),
             ct
@@ -99,7 +105,10 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     {
         ProtectHistory();
         if (this.HasPendingCommunicationWrites())
+        {
             throw new InvalidOperationException("Use SaveChangesAsync para alterações com notificações.");
+        }
+
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
@@ -111,30 +120,42 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
                 entry.Entity is IImmutableRecord immutable
                 && entry.State is EntityState.Modified or EntityState.Deleted
             )
-                throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    immutable.ImmutabilityViolationMessage
-                );
+            {
+                throw new DomainException(immutable.ImmutabilityViolationMessage);
+            }
+
             if (
-                entry.Entity is IFiscalHistory && entry.State == EntityState.Deleted
-                || entry.Entity is FiscalDocumentEvent && entry.State == EntityState.Modified
+                (entry.Entity is IFiscalHistory && entry.State == EntityState.Deleted)
+                || (entry.Entity is FiscalDocumentEvent && entry.State == EntityState.Modified)
             )
-                throw new GabineteFlow.Domain.Exceptions.DomainException(
+            {
+                throw new DomainException(
                     "O histórico fiscal não pode ser eliminado e os seus eventos são imutáveis."
                 );
+            }
+
             if (entry.State == EntityState.Deleted && entry.Entity is INonDeletableEntity protectedEntity)
-                throw new GabineteFlow.Domain.Exceptions.DomainException(
-                    protectedEntity.DeletionViolationMessage
-                );
+            {
+                throw new DomainException(protectedEntity.DeletionViolationMessage);
+            }
         }
     }
 
     /// <summary>Translated to gf_unaccent: names are found with or without accents.</summary>
-    public static string Unaccent(string value) => throw new NotSupportedException();
-
-    internal static string RegexpReplace(string value, string pattern, string replacement, string flags) =>
+    public static string Unaccent(string value)
+    {
         throw new NotSupportedException();
+    }
 
-    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.AddRowLocking();
+    internal static string RegexpReplace(string value, string pattern, string replacement, string flags)
+    {
+        throw new NotSupportedException();
+    }
+
+    protected override void OnConfiguring(DbContextOptionsBuilder options)
+    {
+        options.AddRowLocking();
+    }
 
     protected override void OnModelCreating(ModelBuilder model)
     {

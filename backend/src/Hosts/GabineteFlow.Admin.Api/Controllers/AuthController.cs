@@ -12,12 +12,12 @@ namespace GabineteFlow.Admin.Api.Controllers;
 [Route("admin/api/auth")]
 public sealed class AuthController(PlatformOwnerCredentials credentials) : ControllerBase
 {
-    public sealed record LoginRequest(string? Username, string? Password);
-
     [HttpGet("csrf")]
     [AllowAnonymous]
-    public IActionResult Csrf([FromServices] IAntiforgery antiforgery) =>
-        Ok(new { token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken });
+    public IActionResult Csrf([FromServices] IAntiforgery antiforgery)
+    {
+        return Ok(new { token = antiforgery.GetAndStoreTokens(HttpContext).RequestToken });
+    }
 
     [HttpPost("login")]
     [AllowAnonymous]
@@ -30,7 +30,10 @@ public sealed class AuthController(PlatformOwnerCredentials credentials) : Contr
             HttpContext.RequestAborted
         );
         if (account is null)
+        {
             return Unauthorized();
+        }
+
         var identity = new ClaimsIdentity(
             new[]
             {
@@ -51,8 +54,10 @@ public sealed class AuthController(PlatformOwnerCredentials credentials) : Contr
 
     [HttpGet("me")]
     [Authorize(Policy = PlatformOwnerCredentials.Scheme)]
-    public IActionResult Me() =>
-        Ok(new { id = User.FindFirstValue(ClaimTypes.NameIdentifier), name = User.Identity!.Name });
+    public IActionResult Me()
+    {
+        return Ok(new { id = User.FindFirstValue(ClaimTypes.NameIdentifier), name = User.Identity!.Name });
+    }
 
     [HttpPost("logout")]
     [Authorize(Policy = PlatformOwnerCredentials.Scheme)]
@@ -61,4 +66,6 @@ public sealed class AuthController(PlatformOwnerCredentials credentials) : Contr
         await HttpContext.SignOutAsync(PlatformOwnerCredentials.Scheme);
         return NoContent();
     }
+
+    public sealed record LoginRequest(string? Username, string? Password);
 }

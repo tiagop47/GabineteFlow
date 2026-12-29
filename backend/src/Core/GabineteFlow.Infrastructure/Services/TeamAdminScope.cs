@@ -4,6 +4,7 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Security;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Persistence.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -11,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace GabineteFlow.Infrastructure.Services;
 
 /// <summary>
-/// Shared transactional scope for organization-leader team and establishment operations spanning
-/// operational and admin schemas on the same database connection.
+///     Shared transactional scope for organization-leader team and establishment operations spanning
+///     operational and admin schemas on the same database connection.
 /// </summary>
 internal sealed class TeamAdminScope(
     ApplicationDbContext db,
@@ -31,7 +32,10 @@ internal sealed class TeamAdminScope(
         try
         {
             if (db.Database.CurrentTransaction is { } transaction)
+            {
                 await admin.Database.UseTransactionAsync(transaction.GetDbTransaction(), ct);
+            }
+
             var tenant = Workspace;
             if (
                 !await admin.OrganizationLeaders.AnyAsync(
@@ -43,7 +47,10 @@ internal sealed class TeamAdminScope(
                     ct
                 )
             )
+            {
                 throw new UnauthorizedAccessException("A liderança da organização já não está ativa.");
+            }
+
             return admin;
         }
         catch
@@ -63,10 +70,17 @@ internal sealed class TeamAdminScope(
                 .SingleOrDefaultAsync(ct)
             ?? throw new UnauthorizedAccessException("A organização não tem subscrição.");
         if (!sub.IsOperational(clock.GetUtcNow()))
+        {
             throw new UnauthorizedAccessException("A subscrição não permite esta operação.");
+        }
+
         return sub;
     }
 
-    public void Audit(string action, Guid id) =>
-        db.AuditEntries.Add(new(Workspace.EstablishmentId, Workspace.UserId, action, id, clock.GetUtcNow()));
+    public void Audit(string action, Guid id)
+    {
+        db.AuditEntries.Add(
+            new AuditEntry(Workspace.EstablishmentId, Workspace.UserId, action, id, clock.GetUtcNow())
+        );
+    }
 }

@@ -43,12 +43,16 @@ public sealed class IndexModel(
     public async Task OnGetAsync(CancellationToken ct)
     {
         if (PeriodDays is not (7 or 14 or 30 or 60))
+        {
             PeriodDays = 30;
+        }
 
         Metrics = await applicationService.GetPlatformMetricsAsync(ct);
 
         if (Selected is null)
+        {
             Org = null;
+        }
 
         Series =
             Org is null && Metrics.RealDailyTelemetry is { } telemetry && telemetry.Count >= PeriodDays
@@ -71,6 +75,7 @@ public sealed class IndexModel(
             );
             Summary = chartData.Summary;
         }
+
         try
         {
             ErrorsLast24Hours = (await errorService.GetSummaryAsync(ct)).Last24HoursCount;

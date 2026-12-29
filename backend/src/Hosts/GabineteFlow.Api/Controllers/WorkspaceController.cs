@@ -1,6 +1,5 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -40,7 +39,10 @@ public sealed class WorkspaceController(
                 || !await modules.HasModuleAsync(organizationId, OnlineBookingModule.Code, ct)
             )
         )
+        {
             view = view with { PublicBookingSlug = null };
+        }
+
         return view;
     }
 }

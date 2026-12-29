@@ -12,8 +12,10 @@ public sealed class CatalogTypesController(IWorkspaceCatalogApplicationService s
     : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<CatalogTypeView>>> List(CancellationToken ct) =>
-        Ok(await service.ListCatalogTypesAsync(context.ClinicId, ct));
+    public async Task<ActionResult<IReadOnlyList<CatalogTypeView>>> List(CancellationToken ct)
+    {
+        return Ok(await service.ListCatalogTypesAsync(context.ClinicId, ct));
+    }
 
     [HttpPost]
     [Authorize(Policy = "Admin")]
@@ -29,7 +31,10 @@ public sealed class CatalogTypesController(IWorkspaceCatalogApplicationService s
         Guid id,
         UpdateCatalogType request,
         CancellationToken ct
-    ) => Ok(await service.UpdateCatalogTypeAsync(context, id, request, ct));
+    )
+    {
+        return Ok(await service.UpdateCatalogTypeAsync(context, id, request, ct));
+    }
 
     /// <summary>Archives (active=false) or restores a type. Archived types stay on existing records only.</summary>
     [HttpPut("{id:guid}/active")]
@@ -38,5 +43,8 @@ public sealed class CatalogTypesController(IWorkspaceCatalogApplicationService s
         Guid id,
         ChangeActive request,
         CancellationToken ct
-    ) => Ok(await service.SetCatalogTypeActiveAsync(context, id, request, ct));
+    )
+    {
+        return Ok(await service.SetCatalogTypeActiveAsync(context, id, request, ct));
+    }
 }

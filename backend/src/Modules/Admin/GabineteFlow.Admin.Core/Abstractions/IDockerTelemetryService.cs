@@ -1,6 +1,6 @@
 namespace GabineteFlow.Admin.Core.Abstractions;
 
-using GabineteFlow.Admin.Core.Dtos;
+using Dtos;
 
 public interface IDockerTelemetryService
 {

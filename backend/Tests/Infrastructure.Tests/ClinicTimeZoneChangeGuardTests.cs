@@ -9,23 +9,13 @@ public sealed class ClinicTimeZoneChangeGuardTests
     [Fact]
     public void Changing_time_zone_is_allowed_when_clinic_has_no_schedules_nor_future_appointments()
     {
-        ClinicTimeZoneChangeGuard.EnsureAllowed(
-            "Europe/Lisbon",
-            "Atlantic/Azores",
-            hasSchedules: false,
-            hasFutureAppointments: false
-        );
+        ClinicTimeZoneChangeGuard.EnsureAllowed("Europe/Lisbon", "Atlantic/Azores", false, false);
     }
 
     [Fact]
     public void Keeping_same_time_zone_is_allowed_even_with_schedules_and_future_appointments()
     {
-        ClinicTimeZoneChangeGuard.EnsureAllowed(
-            "Europe/Lisbon",
-            "Europe/Lisbon",
-            hasSchedules: true,
-            hasFutureAppointments: true
-        );
+        ClinicTimeZoneChangeGuard.EnsureAllowed("Europe/Lisbon", "Europe/Lisbon", true, true);
     }
 
     [Theory]

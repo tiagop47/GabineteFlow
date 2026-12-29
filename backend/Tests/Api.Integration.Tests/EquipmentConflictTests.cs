@@ -16,6 +16,7 @@ namespace GabineteFlow.Api.Integration.Tests;
 public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
     private const string Busy = "A máquina deste serviço já está ocupada neste horário.";
+
     private const string Inactive =
         "A máquina deste serviço está desativada. Escolha outro horário ou serviço.";
 
@@ -182,7 +183,9 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 version: vacancy.Version
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, cancelled.StatusCode);
+        }
 
         const string vacancies = "/api/smart-scheduling/vacancies";
         var suggestions = $"{vacancies}/{vacancy.Id}/suggestions";
@@ -191,7 +194,9 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
             x => x.Id == vacancy.Id
         );
         using (var available = await s.Client.GetAsync(suggestions))
+        {
             Assert.Equal(HttpStatusCode.OK, available.StatusCode);
+        }
 
         // Booking at 10:20 overlaps the 10:00-10:20 vacancy's own 5-minute cleanup (until 10:25).
         var following = await Read(await Book(s, practitioner, s.Patients[1], s.MachineService, "10:20"));
@@ -200,7 +205,9 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
             x => x.Id == vacancy.Id
         );
         using (var blockedByCleanup = await s.Client.GetAsync(suggestions))
+        {
             Assert.Equal(HttpStatusCode.Conflict, blockedByCleanup.StatusCode);
+        }
 
         // Removing the following booking frees the vacancy again.
         using (
@@ -212,7 +219,10 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 version: following.Version
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, freed.StatusCode);
+        }
+
         Assert.Contains(
             (await s.Client.GetFromJsonAsync<VacancyView[]>(vacancies))!,
             x => x.Id == vacancy.Id
@@ -235,13 +245,18 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, maintenance.StatusCode);
+        }
+
         Assert.DoesNotContain(
             (await s.Client.GetFromJsonAsync<VacancyView[]>(vacancies))!,
             x => x.Id == vacancy.Id
         );
         using (var inMaintenance = await s.Client.GetAsync(suggestions))
+        {
             Assert.Equal(HttpStatusCode.Conflict, inMaintenance.StatusCode);
+        }
 
         // Deactivated machine also hides the vacancy and rejects suggestions.
         machine = await GetMachine(s);
@@ -260,13 +275,18 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        }
+
         Assert.DoesNotContain(
             (await s.Client.GetFromJsonAsync<VacancyView[]>(vacancies))!,
             x => x.Id == vacancy.Id
         );
         using (var inactive = await s.Client.GetAsync(suggestions))
+        {
             Assert.Equal(HttpStatusCode.Conflict, inactive.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -288,7 +308,10 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 )
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+        }
+
         const string slug = "solarios-pendentes";
         var current = await s.Client.GetAsync("/api/online-booking/settings");
         var body = await current.Content.ReadAsStringAsync();
@@ -304,7 +327,9 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 new SaveOnlineBookingSettings(true, slug, 0, 30, [s.MachineService], null, version)
             )
         )
+        {
             Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
+        }
 
         var visitor = fixture.Client();
         var opening = (
@@ -335,6 +360,7 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 default
             );
         }
+
         var pendingId = (await s.Client.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests"))!
             .Single(r => r.GetProperty("patientPhone").GetString() == phone)
             .GetProperty("id")
@@ -402,14 +428,17 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
         );
         Assert.True(settings.StatusCode == HttpStatusCode.OK, await settings.Content.ReadAsStringAsync());
         var visitor = fixture.Client();
-        async Task<DateTimeOffset[]> PublicStarts() =>
-            (
+
+        async Task<DateTimeOffset[]> PublicStarts()
+        {
+            return (
                 await visitor.GetFromJsonAsync<JsonElement[]>(
                     $"/api/public/booking/{slug}/slots?serviceId={s.MachineService}&date={s.Day}&practitionerId={practitioner}"
                 )
             )!
                 .Select(slot => slot.GetProperty("startsAt").GetDateTimeOffset())
                 .ToArray();
+        }
 
         var opening = (await PublicStarts()).Min();
         await Read(
@@ -684,7 +713,7 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
     [PostgresFact]
     public async Task Concurrent_bookings_of_one_machine_leave_exactly_one_winner_and_no_server_error()
     {
-        var s = await Seed("2032-03-04", practitioners: 6, patients: 6);
+        var s = await Seed("2032-03-04", 6, 6);
         var responses = await Task.WhenAll(
             Enumerable
                 .Range(0, 6)
@@ -767,10 +796,14 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
     public async Task Saving_a_service_without_the_field_keeps_its_machine_and_null_removes_it()
     {
         var s = await Seed("2032-03-07");
-        async Task<JsonElement> Current() =>
-            (await s.Client.GetFromJsonAsync<JsonElement>("/api/services"))
+
+        async Task<JsonElement> Current()
+        {
+            return (await s.Client.GetFromJsonAsync<JsonElement>("/api/services"))
                 .EnumerateArray()
                 .Single(x => x.GetProperty("id").GetGuid() == s.MachineService);
+        }
+
         var before = await Current();
         var kept = await Send(
             s.Client,
@@ -869,24 +902,36 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
         );
         var people = new Guid[practitioners];
         for (var i = 0; i < practitioners; i++)
+        {
             people[i] = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Profissional {day} {i}");
+        }
+
         var clients = new Guid[patients];
         for (var i = 0; i < patients; i++)
+        {
             clients[i] = await Created(
                 await Send(client, HttpMethod.Post, "/api/patients", new { name = $"Paciente {day} {i}" })
             );
-        return new(client, day, machine, name, machineService, plainService, people, clients);
+        }
+
+        return new Setup(client, day, machine, name, machineService, plainService, people, clients);
     }
 
-    private static string At(string day, string time) => $"{day}T{time}:00+00:00";
+    private static string At(string day, string time)
+    {
+        return $"{day}T{time}:00+00:00";
+    }
 
-    private static async Task<JsonElement> GetMachine(Setup s) =>
-        (await s.Client.GetFromJsonAsync<JsonElement>("/api/equipment"))
+    private static async Task<JsonElement> GetMachine(Setup s)
+    {
+        return (await s.Client.GetFromJsonAsync<JsonElement>("/api/equipment"))
             .EnumerateArray()
             .Single(x => x.GetProperty("id").GetGuid() == s.Machine);
+    }
 
-    private static async Task<HttpResponseMessage> UpdateCleanup(Setup s, int cleanupMinutes) =>
-        await Send(
+    private static async Task<HttpResponseMessage> UpdateCleanup(Setup s, int cleanupMinutes)
+    {
+        return await Send(
             s.Client,
             HttpMethod.Put,
             $"/api/equipment/{s.Machine}",
@@ -898,6 +943,7 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 cleanupMinutes,
             }
         );
+    }
 
     private static Task<HttpResponseMessage> Book(
         Setup s,
@@ -905,8 +951,9 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
         Guid patient,
         Guid service,
         string time
-    ) =>
-        Send(
+    )
+    {
+        return Send(
             s.Client,
             HttpMethod.Post,
             "/api/appointments",
@@ -917,8 +964,9 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
                 practitionerId = practitioner,
                 startsAt = At(s.Day, time),
             },
-            key: Guid.NewGuid().ToString()
+            Guid.NewGuid().ToString()
         );
+    }
 
     private static async Task<HashSet<string>> Starts(Setup s, Guid practitioner, Guid service)
     {
@@ -959,7 +1007,7 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
             await response.Content.ReadAsStringAsync()
         );
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return new(body.GetProperty("id").GetGuid(), body.GetProperty("version").GetInt32());
+        return new Booking(body.GetProperty("id").GetGuid(), body.GetProperty("version").GetInt32());
     }
 
     private static async Task<Guid> Created(HttpResponseMessage response)
@@ -987,9 +1035,15 @@ public sealed class EquipmentConflictTests(PostgresFixture fixture) : IClassFixt
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version is not null)
+        {
             request.Headers.Add("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 }

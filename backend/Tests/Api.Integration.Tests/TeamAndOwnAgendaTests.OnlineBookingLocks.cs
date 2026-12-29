@@ -214,7 +214,7 @@ public sealed partial class TeamAndOwnAgendaTests
         using var updated = await cleanupChange;
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         await Assert.ThrowsAsync<ConflictException>(() => request);
-        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic, expectedAcceptedBookings: 1);
+        await AssertNoOnlineRequestWritten(world.Factory, world.Clinic, 1);
     }
 
     [PostgresFact]
@@ -309,11 +309,15 @@ public sealed partial class TeamAndOwnAgendaTests
             );
             await admin.SaveChangesAsync();
         }
+
         var employee = await Employee(world, leader);
         var service = existingServiceId ?? (await Resources(world.Clinic)).Service;
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         using var hours = await Send(
             leader,
             HttpMethod.Put,
@@ -332,7 +336,7 @@ public sealed partial class TeamAndOwnAgendaTests
         var slots = await leader.GetFromJsonAsync<JsonElement[]>(
             $"/api/public/booking/{slug}/slots?serviceId={service}&date={day:yyyy-MM-dd}"
         );
-        return new(
+        return new OnlinePage(
             slug,
             service,
             employee.Practitioner,
@@ -345,8 +349,9 @@ public sealed partial class TeamAndOwnAgendaTests
         World world,
         OnlinePage page,
         DateTimeOffset start
-    ) =>
-        WithPortal(
+    )
+    {
+        return WithPortal(
             world,
             (portal, target) =>
                 portal.RequestAsync(
@@ -366,6 +371,7 @@ public sealed partial class TeamAndOwnAgendaTests
                 ),
             page.Slug
         );
+    }
 
     private static async Task<T> WithPortal<T>(
         World world,
@@ -378,8 +384,10 @@ public sealed partial class TeamAndOwnAgendaTests
         return await action(portal, await portal.ResolveAsync(slug, default));
     }
 
-    private Task<HeldAdvisoryLock> HoldClinicSchedule(Guid clinic) =>
-        HoldLock(db => AvailabilityRepository.LockClinicAsync(db, clinic, default));
+    private Task<HeldAdvisoryLock> HoldClinicSchedule(Guid clinic)
+    {
+        return HoldLock(db => AvailabilityRepository.LockClinicAsync(db, clinic, default));
+    }
 
     private async Task<HeldAdvisoryLock> HoldLock(Func<ApplicationDbContext, Task> acquire)
     {
@@ -388,7 +396,7 @@ public sealed partial class TeamAndOwnAgendaTests
         );
         await db.Database.BeginTransactionAsync();
         await acquire(db);
-        return new(db);
+        return new HeldAdvisoryLock(db);
     }
 
     // A third connection that holds a scheduling lock so the test decides who queues for it first.
@@ -404,15 +412,25 @@ public sealed partial class TeamAndOwnAgendaTests
                     )
                     .SingleAsync();
                 if (queued >= writers)
+                {
                     return;
+                }
+
                 Assert.False(writer.IsCompleted, "The writer finished without queueing for the lock.");
                 await Task.Delay(50);
             }
+
             Assert.Fail($"Expected {writers} writers queued for the advisory lock.");
         }
 
-        public Task Release() => db.Database.CommitTransactionAsync();
+        public Task Release()
+        {
+            return db.Database.CommitTransactionAsync();
+        }
 
-        public ValueTask DisposeAsync() => db.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return db.DisposeAsync();
+        }
     }
 }

@@ -14,8 +14,9 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
 {
     private const string DuplicateName = "Já existe uma máquina com este nome no gabinete.";
 
-    public async Task<IReadOnlyList<EquipmentView>> ListAsync(Guid clinic, CancellationToken ct) =>
-        await db
+    public async Task<IReadOnlyList<EquipmentView>> ListAsync(Guid clinic, CancellationToken ct)
+    {
+        return await db
             .Equipment.AsNoTracking()
             .Where(x => x.ClinicId == clinic)
             .OrderByDescending(x => x.Active)
@@ -38,6 +39,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                     )
             ))
             .ToListAsync(ct);
+    }
 
     public async Task<EquipmentView> CreateAsync(
         ClinicContext context,
@@ -73,7 +75,10 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             await db.Equipment.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
             ?? throw new NotFoundException();
         if (entity.Version != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         var deactivated = entity.Active && !request.Active;
         var previousCleanup = entity.CleanupMinutes;
         entity.Update(
@@ -85,7 +90,10 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             request.CleanupMinutes
         );
         if (entity.CleanupMinutes != previousCleanup)
+        {
             await UpdateAppointmentCleanupAsync(context.ClinicId, id, entity.CleanupMinutes, ct);
+        }
+
         Audit(context, deactivated ? "Equipment.Deactivated" : "Equipment.Updated", id);
         await SaveAsync(ct);
         var hasPublishedPhoto = await db.Set<OnlineBookingPhoto>()
@@ -100,6 +108,147 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             );
         await transaction.CommitAsync(ct);
         return View(entity, hasPublishedPhoto);
+    }
+
+    public async Task<EquipmentBoardData> GetBoardAsync(
+        Guid clinicId,
+        DateTimeOffset fromUtc,
+        DateTimeOffset toUtc,
+        Guid? equipmentId,
+        CancellationToken ct
+    )
+    {
+        var sessions = OccupiedSessions(clinicId, fromUtc, toUtc, equipmentId);
+        var slug = await BookingSlugAsync(clinicId, ct);
+        var machines = await BoardMachinesAsync(clinicId, equipmentId, sessions, ct);
+        if (equipmentId.HasValue && machines.Count == 0)
+        {
+            throw new NotFoundException();
+        }
+
+        var rows = await SessionRowsAsync(sessions, ct);
+        var practitioners = await TeamPractitioners
+            .Active(db, clinicId)
+            .AsNoTracking()
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id)
+            .ToListAsync(ct);
+        return new EquipmentBoardData(BoardMachineRows(machines, slug), rows, practitioners);
+    }
+
+    public async Task<IReadOnlyList<EquipmentUtilizationItem>> GetUtilizationAsync(
+        Guid clinicId,
+        DateOnly fromDate,
+        DateOnly toDate,
+        DateTimeOffset periodStartUtc,
+        DateTimeOffset periodEndUtc,
+        DateTimeOffset nowUtc,
+        IReadOnlyList<Guid>? publicEquipmentIds,
+        CancellationToken ct
+    )
+    {
+        var equipmentQuery = db.Equipment.AsNoTracking().Where(x => x.ClinicId == clinicId);
+        if (publicEquipmentIds is not null)
+        {
+            equipmentQuery = equipmentQuery.Where(x =>
+                x.Active && x.Published && publicEquipmentIds.Contains(x.Id)
+            );
+        }
+
+        var equipment = await equipmentQuery
+            .OrderBy(x => x.Name)
+            .Select(x => new
+            {
+                x.Id,
+                x.Name,
+                x.Active,
+                x.InMaintenance,
+                x.Published,
+                x.PublicDescription,
+                x.CleanupMinutes,
+                x.Version,
+            })
+            .ToListAsync(ct);
+        var bookedQuery = db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == clinicId
+                && x.EquipmentId != null
+                && x.StartsAt >= periodStartUtc
+                && x.StartsAt < periodEndUtc
+                && !x.PendingApproval
+                && (
+                    x.Status == AppointmentStatus.Scheduled
+                    || x.Status == AppointmentStatus.Confirmed
+                    || x.Status == AppointmentStatus.Completed
+                )
+            );
+        if (publicEquipmentIds is not null)
+        {
+            bookedQuery = bookedQuery.Where(x => equipmentQuery.Any(e => e.Id == x.EquipmentId));
+        }
+
+        var portalCutoff = publicEquipmentIds is null ? (DateTimeOffset?)null : periodEndUtc;
+        var bookedByEquipment = await bookedQuery
+            .GroupBy(x => x.EquipmentId!.Value)
+            .Select(g => new BookedAggregate(
+                g.Key,
+                g.Count(),
+                g.Count(b => b.Status == AppointmentStatus.Completed),
+                g.Sum(b =>
+                    (
+                        (
+                            portalCutoff.HasValue && b.EndsAt > portalCutoff.Value
+                                ? portalCutoff.Value
+                                : b.EndsAt
+                        ) - b.StartsAt
+                    ).TotalMinutes
+                )
+            ))
+            .ToDictionaryAsync(x => x.EquipmentId, ct);
+        // Portal queries never aggregate future appointments; only staff reports look ahead.
+        var futureByEquipment = publicEquipmentIds is null
+            ? await db
+                .Appointments.AsNoTracking()
+                .Where(x =>
+                    x.ClinicId == clinicId
+                    && x.EquipmentId != null
+                    && x.StartsAt >= nowUtc
+                    && !x.PendingApproval
+                    && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed)
+                )
+                .GroupBy(x => x.EquipmentId!.Value)
+                .Select(g => new FutureAggregate(g.Key, g.Count(), g.Min(f => f.StartsAt)))
+                .ToDictionaryAsync(x => x.EquipmentId, ct)
+            : new Dictionary<Guid, FutureAggregate>();
+        var availableMinutes = await AvailableMinutesAsync(clinicId, fromDate, toDate, portalCutoff, ct);
+        var availableHours = Math.Round(availableMinutes / 60.0, 1);
+        var hasAvailability = (portalCutoff is null ? availableHours : availableMinutes) > 0;
+        return equipment
+            .Select(x =>
+            {
+                bookedByEquipment.TryGetValue(x.Id, out var booked);
+                var bookedMinutes = booked?.BookedMinutes ?? 0;
+                futureByEquipment.TryGetValue(x.Id, out var upcoming);
+                return new EquipmentUtilizationItem(
+                    x.Id,
+                    x.Name,
+                    x.Active,
+                    x.InMaintenance,
+                    x.Published,
+                    x.PublicDescription,
+                    x.Version,
+                    booked?.CompletedCount ?? 0,
+                    booked?.BookedCount ?? 0,
+                    Math.Round(bookedMinutes / 60.0, 1),
+                    availableHours,
+                    hasAvailability ? Math.Round(bookedMinutes / availableMinutes * 100.0, 1) : null,
+                    upcoming?.NextStartsAt,
+                    upcoming?.UpcomingCount ?? 0,
+                    x.CleanupMinutes
+                );
+            })
+            .ToList();
     }
 
     private async Task UpdateAppointmentCleanupAsync(
@@ -141,29 +290,6 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         }
     }
 
-    public async Task<EquipmentBoardData> GetBoardAsync(
-        Guid clinicId,
-        DateTimeOffset fromUtc,
-        DateTimeOffset toUtc,
-        Guid? equipmentId,
-        CancellationToken ct
-    )
-    {
-        var sessions = OccupiedSessions(clinicId, fromUtc, toUtc, equipmentId);
-        var slug = await BookingSlugAsync(clinicId, ct);
-        var machines = await BoardMachinesAsync(clinicId, equipmentId, sessions, ct);
-        if (equipmentId.HasValue && machines.Count == 0)
-            throw new NotFoundException();
-        var rows = await SessionRowsAsync(sessions, ct);
-        var practitioners = await TeamPractitioners
-            .Active(db, clinicId)
-            .AsNoTracking()
-            .OrderBy(x => x.Id)
-            .Select(x => x.Id)
-            .ToListAsync(ct);
-        return new(BoardMachineRows(machines, slug), rows, practitioners);
-    }
-
     // The occupancy check constraint requires a busy-until value for every machine session.
     private IQueryable<Appointment> OccupiedSessions(
         Guid clinicId,
@@ -189,12 +315,14 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         return equipmentId is Guid only ? sessions.Where(x => x.EquipmentId == only) : sessions;
     }
 
-    private async Task<string?> BookingSlugAsync(Guid clinicId, CancellationToken ct) =>
-        await db
+    private async Task<string?> BookingSlugAsync(Guid clinicId, CancellationToken ct)
+    {
+        return await db
             .OnlineBookingSettings.AsNoTracking()
             .Where(x => x.ClinicId == clinicId)
             .Select(x => x.Slug)
             .SingleOrDefaultAsync(ct);
+    }
 
     private async Task<List<BoardMachineProjection>> BoardMachinesAsync(
         Guid clinicId,
@@ -261,8 +389,9 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
     private async Task<List<EquipmentBoardSessionRow>> SessionRowsAsync(
         IQueryable<Appointment> sessions,
         CancellationToken ct
-    ) =>
-        await sessions
+    )
+    {
+        return await sessions
             .OrderBy(x => x.StartsAt)
             .ThenBy(x => x.Id)
             .Select(x => new EquipmentBoardSessionRow(
@@ -277,12 +406,14 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.Status
             ))
             .ToListAsync(ct);
+    }
 
     private static List<EquipmentBoardMachineRow> BoardMachineRows(
         List<BoardMachineProjection> machines,
         string? slug
-    ) =>
-        machines
+    )
+    {
+        return machines
             .Select(x => new EquipmentBoardMachineRow(
                 x.Id,
                 x.Name,
@@ -297,30 +428,11 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 x.Shortest?.DurationMinutes
             ))
             .ToList();
+    }
 
-    private sealed record BoardMachineProjection(
-        Guid Id,
-        string Name,
-        bool Active,
-        bool InMaintenance,
-        int CleanupMinutes,
-        bool PublicPhoto,
-        BoardShortestService? Shortest
-    );
-
-    private sealed record BoardShortestService(Guid Id, string Name, int DurationMinutes);
-
-    private sealed record BookedAggregate(
-        Guid EquipmentId,
-        int BookedCount,
-        int CompletedCount,
-        double BookedMinutes
-    );
-
-    private sealed record FutureAggregate(Guid EquipmentId, int UpcomingCount, DateTimeOffset NextStartsAt);
-
-    private static EquipmentView View(Equipment entity, bool hasPublishedPhoto = false) =>
-        new(
+    private static EquipmentView View(Equipment entity, bool hasPublishedPhoto = false)
+    {
+        return new EquipmentView(
             entity.Id,
             entity.Name,
             entity.Active,
@@ -331,116 +443,6 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             entity.CleanupMinutes,
             hasPublishedPhoto
         );
-
-    public async Task<IReadOnlyList<EquipmentUtilizationItem>> GetUtilizationAsync(
-        Guid clinicId,
-        DateOnly fromDate,
-        DateOnly toDate,
-        DateTimeOffset periodStartUtc,
-        DateTimeOffset periodEndUtc,
-        DateTimeOffset nowUtc,
-        IReadOnlyList<Guid>? publicEquipmentIds,
-        CancellationToken ct
-    )
-    {
-        var equipmentQuery = db.Equipment.AsNoTracking().Where(x => x.ClinicId == clinicId);
-        if (publicEquipmentIds is not null)
-            equipmentQuery = equipmentQuery.Where(x =>
-                x.Active && x.Published && publicEquipmentIds.Contains(x.Id)
-            );
-
-        var equipment = await equipmentQuery
-            .OrderBy(x => x.Name)
-            .Select(x => new
-            {
-                x.Id,
-                x.Name,
-                x.Active,
-                x.InMaintenance,
-                x.Published,
-                x.PublicDescription,
-                x.CleanupMinutes,
-                x.Version,
-            })
-            .ToListAsync(ct);
-        var bookedQuery = db
-            .Appointments.AsNoTracking()
-            .Where(x =>
-                x.ClinicId == clinicId
-                && x.EquipmentId != null
-                && x.StartsAt >= periodStartUtc
-                && x.StartsAt < periodEndUtc
-                && !x.PendingApproval
-                && (
-                    x.Status == AppointmentStatus.Scheduled
-                    || x.Status == AppointmentStatus.Confirmed
-                    || x.Status == AppointmentStatus.Completed
-                )
-            );
-        if (publicEquipmentIds is not null)
-            bookedQuery = bookedQuery.Where(x => equipmentQuery.Any(e => e.Id == x.EquipmentId));
-
-        var portalCutoff = publicEquipmentIds is null ? (DateTimeOffset?)null : periodEndUtc;
-        var bookedByEquipment = await bookedQuery
-            .GroupBy(x => x.EquipmentId!.Value)
-            .Select(g => new BookedAggregate(
-                g.Key,
-                g.Count(),
-                g.Count(b => b.Status == AppointmentStatus.Completed),
-                g.Sum(b =>
-                    (
-                        (
-                            portalCutoff.HasValue && b.EndsAt > portalCutoff.Value
-                                ? portalCutoff.Value
-                                : b.EndsAt
-                        ) - b.StartsAt
-                    ).TotalMinutes
-                )
-            ))
-            .ToDictionaryAsync(x => x.EquipmentId, ct);
-        // Portal queries never aggregate future appointments; only staff reports look ahead.
-        var futureByEquipment = publicEquipmentIds is null
-            ? await db
-                .Appointments.AsNoTracking()
-                .Where(x =>
-                    x.ClinicId == clinicId
-                    && x.EquipmentId != null
-                    && x.StartsAt >= nowUtc
-                    && !x.PendingApproval
-                    && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed)
-                )
-                .GroupBy(x => x.EquipmentId!.Value)
-                .Select(g => new FutureAggregate(g.Key, g.Count(), g.Min(f => f.StartsAt)))
-                .ToDictionaryAsync(x => x.EquipmentId, ct)
-            : new Dictionary<Guid, FutureAggregate>();
-        var availableMinutes = await AvailableMinutesAsync(clinicId, fromDate, toDate, portalCutoff, ct);
-        var availableHours = Math.Round(availableMinutes / 60.0, 1);
-        var hasAvailability = (portalCutoff is null ? availableHours : availableMinutes) > 0;
-        return equipment
-            .Select(x =>
-            {
-                bookedByEquipment.TryGetValue(x.Id, out var booked);
-                var bookedMinutes = booked?.BookedMinutes ?? 0;
-                futureByEquipment.TryGetValue(x.Id, out var upcoming);
-                return new EquipmentUtilizationItem(
-                    x.Id,
-                    x.Name,
-                    x.Active,
-                    x.InMaintenance,
-                    x.Published,
-                    x.PublicDescription,
-                    x.Version,
-                    booked?.CompletedCount ?? 0,
-                    booked?.BookedCount ?? 0,
-                    Math.Round(bookedMinutes / 60.0, 1),
-                    availableHours,
-                    hasAvailability ? Math.Round(bookedMinutes / availableMinutes * 100.0, 1) : null,
-                    upcoming?.NextStartsAt,
-                    upcoming?.UpcomingCount ?? 0,
-                    x.CleanupMinutes
-                );
-            })
-            .ToList();
     }
 
     // Union of the clinic's enforced weekly windows per local day, so overlapping
@@ -482,11 +484,16 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             ))
             .ToList();
         if (schedules.Count == 0 || toDate < fromDate)
+        {
             return 0;
+        }
 
         var total = 0.0;
         for (var day = fromDate; day <= toDate; day = day.AddDays(1))
+        {
             total += WindowMinutesForDay(day, clinicTz, schedules, throughUtc);
+        }
+
         return total;
     }
 
@@ -505,7 +512,10 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         var dayStart = LocalToUtc(midnight, clinicZone);
         var dayEnd = LocalToUtc(day.AddDays(1).ToDateTime(TimeOnly.MinValue), clinicZone);
         if (throughUtc is { } cutoff && cutoff < dayEnd)
+        {
             dayEnd = cutoff;
+        }
+
         var intervals = new List<(DateTimeOffset Start, DateTimeOffset End)>();
         var segmentCache =
             new Dictionary<
@@ -515,11 +525,14 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         foreach (var schedule in schedules)
         {
             if (!segmentCache.TryGetValue(schedule.Zone.Id, out var segments))
+            {
                 segmentCache[schedule.Zone.Id] = segments = ConstantOffsetSegments(
                     dayStart,
                     dayEnd,
                     schedule.Zone
                 );
+            }
+
             foreach (var (segStart, segEnd, offset) in segments)
             {
                 var localStart = segStart.ToOffset(offset).DateTime;
@@ -531,7 +544,10 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 )
                 {
                     if (schedule.Closed.Contains(localDate))
+                    {
                         continue;
+                    }
+
                     foreach (
                         var window in schedule.Windows.Where(w => w.DayOfWeek == (int)localDate.DayOfWeek)
                     )
@@ -559,6 +575,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 }
             }
         }
+
         return UnionMinutes(intervals);
     }
 
@@ -584,23 +601,33 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 probe = next;
                 continue;
             }
+
             var lo = probe;
             var hi = next;
             while (hi - lo > TimeSpan.FromTicks(1))
             {
                 var mid = lo + (hi - lo) / 2;
                 if (zone.GetUtcOffset(mid) == offset)
+                {
                     lo = mid;
+                }
                 else
+                {
                     hi = mid;
+                }
             }
+
             segments.Add((segmentStart, hi, offset));
             segmentStart = hi;
             probe = hi;
             offset = zone.GetUtcOffset(probe);
         }
+
         if (segmentStart < end)
+        {
             segments.Add((segmentStart, end, offset));
+        }
+
         return segments;
     }
 
@@ -613,23 +640,23 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
     internal static DateTimeOffset LocalToUtc(DateTime local, TimeZoneInfo zone)
     {
         for (var i = 0; zone.IsInvalidTime(local) && i < 4320; i++)
+        {
             local = local.AddMinutes(1);
+        }
+
         var offset = zone.IsAmbiguousTime(local)
             ? zone.GetAmbiguousTimeOffsets(local).Max()
             : zone.GetUtcOffset(local);
         return new DateTimeOffset(local, offset).ToUniversalTime();
     }
 
-    internal sealed record ScheduleWindows(
-        TimeZoneInfo Zone,
-        IReadOnlyList<WeeklyWindow> Windows,
-        HashSet<DateOnly> Closed
-    );
-
     private static double UnionMinutes(List<(DateTimeOffset Start, DateTimeOffset End)> intervals)
     {
         if (intervals.Count == 0)
+        {
             return 0;
+        }
+
         var ordered = intervals.OrderBy(x => x.Start).ToList();
         var minutes = 0.0;
         var (start, end) = ordered[0];
@@ -638,17 +665,26 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             if (next.Start <= end)
             {
                 if (next.End > end)
+                {
                     end = next.End;
+                }
+
                 continue;
             }
+
             minutes += (end - start).TotalMinutes;
             (start, end) = next;
         }
+
         return minutes + (end - start).TotalMinutes;
     }
 
-    private void Audit(ClinicContext context, string action, Guid resource) =>
-        db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));
+    private void Audit(ClinicContext context, string action, Guid resource)
+    {
+        db.AuditEntries.Add(
+            new AuditEntry(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow())
+        );
+    }
 
     private async Task SaveAsync(CancellationToken ct)
     {
@@ -665,4 +701,31 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             throw new ConflictException(DuplicateName);
         }
     }
+
+    private sealed record BoardMachineProjection(
+        Guid Id,
+        string Name,
+        bool Active,
+        bool InMaintenance,
+        int CleanupMinutes,
+        bool PublicPhoto,
+        BoardShortestService? Shortest
+    );
+
+    private sealed record BoardShortestService(Guid Id, string Name, int DurationMinutes);
+
+    private sealed record BookedAggregate(
+        Guid EquipmentId,
+        int BookedCount,
+        int CompletedCount,
+        double BookedMinutes
+    );
+
+    private sealed record FutureAggregate(Guid EquipmentId, int UpcomingCount, DateTimeOffset NextStartsAt);
+
+    internal sealed record ScheduleWindows(
+        TimeZoneInfo Zone,
+        IReadOnlyList<WeeklyWindow> Windows,
+        HashSet<DateOnly> Closed
+    );
 }

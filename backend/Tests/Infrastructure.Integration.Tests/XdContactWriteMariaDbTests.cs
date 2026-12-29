@@ -12,8 +12,10 @@ public sealed class DisposableMariaDbFactAttribute : FactAttribute
     public DisposableMariaDbFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GABINETEFLOW_TEST_XD_MARIADB")))
+        {
             Skip =
                 "Configure GABINETEFLOW_TEST_XD_MARIADB com o root de um MariaDB descartável, nunca o XD real.";
+        }
     }
 }
 
@@ -22,15 +24,22 @@ public sealed class DisposableMariaDbFactAttribute : FactAttribute
 public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
 {
     private const string Key = "K1";
+
     private readonly string database = "xd_" + Guid.NewGuid().ToString("N");
+
     private readonly string account = "gf_" + Guid.NewGuid().ToString("N")[..12];
+
     private readonly string password = Guid.NewGuid().ToString("N");
+
     private readonly string? root = Environment.GetEnvironmentVariable("GABINETEFLOW_TEST_XD_MARIADB");
 
     public async Task InitializeAsync()
     {
         if (string.IsNullOrWhiteSpace(root))
+        {
             return;
+        }
+
         await RootAsync(
             $"""
             CREATE DATABASE `{database}`;
@@ -51,7 +60,9 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         if (!string.IsNullOrWhiteSpace(root))
+        {
             await RootAsync($"DROP DATABASE `{database}`; DROP USER '{account}'@'%';");
+        }
     }
 
     private async Task RootAsync(string sql)
@@ -89,16 +100,20 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
         string? contactPhone = "210000000"
     )
     {
-        static string Sql(string? value) => value is null ? "NULL" : $"'{value}'";
+        static string Sql(string? value)
+        {
+            return value is null ? "NULL" : $"'{value}'";
+        }
+
         return RootAsync(
             $"""
-            INSERT INTO `{database}`.entities
-              (Id, KeyId, EntityType, Name, Vat, ContactEmail, Email1, ContactPhone, MobilePhone1, MobilePhone2, Phone1, Phone2)
-            VALUES (1, '{Key}', 0, 'Cliente', '123456789', {Sql(contactEmail)}, {Sql(email1)}, {Sql(
-                contactPhone
-            )},
-              {Sql(mobile1)}, {Sql(mobile2)}, {Sql(phone1)}, {Sql(phone2)});
-            """
+             INSERT INTO `{database}`.entities
+               (Id, KeyId, EntityType, Name, Vat, ContactEmail, Email1, ContactPhone, MobilePhone1, MobilePhone2, Phone1, Phone2)
+             VALUES (1, '{Key}', 0, 'Cliente', '123456789', {Sql(contactEmail)}, {Sql(email1)}, {Sql(
+                 contactPhone
+             )},
+               {Sql(mobile1)}, {Sql(mobile2)}, {Sql(phone1)}, {Sql(phone2)});
+             """
         );
     }
 
@@ -130,9 +145,9 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
     public async Task Reading_follows_the_decided_order_and_never_uses_contact_phone()
     {
         await SeedAsync(
-            mobile1: null,
-            mobile2: "912000002",
-            phone1: "212000000",
+            null,
+            "912000002",
+            "212000000",
             contactEmail: "contacto@x.pt",
             email1: "geral@x.pt",
             contactPhone: "913333333"
@@ -155,7 +170,7 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
     [DisposableMariaDbFact]
     public async Task Writing_a_mobile_with_the_limited_account_changes_only_that_field_and_the_stamp()
     {
-        await SeedAsync(mobile1: "912000001", phone1: "212000000", contactEmail: "a@x.pt");
+        await SeedAsync("912000001", phone1: "212000000", contactEmail: "a@x.pt");
         var before = await RowAsync();
 
         var result = await Adapter()
@@ -167,7 +182,9 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
         Assert.False(string.IsNullOrEmpty(after["Stamp"]));
         Assert.Equal(after["Stamp"], result.Stamp);
         foreach (var column in before.Keys.Except(["MobilePhone1", "Stamp"]))
+        {
             Assert.Equal(before[column], after[column]);
+        }
     }
 
     [DisposableMariaDbFact]
@@ -187,7 +204,7 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
     [DisposableMariaDbFact]
     public async Task A_value_changed_in_the_xd_since_it_was_read_is_never_overwritten()
     {
-        await SeedAsync(mobile1: "912000005");
+        await SeedAsync("912000005");
 
         var result = await Adapter()
             .WriteCustomerContactAsync(1, Key, XdContactField.Phone, "912000001", "912000009", default);
@@ -199,7 +216,7 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
     [DisposableMariaDbFact]
     public async Task A_landline_in_the_mobile_field_is_not_overwritten()
     {
-        await SeedAsync(mobile1: "212000000", mobile2: "912000001");
+        await SeedAsync("212000000", "912000001");
 
         var result = await Adapter()
             .WriteCustomerContactAsync(1, Key, XdContactField.Phone, "912000001", "912000009", default);
@@ -233,7 +250,7 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
     [DisposableMariaDbFact]
     public async Task Another_key_on_the_same_id_is_not_written()
     {
-        await SeedAsync(mobile1: "912000001");
+        await SeedAsync("912000001");
 
         var result = await Adapter()
             .WriteCustomerContactAsync(1, "OUTRA", XdContactField.Phone, "912000001", "912000009", default);
@@ -245,21 +262,21 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
     [DisposableMariaDbFact]
     public async Task With_writing_off_nothing_is_written()
     {
-        await SeedAsync(mobile1: "912000001");
+        await SeedAsync("912000001");
 
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Adapter(writing: false)
+            Adapter(false)
                 .WriteCustomerContactAsync(1, Key, XdContactField.Phone, "912000001", "912000009", default)
         );
 
         Assert.Equal("912000001", (await RowAsync())["MobilePhone1"]);
-        Assert.False(Adapter(writing: false).Capabilities.CustomerWrite);
+        Assert.False(Adapter(false).Capabilities.CustomerWrite);
     }
 
     [DisposableMariaDbFact]
     public async Task The_limited_account_cannot_touch_any_other_column()
     {
-        await SeedAsync(mobile1: "912000001");
+        await SeedAsync("912000001");
         await using var connection = new MySqlConnection(
             new MySqlConnectionStringBuilder(root!)
             {

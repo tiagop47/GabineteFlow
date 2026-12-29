@@ -49,7 +49,10 @@ public sealed class AdminAccessibilityTests(AdminApiFixture factory) : IClassFix
         Assert.DoesNotContain(" hidden", active);
 
         foreach (var label in new[] { "Name", "Host", "Port", "Database", "DbUser", "Password" })
+        {
             Assert.Contains($"for=\"{label}\"", html);
+        }
+
         foreach (
             var label in new[]
             {
@@ -67,7 +70,10 @@ public sealed class AdminAccessibilityTests(AdminApiFixture factory) : IClassFix
                 "ResendReplyTo",
             }
         )
+        {
             Assert.Contains($"for=\"{label}\"", html);
+        }
+
         Assert.Contains("for=\"usendit-password-input\"", html);
         Assert.Contains("for=\"resend-apikey-input\"", html);
         Assert.Contains("for=\"resend-whsec-input\"", html);
@@ -140,7 +146,10 @@ public sealed class AdminAccessibilityTests(AdminApiFixture factory) : IClassFix
         );
     }
 
-    private static int Index(string html, string value) => html.IndexOf(value, StringComparison.Ordinal);
+    private static int Index(string html, string value)
+    {
+        return html.IndexOf(value, StringComparison.Ordinal);
+    }
 
     private static async Task<string> Html(HttpClient client, string url)
     {

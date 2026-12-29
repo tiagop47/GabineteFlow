@@ -11,8 +11,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Services;
 
-/// <summary>Coordinates establishment assignments, revocations, agenda profile linking/replacement,
-/// and future-booking staff updates for team members (SRP).</summary>
+/// <summary>
+///     Coordinates establishment assignments, revocations, agenda profile linking/replacement,
+///     and future-booking staff updates for team members (SRP).
+/// </summary>
 internal sealed class TeamAssignmentCoordinator(
     ApplicationDbContext db,
     TeamAdminScope scope,
@@ -45,12 +47,17 @@ internal sealed class TeamAssignmentCoordinator(
                 ct
             )
         )
+        {
             throw new NotFoundException();
+        }
 
         await EnsureClinicOwnershipAsync(establishmentId, ct);
         TeamMemberService.EnsureMemberWasNotRemoved(member);
         if (!member.Active)
+        {
             throw new NotFoundException();
+        }
+
         var access = await admin.EstablishmentAccesses.SingleOrDefaultAsync(
             x =>
                 x.EstablishmentId == establishmentId
@@ -59,10 +66,14 @@ internal sealed class TeamAssignmentCoordinator(
             ct
         );
         if ((access?.Version ?? 0) != request.Version)
+        {
             throw new StaleVersionException();
+        }
 
         if (role == EstablishmentRole.Practitioner || request.PractitionerId.HasValue)
+        {
             await AssignAgendaProfileAsync(member, establishmentId, request, ct);
+        }
 
         access = UpsertEstablishmentAccess(admin, access, member, establishmentId, role);
         await admin.SaveChangesAsync(ct);
@@ -93,7 +104,10 @@ internal sealed class TeamAssignmentCoordinator(
             ) ?? throw new NotFoundException();
         TeamMemberService.EnsureMemberWasNotRemoved(member);
         if (access.Version != version)
+        {
             throw new StaleVersionException();
+        }
+
         access.Revoke();
         await admin.SaveChangesAsync(ct);
         audit("Team.AssignmentRevoked", access.Id);
@@ -109,7 +123,10 @@ internal sealed class TeamAssignmentCoordinator(
             || !Enum.TryParse<EstablishmentRole>(role, out var parsed)
             || !Enum.IsDefined(parsed)
         )
+        {
             throw new DomainException("Papel inválido.");
+        }
+
         return parsed;
     }
 
@@ -120,9 +137,12 @@ internal sealed class TeamAssignmentCoordinator(
             request.CreateNewProfile
             && (role != EstablishmentRole.Practitioner || request.PractitionerId.HasValue)
         )
+        {
             throw new DomainException(
                 "Para criar um perfil novo, escolha o papel Funcionário e deixe o perfil existente por selecionar."
             );
+        }
+
         return role;
     }
 
@@ -133,9 +153,14 @@ internal sealed class TeamAssignmentCoordinator(
             ct
         );
         if (ownership is not null && ownership.OrganizationId != Workspace.OrganizationId)
+        {
             throw new ConflictException("O gabinete já pertence a outra organização operacional.");
+        }
+
         if (ownership is null)
-            db.ClinicOrganizations.Add(new(establishmentId, Workspace.OrganizationId));
+        {
+            db.ClinicOrganizations.Add(new ClinicOrganization(establishmentId, Workspace.OrganizationId));
+        }
     }
 
     private async Task AssignAgendaProfileAsync(
@@ -166,17 +191,28 @@ internal sealed class TeamAssignmentCoordinator(
             ct
         );
         if (old is not null && old.StaffMemberId != member.Id)
+        {
             throw new ConflictException("O profissional já está associado a outro colaborador.");
+        }
+
         if (prior is not null && prior.PractitionerId != practitioner.Id)
+        {
             await ReplaceUnusedAgendaProfileAsync(establishmentId, prior.PractitionerId, ct);
+        }
 
         await StaffConcurrency.LockAsync(db, member.OrganizationId, member.Id, ct);
         if (old is null)
+        {
             db.PractitionerStaffLinks.Add(
-                new(establishmentId, practitioner.Id, member.OrganizationId, member.Id)
+                new PractitionerStaffLink(establishmentId, practitioner.Id, member.OrganizationId, member.Id)
             );
+        }
+
         if (practitioner.Name != member.Name)
+        {
             practitioner.Update(member.Name, practitioner.TypeId);
+        }
+
         await AssignFutureBookingsToStaffAsync(establishmentId, practitioner.Id, member, ct);
     }
 
@@ -190,10 +226,12 @@ internal sealed class TeamAssignmentCoordinator(
     {
         var profileId = request.CreateNewProfile ? null : request.PractitionerId ?? prior?.PractitionerId;
         if (profileId.HasValue)
+        {
             return await db.Practitioners.SingleOrDefaultAsync(
                     x => x.ClinicId == establishmentId && x.Id == profileId && x.Active,
                     ct
                 ) ?? throw new NotFoundException();
+        }
 
         var practitioner = new Practitioner(establishmentId, member.Name);
         db.Practitioners.Add(practitioner);
@@ -232,9 +270,12 @@ internal sealed class TeamAssignmentCoordinator(
         // Swapping the agenda profile is allowed only while the current one was never used: no
         // appointment, clinical record or schedule refers to it, so the link carries no history.
         if (await ProfileUsedAsync(establishmentId, priorPractitionerId, ct))
+        {
             throw new ConflictException(
                 "O colaborador já tem um perfil de agenda com histórico neste gabinete. Use esse perfil."
             );
+        }
+
         // Links are protected from deletion in SaveChanges (traceability); this one has nothing to trace.
         await db
             .PractitionerStaffLinks.Where(x =>
@@ -268,7 +309,10 @@ internal sealed class TeamAssignmentCoordinator(
             )
             .ToListAsync(ct);
         foreach (var booking in future)
+        {
             booking.AssignStaff(member.OrganizationId, member.Id);
+        }
+
         await StaffConcurrency.EnsureAvailableBatchAsync(db, future, member, ct);
     }
 
@@ -282,7 +326,7 @@ internal sealed class TeamAssignmentCoordinator(
     {
         if (access is null)
         {
-            access = new(
+            access = new EstablishmentAccess(
                 Guid.NewGuid(),
                 member.OrganizationId,
                 establishmentId,
@@ -298,14 +342,19 @@ internal sealed class TeamAssignmentCoordinator(
         return access;
     }
 
-    private async Task<bool> ProfileUsedAsync(Guid clinic, Guid practitioner, CancellationToken ct) =>
-        await db.Appointments.AnyAsync(x => x.ClinicId == clinic && x.PractitionerId == practitioner, ct)
-        || await db.ClinicalRecords.AnyAsync(
-            x => x.ClinicId == clinic && x.PractitionerId == practitioner,
-            ct
-        )
-        || await db.PractitionerAvailability.AnyAsync(
-            x => x.ClinicId == clinic && x.PractitionerId == practitioner,
-            ct
-        );
+    private async Task<bool> ProfileUsedAsync(Guid clinic, Guid practitioner, CancellationToken ct)
+    {
+        return await db.Appointments.AnyAsync(
+                x => x.ClinicId == clinic && x.PractitionerId == practitioner,
+                ct
+            )
+            || await db.ClinicalRecords.AnyAsync(
+                x => x.ClinicId == clinic && x.PractitionerId == practitioner,
+                ct
+            )
+            || await db.PractitionerAvailability.AnyAsync(
+                x => x.ClinicId == clinic && x.PractitionerId == practitioner,
+                ct
+            );
+    }
 }

@@ -134,12 +134,20 @@ public sealed class PublicCatalogTests
     public void Public_profile_validates_the_business_phone(string phone, bool valid)
     {
         var profile = new PublicProfile(Clinic);
-        void Act() =>
+
+        void Act()
+        {
             profile.Update(null, null, null, null, null, phone, null, null, [], true, true, false, true);
+        }
+
         if (valid)
+        {
             Act();
+        }
         else
+        {
             Assert.Throws<DomainException>(Act);
+        }
     }
 
     [Theory]
@@ -149,12 +157,20 @@ public sealed class PublicCatalogTests
     public void Public_profile_validates_the_business_email(string email, bool valid)
     {
         var profile = new PublicProfile(Clinic);
-        void Act() =>
+
+        void Act()
+        {
             profile.Update(null, null, null, null, null, null, email, null, [], true, true, false, true);
+        }
+
         if (valid)
+        {
             Act();
+        }
         else
+        {
             Assert.Throws<DomainException>(Act);
+        }
     }
 
     [Fact]
@@ -169,10 +185,13 @@ public sealed class PublicCatalogTests
         Assert.Equal("6", profile.Highlights[^1]);
     }
 
-    private static void Highlights(PublicProfile profile, string[] items) =>
+    private static void Highlights(PublicProfile profile, string[] items)
+    {
         profile.Update(null, null, null, null, null, null, null, null, items, true, true, false, true);
+    }
 
-    private static void Save(PublicProfile profile) =>
+    private static void Save(PublicProfile profile)
+    {
         profile.Update(
             " Cuidamos de si ",
             "Linha 1\nLinha 2",
@@ -188,4 +207,5 @@ public sealed class PublicCatalogTests
             true,
             true
         );
+    }
 }

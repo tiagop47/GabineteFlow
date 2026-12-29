@@ -114,7 +114,7 @@ public sealed class ExceptionMiddlewareTests
             TraceIdentifier = "synthetic-trace",
         };
         context.Request.Path = "/api/patients/patient@example.invalid";
-        context.Request.QueryString = new("?input=+351912345678");
+        context.Request.QueryString = new QueryString("?input=+351912345678");
         context.SetEndpoint(
             new RouteEndpoint(
                 _ => Task.CompletedTask,
@@ -142,11 +142,13 @@ public sealed class ExceptionMiddlewareTests
             diagnostic
         );
 
-        Task ThrowSynthetic() =>
+        Task ThrowSynthetic()
+        {
             throw new InvalidOperationException(
                 personal,
                 new PostgresException(personal, "ERROR", "ERROR", transient ? "40P01" : "22001")
             );
+        }
     }
 
     [Theory]
@@ -204,10 +206,16 @@ public sealed class ExceptionMiddlewareTests
     {
         public List<(Exception? Exception, string Message)> Entries { get; } = [];
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
+            where TState : notnull
+        {
+            return null;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -215,7 +223,10 @@ public sealed class ExceptionMiddlewareTests
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter
-        ) => Entries.Add((exception, formatter(state, exception)));
+        )
+        {
+            Entries.Add((exception, formatter(state, exception)));
+        }
     }
 
     [Theory]
@@ -343,19 +354,27 @@ public sealed class ExceptionMiddlewareTests
         Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
         Assert.Equal("text/html; charset=utf-8", context.Response.ContentType);
         if (expected == 503)
+        {
             Assert.Equal("1", context.Response.Headers.RetryAfter.ToString());
+        }
         else
+        {
             Assert.Equal("", context.Response.Headers.RetryAfter.ToString());
+        }
+
         context.Response.Body.Position = 0;
         var html = await new StreamReader(context.Response.Body).ReadToEndAsync();
         if (method == "HEAD")
+        {
             Assert.Empty(html);
+        }
         else
         {
             Assert.Contains("Serviço temporariamente indisponível", html);
             Assert.Contains("Tentar novamente", html);
             Assert.Contains("lang=\"pt-PT\"", html);
         }
+
         Assert.DoesNotContain("synthetic failure", html);
         Assert.DoesNotContain("40P01", html);
         Assert.DoesNotContain("22001", html);
@@ -417,5 +436,8 @@ public sealed class ExceptionMiddlewareTests
         return context;
     }
 
-    private static Task<DefaultHttpContext> Run(Exception failure) => RunOn("GET", "/api/test", failure);
+    private static Task<DefaultHttpContext> Run(Exception failure)
+    {
+        return RunOn("GET", "/api/test", failure);
+    }
 }

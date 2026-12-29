@@ -27,11 +27,15 @@ public sealed class SmsBalanceReaderTests
 
     private sealed class Factory(HttpMessageHandler handler) : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+        public HttpClient CreateClient(string name)
+        {
+            return new HttpClient(handler, false);
+        }
     }
 
-    private static UsenditSmsGateway Gateway(Handler handler, bool configured = true) =>
-        new(
+    private static UsenditSmsGateway Gateway(Handler handler, bool configured = true)
+    {
+        return new UsenditSmsGateway(
             new Factory(handler),
             new ConfigurationBuilder()
                 .AddInMemoryCollection(
@@ -46,6 +50,7 @@ public sealed class SmsBalanceReaderTests
                 .Build(),
             NullLogger<UsenditSmsGateway>.Instance
         );
+    }
 
     private const string Ok =
         "<AuthenticateResult><AuthenticateResultStatus>SUCCESS</AuthenticateResultStatus><UserCredits>42</UserCredits></AuthenticateResult>";
@@ -89,7 +94,7 @@ public sealed class SmsBalanceReaderTests
     {
         var handler = new Handler(Ok);
 
-        var (credits, error) = await Gateway(handler, configured: false).ReadBalanceAsync(default);
+        var (credits, error) = await Gateway(handler, false).ReadBalanceAsync(default);
 
         Assert.Null(credits);
         Assert.Equal("usendit_not_configured", error);
@@ -217,7 +222,10 @@ public sealed class CommunicationsHealthPostgresTests(PostgresFixture fixture)
         public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => throw new InvalidOperationException("Chave de cifra indisponível");
+        )
+        {
+            throw new InvalidOperationException("Chave de cifra indisponível");
+        }
     }
 
     [PostgresTheory]

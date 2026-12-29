@@ -36,6 +36,7 @@ public sealed class PostgresLocksTests(PostgresFixture fixture) : IClassFixture<
             );
             await tx.RollbackAsync();
         }
+
         await using (var tx = await other.Database.BeginTransactionAsync())
         {
             await other.Database.LockTimeoutAsync(TimeSpan.FromMilliseconds(200), default);
@@ -76,6 +77,7 @@ public sealed class PostgresLocksTests(PostgresFixture fixture) : IClassFixture<
             Assert.Equal("55P03", error.SqlState);
             await tx.RollbackAsync();
         }
+
         await held.RollbackAsync();
     }
 }

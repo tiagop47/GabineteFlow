@@ -21,11 +21,9 @@ public sealed class SalesRepository(
     private const int MaxListedSales = 1000;
     private const string StaleRecord = "O registo foi alterado. Atualize antes de guardar.";
 
-    public async Task<IReadOnlyList<ArticleFamilyView>> ListFamiliesAsync(
-        Guid clinic,
-        CancellationToken ct
-    ) =>
-        await db
+    public async Task<IReadOnlyList<ArticleFamilyView>> ListFamiliesAsync(Guid clinic, CancellationToken ct)
+    {
+        return await db
             .ArticleFamilies.AsNoTracking()
             .Where(x => x.ClinicId == clinic)
             .OrderBy(x => x.SortOrder)
@@ -41,9 +39,11 @@ public sealed class SalesRepository(
                 x.XdGroupId != null
             ))
             .ToListAsync(ct);
+    }
 
-    public async Task<IReadOnlyList<ArticleView>> ListArticlesAsync(Guid clinic, CancellationToken ct) =>
-        await db
+    public async Task<IReadOnlyList<ArticleView>> ListArticlesAsync(Guid clinic, CancellationToken ct)
+    {
+        return await db
             .Articles.AsNoTracking()
             .Where(x => x.ClinicId == clinic)
             .OrderByDescending(x => x.Active && !x.DiscontinuedInXd && x.Price > 0)
@@ -63,6 +63,7 @@ public sealed class SalesRepository(
                 x.XdItemKey != null
             ))
             .ToListAsync(ct);
+    }
 
     public async Task<ArticleFamilyView> AddFamilyAsync(
         ClinicContext context,
@@ -93,7 +94,10 @@ public sealed class SalesRepository(
         await ArticleCatalogLock.AcquireAsync(db, context.ClinicId, ct);
         var family = await FamilyAsync(context.ClinicId, id, ct);
         if (family.Version != request.Version)
+        {
             throw new StaleVersionException();
+        }
+
         family.Update(request.Name, request.SortOrder);
         family.MoveTo(request.ParentId, await FamilyParentsAsync(context.ClinicId, ct));
         Audit(context, "ArticleFamily.Updated", id);
@@ -117,7 +121,10 @@ public sealed class SalesRepository(
                 ct
             );
         if (inUse)
+        {
             throw new ConflictException("Esta família ainda tem artigos ou subfamílias ativos.");
+        }
+
         family.Deactivate();
         Audit(context, "ArticleFamily.Deactivated", id);
         await Save(ct);
@@ -192,9 +199,12 @@ public sealed class SalesRepository(
                 ct
             )
         )
+        {
             throw new ConflictException(
                 "A família deste artigo está desativada. Reative a família ou altere a família do artigo antes de o ativar."
             );
+        }
+
         article.SetActive(request.Active);
         Audit(context, request.Active ? "Article.Activated" : "Article.Deactivated", id);
         await Save(ct);
@@ -224,7 +234,10 @@ public sealed class SalesRepository(
             .Where(x => x.ClinicId == clinic && ids.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, ct);
         if (articles.Count != ids.Count)
+        {
             throw new NotFoundException();
+        }
+
         return items.Select(x => (articles[x.ArticleId], x.Quantity)).ToList();
     }
 
@@ -244,9 +257,14 @@ public sealed class SalesRepository(
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         if (state.IsAnonymized)
+        {
             throw new ConflictException("Não é possível registar vendas para um cliente anonimizado.");
+        }
+
         if (!state.Active || state.IsArchived)
+        {
             throw new ConflictException("Não é possível registar vendas para um cliente arquivado.");
+        }
     }
 
     public async Task<bool> AddSaleAsync(
@@ -266,7 +284,10 @@ public sealed class SalesRepository(
                 ct
             )
         )
+        {
             return false; // The service reloads the winner and validates the original intent.
+        }
+
         await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
         var organization = await OrganizationAsync(context.ClinicId, ct);
         if (sale.PatientId is { } salePatientId)
@@ -285,17 +306,26 @@ public sealed class SalesRepository(
                     .SingleOrDefaultAsync(ct)
                 ?? throw new NotFoundException();
             if (patientState.IsAnonymized)
+            {
                 throw new ConflictException("Não é possível registar vendas para um cliente anonimizado.");
+            }
+
             if (!patientState.Active || patientState.IsArchived)
+            {
                 throw new ConflictException("Não é possível registar vendas para um cliente arquivado.");
+            }
         }
+
         movement.AssignCashDate(movementDay);
         // The sale, its money, its packs and its audit entry commit together or not at all.
         db.Sales.Add(sale);
         db.CashMovements.Add(movement);
         var pack = await AddSessionPacksAsync(context, sale, ct);
         if (pack)
+        {
             movement.AssignFiscalChannel(FiscalChannel.Externo);
+        }
+
         if (fiscalPlanner is not null)
         {
             var timeZone = await db
@@ -304,13 +334,17 @@ public sealed class SalesRepository(
                 .SingleAsync(ct);
             await fiscalPlanner.PlanSaleAsync(organization, sale, movement, pack, movementDay, timeZone, ct);
         }
+
         Audit(context, "Sale.Created", sale.Id);
         try
         {
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             if (movement.FiscalChannel == FiscalChannel.Moloni)
+            {
                 fiscalPlanner?.SignalCommitted();
+            }
+
             return true;
         }
         catch (DbUpdateException ex)
@@ -323,39 +357,48 @@ public sealed class SalesRepository(
         }
     }
 
-    public async Task<SaleView?> GetSaleAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        (await QuerySalesAsync(clinic, db.Sales.Where(x => x.Id == id), 1, ct)).SingleOrDefault();
+    public async Task<SaleView?> GetSaleAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return (await QuerySalesAsync(clinic, db.Sales.Where(x => x.Id == id), 1, ct)).SingleOrDefault();
+    }
 
     public Task<IReadOnlyList<SaleView>> ListSalesAsync(
         Guid clinic,
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct
-    ) =>
-        QuerySalesAsync(
+    )
+    {
+        return QuerySalesAsync(
             clinic,
             db.Sales.Where(x => x.CreatedAt >= from && x.CreatedAt < to),
             MaxListedSales,
             ct
         );
+    }
 
     public Task<IReadOnlyList<SaleView>> ListPatientSalesAsync(
         Guid clinic,
         Guid patient,
         CancellationToken ct
-    ) => QuerySalesAsync(clinic, db.Sales.Where(x => x.PatientId == patient), MaxListedSales, ct);
+    )
+    {
+        return QuerySalesAsync(clinic, db.Sales.Where(x => x.PatientId == patient), MaxListedSales, ct);
+    }
 
     public Task<IReadOnlyList<SaleView>> ExportPatientSalesAsync(
         IReadOnlyCollection<Guid> clinicIds,
         Guid patient,
         CancellationToken ct
-    ) =>
-        ProjectSalesAsync(
+    )
+    {
+        return ProjectSalesAsync(
             db.Sales.Where(x => clinicIds.Contains(x.ClinicId) && x.PatientId == patient)
                 .OrderByDescending(x => x.CreatedAt)
                 .ThenBy(x => x.Id),
             ct
         );
+    }
 
     public async Task VoidSaleAsync(
         ClinicContext context,
@@ -387,21 +430,28 @@ public sealed class SalesRepository(
                     ct
                 )
             )
+            {
                 reason = PrivacySafeVoidReason(reason);
+            }
         }
+
         var packs = await db
             .PatientSessionPacks.Where(x => x.ClinicId == context.ClinicId && x.SaleId == id)
             .ToListAsync(ct);
         if (packs.Any(x => x.ConsumedSessions > 0))
+        {
             throw new ConflictException(
                 "Não é possível anular a venda porque já foram consumidas sessões deste pack."
             );
+        }
+
         sale.Void(context.ActorId, reason, at);
         foreach (var pack in packs.Where(x => x.VoidedAtUtc == null))
         {
             var previousRemaining = pack.RemainingSessions;
             pack.Void(at);
             if (previousRemaining > 0)
+            {
                 db.SessionPackLedgerEntries.Add(
                     SessionPackLedgerEntry.VoidPack(
                         context.ClinicId,
@@ -412,7 +462,9 @@ public sealed class SalesRepository(
                         at
                     )
                 );
+            }
         }
+
         db.CashMovements.Add(
             CashMovement.Create(
                 context.ClinicId,
@@ -439,6 +491,7 @@ public sealed class SalesRepository(
                 ct
             );
         }
+
         Audit(context, "Sale.Voided", id);
         try
         {
@@ -469,11 +522,17 @@ public sealed class SalesRepository(
             .Where(x => x.ClinicId == context.ClinicId && x.Active && articleIds.Contains(x.ArticleId))
             .ToDictionaryAsync(x => x.ArticleId, ct);
         if (templates.Count == 0)
+        {
             return false;
+        }
+
         if (sale.PatientId is not { } patientId)
+        {
             throw new DomainException(
                 "A venda inclui um pack de sessões e tem de estar associada a um cliente."
             );
+        }
+
         // Same patient lock as anonymization and pack adjustments, held until commit, so a pack is never
         // granted to a patient whose anonymization already checked the balances. Lock order: the cash-day
         // lock (EnsureDayOpenAsync) before the patient lock; no path takes them in the opposite order.
@@ -485,7 +544,10 @@ public sealed class SalesRepository(
                 ct
             ) ?? throw new NotFoundException();
         if (!patient.Active || patient.IsArchived || patient.IsAnonymized)
+        {
             throw new ConflictException("O cliente tem de estar ativo para comprar um pack de sessões.");
+        }
+
         foreach (var line in sale.Lines.Where(x => templates.ContainsKey(x.ArticleId)))
         {
             var template = templates[line.ArticleId];
@@ -514,6 +576,7 @@ public sealed class SalesRepository(
                 )
             );
         }
+
         return true;
     }
 
@@ -522,11 +585,13 @@ public sealed class SalesRepository(
         IQueryable<Sale> sales,
         int limit,
         CancellationToken ct
-    ) =>
-        ProjectSalesAsync(
+    )
+    {
+        return ProjectSalesAsync(
             sales.Where(x => x.ClinicId == clinic).OrderByDescending(x => x.CreatedAt).Take(limit),
             ct
         );
+    }
 
     private async Task<IReadOnlyList<SaleView>> ProjectSalesAsync(
         IQueryable<Sale> sales,
@@ -607,21 +672,27 @@ public sealed class SalesRepository(
                 ct
             )
         )
+        {
             throw new ConflictException(
                 "O fecho de caixa de hoje já foi feito. Peça a um administrador para o reabrir antes de continuar.",
                 "SalesCashDayClosed"
             );
+        }
     }
 
-    private async Task<Dictionary<Guid, Guid?>> FamilyParentsAsync(Guid clinic, CancellationToken ct) =>
-        await db
+    private async Task<Dictionary<Guid, Guid?>> FamilyParentsAsync(Guid clinic, CancellationToken ct)
+    {
+        return await db
             .ArticleFamilies.AsNoTracking()
             .Where(x => x.ClinicId == clinic)
             .ToDictionaryAsync(x => x.Id, x => x.ParentId, ct);
+    }
 
-    private async Task<ArticleFamily> FamilyAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        await db.ArticleFamilies.SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct)
-        ?? throw new NotFoundException();
+    private async Task<ArticleFamily> FamilyAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return await db.ArticleFamilies.SingleOrDefaultAsync(x => x.ClinicId == clinic && x.Id == id, ct)
+            ?? throw new NotFoundException();
+    }
 
     private async Task<Article> ArticleAsync(Guid clinic, Guid id, int version, CancellationToken ct)
     {
@@ -637,18 +708,26 @@ public sealed class SalesRepository(
             family is not null
             && !await db.ArticleFamilies.AnyAsync(x => x.ClinicId == clinic && x.Id == family && x.Active, ct)
         )
+        {
             throw new NotFoundException();
+        }
     }
 
-    private async Task<Guid> OrganizationAsync(Guid clinic, CancellationToken ct) =>
-        await db
-            .ClinicOrganizations.Where(x => x.ClinicId == clinic)
-            .Select(x => (Guid?)x.OrganizationId)
-            .SingleOrDefaultAsync(ct)
-        ?? throw new DomainException("O gabinete não tem organização operacional definida.");
+    private async Task<Guid> OrganizationAsync(Guid clinic, CancellationToken ct)
+    {
+        return await db
+                .ClinicOrganizations.Where(x => x.ClinicId == clinic)
+                .Select(x => (Guid?)x.OrganizationId)
+                .SingleOrDefaultAsync(ct)
+            ?? throw new DomainException("O gabinete não tem organização operacional definida.");
+    }
 
-    private void Audit(ClinicContext context, string action, Guid resource) =>
-        db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));
+    private void Audit(ClinicContext context, string action, Guid resource)
+    {
+        db.AuditEntries.Add(
+            new AuditEntry(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow())
+        );
+    }
 
     private async Task Save(CancellationToken ct)
     {
@@ -662,11 +741,22 @@ public sealed class SalesRepository(
         }
     }
 
-    private static ArticleFamilyView View(ArticleFamily x) =>
-        new(x.Id, x.Version, x.Name, x.ParentId, x.SortOrder, x.Active, x.XdGroupId is not null);
+    private static ArticleFamilyView View(ArticleFamily x)
+    {
+        return new ArticleFamilyView(
+            x.Id,
+            x.Version,
+            x.Name,
+            x.ParentId,
+            x.SortOrder,
+            x.Active,
+            x.XdGroupId is not null
+        );
+    }
 
-    private static ArticleView View(Article x) =>
-        new(
+    private static ArticleView View(Article x)
+    {
+        return new ArticleView(
             x.Id,
             x.Version,
             x.Code,
@@ -679,4 +769,5 @@ public sealed class SalesRepository(
             x.Sellable,
             x.XdItemKey is not null
         );
+    }
 }

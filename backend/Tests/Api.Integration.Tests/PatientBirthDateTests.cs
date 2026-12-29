@@ -218,27 +218,40 @@ public sealed class PatientBirthDateTests(PostgresFixture fixture) : IClassFixtu
             );
             await admin.SaveChangesAsync();
         }
+
         return (lisbon, azores);
     }
 
     private async Task<HttpClient> LoginClinic(WebApplicationFactory<Program> host, Guid clinic)
     {
         var client = host.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", clinic.ToString());
         await Login(client, "admin");
         return client;
     }
 
-    private HttpClient ClockClient(DateTimeOffset now) =>
-        fixture
+    private HttpClient ClockClient(DateTimeOffset now)
+    {
+        return fixture
             .Factory.WithWebHostBuilder(builder =>
                 builder.ConfigureTestServices(services =>
                     services.AddSingleton<TimeProvider>(new FixedClock(now))
                 )
             )
-            .CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+            .CreateClient(
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
+            );
+    }
 
     private async Task SetTimeZone(HttpClient client, string timeZone)
     {
@@ -282,6 +295,9 @@ public sealed class PatientBirthDateTests(PostgresFixture fixture) : IClassFixtu
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 }

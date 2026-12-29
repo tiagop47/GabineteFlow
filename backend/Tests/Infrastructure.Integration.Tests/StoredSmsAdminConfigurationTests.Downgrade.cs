@@ -45,6 +45,7 @@ public sealed partial class StoredSmsAdminConfigurationTests
         {
             await closing.CommitAsync();
         }
+
         var error = await Assert.ThrowsAsync<PostgresException>(() => downgrade);
         Assert.Contains("Cannot downgrade", error.MessageText);
         Assert.NotNull((await db.Set<OutboxMessage>().SingleAsync(x => x.Id == message.Id)).OperatorClosedAt);
@@ -61,6 +62,8 @@ public sealed partial class StoredSmsAdminConfigurationTests
         );
         command.Parameters.AddWithValue("pid", pid);
         while (!(bool)(await command.ExecuteScalarAsync(timeout.Token))!)
+        {
             await Task.Delay(20, timeout.Token);
+        }
     }
 }

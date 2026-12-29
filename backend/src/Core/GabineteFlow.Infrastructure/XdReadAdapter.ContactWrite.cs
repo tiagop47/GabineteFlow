@@ -14,12 +14,15 @@ public sealed partial class XdReadAdapter
     private const string SelectContactForUpdate =
         "SELECT ContactEmail, Email1, MobilePhone1, MobilePhone2, Phone1, Phone2 FROM entities "
         + "WHERE Id = @id AND KeyId = @key AND EntityType = @type AND Inactive = 0 FOR UPDATE";
+
     private const string UpdateMobile =
         "UPDATE entities SET MobilePhone1 = @value, SyncStamp = CURRENT_TIMESTAMP() "
         + "WHERE Id = @id AND KeyId = @key AND EntityType = @type";
+
     private const string UpdateEmail =
         "UPDATE entities SET ContactEmail = @value, SyncStamp = CURRENT_TIMESTAMP() "
         + "WHERE Id = @id AND KeyId = @key AND EntityType = @type";
+
     private const string SelectStamp =
         "SELECT CAST(SyncStamp AS CHAR) FROM entities WHERE Id = @id AND KeyId = @key AND EntityType = @type";
 
@@ -33,13 +36,21 @@ public sealed partial class XdReadAdapter
     )
     {
         if (!Configured)
+        {
             throw new XdNotConfiguredException();
+        }
+
         if (!settings.ContactWriteEnabled)
+        {
             throw new InvalidOperationException(
                 "A escrita de contactos no XD não está ligada nesta ligação."
             );
+        }
+
         if (!XdContactRules.Writable(field, value))
-            return new(XdContactWriteOutcome.NotWritable);
+        {
+            return new XdContactWriteResult(XdContactWriteOutcome.NotWritable);
+        }
 
         var timer = Stopwatch.StartNew();
         try
@@ -68,7 +79,10 @@ public sealed partial class XdReadAdapter
             await using (var reader = await select.ExecuteReaderAsync(ct))
             {
                 if (!await reader.ReadAsync(ct))
-                    return new(XdContactWriteOutcome.Changed);
+                {
+                    return new XdContactWriteResult(XdContactWriteOutcome.Changed);
+                }
+
                 target = OptionalText(
                     reader,
                     field == XdContactField.Email ? "ContactEmail" : "MobilePhone1"
@@ -85,20 +99,30 @@ public sealed partial class XdReadAdapter
             }
 
             if (!XdContactRules.Same(field, current, expected))
-                return new(XdContactWriteOutcome.Changed);
+            {
+                return new XdContactWriteResult(XdContactWriteOutcome.Changed);
+            }
+
             if (!XdContactRules.Overwritable(field, target))
-                return new(XdContactWriteOutcome.NotWritable);
+            {
+                return new XdContactWriteResult(XdContactWriteOutcome.NotWritable);
+            }
 
             await using (var update = Command(field == XdContactField.Phone ? UpdateMobile : UpdateEmail))
             {
                 update.Parameters.AddWithValue("@value", value.Trim());
                 if (await update.ExecuteNonQueryAsync(ct) != 1)
-                    return new(XdContactWriteOutcome.Changed);
+                {
+                    return new XdContactWriteResult(XdContactWriteOutcome.Changed);
+                }
             }
 
             string? stamp;
             await using (var read = Command(SelectStamp))
+            {
                 stamp = await read.ExecuteScalarAsync(ct) as string;
+            }
+
             await transaction.CommitAsync(ct);
 
             logger.LogInformation(
@@ -107,7 +131,7 @@ public sealed partial class XdReadAdapter
                 ConnectionId,
                 timer.ElapsedMilliseconds
             );
-            return new(XdContactWriteOutcome.Written, stamp);
+            return new XdContactWriteResult(XdContactWriteOutcome.Written, stamp);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

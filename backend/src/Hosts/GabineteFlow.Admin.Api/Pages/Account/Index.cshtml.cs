@@ -26,8 +26,12 @@ public sealed class IndexModel(PlatformOwnerCredentials credentials) : PageModel
             ModelState.AddModelError(string.Empty, "A confirmação não coincide com a nova palavra-passe.");
             return Page();
         }
+
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id))
+        {
             return Forbid();
+        }
+
         var account = await credentials.ChangePasswordAsync(id, CurrentPassword, NewPassword, ct);
         if (account is null)
         {
@@ -37,6 +41,7 @@ public sealed class IndexModel(PlatformOwnerCredentials credentials) : PageModel
             );
             return Page();
         }
+
         // The stamp changed: replace this session's cookie, every other session is now rejected.
         await HttpContext.SignInAsync(
             PlatformOwnerCredentials.Scheme,

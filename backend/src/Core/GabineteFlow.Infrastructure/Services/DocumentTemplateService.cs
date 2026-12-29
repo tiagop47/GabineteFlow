@@ -11,13 +11,11 @@ namespace GabineteFlow.Infrastructure.Services;
 public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvider clock)
     : IDocumentTemplateService
 {
-    private static void RequireLeader(EstablishmentExecutionContext tenant) =>
-        SigningPolicy.RequireLeader(tenant);
-
     private const string SystemActor = "system";
 
     private const string DefaultTitle = SigningPolicy.DefaultRgpdTitle;
     private const string DefaultBody = SigningPolicy.DefaultRgpdBody;
+
     private static readonly IReadOnlyList<DocumentTemplateOption> DefaultOptions =
         SigningPolicy.DefaultRgpdOptions;
 
@@ -30,7 +28,10 @@ public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvide
     )
     {
         if (kind is not (null or DocumentKind.RgpdMarketingConsent))
+        {
             return [];
+        }
+
         await EnsureDefaultTemplateAsync(tenant.OrganizationId, ct);
         var rows = await db
             .DocumentTemplateVersions.AsNoTracking()
@@ -53,7 +54,10 @@ public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvide
     {
         RequireLeader(tenant);
         if (templateKey != SigningDocumentRenderer.RgpdMarketingKey)
+        {
             throw new NotFoundException();
+        }
+
         var options = SigningDocumentRenderer.ValidateRgpdMarketingOptions(request.Options);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.AdvisoryLockAsync($"document-template:{tenant.OrganizationId}:{templateKey}", ct);
@@ -84,16 +88,30 @@ public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvide
             tenant.UserId
         );
         foreach (var row in current)
+        {
             row.Retire(now);
+        }
+
         // Retire first: the filtered unique index allows one published revision.
         await db.SaveChangesAsync(ct);
         db.DocumentTemplateVersions.Add(published);
         db.AuditEntries.Add(
-            new(tenant.EstablishmentId, tenant.UserId, "DocumentTemplate.Published", published.Id, now)
+            new AuditEntry(
+                tenant.EstablishmentId,
+                tenant.UserId,
+                "DocumentTemplate.Published",
+                published.Id,
+                now
+            )
         );
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return TemplateView(published);
+    }
+
+    private static void RequireLeader(EstablishmentExecutionContext tenant)
+    {
+        SigningPolicy.RequireLeader(tenant);
     }
 
     internal async Task EnsureDefaultTemplateAsync(Guid organizationId, CancellationToken ct)
@@ -105,7 +123,10 @@ public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvide
                 ct
             )
         )
+        {
             return;
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.AdvisoryLockAsync($"document-template:{organizationId}:{key}", ct);
         if (
@@ -114,7 +135,10 @@ public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvide
                 ct
             )
         )
+        {
             return;
+        }
+
         // Seeded through the service on first use: a provisional text the leader replaces by publishing.
         db.DocumentTemplateVersions.Add(
             new DocumentTemplateVersion(
@@ -133,8 +157,9 @@ public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvide
         await transaction.CommitAsync(ct);
     }
 
-    private static DocumentTemplateView TemplateView(DocumentTemplateVersion x) =>
-        new(
+    private static DocumentTemplateView TemplateView(DocumentTemplateVersion x)
+    {
+        return new DocumentTemplateView(
             x.Id,
             x.TemplateKey,
             x.Kind,
@@ -145,4 +170,5 @@ public sealed class DocumentTemplateService(ApplicationDbContext db, TimeProvide
             x.Status,
             x.PublishedAtUtc
         );
+    }
 }

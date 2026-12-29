@@ -23,18 +23,23 @@ public sealed class ReadQueryShapeTests(PostgresFixture fixture) : IClassFixture
         )
         {
             if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            {
                 Reads.Add(command.CommandText);
+            }
+
             return ValueTask.FromResult(result);
         }
     }
 
-    private ApplicationDbContext Database(Counter counter) =>
-        new(
+    private ApplicationDbContext Database(Counter counter)
+    {
+        return new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql(fixture.Connection)
                 .AddInterceptors(counter)
                 .Options
         );
+    }
 
     private async Task<int> CountReadsAsync(Func<ClinicRepository, Task> read)
     {
@@ -53,7 +58,10 @@ public sealed class ReadQueryShapeTests(PostgresFixture fixture) : IClassFixture
             .SingleAsync();
         var prefix = "Forma-" + Guid.NewGuid().ToString("N");
         for (var i = 0; i < count; i++)
+        {
             db.Patients.Add(new Patient(organization, $"{prefix} {i}", DateTimeOffset.UtcNow));
+        }
+
         await db.SaveChangesAsync();
         return (organization, prefix);
     }
@@ -87,8 +95,10 @@ public sealed class ReadQueryShapeTests(PostgresFixture fixture) : IClassFixture
         var few = new Patient(organization, "Poucos registos", DateTimeOffset.UtcNow);
         var many = new Patient(organization, "Muitos registos", DateTimeOffset.UtcNow);
         seed.AddRange(practitioner, few, many);
-        ClinicalRecord Record(Patient patient) =>
-            ClinicalRecord.Create(
+
+        ClinicalRecord Record(Patient patient)
+        {
+            return ClinicalRecord.Create(
                 fixture.ClinicId,
                 patient.Id,
                 practitioner.Id,
@@ -103,6 +113,8 @@ public sealed class ReadQueryShapeTests(PostgresFixture fixture) : IClassFixture
                 DateTimeOffset.UtcNow,
                 "teste"
             );
+        }
+
         seed.Add(Record(few));
         seed.AddRange(Enumerable.Range(0, 20).Select(_ => Record(many)));
         await seed.SaveChangesAsync();

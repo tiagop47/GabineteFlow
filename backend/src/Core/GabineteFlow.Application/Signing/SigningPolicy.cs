@@ -3,7 +3,7 @@ using GabineteFlow.Application.Dtos;
 namespace GabineteFlow.Application.Signing;
 
 /// <summary>
-/// Application-level authorization rules and default RGPD template content for tablet document signing.
+///     Application-level authorization rules and default RGPD template content for tablet document signing.
 /// </summary>
 public static class SigningPolicy
 {
@@ -25,23 +25,31 @@ public static class SigningPolicy
     public static void RequireLeader(EstablishmentExecutionContext tenant)
     {
         if (tenant.OrganizationRole != "Leader")
+        {
             throw new UnauthorizedAccessException(
                 "Só o líder pode consultar ou alterar documentos assinados."
             );
+        }
     }
 
     public static void RequireIssuer(EstablishmentExecutionContext tenant)
     {
         if (tenant.UserRole is not ("Admin" or "Reception") && tenant.OrganizationRole != "Leader")
+        {
             throw new UnauthorizedAccessException("Sem permissão para recolher assinaturas.");
+        }
     }
 
-    public static bool CanUsePin(EstablishmentExecutionContext context) =>
-        context.UserRole is "Admin" or "Reception" || context.OrganizationRole == "Leader";
+    public static bool CanUsePin(EstablishmentExecutionContext context)
+    {
+        return context.UserRole is "Admin" or "Reception" || context.OrganizationRole == "Leader";
+    }
 
     public static void RequirePinManager(EstablishmentExecutionContext tenant, string memberUserId)
     {
         if (tenant.OrganizationRole != "Leader" && memberUserId != tenant.UserId)
+        {
             throw new UnauthorizedAccessException("Só o líder pode definir o PIN de outro colaborador.");
+        }
     }
 }

@@ -58,7 +58,9 @@ public sealed class OrganizationOnlyLicensingTests
                 .UseNpgsql("Host=unused;Database=unused;Username=unused")
                 .Options
         );
-        db.OperationalClinics.Add(new(Guid.NewGuid(), "Internal workspace", "Europe/Lisbon"));
+        db.OperationalClinics.Add(
+            new OperationalClinic(Guid.NewGuid(), "Internal workspace", "Europe/Lisbon")
+        );
         await AdminDevelopmentStartup.SyncAndSeedAsync(db);
         Assert.Empty(db.Organizations.Local);
         Assert.Empty(db.Subscriptions.Local);

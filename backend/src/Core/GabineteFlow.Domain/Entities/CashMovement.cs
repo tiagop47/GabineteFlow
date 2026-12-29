@@ -42,11 +42,17 @@ public sealed class CashMovement : ClinicEntity
     {
         Rules.Identifier(clinicId, "Gabinete");
         if (!Enum.IsDefined(type) || !Enum.IsDefined(method))
+        {
             throw new DomainException("Tipo de movimento ou método de pagamento inválido.");
+        }
+
         if (amount <= 0 || amount > 999999.99m || decimal.Round(amount, 2) != amount)
+        {
             throw new DomainException(
                 "O valor do movimento deve ser superior a zero e até duas casas decimais."
             );
+        }
+
         var desc = Rules.Text(description, 250, "Descrição");
         var user = Rules.Text(createdBy, 100, "Utilizador");
         var key = idempotencyKey is null
@@ -69,7 +75,13 @@ public sealed class CashMovement : ClinicEntity
         };
     }
 
-    public void AssignCashDate(DateOnly date) => CashDate = date;
+    public void AssignCashDate(DateOnly date)
+    {
+        CashDate = date;
+    }
 
-    public void AssignFiscalChannel(FiscalChannel channel) => FiscalChannel = channel;
+    public void AssignFiscalChannel(FiscalChannel channel)
+    {
+        FiscalChannel = channel;
+    }
 }

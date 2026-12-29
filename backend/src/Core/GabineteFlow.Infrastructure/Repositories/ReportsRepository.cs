@@ -1,5 +1,7 @@
+using System.Data;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -25,7 +27,7 @@ public sealed class ReportsRepository(
     {
         // Both breakdowns and the totals describe one database snapshot; no agenda row limit applies.
         await using var transaction = await db.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.RepeatableRead,
+            IsolationLevel.RepeatableRead,
             ct
         );
         var appointments = db
@@ -37,7 +39,7 @@ public sealed class ReportsRepository(
                 && (access == null || !access.OwnAgendaOnly || x.PractitionerId == access.PractitionerId)
                 && x.StartsAt < to
                 && x.EndsAt > from
-                && x.StartsAt > from.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                && x.StartsAt > from.AddMinutes(-Rules.MaxDurationMinutes)
             );
         var byPractitioner = await (
             from a in appointments
@@ -69,7 +71,7 @@ public sealed class ReportsRepository(
         await transaction.CommitAsync(ct);
         var total = byPractitioner.Sum(x => x.TotalAppointments);
         var completed = byPractitioner.Sum(x => x.CompletedAppointments);
-        return new(
+        return new ActivityReport(
             from.ToString("O"),
             to.ToString("O"),
             total,
@@ -94,7 +96,7 @@ public sealed class ReportsRepository(
     {
         // Movements, sales, appointments and the pack ledger describe one database snapshot.
         await using var transaction = await db.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.RepeatableRead,
+            IsolationLevel.RepeatableRead,
             ct
         );
         var movements = await LoadDailySummaryMovementsAsync(clinic, date, from, to, ct);
@@ -113,8 +115,9 @@ public sealed class ReportsRepository(
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct
-    ) =>
-        (
+    )
+    {
+        return (
             from m in db.CashMovements.AsNoTracking()
             where
                 m.ClinicId == clinic
@@ -148,6 +151,7 @@ public sealed class ReportsRepository(
                 m.CreatedAt
             )
         ).ToListAsync(ct);
+    }
 
     private async Task<List<DailySummarySale>> LoadDailySummarySalesAsync(
         Guid clinic,
@@ -161,7 +165,9 @@ public sealed class ReportsRepository(
             .Distinct()
             .ToList();
         if (saleIds.Count == 0)
+        {
             return [];
+        }
 
         var packLines = await db
             .PatientSessionPacks.AsNoTracking()
@@ -215,17 +221,15 @@ public sealed class ReportsRepository(
             .Distinct()
             .ToList();
         if (appointmentIds.Count == 0)
+        {
             return [];
+        }
 
         return await (
             from a in db.Appointments.AsNoTracking()
             where a.ClinicId == clinic && appointmentIds.Contains(a.Id)
             join p in db.Patients.AsNoTracking()
-                on new { OrganizationId = a.OrganizationId, Id = a.PatientId } equals new
-                {
-                    p.OrganizationId,
-                    Id = p.Id,
-                }
+                on new { a.OrganizationId, Id = a.PatientId } equals new { p.OrganizationId, p.Id }
                 into pGroup
             from patient in pGroup.DefaultIfEmpty()
             select new DailySummaryAppointment(
@@ -242,8 +246,9 @@ public sealed class ReportsRepository(
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct
-    ) =>
-        db
+    )
+    {
+        return db
             .SessionPackLedgerEntries.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinic
@@ -257,4 +262,5 @@ public sealed class ReportsRepository(
                 )
             )
             .SumAsync(x => -x.Delta, ct);
+    }
 }

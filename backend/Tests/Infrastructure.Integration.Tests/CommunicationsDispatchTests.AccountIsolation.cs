@@ -64,12 +64,15 @@ public sealed partial class CommunicationsDispatchTests
                     Configuration is { } configuration
                     && command.CommandText.Contains("communications.\"CommunicationSettings\"")
                 )
+                {
                     Credentials =
                     [
                         configuration["USendit:Username"],
                         configuration["USendit:Password"],
                         configuration["USendit:Sender"],
                     ];
+                }
+
                 return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
             }
         }

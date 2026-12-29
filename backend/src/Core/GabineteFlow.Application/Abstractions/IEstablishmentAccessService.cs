@@ -6,6 +6,7 @@ namespace GabineteFlow.Application.Abstractions;
 public interface IEstablishmentAccessService
 {
     Task<IReadOnlyList<EstablishmentExecutionContext>> ResolveAllAsync(string userId, CancellationToken ct);
+
     Task<EstablishmentAccessResult> ResolveContextAsync(
         string userId,
         Guid? establishmentId,

@@ -4,7 +4,8 @@ namespace GabineteFlow.Application.Dtos;
 
 public sealed record UpdatePatient(string Name, string? Email, string? Phone, string? TaxNumber, int Version)
 {
-    private DateOnly? birthDate;
+    private readonly DateOnly? birthDate;
+
     public DateOnly? BirthDate
     {
         get => birthDate;
@@ -15,16 +16,19 @@ public sealed record UpdatePatient(string Name, string? Email, string? Phone, st
         }
     }
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool BirthDateSpecified { get; private init; }
 }
 
 public sealed record UpdateService(string Name, int DurationMinutes, decimal Price, Guid? TypeId, int Version)
 {
-    public bool? OccupiesPractitioner { get; init; }
+    // Same rule for the description: omitted keeps it, null or empty clears it.
+    private readonly string? description;
 
     // Omitted keeps the current machine, so older clients cannot remove it by accident; null removes it.
-    private Guid? equipmentId;
+    private readonly Guid? equipmentId;
+    public bool? OccupiesPractitioner { get; init; }
+
     public Guid? EquipmentId
     {
         get => equipmentId;
@@ -35,11 +39,9 @@ public sealed record UpdateService(string Name, int DurationMinutes, decimal Pri
         }
     }
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool EquipmentIdSpecified { get; private init; }
 
-    // Same rule for the description: omitted keeps it, null or empty clears it.
-    private string? description;
     public string? Description
     {
         get => description;
@@ -50,7 +52,7 @@ public sealed record UpdateService(string Name, int DurationMinutes, decimal Pri
         }
     }
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool DescriptionSpecified { get; private init; }
 }
 
@@ -70,7 +72,8 @@ public sealed record CreateCatalogType(string Kind, string Name, string? Descrip
 public sealed record UpdateCatalogType(string Name, int Version)
 {
     // Omitted keeps the current description; null or empty clears it.
-    private string? description;
+    private readonly string? description;
+
     public string? Description
     {
         get => description;
@@ -81,7 +84,7 @@ public sealed record UpdateCatalogType(string Name, int Version)
         }
     }
 
-    [System.Text.Json.Serialization.JsonIgnore]
+    [JsonIgnore]
     public bool DescriptionSpecified { get; private init; }
 }
 

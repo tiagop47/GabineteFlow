@@ -18,7 +18,9 @@ public sealed class PatientPrivacyRepository(
 {
     public async Task AuditAsync(ClinicContext context, string action, Guid resource, CancellationToken ct)
     {
-        db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));
+        db.AuditEntries.Add(
+            new AuditEntry(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow())
+        );
         await db.SaveChangesAsync(ct);
     }
 
@@ -26,7 +28,9 @@ public sealed class PatientPrivacyRepository(
         IReadOnlyCollection<Guid> clinicIds,
         Guid patientId,
         CancellationToken ct
-    ) => (
+    )
+    {
+        return (
             await db
                 .XdContactStates.AsNoTracking()
                 .Where(x => clinicIds.Contains(x.ClinicId) && x.Reference.PatientId == patientId)
@@ -44,6 +48,7 @@ public sealed class PatientPrivacyRepository(
                 })
                 .ToListAsync(ct)
         ).Select(x => new XdContactExport(x.CustomerId, x.Field.ToString(), x.Synced, x.Issue.ToString(), x.IssueXdValue, x.WrittenValue, x.PreviousXdValue)).ToList();
+    }
 
     public async Task<PreIntakeAppointmentSnapshot?> GetPreIntakeSnapshotAsync(
         Guid clinicId,
@@ -64,7 +69,10 @@ public sealed class PatientPrivacyRepository(
             })
             .SingleOrDefaultAsync(ct);
         if (appointment is null)
+        {
             return null;
+        }
+
         var intake = await db
             .AppointmentPreIntakes.AsNoTracking()
             .Where(x =>
@@ -86,7 +94,7 @@ public sealed class PatientPrivacyRepository(
                 x.UpdatedAtUtc
             ))
             .SingleOrDefaultAsync(ct);
-        return new(
+        return new PreIntakeAppointmentSnapshot(
             appointment.PatientId,
             appointment.PractitionerId,
             appointment.Status,
@@ -101,8 +109,9 @@ public sealed class PatientPrivacyRepository(
         Guid practitionerId,
         Guid patientId,
         CancellationToken ct
-    ) =>
-        db.Appointments.AnyAsync(
+    )
+    {
+        return db.Appointments.AnyAsync(
             x =>
                 x.ClinicId == clinicId
                 && x.PractitionerId == practitionerId
@@ -112,14 +121,16 @@ public sealed class PatientPrivacyRepository(
                 && x.Status != AppointmentStatus.Cancelled,
             ct
         );
+    }
 
     public Task<bool> HasUpcomingAppointmentsAsync(
         Guid organizationId,
         Guid patientId,
         DateTimeOffset now,
         CancellationToken ct
-    ) =>
-        db.Appointments.AnyAsync(
+    )
+    {
+        return db.Appointments.AnyAsync(
             x =>
                 x.OrganizationId == organizationId
                 && x.PatientId == patientId
@@ -135,22 +146,7 @@ public sealed class PatientPrivacyRepository(
                 && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed),
             ct
         );
-
-    private Task<bool> HasActiveSessionPackAsync(
-        Guid organizationId,
-        Guid patientId,
-        DateTimeOffset now,
-        CancellationToken ct
-    ) =>
-        db.PatientSessionPacks.AnyAsync(
-            x =>
-                EF.Property<Guid>(x, "OrganizationId") == organizationId
-                && x.PatientId == patientId
-                && x.RemainingSessions > 0
-                && x.VoidedAtUtc == null
-                && (x.ExpiresAtUtc == null || x.ExpiresAtUtc > now),
-            ct
-        );
+    }
 
     public async Task<int> AnonymizeAsync(
         ClinicContext context,
@@ -171,20 +167,30 @@ public sealed class PatientPrivacyRepository(
                 ct
             ) ?? throw new NotFoundException();
         if (patient.Version != version)
+        {
             throw new StaleVersionException();
+        }
+
         var alreadyAnonymized = patient.IsAnonymized;
         if (!alreadyAnonymized)
         {
             if (await HasUpcomingAppointmentsAsync(organizationId, patientId, clock.GetUtcNow(), ct))
+            {
                 throw new ConflictException(
                     "O cliente tem marcações futuras. Cancele-as antes de anonimizar."
                 );
+            }
+
             if (await HasActiveSessionPackAsync(organizationId, patientId, clock.GetUtcNow(), ct))
+            {
                 throw new ConflictException(
                     "O cliente tem packs de sessões por utilizar. Anule as vendas ou aguarde a expiração antes de anonimizar."
                 );
+            }
+
             patient.Anonymize(PatientPrivacyService.AnonymizedName);
         }
+
         // Runs inside the transaction after patient/message locks so the atomic upsert handles concurrent updates.
         await preferences.WithdrawAllAsync(organizationId, patientId, context.ActorId, ct);
         await communications.ErasePatientMessagesAsync(organizationId, patientId, ct);
@@ -235,7 +241,10 @@ public sealed class PatientPrivacyRepository(
                 )
                 .ToListAsync(ct)
         )
+        {
             preIntake.Anonymize(preIntakeNow);
+        }
+
         // The XD keeps this person's data: remember which customers not to import again, unlinked from the patient.
         var customers = await db
             .CustomerReferences.Where(x =>
@@ -245,7 +254,10 @@ public sealed class PatientPrivacyRepository(
             .Distinct()
             .ToListAsync(ct);
         foreach (var connectionId in customers.Select(x => x.ConnectionId).Distinct().Order())
+        {
             await XdErasureLock.AcquireAsync(db, organizationId, connectionId, ct);
+        }
+
         var customerIds = customers.Select(x => x.CustomerId).ToArray();
         var alreadyErased = await db
             .ErasedXdCustomers.Where(x =>
@@ -271,9 +283,18 @@ public sealed class PatientPrivacyRepository(
             )
             .ExecuteDeleteAsync(ct);
         if (!alreadyAnonymized)
+        {
             db.AuditEntries.Add(
-                new(context.ClinicId, context.ActorId, "Patient.Anonymized", patientId, clock.GetUtcNow())
+                new AuditEntry(
+                    context.ClinicId,
+                    context.ActorId,
+                    "Patient.Anonymized",
+                    patientId,
+                    clock.GetUtcNow()
+                )
             );
+        }
+
         try
         {
             await db.SaveChangesAsync(ct);
@@ -283,7 +304,26 @@ public sealed class PatientPrivacyRepository(
         {
             throw new StaleVersionException();
         }
+
         return patient.Version;
+    }
+
+    private Task<bool> HasActiveSessionPackAsync(
+        Guid organizationId,
+        Guid patientId,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        return db.PatientSessionPacks.AnyAsync(
+            x =>
+                EF.Property<Guid>(x, "OrganizationId") == organizationId
+                && x.PatientId == patientId
+                && x.RemainingSessions > 0
+                && x.VoidedAtUtc == null
+                && (x.ExpiresAtUtc == null || x.ExpiresAtUtc > now),
+            ct
+        );
     }
 
     private async Task EraseOperationalTextAsync(Guid organizationId, Guid patientId, CancellationToken ct)

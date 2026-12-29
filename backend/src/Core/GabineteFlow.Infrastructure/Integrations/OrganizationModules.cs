@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Persistence.Postgres;
 using Microsoft.EntityFrameworkCore;
 
@@ -44,7 +45,7 @@ public sealed class DatabaseOrganizationModules(string connectionString, TimePro
             organizationActive
             && subscription is not null
             && subscription.IsOperational(clock.GetUtcNow())
-            && GabineteFlow.Domain.Commercial.ModuleCatalog.IsLicensed(active, module);
+            && ModuleCatalog.IsLicensed(active, module);
         await transaction.CommitAsync(ct);
         return licensed;
     }

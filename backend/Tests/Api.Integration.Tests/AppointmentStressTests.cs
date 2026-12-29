@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,6 +25,7 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
     private const int Operations = 400;
     private const int Parallelism = 32;
     private const int TravelBuffer = 30;
+
     private static readonly string[] Explained =
     [
         "Este cliente já tem outra marcação neste horário na organização.",
@@ -79,13 +81,13 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
                                 practitionerId = clinic.Practitioners[r.Next(clinic.Practitioners.Length)],
                                 startsAt = Slot(r),
                             },
-                            key: Guid.NewGuid().ToString()
+                            Guid.NewGuid().ToString()
                         );
                         if (response.StatusCode == HttpStatusCode.Created)
                         {
                             var body = await response.Content.ReadFromJsonAsync<JsonElement>();
                             booked.Add(
-                                new(
+                                new Booked(
                                     body.GetProperty("id").GetGuid(),
                                     body.GetProperty("version").GetInt32(),
                                     clinic
@@ -114,21 +116,28 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
                                     version: target.Version
                                 );
                     }
+
                     latencies.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                     statuses.AddOrUpdate($"{label} {(int)response.StatusCode}", 1, (_, n) => n + 1);
                     var status = (int)response.StatusCode;
                     if (status >= 500)
+                    {
                         failures.Add($"{label}: {status} {await response.Content.ReadAsStringAsync()}");
+                    }
                     else if (response.StatusCode == HttpStatusCode.Conflict)
                     {
                         var detail = (await response.Content.ReadFromJsonAsync<JsonElement>())
                             .GetProperty("title")
                             .GetString();
                         if (!Explained.Contains(detail))
+                        {
                             failures.Add($"{label}: 409 sem causa de agenda: {detail}");
+                        }
                     }
                     else if (status is not (200 or 201 or 412))
+                    {
                         failures.Add($"{label}: {status} {await response.Content.ReadAsStringAsync()}");
+                    }
                 }
                 finally
                 {
@@ -144,7 +153,9 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
                 + $"{Operations / elapsed.TotalSeconds:0} op/s, p50 {sorted[sorted.Length / 2]:0} ms, p95 {sorted[(int)(sorted.Length * 0.95)]:0} ms"
         );
         foreach (var (key, count) in statuses.OrderBy(x => x.Key))
+        {
             output.WriteLine($"  {key}: {count}");
+        }
 
         Assert.True(failures.IsEmpty, string.Join(Environment.NewLine, failures.Take(20)));
         Assert.True(
@@ -185,7 +196,7 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
                                 .AddMinutes(15 * (i / 2))
                                 .ToString("O"),
                         },
-                        key: Guid.NewGuid().ToString()
+                        Guid.NewGuid().ToString()
                     );
                 })
         );
@@ -237,7 +248,7 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
                                     .AddMinutes(30 * (i / 40))
                                     .ToString("O"),
                             },
-                            key: Guid.NewGuid().ToString()
+                            Guid.NewGuid().ToString()
                         );
                         latencies.Add(Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                         return response.StatusCode;
@@ -257,8 +268,10 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
         Assert.Equal(0L, await Violations());
     }
 
-    private static string Slot(Random r) =>
-        DateTimeOffset.Parse($"{Day}T09:00:00Z").AddMinutes(15 * r.Next(12)).ToString("O");
+    private static string Slot(Random r)
+    {
+        return DateTimeOffset.Parse($"{Day}T09:00:00Z").AddMinutes(15 * r.Next(12)).ToString("O");
+    }
 
     // Any pair of active appointments that shares a practitioner, a patient or a staff member and overlaps,
     // or that shares a staff member across clinics without the travel buffer between them.
@@ -313,9 +326,10 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
             db.ClinicOrganizations.Add(new ClinicOrganization(secondId, organization));
             await db.SaveChangesAsync();
         }
+
         var host = new TestFactory(fixture.Connection, secondId, fixture.Xd);
         var username = "stress-" + Guid.NewGuid().ToString("N")[..8];
-        await Api.Setup.BootstrapAsync(
+        await Setup.BootstrapAsync(
             host.Services,
             new ConfigurationBuilder()
                 .AddInMemoryCollection(
@@ -331,7 +345,13 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
 
         var first = await SeedClinic(fixture.Client(), "admin", fixture.ClinicId, 4);
         var second = await SeedClinic(
-            host.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }),
+            host.CreateClient(
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
+            ),
             username,
             secondId,
             3
@@ -340,6 +360,7 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
             StaffMember Staff(string name)
             {
                 var user = new AppUser
@@ -351,6 +372,7 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
                 db.AddRange(user, staff);
                 return staff;
             }
+
             var shared = Staff("Colaborador partilhado");
             var local = Staff("Colaborador local");
             var reassigned = new[]
@@ -369,6 +391,7 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
             );
             await db.SaveChangesAsync();
         }
+
         return (first, second);
     }
 
@@ -383,7 +406,10 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
         var people = new Guid[practitioners];
         for (var i = 0; i < practitioners; i++)
+        {
             people[i] = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Profissional {i}", id);
+        }
+
         var services = new[]
         {
             await Created(
@@ -413,16 +439,19 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
                 )
             ),
         };
-        return new(client, id, people, services);
+        return new Clinic(client, id, people, services);
     }
 
     private async Task<Guid[]> Patients(HttpClient client, int count)
     {
         var result = new Guid[count];
         for (var i = 0; i < count; i++)
+        {
             result[i] = await Created(
                 await Send(client, HttpMethod.Post, "/api/patients", new { name = $"Paciente stress {i}" })
             );
+        }
+
         return result;
     }
 
@@ -442,9 +471,15 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version is not null)
+        {
             request.Headers.Add("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 

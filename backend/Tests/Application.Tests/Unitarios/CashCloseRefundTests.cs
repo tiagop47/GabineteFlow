@@ -94,7 +94,7 @@ public sealed class CashCloseRefundTests
             clock.Object
         ).PerformBlindCashCloseAsync(
             context,
-            new(
+            new BlindCashCloseRequest(
                 "2031-01-08",
                 0,
                 method == PaymentMethod.Card ? -30 : 0,
@@ -135,8 +135,8 @@ public sealed class CashCloseRefundTests
         );
         await Assert.ThrowsAsync<DomainException>(() =>
             service.PerformBlindCashCloseAsync(
-                new(Guid.NewGuid(), "operator"),
-                new(
+                new ClinicContext(Guid.NewGuid(), "operator"),
+                new BlindCashCloseRequest(
                     "2031-01-08",
                     decimal.Parse(cash, CultureInfo.InvariantCulture),
                     decimal.Parse(card, CultureInfo.InvariantCulture),

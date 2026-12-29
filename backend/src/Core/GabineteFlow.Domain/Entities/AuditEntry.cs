@@ -2,9 +2,6 @@ namespace GabineteFlow.Domain.Entities;
 
 public sealed class AuditEntry : ClinicEntity, IImmutableRecord
 {
-    string IImmutableRecord.ImmutabilityViolationMessage =>
-        "A auditoria é imutável: não pode ser alterada nem eliminada.";
-
     private AuditEntry() { }
 
     public AuditEntry(Guid clinicId, string actorId, string action, Guid resourceId, DateTimeOffset at)
@@ -20,4 +17,7 @@ public sealed class AuditEntry : ClinicEntity, IImmutableRecord
     public string Action { get; private set; } = "";
     public Guid ResourceId { get; private set; }
     public DateTimeOffset At { get; private set; }
+
+    string IImmutableRecord.ImmutabilityViolationMessage =>
+        "A auditoria é imutável: não pode ser alterada nem eliminada.";
 }

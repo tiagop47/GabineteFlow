@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace GabineteFlow.Api.Controllers;
 
 /// <summary>
-/// One read for the default "Hoje" screen. The employee filter scopes practitioners to their own
-/// agenda; optional attention items are decided here from the role and licensed modules.
+///     One read for the default "Hoje" screen. The employee filter scopes practitioners to their own
+///     agenda; optional attention items are decided here from the role and licensed modules.
 /// </summary>
 [ApiController]
 [Route("api/today")]
@@ -22,7 +22,10 @@ public sealed class TodayController(TodayService service, ClinicContext context)
         Response.Headers.CacheControl = "no-store";
         var tenant = HttpContext.Features.Get<EstablishmentExecutionContext>();
         if (tenant is null || tenant.EstablishmentId != context.ClinicId)
+        {
             return Forbid();
+        }
+
         return Ok(await service.GetAsync(context.ClinicId, tenant.UserRole, tenant.ActiveModules, ct));
     }
 }

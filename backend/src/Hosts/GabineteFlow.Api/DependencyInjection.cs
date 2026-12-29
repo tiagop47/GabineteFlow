@@ -1,4 +1,4 @@
-using System.Net;
+using System.Globalization;
 using System.Reflection;
 using System.Security.Claims;
 using System.Security.Cryptography.X509Certificates;
@@ -6,10 +6,15 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading.RateLimiting;
+using GabineteFlow.Admin.Core.Abstractions;
+using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Api.Middleware;
+using GabineteFlow.Api.PatientPortal;
 using GabineteFlow.Api.Public;
+using GabineteFlow.Api.Signing;
+using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Security;
@@ -19,17 +24,22 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Hosting;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Integrations;
+using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Infrastructure.Security;
+using GabineteFlow.Infrastructure.Services;
 using GabineteFlow.Invoicing;
+using GabineteFlow.Scheduling.Abstractions;
+using GabineteFlow.Scheduling.Services;
+using GabineteFlow.Scheduling.SmartScheduling.Matching;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Microsoft.Extensions.Caching.Memory;
+using Npgsql;
 using Serilog;
 using Serilog.Events;
+using Serilog.Formatting.Json;
 
 namespace GabineteFlow.Api;
 
@@ -40,7 +50,7 @@ public static class DependencyInjection
         builder.ConfigureForwardedHeaders();
         builder.ConfigureLogging();
         builder.Services.AddInfrastructureServices(builder.Configuration);
-        builder.Services.AddScoped<ICallerContextAccessor, Establishments.HttpCallerContextAccessor>();
+        builder.Services.AddScoped<ICallerContextAccessor, HttpCallerContextAccessor>();
         // Email, SMS and marketing: one module, same database (schema "communications"). Delivery stays off in
         // Communications:Delivery:Mode (Off by default) and only the provider of a ready channel is reachable over HTTP.
         builder.Services.AddCommunications(
@@ -74,18 +84,22 @@ public static class DependencyInjection
                     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                     .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Fatal)
                     .Enrich.FromLogContext()
-                    .WriteTo.Console(new Serilog.Formatting.Json.JsonFormatter())
+                    .WriteTo.Console(new JsonFormatter())
         );
     }
 
-    /// <summary>Planning a reminder reads the Admin account while the appointment transaction holds its own
-    /// connection. With one shared pool, as many saves as connections would all wait for a second one. Npgsql
-    /// pools by connection string, so another application name gives these short reads their own pool.</summary>
-    public static string AdminReadPool(string connection) =>
-        new Npgsql.NpgsqlConnectionStringBuilder(connection)
+    /// <summary>
+    ///     Planning a reminder reads the Admin account while the appointment transaction holds its own
+    ///     connection. With one shared pool, as many saves as connections would all wait for a second one. Npgsql
+    ///     pools by connection string, so another application name gives these short reads their own pool.
+    /// </summary>
+    public static string AdminReadPool(string connection)
+    {
+        return new NpgsqlConnectionStringBuilder(connection)
         {
             ApplicationName = "gabineteflow-admin-reads",
         }.ConnectionString;
+    }
 
     public static void AddInstallationDatabase(this WebApplicationBuilder builder)
     {
@@ -98,21 +112,19 @@ public static class DependencyInjection
         if (!string.IsNullOrWhiteSpace(adminDbConn))
         {
             adminDbConn = AdminReadPool(adminDbConn);
-            builder.Services.AddDbContext<GabineteFlow.Admin.Core.Persistence.AdminDbContext>(options =>
-                options.UseNpgsql(adminDbConn)
-            );
-            builder.Services.AddScoped<
-                GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService,
-                GabineteFlow.Admin.Core.Services.PlatformErrorService
-            >();
-            builder.Services.AddScoped<GabineteFlow.Hosting.IRequestErrorRecorder>(sp =>
-                sp.GetRequiredService<GabineteFlow.Admin.Core.Abstractions.IPlatformErrorService>()
+            builder.Services.AddDbContext<AdminDbContext>(options => options.UseNpgsql(adminDbConn));
+            builder.Services.AddScoped<IPlatformErrorService, PlatformErrorService>();
+            builder.Services.AddScoped<IRequestErrorRecorder>(sp =>
+                sp.GetRequiredService<IPlatformErrorService>()
             );
         }
 
         var accessConnection = builder.Configuration.GetConnectionString("Entitlements") ?? adminDbConn;
         if (string.IsNullOrWhiteSpace(accessConnection))
+        {
             throw new InvalidOperationException("Configure ConnectionStrings__Clinic.");
+        }
+
         builder.Services.AddScoped<IOrganizationModules>(sp => new DatabaseOrganizationModules(
             accessConnection,
             sp.GetRequiredService<TimeProvider>()
@@ -157,11 +169,8 @@ public static class DependencyInjection
         builder.Services.AddScoped<IPatientPortalIdentity, PatientPortalIdentity>();
         builder
             .Services.AddAuthentication()
-            .AddCookie(
-                PatientPortal.PatientPortalSession.Scheme,
-                PatientPortal.PatientPortalSession.Configure
-            )
-            .AddCookie(Signing.SigningSession.Scheme, Signing.SigningSession.Configure);
+            .AddCookie(PatientPortalSession.Scheme, PatientPortalSession.Configure)
+            .AddCookie(SigningSession.Scheme, SigningSession.Configure);
 
         builder.Services.Configure<DataProtectionTokenProviderOptions>(o =>
             o.TokenLifespan = TimeSpan.FromMinutes(30)
@@ -248,14 +257,20 @@ public static class DependencyInjection
             o.OnRejected = (context, _) =>
             {
                 if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                {
                     context.HttpContext.Response.Headers.RetryAfter = (
                         (int)Math.Ceiling(retryAfter.TotalSeconds)
-                    ).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    ).ToString(CultureInfo.InvariantCulture);
+                }
+
                 return ValueTask.CompletedTask;
             };
 
-            static string UserOrAddress(HttpContext ctx) =>
-                ctx.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? HostingDefaults.ClientAddress(ctx);
+            static string UserOrAddress(HttpContext ctx)
+            {
+                return ctx.User.FindFirstValue(ClaimTypes.NameIdentifier)
+                    ?? HostingDefaults.ClientAddress(ctx);
+            }
 
             o.AddFixedWindowPolicy("smart-scheduling", 60, TimeSpan.FromMinutes(1), UserOrAddress);
             o.AddFixedWindowPolicy("communications", 30, TimeSpan.FromMinutes(1), UserOrAddress);
@@ -278,9 +293,7 @@ public static class DependencyInjection
         builder.Services.ConfigureHttpJsonOptions(o => ConfigureJson(o.SerializerOptions));
         builder.Services.AddOpenApi();
         builder
-            .Services.AddControllers(options =>
-                options.Filters.Add<GabineteFlow.Api.Team.EmployeeAccessFilter>()
-            )
+            .Services.AddControllers(options => options.Filters.Add<EmployeeAccessFilter>())
             .AddJsonOptions(o => ConfigureJson(o.JsonSerializerOptions))
             .AddHttpProblems();
     }
@@ -295,19 +308,27 @@ public static class DependencyInjection
         ).WithAddedModifier(type =>
         {
             if (type.Type == typeof(AppointmentResponse))
-                type.PolymorphismOptions = new JsonPolymorphismOptions
-                {
-                    DerivedTypes = { new(typeof(AppointmentView)), new(typeof(PersonalAppointmentView)) },
-                };
-            else if (type.Type == typeof(AppointmentDetailsResponse))
+            {
                 type.PolymorphismOptions = new JsonPolymorphismOptions
                 {
                     DerivedTypes =
                     {
-                        new(typeof(AppointmentDetails)),
-                        new(typeof(PersonalAppointmentDetails)),
+                        new JsonDerivedType(typeof(AppointmentView)),
+                        new JsonDerivedType(typeof(PersonalAppointmentView)),
                     },
                 };
+            }
+            else if (type.Type == typeof(AppointmentDetailsResponse))
+            {
+                type.PolymorphismOptions = new JsonPolymorphismOptions
+                {
+                    DerivedTypes =
+                    {
+                        new JsonDerivedType(typeof(AppointmentDetails)),
+                        new JsonDerivedType(typeof(PersonalAppointmentDetails)),
+                    },
+                };
+            }
         });
     }
 
@@ -322,7 +343,7 @@ public static class DependencyInjection
         ));
         builder.Services.AddScoped(sp => new ClinicalRecordsApplicationService(
             sp.GetRequiredService<IClinicalRecordsRepository>(),
-            sp.GetRequiredService<GabineteFlow.Scheduling.Abstractions.IAppointmentRepository>(),
+            sp.GetRequiredService<IAppointmentRepository>(),
             sp.GetRequiredService<IPatientRepository>(),
             sp.GetRequiredService<TimeProvider>()
         ));
@@ -331,22 +352,19 @@ public static class DependencyInjection
             sp.GetRequiredService<IConfiguration>(),
             Path.Combine(builder.Environment.ContentRootPath, "keys")
         ));
-        builder.Services.AddScoped<
-            GabineteFlow.Scheduling.Abstractions.IAppointmentApplication,
-            GabineteFlow.Scheduling.Services.AppointmentApplication
-        >();
+        builder.Services.AddScoped<IAppointmentApplication, AppointmentApplication>();
         builder.Services.AddScoped<XdCustomerSyncApplicationService>();
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(
             sp.GetRequiredService<IWorkspaceCatalogRepository>(),
             sp.GetRequiredService<IPatientRepository>(),
-            sp.GetRequiredService<GabineteFlow.Scheduling.Abstractions.IAppointmentRepository>(),
+            sp.GetRequiredService<IAppointmentRepository>(),
             sp.GetRequiredService<ICashRegisterRepository>(),
             sp.GetRequiredService<IXdCustomerLinkRepository>(),
             sp.GetRequiredService<IXdIntegrationService>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetService<IOrganizationModules>(),
-            sp.GetRequiredService<GabineteFlow.Scheduling.Abstractions.IAppointmentApplication>(),
+            sp.GetRequiredService<IAppointmentApplication>(),
             sp.GetRequiredService<CashRegisterApplicationService>(),
             sp.GetRequiredService<ClinicalRecordsApplicationService>(),
             sp.GetRequiredService<XdCustomerSyncApplicationService>(),
@@ -393,7 +411,7 @@ public static class DependencyInjection
         builder.Services.AddScoped<PublicBookingApplicationService>();
         builder.Services.AddScoped<PatientPortalPacksService>();
         builder.Services.AddScoped<PatientPortalEquipmentService>();
-        builder.Services.AddScoped<GabineteFlow.Api.PatientPortal.PatientPortalMagicLinkService>();
+        builder.Services.AddScoped<PatientPortalMagicLinkService>();
         builder.Services.AddScoped<PublicPageMetadata>();
         builder.Services.AddSingleton<IPublicPageTemplate, WwwrootPublicPageTemplate>();
         builder.Services.AddMemoryCache(o =>
@@ -401,21 +419,17 @@ public static class DependencyInjection
             o.SizeLimit = 512;
             o.CompactionPercentage = 0.25;
         });
-        builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>();
-        builder.Services.AddHostedService(sp =>
-            sp.GetRequiredService<GabineteFlow.Infrastructure.Services.OnlineRequestExpiryService>()
-        );
-        builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.XdCustomerImportService>();
-        builder.Services.AddHostedService(sp =>
-            sp.GetRequiredService<GabineteFlow.Infrastructure.Services.XdCustomerImportService>()
-        );
+        builder.Services.AddSingleton<OnlineRequestExpiryService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<OnlineRequestExpiryService>());
+        builder.Services.AddSingleton<XdCustomerImportService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<XdCustomerImportService>());
         builder.Services.AddScoped(sp => new PatientPrivacyService(
             sp.GetRequiredService<IPatientApplicationService>(),
             sp.GetRequiredService<IClinicalRecordsApplicationService>(),
             sp.GetRequiredService<IPatientPrivacyRepository>(),
             sp.GetRequiredService<IPatientContactPreferencesPort>(),
             sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<GabineteFlow.Scheduling.Abstractions.AgendaAccessContext>(),
+            sp.GetRequiredService<AgendaAccessContext>(),
             sp.GetRequiredService<ISalesRepository>(),
             sp.GetRequiredService<ISessionPacksRepository>(),
             sp.GetService<ISigningRequestService>()
@@ -435,20 +449,12 @@ public static class DependencyInjection
         ));
         builder.Services.AddScoped<XdArticleImportService>();
         // Only the running API cleans technical rows; Infrastructure itself registers no background work.
-        builder.Services.AddSingleton<GabineteFlow.Infrastructure.Services.DataRetentionService>();
-        builder.Services.AddHostedService(sp =>
-            sp.GetRequiredService<GabineteFlow.Infrastructure.Services.DataRetentionService>()
-        );
-        builder.Services.AddScoped<GabineteFlow.Scheduling.SmartScheduling.Matching.WaitlistMatcher>();
-        builder.Services.AddScoped<GabineteFlow.Infrastructure.Repositories.SmartSchedulingService>();
-        builder.Services.AddScoped<
-            IAvailabilityApplicationService,
-            GabineteFlow.Application.Services.AvailabilityApplicationService
-        >();
-        builder.Services.AddScoped<
-            ISlotApplicationService,
-            GabineteFlow.Application.Services.SlotApplicationService
-        >();
+        builder.Services.AddSingleton<DataRetentionService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<DataRetentionService>());
+        builder.Services.AddScoped<WaitlistMatcher>();
+        builder.Services.AddScoped<SmartSchedulingService>();
+        builder.Services.AddScoped<IAvailabilityApplicationService, AvailabilityApplicationService>();
+        builder.Services.AddScoped<ISlotApplicationService, SlotApplicationService>();
         builder.Services.AddScoped(sp =>
         {
             var http = sp.GetRequiredService<IHttpContextAccessor>().HttpContext;
@@ -465,11 +471,16 @@ public static class DependencyInjection
     public static async Task<bool> ExecuteCliCommandsAsync(this WebApplication app, string[] args)
     {
         if (args.Contains("--seed-demo"))
+        {
             throw new InvalidOperationException(
                 "O comando --seed-demo foi removido. Não foram criados dados nem contas."
             );
+        }
+
         if (args.Contains("--bootstrap") || args.Contains("--initialize"))
+        {
             throw new InvalidOperationException("Configure a empresa e o lider no painel Admin.");
+        }
 
         if (args.Contains("--quarantine-restored-sms"))
         {
@@ -483,7 +494,7 @@ public static class DependencyInjection
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             var known = db.Database.GetMigrations().ToHashSet(StringComparer.Ordinal);
             // The admin host shares __EFMigrationsHistory when both contexts use the same database.
-            var adminMigrations = typeof(GabineteFlow.Admin.Core.Persistence.AdminDbContext)
+            var adminMigrations = typeof(AdminDbContext)
                 .Assembly.GetTypes()
                 .Select(type => type.GetCustomAttribute<MigrationAttribute>()?.Id)
                 .OfType<string>()
@@ -527,9 +538,12 @@ public static class DependencyInjection
                 StringComparison.OrdinalIgnoreCase
             )
         )
+        {
             throw new InvalidOperationException(
                 "Suspenda os envios antes de pôr os SMS restaurados em quarentena."
             );
+        }
+
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var companies = await db.Set<ClinicOrganization>()
@@ -538,9 +552,12 @@ public static class DependencyInjection
             .Take(2)
             .ToListAsync();
         if (companies.Count > 1)
+        {
             throw new InvalidOperationException(
                 "A instalação contém mais de uma empresa. Quarentena recusada."
             );
+        }
+
         var quarantined =
             companies.Count == 0
                 ? 0
@@ -563,7 +580,10 @@ public static class DependencyInjection
         );
         app.UseMiddleware<RequestBodyLimitMiddleware>();
         if (!app.Environment.IsDevelopment())
+        {
             app.UseHsts();
+        }
+
         app.UseHttpsRedirection();
         app.UseSecurityHeaders();
         // No UseDefaultFiles: it would rewrite "/" to "/index.html" and the static file would win
@@ -572,7 +592,7 @@ public static class DependencyInjection
         app.UseStaticFiles();
         app.UseRouting();
         app.UseAuthentication();
-        app.UseMiddleware<Signing.SigningModeLockMiddleware>();
+        app.UseMiddleware<SigningModeLockMiddleware>();
         app.UseMiddleware<EstablishmentResolutionMiddleware>();
         app.UseMiddleware<PasswordChangeRequiredMiddleware>();
         app.UseAuthorization();
@@ -631,13 +651,13 @@ public static class DependencyInjection
             "/g/{slug}",
             publicPageMethods,
             async (HttpContext ctx, string slug, PublicPageMetadata pages, CancellationToken ct) =>
-                await pages.RenderAsync(ctx, slug, bookingPage: false, ct)
+                await pages.RenderAsync(ctx, slug, false, ct)
         );
         app.MapMethods(
             "/marcar/{slug}",
             publicPageMethods,
             async (HttpContext ctx, string slug, PublicPageMetadata pages, CancellationToken ct) =>
-                await pages.RenderAsync(ctx, slug, bookingPage: true, ct)
+                await pages.RenderAsync(ctx, slug, true, ct)
         );
         app.MapMethods(
             "/marcar/{slug}/conta",
@@ -659,11 +679,14 @@ public static class DependencyInjection
         foreach (
             var pattern in new[] { "/assinar/{**path}", "/g/{slug}/{**path}", "/marcar/{slug}/{**path}" }
         )
+        {
             app.MapMethods(
                 pattern,
                 publicPageMethods,
                 (HttpContext ctx, PublicPageMetadata pages) => pages.RenderPublicShell(ctx)
             );
+        }
+
         app.MapFallbackToFile("index.html");
 
         return app;
@@ -673,19 +696,25 @@ public static class DependencyInjection
 /// <summary>The module sends only for organizations that bought "Communications".</summary>
 internal sealed class CommunicationsLicensing(IOrganizationModules modules) : ICommunicationsLicensing
 {
-    public Task<bool> IsLicensedAsync(Guid organizationId, CancellationToken ct) =>
-        modules.HasModuleAsync(organizationId, "Communications", ct);
+    public Task<bool> IsLicensedAsync(Guid organizationId, CancellationToken ct)
+    {
+        return modules.HasModuleAsync(organizationId, "Communications", ct);
+    }
 
-    public Task<bool> IsChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct) =>
-        channel switch
+    public Task<bool> IsChannelLicensedAsync(Guid organizationId, string channel, CancellationToken ct)
+    {
+        return channel switch
         {
             "sms" or "email" => IsLicensedAsync(organizationId, ct),
             _ => Task.FromResult(false),
         };
+    }
 }
 
 internal sealed class InvoicingLicensing(IOrganizationModules modules) : IInvoicingLicensing
 {
-    public Task<bool> HasModuleAsync(Guid organizationId, string moduleCode, CancellationToken ct) =>
-        modules.HasModuleAsync(organizationId, moduleCode, ct);
+    public Task<bool> HasModuleAsync(Guid organizationId, string moduleCode, CancellationToken ct)
+    {
+        return modules.HasModuleAsync(organizationId, moduleCode, ct);
+    }
 }

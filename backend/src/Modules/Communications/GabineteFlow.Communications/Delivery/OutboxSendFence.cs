@@ -12,7 +12,10 @@ internal sealed class OutboxSendFence(
         OutboxProcessor.DispatchAttempt attempt,
         DispatchContext context,
         DateTimeOffset next
-    ) => postpone(attempt, context, next);
+    )
+    {
+        postpone(attempt, context, next);
+    }
 
     public async Task<bool> PrepareProviderRequestAsync(
         DbContext db,
@@ -27,7 +30,9 @@ internal sealed class OutboxSendFence(
         {
             await LockDispatchRecipientAsync(db, message, patientId, ct);
             if (!await ConfirmDispatchRecipientAsync(db, attempt, context, patientId, ct))
+            {
                 return false;
+            }
         }
 
         if (await ConfirmChannelConfigurationAsync(db, message, ct) is { } configDenial)
@@ -62,6 +67,7 @@ internal sealed class OutboxSendFence(
             attempt.SetSmsRefundReason("Mensagem retirada antes do pedido");
             return false;
         }
+
         var sendAt = clock.GetUtcNow();
         if (ProviderWindowClosed(message, context, sendAt))
         {
@@ -91,18 +97,28 @@ internal sealed class OutboxSendFence(
             .ToListAsync(ct);
         var settings = rows.SingleOrDefault();
         if (settings is null)
+        {
             return "comunicações não configuradas";
+        }
 
         var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
         if (!settings.ChannelEnabled(channel))
+        {
             return "canal desativado";
+        }
+
         if (message.MessageType == BirthdaySchedule.MessageType && !settings.BirthdaySmsEnabled)
+        {
             return "aniversário desligado, inválido ou expirado";
+        }
+
         if (
             OutboxDispatchResolver.UsesAutomationTemplate(message)
             && !OutboxDispatchResolver.HasAutomationEnabled(message, settings)
         )
+        {
             return OutboxDispatchResolver.AutomationDisabledReason;
+        }
 
         if (message.TemplateId is { } templateId)
         {
@@ -119,8 +135,11 @@ internal sealed class OutboxSendFence(
                 templates.SingleOrDefault() is not { Active: true } template
                 || template.Channel != message.Channel
             )
+            {
                 return "modelo removido ou desativado";
+            }
         }
+
         return null;
     }
 
@@ -132,11 +151,15 @@ internal sealed class OutboxSendFence(
     )
     {
         if (message.AppointmentId is { } appointmentId)
+        {
             await db.LockAppointmentNotificationsAsync(appointmentId, ct);
+        }
+
         await db.LockPatientMessagesAsync(message.OrganizationId, patientId, ct);
 
         // Row locks also cover edits that do not plan notifications (e.g. appointment completion or contact edits).
         if (message.AppointmentId is { } id)
+        {
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"""
                 SELECT 1 FROM "Appointments" WHERE "Id" = {id} AND "ClinicId" = {message.ClinicId}
@@ -144,6 +167,8 @@ internal sealed class OutboxSendFence(
                 """,
                 ct
             );
+        }
+
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             SELECT 1 FROM "Patients" WHERE "Id" = {patientId} AND "OrganizationId" = {message.OrganizationId}
@@ -187,6 +212,7 @@ internal sealed class OutboxSendFence(
             Postpone(attempt, context, now);
             return false;
         }
+
         return true;
     }
 
@@ -202,7 +228,10 @@ internal sealed class OutboxSendFence(
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.OrganizationId == message.OrganizationId && x.Id == patientId, ct);
         if (patient is not { Active: true, IsAnonymized: false })
+        {
             return OutboxDispatchResolver.ResolvedRecipient.Deny("paciente inexistente ou inativo");
+        }
+
         var dateError = await ConfirmBirthdaySourceAsync(db, message, patient, evidence, ct);
         return dateError is null
             ? await OutboxDispatchResolver.ResolveBirthdayContactAsync(db, message, patient, ct)
@@ -219,7 +248,10 @@ internal sealed class OutboxSendFence(
     )
     {
         if (evidence is null)
+        {
             return "sem aniversário válido confirmado na origem da ficha";
+        }
+
         var links = db.Set<ExternalCustomerReference>().AsNoTracking();
         if (evidence.XdLinkId is { } linkId)
         {
@@ -229,8 +261,12 @@ internal sealed class OutboxSendFence(
                 .FirstOrDefaultAsync(ct);
             return current == linkId ? null : "ligação XD alterada ou noutro gabinete";
         }
+
         if (await links.AnyAsync(x => x.PatientId == patient.Id, ct))
+        {
             return "ligação XD alterada ou noutro gabinete";
+        }
+
         return evidence.LocalDate is { } date && patient.BirthDate == date
             ? null
             : "sem aniversário válido confirmado na origem da ficha";
@@ -248,14 +284,16 @@ internal sealed class OutboxSendFence(
         OutboxMessage message,
         DispatchContext context,
         DateTimeOffset sendAt
-    ) =>
-        (context.RetryDeadline ?? message.ExpiresAt) is { } cutoff
-        && (
-            sendAt >= cutoff
-            || (
-                context.RetryDeadline is not null
-                && message.AttemptCount > 0
-                && OutboxProcessor.WithinSendingWindow(sendAt, context.TimeZone) != sendAt
-            )
-        );
+    )
+    {
+        return (context.RetryDeadline ?? message.ExpiresAt) is { } cutoff
+            && (
+                sendAt >= cutoff
+                || (
+                    context.RetryDeadline is not null
+                    && message.AttemptCount > 0
+                    && OutboxProcessor.WithinSendingWindow(sendAt, context.TimeZone) != sendAt
+                )
+            );
+    }
 }

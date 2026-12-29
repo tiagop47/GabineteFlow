@@ -48,11 +48,12 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
             );
             Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
         }
+
         using var oversized = await OnlineBookingTests.Send(
             staff,
             HttpMethod.Put,
             CoverUrl,
-            new SaveOnlineBookingCoverPhoto(Png(272, 153, noise: true), baseline)
+            new SaveOnlineBookingCoverPhoto(Png(272, 153, true), baseline)
         );
         Assert.Equal(HttpStatusCode.BadRequest, oversized.StatusCode);
 
@@ -92,6 +93,7 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
             using var rejected = await DeleteWithIfMatchAsync(staff, malformed);
             Assert.Equal(HttpStatusCode.PreconditionFailed, rejected.StatusCode);
         }
+
         using var staleDelete = await OnlineBookingTests.Send(
             staff,
             HttpMethod.Delete,
@@ -333,7 +335,11 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
             })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Test-Role", "Admin");
 
@@ -342,6 +348,7 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
             using var response = await request();
             Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         }
+
         photos.VerifyNoOtherCalls();
 
         // The public address answers like any unlicensed organization: indistinguishable 404.
@@ -393,6 +400,7 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
             Assert.Equal(HttpStatusCode.OK, still.StatusCode);
             Assert.Equal(otherPng, await still.Content.ReadAsByteArrayAsync());
         }
+
         await PutCoverAsync(staff, Png(320, 180));
         Assert.Equal(
             HttpStatusCode.OK,
@@ -424,7 +432,9 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
         Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.PreconditionFailed));
         foreach (var response in responses)
+        {
             response.Dispose();
+        }
 
         await DeleteCoverAsync(staff);
     }
@@ -522,7 +532,10 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
         var practitioner = await FixtureStaffProvisioning.PractitionerAsync(fixture, $"Online {marker}");
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
         while (day.DayOfWeek != DayOfWeek.Monday)
+        {
             day = day.AddDays(1);
+        }
+
         using var hours = await OnlineBookingTests.Send(
             staff,
             HttpMethod.Put,
@@ -549,7 +562,7 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
         // Scenarios share the fixture clinic: leave the homepage explicitly published so visibility
         // does not depend on the profile left behind by an earlier test.
         await SetPagePublishedAsync(staff, true);
-        return new(staff, slug, service, practitioner);
+        return new Setup(staff, slug, service, practitioner);
     }
 
     private async Task<HttpClient> StaffClientAsync()
@@ -606,10 +619,14 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
         return Version(await response.Content.ReadFromJsonAsync<JsonElement>());
     }
 
-    private static int Version(JsonElement view) => view.GetProperty("version").GetInt32();
+    private static int Version(JsonElement view)
+    {
+        return view.GetProperty("version").GetInt32();
+    }
 
-    private static SavePublicProfile Profile(int version, bool? pagePublished) =>
-        new(
+    private static SavePublicProfile Profile(int version, bool? pagePublished)
+    {
+        return new SavePublicProfile(
             null,
             null,
             null,
@@ -626,6 +643,7 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
             version,
             pagePublished
         );
+    }
 
     private static async Task SetPagePublishedAsync(HttpClient staff, bool published)
     {
@@ -685,7 +703,9 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
         using var response = await staff.GetAsync(CoverUrl);
         var view = await response.Content.ReadFromJsonAsync<JsonElement>();
         if (view.GetProperty("pngBase64").ValueKind != JsonValueKind.Null)
+        {
             await DeleteCoverAsync(staff);
+        }
     }
 
     private static async Task<Guid> Created(HttpResponseMessage response)
@@ -734,7 +754,10 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
         var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (establishmentId is { } id)
+        {
             request.Headers.Add("X-Establishment-Id", id.ToString());
+        }
+
         return await client.SendAsync(request);
     }
 
@@ -753,11 +776,17 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
         {
             Random.Shared.NextBytes(pixels);
             for (var row = 0; row < height; row++)
+            {
                 pixels[row * stride] = 0;
+            }
         }
+
         using var compressed = new MemoryStream();
         using (var zlib = new ZLibStream(compressed, CompressionLevel.SmallestSize, true))
+        {
             zlib.Write(pixels);
+        }
+
         using var output = new MemoryStream();
         output.Write([137, 80, 78, 71, 13, 10, 26, 10]);
         Chunk(output, "IHDR", ihdr);
@@ -773,13 +802,16 @@ public sealed class CoverPhotoTests(PostgresFixture fixture) : IClassFixture<Pos
         output.Write(number);
         var payload = System.Text.Encoding.ASCII.GetBytes(type).Concat(bytes).ToArray();
         output.Write(payload);
-        uint checksum = 0xffffffff;
+        var checksum = 0xffffffff;
         foreach (var value in payload)
         {
             checksum ^= value;
             for (var i = 0; i < 8; i++)
+            {
                 checksum = (checksum & 1) != 0 ? 0xedb88320 ^ (checksum >> 1) : checksum >> 1;
+            }
         }
+
         BinaryPrimitives.WriteUInt32BigEndian(number, ~checksum);
         output.Write(number);
     }

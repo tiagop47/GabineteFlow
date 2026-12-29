@@ -8,8 +8,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Integrations;
 
-/// <summary>Resolves the installation company and its active establishments in one read-only snapshot,
-/// following the same fail-closed rule as the staff-side establishment directory.</summary>
+/// <summary>
+///     Resolves the installation company and its active establishments in one read-only snapshot,
+///     following the same fail-closed rule as the staff-side establishment directory.
+/// </summary>
 public sealed class DatabasePublicStoreDirectory(string connectionString) : IPublicStoreDirectory
 {
     public async Task<PublicStoreScope?> GetScopeAsync(CancellationToken ct)
@@ -36,6 +38,7 @@ public sealed class DatabasePublicStoreDirectory(string connectionString) : IPub
                 .ToListAsync(ct);
             scope = new PublicStoreScope(company.Id, clinicIds, company.TradeName ?? company.LegalName);
         }
+
         await transaction.CommitAsync(ct);
         return scope;
     }

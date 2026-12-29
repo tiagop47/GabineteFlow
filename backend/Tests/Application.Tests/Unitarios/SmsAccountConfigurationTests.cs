@@ -10,8 +10,9 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 
 public sealed class SmsAccountConfigurationTests
 {
-    private static IConfiguration Baseline() =>
-        new ConfigurationBuilder()
+    private static IConfiguration Baseline()
+    {
+        return new ConfigurationBuilder()
             .AddInMemoryCollection(
                 new Dictionary<string, string?>
                 {
@@ -22,20 +23,23 @@ public sealed class SmsAccountConfigurationTests
                     ["USendit:CreditsPerSegmentInternational"] = "4",
                     ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "20",
                     ["Communications:Limits:SmsCreditsPlatformPerDay"] = "100",
-                    ["Communications:RecipientHashKey"] = new string('a', 32),
+                    ["Communications:RecipientHashKey"] = new('a', 32),
                     ["Communications:AllowedRecipients:0"] = "+351910000000",
                 }
             )
             .Build();
+    }
 
-    private static Dictionary<string, string?> Account(string username) =>
-        new()
+    private static Dictionary<string, string?> Account(string username)
+    {
+        return new Dictionary<string, string?>
         {
             ["USendit:Username"] = username,
             ["USendit:Password"] = "password-" + username,
             ["USendit:Sender"] = "EMPRESA",
             ["Communications:Delivery:Mode"] = "Sandbox",
         };
+    }
 
     [Fact]
     public async Task Concurrent_accounts_are_isolated_and_missing_account_never_falls_back_to_master()
@@ -58,6 +62,7 @@ public sealed class SmsAccountConfigurationTests
                         Assert.True(string.IsNullOrWhiteSpace(runtime["USendit:Username"]));
                         Assert.False(gate.ChannelReady("sms"));
                     }
+
                     Assert.Equal("company-" + n, runtime["USendit:Username"]);
                 })
         );
@@ -85,12 +90,12 @@ public sealed class SmsAccountConfigurationTests
                     ["Resend:WebhookSigningSecret"] = platformSecret,
                     ["Communications:Limits:EmailsPerOrganizationPerDay"] = "50",
                     ["Communications:Limits:EmailsPlatformPerDay"] = "200",
-                    ["Communications:RecipientHashKey"] = new string('a', 32),
+                    ["Communications:RecipientHashKey"] = new('a', 32),
                     ["Communications:AllowedRecipients:0"] = "test@example.test",
                 }
             )
             .Build();
-        var runtime = new SmsAccountConfiguration(baseline, storedAccounts: true);
+        var runtime = new SmsAccountConfiguration(baseline, true);
         var gate = new DeliveryConfiguration(runtime);
 
         // Without a stored account, the platform Resend configuration applies.
@@ -135,7 +140,10 @@ public sealed class SmsAccountConfigurationTests
         using (runtime.Begin(Account("outer")))
         {
             using (runtime.Begin(Account("inner")))
+            {
                 Assert.Equal("inner", runtime["USendit:Username"]);
+            }
+
             Assert.Equal("outer", runtime["USendit:Username"]);
         }
 
@@ -158,7 +166,10 @@ public sealed class SmsAccountConfigurationTests
 
         private sealed class Subscription(Action release) : IDisposable
         {
-            public void Dispose() => release();
+            public void Dispose()
+            {
+                release();
+            }
         }
     }
 
@@ -177,12 +188,12 @@ public sealed class SmsAccountConfigurationTests
                     ["Resend:WebhookSigningSecret"] = platformSecret,
                     ["Communications:Limits:EmailsPerOrganizationPerDay"] = "50",
                     ["Communications:Limits:EmailsPlatformPerDay"] = "200",
-                    ["Communications:RecipientHashKey"] = new string('a', 32),
+                    ["Communications:RecipientHashKey"] = new('a', 32),
                     ["Communications:AllowedRecipients:0"] = "test@example.test",
                 }
             )
             .Build();
-        var runtime = new SmsAccountConfiguration(baseline, storedAccounts: false);
+        var runtime = new SmsAccountConfiguration(baseline, false);
         var gate = new DeliveryConfiguration(runtime);
 
         var incomplete = new EmailAccount("re_org_key", "org@example.test", null, null, null, null);
@@ -229,6 +240,7 @@ public sealed class SmsAccountConfigurationTests
             Assert.Contains("sender=EMPRESA", transport.Bodies.Last());
             Assert.DoesNotContain("master", transport.Bodies.Last());
         }
+
         Assert.Equal(2, transport.Bodies.Count);
     }
 
@@ -254,11 +266,16 @@ public sealed class SmsAccountConfigurationTests
             .GetRequiredService<IHttpClientFactory>()
             .CreateClient("USenditCredentials");
         if (allowed)
+        {
             await client.PostAsync(url, new FormUrlEncodedContent(new Dictionary<string, string>()));
+        }
         else
+        {
             await Assert.ThrowsAsync<ExternalHttpSafety.BlockedRequestException>(() =>
                 client.PostAsync(url, new FormUrlEncodedContent(new Dictionary<string, string>()))
             );
+        }
+
         Assert.Equal(allowed ? 1 : 0, transport.Bodies.Count);
     }
 
@@ -272,7 +289,7 @@ public sealed class SmsAccountConfigurationTests
         )
         {
             Bodies.Add(await request.Content!.ReadAsStringAsync(ct));
-            return new(HttpStatusCode.OK)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent("ScheduleStatus=0&ScheduleMessageStatus=0&CreditsSpent=1"),
             };
@@ -281,6 +298,9 @@ public sealed class SmsAccountConfigurationTests
 
     private sealed class Clients(Capture transport) : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new(transport, disposeHandler: false);
+        public HttpClient CreateClient(string name)
+        {
+            return new HttpClient(transport, false);
+        }
     }
 }
