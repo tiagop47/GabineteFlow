@@ -81,10 +81,10 @@ export class AvailabilityEditor {
     { value: 6, label: 'Sábado' },
     { value: 0, label: 'Domingo' },
   ];
-  protected enforced = false;
-  protected rows: WindowRow[] = [];
-  protected closedDates: string[] = [];
-  protected newClosedDate = '';
+  protected readonly enforced = signal(false);
+  protected readonly rows = signal<WindowRow[]>([]);
+  protected readonly closedDates = signal<string[]>([]);
+  protected readonly newClosedDate = signal('');
 
   constructor() {
     effect((cleanup) => {
@@ -107,7 +107,7 @@ export class AvailabilityEditor {
         this.schedule.set(null);
         this.rowErrors.set({});
         this.closedDateError.set('');
-        this.newClosedDate = '';
+        this.newClosedDate.set('');
         this.pendingUndo.set(null);
       }
       const subscription = this.api.get(id).subscribe({
@@ -135,14 +135,16 @@ export class AvailabilityEditor {
 
   private apply(value: Availability): void {
     this.schedule.set(value);
-    this.enforced = value.enforced;
-    this.rows = value.windows.map((w) => ({
-      dayOfWeek: w.dayOfWeek,
-      start: this.time(w.startMinute),
-      end: this.time(w.endMinute),
-    }));
-    this.closedDates = [...value.closedDates];
-    this.newClosedDate = '';
+    this.enforced.set(value.enforced);
+    this.rows.set(
+      value.windows.map((w) => ({
+        dayOfWeek: w.dayOfWeek,
+        start: this.time(w.startMinute),
+        end: this.time(w.endMinute),
+      })),
+    );
+    this.closedDates.set([...value.closedDates]);
+    this.newClosedDate.set('');
     this.rowErrors.set({});
     this.closedDateError.set('');
     this.pendingUndo.set(null);
@@ -228,10 +230,10 @@ export class AvailabilityEditor {
     if (year < 2000 || year > 2100) {
       return { date, error: 'Indique uma data entre 2000 e 2100.' };
     }
-    if (this.closedDates.includes(date)) {
+    if (this.closedDates().includes(date)) {
       return { date, error: 'Esta data de ausência já foi adicionada.' };
     }
-    if (this.closedDates.length >= 400) {
+    if (this.closedDates().length >= 400) {
       return { date, error: 'Pode indicar no máximo 400 dias de ausência.' };
     }
     return { date, error: null };
@@ -248,7 +250,7 @@ export class AvailabilityEditor {
     heading.scrollIntoView?.({ block: 'nearest' });
   }
   protected normalizeEndTime(index: number): void {
-    const row = this.rows[index];
+    const row = this.rows()[index];
     const value = row.end.trim();
     let normalized = value;
     if (/^\d{1,2}$/.test(value)) {
@@ -258,14 +260,27 @@ export class AvailabilityEditor {
       normalized = `${digits.slice(0, 2)}:${digits.slice(2)}`;
     }
     if (normalized === row.end) return;
-    row.end = normalized;
+    this.updateRow(index, { end: normalized });
     this.onRowTimeChange(index);
+  }
+  private updateRow(index: number, patch: Partial<WindowRow>): void {
+    this.rows.update((rows) =>
+      rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    );
+  }
+  protected onRowFieldChange(index: number, field: 'start' | 'end', value: string): void {
+    this.updateRow(index, field === 'start' ? { start: value } : { end: value });
+    this.onRowTimeChange(index);
+  }
+  protected onRowDayChange(index: number, value: number): void {
+    this.updateRow(index, { dayOfWeek: value });
+    this.onDraftEdited();
   }
   protected onRowTimeChange(index: number): void {
     this.pendingUndo.set(null);
     const current = this.rowErrors();
     if (!current[index]) return;
-    const row = this.rows[index];
+    const row = this.rows()[index];
     if (!row) return;
     const recalculated = this.validateRow(row);
     const next = { ...current };
@@ -273,19 +288,24 @@ export class AvailabilityEditor {
     else next[index] = recalculated;
     this.rowErrors.set(next);
   }
-  protected onClosedDateChange(): void {
+  protected onEnforcedChange(value: boolean): void {
+    this.enforced.set(value);
+    this.onDraftEdited();
+  }
+  protected onClosedDateChange(value: string): void {
+    this.newClosedDate.set(value);
     this.pendingUndo.set(null);
     if (this.closedDateError()) this.closedDateError.set('');
   }
   protected addWindow(): void {
     this.pendingUndo.set(null);
-    this.rows = [...this.rows, { dayOfWeek: 1, start: '09:00', end: '13:00' }];
+    this.rows.update((rows) => [...rows, { dayOfWeek: 1, start: '09:00', end: '13:00' }]);
   }
   protected removeWindow(index: number): void {
     if (this.saving() || this.loading()) return;
-    const removed = this.rows[index];
+    const removed = this.rows()[index];
     if (!removed) return;
-    this.rows = this.rows.filter((_, i) => i !== index);
+    this.rows.update((rows) => rows.filter((_, i) => i !== index));
     this.rowErrors.set({});
     this.pendingUndo.set({
       kind: 'window',
@@ -296,7 +316,7 @@ export class AvailabilityEditor {
   }
   protected requestUseWeekdays(): void {
     if (this.saving() || this.loading()) return;
-    if (this.rows.length > 0) {
+    if (this.rows().length > 0) {
       this.confirmingPreset.set(true);
       afterNextRender(() => this.cancelPresetBtn()?.nativeElement.focus(), {
         injector: this.injector,
@@ -311,16 +331,18 @@ export class AvailabilityEditor {
   }
   private applyWeekdays(): void {
     this.pendingUndo.set(null);
-    this.rows = [1, 2, 3, 4, 5].flatMap((dayOfWeek) => [
-      { dayOfWeek, start: '09:00', end: '13:00' },
-      { dayOfWeek, start: '14:00', end: '18:00' },
-    ]);
+    this.rows.set(
+      [1, 2, 3, 4, 5].flatMap((dayOfWeek) => [
+        { dayOfWeek, start: '09:00', end: '13:00' },
+        { dayOfWeek, start: '14:00', end: '18:00' },
+      ]),
+    );
     this.rowErrors.set({});
   }
   protected addClosedDate(): boolean {
     if (this.saving() || this.loading()) return false;
-    if (!this.newClosedDate.trim()) return false;
-    const { date, error } = this.validateClosedDate(this.newClosedDate);
+    if (!this.newClosedDate().trim()) return false;
+    const { date, error } = this.validateClosedDate(this.newClosedDate());
     if (error) {
       this.closedDateError.set(error);
       afterNextRender(
@@ -331,14 +353,14 @@ export class AvailabilityEditor {
     }
     this.pendingUndo.set(null);
     this.closedDateError.set('');
-    this.closedDates = [...this.closedDates, date].sort();
-    this.newClosedDate = '';
+    this.closedDates.update((dates) => [...dates, date].sort());
+    this.newClosedDate.set('');
     return true;
   }
   protected removeClosedDate(date: string): void {
     if (this.saving() || this.loading()) return;
-    if (!this.closedDates.includes(date)) return;
-    this.closedDates = this.closedDates.filter((x) => x !== date);
+    if (!this.closedDates().includes(date)) return;
+    this.closedDates.update((dates) => dates.filter((x) => x !== date));
     this.pendingUndo.set({
       kind: 'closedDate',
       date,
@@ -351,12 +373,12 @@ export class AvailabilityEditor {
     if (!undo) return;
     this.pendingUndo.set(null);
     if (undo.kind === 'window') {
-      const restored = [...this.rows];
+      const restored = [...this.rows()];
       restored.splice(Math.min(undo.index, restored.length), 0, undo.row);
-      this.rows = restored;
+      this.rows.set(restored);
       this.rowErrors.set({});
-    } else if (!this.closedDates.includes(undo.date)) {
-      this.closedDates = [...this.closedDates, undo.date].sort();
+    } else if (!this.closedDates().includes(undo.date)) {
+      this.closedDates.update((dates) => [...dates, undo.date].sort());
     }
   }
 
@@ -384,15 +406,17 @@ export class AvailabilityEditor {
   hasUnsavedChanges(): boolean {
     const value = this.schedule();
     if (!value) return false;
-    if (this.enforced !== value.enforced) return true;
-    if (this.newClosedDate.trim()) return true;
-    const current = this.rows.map((w) => `${w.dayOfWeek}|${w.start}|${w.end}`).sort();
+    if (this.enforced() !== value.enforced) return true;
+    if (this.newClosedDate().trim()) return true;
+    const current = this.rows()
+      .map((w) => `${w.dayOfWeek}|${w.start}|${w.end}`)
+      .sort();
     const saved = value.windows
       .map((w) => `${w.dayOfWeek}|${this.time(w.startMinute)}|${this.time(w.endMinute)}`)
       .sort();
     if (current.length !== saved.length) return true;
     if (current.some((row, index) => row !== saved[index])) return true;
-    return [...this.closedDates].sort().join(',') !== [...value.closedDates].sort().join(',');
+    return [...this.closedDates()].sort().join(',') !== [...value.closedDates].sort().join(',');
   }
 
   protected reload(): void {
@@ -421,17 +445,17 @@ export class AvailabilityEditor {
 
     this.pendingUndo.set(null);
     if (pendingDate) {
-      this.closedDates = [...this.closedDates, pendingDate].sort();
-      this.newClosedDate = '';
+      this.closedDates.update((dates) => [...dates, pendingDate].sort());
+      this.newClosedDate.set('');
     }
 
     this.saving.set(true);
     try {
       const value = await firstValueFrom(
         this.api.update(practitionerId, {
-          enforced: this.enforced,
+          enforced: this.enforced(),
           windows,
-          closedDates: this.closedDates,
+          closedDates: this.closedDates(),
           version: schedule.version,
         }),
       );
@@ -471,7 +495,7 @@ export class AvailabilityEditor {
   private validateScheduleRows() {
     const errors: Record<number, RowError> = {};
     let firstInvalidId: string | null = null;
-    const windows = this.rows.map((row, index) => {
+    const windows = this.rows().map((row, index) => {
       const startMinute = this.minutes(row.start);
       const endMinute = this.minutes(row.end);
       const rowError = this.validateRow(row);
@@ -484,11 +508,11 @@ export class AvailabilityEditor {
   }
 
   private resolvePendingClosedDate(): { pendingDate: string | null; invalidId: string | null } {
-    if (!this.newClosedDate.trim()) {
+    if (!this.newClosedDate().trim()) {
       this.closedDateError.set('');
       return { pendingDate: null, invalidId: null };
     }
-    const check = this.validateClosedDate(this.newClosedDate);
+    const check = this.validateClosedDate(this.newClosedDate());
     if (check.error) {
       this.closedDateError.set(check.error);
       return { pendingDate: null, invalidId: 'closed-date' };

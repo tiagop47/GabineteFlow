@@ -136,7 +136,12 @@ export class AgendaStore {
     }),
   );
 
-  readonly matching = computed(() => this.filtered().filter((a) => this.matches(a)));
+  readonly matching = computed(() => this.filtered().filter((a) => this.matchesQuery(a)));
+
+  /** Ids of `matching`, so per-slot template lookups are O(1) instead of re-running the query per appointment. */
+  readonly matchingIds = computed<ReadonlySet<string>>(
+    () => new Set(this.matching().map((a) => a.id)),
+  );
 
   readonly activeMobilePractitioner = computed(() => {
     const available = this.resources();
@@ -363,6 +368,11 @@ export class AgendaStore {
   }
 
   matches(appointment: Appointment): boolean {
+    if (!this.search().trim()) return true;
+    return this.matchingIds().has(appointment.id);
+  }
+
+  private matchesQuery(appointment: Appointment): boolean {
     const query = this.search().trim();
     if (!query) return true;
     const normalize = (text: string) =>

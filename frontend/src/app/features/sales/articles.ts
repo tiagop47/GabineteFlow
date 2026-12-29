@@ -1,10 +1,10 @@
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
   OnInit,
   computed,
-  effect,
   inject,
   signal,
   viewChild,
@@ -128,7 +128,7 @@ export class Articles implements OnInit {
   );
 
   constructor() {
-    effect(() => {
+    afterRenderEffect(() => {
       this.cancelDeactivationButton()?.nativeElement.focus();
     });
   }

@@ -68,14 +68,19 @@ export class PagedList<T> {
       this.refresh();
       this.loading.set(true);
       this.error.set('');
+      let emitted = false;
       const subscription = load(query, page, this.pageSize).subscribe({
         next: (result) => {
+          emitted = true;
           this.result.set(result);
           this.loading.set(false);
         },
         error: (error) => {
           this.error.set(errorMessage(error));
           this.loading.set(false);
+        },
+        complete: () => {
+          if (!emitted) this.loading.set(false);
         },
       });
       onCleanup(() => subscription.unsubscribe());

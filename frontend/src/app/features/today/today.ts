@@ -17,8 +17,10 @@ import { Session } from '../../core/auth';
 import { OperationalSync } from '../../core/operational-sync';
 import { ClinicApi } from '../../core/clinic-api';
 import {
+  addDays,
   dateLabel,
   dateTimeLabel,
+  dayRange,
   localDate,
   numericDateLabel,
   timeLabel,
@@ -75,6 +77,9 @@ const ATTENTION: Record<TodayAttentionKind, AttentionPresentation> = {
 
 // Minimum gap between day-roll retries: a server clock still behind local midnight must not be polled every second.
 const DAY_ROLL_RETRY_MS = 5_000;
+const REFRESH_MS = 60_000;
+// Floor for scheduled wakes: never below this, so an overdue blocked retry cannot spin.
+const MIN_TICK_MS = 100;
 
 /** Default screen: the clinic day, the next appointments and what needs a person now. */
 @Component({
@@ -113,7 +118,7 @@ export class Today {
   private establishment: string | null = null;
   private request?: Subscription;
   private pendingReload = false;
-  private timer?: ReturnType<typeof setInterval>;
+  private timer?: ReturnType<typeof setTimeout>;
   private destroyed = false;
   private denied = false;
   private anchor = 0;
@@ -296,6 +301,7 @@ export class Today {
           this.snapshot.set(day);
           this.requestedDate = day.date;
           this.error.set('');
+          this.scheduleTick();
         },
         error: (error: unknown) => {
           if (!current()) return;
@@ -323,10 +329,7 @@ export class Today {
     this.stopTimer();
     if (document.visibilityState !== 'hidden') {
       const data = this.data();
-      if (data)
-        this.now.set(
-          Date.parse(data.now) + Math.max(0, performance.now() - this.anchor) + this.clockCarry,
-        );
+      if (data) this.now.set(this.estimatedNow(data));
       if (!this.denied) this.load();
       this.startTimer();
     }
@@ -340,36 +343,86 @@ export class Today {
       document.visibilityState === 'hidden'
     )
       return;
-    this.zone.runOutsideAngular(() => {
-      this.timer = setInterval(() => this.zone.run(() => this.tick()), 1000);
-    });
+    this.scheduleTick();
   }
 
   private stopTimer(): void {
-    if (this.timer !== undefined) clearInterval(this.timer);
+    if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
+  }
+
+  /** Wakes only at the next change the screen can show or the refresh deadline, never at 1 Hz. */
+  private scheduleTick(): void {
+    this.stopTimer();
+    if (
+      this.destroyed ||
+      !this.currentContext() ||
+      this.profileRequired() ||
+      document.visibilityState === 'hidden'
+    )
+      return;
+    const delay = this.nextTickDelay();
+    this.zone.runOutsideAngular(() => {
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        this.zone.run(() => this.tick());
+      }, delay);
+    });
+  }
+
+  private estimatedNow(data: TodayView): number {
+    return (
+      Date.parse(data.now) + Math.max(0, performance.now() - this.anchor) + this.clockCarry
+    );
+  }
+
+  private nextTickDelay(): number {
+    const refreshDelay = REFRESH_MS - (performance.now() - this.lastRequest);
+    let next = Math.min(REFRESH_MS, refreshDelay);
+    const data = this.data();
+    if (!data) return Math.max(next, MIN_TICK_MS);
+    const estimated = this.estimatedNow(data);
+    const zone = data.timeZone;
+    for (const appointment of data.agenda.appointments) {
+      for (const instant of [appointment.startsAt, appointment.endsAt]) {
+        const delay = Date.parse(instant) - estimated;
+        if (delay > 0) next = Math.min(next, delay);
+      }
+    }
+    // «O dia mudou» and the dated summary flip at the next clinic-local midnight.
+    const localToday = localDate(new Date(estimated).toISOString(), zone);
+    next = Math.min(
+      next,
+      Date.parse(dayRange(addDays(localToday, 1), 1, zone).from) - estimated,
+    );
+    if (localToday !== this.requestedDate) {
+      const retryAt =
+        this.lastDayRoll === Number.NEGATIVE_INFINITY
+          ? performance.now() + 1_000
+          : this.lastDayRoll + DAY_ROLL_RETRY_MS;
+      next = Math.min(next, retryAt - performance.now());
+    }
+    return Math.min(Math.max(next, MIN_TICK_MS), 2_147_483_647);
   }
 
   private tick(): void {
     if (!this.currentContext() || this.profileRequired() || document.visibilityState === 'hidden')
       return;
     const data = this.data();
-    if (data)
-      this.now.set(
-        Date.parse(data.now) + Math.max(0, performance.now() - this.anchor) + this.clockCarry,
-      );
+    if (data) this.now.set(this.estimatedNow(data));
     const date = data ? localDate(new Date(this.now()).toISOString(), data.timeZone) : '';
     const rolled = !!date && date !== this.requestedDate;
     if (
       !this.selectedAppointment() &&
       !this.denied &&
       !this.refreshing() &&
-      (performance.now() - this.lastRequest >= 60_000 ||
+      (performance.now() - this.lastRequest >= REFRESH_MS ||
         (rolled && performance.now() - this.lastDayRoll >= DAY_ROLL_RETRY_MS))
     ) {
       if (rolled) this.lastDayRoll = performance.now();
       this.load();
     }
+    this.scheduleTick();
   }
 
   protected expiresLabel(instant: string): string {

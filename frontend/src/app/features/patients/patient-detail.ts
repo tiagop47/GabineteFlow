@@ -401,6 +401,8 @@ export class PatientDetail {
   @HostListener('document:keydown.escape')
   protected onEscapeKey(): void {
     if (!this.moreOpen()) return;
+    // A native dialog owns Escape while open; collapsing the menu would fight it.
+    if (typeof document !== 'undefined' && document.querySelector('dialog[open]')) return;
     this.moreOpen.set(false);
     this.moreTrigger()?.nativeElement.focus();
   }
