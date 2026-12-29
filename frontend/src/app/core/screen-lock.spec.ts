@@ -53,6 +53,15 @@ describe('Bloqueio do ecrã', () => {
     );
   });
 
+  it('guarda o gabinete ativo e não o gabinete principal do utilizador', async () => {
+    const session = TestBed.inject(Session);
+    session.user.update((user) => user && { ...user, clinicId: 'clinic-a' });
+    session.selectEstablishment('clinic-b');
+    const lock = TestBed.inject(ScreenLock);
+    await lock.lock();
+    expect(lock.read()?.establishmentId).toBe('clinic-b');
+  });
+
   it('mantém o bloqueio quando o servidor não confirma o fim da sessão', async () => {
     auth.endServerSession.mockRejectedValue(new Error('Sem ligação'));
     const lock = TestBed.inject(ScreenLock);
