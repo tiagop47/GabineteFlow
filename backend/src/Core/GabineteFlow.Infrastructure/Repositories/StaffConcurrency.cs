@@ -115,7 +115,10 @@ public static class StaffConcurrency
         CancellationToken ct
     )
     {
-        var blocking = appointments.Where(a => !a.PendingApproval && a.BlocksPractitioner).ToList();
+        var blocking = appointments
+            .Where(a => !a.PendingApproval && a.BlocksPractitioner)
+            .OrderBy(a => a.StartsAt)
+            .ToList();
         if (blocking.Count == 0)
             return;
         if (!staff.Active)
@@ -139,6 +142,7 @@ public static class StaffConcurrency
                 && x.StartsAt > travelFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
                 && x.EndsAt > travelFrom
             )
+            .OrderBy(x => x.StartsAt)
             .Select(x => new
             {
                 x.Id,
@@ -147,24 +151,34 @@ public static class StaffConcurrency
                 x.EndsAt,
             })
             .ToListAsync(ct);
+        // Sorted two-pointer sweep: bookings are visited by StartsAt, so bookingTravelFrom is
+        // non-decreasing and candidates ending at or before it can never conflict again; within
+        // one booking, candidates are sorted by StartsAt so the scan stops at bookingTravelTo.
+        var head = 0;
         foreach (var booking in blocking)
         {
             var from = booking.StartsAt;
             var to = booking.EndsAt;
             var bookingTravelFrom = from.AddMinutes(-buffer);
             var bookingTravelTo = to.AddMinutes(buffer);
-            if (
-                candidates.Any(x =>
+            while (head < candidates.Count && candidates[head].EndsAt <= bookingTravelFrom)
+                head++;
+            for (var i = head; i < candidates.Count; i++)
+            {
+                var x = candidates[i];
+                if (x.StartsAt >= bookingTravelTo)
+                    break;
+                if (
                     x.Id != booking.Id
                     && x.StartsAt < (x.ClinicId == booking.ClinicId ? to : bookingTravelTo)
                     && x.StartsAt
                         > bookingTravelFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
                     && x.EndsAt > (x.ClinicId == booking.ClinicId ? from : bookingTravelFrom)
                 )
-            )
-                throw new ConflictException(
-                    "O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes."
-                );
+                    throw new ConflictException(
+                        "O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes."
+                    );
+            }
         }
     }
 }

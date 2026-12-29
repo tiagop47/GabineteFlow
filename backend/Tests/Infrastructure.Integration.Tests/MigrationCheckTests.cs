@@ -51,11 +51,15 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
     [PostgresFact]
     public async Task Check_on_empty_database_returns_two_without_creating_tables()
     {
-        var name = "gabineteflow_migration_check_" + Guid.NewGuid().ToString("N");
+        var name = "gabineteflow_test_migration_check_" + Guid.NewGuid().ToString("N");
+        var created = false;
         await using var root = new NpgsqlConnection(fixture.Connection);
         await root.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", root))
+        {
             await create.ExecuteNonQueryAsync();
+            created = true;
+        }
         try
         {
             await Check(
@@ -65,8 +69,11 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
         }
         finally
         {
-            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{name}\" WITH (FORCE)", root);
-            await drop.ExecuteNonQueryAsync();
+            if (created && name.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+            {
+                await using var drop = new NpgsqlCommand($"DROP DATABASE \"{name}\" WITH (FORCE)", root);
+                await drop.ExecuteNonQueryAsync();
+            }
         }
     }
 

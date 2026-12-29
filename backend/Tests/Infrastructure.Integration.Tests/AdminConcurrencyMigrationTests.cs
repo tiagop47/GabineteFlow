@@ -11,11 +11,15 @@ public sealed class AdminConcurrencyMigrationTests
     [PostgresFact]
     public async Task Upgrade_preserves_effective_grants_current_sms_account_and_latest_xd_assignment()
     {
-        var database = "gf_admin_concurrency_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_admin_concurrency_" + Guid.NewGuid().ToString("N");
+        var created = false;
         await using var server = new NpgsqlConnection(TestPostgres.ConnectionString);
         await server.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", server))
+        {
             await create.ExecuteNonQueryAsync();
+            created = true;
+        }
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(TestPostgres.ConnectionString)
@@ -154,8 +158,14 @@ public sealed class AdminConcurrencyMigrationTests
         }
         finally
         {
-            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", server);
-            await drop.ExecuteNonQueryAsync();
+            if (created && database.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+            {
+                await using var drop = new NpgsqlCommand(
+                    $"DROP DATABASE \"{database}\" WITH (FORCE)",
+                    server
+                );
+                await drop.ExecuteNonQueryAsync();
+            }
         }
     }
 }

@@ -23,7 +23,7 @@ public sealed class LegacyMailgunPostgresTests
     public async Task Stored_mailgun_row_materializes_as_legacy_beside_resend_row()
     {
         var server = TestPostgres.ConnectionString!;
-        var database = "gabineteflow_admin_legacy_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_admin_legacy_" + Guid.NewGuid().ToString("N");
         var connection = new NpgsqlConnectionStringBuilder(server)
         {
             Database = database,
@@ -116,7 +116,7 @@ public sealed class LegacyMailgunPostgresTests
         }
         finally
         {
-            if (created && database.StartsWith("gabineteflow_admin_legacy_", StringComparison.Ordinal))
+            if (created && database.StartsWith("gabineteflow_test_admin_legacy_", StringComparison.Ordinal))
             {
                 await using var root = new NpgsqlConnection(server);
                 await root.OpenAsync();
