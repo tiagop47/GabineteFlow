@@ -437,8 +437,9 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
             .ToArray();
 
         await using var verifyScope = fixture.Factory.Services.CreateAsyncScope();
-        var db = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var messages = await db.Set<OutboxMessage>()
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var messages = await verifyDb
+            .Set<OutboxMessage>()
             .AsNoTracking()
             .Where(x => appointmentIds.Contains(x.AppointmentId!.Value))
             .ToListAsync();
@@ -448,9 +449,9 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
         var reminderMessages = messages
             .Where(x => x.MessageType == AppointmentNotificationPlanner.Reminder)
             .ToList();
-        var confirmation = Assert.Single(confirmationMessages);
-        Assert.Equal(OutboxMessageStatus.Pending, confirmation.Status);
-        Assert.Equal(DateTimeOffset.Parse(At("10:00")), confirmation.AppointmentStartsAt!.Value);
+        var queuedConfirmation = Assert.Single(confirmationMessages);
+        Assert.Equal(OutboxMessageStatus.Pending, queuedConfirmation.Status);
+        Assert.Equal(DateTimeOffset.Parse(At("10:00")), queuedConfirmation.AppointmentStartsAt!.Value);
         Assert.Equal(3, reminderMessages.Count);
         Assert.All(reminderMessages, x => Assert.Equal(OutboxMessageStatus.Pending, x.Status));
         Assert.Equal(4, messages.Count);
