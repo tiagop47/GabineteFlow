@@ -178,8 +178,8 @@ public sealed class OnlineBookingPublicCatalogService(
     }
 
     /// <summary>Estimated next free start within the next 7 civil days per published machine, with the same
-    /// published hours, notice window and occupancy rules as the public slot search. Searches at most once per
-    /// machine using its shortest published service. Online requests still need confirmation.</summary>
+    /// published hours, notice window and occupancy rules as the public slot search. Searches in batch using
+    /// each machine's shortest published service. Online requests still need confirmation.</summary>
     public async Task<IReadOnlyList<PublicEquipmentAvailability>> GetEquipmentAvailabilityAsync(
         PublicBookingTarget target,
         CancellationToken ct
@@ -212,6 +212,26 @@ public sealed class OnlineBookingPublicCatalogService(
         var practitioners = (await booking.ListBookablePractitionersAsync(target.ClinicId, ct))
             .Select(p => p.Id)
             .ToArray();
+        var servicesToSearch = new List<PublicService>();
+        if (practitioners.Length > 0)
+        {
+            foreach (var machine in machines)
+            {
+                if (
+                    !machine.InMaintenance
+                    && shortestServiceByMachine.TryGetValue(machine.EquipmentId, out var service)
+                )
+                    servicesToSearch.Add(service);
+            }
+        }
+        var firstByService = await FindFirstSlotsAsync(
+            target.ClinicId,
+            practitioners,
+            servicesToSearch,
+            from,
+            to,
+            ct
+        );
         var result = new List<PublicEquipmentAvailability>(machines.Count);
         foreach (var machine in machines)
         {
@@ -219,66 +239,68 @@ public sealed class OnlineBookingPublicCatalogService(
             Guid? serviceId = null;
             if (
                 !machine.InMaintenance
-                && practitioners.Length > 0
                 && shortestServiceByMachine.TryGetValue(machine.EquipmentId, out var service)
+                && firstByService.TryGetValue(service.Id, out var slotStart)
             )
             {
-                next = await FindFirstSlotAsync(
-                    target.ClinicId,
-                    practitioners,
-                    service.Id,
-                    service.DurationMinutes,
-                    from,
-                    to,
-                    ct
-                );
-                if (next is not null)
-                    serviceId = service.Id;
+                next = slotStart;
+                serviceId = service.Id;
             }
             result.Add(machine with { NextFreeStartsAtUtc = next, ServiceId = serviceId });
         }
         return result;
     }
 
-    private async Task<DateTimeOffset?> FindFirstSlotAsync(
+    private async Task<Dictionary<Guid, DateTimeOffset>> FindFirstSlotsAsync(
         Guid clinicId,
         Guid[] practitioners,
-        Guid serviceId,
-        int durationMinutes,
+        IReadOnlyList<PublicService> services,
         DateTimeOffset from,
         DateTimeOffset to,
         CancellationToken ct
     )
     {
+        var firstByService = new Dictionary<Guid, DateTimeOffset>();
+        var pending = services
+            .DistinctBy(s => s.Id)
+            .Where(s => from.AddMinutes(s.DurationMinutes) <= to)
+            .ToList();
+        if (practitioners.Length == 0 || pending.Count == 0)
+            return firstByService;
+
         var cursor = from;
-        while (cursor.AddMinutes(durationMinutes) <= to)
+        while (pending.Count > 0)
         {
+            var eligible = pending.Where(s => cursor.AddMinutes(s.DurationMinutes) <= to).ToList();
+            if (eligible.Count == 0)
+                break;
             var chunkEnd = cursor.AddDays(7);
             if (chunkEnd > to)
                 chunkEnd = to;
-            var found = await slots.SearchManyAsync(
+            var found = await slots.FirstByServiceAsync(
                 clinicId,
                 practitioners,
-                serviceId,
+                eligible.Select(s => s.Id).ToArray(),
                 cursor,
                 chunkEnd,
                 OnlineBookingService.StepMinutes,
                 ct
             );
-            var first = found.Values.SelectMany(x => x.Items).Min(x => (DateTimeOffset?)x.StartsAt);
-            if (first is not null)
-                return first;
-            if (chunkEnd >= to)
+            foreach (var (serviceId, slot) in found)
+                firstByService[serviceId] = slot.StartsAt;
+            pending.RemoveAll(s => found.ContainsKey(s.Id));
+            if (pending.Count == 0 || chunkEnd >= to)
                 break;
+            var maxDuration = pending.Max(s => s.DurationMinutes);
             var nextCursor = OnlineBookingSlotHelper.Align(
-                chunkEnd.AddMinutes(-durationMinutes),
+                chunkEnd.AddMinutes(-maxDuration),
                 OnlineBookingService.StepMinutes
             );
             if (nextCursor <= cursor)
                 break;
             cursor = nextCursor;
         }
-        return null;
+        return firstByService;
     }
 
     public Task<OnlineBookingReceipt> RequestAsync(
