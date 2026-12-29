@@ -400,11 +400,8 @@ public static class DependencyInjection
         builder.Services.AddScoped<OnlineBookingConfigurationService>();
         builder.Services.AddScoped<OnlineBookingRequestsService>();
         builder.Services.AddScoped<OnlineBookingPublicCatalogService>();
-        builder.Services.AddScoped(sp => new OnlineBookingService(
-            sp.GetRequiredService<OnlineBookingConfigurationService>(),
-            sp.GetRequiredService<OnlineBookingRequestsService>(),
-            sp.GetRequiredService<OnlineBookingPublicCatalogService>()
-        ));
+        builder.Services.AddScoped<OnlineBookingPortalRequestsService>();
+        builder.Services.AddScoped<OnlineBookingService>();
         builder.Services.AddScoped<OnlineBookingPhotoService>();
         builder.Services.AddScoped<OnlineBookingCoverPhotoService>();
         builder.Services.AddScoped<PublicNewsService>();
