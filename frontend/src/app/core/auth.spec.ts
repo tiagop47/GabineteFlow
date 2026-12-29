@@ -635,4 +635,98 @@ describe('Segurança HTTP', () => {
     expect(sessionStorage.getItem('gabineteflow.screen-lock')).toBeNull();
     expect(router.navigate).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
   });
+
+  const emitSessionEvent = (payload: Record<string, unknown>): void => {
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'gabineteflow.session-event',
+        newValue: JSON.stringify(payload),
+      }),
+    );
+  };
+
+  it('desbloqueia a reautenticação noutro separador só para o mesmo utilizador', () => {
+    TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'u',
+      name: 'nome',
+      roles: ['Admin'],
+      clinicId: 'c',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    session.reauthenticationRequired.set(true);
+
+    emitSessionEvent({
+      id: 'reauth-other',
+      senderId: 'other-tab',
+      type: 'reauthenticated',
+      userId: 'outro-utilizador',
+    });
+    expect(session.reauthenticationRequired()).toBe(true);
+
+    emitSessionEvent({
+      id: 'reauth-same',
+      senderId: 'other-tab',
+      type: 'reauthenticated',
+      userId: 'u',
+    });
+    expect(session.reauthenticationRequired()).toBe(false);
+  });
+
+  it('activa o modo assinatura noutro separador e só redireciona fora de páginas públicas', () => {
+    TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    router.url = '/agenda';
+
+    emitSessionEvent({
+      id: 'sign-staff',
+      senderId: 'other-tab',
+      type: 'signing-mode',
+      active: true,
+    });
+    expect(session.signingModeActive()).toBe(true);
+    expect(router.navigate).toHaveBeenCalledWith(['/assinar'], { replaceUrl: true });
+
+    router.navigate.mockClear();
+    router.url = '/g/showcase';
+    session.signingModeActive.set(false);
+    emitSessionEvent({
+      id: 'sign-public-g',
+      senderId: 'other-tab',
+      type: 'signing-mode',
+      active: true,
+    });
+    expect(session.signingModeActive()).toBe(true);
+    expect(router.navigate).not.toHaveBeenCalled();
+
+    router.url = '/marcar/clinica-x';
+    session.signingModeActive.set(false);
+    emitSessionEvent({
+      id: 'sign-public-m',
+      senderId: 'other-tab',
+      type: 'signing-mode',
+      active: true,
+    });
+    expect(session.signingModeActive()).toBe(true);
+    expect(router.navigate).not.toHaveBeenCalled();
+    router.url = '/agenda';
+  });
+
+  it('actualiza o estabelecimento predefinido sem mudar o estabelecimento activo', () => {
+    TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    session.selectEstablishment('est-active');
+
+    emitSessionEvent({
+      id: 'def-1',
+      senderId: 'other-tab',
+      type: 'default-establishment',
+      establishmentId: 'est-default',
+    });
+
+    expect(session.defaultEstablishmentId()).toBe('est-default');
+    expect(session.establishmentId()).toBe('est-active');
+  });
 });
