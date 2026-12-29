@@ -3,9 +3,48 @@ using GabineteFlow.Domain.Entities;
 
 namespace GabineteFlow.Scheduling.Abstractions;
 
+/// <summary>Validated UTC instants in request order. Service defaults are resolved at booking time.</summary>
+public sealed record AppointmentSeriesPlan(
+    Guid PatientId,
+    Guid ServiceId,
+    Guid PractitionerId,
+    IReadOnlyList<DateTimeOffset> StartsAt,
+    int? DurationMinutes,
+    decimal? ExpectedPrice,
+    string? AdministrativeNotes
+);
+
 // Implementations must enforce tenant scope and persist booking, idempotency and audit atomically.
 public interface IAppointmentRepository
 {
+    Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
+        ClinicContext context,
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    );
+
+    Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
+        ClinicContext context,
+        ScheduleAppointmentSeriesRequest request,
+        string key,
+        CancellationToken ct
+    );
+
+    // The application passes the parsed plan directly, avoiding a second validation and parse.
+    Task<AppointmentSeriesPreviewResponse> PreviewAppointmentSeriesAsync(
+        ClinicContext context,
+        AppointmentSeriesPlan plan,
+        CancellationToken ct
+    );
+
+    Task<CreatedAppointmentSeries> AddAppointmentSeriesAsync(
+        ClinicContext context,
+        AppointmentSeriesPlan plan,
+        string key,
+        string hash,
+        CancellationToken ct
+    );
+
     /// <summary>
     /// Procura um paciente pelo seu identificador único, garantindo o isolamento pelo gabinete.
     /// </summary>

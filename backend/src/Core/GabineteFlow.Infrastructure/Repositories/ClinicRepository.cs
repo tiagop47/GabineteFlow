@@ -261,6 +261,33 @@ public sealed class ClinicRepository : IClinicRepository
     }
 
     // IAppointmentRepository
+    public Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
+        ClinicContext context,
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    ) => appointments.PreviewSeriesAsync(context, request, ct);
+
+    public Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
+        ClinicContext context,
+        ScheduleAppointmentSeriesRequest request,
+        string key,
+        CancellationToken ct
+    ) => appointments.ScheduleSeriesAsync(context, request, key, ct);
+
+    public Task<AppointmentSeriesPreviewResponse> PreviewAppointmentSeriesAsync(
+        ClinicContext context,
+        AppointmentSeriesPlan plan,
+        CancellationToken ct
+    ) => appointments.PreviewAppointmentSeriesAsync(context, plan, ct);
+
+    public Task<CreatedAppointmentSeries> AddAppointmentSeriesAsync(
+        ClinicContext context,
+        AppointmentSeriesPlan plan,
+        string key,
+        string hash,
+        CancellationToken ct
+    ) => appointments.AddAppointmentSeriesAsync(context, plan, key, hash, ct);
+
     public Task<Patient?> GetPatientAsync(Guid clinic, Guid id, CancellationToken ct)
     {
         return appointments.GetPatientAsync(clinic, id, ct);
