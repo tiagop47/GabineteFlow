@@ -38,6 +38,7 @@ function setup(
   const clinicalTimeline = vi.fn(() => of<ClinicalRecord[]>([]));
   const session = {
     user: signal<User | null>(userWith(roles)),
+    contextEpoch: signal(0),
     onContextCleared: () => () => undefined,
     can: (capability: string) =>
       access?.capabilities ? access.capabilities.includes(capability) : true,
@@ -447,6 +448,7 @@ describe('Estados do histórico de consultas', () => {
           provide: Session,
           useValue: {
             user: signal<User | null>(userWith(['Reception'])),
+            contextEpoch: signal(0),
             onContextCleared: () => () => undefined,
             can: () => false,
             isAdmin: () => false,
@@ -544,6 +546,7 @@ describe('Compras do paciente: isolamento entre fichas (RGPD)', () => {
           provide: Session,
           useValue: {
             user: signal<User | null>(userWith(['Reception'])),
+            contextEpoch: signal(0),
             onContextCleared: () => () => undefined,
             can: (cap: string) => cap === 'Finance.Read',
             isAdmin: () => false,
@@ -675,6 +678,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
           provide: Session,
           useValue: {
             user: signal<User | null>(userWith(roles)),
+            contextEpoch: signal(0),
             onContextCleared: () => () => undefined,
             can: () => true,
             isAdmin: () => roles.includes('Admin'),
@@ -1097,6 +1101,63 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(dialog.querySelector('gf-alert [role="alert"]')?.textContent).toContain(
       'Esta ficha não pode ser reativada.',
     );
+    fixture.destroy();
+  });
+
+  it('não deixa o arquivo do paciente A contaminar a ficha do paciente B', async () => {
+    const patientA: Patient = {
+      id: 'patient-a',
+      name: 'Paciente A',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 1,
+    };
+    const patientB: Patient = {
+      id: 'patient-b',
+      name: 'Paciente B',
+      email: null,
+      phone: null,
+      taxNumber: null,
+      active: true,
+      version: 1,
+    };
+    const archiveA = new Subject<Patient>();
+    const { fixture, element, patientLoader, setCurrentPatient } = setupArchive(
+      patientA,
+      ['Admin'],
+      () => archiveA,
+    );
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    openMoreActions(element, () => fixture.detectChanges());
+    findButton(element, 'Arquivar cliente')!.click();
+    fixture.detectChanges();
+    const dialog = element.querySelector('gf-dialog')!;
+    findButton(dialog, 'Arquivar cliente')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance['archiveBusy']()).toBe(true);
+
+    // Navigate to patient B while A's archive request is still in flight.
+    setCurrentPatient(patientB);
+    fixture.componentRef.setInput('id', 'patient-b');
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(patientLoader).toHaveBeenLastCalledWith('patient-b');
+    expect(fixture.componentInstance['patient']()?.id).toBe('patient-b');
+
+    archiveA.next({ ...patientA, active: false, isArchived: true, version: 2 });
+    archiveA.complete();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance['patient']()?.id).toBe('patient-b');
+    expect(fixture.componentInstance['archiveBusy']()).toBe(false);
+    expect(element.textContent).toContain('Paciente B');
+    expect(element.textContent).not.toContain('Cliente arquivado');
     fixture.destroy();
   });
 });
