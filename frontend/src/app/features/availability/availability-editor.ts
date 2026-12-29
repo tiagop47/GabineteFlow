@@ -17,6 +17,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Practitioner } from '../../core/models';
+import { numericDateLabel } from '../../core/clinic-time';
 import { errorDetails } from '../../core/errors';
 import { ErrorReference } from '../../shared/error-reference';
 import { UiAlert, UiButton, UiField, UiSkeleton } from '../../shared/ui/primitives';
@@ -172,8 +173,7 @@ export class AvailabilityEditor {
     return rowError;
   }
   protected formatDate(iso: string): string {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-    return match ? `${match[3]}/${match[2]}/${match[1]}` : iso;
+    return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? numericDateLabel(iso) : iso;
   }
   protected serverSummary(value: Availability): string {
     const dayName = (dayOfWeek: number) =>

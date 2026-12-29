@@ -8,6 +8,7 @@ import {
   signal,
 } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { downloadBlob } from '../../core/download';
 import { encodeQrMatrix, renderQrSvg } from '../../shared/qr/qr-svg';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
@@ -152,7 +153,7 @@ export class OnlineBookingQrCodes {
 
   protected downloadSvg(card: QrCard): void {
     const blob = new Blob([card.svg], { type: 'image/svg+xml;charset=utf-8' });
-    this.saveBlob(blob, `qr-${card.fileSlug}-${card.kind}.svg`);
+    downloadBlob(blob, `qr-${card.fileSlug}-${card.kind}.svg`);
   }
 
   protected downloadPng(card: QrCard): void {
@@ -190,7 +191,7 @@ export class OnlineBookingQrCodes {
       });
       canvas.toBlob((blob) => {
         if (this.destroyRef.destroyed) return;
-        if (blob) this.saveBlob(blob, `qr-${card.fileSlug}-${card.kind}.png`);
+        if (blob) downloadBlob(blob, `qr-${card.fileSlug}-${card.kind}.png`);
         else showError();
       }, 'image/png');
     } catch {
@@ -244,19 +245,5 @@ export class OnlineBookingQrCodes {
     popup.document.close();
     popup.focus();
     popup.print();
-  }
-
-  private saveBlob(blob: Blob, filename: string): void {
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = filename;
-    try {
-      document.body.appendChild(anchor);
-      anchor.click();
-    } finally {
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
   }
 }
