@@ -1,8 +1,12 @@
+using GabineteFlow.Admin.Api;
 using GabineteFlow.Admin.Api.Controllers;
 using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Services;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Admin.Tests.Services;
 
@@ -131,6 +135,42 @@ public sealed class AdminControllerArchitectureTests
         {
             Assert.NotEqual(typeof(IAdminRepository), parameter.ParameterType);
         }
+    }
+
+    [Fact]
+    public void Admin_repository_aliases_resolve_to_one_scoped_instance_and_application_service_via_di()
+    {
+        var builder = WebApplication.CreateBuilder(
+            new WebApplicationOptions { EnvironmentName = "Development" }
+        );
+        builder.Configuration.AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Admin"] = "Host=unused;Database=unused;Username=unused;Password=unused",
+                ["IntegrationSecrets:Path"] = Path.Combine(
+                    Path.GetTempPath(),
+                    $"gf-admin-secrets-{Guid.NewGuid():N}"
+                ),
+            }
+        );
+        builder.AddAdminDatabase();
+        builder.AddDomainAndApplicationServices();
+        using var provider = builder.Services.BuildServiceProvider();
+
+        using var scope = provider.CreateScope();
+        var sp = scope.ServiceProvider;
+        var repository = sp.GetRequiredService<IAdminRepository>();
+        Assert.Same(repository, sp.GetRequiredService<IAdminOrganizationRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IAdminSubscriptionRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IAdminAuthorizationRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IAdminAuditRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IAdminIntegrationRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IAdminTelemetryRepository>());
+        Assert.Same(repository, sp.GetRequiredService<IAdminTransactionRunner>());
+        Assert.NotNull(sp.GetRequiredService<AdminApplicationService>());
+
+        using var otherScope = provider.CreateScope();
+        Assert.NotSame(repository, otherScope.ServiceProvider.GetRequiredService<IAdminRepository>());
     }
 
     [Fact]

@@ -23,6 +23,32 @@ public sealed class SchedulingConcurrencyUnitTests
         }
     }
 
+    private static OnlineBookingService CreateOnlineBooking(
+        IOnlineBookingRepository booking,
+        IClinicRepository store,
+        ISlotRepository slots,
+        TimeProvider clock
+    ) =>
+        new(
+            new OnlineBookingConfigurationService(booking, store),
+            new OnlineBookingRequestsService(
+                booking,
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            ),
+            new OnlineBookingPortalRequestsService(booking, clock),
+            new OnlineBookingPublicCatalogService(
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            )
+        );
+
     [Fact]
     public async Task Online_approve_with_existing_patient_delegates_atomically_without_stale_pre_reads()
     {
@@ -47,7 +73,7 @@ public sealed class SchedulingConcurrencyUnitTests
             .Setup(x => x.ApproveOnlineAppointmentAsync(context, appointmentId, 1, chosenPatientId, default))
             .ReturnsAsync(expected);
 
-        var service = new OnlineBookingService(booking.Object, store.Object, slots.Object, new FixedClock());
+        var service = CreateOnlineBooking(booking.Object, store.Object, slots.Object, new FixedClock());
         var actual = await service.ApproveAsync(context, appointmentId, 1, chosenPatientId, default);
 
         Assert.Same(expected, actual);
@@ -217,7 +243,7 @@ public sealed class SchedulingConcurrencyUnitTests
             .Setup(x => x.GetSettingsAsync(context.ClinicId, default))
             .ReturnsAsync((OnlineBookingSettings?)null);
 
-        var service = new OnlineBookingService(booking.Object, store.Object, slots.Object, new FixedClock());
+        var service = CreateOnlineBooking(booking.Object, store.Object, slots.Object, new FixedClock());
 
         await Assert.ThrowsAsync<StaleVersionException>(() =>
             service.SaveSettingsAsync(
@@ -390,7 +416,7 @@ public sealed class SchedulingConcurrencyUnitTests
             }
         }
 
-        var online = new OnlineBookingService(booking.Object, store.Object, slots.Object, new FixedClock());
+        var online = CreateOnlineBooking(booking.Object, store.Object, slots.Object, new FixedClock());
         var receipt = await online.RequestAsync(
             target,
             new OnlineBookingRequest(
