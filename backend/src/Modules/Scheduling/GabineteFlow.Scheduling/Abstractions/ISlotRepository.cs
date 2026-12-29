@@ -8,6 +8,17 @@ public sealed record SlotSearchResult(IReadOnlyList<AvailableSlot> Items, string
 
 public interface ISlotRepository
 {
+    // Services without an available slot are omitted. Ties use the lowest practitioner ID.
+    Task<IReadOnlyDictionary<Guid, AvailableSlot>> FirstByServiceAsync(
+        Guid clinic,
+        IReadOnlyList<Guid> practitionerIds,
+        IReadOnlyList<Guid> serviceIds,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int stepMinutes,
+        CancellationToken ct
+    );
+
     Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
         Guid clinic,
         IReadOnlyList<Guid> practitionerIds,

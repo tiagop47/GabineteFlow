@@ -43,33 +43,35 @@ public sealed class EquipmentBoardService(
             ? data.PractitionerIds.Where(id => id == scope.PractitionerId).ToArray()
             : data.PractitionerIds.ToArray();
         var from = Align(now > dayStart ? now : dayStart);
+        var services = data
+            .Machines.Where(machine =>
+                machine is { Active: true, InMaintenance: false, ShortestServiceId: not null }
+                && from.AddMinutes(machine.ShortestServiceMinutes ?? 0) <= dayEnd
+            )
+            .Select(machine => machine.ShortestServiceId!.Value)
+            .ToArray();
+        var firstByService =
+            practitioners.Length > 0 && services.Length > 0
+                ? await slots.FirstByServiceAsync(
+                    clinicId,
+                    practitioners,
+                    services,
+                    from,
+                    dayEnd,
+                    StepMinutes,
+                    ct
+                )
+                : null;
         var items = new List<EquipmentBoardItem>(data.Machines.Count);
         foreach (var machine in data.Machines)
         {
             NextFree? next = null;
             if (
-                machine is { Active: true, InMaintenance: false, ShortestServiceId: Guid service }
-                && practitioners.Length > 0
-                && from.AddMinutes(machine.ShortestServiceMinutes ?? 0) <= dayEnd
+                machine.ShortestServiceId is Guid service
+                && firstByService is not null
+                && firstByService.TryGetValue(service, out var first)
             )
-            {
-                var found = await slots.SearchManyAsync(
-                    clinicId,
-                    practitioners,
-                    service,
-                    from,
-                    dayEnd,
-                    StepMinutes,
-                    ct
-                );
-                var first = found
-                    .Values.SelectMany(x => x.Items)
-                    .OrderBy(x => x.StartsAt)
-                    .ThenBy(x => x.PractitionerId)
-                    .FirstOrDefault();
-                if (first is not null)
-                    next = new(first.StartsAt, first.PractitionerId);
-            }
+                next = new(first.StartsAt, first.PractitionerId);
             items.Add(Compose(machine, data.Sessions, current, now, next, Identify));
         }
         return new(day, workspace.TimeZone, now, items);
