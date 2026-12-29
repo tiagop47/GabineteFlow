@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -160,6 +161,28 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
         Assert.Equal(0m, Delta(before, after, "totalMbWayIncome"));
         Assert.Equal(0m, Delta(before, after, "totalExpense"));
 
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var refund = await db
+                .CashMovements.AsNoTracking()
+                .SingleAsync(x =>
+                    x.ClinicId == fixture.ClinicId
+                    && x.GiftVoucherId == voucher.Id
+                    && x.Type == CashMovementType.Expense
+                );
+            Assert.Equal($"Anulação de vale {voucher.Code}", refund.Description);
+            Assert.Null(refund.IdempotencyKey);
+            var voidLedger = await db
+                .GiftVoucherLedgerEntries.AsNoTracking()
+                .SingleAsync(x =>
+                    x.ClinicId == fixture.ClinicId
+                    && x.VoucherId == voucher.Id
+                    && x.Kind == GiftVoucherLedgerKind.Void
+                );
+            Assert.Null(voidLedger.IdempotencyKey);
+        }
+
         using var again = await VoidVoucher(
             client,
             voucher.Id,
@@ -183,6 +206,88 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
 
         using var voided = await VoidVoucher(client, voucher.Id, 2, "Já houve resgate");
         Assert.Equal(HttpStatusCode.Conflict, voided.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Voiding_a_voucher_nets_daily_summary_revenue_to_match_cash_register()
+    {
+        using var client = await Login();
+        var beforeCash = await Summary(client);
+        var beforeDaily = await DailySummary(client);
+
+        var voucher = await IssueVoucher(client, 75m, "Card");
+        var midCash = await Summary(client);
+        var midDaily = await DailySummary(client);
+        Assert.Equal(
+            midCash.GetProperty("totalIncome").GetDecimal(),
+            midDaily.GetProperty("revenue").GetProperty("total").GetDecimal()
+        );
+        Assert.Equal(
+            75m,
+            midDaily.GetProperty("revenue").GetProperty("total").GetDecimal()
+                - beforeDaily.GetProperty("revenue").GetProperty("total").GetDecimal()
+        );
+
+        using var voided = await VoidVoucher(client, voucher.Id, voucher.Version, "Anulação teste resumo");
+        Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+
+        var afterCash = await Summary(client);
+        var afterDaily = await DailySummary(client);
+        Assert.Equal(
+            afterCash.GetProperty("totalIncome").GetDecimal(),
+            afterDaily.GetProperty("revenue").GetProperty("total").GetDecimal()
+        );
+        Assert.Equal(0m, Delta(beforeCash, afterCash, "totalIncome"));
+        Assert.Equal(
+            0m,
+            afterDaily.GetProperty("revenue").GetProperty("total").GetDecimal()
+                - beforeDaily.GetProperty("revenue").GetProperty("total").GetDecimal()
+        );
+    }
+
+    [PostgresFact]
+    public async Task Redeem_enforces_two_decimals_and_reference_replay_and_search_handles_accents_and_wildcards()
+    {
+        using var client = await Login();
+        using var issued = await Issue(
+            client,
+            60m,
+            "Cash",
+            Guid.NewGuid().ToString(),
+            recipient: "João Conceição"
+        );
+        Assert.Equal(HttpStatusCode.Created, issued.StatusCode);
+        var created = await issued.Content.ReadFromJsonAsync<JsonElement>();
+        var id = created.GetProperty("id").GetGuid();
+
+        using var threeDecimals = await Redeem(client, id, 10.005m, 1, Guid.NewGuid().ToString());
+        Assert.Equal(HttpStatusCode.BadRequest, threeDecimals.StatusCode);
+
+        var redeemKey = Guid.NewGuid().ToString();
+        using var first = await Redeem(client, id, 20m, 1, redeemKey, reference: "Venda #42");
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+
+        using var sameRefReplay = await Redeem(client, id, 20m, 1, redeemKey, reference: "  Venda #42  ");
+        Assert.Equal(HttpStatusCode.OK, sameRefReplay.StatusCode);
+        Assert.Equal("true", sameRefReplay.Headers.GetValues("Idempotency-Replayed").Single());
+
+        using var differentRef = await Redeem(client, id, 20m, 1, redeemKey, reference: "Venda #99");
+        Assert.Equal(HttpStatusCode.Conflict, differentRef.StatusCode);
+
+        var unaccented = await client.GetFromJsonAsync<JsonElement[]>(
+            "/api/gift-vouchers?query=" + Uri.EscapeDataString("joao conceicao")
+        );
+        Assert.Contains(unaccented!, x => x.GetProperty("id").GetGuid() == id);
+
+        var percentSearch = await client.GetFromJsonAsync<JsonElement[]>(
+            "/api/gift-vouchers?query=" + Uri.EscapeDataString("%")
+        );
+        Assert.DoesNotContain(percentSearch!, x => x.GetProperty("id").GetGuid() == id);
+
+        var underscoreSearch = await client.GetFromJsonAsync<JsonElement[]>(
+            "/api/gift-vouchers?query=" + Uri.EscapeDataString("_")
+        );
+        Assert.DoesNotContain(underscoreSearch!, x => x.GetProperty("id").GetGuid() == id);
     }
 
     [PostgresFact]
@@ -265,10 +370,22 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
         Guid id,
         decimal amount,
         int version,
-        string? key
+        string? key,
+        string? reference = null
     )
     {
-        return Send(client, HttpMethod.Post, $"/api/gift-vouchers/{id}/redeem", new { amount, version }, key);
+        return Send(
+            client,
+            HttpMethod.Post,
+            $"/api/gift-vouchers/{id}/redeem",
+            new
+            {
+                amount,
+                version,
+                reference,
+            },
+            key
+        );
     }
 
     private static Task<HttpResponseMessage> VoidVoucher(
@@ -296,6 +413,11 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
     private static Task<JsonElement> Summary(HttpClient client)
     {
         return client.GetFromJsonAsync<JsonElement>("/api/cash-register/summary");
+    }
+
+    private static Task<JsonElement> DailySummary(HttpClient client)
+    {
+        return client.GetFromJsonAsync<JsonElement>("/api/reports/daily-summary");
     }
 
     private async Task<HttpClient> Login(string user = "admin")

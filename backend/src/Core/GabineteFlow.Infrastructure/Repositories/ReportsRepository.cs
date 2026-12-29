@@ -108,7 +108,7 @@ public sealed class ReportsRepository(
         return new DailySummarySnapshot(movements, sales, appointments, netPackSessions);
     }
 
-    // Only movements that feed CashRegisterSummary.TotalIncome: incomes and sale refunds.
+    // Only movements that feed CashRegisterSummary.TotalIncome: incomes and sale/voucher refunds.
     private Task<List<DailySummaryMovementRow>> LoadDailySummaryMovementsAsync(
         Guid clinic,
         DateOnly date,
@@ -129,6 +129,7 @@ public sealed class ReportsRepository(
                 && (
                     m.Type == CashMovementType.Income
                     || (m.Type == CashMovementType.Expense && m.SaleId != null)
+                    || (m.Type == CashMovementType.Expense && m.GiftVoucherId != null)
                 )
             orderby m.CreatedAt, m.Id
             join p in db.Patients.AsNoTracking()
