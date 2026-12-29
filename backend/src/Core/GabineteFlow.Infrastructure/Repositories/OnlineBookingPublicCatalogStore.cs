@@ -425,14 +425,13 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
         }
     }
 
-    public async Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(
-        Guid clinic,
-        CancellationToken ct
-    )
-    {
-        return await (
-            from practitioner in TeamPractitioners.Active(db, clinic).AsNoTracking()
-            where
+    // One definition for the booking page and the point photo checks: active team practitioner
+    // with enforced non-empty availability and no inactive linked staff member.
+    private IQueryable<Practitioner> BookablePractitioners(Guid clinic) =>
+        TeamPractitioners
+            .Active(db, clinic)
+            .AsNoTracking()
+            .Where(practitioner =>
                 practitioner.ClinicId == clinic
                 && practitioner.Active
                 && db.PractitionerAvailability.Any(a =>
@@ -450,17 +449,27 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
                         && !staff.Active
                     )
                 )
+            );
+
+    private IQueryable<Equipment> PublishedEquipment(Guid clinic) =>
+        db.Equipment.AsNoTracking().Where(x => x.ClinicId == clinic && x.Active && x.Published);
+
+    private IQueryable<OnlineBookingPhoto> PublishedPhotos(Guid clinic) =>
+        db.Set<OnlineBookingPhoto>()
+            .Where(photo => photo.ClinicId == clinic && photo.Published && photo.Png != null);
+
+    public async Task<IReadOnlyList<PublicPractitioner>> ListBookablePractitionersAsync(
+        Guid clinic,
+        CancellationToken ct
+    )
+    {
+        return await (
+            from practitioner in BookablePractitioners(clinic)
             orderby practitioner.Name, practitioner.Id
             select new PublicPractitioner(
                 practitioner.Id,
                 practitioner.Name,
-                db.Set<OnlineBookingPhoto>()
-                    .Any(photo =>
-                        photo.ClinicId == clinic
-                        && photo.PractitionerId == practitioner.Id
-                        && photo.Published
-                        && photo.Png != null
-                    )
+                PublishedPhotos(clinic).Any(photo => photo.PractitionerId == practitioner.Id)
                     ? "/api/public/booking/"
                         + db.OnlineBookingSettings.Where(s => s.ClinicId == clinic)
                             .Select(s => s.Slug)
@@ -471,6 +480,18 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
             )
         ).ToListAsync(ct);
     }
+
+    public Task<bool> IsPublicPractitionerPhotoVisibleAsync(
+        Guid clinic,
+        Guid practitionerId,
+        CancellationToken ct
+    ) =>
+        BookablePractitioners(clinic)
+            .Where(practitioner => practitioner.Id == practitionerId)
+            .Select(practitioner =>
+                PublishedPhotos(clinic).Any(photo => photo.PractitionerId == practitioner.Id)
+            )
+            .SingleOrDefaultAsync(ct);
 
     public async Task<IReadOnlySet<Guid>> ListPublishedPhotoSubjectIdsAsync(
         Guid clinic,
@@ -501,21 +522,13 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
         CancellationToken ct
     )
     {
-        return await db
-            .Equipment.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.Active && x.Published)
+        return await PublishedEquipment(clinic)
             .OrderBy(x => x.Name)
             .ThenBy(x => x.Id)
             .Select(x => new PublicPractitioner(
                 x.Id,
                 x.Name,
-                db.Set<OnlineBookingPhoto>()
-                    .Any(photo =>
-                        photo.ClinicId == clinic
-                        && photo.PractitionerId == x.Id
-                        && photo.Published
-                        && photo.Png != null
-                    )
+                PublishedPhotos(clinic).Any(photo => photo.PractitionerId == x.Id)
                     ? "/api/public/booking/"
                         + db.OnlineBookingSettings.Where(s => s.ClinicId == clinic)
                             .Select(s => s.Slug)
@@ -526,6 +539,16 @@ internal sealed class OnlineBookingPublicCatalogStore(ApplicationDbContext db)
             ))
             .ToListAsync(ct);
     }
+
+    public Task<bool> IsPublicEquipmentPhotoVisibleAsync(
+        Guid clinic,
+        Guid equipmentId,
+        CancellationToken ct
+    ) =>
+        PublishedEquipment(clinic)
+            .Where(x => x.Id == equipmentId)
+            .Select(x => PublishedPhotos(clinic).Any(photo => photo.PractitionerId == x.Id))
+            .SingleOrDefaultAsync(ct);
 
     public async Task<IReadOnlyList<PublicEquipmentAvailability>> ListPublishedEquipmentStateAsync(
         Guid clinic,

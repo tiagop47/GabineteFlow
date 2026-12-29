@@ -206,6 +206,20 @@ public sealed class OnlineBookingRepository : IOnlineBookingRepository
         return catalog.ListPublishedEquipmentForBookingAsync(clinic, ct);
     }
 
+    public Task<bool> IsPublicPractitionerPhotoVisibleAsync(
+        Guid clinic,
+        Guid practitionerId,
+        CancellationToken ct
+    )
+    {
+        return catalog.IsPublicPractitionerPhotoVisibleAsync(clinic, practitionerId, ct);
+    }
+
+    public Task<bool> IsPublicEquipmentPhotoVisibleAsync(Guid clinic, Guid equipmentId, CancellationToken ct)
+    {
+        return catalog.IsPublicEquipmentPhotoVisibleAsync(clinic, equipmentId, ct);
+    }
+
     public Task<IReadOnlyList<PublicEquipmentAvailability>> ListPublishedEquipmentStateAsync(
         Guid clinic,
         CancellationToken ct
