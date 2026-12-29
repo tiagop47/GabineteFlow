@@ -4,6 +4,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
+using GabineteFlow.Scheduling.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -20,6 +21,32 @@ public sealed class SuspendedEstablishmentPublicAccessTests
     private static readonly Guid ServiceId = Guid.NewGuid();
     private const string Slug = "gabinete";
 
+    private static OnlineBookingService CreateOnlineBooking(
+        IOnlineBookingRepository booking,
+        IClinicRepository store,
+        ISlotRepository slots,
+        TimeProvider clock
+    ) =>
+        new(
+            new OnlineBookingConfigurationService(booking, store),
+            new OnlineBookingRequestsService(
+                booking,
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            ),
+            new OnlineBookingPortalRequestsService(booking, clock),
+            new OnlineBookingPublicCatalogService(
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            )
+        );
+
     private static PublicBookingApplicationService Service(
         Mock<IOnlineBookingRepository> booking,
         Mock<IPublicStoreDirectory> stores,
@@ -31,7 +58,7 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         photo.Update([1], true);
         photoStore.Setup(x => x.GetAsync(Clinic, Subject, It.IsAny<CancellationToken>())).ReturnsAsync(photo);
         var photos = new OnlineBookingPhotoService(photoStore.Object);
-        var online = new OnlineBookingService(
+        var online = CreateOnlineBooking(
             booking.Object,
             new Mock<IClinicRepository>().Object,
             new Mock<ISlotRepository>().Object,

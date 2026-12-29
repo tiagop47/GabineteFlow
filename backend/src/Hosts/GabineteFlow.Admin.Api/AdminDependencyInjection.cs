@@ -99,7 +99,13 @@ public static class AdminDependencyInjection
             .Services.AddHttpClient("USenditCredentials", client => client.Timeout = TimeSpan.FromSeconds(15))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         builder.Services.AddScoped<ClinicAccountService>();
-        builder.Services.AddScoped<AdminApplicationService>();
+        builder.Services.AddScoped(sp => new AdminApplicationService(
+            sp.GetRequiredService<IAdminRepository>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<SubscriptionAdminService>(),
+            sp.GetRequiredService<IntegrationAdminService>(),
+            sp.GetService<IDockerTelemetryService>()
+        ));
         builder.Services.AddScoped<AdminReadService>();
         builder.Services.AddScoped<InstallationProvisioningService>();
         builder.Services.AddScoped<OrganizationLeaderAdministrationService>();

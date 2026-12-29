@@ -158,6 +158,8 @@ public sealed class OnlineBookingSlotHelperTests
 
         var sut = new OnlineBookingRequestsService(
             booking.Object,
+            booking.Object,
+            booking.Object,
             Mock.Of<IAppointmentApplication>(),
             slots.Object,
             new FixedClock(CollapsedWindowNow)
