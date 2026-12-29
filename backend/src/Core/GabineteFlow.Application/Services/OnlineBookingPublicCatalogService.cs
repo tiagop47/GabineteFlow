@@ -152,12 +152,18 @@ public sealed class OnlineBookingPublicCatalogService(
             throw new NotFoundException();
         var services = await booking.ListServicesAsync(target.ClinicId, [serviceId], ct);
         var equipmentId = services.FirstOrDefault()?.EquipmentId;
+        var alignedFrom = OnlineBookingSlotHelper
+            .Align(from, OnlineBookingService.StepMinutes)
+            .ToUniversalTime();
+        var toUtc = to.ToUniversalTime();
+        if (toUtc <= alignedFrom)
+            return [];
         var found = await slots.SearchManyAsync(
             target.ClinicId,
             practitioners.Select(p => p.Id).ToArray(),
             serviceId,
-            OnlineBookingSlotHelper.Align(from, OnlineBookingService.StepMinutes).ToUniversalTime(),
-            to.ToUniversalTime(),
+            alignedFrom,
+            toUtc,
             OnlineBookingService.StepMinutes,
             ct
         );

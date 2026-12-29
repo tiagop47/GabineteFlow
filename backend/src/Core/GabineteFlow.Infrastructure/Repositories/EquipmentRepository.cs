@@ -514,12 +514,16 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
 
     // A weekly window can start inside a DST gap (e.g. 01:30 on the Lisbon spring-forward
     // Sunday): ConvertTimeToUtc throws for nonexistent local times, so step forward to the
-    // first valid minute. Ambiguous (repeated) times never throw and keep the standard reading.
-    private static DateTimeOffset LocalToUtc(DateTime local, TimeZoneInfo zone)
+    // first valid minute. Ambiguous (repeated) times resolve to the earliest instant, matching
+    // Rules.LocalDayStart, instead of the standard-time reading ConvertTimeToUtc would pick.
+    internal static DateTimeOffset LocalToUtc(DateTime local, TimeZoneInfo zone)
     {
         for (var i = 0; zone.IsInvalidTime(local) && i < 4320; i++)
             local = local.AddMinutes(1);
-        return new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, zone), TimeSpan.Zero);
+        var offset = zone.IsAmbiguousTime(local)
+            ? zone.GetAmbiguousTimeOffsets(local).Max()
+            : zone.GetUtcOffset(local);
+        return new DateTimeOffset(local, offset).ToUniversalTime();
     }
 
     private sealed record ScheduleWindows(

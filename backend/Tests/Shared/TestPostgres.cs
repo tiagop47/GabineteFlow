@@ -42,17 +42,21 @@ internal static class TestPostgres
     {
         foreach (var start in new[] { AppContext.BaseDirectory, Directory.GetCurrentDirectory() })
         {
-            for (
-                var directory = new DirectoryInfo(start);
-                directory is not null;
-                directory = directory.Parent
-            )
-                if (
-                    File.Exists(Path.Combine(directory.FullName, "compose.yaml"))
-                    && File.Exists(Path.Combine(directory.FullName, "backend", "GabineteFlow.slnx"))
-                )
-                    return directory.FullName;
+            var found = FindRepositoryRoot(start);
+            if (found is not null)
+                return found;
         }
+        return null;
+    }
+
+    internal static string? FindRepositoryRoot(string start)
+    {
+        for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
+            if (
+                File.Exists(Path.Combine(directory.FullName, "compose.yaml"))
+                && File.Exists(Path.Combine(directory.FullName, "GabineteFlow.slnx"))
+            )
+                return directory.FullName;
         return null;
     }
 }
