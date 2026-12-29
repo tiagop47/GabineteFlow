@@ -2,7 +2,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   inject,
   OnInit,
   signal,
@@ -15,6 +14,7 @@ import {
 } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
+import { injectClinicOperation } from '../../core/clinic-operation';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
 import { LoadError } from '../../shared/load-error';
@@ -336,10 +336,9 @@ function trimmedRequired(maxLength: number) {
 export class OnlineBookingNewsEditor implements OnInit {
   private readonly api = inject(OnlineBookingApi);
   private readonly fb = inject(FormBuilder);
-  private readonly destroyRef = inject(DestroyRef);
   private readonly session = inject(Session);
-  private newsLoadSeq = 0;
-  private mutationSeq = 0;
+  private readonly newsOp = injectClinicOperation();
+  private readonly mutationOp = injectClinicOperation();
 
   protected readonly statusMeta = NEWS_STATUS_META;
   protected readonly items = signal<OnlineBookingNewsItem[]>([]);
@@ -368,29 +367,20 @@ export class OnlineBookingNewsEditor implements OnInit {
     await this.loadNews();
   }
 
-  private isActiveContext(epoch: number): boolean {
-    return !this.destroyRef.destroyed && this.session.contextEpoch() === epoch;
-  }
-
-  private isCurrentLoad(seq: number, epoch: number): boolean {
-    return seq === this.newsLoadSeq && this.isActiveContext(epoch);
-  }
-
   protected async loadNews(): Promise<void> {
     if (!this.api.news) {
       this.loading.set(false);
       this.loaded.set(true);
       return;
     }
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.newsLoadSeq;
+    const op = this.newsOp.begin();
     this.loading.set(true);
     this.loadError.set(null);
     this.actionError.set(null);
     this.needsReload.set(false);
     try {
       const list = await firstValueFrom(this.api.news());
-      if (!this.isCurrentLoad(seq, epoch)) return;
+      if (!op.current()) return;
       this.items.set(list ?? []);
       this.loaded.set(true);
       const currentEdit = this.editingItem();
@@ -405,11 +395,11 @@ export class OnlineBookingNewsEditor implements OnInit {
         }
       }
     } catch (error) {
-      if (!this.isCurrentLoad(seq, epoch)) return;
+      if (!op.current()) return;
       this.loaded.set(false);
       this.loadError.set(errorMessage(error));
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.newsLoadSeq) this.loading.set(false);
+      if (op.ownsBusy()) this.loading.set(false);
     }
   }
 
@@ -455,8 +445,7 @@ export class OnlineBookingNewsEditor implements OnInit {
     const title = this.form.controls.title.value.trim();
     const body = this.form.controls.body.value.trim();
     const editing = this.editingItem();
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     this.busy.set(true);
     this.actionError.set(null);
     this.needsReload.set(false);
@@ -466,21 +455,21 @@ export class OnlineBookingNewsEditor implements OnInit {
         const updated = await firstValueFrom(
           this.api.updateNews(editing.id, { title, body, version: editing.version }),
         );
-        if (!this.isActiveContext(epoch)) return;
+        if (!op.current()) return;
         this.upsertItem(updated);
         this.notice.set('Novidade guardada.');
       } else {
         const created = await firstValueFrom(this.api.createNews({ title, body }));
-        if (!this.isActiveContext(epoch)) return;
+        if (!op.current()) return;
         this.items.update((list) => [created, ...list]);
         this.notice.set('Rascunho criado.');
       }
       this.cancelEditor();
     } catch (error) {
-      if (!this.isActiveContext(epoch)) return;
+      if (!op.current()) return;
       this.handleMutationError(error);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.busy.set(false);
+      if (op.ownsBusy()) this.busy.set(false);
     }
   }
 
@@ -504,44 +493,42 @@ export class OnlineBookingNewsEditor implements OnInit {
 
   protected async publish(item: OnlineBookingNewsItem): Promise<void> {
     if (this.busy() || item.status === 'Published') return;
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     this.busy.set(true);
     this.actionError.set(null);
     this.needsReload.set(false);
     this.notice.set(null);
     try {
       const updated = await firstValueFrom(this.api.publishNews(item.id, item.version));
-      if (!this.isActiveContext(epoch)) return;
+      if (!op.current()) return;
       this.upsertItem(updated);
       if (this.editingItem()?.id === item.id) this.cancelEditor();
       this.notice.set('Novidade publicada.');
     } catch (error) {
-      if (!this.isActiveContext(epoch)) return;
+      if (!op.current()) return;
       this.handleMutationError(error);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.busy.set(false);
+      if (op.ownsBusy()) this.busy.set(false);
     }
   }
 
   protected async withdraw(item: OnlineBookingNewsItem): Promise<void> {
     if (this.busy() || item.status !== 'Published') return;
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     this.busy.set(true);
     this.actionError.set(null);
     this.needsReload.set(false);
     this.notice.set(null);
     try {
       const updated = await firstValueFrom(this.api.withdrawNews(item.id, item.version));
-      if (!this.isActiveContext(epoch)) return;
+      if (!op.current()) return;
       this.upsertItem(updated);
       this.notice.set('Publicação retirada.');
     } catch (error) {
-      if (!this.isActiveContext(epoch)) return;
+      if (!op.current()) return;
       this.handleMutationError(error);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.busy.set(false);
+      if (op.ownsBusy()) this.busy.set(false);
     }
   }
 
@@ -553,6 +540,7 @@ export class OnlineBookingNewsEditor implements OnInit {
         year: 'numeric',
         hour: '2-digit',
         minute: '2-digit',
+        timeZone: this.session.timeZone(),
       }).format(new Date(iso));
     } catch {
       return iso;
