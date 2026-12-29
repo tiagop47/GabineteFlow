@@ -5,6 +5,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   HostListener,
@@ -85,6 +86,7 @@ export class PatientDetail {
   private readonly api = inject(ClinicApi);
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly departure = new DraftDeparture();
   private readonly patientFormEditor = viewChild(PatientEditor);
   private readonly clinicalEditor = viewChild(ClinicalRecordEditor);
@@ -233,6 +235,7 @@ export class PatientDetail {
         this.archiveError.set('');
         this.archiveStale.set(false);
         this.archiveNotice.set('');
+        this.archiveBusy.set(false);
       }
       this.patientLoading.set(true);
       const sub = this.api.patient(patientId).subscribe({
@@ -444,26 +447,40 @@ export class PatientDetail {
     const current = this.patient();
     if (!mode || !current || this.archiveBusy()) return;
     const nextActive = mode === 'reactivate';
+    const targetId = current.id;
+    const epoch = this.session.contextEpoch();
     this.archiveBusy.set(true);
     this.archiveError.set('');
     this.archiveStale.set(false);
     try {
       const updated = await firstValueFrom(this.api.setPatientActive(current, nextActive));
-      this.patient.set(updated);
-      this.archiveDialog.set(null);
-      this.archiveNotice.set(
-        nextActive
-          ? 'Cliente reativado. Pode voltar a registar marcações.'
-          : 'Cliente arquivado. O histórico e as marcações existentes mantêm-se.',
-      );
-    } catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 412) {
-        this.archiveStale.set(true);
+      if (this.isActivePatient(targetId, epoch)) {
+        this.patient.set(updated);
+        this.archiveDialog.set(null);
+        this.archiveNotice.set(
+          nextActive
+            ? 'Cliente reativado. Pode voltar a registar marcações.'
+            : 'Cliente arquivado. O histórico e as marcações existentes mantêm-se.',
+        );
       }
-      this.archiveError.set(errorMessage(error));
+    } catch (error) {
+      if (this.isActivePatient(targetId, epoch)) {
+        if (error instanceof HttpErrorResponse && error.status === 412) {
+          this.archiveStale.set(true);
+        }
+        this.archiveError.set(errorMessage(error));
+      }
     } finally {
-      this.archiveBusy.set(false);
+      if (this.isActivePatient(targetId, epoch)) this.archiveBusy.set(false);
     }
+  }
+
+  private isActivePatient(targetId: string, epoch: number): boolean {
+    return (
+      !this.destroyRef.destroyed &&
+      this.id() === targetId &&
+      this.session.contextEpoch() === epoch
+    );
   }
 
   protected readonly euros = euros;
