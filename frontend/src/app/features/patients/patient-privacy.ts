@@ -179,12 +179,7 @@ export class PatientPrivacy {
     const baseline = this.preferencesBaseline;
     if (!draft || !baseline) return;
 
-    const result = mergeCommunicationPreferences(
-      baseline,
-      draft,
-      latest,
-      this.editedPreferences,
-    );
+    const result = mergeCommunicationPreferences(baseline, draft, latest, this.editedPreferences);
     this.preferencesBaseline = latest;
     this.editedPreferences = result.edited;
     this.preferences.set(result.merged);
@@ -207,36 +202,34 @@ export class PatientPrivacy {
     this.prefsSub?.unsubscribe();
 
     return new Promise<void>((resolve) => {
-      this.prefsSub = this.api
-        .communicationPreferences(patientId)
-        .subscribe({
-          next: (preferences) => {
-            this.finishBusy('load');
-            if (this.isStaleContext(generation, patientId)) {
-              resolve();
-              return;
-            }
-            this.resetPreferenceDraft(preferences);
-            this.serverPreferences.set(null);
-            this.prefsLoadError.set(null);
-            this.prefsLoadForbidden.set(false);
-            this.prefsSaveError.set(null);
-            this.prefsSaveConflict.set(false);
-            this.prefsSaveForbidden.set(false);
-            this.prefsConflictReloadFailed.set(false);
+      this.prefsSub = this.api.communicationPreferences(patientId).subscribe({
+        next: (preferences) => {
+          this.finishBusy('load');
+          if (this.isStaleContext(generation, patientId)) {
             resolve();
-          },
-          error: (error) => {
-            this.finishBusy('load');
-            if (this.isStaleContext(generation, patientId)) {
-              resolve();
-              return;
-            }
-            this.prefsLoadForbidden.set(error instanceof HttpErrorResponse && error.status === 403);
-            this.prefsLoadError.set(errorMessage(error));
+            return;
+          }
+          this.resetPreferenceDraft(preferences);
+          this.serverPreferences.set(null);
+          this.prefsLoadError.set(null);
+          this.prefsLoadForbidden.set(false);
+          this.prefsSaveError.set(null);
+          this.prefsSaveConflict.set(false);
+          this.prefsSaveForbidden.set(false);
+          this.prefsConflictReloadFailed.set(false);
+          resolve();
+        },
+        error: (error) => {
+          this.finishBusy('load');
+          if (this.isStaleContext(generation, patientId)) {
             resolve();
-          },
-        });
+            return;
+          }
+          this.prefsLoadForbidden.set(error instanceof HttpErrorResponse && error.status === 403);
+          this.prefsLoadError.set(errorMessage(error));
+          resolve();
+        },
+      });
     });
   }
 
@@ -261,53 +254,51 @@ export class PatientPrivacy {
     this.prefsSub?.unsubscribe();
 
     return new Promise<void>((resolve) => {
-      this.prefsSub = this.api
-        .saveCommunicationPreferences(patientId, preferences)
-        .subscribe({
-          next: (saved) => {
-            this.finishBusy('save');
-            if (this.isStaleContext(generation, patientId)) {
-              resolve();
-              return;
-            }
-            this.resetPreferenceDraft(saved);
-            this.serverPreferences.set(null);
-            this.prefsSaveConflict.set(false);
-            this.prefsSaveError.set(null);
-            this.prefsConflictReloadFailed.set(false);
-            this.preferencesSaved.set(true);
-            this.changed.emit();
+      this.prefsSub = this.api.saveCommunicationPreferences(patientId, preferences).subscribe({
+        next: (saved) => {
+          this.finishBusy('save');
+          if (this.isStaleContext(generation, patientId)) {
             resolve();
-          },
-          error: (error) => {
-            this.finishBusy('save');
-            if (this.isStaleContext(generation, patientId)) {
-              resolve();
-              return;
-            }
-            const status = error instanceof HttpErrorResponse ? error.status : null;
-            if (status === 403) {
-              this.prefsSaveForbidden.set(true);
-              this.prefsSaveConflict.set(false);
-              this.serverPreferences.set(null);
-              this.prefsSaveError.set(errorMessage(error));
-              resolve();
-              return;
-            }
-            if (status === 412) {
-              this.prefsSaveConflict.set(true);
-              this.serverPreferences.set(null);
-              this.prefsConflictReloadFailed.set(false);
-              this.prefsSaveError.set(errorMessage(error));
-              this.fetchConflictServerPreferences(patientId, generation).then(resolve);
-              return;
-            }
+            return;
+          }
+          this.resetPreferenceDraft(saved);
+          this.serverPreferences.set(null);
+          this.prefsSaveConflict.set(false);
+          this.prefsSaveError.set(null);
+          this.prefsConflictReloadFailed.set(false);
+          this.preferencesSaved.set(true);
+          this.changed.emit();
+          resolve();
+        },
+        error: (error) => {
+          this.finishBusy('save');
+          if (this.isStaleContext(generation, patientId)) {
+            resolve();
+            return;
+          }
+          const status = error instanceof HttpErrorResponse ? error.status : null;
+          if (status === 403) {
+            this.prefsSaveForbidden.set(true);
             this.prefsSaveConflict.set(false);
             this.serverPreferences.set(null);
             this.prefsSaveError.set(errorMessage(error));
             resolve();
-          },
-        });
+            return;
+          }
+          if (status === 412) {
+            this.prefsSaveConflict.set(true);
+            this.serverPreferences.set(null);
+            this.prefsConflictReloadFailed.set(false);
+            this.prefsSaveError.set(errorMessage(error));
+            this.fetchConflictServerPreferences(patientId, generation).then(resolve);
+            return;
+          }
+          this.prefsSaveConflict.set(false);
+          this.serverPreferences.set(null);
+          this.prefsSaveError.set(errorMessage(error));
+          resolve();
+        },
+      });
     });
   }
 
@@ -411,36 +402,34 @@ export class PatientPrivacy {
     this.prefsSub?.unsubscribe();
 
     return new Promise<void>((resolve) => {
-      this.prefsSub = this.api
-        .communicationPreferences(patientId)
-        .subscribe({
-          next: (latest) => {
-            this.finishBusy('load');
-            if (this.isStaleContext(generation, patientId)) {
-              resolve();
-              return;
-            }
-            this.mergePreferenceDraft(latest);
-            this.serverPreferences.set(latest);
-            this.prefsConflictReloadFailed.set(false);
+      this.prefsSub = this.api.communicationPreferences(patientId).subscribe({
+        next: (latest) => {
+          this.finishBusy('load');
+          if (this.isStaleContext(generation, patientId)) {
             resolve();
-          },
-          error: (error) => {
-            this.finishBusy('load');
-            if (this.isStaleContext(generation, patientId)) {
-              resolve();
-              return;
-            }
-            if (error instanceof HttpErrorResponse && error.status === 403) {
-              this.prefsSaveForbidden.set(true);
-              this.prefsSaveConflict.set(false);
-              this.prefsSaveError.set(errorMessage(error));
-            } else {
-              this.prefsConflictReloadFailed.set(true);
-            }
+            return;
+          }
+          this.mergePreferenceDraft(latest);
+          this.serverPreferences.set(latest);
+          this.prefsConflictReloadFailed.set(false);
+          resolve();
+        },
+        error: (error) => {
+          this.finishBusy('load');
+          if (this.isStaleContext(generation, patientId)) {
             resolve();
-          },
-        });
+            return;
+          }
+          if (error instanceof HttpErrorResponse && error.status === 403) {
+            this.prefsSaveForbidden.set(true);
+            this.prefsSaveConflict.set(false);
+            this.prefsSaveError.set(errorMessage(error));
+          } else {
+            this.prefsConflictReloadFailed.set(true);
+          }
+          resolve();
+        },
+      });
     });
   }
 
