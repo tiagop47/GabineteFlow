@@ -15,6 +15,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Auth, internalReturn, Session } from '../../core/auth';
 import { errorDetails } from '../../core/errors';
+import { SessionSync } from '../../core/session-sync';
 import { Dialog } from '../../shared/dialog';
 import { ErrorReference } from '../../shared/error-reference';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -72,6 +73,7 @@ export class SigningSession implements OnInit, OnDestroy {
   private readonly handoff = inject(SigningHandoff);
   private readonly auth = inject(Auth);
   private readonly session = inject(Session);
+  private readonly sessionSync = inject(SessionSync);
   private readonly router = inject(Router);
 
   protected readonly departure = new DraftDeparture();
@@ -187,6 +189,11 @@ export class SigningSession implements OnInit, OnDestroy {
     this.strokes.set([]);
   }
 
+  private setSigningMode(active: boolean): void {
+    this.session.signingModeActive.set(active);
+    this.sessionSync.broadcastSigningMode(active);
+  }
+
   protected async initializeSession(): Promise<void> {
     this.wipeSignatureMemory();
     this.phase.set('loading');
@@ -197,6 +204,7 @@ export class SigningSession implements OnInit, OnDestroy {
     if (staged) {
       try {
         await firstValueFrom(this.api.openSession(staged.requestId, staged.accessSecret));
+        this.setSigningMode(true);
       } catch (error) {
         await this.handleTerminalOrLoadError(error);
         return;
@@ -213,6 +221,10 @@ export class SigningSession implements OnInit, OnDestroy {
     this.loadErrorRef.set(null);
     try {
       const state = await firstValueFrom(this.api.getSession());
+      // Avoid echoing an open or a sibling's broadcast back to the initiating tab.
+      if (state.status === 'Pending' && !this.session.signingModeActive()) {
+        this.setSigningMode(true);
+      }
       this.applySessionState(state);
     } catch (error) {
       await this.handleTerminalOrLoadError(error);
@@ -559,8 +571,8 @@ export class SigningSession implements OnInit, OnDestroy {
       this.abandonConfirming.set(false);
       this.wipeSignatureMemory();
       this.handoff.clearAll();
-      this.session.user.set(null);
-      this.session.signingModeActive.set(false);
+      this.setSigningMode(false);
+      Auth.terminateLocalSession(this.auth, this.sessionSync);
       await this.router.navigate(['/entrar'], { replaceUrl: true });
     } catch (error) {
       const details = errorDetails(error);
@@ -579,6 +591,7 @@ export class SigningSession implements OnInit, OnDestroy {
     this.wipeSignatureMemory();
     const returnUrl = this.handoff.returnUrl();
     this.handoff.clearAll();
+    this.setSigningMode(false);
     const staffValid = await this.auth.restore();
     if (staffValid) {
       await this.router.navigateByUrl(internalReturn(returnUrl, '/hoje'), { replaceUrl: true });
