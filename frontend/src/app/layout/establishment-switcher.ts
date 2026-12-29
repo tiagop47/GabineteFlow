@@ -17,6 +17,7 @@ import type { PosDraft } from '../core/pos-draft.guard';
 import { ReloadProtection } from '../core/app-update';
 import type { UnsavedChangesLeave } from '../core/unsaved-changes-leave';
 import { errorMessage } from '../core/errors';
+import { injectClinicOperation, type OperationTicket } from '../core/clinic-operation';
 import { ToastService } from '../shared/ui/toast';
 import { Icon } from '../shared/icon';
 import { UiAlert } from '../shared/ui/primitives';
@@ -318,13 +319,16 @@ export class EstablishmentSwitcher implements OnInit {
   private readonly router = inject(Router);
   private readonly reloadProtection = inject(ReloadProtection);
   private readonly toast = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly establishmentsOp = injectClinicOperation();
+  private readonly switchOp = injectClinicOperation();
   private readonly switcher = viewChild<ElementRef<HTMLElement>>('switcher');
   private readonly switcherButton = viewChild<ElementRef<HTMLButtonElement>>('switcherButton');
-  private establishmentsRequest = 0;
+  private readonly panel = viewChild<ElementRef<HTMLElement>>('panel');
   private readonly pendingTimers = new Set<ReturnType<typeof setTimeout>>();
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
+    this.destroyRef.onDestroy(() => {
       for (const timer of this.pendingTimers) clearTimeout(timer);
       this.pendingTimers.clear();
     });
@@ -335,6 +339,7 @@ export class EstablishmentSwitcher implements OnInit {
   }
 
   private schedule(callback: () => void): void {
+    if (this.destroyRef.destroyed) return;
     const timer = setTimeout(() => {
       this.pendingTimers.delete(timer);
       callback();
@@ -344,19 +349,19 @@ export class EstablishmentSwitcher implements OnInit {
 
   async fetchEstablishments(): Promise<void> {
     if (typeof this.auth.establishments !== 'function') return;
-    // Only the latest request may update the list; a slow earlier answer must not overwrite it.
-    const request = ++this.establishmentsRequest;
+    // Only the latest request in the current clinic context may update the list.
+    const op = this.establishmentsOp.begin();
     this.loadingEstablishments.set(true);
     try {
       const list = await this.auth.establishments();
-      if (request !== this.establishmentsRequest) return;
+      if (!op.current()) return;
       this.establishments.set(list || []);
       this.establishmentsError.set(false);
     } catch {
       // A failed read is not "only one office": keep it distinguishable and retryable.
-      if (request === this.establishmentsRequest) this.establishmentsError.set(true);
+      if (op.current()) this.establishmentsError.set(true);
     } finally {
-      if (request === this.establishmentsRequest) this.loadingEstablishments.set(false);
+      if (op.current()) this.loadingEstablishments.set(false);
     }
   }
 
@@ -394,7 +399,7 @@ export class EstablishmentSwitcher implements OnInit {
   /** Focus lands on the current office (or the first control) so keyboard users start in the list. */
   private focusSwitcherOption(): void {
     this.schedule(() => {
-      const panel = document.getElementById('establishment-panel');
+      const panel = this.panel()?.nativeElement;
       if (!panel) return;
       const current = this.session.user()?.clinicId;
       const options = this.switcherOptions();
@@ -407,7 +412,7 @@ export class EstablishmentSwitcher implements OnInit {
   }
 
   private switcherOptions(): HTMLButtonElement[] {
-    const panel = document.getElementById('establishment-panel');
+    const panel = this.panel()?.nativeElement;
     return panel
       ? Array.from(panel.querySelectorAll<HTMLButtonElement>('[data-switcher-option]'))
       : [];
@@ -479,6 +484,7 @@ export class EstablishmentSwitcher implements OnInit {
       this.close(true);
       return;
     }
+    const op = this.switchOp.begin();
     this.switching.set(true);
     this.switchingToId.set(id);
     this.error.set('');
@@ -486,6 +492,8 @@ export class EstablishmentSwitcher implements OnInit {
       const change = async () => {
         if (typeof this.auth.selectEstablishment !== 'function') return;
         await this.auth.selectEstablishment(id);
+        // A stale completion (destroyed panel or superseded switch) must not navigate or touch signals.
+        if (!op.ownsBusy()) return;
         this.close();
         const currentUrl = this.router.url;
         const currentPage =
@@ -502,18 +510,23 @@ export class EstablishmentSwitcher implements OnInit {
       const outlet = this.outlet();
       const page = outlet?.isActivated ? (outlet.component as SwitchablePage) : null;
       if (page?.confirmEstablishmentSwitch) {
-        if (!(await page.confirmEstablishmentSwitch(change))) this.keepEstablishment();
+        const confirmed = await page.confirmEstablishmentSwitch(change);
+        if (!op.ownsBusy()) return;
+        if (!confirmed) this.keepEstablishment();
       } else {
-        await this.leavePageForSwitch(page, change);
+        await this.leavePageForSwitch(page, change, op);
       }
     } catch (err) {
+      if (!op.ownsBusy()) return;
       this.error.set(errorMessage(err));
       // Refresh revoked choices while keeping the error next to the switcher.
       if (this.isOpen()) this.focusSwitcherOption();
       void this.fetchEstablishments();
     } finally {
-      this.switching.set(false);
-      this.switchingToId.set(null);
+      if (op.ownsBusy()) {
+        this.switching.set(false);
+        this.switchingToId.set(null);
+      }
     }
   }
 
@@ -524,10 +537,12 @@ export class EstablishmentSwitcher implements OnInit {
   private async leavePageForSwitch(
     page: SwitchablePage | null,
     change: () => Promise<void>,
+    op: OperationTicket,
   ): Promise<void> {
     if (page?.hasUnsavedChanges?.() && page.requestLeaveConfirmation) {
       this.close();
       const leave = await firstValueFrom(page.requestLeaveConfirmation(), { defaultValue: false });
+      if (!op.ownsBusy()) return;
       if (leave) await change();
       else this.keepEstablishment();
       return;
