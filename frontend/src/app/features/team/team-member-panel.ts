@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   effect,
   ElementRef,
   inject,
@@ -17,6 +16,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
+import { injectClinicOperation, type OperationTicket } from '../../core/clinic-operation';
 import { errorMessage } from '../../core/errors';
 import { countLabel } from '../../core/format';
 import {
@@ -79,7 +79,8 @@ export class TeamMemberPanel {
   protected readonly session = inject(Session);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
-  private readonly destroyRef = inject(DestroyRef);
+  private readonly profilesOp = injectClinicOperation();
+  private readonly mutationOp = injectClinicOperation();
 
   private readonly signingPin = viewChild(StaffPinSection);
   private readonly agendaSetup = viewChild(TeamAgendaSetup);
@@ -119,9 +120,7 @@ export class TeamMemberPanel {
   });
   /** Agenda profiles of the workspace chosen in the assignment form. */
   protected readonly profiles = signal<AgendaProfile[]>([]);
-  private profilesLoadSeq = 0;
   private lastMemberId: string | null = null;
-  private mutationSeq = 0;
   private readonly establishmentChoice = toSignal(
     this.assignmentForm.controls.establishmentId.valueChanges,
     { initialValue: '' },
@@ -233,29 +232,20 @@ export class TeamMemberPanel {
   }
 
   /** A completion is stale once the panel was destroyed, another member is shown or the clinic changed. */
-  private isActiveTarget(memberId: string, epoch: number): boolean {
-    return (
-      !this.destroyRef.destroyed &&
-      this.member()?.id === memberId &&
-      this.session.contextEpoch() === epoch
-    );
+  private isActiveTarget(ticket: OperationTicket, memberId: string): boolean {
+    return ticket.current() && this.member()?.id === memberId;
   }
 
   private async loadProfiles(establishmentId: string): Promise<void> {
-    const request = ++this.profilesLoadSeq;
-    const epoch = this.session.contextEpoch();
-    const isCurrent = () =>
-      request === this.profilesLoadSeq &&
-      !this.destroyRef.destroyed &&
-      this.session.contextEpoch() === epoch;
+    const op = this.profilesOp.begin();
     this.profiles.set([]);
     if (!establishmentId) return;
     try {
       const profiles = await firstValueFrom(this.api.agendaProfiles(establishmentId));
-      if (isCurrent()) this.profiles.set(profiles);
+      if (op.current()) this.profiles.set(profiles);
     } catch {
       // Listing is a convenience of the leader; without it the assignment keeps the current profile.
-      if (isCurrent()) this.profiles.set([]);
+      if (op.current()) this.profiles.set([]);
     }
   }
 
@@ -293,9 +283,8 @@ export class TeamMemberPanel {
   /** Saves at once: the employee gains or loses the access on their next request. */
   protected async togglePermission(code: string, box: HTMLInputElement): Promise<void> {
     const member = this.member();
-    const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     const next = new Set(member.permissions ?? []);
     if (box.checked) next.add(code);
     else next.delete(code);
@@ -303,15 +292,15 @@ export class TeamMemberPanel {
     this.working.set(true);
     try {
       const updated = await firstValueFrom(this.api.setPermissions(member, [...next].sort()));
-      if (!this.isActiveTarget(member.id, epoch)) return;
+      if (!this.isActiveTarget(op, member.id)) return;
       this.memberRefreshed.emit(updated);
       this.toast.show(`Permissões de ${member.name} atualizadas.`, { tone: 'success' });
     } catch (error) {
-      if (!this.isActiveTarget(member.id, epoch)) return;
+      if (!this.isActiveTarget(op, member.id)) return;
       box.checked = this.hasPermission(member, code);
       this.permissionError.set(`Não foi possível guardar a permissão. ${errorMessage(error)}`);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
+      if (op.ownsBusy()) this.working.set(false);
     }
   }
 
@@ -341,32 +330,31 @@ export class TeamMemberPanel {
     member: TeamMember,
     inlineError?: WritableSignal<string>,
   ): Promise<boolean> {
-    const epoch = this.session.contextEpoch();
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     this.working.set(true);
     inlineError?.set('');
     try {
       const updated = await firstValueFrom(this.api.update(member, this.editForm.getRawValue()));
       // A stale success still closes the confirmation: the write did happen server-side.
-      if (!this.isActiveTarget(member.id, epoch)) return true;
+      if (!this.isActiveTarget(op, member.id)) return true;
       this.syncFromSelection(updated, false);
       this.memberReplaced.emit(updated);
       await this.loadProfiles(this.assignmentForm.controls.establishmentId.value);
-      if (!this.isActiveTarget(member.id, epoch)) return true;
+      if (!this.isActiveTarget(op, member.id)) return true;
       this.toast.show('Funcionário atualizado.', { tone: 'success' });
       return true;
     } catch (e) {
-      if (!this.isActiveTarget(member.id, epoch)) return false;
+      if (!this.isActiveTarget(op, member.id)) return false;
       if (isConflict(e)) {
         await this.reloadMember(member);
-        if (!this.isActiveTarget(member.id, epoch)) return false;
+        if (!this.isActiveTarget(op, member.id)) return false;
       }
       const message = errorMessage(e);
       if (inlineError) inlineError.set(message);
       else this.toast.show(message, { tone: 'danger' });
       return false;
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
+      if (op.ownsBusy()) this.working.set(false);
     }
   }
 
@@ -381,9 +369,8 @@ export class TeamMemberPanel {
 
   protected async assign(): Promise<void> {
     const member = this.member();
-    const epoch = this.session.contextEpoch();
     if (!member || !member.active || this.busy() || this.assignmentForm.invalid) return;
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     this.working.set(true);
     try {
       const { establishmentId, role, practitionerId } = this.assignmentForm.getRawValue();
@@ -399,7 +386,7 @@ export class TeamMemberPanel {
           createNewProfile,
         ),
       );
-      if (!this.isActiveTarget(member.id, epoch)) return;
+      if (!this.isActiveTarget(op, member.id)) return;
       this.syncFromSelection(updated, false);
       this.memberReplaced.emit(updated);
       this.toast.show(this.assignToast(createNewProfile, profileId), { tone: 'success' });
@@ -407,11 +394,11 @@ export class TeamMemberPanel {
       this.assignmentForm.markAsPristine();
       await this.loadProfiles(establishmentId);
     } catch (e) {
-      if (this.isActiveTarget(member.id, epoch)) {
+      if (this.isActiveTarget(op, member.id)) {
         this.toast.show(errorMessage(e), { tone: 'danger' });
       }
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
+      if (op.ownsBusy()) this.working.set(false);
     }
   }
 
@@ -432,30 +419,29 @@ export class TeamMemberPanel {
 
   protected async confirmRevoke(): Promise<void> {
     const pending = this.revoking();
-    const epoch = this.session.contextEpoch();
     if (!pending || this.busy()) return;
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     this.working.set(true);
     this.revokeError.set('');
     try {
       await firstValueFrom(this.api.revoke(pending.member, pending.assignment));
       // Snapshot before emitting: clearing the selection makes the target inactive.
-      const active = this.isActiveTarget(pending.member.id, epoch);
+      const active = this.isActiveTarget(op, pending.member.id);
       // A stale success still closes the confirmation: the write did happen server-side.
-      if (!this.destroyRef.destroyed) this.revoking.set(null);
+      if (op.ownsBusy()) this.revoking.set(null);
       if (active) {
         this.selectionCleared.emit();
         await this.reloadMembers()(false);
-        if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
+        if (op.current()) {
           this.toast.show('Acesso revogado. O histórico foi conservado.', { tone: 'success' });
         }
       }
     } catch (e) {
-      if (this.isActiveTarget(pending.member.id, epoch)) {
+      if (this.isActiveTarget(op, pending.member.id)) {
         this.revokeError.set(errorMessage(e));
       }
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
+      if (op.ownsBusy()) this.working.set(false);
     }
   }
 
@@ -468,28 +454,27 @@ export class TeamMemberPanel {
 
   protected async confirmReset(): Promise<void> {
     const member = this.resetting();
-    const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     this.working.set(true);
     this.resetError.set('');
     try {
       const { temporaryPassword } = await firstValueFrom(this.api.resetPassword(member.id));
       // The temporary password is shown once: it is delivered even if the selection moved on,
       // but never after the context changed or the panel was destroyed.
-      if (!this.destroyRef.destroyed) {
+      if (op.ownsBusy()) {
         this.resetting.set(null);
-        if (this.session.contextEpoch() === epoch) {
+        if (op.current()) {
           this.reset.set({ name: member.name, password: temporaryPassword });
         }
       }
     } catch (e) {
       // The dialog stays open with the failure inline: nothing was reset, nothing is hidden.
-      if (this.isActiveTarget(member.id, epoch)) {
+      if (this.isActiveTarget(op, member.id)) {
         this.resetError.set(errorMessage(e));
       }
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
+      if (op.ownsBusy()) this.working.set(false);
     }
   }
 
@@ -501,20 +486,19 @@ export class TeamMemberPanel {
 
   protected async confirmRemoval(): Promise<void> {
     const member = this.removing();
-    const epoch = this.session.contextEpoch();
     if (!member || this.busy()) return;
-    const seq = ++this.mutationSeq;
+    const op = this.mutationOp.begin();
     this.working.set(true);
     this.removalError.set('');
     try {
       await firstValueFrom(this.api.delete(member.id));
       // Snapshot before emitting: clearing the selection makes the target inactive.
-      const active = this.isActiveTarget(member.id, epoch);
-      if (!this.destroyRef.destroyed) this.removing.set(null);
+      const active = this.isActiveTarget(op, member.id);
+      if (op.ownsBusy()) this.removing.set(null);
       if (active) {
         this.selectionCleared.emit();
         await this.reloadMembers()(true);
-        if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
+        if (op.current()) {
           this.toast.show(`Funcionário "${member.name}" removido com sucesso.`, {
             tone: 'success',
           });
@@ -522,11 +506,11 @@ export class TeamMemberPanel {
       }
     } catch (e) {
       // The dialog stays open with the failure inline so the leader can retry or cancel.
-      if (this.isActiveTarget(member.id, epoch)) {
+      if (this.isActiveTarget(op, member.id)) {
         this.removalError.set(errorMessage(e));
       }
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.mutationSeq) this.working.set(false);
+      if (op.ownsBusy()) this.working.set(false);
     }
   }
 }

@@ -2,7 +2,6 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  DestroyRef,
   effect,
   inject,
   input,
@@ -12,7 +11,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
-import { Session } from '../../core/auth';
+import { injectClinicOperation } from '../../core/clinic-operation';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorDetails } from '../../core/errors';
 import { CatalogType } from '../../core/models';
@@ -39,9 +38,7 @@ export class SettingsCatalogTypesSection {
   private readonly api = inject(ClinicApi);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly session = inject(Session);
-  private typeOpSeq = 0;
+  private readonly typeOp = injectClinicOperation();
 
   protected readonly notice = signal('');
   protected readonly actionError = signal('');
@@ -118,17 +115,16 @@ export class SettingsCatalogTypesSection {
 
   protected async toggleTypeActive(type: CatalogType): Promise<void> {
     if (this.savingType() || this.togglingTypeId()) return;
-    const seq = ++this.typeOpSeq;
+    const op = this.typeOp.begin();
     this.savingType.set(true);
     this.togglingTypeId.set(type.id);
     this.actionError.set('');
     this.actionErrorRef.set(null);
     this.notice.set('');
     const nextActive = type.active === false;
-    const epoch = this.session.contextEpoch();
     try {
       const updated = await firstValueFrom(this.api.setCatalogTypeActive(type, nextActive));
-      if (this.isActiveContext(epoch)) {
+      if (op.current()) {
         if (this.editingType()?.id === type.id) {
           if (updated?.id === type.id) this.editingType.set(updated);
           else this.cancelType();
@@ -139,9 +135,9 @@ export class SettingsCatalogTypesSection {
         );
       }
     } catch (error) {
-      if (this.isActiveContext(epoch)) this.setError(error);
+      if (op.current()) this.setError(error);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.typeOpSeq) {
+      if (op.ownsBusy()) {
         this.togglingTypeId.set(null);
         this.savingType.set(false);
       }
@@ -169,52 +165,46 @@ export class SettingsCatalogTypesSection {
   protected async saveType(): Promise<void> {
     this.typeForm.markAllAsTouched();
     if (this.typeForm.invalid || this.savingType()) return;
-    const seq = ++this.typeOpSeq;
+    const op = this.typeOp.begin();
     this.savingType.set(true);
     this.actionError.set('');
     this.actionErrorRef.set(null);
     this.notice.set('');
     const editing = this.editingType();
     const kind = editing?.kind ?? this.selectedKind();
-    const epoch = this.session.contextEpoch();
     try {
       await firstValueFrom(
         this.api.saveCatalogType({ kind, name: this.typeForm.controls.name.value }, editing),
       );
-      if (this.isActiveContext(epoch)) {
+      if (op.current()) {
         this.cancelType();
         this.reloadRequested.emit();
         this.showSuccess('Tipo guardado.');
       }
     } catch (error) {
-      if (this.isActiveContext(epoch)) this.setError(error);
+      if (op.current()) this.setError(error);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.typeOpSeq) this.savingType.set(false);
+      if (op.ownsBusy()) this.savingType.set(false);
     }
   }
 
   protected async createPresetType(kind: CatalogType['kind'], name: string): Promise<void> {
     if (this.savingType()) return;
-    const seq = ++this.typeOpSeq;
+    const op = this.typeOp.begin();
     this.savingType.set(true);
     this.actionError.set('');
     this.actionErrorRef.set(null);
-    const epoch = this.session.contextEpoch();
     try {
       const created = await firstValueFrom(this.api.saveCatalogType({ kind, name }, null));
-      if (this.isActiveContext(epoch)) {
+      if (op.current()) {
         this.typeCreated.emit(created);
         this.showSuccess(`Tipo «${created.name}» adicionado ao catálogo.`);
       }
     } catch (error) {
-      if (this.isActiveContext(epoch)) this.setError(error);
+      if (op.current()) this.setError(error);
     } finally {
-      if (!this.destroyRef.destroyed && seq === this.typeOpSeq) this.savingType.set(false);
+      if (op.ownsBusy()) this.savingType.set(false);
     }
-  }
-
-  private isActiveContext(epoch: number): boolean {
-    return !this.destroyRef.destroyed && this.session.contextEpoch() === epoch;
   }
 
   private showSuccess(message: string): void {
