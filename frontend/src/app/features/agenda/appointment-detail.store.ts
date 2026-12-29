@@ -1,7 +1,7 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { firstValueFrom, interval } from 'rxjs';
+import { finalize, firstValueFrom, interval } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
 import {
@@ -518,7 +518,7 @@ export class AppointmentDetailStore {
     this.error.set('');
     this.packsApi
       .settleAppointmentWithPack(targetId, packId, attemptKey)
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(releaseBusy))
       .subscribe({
         next: (result) => {
           if (!isCurrent()) return;
@@ -526,7 +526,6 @@ export class AppointmentDetailStore {
           this.settlePackResult.set(result);
           this.packs.set([]);
           this.selectedPackId.set('');
-          releaseBusy();
           this.reload();
           callbacks.onChanged();
         },
@@ -541,7 +540,6 @@ export class AppointmentDetailStore {
           }
           this.error.set(message);
           callbacks.onError(message);
-          releaseBusy();
         },
       });
   }

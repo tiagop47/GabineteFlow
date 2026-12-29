@@ -110,15 +110,13 @@ export class CashRegister {
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
   protected readonly departure = new DraftDeparture();
-  private readonly openingOp = injectClinicOperation();
-  private readonly movementOp = injectClinicOperation();
+  private readonly mutationOp = injectClinicOperation();
   private readonly summaryOp = injectClinicOperation();
   private readonly reconciliationOp = injectClinicOperation();
 
   // State
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
-  private loadVersion = 0;
   private readScope: CashReadScope | undefined;
   private readonly clinicId = computed(
     () => this.session.establishmentId() ?? this.session.user()?.clinicId ?? null,
@@ -247,6 +245,8 @@ export class CashRegister {
         this.showManualModal.set(false);
         this.manualDraftContext = null;
         if (!this.pendingMovement()) this.movementKey = crypto.randomUUID();
+        // A context switch invalidates in-flight reads; reload so the screen is never left blank.
+        void this.loadData();
       });
     });
     void this.loadOpening();
@@ -311,7 +311,7 @@ export class CashRegister {
       return;
     }
     this.openingFieldError.set('');
-    const op = this.openingOp.begin();
+    const op = this.mutationOp.begin();
     this.busy.set(true);
     this.openingError.set('');
     this.openingDayNotice.set('');
@@ -399,19 +399,17 @@ export class CashRegister {
     );
   }
 
-  private isCurrentRead(scope: CashReadScope, version: number, op: OperationTicket): boolean {
+  private isCurrentRead(scope: CashReadScope, op: OperationTicket): boolean {
     return (
       op.current() &&
-      version === this.loadVersion &&
       scope.date === this.selectedDate() &&
       scope.clinicId === this.clinicId()
     );
   }
 
-  private ownsRead(scope: CashReadScope, version: number, op: OperationTicket): boolean {
+  private ownsRead(scope: CashReadScope, op: OperationTicket): boolean {
     return (
       op.ownsBusy() &&
-      version === this.loadVersion &&
       scope.date === this.selectedDate() &&
       scope.clinicId === this.clinicId()
     );
@@ -426,7 +424,6 @@ export class CashRegister {
   }
 
   async loadData(scope = { date: this.selectedDate(), clinicId: this.clinicId() }): Promise<void> {
-    const version = ++this.loadVersion;
     const op = this.summaryOp.begin();
     this.loading.set(true);
     this.showSummaryTicket.set(false);
@@ -444,12 +441,12 @@ export class CashRegister {
 
     try {
       const result = await firstValueFrom(this.api.cashRegisterSummary(scope.date));
-      if (this.isCurrentRead(scope, version, op)) {
+      if (this.isCurrentRead(scope, op)) {
         this.summary.set(result);
         this.loadError.set('');
       }
     } catch (err) {
-      if (!this.isCurrentRead(scope, version, op)) return;
+      if (!this.isCurrentRead(scope, op)) return;
       if (noLongerAccessible(err)) {
         this.summary.set(null);
         this.reconciliation.set(null);
@@ -458,7 +455,7 @@ export class CashRegister {
       }
       this.loadError.set(errorMessage(err));
     } finally {
-      if (this.ownsRead(scope, version, op)) this.loading.set(false);
+      if (this.ownsRead(scope, op)) this.loading.set(false);
     }
   }
 
@@ -528,7 +525,6 @@ export class CashRegister {
 
   protected async loadReconciliation(): Promise<void> {
     const scope = this.readScope;
-    const version = this.loadVersion;
     if (
       this.activeTab() !== 'reconciliation' ||
       this.reconLoading() ||
@@ -544,16 +540,16 @@ export class CashRegister {
     this.reconLoading.set(true);
     try {
       const result = await firstValueFrom(this.api.cashReconciliation(scope.date));
-      if (this.isCurrentRead(scope, version, op) && !this.reconNeedsRefresh()) {
+      if (this.isCurrentRead(scope, op) && !this.reconNeedsRefresh()) {
         this.reconciliation.set(result);
         this.reconError.set('');
       }
     } catch (err) {
-      if (!this.isCurrentRead(scope, version, op) || this.reconNeedsRefresh()) return;
+      if (!this.isCurrentRead(scope, op) || this.reconNeedsRefresh()) return;
       if (noLongerAccessible(err)) this.reconciliation.set(null);
       this.reconError.set(errorMessage(err));
     } finally {
-      if (this.ownsRead(scope, version, op)) this.reconLoading.set(false);
+      if (this.ownsRead(scope, op)) this.reconLoading.set(false);
     }
   }
 
@@ -627,7 +623,7 @@ export class CashRegister {
     const attempt = existing ?? this.prepareManualMovementAttempt();
     if (!attempt) return;
 
-    const op = this.movementOp.begin();
+    const op = this.mutationOp.begin();
     this.busy.set(true);
     this.notice.set('');
     error.set('');
