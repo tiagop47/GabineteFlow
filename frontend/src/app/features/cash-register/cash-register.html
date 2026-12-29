@@ -96,7 +96,7 @@
 <div class="opening-banner" role="status">
   <span>
     A caixa de hoje ainda não foi aberta. @if (status.lastCloseDate) { O último fecho contou {{
-    status.suggestedAmount | number: '1.2-2' }} €. }
+    euros(status.suggestedAmount!) }}. }
   </span>
   <button type="button" gfButton variant="primary" (click)="startOpening(status)">
     Abrir caixa
@@ -104,7 +104,7 @@
 </div>
 } @if (status.opened && status.difference && selectedDate() === status.date) {
 <gf-alert tone="warning" class="mb-4">
-  A abertura de hoje difere {{ status.difference | number: '1.2-2' }} € do último fecho.
+  A abertura de hoje difere {{ euros(status.difference!) }} do último fecho.
 </gf-alert>
 } } @if (movementRecoveryUnreadable()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="alert">
@@ -126,7 +126,7 @@
 <div class="mb-4 flex flex-wrap items-center gap-3" role="status">
   <gf-alert tone="warning" class="min-w-0 flex-1 wrap-anywhere">
     Ficou um movimento manual por confirmar ({{ movementTypeLabels[pending.body.type] }} · {{
-    pending.body.amount | number: '1.2-2' }} € · {{ pending.body.description }}). Repita com a mesma
+    euros(pending.body.amount) }} · {{ pending.body.description }}). Repita com a mesma
     chave para recuperar o registo sem o duplicar.
   </gf-alert>
   <div class="flex flex-wrap gap-2">
@@ -213,7 +213,7 @@
   <div gfCard class="cash-kpi-hero col-span-2 p-4 lg:col-span-1">
     <p class="m-0 text-sm font-medium text-muted">Saldo esperado na gaveta</p>
     <p class="mt-1 mb-0 text-3xl font-semibold text-brand-700 tabular-nums">
-      {{ sum.expectedCashDrawer | number: '1.2-2' }} €
+      {{ euros(sum.expectedCashDrawer) }}
     </p>
     <p class="mt-1 mb-0 text-xs text-muted">Valor físico que deve estar na gaveta</p>
   </div>
@@ -221,7 +221,7 @@
   <div gfCard class="p-4">
     <p class="m-0 text-sm text-muted">Fundo de maneio</p>
     <p class="mt-1 mb-0 text-xl font-semibold tabular-nums">
-      {{ sum.totalFloat | number: '1.2-2' }} €
+      {{ euros(sum.totalFloat) }}
     </p>
     <p class="mt-1 mb-0 text-xs text-muted">Abertura de caixa do dia</p>
   </div>
@@ -229,22 +229,21 @@
   <div gfCard class="p-4">
     <p class="m-0 text-sm text-muted">Total de entradas</p>
     <p class="mt-1 mb-0 text-xl font-semibold text-success tabular-nums">
-      {{ sum.totalIncome | number: '1.2-2' }} €
+      {{ euros(sum.totalIncome) }}
     </p>
     <p class="mt-1 mb-0 text-xs text-muted">
-      Numerário: {{ sum.totalCashIncome | number: '1.2-2' }} € · TPA: {{ sum.totalCardIncome |
-      number: '1.2-2' }} € · MB Way: {{ sum.totalMbWayIncome | number: '1.2-2' }} €
+      Numerário: {{ euros(sum.totalCashIncome) }} · TPA: {{ euros(sum.totalCardIncome) }} · MB
+      Way: {{ euros(sum.totalMbWayIncome) }}
     </p>
   </div>
 
   <div gfCard class="col-span-2 p-4 lg:col-span-1">
     <p class="m-0 text-sm text-muted">Saídas e sangrias</p>
     <p class="mt-1 mb-0 text-xl font-semibold text-danger tabular-nums">
-      {{ (sum.totalExpense + sum.totalWithdrawal) | number: '1.2-2' }} €
+      {{ euros(sum.totalExpense + sum.totalWithdrawal) }}
     </p>
     <p class="mt-1 mb-0 text-xs text-muted">
-      Despesas: {{ sum.totalExpense | number: '1.2-2' }} € · Sangrias: {{ sum.totalWithdrawal |
-      number: '1.2-2' }} €
+      Despesas: {{ euros(sum.totalExpense) }} · Sangrias: {{ euros(sum.totalWithdrawal) }}
     </p>
   </div>
 </div>
@@ -349,8 +348,8 @@
                 [class.amount-income]="m.type === 'Income' || m.type === 'Float'"
                 [class.amount-expense]="m.type === 'Expense' || m.type === 'Withdrawal'"
               >
-                {{ (m.type === 'Expense' || m.type === 'Withdrawal' ? '-' : '+') }}{{ m.amount |
-                number: '1.2-2' }} €
+                {{ (m.type === 'Expense' || m.type === 'Withdrawal' ? '-' : '+')
+                }}{{ euros(m.amount) }}
               </span>
             </td>
             <td class="text-center" data-label="Ações">
@@ -421,7 +420,7 @@
     <div gfCard class="border-l-4 border-info p-4">
       <p class="m-0 text-sm text-muted">Conferência com o XD</p>
       <p class="mt-1 mb-0 text-2xl font-semibold text-brand-700 tabular-nums">
-        {{ rec.xdConnected ? (rec.xdTotal | number: '1.2-2') + ' €' : 'Indisponível' }}
+        {{ rec.xdConnected ? euros(rec.xdTotal) : 'Indisponível' }}
       </p>
       <p class="mt-1 mb-0 text-xs text-muted">Documentos emitidos no XD</p>
       @if (!rec.xdConnected) {
@@ -429,7 +428,7 @@
       } @else if (rec.difference === 0) {
       <gf-badge tone="success">Sem diferenças</gf-badge>
       } @else {
-      <gf-badge tone="danger"> Diferença: {{ rec.difference | number: '1.2-2' }} € </gf-badge>
+      <gf-badge tone="danger"> Diferença: {{ euros(rec.difference) }} </gf-badge>
       }
     </div>
     <div class="reconciliation-grid">
@@ -438,30 +437,29 @@
         <h4>Registado no GabineteFlow</h4>
         <div class="rec-row">
           <span>Fundo de maneio:</span>
-          <span class="tabular-nums">{{ local.totalFloat | number: '1.2-2' }} €</span>
+          <span class="tabular-nums">{{ euros(local.totalFloat) }}</span>
         </div>
         <div class="rec-row">
           <span>Entradas em numerário:</span>
-          <span class="tabular-nums">{{ local.totalCashIncome | number: '1.2-2' }} €</span>
+          <span class="tabular-nums">{{ euros(local.totalCashIncome) }}</span>
         </div>
         <div class="rec-row">
           <span>Multibanco / TPA:</span>
-          <span class="tabular-nums">{{ local.totalCardIncome | number: '1.2-2' }} €</span>
+          <span class="tabular-nums">{{ euros(local.totalCardIncome) }}</span>
         </div>
         <div class="rec-row">
           <span>MB Way:</span>
-          <span class="tabular-nums">{{ local.totalMbWayIncome | number: '1.2-2' }} €</span>
+          <span class="tabular-nums">{{ euros(local.totalMbWayIncome) }}</span>
         </div>
         <div class="rec-row">
           <span>Transferências e outros:</span>
-          <span class="tabular-nums"
-            >{{ (local.totalBankTransferIncome + local.totalOtherIncome) | number: '1.2-2' }}
-            €</span
-          >
+          <span class="tabular-nums">{{
+            euros(local.totalBankTransferIncome + local.totalOtherIncome)
+          }}</span>
         </div>
         <div class="rec-row bold">
           <span>Total de entradas registadas:</span>
-          <span class="tabular-nums">{{ local.totalIncome | number: '1.2-2' }} €</span>
+          <span class="tabular-nums">{{ euros(local.totalIncome) }}</span>
         </div>
       </div>
 
@@ -476,12 +474,12 @@
         } @else { @for (method of rec.xdTotalsByMethod; track method.methodName) {
         <div class="rec-row">
           <span>{{ method.methodName }}:</span>
-          <span class="tabular-nums">{{ method.total | number: '1.2-2' }} €</span>
+          <span class="tabular-nums">{{ euros(method.total) }}</span>
         </div>
         } }
         <div class="rec-row bold">
           <span>Total faturado no XD:</span>
-          <span class="tabular-nums">{{ rec.xdTotal | number: '1.2-2' }} €</span>
+          <span class="tabular-nums">{{ euros(rec.xdTotal) }}</span>
         </div>
         @if (rec.xdTotalsByEmployee && rec.xdTotalsByEmployee.length > 0) {
         <div class="mt-4 border-t border-dashed border-line pt-2.5">
@@ -489,7 +487,7 @@
           @for (emp of rec.xdTotalsByEmployee; track emp.employeeId) {
           <div class="rec-row">
             <span>{{ emp.employeeName }}:</span>
-            <span class="tabular-nums">{{ emp.total | number: '1.2-2' }} €</span>
+            <span class="tabular-nums">{{ euros(emp.total) }}</span>
           </div>
           }
         </div>
@@ -501,12 +499,12 @@
       <h4>Diferenças</h4>
       <div class="rec-row">
         <span>Total recebido no GabineteFlow:</span>
-        <span class="tabular-nums">{{ rec.gabineteSummary.totalIncome | number: '1.2-2' }} €</span>
+        <span class="tabular-nums">{{ euros(rec.gabineteSummary.totalIncome) }}</span>
       </div>
       @if (rec.xdConnected) {
       <div class="rec-row">
         <span>Total faturado no XD:</span>
-        <span class="tabular-nums">{{ rec.xdTotal | number: '1.2-2' }} €</span>
+        <span class="tabular-nums">{{ euros(rec.xdTotal) }}</span>
       </div>
       <div
         class="rec-row bold"
@@ -514,7 +512,7 @@
         [class.text-success]="rec.difference === 0"
       >
         <span>Diferença por conferir:</span>
-        <span class="tabular-nums">{{ rec.difference | number: '1.2-2' }} €</span>
+        <span class="tabular-nums">{{ euros(rec.difference) }}</span>
       </div>
       } @else {
       <gf-alert tone="warning"
@@ -687,7 +685,7 @@
   @if (status.opened) {
   <gf-alert tone="success">
     A caixa já está aberta. @if ((status.openedAmount ?? null) !== null) { Valor registado: {{
-    status.openedAmount | number: '1.2-2' }} €. } @else { A abertura foi registada como fundo de
+    euros(status.openedAmount!) }}. } @else { A abertura foi registada como fundo de
     caixa. }
   </gf-alert>
   <div
@@ -708,8 +706,8 @@
     <p>Dia da caixa: {{ dateLabel(status.date) }}.</p>
     @if (status.lastCloseDate) {
     <p>
-      Último fecho, a {{ dateLabel(status.lastCloseDate) }}: contados {{ status.suggestedAmount |
-      number: '1.2-2' }} €.
+      Último fecho, a {{ dateLabel(status.lastCloseDate) }}: contados {{
+      euros(status.suggestedAmount!) }}.
     </p>
     } @else {
     <p>Ainda não há nenhum fecho anterior. Indique o dinheiro que está na gaveta.</p>
@@ -739,7 +737,7 @@
     <p id="cash-opening-field-error" class="text-xs/copy text-danger" role="alert">{{ failure }}</p>
     } @if (openingDifference(status)) {
     <p class="mt-3 text-sm text-muted" role="status">
-      Diferença para o último fecho: {{ openingDifference(status) | number: '1.2-2' }} €. Fica
+      Diferença para o último fecho: {{ euros(openingDifference(status)) }}. Fica
       registada.
     </p>
     } @if (openingError()) {
@@ -814,7 +812,7 @@
   } @else if (pendingMovement(); as pending) {
   <p class="m-0 text-sm wrap-anywhere text-ink">
     Se descartar este movimento ({{ movementTypeLabels[pending.body.type] }} · {{
-    pending.body.amount | number: '1.2-2' }} € · {{ pending.body.description }}), a chave de
+    euros(pending.body.amount) }} · {{ pending.body.description }}), a chave de
     proteção contra duplicação será apagada.
   </p>
   }
