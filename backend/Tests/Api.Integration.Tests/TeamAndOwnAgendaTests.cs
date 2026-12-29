@@ -3219,6 +3219,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             GabineteFlow.Domain.Enums.ArticleKind.Product
         );
         var packTemplate = new SessionPackTemplate(world.Clinic, packArticle.Id, null, 5, null);
+        var seedSaleKey = $"seed-{Guid.NewGuid():N}";
         var packSale = Sale.Create(
             world.Clinic,
             [(packArticle, 1)],
@@ -3226,7 +3227,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             patient.Id,
             "seed",
             DateTimeOffset.UtcNow,
-            $"seed-{Guid.NewGuid():N}"
+            seedSaleKey
         );
         var pack = new PatientSessionPack(
             world.Clinic,
@@ -3352,6 +3353,46 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 .Select(x => x.PaymentRecorded)
                 .SingleAsync()
         );
+
+        // Sale reads and the void path apply the same session-organization filter: under
+        // ClinicOrganizations drift the foreign-org sale stays invisible and cannot be voided.
+        var salesDay = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var listedSales = await leader.GetFromJsonAsync<JsonElement>($"/api/sales?date={salesDay}");
+        Assert.DoesNotContain(
+            listedSales.EnumerateArray(),
+            x =>
+                x.TryGetProperty("patientName", out var name)
+                && name.ValueKind == JsonValueKind.String
+                && name.GetString() == "Private foreign patient"
+        );
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await leader.GetAsync($"/api/sales/{packSale.Id}")).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await leader.GetAsync($"/api/sales/by-key/{seedSaleKey}")).StatusCode
+        );
+        using (
+            var voidAttempt = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/sales/{packSale.Id}/void",
+                new { reason = "Tentativa fora da organização" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, voidAttempt.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await leader.GetAsync($"/api/appointments/{appointmentId}/pre-intake")).StatusCode
+        );
+
+        var storedSale = await db
+            .Sales.AsNoTracking()
+            .SingleAsync(x => x.ClinicId == world.Clinic && x.Id == packSale.Id);
+        Assert.Null(storedSale.VoidedAt);
+        Assert.Equal(salesBefore, await db.Sales.CountAsync(x => x.ClinicId == world.Clinic));
+        Assert.Equal(movementsBefore, await db.CashMovements.CountAsync(x => x.ClinicId == world.Clinic));
     }
 
     [PostgresFact]

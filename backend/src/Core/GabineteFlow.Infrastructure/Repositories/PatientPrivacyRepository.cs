@@ -13,9 +13,12 @@ public sealed class PatientPrivacyRepository(
     ApplicationDbContext db,
     TimeProvider clock,
     ICommunicationPrivacyService communications,
-    IRecipientPreferencesService preferences
+    IRecipientPreferencesService preferences,
+    ICallerContextAccessor? caller = null
 ) : IPatientPrivacyRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+
     public async Task AuditAsync(ClinicContext context, string action, Guid resource, CancellationToken ct)
     {
         db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));
@@ -55,7 +58,11 @@ public sealed class PatientPrivacyRepository(
         // PostgreSQL snapshot, so a concurrent submit/revoke cannot split the two reads.
         var row = await db
             .Appointments.AsNoTracking()
-            .Where(x => x.ClinicId == clinicId && x.Id == appointmentId)
+            .Where(x =>
+                x.ClinicId == clinicId
+                && x.Id == appointmentId
+                && (scope.SessionOrganization == null || x.OrganizationId == scope.SessionOrganization)
+            )
             .GroupJoin(
                 db.AppointmentPreIntakes.AsNoTracking()
                     .Where(x => x.ClinicId == clinicId && x.Status == PreIntakeStatus.Submitted),
