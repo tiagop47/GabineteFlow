@@ -14,7 +14,7 @@ export class PatientPrivacyApi {
 
   communicationPreferences(patientId: string): Observable<CommunicationPreferences> {
     return this.http.get<CommunicationPreferences>(
-      `/api/patients/${patientId}/communication-preferences`,
+      `/api/patients/${encodeURIComponent(patientId)}/communication-preferences`,
     );
   }
 
@@ -23,7 +23,7 @@ export class PatientPrivacyApi {
     preferences: CommunicationPreferences,
   ): Observable<CommunicationPreferences> {
     return this.http.put<CommunicationPreferences>(
-      `/api/patients/${patientId}/communication-preferences`,
+      `/api/patients/${encodeURIComponent(patientId)}/communication-preferences`,
       {
         transactionalSmsAllowed: preferences.transactionalSmsAllowed,
         transactionalEmailAllowed: preferences.transactionalEmailAllowed,
@@ -36,10 +36,12 @@ export class PatientPrivacyApi {
   }
 
   exportPatientData(patientId: string): Observable<Blob> {
-    return this.http.get(`/api/patients/${patientId}/export`, { responseType: 'blob' });
+    return this.http.get(`/api/patients/${encodeURIComponent(patientId)}/export`, {
+      responseType: 'blob',
+    });
   }
 
   anonymizePatient(patientId: string, request: AnonymizePatientRequest): Observable<unknown> {
-    return this.http.post(`/api/patients/${patientId}/anonymize`, request);
+    return this.http.post(`/api/patients/${encodeURIComponent(patientId)}/anonymize`, request);
   }
 }
