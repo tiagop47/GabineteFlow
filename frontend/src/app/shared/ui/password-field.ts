@@ -31,7 +31,7 @@ import { NgControl } from '@angular/forms';
       type="button"
       class="absolute inset-y-0 right-0 inline-flex min-h-11 min-w-11 items-center justify-center rounded-md text-muted transition-colors duration-150 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
       [disabled]="isDisabled()"
-      aria-label="Mostrar palavra-passe"
+      [attr.aria-label]="visible() ? 'Ocultar palavra-passe' : 'Mostrar palavra-passe'"
       [attr.aria-pressed]="visible()"
       (click)="toggle()"
     >
