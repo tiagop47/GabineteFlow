@@ -5,8 +5,9 @@ namespace GabineteFlow.Communications;
 
 internal static class BirthdayReplanning
 {
-    public static IQueryable<OutboxMessage> EligibleRows(DbContext db, Guid organizationId) =>
-        db.Set<OutboxMessage>()
+    public static IQueryable<OutboxMessage> EligibleRows(DbContext db, Guid organizationId)
+    {
+        return db.Set<OutboxMessage>()
             .Where(x =>
                 x.OrganizationId == organizationId
                 && x.Channel == "sms"
@@ -28,6 +29,7 @@ internal static class BirthdayReplanning
                         && ledger.Kind == SmsLedgerKind.Reserve
                     )
             );
+    }
 
     public static async Task<bool> TryRescheduleAsync(DbContext db, OutboxMessage plan, CancellationToken ct)
     {

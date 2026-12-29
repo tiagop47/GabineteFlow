@@ -24,7 +24,9 @@ builder.AddApiDependencies();
 var app = builder.Build();
 
 if (await app.ExecuteCliCommandsAsync(args))
+{
     return;
+}
 
 app.UseApiPipeline();
 app.Run();

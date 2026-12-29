@@ -6,12 +6,14 @@ namespace GabineteFlow.Application.Abstractions;
 public interface IPatientPrivacyRepository
 {
     Task AuditAsync(ClinicContext context, string action, Guid resource, CancellationToken ct);
+
     Task<bool> PractitionerTreatsPatientAsync(
         Guid clinicId,
         Guid practitionerId,
         Guid patientId,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<XdContactExport>> XdContactsAsync(
         IReadOnlyCollection<Guid> clinicIds,
         Guid patientId,
@@ -24,6 +26,7 @@ public interface IPatientPrivacyRepository
         Guid appointmentId,
         CancellationToken ct
     );
+
     Task<bool> HasUpcomingAppointmentsAsync(
         Guid organizationId,
         Guid patientId,

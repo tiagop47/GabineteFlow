@@ -2,12 +2,15 @@ using GabineteFlow.Domain.Entities;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-/// <summary>In organization mode a bookable professional is a profile of an active team member,
-/// scoped to this workspace. Historical/unlinked profiles remain stored, but are not new booking choices.</summary>
+/// <summary>
+///     In organization mode a bookable professional is a profile of an active team member,
+///     scoped to this workspace. Historical/unlinked profiles remain stored, but are not new booking choices.
+/// </summary>
 internal static class TeamPractitioners
 {
-    public static IQueryable<Practitioner> Active(ApplicationDbContext db, Guid clinic) =>
-        db.Practitioners.Where(practitioner =>
+    public static IQueryable<Practitioner> Active(ApplicationDbContext db, Guid clinic)
+    {
+        return db.Practitioners.Where(practitioner =>
             practitioner.ClinicId == clinic
             && practitioner.Active
             && db.PractitionerStaffLinks.Any(link =>
@@ -20,4 +23,5 @@ internal static class TeamPractitioners
                 )
             )
         );
+    }
 }

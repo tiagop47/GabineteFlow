@@ -16,37 +16,28 @@ public sealed class XdCustomerLinkRepository(
 {
     private readonly ClinicOrganizationScope scope = new(db, caller);
 
-    private IQueryable<Guid> OrganizationScope(Guid clinic) => scope.Organizations(clinic);
-
-    private IQueryable<Patient> OrganizationPatients(Guid clinic) => scope.Patients(clinic);
-
-    private Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct) =>
-        scope.RequireOrganizationIdAsync(clinic, ct);
-
-    private void Audit(Guid clinic, string actor, string action, Guid resource) =>
-        db.AuditEntries.Add(new(clinic, actor, action, resource, clock.GetUtcNow()));
-
-    private Task Save(CancellationToken ct) => ClinicPersistence.SaveAsync(db, ct);
-
     public async Task<IReadOnlySet<int>> GetLinkedCustomerIdsAsync(
         Guid clinic,
         Guid connectionId,
         CancellationToken ct
-    ) =>
-        (
+    )
+    {
+        return (
             await db
                 .CustomerReferences.AsNoTracking()
                 .Where(x => x.ClinicId == clinic && x.ConnectionId == connectionId)
                 .Select(x => x.CustomerId)
                 .ToListAsync(ct)
         ).ToHashSet();
+    }
 
     public async Task<IReadOnlyList<XdContactLink>> GetXdContactLinksAsync(
         Guid clinic,
         Guid connectionId,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .CustomerReferences.AsNoTracking()
             .Where(x =>
                 x.ClinicId == clinic
@@ -64,6 +55,7 @@ public sealed class XdCustomerLinkRepository(
                 x.ContactStates.ToList()
             ))
             .ToListAsync(ct);
+    }
 
     public async Task<bool> TryAcquireXdSyncLeaseAsync(
         Guid organizationId,
@@ -86,10 +78,16 @@ public sealed class XdCustomerLinkRepository(
             db.ChangeTracker.Clear();
             return false;
         }
+
         if (existing is not null)
+        {
             existing.Claim(ownerId, now, now + duration);
+        }
         else
+        {
             db.XdSyncLeases.Add(new XdSyncLease(organizationId, connectionId, ownerId, now, now + duration));
+        }
+
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         db.ChangeTracker.Clear();
@@ -116,13 +114,18 @@ public sealed class XdCustomerLinkRepository(
     )
     {
         if (states.Count == 0)
+        {
             return;
+        }
+
         try
         {
             await TrackXdContactStates(states, ct);
             await db.SaveChangesAsync(ct);
             foreach (var state in states)
+            {
                 state.AcceptVersion();
+            }
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -150,7 +153,10 @@ public sealed class XdCustomerLinkRepository(
                 .SingleOrDefaultAsync(x => x.Id == patientId && x.Active && !x.IsAnonymized, ct);
             var current = field == XdContactField.Phone ? patient?.Phone : patient?.Email;
             if (patient is null || !XdContactRules.Same(field, current, expectedAppValue))
+            {
                 return false;
+            }
+
             patient.ApplyXdContact(field, value);
             await TrackXdContactStates([state], ct);
             Audit(context.ClinicId, context.ActorId, "Patient.ContactFromXd", patientId);
@@ -181,32 +187,12 @@ public sealed class XdCustomerLinkRepository(
         db.ChangeTracker.Clear();
     }
 
-    private async Task TrackXdContactStates(IReadOnlyCollection<XdContactState> states, CancellationToken ct)
-    {
-        var ids = states.Select(x => x.Id).ToArray();
-        var known = (
-            await db
-                .XdContactStates.AsNoTracking()
-                .Where(x => ids.Contains(x.Id))
-                .Select(x => x.Id)
-                .ToListAsync(ct)
-        ).ToHashSet();
-        foreach (var state in states)
-            if (known.Contains(state.Id))
-            {
-                var entry = db.XdContactStates.Attach(state);
-                entry.State = EntityState.Modified;
-                entry.Property(x => x.Version).OriginalValue = state.ExpectedVersion;
-            }
-            else
-                db.XdContactStates.Add(state);
-    }
-
     public async Task<IReadOnlyList<XdContactIssueView>> XdContactIssuesAsync(
         Guid clinic,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .XdContactStates.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Issue != XdContactIssue.None)
             .OrderBy(x => x.ReferenceId)
@@ -222,13 +208,12 @@ public sealed class XdCustomerLinkRepository(
                 x.Version
             ))
             .ToListAsync(ct);
+    }
 
-    public Task ResolveXdContactIssueAsync(
-        ClinicContext context,
-        Guid id,
-        bool useXd,
-        CancellationToken ct
-    ) => ResolveXdContactIssueAsync(context, id, useXd, null, ct);
+    public Task ResolveXdContactIssueAsync(ClinicContext context, Guid id, bool useXd, CancellationToken ct)
+    {
+        return ResolveXdContactIssueAsync(context, id, useXd, null, ct);
+    }
 
     public async Task ResolveXdContactIssueAsync(
         ClinicContext context,
@@ -245,11 +230,17 @@ public sealed class XdCustomerLinkRepository(
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         if (version.HasValue && found.State.Version != version.Value)
+        {
             throw new StaleVersionException();
+        }
+
         var value = found.State.IssueXdValue;
         found.State.Resolve(useXd);
         if (useXd)
+        {
             found.Patient.ApplyXdContact(found.State.Field, value!);
+        }
+
         Audit(context.ClinicId, context.ActorId, "Patient.XdContactIssueResolved", found.Patient.Id);
         await Save(ct);
     }
@@ -271,7 +262,7 @@ public sealed class XdCustomerLinkRepository(
                     r.ClinicId == clinic && r.ConnectionId == connectionId && r.PatientId == p.Id
                 )
             );
-        return new(
+        return new PagedResult<PatientView>(
             await query
                 .OrderBy(x => x.Name)
                 .ThenBy(x => x.Id)
@@ -289,8 +280,9 @@ public sealed class XdCustomerLinkRepository(
         Guid clinic,
         Guid connectionId,
         CancellationToken ct
-    ) =>
-        (
+    )
+    {
+        return (
             await db
                 .ErasedXdCustomers.AsNoTracking()
                 .Where(x =>
@@ -299,19 +291,22 @@ public sealed class XdCustomerLinkRepository(
                 .Select(x => x.CustomerId)
                 .ToListAsync(ct)
         ).ToHashSet();
+    }
 
     public async Task<IReadOnlySet<string>> GetLinkedCustomerKeysAsync(
         Guid clinic,
         Guid connectionId,
         CancellationToken ct
-    ) =>
-        (
+    )
+    {
+        return (
             await db
                 .CustomerReferences.AsNoTracking()
                 .Where(x => x.ClinicId == clinic && x.ConnectionId == connectionId)
                 .Select(x => x.CustomerKey)
                 .ToListAsync(ct)
         ).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
 
     public async Task AddPatientsBatchAsync(
         IReadOnlyList<(Patient patient, ExternalCustomerReference reference)> items,
@@ -320,7 +315,10 @@ public sealed class XdCustomerLinkRepository(
     )
     {
         if (items.Count == 0)
+        {
             return;
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var clinicOrgs = new Dictionary<Guid, Guid>();
         foreach (var (patient, reference) in items)
@@ -330,9 +328,13 @@ public sealed class XdCustomerLinkRepository(
                 orgId = await GetOrganizationIdAsync(reference.ClinicId, ct);
                 clinicOrgs[reference.ClinicId] = orgId;
             }
+
             if (patient.OrganizationId != orgId)
+            {
                 throw new NotFoundException();
+            }
         }
+
         var lockScopes = items
             .Select(x => (OrgId: clinicOrgs[x.reference.ClinicId], x.reference.ConnectionId))
             .Distinct()
@@ -340,7 +342,9 @@ public sealed class XdCustomerLinkRepository(
             .ThenBy(x => x.ConnectionId)
             .ToArray();
         foreach (var scope in lockScopes)
+        {
             await XdErasureLock.AcquireAsync(db, scope.OrgId, scope.ConnectionId, ct);
+        }
 
         var erased = await LoadErasedCustomerSetAsync(
             items.Select(x =>
@@ -362,22 +366,30 @@ public sealed class XdCustomerLinkRepository(
                 erased.Contains((orgId, reference.ConnectionId, reference.CustomerId))
                 || !TryReserveReference(existing, reference)
             )
+            {
                 continue;
+            }
+
             db.Patients.Add(patient);
             db.CustomerReferences.Add(reference);
             Audit(reference.ClinicId, actor, "Patient.ImportedFromXd", patient.Id);
             added++;
         }
+
         if (added > 0)
+        {
             await Save(ct);
+        }
+
         await transaction.CommitAsync(ct);
     }
 
     public async Task<IReadOnlyList<XdMatchCandidate>> GetXdMatchCandidatesAsync(
         Guid clinic,
         CancellationToken ct
-    ) =>
-        await OrganizationPatients(clinic)
+    )
+    {
+        return await OrganizationPatients(clinic)
             .AsNoTracking()
             .Select(p => new XdMatchCandidate(
                 p.Id,
@@ -388,6 +400,7 @@ public sealed class XdCustomerLinkRepository(
                 p.Email
             ))
             .ToListAsync(ct);
+    }
 
     public async Task LinkCustomersAsync(
         IReadOnlyCollection<ExternalCustomerReference> references,
@@ -396,12 +409,19 @@ public sealed class XdCustomerLinkRepository(
     )
     {
         if (references.Count == 0)
+        {
             return;
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var clinicOrgs = new Dictionary<Guid, Guid>();
         foreach (var reference in references)
+        {
             if (!clinicOrgs.ContainsKey(reference.ClinicId))
+            {
                 clinicOrgs[reference.ClinicId] = await GetOrganizationIdAsync(reference.ClinicId, ct);
+            }
+        }
 
         var lockScopes = references
             .Select(x => (OrgId: clinicOrgs[x.ClinicId], x.ConnectionId))
@@ -410,7 +430,9 @@ public sealed class XdCustomerLinkRepository(
             .ThenBy(x => x.ConnectionId)
             .ToArray();
         foreach (var scope in lockScopes)
+        {
             await XdErasureLock.AcquireAsync(db, scope.OrgId, scope.ConnectionId, ct);
+        }
 
         var erased = await LoadErasedCustomerSetAsync(
             references.Select(x => (clinicOrgs[x.ClinicId], x.ConnectionId, x.CustomerId)),
@@ -430,13 +452,20 @@ public sealed class XdCustomerLinkRepository(
                 erased.Contains((orgId, reference.ConnectionId, reference.CustomerId))
                 || !TryReserveReference(existing, reference)
             )
+            {
                 continue;
+            }
+
             db.CustomerReferences.Add(reference);
             Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
             added++;
         }
+
         if (added > 0)
+        {
             await Save(ct);
+        }
+
         await transaction.CommitAsync(ct);
     }
 
@@ -458,7 +487,10 @@ public sealed class XdCustomerLinkRepository(
                 ct
             )
         )
+        {
             throw new ConflictException(XdCustomerReferenceGuard.ErasedXdCustomerMessage);
+        }
+
         var current = await XdCustomerReferenceGuard.FindAsync(
             db,
             scope,
@@ -481,8 +513,10 @@ public sealed class XdCustomerLinkRepository(
                 await transaction.CommitAsync(ct);
                 return;
             }
+
             throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
         }
+
         await XdCustomerReferenceGuard.EnsureNoCollisionAsync(db, reference, ct);
         db.CustomerReferences.Add(reference);
         Audit(reference.ClinicId, actor, "Patient.LinkedToXd", reference.PatientId);
@@ -490,11 +524,55 @@ public sealed class XdCustomerLinkRepository(
         await transaction.CommitAsync(ct);
     }
 
-    private sealed record ReferenceReservation(
-        HashSet<(Guid ClinicId, Guid ConnectionId, int CustomerId)> CustomerIds,
-        HashSet<(Guid ClinicId, Guid ConnectionId, string CustomerKey)> CustomerKeys,
-        HashSet<(Guid ClinicId, Guid PatientId)> Patients
-    );
+    private IQueryable<Guid> OrganizationScope(Guid clinic)
+    {
+        return scope.Organizations(clinic);
+    }
+
+    private IQueryable<Patient> OrganizationPatients(Guid clinic)
+    {
+        return scope.Patients(clinic);
+    }
+
+    private Task<Guid> GetOrganizationIdAsync(Guid clinic, CancellationToken ct)
+    {
+        return scope.RequireOrganizationIdAsync(clinic, ct);
+    }
+
+    private void Audit(Guid clinic, string actor, string action, Guid resource)
+    {
+        db.AuditEntries.Add(new AuditEntry(clinic, actor, action, resource, clock.GetUtcNow()));
+    }
+
+    private Task Save(CancellationToken ct)
+    {
+        return ClinicPersistence.SaveAsync(db, ct);
+    }
+
+    private async Task TrackXdContactStates(IReadOnlyCollection<XdContactState> states, CancellationToken ct)
+    {
+        var ids = states.Select(x => x.Id).ToArray();
+        var known = (
+            await db
+                .XdContactStates.AsNoTracking()
+                .Where(x => ids.Contains(x.Id))
+                .Select(x => x.Id)
+                .ToListAsync(ct)
+        ).ToHashSet();
+        foreach (var state in states)
+        {
+            if (known.Contains(state.Id))
+            {
+                var entry = db.XdContactStates.Attach(state);
+                entry.State = EntityState.Modified;
+                entry.Property(x => x.Version).OriginalValue = state.ExpectedVersion;
+            }
+            else
+            {
+                db.XdContactStates.Add(state);
+            }
+        }
+    }
 
     private async Task<ReferenceReservation> LoadExistingReferenceKeysAsync(
         IEnumerable<(Guid ClinicId, Guid ConnectionId)> scopes,
@@ -518,7 +596,7 @@ public sealed class XdCustomerLinkRepository(
         var customerKeys = rows.Select(x => (x.ClinicId, x.ConnectionId, x.CustomerKey.ToUpperInvariant()))
             .ToHashSet();
         var patients = rows.Select(x => (x.ClinicId, x.PatientId)).ToHashSet();
-        return new(customerIds, customerKeys, patients);
+        return new ReferenceReservation(customerIds, customerKeys, patients);
     }
 
     private static bool TryReserveReference(
@@ -534,7 +612,10 @@ public sealed class XdCustomerLinkRepository(
             || reservation.CustomerKeys.Contains(textKey)
             || reservation.Patients.Contains(patientKey)
         )
+        {
             return false;
+        }
+
         reservation.CustomerIds.Add(idKey);
         reservation.CustomerKeys.Add(textKey);
         reservation.Patients.Add(patientKey);
@@ -566,4 +647,10 @@ public sealed class XdCustomerLinkRepository(
             .ToListAsync(ct);
         return rows.Select(x => (x.OrganizationId, x.ConnectionId, x.CustomerId)).ToHashSet();
     }
+
+    private sealed record ReferenceReservation(
+        HashSet<(Guid ClinicId, Guid ConnectionId, int CustomerId)> CustomerIds,
+        HashSet<(Guid ClinicId, Guid ConnectionId, string CustomerKey)> CustomerKeys,
+        HashSet<(Guid ClinicId, Guid PatientId)> Patients
+    );
 }

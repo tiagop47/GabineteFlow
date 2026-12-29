@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <!-- Shared ASP.NET Core hosting primitives (ProblemDetails, correlation headers, forwarded headers,
-         MVC validation warmup, error sanitization/diagnostics) kept independent of Admin and Clinic domains. -->
+       MVC validation warmup, error sanitization/diagnostics) kept independent of Admin and Clinic domains. -->
     <ItemGroup>
         <FrameworkReference Include="Microsoft.AspNetCore.App" />
     </ItemGroup>

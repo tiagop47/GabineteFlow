@@ -16,8 +16,9 @@ internal static class XdCustomerReferenceGuard
         Guid clinic,
         Guid patient,
         CancellationToken ct
-    ) =>
-        db
+    )
+    {
+        return db
             .CustomerReferences.AsNoTracking()
             .SingleOrDefaultAsync(
                 x =>
@@ -26,6 +27,7 @@ internal static class XdCustomerReferenceGuard
                     && scope.Organizations(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")),
                 ct
             );
+    }
 
     public static async Task EnsureNoCollisionAsync(
         ApplicationDbContext db,
@@ -43,7 +45,10 @@ internal static class XdCustomerReferenceGuard
                 ct
             )
         )
+        {
             throw new ConflictException("Este cliente XD já está associado a uma ficha neste gabinete.");
+        }
+
         if (
             await db.CustomerReferences.AnyAsync(
                 x =>
@@ -53,15 +58,20 @@ internal static class XdCustomerReferenceGuard
                 ct
             )
         )
+        {
             throw new ConflictException(
                 "Já existe uma ficha associada à mesma chave de cliente XD neste gabinete."
             );
+        }
+
         if (
             await db.CustomerReferences.AnyAsync(
                 x => x.ClinicId == reference.ClinicId && x.PatientId == reference.PatientId,
                 ct
             )
         )
+        {
             throw new ConflictException("O cliente já tem uma ligação XD. A substituição exige revisão.");
+        }
     }
 }

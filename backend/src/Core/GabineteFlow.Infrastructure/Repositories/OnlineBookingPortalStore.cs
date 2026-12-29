@@ -1,17 +1,10 @@
-using System.Data;
-using System.Text.Json;
-using GabineteFlow.Admin.Core.Persistence;
-using GabineteFlow.Application.Abstractions;
+using System.Linq.Expressions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
-using Microsoft.Extensions.Configuration;
-using Npgsql;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
@@ -21,8 +14,10 @@ internal sealed class OnlineBookingPortalStore(
     TimeProvider? clock
 )
 {
-    private Task<(string Name, string TimeZone)> GetClinicAsync(Guid clinic, CancellationToken ct) =>
-        catalog.GetClinicAsync(clinic, ct);
+    private Task<(string Name, string TimeZone)> GetClinicAsync(Guid clinic, CancellationToken ct)
+    {
+        return catalog.GetClinicAsync(clinic, ct);
+    }
 
     public async Task<Guid> CreateUnverifiedPatientAsync(
         Guid clinic,
@@ -40,13 +35,7 @@ internal sealed class OnlineBookingPortalStore(
         var patient = Patient.CreateOnline(organization, name, now, email, phone);
         db.Patients.Add(patient);
         db.AuditEntries.Add(
-            new(
-                clinic,
-                Application.Services.OnlineBookingService.Actor,
-                "Patient.CreatedOnline",
-                patient.Id,
-                now
-            )
+            new AuditEntry(clinic, OnlineBookingService.Actor, "Patient.CreatedOnline", patient.Id, now)
         );
         await db.SaveChangesAsync(ct);
         return patient.Id;
@@ -57,15 +46,19 @@ internal sealed class OnlineBookingPortalStore(
         db.ChangeTracker.Clear();
         var entity = await db.Patients.SingleOrDefaultAsync(x => x.Id == patient, ct);
         if (entity is null || !entity.Active)
+        {
             return;
+        }
+
         entity.Deactivate();
         await db.SaveChangesAsync(ct);
     }
 
-    private static System.Linq.Expressions.Expression<
-        Func<Appointment, PortalBookingRequest>
-    > AsPortalBookingRequest(DateTimeOffset now) =>
-        appointment => new PortalBookingRequest(
+    private static Expression<Func<Appointment, PortalBookingRequest>> AsPortalBookingRequest(
+        DateTimeOffset now
+    )
+    {
+        return appointment => new PortalBookingRequest(
             appointment.Id,
             appointment.StartsAt,
             appointment.ServiceName,
@@ -100,6 +93,7 @@ internal sealed class OnlineBookingPortalStore(
             appointment.ProposedEndsAt,
             appointment.ProposalExpiresAt
         );
+    }
 
     internal async Task<PortalBookingRequest> ProjectPortalRequestAsync(
         PublicBookingTarget target,
@@ -107,20 +101,22 @@ internal sealed class OnlineBookingPortalStore(
         Guid appointmentId,
         DateTimeOffset now,
         CancellationToken ct
-    ) =>
-        await db
-            .Appointments.AsNoTracking()
-            .Where(appointment =>
-                appointment.ClinicId == target.ClinicId
-                && appointment.OrganizationId == target.OrganizationId
-                && appointment.Id == appointmentId
-                && appointment.Origin == "Online"
-                && appointment.PortalRequestOwnerId == ownerId
-                && !appointment.Patient.IsAnonymized
-            )
-            .Select(AsPortalBookingRequest(now))
-            .SingleOrDefaultAsync(ct)
-        ?? throw new NotFoundException();
+    )
+    {
+        return await db
+                .Appointments.AsNoTracking()
+                .Where(appointment =>
+                    appointment.ClinicId == target.ClinicId
+                    && appointment.OrganizationId == target.OrganizationId
+                    && appointment.Id == appointmentId
+                    && appointment.Origin == "Online"
+                    && appointment.PortalRequestOwnerId == ownerId
+                    && !appointment.Patient.IsAnonymized
+                )
+                .Select(AsPortalBookingRequest(now))
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+    }
 
     public async Task<PortalBookingRequests> ListPortalRequestsAsync(
         PublicBookingTarget target,
@@ -169,7 +165,12 @@ internal sealed class OnlineBookingPortalStore(
             .Select(x => x with { PreIntakeStatus = preIntakeStatuses.GetValueOrDefault(x.Id) })
             .ToList();
 
-        return new(timeZone, items.Take(pageSize).ToArray(), items.Count > pageSize, preIntakeEnabled);
+        return new PortalBookingRequests(
+            timeZone,
+            items.Take(pageSize).ToArray(),
+            items.Count > pageSize,
+            preIntakeEnabled
+        );
     }
 
     public async Task<IReadOnlyList<PortalSessionPackView>> ListPortalPacksAsync(
@@ -200,7 +201,9 @@ internal sealed class OnlineBookingPortalStore(
             .Distinct()
             .ToListAsync(ct);
         if (patientIds.Count == 0)
+        {
             return [];
+        }
 
         var packs = await db
             .PatientSessionPacks.AsNoTracking()
@@ -262,7 +265,10 @@ internal sealed class OnlineBookingPortalStore(
     )
     {
         if (appointmentIds.Length == 0)
+        {
             return [];
+        }
+
         var rows = await db
             .AppointmentPreIntakes.AsNoTracking()
             .Where(x => x.ClinicId == clinicId && appointmentIds.Contains(x.AppointmentId))

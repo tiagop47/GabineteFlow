@@ -6,17 +6,20 @@ namespace GabineteFlow.Application.Abstractions;
 public interface ISessionPacksRepository
 {
     Task<IReadOnlyList<SessionPackTemplateView>> ListTemplatesAsync(Guid clinic, CancellationToken ct);
+
     Task<SessionPackTemplateView> AddTemplateAsync(
         ClinicContext context,
         SaveSessionPackTemplate request,
         CancellationToken ct
     );
+
     Task<SessionPackTemplateView> UpdateTemplateAsync(
         ClinicContext context,
         Guid id,
         UpdateSessionPackTemplate request,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<PatientSessionPackView>> ListPatientPacksAsync(
         Guid clinic,
         Guid patientId,
@@ -29,6 +32,7 @@ public interface ISessionPacksRepository
         Guid patientId,
         CancellationToken ct
     );
+
     Task<PatientSessionPackView> AdjustPackAsync(
         ClinicContext context,
         Guid packId,
@@ -37,8 +41,8 @@ public interface ISessionPacksRepository
     );
 
     /// <summary>
-    /// Settles one appointment with a session pack. The Idempotency-Key replays the stored result for the
-    /// same appointment and conflicts for any other use.
+    ///     Settles one appointment with a session pack. The Idempotency-Key replays the stored result for the
+    ///     same appointment and conflicts for any other use.
     /// </summary>
     Task<SettleWithPackResponse> SettleAppointmentWithPackAsync(
         ClinicContext context,

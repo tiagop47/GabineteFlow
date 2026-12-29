@@ -20,8 +20,9 @@ public sealed class ClinicalRecordsRepository(
 {
     private readonly ClinicOrganizationScope scope = new(db, caller);
 
-    public Task<ClinicalRecord?> GetClinicalRecordAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        db
+    public Task<ClinicalRecord?> GetClinicalRecordAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return db
             .ClinicalRecords.AsNoTracking()
             .SingleOrDefaultAsync(
                 x =>
@@ -30,6 +31,7 @@ public sealed class ClinicalRecordsRepository(
                     && scope.Organizations(clinic).Contains(EF.Property<Guid>(x, "OrganizationId")),
                 ct
             );
+    }
 
     public async Task<IReadOnlyList<ClinicalRecordView>> ListClinicalRecordsByPatientAsync(
         Guid clinic,
@@ -42,7 +44,10 @@ public sealed class ClinicalRecordsRepository(
             await scope.Patients(clinic).AsNoTracking().SingleOrDefaultAsync(x => x.Id == patientId, ct)
             is null
         )
+        {
             throw new NotFoundException();
+        }
+
         var allowed = await ClinicRepositorySupport.AuthorizedHistoryClinicsAsync(
             clinic,
             caller,
@@ -50,7 +55,7 @@ public sealed class ClinicalRecordsRepository(
             directory,
             entitlements,
             ct,
-            clinical: true
+            true
         );
         var query = db
             .ClinicalRecords.AsNoTracking()
@@ -81,7 +86,7 @@ public sealed class ClinicalRecordsRepository(
             directory,
             entitlements,
             ct,
-            clinical: true
+            true
         );
         return await db
             .AppointmentPreIntakes.AsNoTracking()
@@ -118,18 +123,6 @@ public sealed class ClinicalRecordsRepository(
         return record;
     }
 
-    private Task<ClinicalRecordSubmission?> FindClinicalRecordSubmissionAsync(
-        ClinicContext context,
-        string keyHash,
-        CancellationToken ct
-    ) =>
-        db
-            .ClinicalRecordSubmissions.AsNoTracking()
-            .SingleOrDefaultAsync(
-                x => x.ClinicId == context.ClinicId && x.ActorId == context.ActorId && x.KeyHash == keyHash,
-                ct
-            );
-
     public async Task<ClinicalRecord> AddIdempotentClinicalRecordAsync(
         ClinicContext context,
         string keyHash,
@@ -149,18 +142,31 @@ public sealed class ClinicalRecordsRepository(
         if (existing is not null)
         {
             if (existing.RequestHash != requestHash)
+            {
                 throw new ConflictException(ClinicPersistence.ClinicalRecordIdempotencyConflictMessage);
+            }
+
             var replay =
                 await GetClinicalRecordAsync(context.ClinicId, existing.ClinicalRecordId, ct)
                 ?? throw new NotFoundException();
             if (transaction is not null)
+            {
                 await transaction.CommitAsync(ct);
+            }
+
             return replay;
         }
 
         var created = await create();
         db.ClinicalRecordSubmissions.Add(
-            new(context.ClinicId, context.ActorId, keyHash, requestHash, created.Id, clock.GetUtcNow())
+            new ClinicalRecordSubmission(
+                context.ClinicId,
+                context.ActorId,
+                keyHash,
+                requestHash,
+                created.Id,
+                clock.GetUtcNow()
+            )
         );
         db.ClinicalRecords.Add(created);
         ClinicRepositorySupport.Audit(
@@ -178,7 +184,10 @@ public sealed class ClinicalRecordsRepository(
         catch (DbUpdateException ex) when (ClinicPersistence.IsClinicalRecordSubmissionConflict(ex))
         {
             if (transaction is null)
+            {
                 throw new ConflictException(ClinicPersistence.ClinicalRecordIdempotencyConflictMessage);
+            }
+
             await transaction.RollbackAsync(ct);
             db.ChangeTracker.Clear();
             var raced = await FindClinicalRecordSubmissionAsync(context, keyHash, ct);
@@ -187,13 +196,17 @@ public sealed class ClinicalRecordsRepository(
                 return await GetClinicalRecordAsync(context.ClinicId, raced.ClinicalRecordId, ct)
                     ?? throw new NotFoundException();
             }
+
             throw new ConflictException(ClinicPersistence.ClinicalRecordIdempotencyConflictMessage);
         }
 
         var record =
             await GetClinicalRecordAsync(context.ClinicId, created.Id, ct) ?? throw new NotFoundException();
         if (transaction is not null)
+        {
             await transaction.CommitAsync(ct);
+        }
+
         return record;
     }
 
@@ -208,5 +221,19 @@ public sealed class ClinicalRecordsRepository(
         ClinicRepositorySupport.Audit(db, clock, record.ClinicId, actor, "ClinicalRecord.Updated", record.Id);
         await ClinicRepositorySupport.SaveAsync(db, ct);
         return record;
+    }
+
+    private Task<ClinicalRecordSubmission?> FindClinicalRecordSubmissionAsync(
+        ClinicContext context,
+        string keyHash,
+        CancellationToken ct
+    )
+    {
+        return db
+            .ClinicalRecordSubmissions.AsNoTracking()
+            .SingleOrDefaultAsync(
+                x => x.ClinicId == context.ClinicId && x.ActorId == context.ActorId && x.KeyHash == keyHash,
+                ct
+            );
     }
 }

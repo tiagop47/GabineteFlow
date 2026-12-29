@@ -34,6 +34,7 @@ public sealed class OnlineRequestExpiryService(
                 {
                     logger.LogWarning("Falhou a expiração de pedidos online: {ErrorType}", ex.GetType().Name);
                 }
+
                 await Task.Delay(TimeSpan.FromMinutes(1), clock, stoppingToken);
             }
         }

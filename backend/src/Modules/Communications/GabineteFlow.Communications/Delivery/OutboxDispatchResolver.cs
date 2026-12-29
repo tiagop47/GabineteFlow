@@ -47,12 +47,18 @@ internal static class OutboxDispatchResolver
         public static ResolvedRecipient Deny(
             string reason,
             DispatchDenialKind kind = DispatchDenialKind.Rejected
-        ) =>
-            new(
+        )
+        {
+            return new ResolvedRecipient(
                 reason,
-                new RecipientPreferences(false, new(false, false), new(false, false)),
+                new RecipientPreferences(
+                    false,
+                    new ChannelPreferences(false, false),
+                    new ChannelPreferences(false, false)
+                ),
                 DenialKind: kind
             );
+        }
     }
 
     private sealed record BirthdayDateValidation(
@@ -83,8 +89,17 @@ internal static class OutboxDispatchResolver
             .SingleOrDefaultAsync(x => x.ClinicId == message.ClinicId, ct);
         var channel = message.Channel == "sms" ? CommunicationChannel.Sms : CommunicationChannel.Email;
         var sender = ResolveSmsSender(services, settings);
-        DispatchContext Deny(string code, DispatchDenialKind kind = DispatchDenialKind.Rejected) =>
-            new(code, clinic.Name, sender, TimeZone: clinic.TimeZone, DenialKind: kind);
+
+        DispatchContext Deny(string code, DispatchDenialKind kind = DispatchDenialKind.Rejected)
+        {
+            return new DispatchContext(
+                code,
+                clinic.Name,
+                sender,
+                TimeZone: clinic.TimeZone,
+                DenialKind: kind
+            );
+        }
 
         var configDenied = await ValidateChannelConfigurationAsync(
             db,
@@ -96,7 +111,9 @@ internal static class OutboxDispatchResolver
             ct
         );
         if (configDenied is not null)
+        {
             return Deny(configDenied);
+        }
 
         var (licensed, channelLicensed) = await ResolveLicensingAsync(services, message, ct);
         var recipient = await ResolveRecipientAsync(
@@ -110,7 +127,9 @@ internal static class OutboxDispatchResolver
             ct
         );
         if (recipient.Denied is not null)
+        {
             return Deny(recipient.Denied, recipient.DenialKind);
+        }
 
         var decision = EvaluateSendPolicy(
             message,
@@ -123,7 +142,7 @@ internal static class OutboxDispatchResolver
             now
         );
         return decision.Allowed
-            ? new(
+            ? new DispatchContext(
                 null,
                 clinic.Name,
                 sender,
@@ -151,15 +170,23 @@ internal static class OutboxDispatchResolver
         // Without a known recipient record nothing is authorized.
         var recipient = new ResolvedRecipient(
             null,
-            new RecipientPreferences(false, new(false, false), new(false, false))
+            new RecipientPreferences(
+                false,
+                new ChannelPreferences(false, false),
+                new ChannelPreferences(false, false)
+            )
         );
         if (message.AppointmentId is { } appointmentId)
         {
             recipient = await ResolveAppointmentRecipientAsync(db, message, appointmentId, now, ct);
             if (recipient.Denied is not null)
+            {
                 return recipient;
+            }
         }
+
         if (message.MessageType == BirthdaySchedule.MessageType)
+        {
             recipient = await ResolveBirthdayRecipientAsync(
                 services,
                 db,
@@ -170,22 +197,28 @@ internal static class OutboxDispatchResolver
                 channelReady,
                 ct
             );
+        }
+
         return recipient;
     }
 
-    private static string? ResolveSmsSender(IServiceProvider services, CommunicationSettings? settings) =>
-        services.GetService<SmsAccountConfiguration>() is { StoredAccounts: true } accountConfiguration
+    private static string? ResolveSmsSender(IServiceProvider services, CommunicationSettings? settings)
+    {
+        return services.GetService<SmsAccountConfiguration>() is { StoredAccounts: true } accountConfiguration
             ? accountConfiguration["USendit:Sender"]
             : settings?.SmsSender;
+    }
 
     internal const string AutomationDisabledReason = "automação desligada";
 
-    internal static bool UsesAutomationTemplate(OutboxMessage message) =>
-        message.MessageType
+    internal static bool UsesAutomationTemplate(OutboxMessage message)
+    {
+        return message.MessageType
             is AppointmentNotificationPlanner.Confirmation
                 or AppointmentNotificationPlanner.Reminder
                 or AppointmentNotificationPlanner.Reschedule
                 or AppointmentNotificationPlanner.Cancellation;
+    }
 
     internal static bool HasAutomationEnabled(OutboxMessage message, CommunicationSettings settings)
     {
@@ -211,7 +244,10 @@ internal static class OutboxDispatchResolver
     )
     {
         if (settings is null)
+        {
             return "comunicações não configuradas";
+        }
+
         if (
             message.TemplateId is { } templateId
             && !await db.Set<MessageTemplate>()
@@ -224,11 +260,20 @@ internal static class OutboxDispatchResolver
                     ct
                 )
         )
+        {
             return "modelo removido ou desativado";
+        }
+
         if (UsesAutomationTemplate(message) && !HasAutomationEnabled(message, settings))
+        {
             return AutomationDisabledReason;
+        }
+
         if (channelReady && channel == CommunicationChannel.Sms && string.IsNullOrWhiteSpace(sender))
+        {
             return "remetente SMS não configurado";
+        }
+
         return null;
     }
 
@@ -239,7 +284,10 @@ internal static class OutboxDispatchResolver
     )
     {
         if (services.GetService<ICommunicationsLicensing>() is not { } licensing)
+        {
             return (false, false);
+        }
+
         var licensed = await licensing.IsLicensedAsync(message.OrganizationId, ct);
         var channelLicensed = await licensing.IsChannelLicensedAsync(
             message.OrganizationId,
@@ -272,7 +320,9 @@ internal static class OutboxDispatchResolver
             })
             .SingleOrDefaultAsync(ct);
         if (appointment is null)
+        {
             return ResolvedRecipient.Deny("consulta inexistente");
+        }
 
         var retryDeadline = OutboxProcessor.HasMandatorySmsDeadline(message)
             ? appointment.StartsAt
@@ -280,7 +330,9 @@ internal static class OutboxDispatchResolver
         if (
             ValidateAppointmentState(message, appointment.Status, appointment.StartsAt, now) is { } stateError
         )
+        {
             return ResolvedRecipient.Deny(stateError);
+        }
 
         var recipient = await ResolveAppointmentPatientAsync(db, message, appointment.PatientId, ct);
         return recipient with { RetryDeadline = retryDeadline };
@@ -305,7 +357,9 @@ internal static class OutboxDispatchResolver
             })
             .SingleOrDefaultAsync(ct);
         if (patient is null)
+        {
             return ResolvedRecipient.Deny("paciente inexistente");
+        }
 
         var (contactError, currentRecipient) = ResolveAppointmentContact(
             message,
@@ -313,14 +367,22 @@ internal static class OutboxDispatchResolver
             patient.Email
         );
         if (contactError is not null)
+        {
             return ResolvedRecipient.Deny(contactError);
+        }
 
         var granted = await ReadRecipientPreferencesAsync(db, message.OrganizationId, patientId, ct);
         // Notices about the patient's own appointment go unless refused; promotion always needs consent.
         var preferences = new RecipientPreferences(
             !patient.Active || patient.IsAnonymized,
-            new(granted?.TransactionalSmsAllowed ?? true, granted?.PromotionalSmsConsent ?? false),
-            new(granted?.TransactionalEmailAllowed ?? true, granted?.PromotionalEmailConsent ?? false)
+            new ChannelPreferences(
+                granted?.TransactionalSmsAllowed ?? true,
+                granted?.PromotionalSmsConsent ?? false
+            ),
+            new ChannelPreferences(
+                granted?.TransactionalEmailAllowed ?? true,
+                granted?.PromotionalEmailConsent ?? false
+            )
         );
         return new ResolvedRecipient(null, preferences, patientId, currentRecipient);
     }
@@ -333,15 +395,27 @@ internal static class OutboxDispatchResolver
     )
     {
         if (message.MessageType == AppointmentNotificationPlanner.Cancellation)
+        {
             return null;
+        }
+
         if (startsAt <= now || status is AppointmentStatus.Completed or AppointmentStatus.NoShow)
+        {
             return "consulta terminada ou hora da consulta ultrapassada";
+        }
+
         if (status == AppointmentStatus.Cancelled)
+        {
             return "consulta cancelada";
+        }
+
         // Rescheduled after this message was planned (even while it was being processed): its text has the
         // old time. The new time has its own messages.
         if (message.AppointmentStartsAt is { } planned && planned != startsAt)
+        {
             return "consulta reagendada; mensagem do horário antigo não enviada";
+        }
+
         return null;
     }
 
@@ -357,7 +431,10 @@ internal static class OutboxDispatchResolver
             var current =
                 message.Channel == "sms" ? AppointmentNotificationPlanner.InternationalPhone(phone) : email;
             if (string.IsNullOrWhiteSpace(current))
+            {
                 return ("paciente sem contacto utilizável", null);
+            }
+
             // The former contact never receives it; the text does not depend on the contact.
             var changed =
                 RecipientGuard.NormalizeRecipient(message.Channel, current)
@@ -388,7 +465,9 @@ internal static class OutboxDispatchResolver
             now
         );
         if (windowError is not null)
+        {
             return ResolvedRecipient.Deny(windowError);
+        }
 
         var patient = await db.Set<Patient>()
             .AsNoTracking()
@@ -397,7 +476,9 @@ internal static class OutboxDispatchResolver
                 ct
             );
         if (patient is null || !patient.Active || patient.IsAnonymized)
+        {
             return ResolvedRecipient.Deny("paciente inexistente ou inativo");
+        }
 
         var birthDate = await ValidateBirthdayDateAsync(
             services,
@@ -409,7 +490,9 @@ internal static class OutboxDispatchResolver
             ct
         );
         if (birthDate.Error is not null)
+        {
             return ResolvedRecipient.Deny(birthDate.Error, birthDate.DenialKind);
+        }
 
         var recipient = await ResolveBirthdayContactAsync(db, message, patient, ct);
         return recipient with
@@ -429,14 +512,16 @@ internal static class OutboxDispatchResolver
     {
         var (contactError, currentRecipient) = ResolveBirthdayContact(message, patient.Phone);
         if (contactError is not null)
+        {
             return ResolvedRecipient.Deny(contactError);
+        }
 
         var granted = await ReadRecipientPreferencesAsync(db, message.OrganizationId, patient.Id, ct);
         // Its own choice, not the campaign consent: only a recorded birthday refusal stops it.
         var preferences = new RecipientPreferences(
             false,
-            new(false, granted?.BirthdaySmsAllowed ?? true),
-            new(false, false)
+            new ChannelPreferences(false, granted?.BirthdaySmsAllowed ?? true),
+            new ChannelPreferences(false, false)
         );
         return new ResolvedRecipient(null, preferences, patient.Id, currentRecipient);
     }
@@ -446,10 +531,12 @@ internal static class OutboxDispatchResolver
         Guid organizationId,
         Guid patientId,
         CancellationToken ct
-    ) =>
-        db.Set<CommunicationPreferences>()
+    )
+    {
+        return db.Set<CommunicationPreferences>()
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.OrganizationId == organizationId && x.PatientId == patientId, ct);
+    }
 
     private static (string? Error, Guid PatientId, DateOnly Day, DateTimeOffset End) ValidateBirthdayWindow(
         OutboxMessage message,
@@ -464,11 +551,15 @@ internal static class OutboxDispatchResolver
             || message.ExpiresAt is not { } end
             || end <= now
         )
+        {
             return ("aniversário desligado, inválido ou expirado", Guid.Empty, default, default);
+        }
 
         var window = BirthdaySchedule.Window(now, timeZone);
         if (now < window.Noon || end != window.End)
+        {
             return ("fora do dia ou hora do aniversário", Guid.Empty, default, default);
+        }
 
         return (null, birthdayPatient, window.Day, end);
     }
@@ -478,10 +569,11 @@ internal static class OutboxDispatchResolver
         Guid clinicId,
         Guid patientId,
         Guid? birthdayConnectionId
-    ) =>
+    )
+    {
         // If multiple XD links ever exist for the same clinic and patient when BirthdayConnectionId is unset,
         // pick deterministically the most recently verified link (with Id as a stable tie-breaker).
-        links
+        return links
             .Where(x =>
                 x.ClinicId == clinicId
                 && x.PatientId == patientId
@@ -489,6 +581,7 @@ internal static class OutboxDispatchResolver
             )
             .OrderByDescending(x => x.VerifiedAt)
             .ThenByDescending(x => x.Id);
+    }
 
     private static async Task<BirthdayDateValidation> ValidateBirthdayDateAsync(
         IServiceProvider services,
@@ -511,7 +604,10 @@ internal static class OutboxDispatchResolver
         {
             // While the SMS channel is down only the external read can wait.
             if (!channelReady)
-                return new(null, null);
+            {
+                return new BirthdayDateValidation(null, null);
+            }
+
             return await ValidateXdBirthdayAsync(services, link, day, ct);
         }
 
@@ -519,10 +615,16 @@ internal static class OutboxDispatchResolver
             message.BirthdayConnectionId is not null
             || await db.Set<ExternalCustomerReference>().AnyAsync(x => x.PatientId == patient.Id, ct)
         )
-            return new("ligação XD alterada ou noutro gabinete", null);
+        {
+            return new BirthdayDateValidation("ligação XD alterada ou noutro gabinete", null);
+        }
 
         var error = BirthdayDateError(patient.BirthDate, day);
-        return new(error, null, Evidence: error is null ? new(patient.BirthDate, null) : null);
+        return new BirthdayDateValidation(
+            error,
+            null,
+            Evidence: error is null ? new BirthdayEvidence(patient.BirthDate, null) : null
+        );
     }
 
     private static async Task<BirthdayDateValidation> ValidateXdBirthdayAsync(
@@ -533,7 +635,10 @@ internal static class OutboxDispatchResolver
     )
     {
         if (services.GetService<IBirthdaySource>() is not { } birthdaySource)
-            return new("fonte XD indisponível", null);
+        {
+            return new BirthdayDateValidation("fonte XD indisponível", null);
+        }
+
         BirthdaySourceSnapshot snapshot;
         try
         {
@@ -541,30 +646,50 @@ internal static class OutboxDispatchResolver
         }
         catch (XdNotConfiguredException)
         {
-            return new("a ligação XD não está configurada.", null, DispatchDenialKind.FailedBeforeRetry);
+            return new BirthdayDateValidation(
+                "a ligação XD não está configurada.",
+                null,
+                DispatchDenialKind.FailedBeforeRetry
+            );
         }
         catch (XdUnavailableException)
         {
-            return new(null, "Não foi possível confirmar o aniversário no XD; nova tentativa automática.");
+            return new BirthdayDateValidation(
+                null,
+                "Não foi possível confirmar o aniversário no XD; nova tentativa automática."
+            );
         }
+
         if (snapshot.ConnectionId != link.ConnectionId)
-            return new("sem ligação XD atual", null);
+        {
+            return new BirthdayDateValidation("sem ligação XD atual", null);
+        }
+
         var matches = snapshot
             .Customers.Where(x =>
                 string.Equals(x.CustomerKey, link.CustomerKey, StringComparison.OrdinalIgnoreCase)
             )
             .ToArray();
         if (matches.Length != 1 || matches[0].CustomerId != link.CustomerId)
-            return new("identidade XD ausente ou ambígua", null);
+        {
+            return new BirthdayDateValidation("identidade XD ausente ou ambígua", null);
+        }
+
         var birthDate = matches[0].BirthDate;
         var error = BirthdayDateError(birthDate, day);
-        return new(error, null, Evidence: error is null ? new(null, link.Id) : null);
+        return new BirthdayDateValidation(
+            error,
+            null,
+            Evidence: error is null ? new BirthdayEvidence(null, link.Id) : null
+        );
     }
 
-    private static string? BirthdayDateError(DateOnly? birthDate, DateOnly day) =>
-        birthDate is { } date && BirthdaySchedule.Matches(date, day)
+    private static string? BirthdayDateError(DateOnly? birthDate, DateOnly day)
+    {
+        return birthDate is { } date && BirthdaySchedule.Matches(date, day)
             ? null
             : "sem aniversário válido confirmado na origem da ficha";
+    }
 
     private static (string? Error, string? CurrentRecipient) ResolveBirthdayContact(
         OutboxMessage message,
@@ -594,21 +719,22 @@ internal static class OutboxDispatchResolver
         bool channelLicensed,
         RecipientPreferences preferences,
         DateTimeOffset now
-    ) =>
-        CommunicationPolicy.Evaluate(
+    )
+    {
+        return CommunicationPolicy.Evaluate(
             new CommunicationPolicyContext(
                 channel,
                 message.Purpose == "promotional"
                     ? CommunicationPurpose.Promotional
                     : CommunicationPurpose.Transactional,
-                SendingEnabled: true,
-                OrganizationEnabled: true,
+                true,
+                true,
                 licensed,
                 channelLicensed,
                 channelLicensed,
-                Authorized: true,
+                true,
                 settings.ChannelEnabled(channel),
-                HasRecipient: !string.IsNullOrWhiteSpace(message.Recipient),
+                !string.IsNullOrWhiteSpace(message.Recipient),
                 preferences,
                 TimeOnly.FromDateTime(
                     TimeZoneInfo.ConvertTime(now, TimeZoneInfo.FindSystemTimeZoneById(timeZone)).DateTime
@@ -620,4 +746,5 @@ internal static class OutboxDispatchResolver
                     : null
             )
         );
+    }
 }

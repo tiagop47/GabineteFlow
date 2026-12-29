@@ -30,7 +30,10 @@ public sealed class EarlyCompletionTests
     {
         var appointment = Create();
         if (confirmed)
+        {
             appointment.Transition(AppointmentStatus.Confirmed, Start.AddMinutes(-5));
+        }
+
         var version = appointment.Version;
         var now = Start.AddMinutes(12).AddSeconds(30).ToOffset(TimeSpan.FromHours(1));
 

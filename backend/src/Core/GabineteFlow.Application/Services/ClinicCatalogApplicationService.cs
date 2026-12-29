@@ -12,36 +12,57 @@ public sealed class ClinicCatalogApplicationService(IWorkspaceCatalogRepository 
         Guid id,
         UpdateService request,
         CancellationToken ct
-    ) => (await store.UpdateServiceAsync(context, id, request, ct)).ToDto();
+    )
+    {
+        return (await store.UpdateServiceAsync(context, id, request, ct)).ToDto();
+    }
 
     public async Task<ServiceView> SetServiceActiveAsync(
         ClinicContext context,
         Guid id,
         ChangeActive request,
         CancellationToken ct
-    ) => (await store.SetServiceActiveAsync(context, id, request, ct)).ToDto();
+    )
+    {
+        return (await store.SetServiceActiveAsync(context, id, request, ct)).ToDto();
+    }
 
     public async Task<CatalogTypeView> SetCatalogTypeActiveAsync(
         ClinicContext context,
         Guid id,
         ChangeActive request,
         CancellationToken ct
-    ) => ToView(await store.SetCatalogTypeActiveAsync(context, id, request, ct));
+    )
+    {
+        return ToView(await store.SetCatalogTypeActiveAsync(context, id, request, ct));
+    }
 
-    private static CatalogTypeView ToView(CatalogType type) =>
-        new(type.Id, type.Kind, type.Name, type.Version, type.Active, type.Description);
+    private static CatalogTypeView ToView(CatalogType type)
+    {
+        return new CatalogTypeView(
+            type.Id,
+            type.Kind,
+            type.Name,
+            type.Version,
+            type.Active,
+            type.Description
+        );
+    }
 
     public async Task<PractitionerView> UpdatePractitionerAsync(
         ClinicContext context,
         Guid id,
         UpdatePractitioner request,
         CancellationToken ct
-    ) => (await store.UpdatePractitionerAsync(context, id, request, ct)).ToDto();
+    )
+    {
+        return (await store.UpdatePractitionerAsync(context, id, request, ct)).ToDto();
+    }
 
-    public async Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(
-        Guid clinic,
-        CancellationToken ct
-    ) => await store.ListCatalogTypesAsync(clinic, ct);
+    public async Task<IReadOnlyList<CatalogTypeView>> ListCatalogTypesAsync(Guid clinic, CancellationToken ct)
+    {
+        return await store.ListCatalogTypesAsync(clinic, ct);
+    }
 
     public async Task<CatalogTypeView> CreateCatalogTypeAsync(
         ClinicContext context,
@@ -87,11 +108,16 @@ public sealed class ClinicCatalogApplicationService(IWorkspaceCatalogRepository 
         return practitioner.ToDto();
     }
 
-    public async Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct) =>
-        await store.ListServicesAsync(clinic, ct);
+    public async Task<IReadOnlyList<ServiceView>> ListServicesAsync(Guid clinic, CancellationToken ct)
+    {
+        return await store.ListServicesAsync(clinic, ct);
+    }
 
     public async Task<IReadOnlyList<PractitionerView>> ListPractitionersAsync(
         Guid clinic,
         CancellationToken ct
-    ) => await store.ListPractitionersAsync(clinic, ct);
+    )
+    {
+        return await store.ListPractitionersAsync(clinic, ct);
+    }
 }

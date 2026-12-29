@@ -1,7 +1,6 @@
 using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -21,20 +20,24 @@ public sealed class ServicesController(IWorkspaceCatalogApplicationService servi
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
         [FromQuery] string? status = null
-    ) => Ok(await service.ServicesPageAsync(context.ClinicId, query, page, pageSize, status, ct));
+    )
+    {
+        return Ok(await service.ServicesPageAsync(context.ClinicId, query, page, pageSize, status, ct));
+    }
 
     [HttpGet]
     [EmployeeAccess(EmployeeOperation.Read)]
-    public async Task<ActionResult<IReadOnlyList<ServiceView>>> List(CancellationToken ct) =>
-        Ok(await service.ListServicesAsync(context.ClinicId, ct));
+    public async Task<ActionResult<IReadOnlyList<ServiceView>>> List(CancellationToken ct)
+    {
+        return Ok(await service.ListServicesAsync(context.ClinicId, ct));
+    }
 
     [HttpPut("{id:guid}")]
     [Authorize(Policy = "Admin")]
-    public async Task<ActionResult<ServiceView>> Update(
-        Guid id,
-        UpdateService request,
-        CancellationToken ct
-    ) => Ok(await service.UpdateServiceAsync(context, id, request, ct));
+    public async Task<ActionResult<ServiceView>> Update(Guid id, UpdateService request, CancellationToken ct)
+    {
+        return Ok(await service.UpdateServiceAsync(context, id, request, ct));
+    }
 
     [HttpPut("{id:guid}/active")]
     [Authorize(Policy = "Admin")]
@@ -42,7 +45,10 @@ public sealed class ServicesController(IWorkspaceCatalogApplicationService servi
         Guid id,
         ChangeActive request,
         CancellationToken ct
-    ) => Ok(await service.SetServiceActiveAsync(context, id, request, ct));
+    )
+    {
+        return Ok(await service.SetServiceActiveAsync(context, id, request, ct));
+    }
 
     [HttpPost]
     [Authorize(Policy = "Admin")]

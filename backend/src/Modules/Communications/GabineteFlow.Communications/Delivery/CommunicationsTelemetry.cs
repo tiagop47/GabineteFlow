@@ -13,7 +13,7 @@ internal static class CommunicationsTelemetry
 
     public static readonly Counter<long> DispatchAttempts = Meter.CreateCounter<long>(
         "gabineteflow.communications.outbox.dispatched",
-        unit: "{message}",
-        description: "Outbox dispatch attempts, including failed or uncertain provider outcomes."
+        "{message}",
+        "Outbox dispatch attempts, including failed or uncertain provider outcomes."
     );
 }

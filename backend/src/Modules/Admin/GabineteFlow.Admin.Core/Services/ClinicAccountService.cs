@@ -31,7 +31,10 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
             .ToListAsync(ct);
         var ids = leaders.Concat(members).Distinct().ToArray();
         if (ids.Length == 0)
+        {
             return [];
+        }
+
         var now = clock.GetUtcNow();
         var rows = await db
             .Accounts.AsNoTracking()
@@ -67,9 +70,12 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
             name.Length is < 3 or > 100
             || !name.All(c => char.IsAsciiLetterOrDigit(c) || "-._@+".Contains(c))
         )
+        {
             throw new AdminDomainException(
                 "O utilizador do líder deve ter 3 a 100 caracteres: letras sem acentos, números e - . _ @ +"
             );
+        }
+
         await using var ownTransaction = db.Database.CurrentTransaction is null
             ? await db.Database.BeginTransactionAsync(ct)
             : null;
@@ -80,7 +86,10 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
                 .SingleOrDefaultAsync(ct)
             ?? throw new AdminNotFoundException("Organização não encontrada.");
         if (await db.OrganizationLeaders.AnyAsync(x => x.OrganizationId == organizationId && x.Active, ct))
+        {
             throw new AdminConflictException("Esta empresa já tem líder.");
+        }
+
         // Identity requires a home establishment; the oldest active one is the organization's first.
         var home =
             await db
@@ -91,7 +100,9 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
             ?? throw new AdminConflictException("A empresa não tem nenhum gabinete ativo.");
         var normalized = name.ToUpperInvariant();
         if (await db.Accounts.AnyAsync(x => x.NormalizedUserName == normalized, ct))
+        {
             throw new AdminConflictException("Esse utilizador já existe. Escolha outro.");
+        }
 
         var userId = Guid.NewGuid().ToString();
         var temporary = PasswordPolicy.GenerateTemporary();
@@ -119,9 +130,9 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
         );
         // The account exists before the leader row that points at it.
         await db.SaveChangesAsync(ct);
-        db.OrganizationLeaders.Add(new(organizationId, userId));
+        db.OrganizationLeaders.Add(new OrganizationLeader(organizationId, userId));
         db.CommercialAuditEntries.Add(
-            new(
+            new CommercialAuditEntry(
                 Guid.NewGuid(),
                 actorId,
                 "Organization.LeaderProvisioned",
@@ -133,7 +144,10 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
         );
         await db.SaveChangesAsync(ct);
         if (ownTransaction is not null)
+        {
             await ownTransaction.CommitAsync(ct);
+        }
+
         return (name, temporary);
     }
 
@@ -160,9 +174,13 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
         user.AccessFailedCount = 0;
         // A long lockout is a deactivation by the leader: keep it. Only the failed-attempt lockout is lifted.
         if (user.LockoutEnd is not { } end || end <= clock.GetUtcNow().AddDays(1))
+        {
             user.LockoutEnd = null;
+        }
+
         var claim = PasswordPolicy.MustChangeClaim;
         if (!await db.AccountClaims.AnyAsync(x => x.UserId == userId && x.ClaimType == claim, ct))
+        {
             db.AccountClaims.Add(
                 new PlatformAccountClaim
                 {
@@ -171,8 +189,10 @@ public sealed class ClinicAccountService(AdminDbContext db, TimeProvider clock)
                     ClaimValue = "1",
                 }
             );
+        }
+
         db.CommercialAuditEntries.Add(
-            new(
+            new CommercialAuditEntry(
                 Guid.NewGuid(),
                 actorId,
                 "Organization.AccountPasswordReset",

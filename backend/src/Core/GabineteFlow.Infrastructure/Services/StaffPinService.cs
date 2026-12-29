@@ -27,13 +27,19 @@ public sealed class StaffPinService(
     )
     {
         if (!StaffPinCredential.IsValidFormat(request.Pin))
+        {
             throw new DomainException("O PIN deve ter entre 4 e 8 algarismos.");
+        }
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // The staff lock also serializes with member deactivation, so the Active check cannot go stale.
         await StaffConcurrency.LockAsync(db, tenant.OrganizationId, staffMemberId, ct);
         var member = await RequirePinManagerAsync(tenant, staffMemberId, ct);
         if (!member.Active)
+        {
             throw new NotFoundException();
+        }
+
         await RequirePinRoleAsync(tenant, member.UserId, ct);
         var now = clock.GetUtcNow();
         var credential = await db
@@ -46,38 +52,14 @@ public sealed class StaffPinService(
             credential = new StaffPinCredential(tenant.OrganizationId, staffMemberId);
             db.StaffPinCredentials.Add(credential);
         }
+
         credential.Set(PinHasher.HashPassword(credential, request.Pin!), tenant.UserId, now);
-        db.AuditEntries.Add(new(tenant.EstablishmentId, tenant.UserId, "StaffPin.Set", staffMemberId, now));
+        db.AuditEntries.Add(
+            new AuditEntry(tenant.EstablishmentId, tenant.UserId, "StaffPin.Set", staffMemberId, now)
+        );
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
-
-    private async Task RequirePinRoleAsync(
-        EstablishmentExecutionContext tenant,
-        string userId,
-        CancellationToken ct
-    )
-    {
-        // PINs belong to the company, so a leader can manage someone with an exit role in another gabinete.
-        if (userId == tenant.UserId)
-        {
-            if (CanUsePin(tenant))
-                return;
-        }
-        else
-        {
-            var workspaces = await access.ResolveAllAsync(userId, ct);
-            if (
-                workspaces.Any(workspace =>
-                    workspace.OrganizationId == tenant.OrganizationId && CanUsePin(workspace)
-                )
-            )
-                return;
-        }
-        throw new UnauthorizedAccessException("SigningPinRoleRequired");
-    }
-
-    private static bool CanUsePin(EstablishmentExecutionContext context) => SigningPolicy.CanUsePin(context);
 
     public async Task RemovePinAsync(
         EstablishmentExecutionContext tenant,
@@ -94,13 +76,57 @@ public sealed class StaffPinService(
             )
             .SingleOrDefaultAsync(ct);
         if (credential is null)
+        {
             return;
+        }
+
         db.StaffPinCredentials.Remove(credential);
         db.AuditEntries.Add(
-            new(tenant.EstablishmentId, tenant.UserId, "StaffPin.Removed", staffMemberId, clock.GetUtcNow())
+            new AuditEntry(
+                tenant.EstablishmentId,
+                tenant.UserId,
+                "StaffPin.Removed",
+                staffMemberId,
+                clock.GetUtcNow()
+            )
         );
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+    }
+
+    private async Task RequirePinRoleAsync(
+        EstablishmentExecutionContext tenant,
+        string userId,
+        CancellationToken ct
+    )
+    {
+        // PINs belong to the company, so a leader can manage someone with an exit role in another gabinete.
+        if (userId == tenant.UserId)
+        {
+            if (CanUsePin(tenant))
+            {
+                return;
+            }
+        }
+        else
+        {
+            var workspaces = await access.ResolveAllAsync(userId, ct);
+            if (
+                workspaces.Any(workspace =>
+                    workspace.OrganizationId == tenant.OrganizationId && CanUsePin(workspace)
+                )
+            )
+            {
+                return;
+            }
+        }
+
+        throw new UnauthorizedAccessException("SigningPinRoleRequired");
+    }
+
+    private static bool CanUsePin(EstablishmentExecutionContext context)
+    {
+        return SigningPolicy.CanUsePin(context);
     }
 
     /// <summary>The leader manages every PIN of the organization; any other member only their own.</summary>

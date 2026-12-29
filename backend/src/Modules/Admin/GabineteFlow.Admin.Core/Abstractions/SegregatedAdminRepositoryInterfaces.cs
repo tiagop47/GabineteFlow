@@ -7,11 +7,13 @@ namespace GabineteFlow.Admin.Core.Abstractions;
 public interface IAdminOrganizationRepository
 {
     Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct);
+
     Task<EstablishmentView?> GetEstablishmentViewAsync(
         Guid organizationId,
         Guid establishmentId,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct);
     Task<Organization?> GetOrganizationAsync(Guid id, CancellationToken ct);
     Task AddOrganizationAsync(Organization org, CancellationToken ct);
@@ -43,27 +45,37 @@ public interface IAdminAuthorizationRepository
         Guid? establishmentId,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(CancellationToken ct);
+
     Task<IReadOnlyList<AuthorizedEstablishment>> ListAuthorizedEstablishmentsAsync(
         string userId,
         Guid organizationId,
         CancellationToken ct
     );
+
     Task<AuthorizationSubscription?> GetAuthorizationSubscriptionAsync(
         Guid organizationId,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<string>> ListAuthorizationModulesAsync(Guid subscriptionId, CancellationToken ct);
-    Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(string userId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<Establishment>>([]);
+
+    Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(string userId, CancellationToken ct)
+    {
+        return Task.FromResult<IReadOnlyList<Establishment>>([]);
+    }
+
     Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByOrganizationAsync(
         Guid organizationId,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<EstablishmentAccess>> ListUserAccessesByEstablishmentAsync(
         Guid establishmentId,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<EstablishmentAccess>> ListActiveUserAccessesAsync(string userId, CancellationToken ct);
     Task<EstablishmentAccess?> GetUserAccessAsync(Guid establishmentId, string userId, CancellationToken ct);
     Task<int> CountDistinctActiveUsersInOrganizationAsync(Guid organizationId, CancellationToken ct);
@@ -75,6 +87,7 @@ public interface IAdminAuthorizationRepository
 public interface IAdminAuditRepository
 {
     Task AddAuditEntryAsync(CommercialAuditEntry audit, CancellationToken ct);
+
     Task<IReadOnlyList<CommercialAuditView>> ListAuditEntriesAsync(
         Guid? targetId,
         int limit,
@@ -89,34 +102,42 @@ public interface IAdminIntegrationRepository
         Guid organizationId,
         CancellationToken ct
     );
+
     Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct);
     Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct);
     Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct);
+
     Task<IReadOnlyList<Guid>> CloseUnknownSmsWithoutResendAsync(
         Guid organizationId,
         DateTimeOffset closedAt,
         Guid[] reviewedIds,
         CancellationToken ct
     );
+
     Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
         Guid establishmentId,
         CancellationToken ct
     );
+
     Task AddIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct);
     Task UpdateIntegrationConnectionAsync(IntegrationConnection connection, CancellationToken ct);
     Task DeleteIntegrationConnectionAsync(Guid id, CancellationToken ct);
+
     Task<IReadOnlyList<IntegrationEstablishmentView>> ListIntegrationEstablishmentsAsync(
         IReadOnlyCollection<Guid> integrationIds,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<EstablishmentOwnerView>> ListEstablishmentOwnersAsync(
         IReadOnlyCollection<Guid> establishmentIds,
         CancellationToken ct
     );
+
     Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
         Guid integrationId,
         CancellationToken ct
     );
+
     Task SetEstablishmentIntegrationsAsync(
         Guid integrationId,
         IEnumerable<Guid> establishmentIds,
@@ -137,11 +158,13 @@ public interface IAdminTelemetryRepository
     Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(
         CancellationToken ct
     );
+
     Task<IReadOnlyList<DailyMetricPointView>> GetRealDailyTelemetryPointsAsync(
         Guid? organizationId,
         int days,
         CancellationToken ct
     );
+
     Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(
         DateTimeOffset now,
         CancellationToken ct

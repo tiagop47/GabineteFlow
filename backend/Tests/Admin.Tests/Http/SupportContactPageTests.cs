@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Admin.Api.Controllers;
+using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Tests.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +20,7 @@ public sealed class SupportContactPageTests(AdminApiFixture factory) : IClassFix
         var application = scope.ServiceProvider.GetRequiredService<AdminApplicationService>();
         await application.CreateOrganizationAsync(
             "test-owner",
-            new("Empresa de teste", null, null, null, null),
+            new CreateOrganizationRequest("Empresa de teste", null, null, null, null),
             default
         );
 
@@ -85,7 +86,9 @@ public sealed class SupportContactPageTests(AdminApiFixture factory) : IClassFix
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         var html = await saved.Content.ReadAsStringAsync();
         foreach (var value in new[] { name, "+351210000000", "+351910000000", email, schedule })
+        {
             Assert.Contains($"value=\"{value}\"", WebUtility.HtmlDecode(html));
+        }
 
         using var stale = await Post(client, token, 1, name, phone, whatsapp, email, schedule);
         Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
@@ -101,10 +104,12 @@ public sealed class SupportContactPageTests(AdminApiFixture factory) : IClassFix
         Assert.All(audit, entry => Assert.DoesNotContain(email, entry.Details ?? ""));
     }
 
-    private static async Task<string> Csrf(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>("/admin/api/auth/csrf"))
+    private static async Task<string> Csrf(HttpClient client)
+    {
+        return (await client.GetFromJsonAsync<JsonElement>("/admin/api/auth/csrf"))
             .GetProperty("token")
             .GetString()!;
+    }
 
     private static async Task<HttpResponseMessage> Post(
         HttpClient client,

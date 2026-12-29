@@ -25,7 +25,7 @@ public sealed class OnlineBookingPublicCatalogService(
     {
         var settings = await Settings(target, ct);
         var (name, zone) = await catalog.GetClinicAsync(target.ClinicId, ct);
-        return new(
+        return new PublicBookingPage(
             name,
             zone,
             settings.Intro,
@@ -38,8 +38,10 @@ public sealed class OnlineBookingPublicCatalogService(
         );
     }
 
-    /// <summary>Public homepage. Hidden sections are dropped here, on the server, so the client never receives them.
-    /// Lists reuse the booking page selection (published active services, bookable practitioners).</summary>
+    /// <summary>
+    ///     Public homepage. Hidden sections are dropped here, on the server, so the client never receives them.
+    ///     Lists reuse the booking page selection (published active services, bookable practitioners).
+    /// </summary>
     public async Task<PublicHomePage> GetHomeAsync(
         PublicBookingTarget target,
         string slug,
@@ -59,7 +61,7 @@ public sealed class OnlineBookingPublicCatalogService(
         );
         var hasContacts = contacts != new PublicHomeContacts(null, null, null, null, null, null);
         var bookingPaused = !home.BookingEnabled;
-        return new(
+        return new PublicHomePage(
             home.ClinicName,
             slug,
             home.TimeZone,
@@ -69,11 +71,9 @@ public sealed class OnlineBookingPublicCatalogService(
             profile.ShowContacts && hasContacts ? contacts : null,
             profile.Highlights.ToArray(),
             profile.ShowServices
-                ? (
-                    profile.ShowPrices
-                        ? home.Services
-                        : home.Services.Select(s => s with { Price = null }).ToList()
-                )
+                ? profile.ShowPrices
+                    ? home.Services
+                    : home.Services.Select(s => s with { Price = null }).ToList()
                 : [],
             profile.ShowTeam ? home.Team : [],
             profile.ShowEquipment
@@ -99,7 +99,7 @@ public sealed class OnlineBookingPublicCatalogService(
     public async Task<PublicBookingPrivacy> GetPrivacyAsync(PublicBookingTarget target, CancellationToken ct)
     {
         var settings = await PublicAccessSettings(target, ct);
-        return new(settings.PrivacyNotice);
+        return new PublicBookingPrivacy(settings.PrivacyNotice);
     }
 
     public async Task<bool> IsPublicPractitionerPhotoVisibleAsync(
@@ -135,9 +135,15 @@ public sealed class OnlineBookingPublicCatalogService(
     {
         var settings = await Settings(target, ct);
         if (!settings.ServiceIds.Contains(serviceId))
+        {
             throw new NotFoundException();
+        }
+
         if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var day))
+        {
             throw new DomainException("Indique a data no formato AAAA-MM-DD.");
+        }
+
         var (_, zone) = await catalog.GetClinicAsync(target.ClinicId, ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
         var (dayStart, dayEnd) = OnlineBookingSlotHelper.DayBounds(day, tz);
@@ -145,12 +151,18 @@ public sealed class OnlineBookingPublicCatalogService(
         var from = dayStart > earliest ? dayStart : earliest;
         var to = dayEnd < latest ? dayEnd : latest;
         if (to <= from)
+        {
             return [];
+        }
+
         var practitioners = (await configuration.ListBookablePractitionersAsync(target.ClinicId, ct))
             .Where(p => practitionerId is null || p.Id == practitionerId)
             .ToList();
         if (practitionerId is not null && practitioners.Count == 0)
+        {
             throw new NotFoundException();
+        }
+
         var services = await configuration.ListServicesAsync(target.ClinicId, [serviceId], ct);
         var equipmentId = services.FirstOrDefault()?.EquipmentId;
         var alignedFrom = OnlineBookingSlotHelper
@@ -158,7 +170,10 @@ public sealed class OnlineBookingPublicCatalogService(
             .ToUniversalTime();
         var toUtc = to.ToUniversalTime();
         if (toUtc <= alignedFrom)
+        {
             return [];
+        }
+
         var found = await slots.SearchManyAsync(
             target.ClinicId,
             practitioners.Select(p => p.Id).ToArray(),
@@ -184,9 +199,11 @@ public sealed class OnlineBookingPublicCatalogService(
             .ToList();
     }
 
-    /// <summary>Estimated next free start within the next 7 civil days per published machine, with the same
-    /// published hours, notice window and occupancy rules as the public slot search. Searches in batch using
-    /// each machine's shortest published service. Online requests still need confirmation.</summary>
+    /// <summary>
+    ///     Estimated next free start within the next 7 civil days per published machine, with the same
+    ///     published hours, notice window and occupancy rules as the public slot search. Searches in batch using
+    ///     each machine's shortest published service. Online requests still need confirmation.
+    /// </summary>
     public async Task<IReadOnlyList<PublicEquipmentAvailability>> GetEquipmentAvailabilityAsync(
         PublicBookingTarget target,
         CancellationToken ct
@@ -195,7 +212,10 @@ public sealed class OnlineBookingPublicCatalogService(
         var settings = await Settings(target, ct);
         var machines = await catalog.ListPublishedEquipmentStateAsync(target.ClinicId, ct);
         if (machines.Count == 0)
+        {
             return [];
+        }
+
         var (_, zone) = await catalog.GetClinicAsync(target.ClinicId, ct);
         var tz = TimeZoneInfo.FindSystemTimeZoneById(zone);
         var now = clock.GetUtcNow();
@@ -228,9 +248,12 @@ public sealed class OnlineBookingPublicCatalogService(
                     !machine.InMaintenance
                     && shortestServiceByMachine.TryGetValue(machine.EquipmentId, out var service)
                 )
+                {
                     servicesToSearch.Add(service);
+                }
             }
         }
+
         var firstByService = await FindFirstSlotsAsync(
             target.ClinicId,
             practitioners,
@@ -253,8 +276,10 @@ public sealed class OnlineBookingPublicCatalogService(
                 next = slotStart;
                 serviceId = service.Id;
             }
+
             result.Add(machine with { NextFreeStartsAtUtc = next, ServiceId = serviceId });
         }
+
         return result;
     }
 
@@ -273,17 +298,25 @@ public sealed class OnlineBookingPublicCatalogService(
             .Where(s => from.AddMinutes(s.DurationMinutes) <= to)
             .ToList();
         if (practitioners.Length == 0 || pending.Count == 0)
+        {
             return firstByService;
+        }
 
         var cursor = from;
         while (pending.Count > 0)
         {
             var eligible = pending.Where(s => cursor.AddMinutes(s.DurationMinutes) <= to).ToList();
             if (eligible.Count == 0)
+            {
                 break;
+            }
+
             var chunkEnd = cursor.AddDays(7);
             if (chunkEnd > to)
+            {
                 chunkEnd = to;
+            }
+
             var found = await slots.FirstByServiceAsync(
                 clinicId,
                 practitioners,
@@ -294,19 +327,29 @@ public sealed class OnlineBookingPublicCatalogService(
                 ct
             );
             foreach (var (serviceId, slot) in found)
+            {
                 firstByService[serviceId] = slot.StartsAt;
+            }
+
             pending.RemoveAll(s => found.ContainsKey(s.Id));
             if (pending.Count == 0 || chunkEnd >= to)
+            {
                 break;
+            }
+
             var maxDuration = pending.Max(s => s.DurationMinutes);
             var nextCursor = OnlineBookingSlotHelper.Align(
                 chunkEnd.AddMinutes(-maxDuration),
                 OnlineBookingService.StepMinutes
             );
             if (nextCursor <= cursor)
+            {
                 break;
+            }
+
             cursor = nextCursor;
         }
+
         return firstByService;
     }
 
@@ -341,14 +384,6 @@ public sealed class OnlineBookingPublicCatalogService(
         );
     }
 
-    private sealed record PreparedSubmission(
-        string Name,
-        string Phone,
-        string? Email,
-        DateTimeOffset Start,
-        Guid PractitionerId
-    );
-
     private async Task<PreparedSubmission> PrepareSubmissionAsync(
         PublicBookingTarget target,
         OnlineBookingRequest request,
@@ -356,23 +391,37 @@ public sealed class OnlineBookingPublicCatalogService(
     )
     {
         if (!string.IsNullOrEmpty(request.Website))
+        {
             throw new DomainException("Pedido inválido.");
+        }
+
         if (!request.Consent)
+        {
             throw new DomainException(
                 "Aceite o tratamento dos seus dados para o gabinete o poder contactar."
             );
+        }
+
         var name = Rules.Text(request.Name, 100, "Nome");
         if (name.Length < 3)
+        {
             throw new DomainException("Indique o nome completo.");
+        }
+
         var phone = OnlineBookingService.NormalizePhone(request.Phone);
         var email = Rules.Email(request.Email);
         var settings = await Settings(target, ct);
         if (!settings.ServiceIds.Contains(request.ServiceId))
+        {
             throw new NotFoundException();
+        }
+
         var start = AppointmentApplication.ParseInstant(request.StartsAt);
         var (earliest, latest) = OnlineBookingSlotHelper.Window(settings, clock.GetUtcNow());
         if (start < earliest || start > latest)
+        {
             throw new DomainException("Esse horário já não está disponível para marcação online.");
+        }
 
         // Slot search runs outside the clinic-wide public-booking lock so slow searches do not block other visitors.
         var practitionerId = await RequireFreePractitionerAsync(
@@ -382,7 +431,7 @@ public sealed class OnlineBookingPublicCatalogService(
             start,
             ct
         );
-        return new(name, phone, email, start, practitionerId);
+        return new PreparedSubmission(name, phone, email, start, practitionerId);
     }
 
     // Only a slot the page would offer is accepted: inside working hours and free for that practitioner.
@@ -421,18 +470,26 @@ public sealed class OnlineBookingPublicCatalogService(
     {
         var settings = await Settings(target, ct);
         if (!settings.ServiceIds.Contains(request.ServiceId))
+        {
             throw new NotFoundException();
+        }
+
         var now = clock.GetUtcNow();
         var (earliest, latest) = OnlineBookingSlotHelper.Window(settings, clock.GetUtcNow());
         if (prepared.Start < earliest || prepared.Start > latest)
+        {
             throw new DomainException("Esse horário já não está disponível para marcação online.");
+        }
+
         if (
             await catalog.CountPendingByPhoneAsync(target.ClinicId, prepared.Phone, now, ct)
             >= OnlineBookingService.MaxPendingPerPhone
         )
+        {
             throw new ConflictException(
                 "Já tem pedidos à espera de confirmação. O gabinete vai contactá-lo."
             );
+        }
 
         // Fast pre-check under clinic-schedule before creating the unverified patient; ScheduleAsync
         // revalidates the slot again once practitioner, service, equipment and staff locks are held.
@@ -464,11 +521,11 @@ public sealed class OnlineBookingPublicCatalogService(
             ),
             $"{key}:{prepared.PractitionerId:N}",
             ct,
-            onlineRequest: true,
-            portalOwnerId: portalOwnerId
+            true,
+            portalOwnerId
         );
         var view = created.Appointment;
-        return new(
+        return new OnlineBookingReceipt(
             view.Id.ToString("N")[..8].ToUpperInvariant(),
             view.StartsAt,
             view.EndsAt,
@@ -477,10 +534,12 @@ public sealed class OnlineBookingPublicCatalogService(
         );
     }
 
-    private async Task<OnlineBookingSettings> Settings(PublicBookingTarget target, CancellationToken ct) =>
-        await configuration.GetSettingsAsync(target.ClinicId, ct) is { Enabled: true } settings
+    private async Task<OnlineBookingSettings> Settings(PublicBookingTarget target, CancellationToken ct)
+    {
+        return await configuration.GetSettingsAsync(target.ClinicId, ct) is { Enabled: true } settings
             ? settings
             : throw new NotFoundException();
+    }
 
     private async Task<OnlineBookingSettings> PublicAccessSettings(
         PublicBookingTarget target,
@@ -489,13 +548,27 @@ public sealed class OnlineBookingPublicCatalogService(
     {
         var settings = await configuration.GetSettingsAsync(target.ClinicId, ct);
         if (settings is null)
+        {
             throw new NotFoundException();
+        }
+
         if (!settings.Enabled)
         {
             var profile = await configuration.GetProfileAsync(target.ClinicId, ct);
             if (profile?.PagePublished != true)
+            {
                 throw new NotFoundException();
+            }
         }
+
         return settings;
     }
+
+    private sealed record PreparedSubmission(
+        string Name,
+        string Phone,
+        string? Email,
+        DateTimeOffset Start,
+        Guid PractitionerId
+    );
 }

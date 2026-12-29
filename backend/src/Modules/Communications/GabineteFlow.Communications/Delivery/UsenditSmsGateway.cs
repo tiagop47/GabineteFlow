@@ -22,7 +22,10 @@ internal sealed class UsenditSmsGateway(
     public async Task<GatewayResult> SendAsync(SmsSubmission message, CancellationToken ct)
     {
         if (Credentials() is not { } account)
-            return new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_not_configured");
+        {
+            return new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_not_configured");
+        }
+
         var msisdn = message.Recipient.TrimStart('+');
         var form = new Dictionary<string, string>
         {
@@ -46,7 +49,10 @@ internal sealed class UsenditSmsGateway(
         };
         var (outcome, body) = await PostAsync("SendMessage", form, ct);
         if (outcome is not null)
+        {
             return outcome;
+        }
+
         return Interpret(ParseQueryStringResult(body!));
     }
 
@@ -54,7 +60,10 @@ internal sealed class UsenditSmsGateway(
     public async Task<(int? Credits, string? Error)> ReadBalanceAsync(CancellationToken ct)
     {
         if (Credentials() is not { } account)
+        {
             return (null, "usendit_not_configured");
+        }
+
         var (outcome, body) = await PostAsync(
             "AuthenticateUser",
             new Dictionary<string, string>
@@ -65,14 +74,20 @@ internal sealed class UsenditSmsGateway(
             ct
         );
         if (outcome is not null)
+        {
             return (null, outcome.ErrorCode ?? "usendit_unavailable");
+        }
+
         try
         {
             var xml = XDocument.Parse(body!);
             var state = xml.Descendants()
                 .SingleOrDefault(x => x.Name.LocalName == "AuthenticateResultStatus");
             if (state?.Value.Trim() is not ("0" or "SUCCESS"))
+            {
                 return (null, "usendit_authentication_refused");
+            }
+
             var credits = xml.Descendants().SingleOrDefault(x => x.Name.LocalName == "UserCredits");
             return int.TryParse(
                 credits?.Value,
@@ -92,7 +107,10 @@ internal sealed class UsenditSmsGateway(
     public async Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct)
     {
         if (Credentials() is not { } account)
-            return new(DeliveryOutcome.Unknown, ErrorCode: "usendit_not_configured");
+        {
+            return new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_not_configured");
+        }
+
         var (outcome, body) = await PostAsync(
             "GetPartnerEvents",
             new Dictionary<string, string>
@@ -105,14 +123,20 @@ internal sealed class UsenditSmsGateway(
         );
         // Reconciliation never sends: anything short of a clear answer stays unknown.
         if (outcome is not null)
-            return new(DeliveryOutcome.Unknown, ErrorCode: outcome.ErrorCode);
+        {
+            return new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: outcome.ErrorCode);
+        }
+
         try
         {
             var root = XDocument.Parse(body!).Root!;
-            XNamespace ns = root.Name.Namespace;
+            var ns = root.Name.Namespace;
             var status = root.Element(ns + "PartnerEventsStatus")?.Value;
             if (status is not ("SUCCESS" or "SCHEDULE_OK" or "0"))
-                return new(DeliveryOutcome.Unknown, ErrorCode: "usendit_unknown_status");
+            {
+                return new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_unknown_status");
+            }
+
             var events = root.Descendants(ns + "PartnerEvent")
                 .Where(x => x.Element(ns + "PartnerEventId")?.Value == messageId.ToString("N"))
                 .Select(x => x.Element(ns + "EventId")?.Value)
@@ -121,12 +145,12 @@ internal sealed class UsenditSmsGateway(
             // may still be processed and promises no immediate consistency of this search. It stays unknown,
             // with its credits reserved, until an event appears or someone reviews it.
             return events.Count > 0
-                ? new(DeliveryOutcome.Accepted, MessageId: "event:" + events[0])
-                : new(DeliveryOutcome.Unknown, ErrorCode: "usendit_no_event_yet");
+                ? new GatewayResult(DeliveryOutcome.Accepted, "event:" + events[0])
+                : new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_no_event_yet");
         }
         catch (System.Xml.XmlException)
         {
-            return new(DeliveryOutcome.Unknown, ErrorCode: "usendit_unreadable_response");
+            return new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_unreadable_response");
         }
     }
 
@@ -144,7 +168,7 @@ internal sealed class UsenditSmsGateway(
         result.TryGetValue("MsgGuid", out var guid);
         return schedule switch
         {
-            "SCHEDULE_OK" or "0" when item is "SCHEDULED" or "0" => new(
+            "SCHEDULE_OK" or "0" when item is "SCHEDULED" or "0" => new GatewayResult(
                 DeliveryOutcome.Accepted,
                 string.IsNullOrWhiteSpace(guid) ? null : guid,
                 null,
@@ -159,14 +183,15 @@ internal sealed class UsenditSmsGateway(
                         or "SENDER_EXCEEDS_MAX_LENGTH"
                         or "8"
                         or "SENDER_NOT_ALLOWED"
-                        or "9" => new(
+                        or "9" => new GatewayResult(
                 DeliveryOutcome.Rejected,
                 ErrorCode: "usendit_" + item.ToLowerInvariant()
             ),
-            "USER_UNKNOWN" or "2" or "USER_NOT_ALLOWED" or "4" or "INSUFFICIENT_CREDITS" or "5" => new(
-                DeliveryOutcome.Rejected,
-                ErrorCode: "usendit_" + schedule.ToLowerInvariant()
-            ),
+            "USER_UNKNOWN" or "2" or "USER_NOT_ALLOWED" or "4" or "INSUFFICIENT_CREDITS" or "5" =>
+                new GatewayResult(
+                    DeliveryOutcome.Rejected,
+                    ErrorCode: "usendit_" + schedule.ToLowerInvariant()
+                ),
             // The provider answered that the schedule failed internally; whether a partial schedule exists is
             // not stated, so it is reconciled before anything else.
             "INTERNAL_CONFIGURATION_ERROR"
@@ -175,11 +200,11 @@ internal sealed class UsenditSmsGateway(
             or "10"
             or "SCHEDULE_ERROR"
             or "11"
-            or null => new(
+            or null => new GatewayResult(
                 DeliveryOutcome.Unknown,
                 ErrorCode: "usendit_" + (schedule ?? "unreadable_response").ToLowerInvariant()
             ),
-            _ => new(DeliveryOutcome.Unknown, ErrorCode: "usendit_unknown_status"),
+            _ => new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_unknown_status"),
         };
     }
 
@@ -198,15 +223,18 @@ internal sealed class UsenditSmsGateway(
                 return new Dictionary<string, string>();
             }
         }
+
         return QueryHelpers
             .ParseQuery(text.StartsWith('?') ? text : "?" + text)
             .ToDictionary(x => x.Key, x => x.Value.ToString(), StringComparer.OrdinalIgnoreCase);
     }
 
-    private static string? Code(IReadOnlyDictionary<string, string> result, string key) =>
-        result.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
+    private static string? Code(IReadOnlyDictionary<string, string> result, string key)
+    {
+        return result.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value)
             ? value.Trim().ToUpperInvariant()
             : null;
+    }
 
     /// <summary>Returns a final outcome when the call did not produce a readable body; otherwise the body.</summary>
     private async Task<(GatewayResult? Outcome, string? Body)> PostAsync(
@@ -227,7 +255,10 @@ internal sealed class UsenditSmsGateway(
             );
             var body = await response.Content.ReadAsStringAsync(ct);
             if (response.IsSuccessStatusCode)
+            {
                 return (null, body);
+            }
+
             logger.LogWarning("uSendit {Operation}: HTTP {Status}.", operation, (int)response.StatusCode);
             return (
                 new GatewayResult(
@@ -274,14 +305,16 @@ internal sealed class UsenditSmsGateway(
     /// answered before processing: nothing was scheduled and a later attempt may succeed, so a mandatory reminder
     /// is not lost to them. Other 4xx are final. A request timeout (408) or 5xx may have been processed (spec
     /// section 7): reconciled, never repeated.</summary>
-    internal static DeliveryOutcome HttpOutcome(int status) =>
-        status switch
+    internal static DeliveryOutcome HttpOutcome(int status)
+    {
+        return status switch
         {
             401 or 403 or 429 => DeliveryOutcome.NotAttempted,
             408 => DeliveryOutcome.Unknown,
             >= 400 and < 500 => DeliveryOutcome.Rejected,
             _ => DeliveryOutcome.Unknown,
         };
+    }
 
     private (string Username, string Password)? Credentials()
     {
@@ -292,6 +325,7 @@ internal sealed class UsenditSmsGateway(
             logger.LogWarning("uSendit não configurado (USendit:Username / USendit:Password).");
             return null;
         }
+
         return (username.Trim(), password);
     }
 }

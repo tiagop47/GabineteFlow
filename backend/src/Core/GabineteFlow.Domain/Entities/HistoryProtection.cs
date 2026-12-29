@@ -1,7 +1,7 @@
 namespace GabineteFlow.Domain.Entities;
 
 /// <summary>
-/// Marker contract for append-only domain records that cannot be modified or deleted once persisted.
+///     Marker contract for append-only domain records that cannot be modified or deleted once persisted.
 /// </summary>
 public interface IImmutableRecord
 {
@@ -9,7 +9,7 @@ public interface IImmutableRecord
 }
 
 /// <summary>
-/// Marker contract for entities whose physical deletion is prohibited to preserve operational traceability.
+///     Marker contract for entities whose physical deletion is prohibited to preserve operational traceability.
 /// </summary>
 public interface INonDeletableEntity
 {

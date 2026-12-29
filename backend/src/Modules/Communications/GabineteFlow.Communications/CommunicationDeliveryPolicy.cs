@@ -45,16 +45,25 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
                 ResendEndpoint(platform["Resend:BaseUrl"]) is { } uri
                 && !hosts.Contains(uri.Host, StringComparer.OrdinalIgnoreCase)
             )
+            {
                 hosts.Add(uri.Host);
+            }
+
             return hosts;
         }
     }
 
     public bool SendingEnabled => Sms.Ready || Email.Ready;
 
-    public bool ChannelReady(string channel) => For(channel).Ready;
+    public bool ChannelReady(string channel)
+    {
+        return For(channel).Ready;
+    }
 
-    public ChannelReadiness For(string channel) => channel == "sms" ? Sms : Email;
+    public ChannelReadiness For(string channel)
+    {
+        return channel == "sms" ? Sms : Email;
+    }
 
     public ChannelReadiness Sms
     {
@@ -81,6 +90,7 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
             Common(missing, "sms");
             var endpoint = configuration["USendit:Endpoint"];
             if (Mode == DeliveryMode.Sandbox)
+            {
                 Require(
                     missing,
                     string.IsNullOrWhiteSpace(endpoint) || Same(endpoint, UsenditSmsGateway.SandboxEndpoint),
@@ -88,7 +98,10 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
                         + UsenditSmsGateway.SandboxEndpoint
                         + ")"
                 );
+            }
+
             if (Mode == DeliveryMode.Live)
+            {
                 Require(
                     missing,
                     Https(endpoint) && !Same(endpoint!, UsenditSmsGateway.SandboxEndpoint),
@@ -96,6 +109,8 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
                         + UsenditProductionEndpoint
                         + ")"
                 );
+            }
+
             var effective = string.IsNullOrWhiteSpace(endpoint)
                 ? UsenditSmsGateway.SandboxEndpoint
                 : endpoint;
@@ -167,14 +182,13 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
     public static DeliveryMode ReadMode(IConfiguration configuration)
     {
         if (DeliveryPaused(configuration))
+        {
             return DeliveryMode.Off;
+        }
 
         return
-            Enum.TryParse<DeliveryMode>(
-                configuration["Communications:Delivery:Mode"],
-                ignoreCase: true,
-                out var mode
-            ) && Enum.IsDefined(mode)
+            Enum.TryParse<DeliveryMode>(configuration["Communications:Delivery:Mode"], true, out var mode)
+            && Enum.IsDefined(mode)
             ? mode
             : DeliveryMode.Off;
     }
@@ -198,6 +212,7 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
             StringComparison.OrdinalIgnoreCase
         );
         if (Mode == DeliveryMode.Sandbox || restricted)
+        {
             Require(
                 missing,
                 configuration
@@ -207,12 +222,16 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
                     && (Mode != DeliveryMode.Sandbox || restricted),
                 "Destinatários permitidos para testes (Communications__AllowedRecipients__0, …); obrigatório em Sandbox e em Live restrito"
             );
+        }
     }
 
     private static bool ValidRecipient(string channel, string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
+        {
             return false;
+        }
+
         try
         {
             _ = RecipientGuard.NormalizeRecipient(channel, value);
@@ -227,31 +246,50 @@ internal sealed class DeliveryConfiguration(IConfiguration configuration) : IDel
     private ChannelReadiness Result(string channel, List<string> missing, string? host)
     {
         if (Mode == DeliveryMode.Off)
+        {
             missing.Insert(0, "Modo de envio desligado (Communications__Delivery__Mode=Sandbox ou Live)");
-        return new(channel, missing.Count == 0, missing, host);
+        }
+
+        return new ChannelReadiness(channel, missing.Count == 0, missing, host);
     }
 
     private static void Require(List<string> missing, bool ok, string what)
     {
         if (!ok)
+        {
             missing.Add(what);
+        }
     }
 
-    private bool Has(string key) => !string.IsNullOrWhiteSpace(configuration[key]);
+    private bool Has(string key)
+    {
+        return !string.IsNullOrWhiteSpace(configuration[key]);
+    }
 
-    private bool Positive(string key) => int.TryParse(configuration[key], out var value) && value > 0;
+    private bool Positive(string key)
+    {
+        return int.TryParse(configuration[key], out var value) && value > 0;
+    }
 
-    private static bool Https(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+    private static bool Https(string? url)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
+    }
 
-    private static Uri? ResendEndpoint(string? url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && ExternalHttpSafety.IsProviderEndpoint(uri)
+    private static Uri? ResendEndpoint(string? url)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) && ExternalHttpSafety.IsProviderEndpoint(uri)
             ? uri
             : null;
+    }
 
-    private static bool Same(string a, string b) =>
-        string.Equals(a.Trim().TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+    private static bool Same(string a, string b)
+    {
+        return string.Equals(a.Trim().TrimEnd('/'), b.TrimEnd('/'), StringComparison.OrdinalIgnoreCase);
+    }
 
-    private static string? Host(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : null;
+    private static string? Host(string url)
+    {
+        return Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.Host : null;
+    }
 }

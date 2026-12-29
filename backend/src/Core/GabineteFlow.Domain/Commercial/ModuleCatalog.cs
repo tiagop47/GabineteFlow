@@ -27,14 +27,19 @@ public static class ModuleCatalog
             }
         );
 
-    public static CommercialModule? Find(string? code) =>
-        All.FirstOrDefault(m => string.Equals(m.Code, code, StringComparison.OrdinalIgnoreCase));
+    public static CommercialModule? Find(string? code)
+    {
+        return All.FirstOrDefault(m => string.Equals(m.Code, code, StringComparison.OrdinalIgnoreCase));
+    }
 
     public static bool IsLicensed(IEnumerable<string> activeCodes, string code)
     {
         var module = Find(code);
         if (module is null)
+        {
             return false;
+        }
+
         var active = activeCodes.ToHashSet(StringComparer.OrdinalIgnoreCase);
         return active.Contains(Core)
             && active.Contains(module.Code)

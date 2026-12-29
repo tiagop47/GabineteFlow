@@ -23,15 +23,26 @@ public sealed class StoredEmailAccountSourceTests(PostgresFixture fixture) : ICl
         return services.BuildServiceProvider();
     }
 
-    private static ResendConnectionConfig Account(string apiKey) =>
-        new(apiKey, "no-reply@exemplo.pt", "Receção", "resposta@exemplo.pt", null, "whsec_c2VjcmV0bw==");
+    private static ResendConnectionConfig Account(string apiKey)
+    {
+        return new ResendConnectionConfig(
+            apiKey,
+            "no-reply@exemplo.pt",
+            "Receção",
+            "resposta@exemplo.pt",
+            null,
+            "whsec_c2VjcmV0bw=="
+        );
+    }
 
-    private static string Stored(ResendConnectionConfig account, Guid organization) =>
-        Protection.Protect(
+    private static string Stored(ResendConnectionConfig account, Guid organization)
+    {
+        return Protection.Protect(
             organization,
             IntegrationConfigSerializer.SerializeResend(account),
             IntegrationProvider.Resend
         );
+    }
 
     [PostgresFact]
     public async Task Loads_the_requested_organization_account_and_ignores_archived_and_other_providers()
@@ -198,8 +209,9 @@ public sealed class StoredEmailAccountSourceTests(PostgresFixture fixture) : ICl
         Guid organization,
         ResendConnectionConfig account,
         DateTimeOffset now
-    ) =>
-        new(
+    )
+    {
+        return new IntegrationConnection(
             Guid.NewGuid(),
             organization,
             "EMAIL",
@@ -207,4 +219,5 @@ public sealed class StoredEmailAccountSourceTests(PostgresFixture fixture) : ICl
             Stored(account, organization),
             now
         );
+    }
 }

@@ -1,7 +1,6 @@
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,37 +14,54 @@ public sealed class XdController(IXdCustomerApplicationService service, ClinicCo
     : ControllerBase
 {
     [HttpGet("capabilities")]
-    public ActionResult<XdCapabilities> Capabilities() => Ok(service.GetXdCapabilities());
+    public ActionResult<XdCapabilities> Capabilities()
+    {
+        return Ok(service.GetXdCapabilities());
+    }
 
     [HttpGet("customers")]
     public async Task<ActionResult<IReadOnlyList<XdCustomer>>> Search(
         [FromQuery] string query,
         [FromQuery] int? afterId,
         CancellationToken ct
-    ) => Ok(await service.SearchXdCustomersAsync(query, afterId, ct));
+    )
+    {
+        return Ok(await service.SearchXdCustomersAsync(query, afterId, ct));
+    }
 
     [HttpGet("employees")]
-    public async Task<ActionResult<IReadOnlyList<XdEmployee>>> Employees(CancellationToken ct) =>
-        Ok(await service.GetXdEmployeesAsync(ct));
+    public async Task<ActionResult<IReadOnlyList<XdEmployee>>> Employees(CancellationToken ct)
+    {
+        return Ok(await service.GetXdEmployeesAsync(ct));
+    }
 
     [HttpPost("sync")]
-    public async Task<ActionResult<XdSyncResult>> Sync(ConfirmXdSync request, CancellationToken ct) =>
-        Ok(await service.SyncAllXdCustomersAsync(context, ct, request.PlanToken));
+    public async Task<ActionResult<XdSyncResult>> Sync(ConfirmXdSync request, CancellationToken ct)
+    {
+        return Ok(await service.SyncAllXdCustomersAsync(context, ct, request.PlanToken));
+    }
 
     [HttpGet("sync/preview")]
-    public async Task<ActionResult<XdSyncPreview>> Preview(CancellationToken ct) =>
-        Ok(await service.PreviewXdSyncAsync(context, ct));
+    public async Task<ActionResult<XdSyncPreview>> Preview(CancellationToken ct)
+    {
+        return Ok(await service.PreviewXdSyncAsync(context, ct));
+    }
 
     [HttpGet("patients-not-in-xd")]
     public async Task<ActionResult<PagedResult<PatientView>>> PatientsNotInXd(
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 10,
         CancellationToken ct = default
-    ) => Ok(await service.PatientsNotInXdAsync(context, page, pageSize, ct));
+    )
+    {
+        return Ok(await service.PatientsNotInXdAsync(context, page, pageSize, ct));
+    }
 
     [HttpGet("contact-issues")]
-    public async Task<ActionResult<IReadOnlyList<XdContactIssueView>>> ContactIssues(CancellationToken ct) =>
-        Ok(await service.XdContactIssuesAsync(context.ClinicId, ct));
+    public async Task<ActionResult<IReadOnlyList<XdContactIssueView>>> ContactIssues(CancellationToken ct)
+    {
+        return Ok(await service.XdContactIssuesAsync(context.ClinicId, ct));
+    }
 
     [HttpPost("contact-issues/{id:guid}/resolve")]
     public async Task<IActionResult> ResolveContactIssue(

@@ -13,8 +13,9 @@ public sealed class InMemoryAdminRepository : IAdminRepository
         Guid organizationId,
         Guid? establishmentId,
         CancellationToken ct
-    ) =>
-        Task.FromResult<IReadOnlyList<UserAccessView>>(
+    )
+    {
+        return Task.FromResult<IReadOnlyList<UserAccessView>>(
             EstablishmentAccesses
                 .Where(x =>
                     x.OrganizationId == organizationId
@@ -31,9 +32,11 @@ public sealed class InMemoryAdminRepository : IAdminRepository
                 ))
                 .ToArray()
         );
+    }
 
-    public Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct) =>
-        Task.FromResult(
+    public Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct)
+    {
+        return Task.FromResult(
             Organizations
                 .Where(x => x.Id == organizationId)
                 .Select(x => new OrganizationView(
@@ -46,13 +49,15 @@ public sealed class InMemoryAdminRepository : IAdminRepository
                 ))
                 .SingleOrDefault()
         );
+    }
 
     public Task<EstablishmentView?> GetEstablishmentViewAsync(
         Guid organizationId,
         Guid establishmentId,
         CancellationToken ct
-    ) =>
-        Task.FromResult(
+    )
+    {
+        return Task.FromResult(
             Establishments
                 .Where(x => x.OrganizationId == organizationId && x.Id == establishmentId)
                 .Select(x => new EstablishmentView(
@@ -65,24 +70,28 @@ public sealed class InMemoryAdminRepository : IAdminRepository
                 ))
                 .SingleOrDefault()
         );
+    }
 
     public Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(
         CancellationToken ct
-    ) =>
-        Task.FromResult<IReadOnlyList<AuthorizationOrganization>>(
+    )
+    {
+        return Task.FromResult<IReadOnlyList<AuthorizationOrganization>>(
             Organizations
                 .OrderBy(x => x.Id)
                 .Take(2)
                 .Select(x => new AuthorizationOrganization(x.Id, x.Status))
                 .ToArray()
         );
+    }
 
     public Task<IReadOnlyList<AuthorizedEstablishment>> ListAuthorizedEstablishmentsAsync(
         string userId,
         Guid organizationId,
         CancellationToken ct
-    ) =>
-        Task.FromResult<IReadOnlyList<AuthorizedEstablishment>>(
+    )
+    {
+        return Task.FromResult<IReadOnlyList<AuthorizedEstablishment>>(
             (
                 from access in EstablishmentAccesses
                 join establishment in Establishments on access.EstablishmentId equals establishment.Id
@@ -95,6 +104,7 @@ public sealed class InMemoryAdminRepository : IAdminRepository
                 select new AuthorizedEstablishment(establishment.Id, access.Role, false)
             ).ToArray()
         );
+    }
 
     public Task<AuthorizationSubscription?> GetAuthorizationSubscriptionAsync(
         Guid organizationId,
@@ -118,8 +128,9 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     public Task<IReadOnlyList<string>> ListAuthorizationModulesAsync(
         Guid subscriptionId,
         CancellationToken ct
-    ) =>
-        Task.FromResult<IReadOnlyList<string>>(
+    )
+    {
+        return Task.FromResult<IReadOnlyList<string>>(
             SubscriptionModules
                 .Where(x =>
                     x.SubscriptionId == subscriptionId
@@ -130,6 +141,7 @@ public sealed class InMemoryAdminRepository : IAdminRepository
                 .Select(x => x.ModuleCode)
                 .ToArray()
         );
+    }
 
     public List<Organization> Organizations { get; } = [];
     public List<Establishment> Establishments { get; } = [];
@@ -160,8 +172,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
         return Task.FromResult<IReadOnlyList<OrganizationView>>(list);
     }
 
-    public Task<Organization?> GetOrganizationAsync(Guid id, CancellationToken ct) =>
-        Task.FromResult(Organizations.FirstOrDefault(o => o.Id == id));
+    public Task<Organization?> GetOrganizationAsync(Guid id, CancellationToken ct)
+    {
+        return Task.FromResult(Organizations.FirstOrDefault(o => o.Id == id));
+    }
 
     public Task AddOrganizationAsync(Organization org, CancellationToken ct)
     {
@@ -173,7 +187,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var idx = Organizations.FindIndex(o => o.Id == org.Id);
         if (idx >= 0)
+        {
             Organizations[idx] = org;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -198,8 +215,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
         return Task.FromResult<IReadOnlyList<EstablishmentView>>(list);
     }
 
-    public Task<Establishment?> GetEstablishmentAsync(Guid id, CancellationToken ct) =>
-        Task.FromResult(Establishments.FirstOrDefault(e => e.Id == id));
+    public Task<Establishment?> GetEstablishmentAsync(Guid id, CancellationToken ct)
+    {
+        return Task.FromResult(Establishments.FirstOrDefault(e => e.Id == id));
+    }
 
     public Task AddEstablishmentAsync(Establishment est, CancellationToken ct)
     {
@@ -208,6 +227,7 @@ public sealed class InMemoryAdminRepository : IAdminRepository
         {
             OperationalClinics.Add(new OperationalClinic(est.Id, est.Name, est.TimeZone));
         }
+
         return Task.CompletedTask;
     }
 
@@ -215,7 +235,9 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var idx = Establishments.FindIndex(e => e.Id == est.Id);
         if (idx >= 0)
+        {
             Establishments[idx] = est;
+        }
 
         var clinic = OperationalClinics.FirstOrDefault(c => c.Id == est.Id);
         if (clinic is not null)
@@ -223,20 +245,25 @@ public sealed class InMemoryAdminRepository : IAdminRepository
             clinic.Name = est.Name;
             clinic.TimeZone = est.TimeZone;
         }
+
         return Task.CompletedTask;
     }
 
     // Subscriptions
-    public Task<Subscription?> GetSubscriptionByOrganizationAsync(
-        Guid organizationId,
-        CancellationToken ct
-    ) => Task.FromResult(Subscriptions.FirstOrDefault(s => s.OrganizationId == organizationId));
+    public Task<Subscription?> GetSubscriptionByOrganizationAsync(Guid organizationId, CancellationToken ct)
+    {
+        return Task.FromResult(Subscriptions.FirstOrDefault(s => s.OrganizationId == organizationId));
+    }
 
-    public Task<Subscription?> GetSubscriptionForUpdateAsync(Guid organizationId, CancellationToken ct) =>
-        GetSubscriptionByOrganizationAsync(organizationId, ct);
+    public Task<Subscription?> GetSubscriptionForUpdateAsync(Guid organizationId, CancellationToken ct)
+    {
+        return GetSubscriptionByOrganizationAsync(organizationId, ct);
+    }
 
-    public Task<Subscription?> GetSubscriptionAsync(Guid id, CancellationToken ct) =>
-        Task.FromResult(Subscriptions.FirstOrDefault(s => s.Id == id));
+    public Task<Subscription?> GetSubscriptionAsync(Guid id, CancellationToken ct)
+    {
+        return Task.FromResult(Subscriptions.FirstOrDefault(s => s.Id == id));
+    }
 
     public Task AddSubscriptionAsync(Subscription sub, CancellationToken ct)
     {
@@ -248,7 +275,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var idx = Subscriptions.FindIndex(s => s.Id == sub.Id);
         if (idx >= 0)
+        {
             Subscriptions[idx] = sub;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -269,7 +299,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var idx = SubscriptionModules.FindIndex(m => m.Id == module.Id);
         if (idx >= 0)
+        {
             SubscriptionModules[idx] = module;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -305,12 +338,14 @@ public sealed class InMemoryAdminRepository : IAdminRepository
         Guid establishmentId,
         string userId,
         CancellationToken ct
-    ) =>
-        Task.FromResult(
+    )
+    {
+        return Task.FromResult(
             EstablishmentAccesses.FirstOrDefault(a =>
                 a.EstablishmentId == establishmentId && a.UserId == userId
             )
         );
+    }
 
     public Task<int> CountDistinctActiveUsersInOrganizationAsync(Guid organizationId, CancellationToken ct)
     {
@@ -332,7 +367,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var idx = EstablishmentAccesses.FindIndex(a => a.Id == access.Id);
         if (idx >= 0)
+        {
             EstablishmentAccesses[idx] = access;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -351,7 +389,9 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var query = CommercialAuditEntries.AsEnumerable();
         if (targetId.HasValue)
+        {
             query = query.Where(a => a.TargetId == targetId.Value);
+        }
 
         var list = query
             .OrderByDescending(a => a.CreatedAt)
@@ -385,8 +425,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     public HashSet<Guid> OrganizationsWithUnresolvedSms { get; } = [];
     public Dictionary<Guid, List<Guid>> OpenUnknownSms { get; } = [];
 
-    public Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<Guid>>(OpenUnknownSms.GetValueOrDefault(organizationId) ?? []);
+    public Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct)
+    {
+        return Task.FromResult<IReadOnlyList<Guid>>(OpenUnknownSms.GetValueOrDefault(organizationId) ?? []);
+    }
 
     public Task<IReadOnlyList<Guid>> CloseUnknownSmsWithoutResendAsync(
         Guid organizationId,
@@ -397,15 +439,22 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var closed = OpenUnknownSms.Remove(organizationId, out var ids) ? ids : [];
         if (closed.Count > 0)
+        {
             OrganizationsWithUnresolvedSms.Remove(organizationId);
+        }
+
         return Task.FromResult<IReadOnlyList<Guid>>(closed);
     }
 
-    public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct) =>
-        Task.FromResult(OrganizationsWithUnresolvedSms.Contains(organizationId));
+    public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct)
+    {
+        return Task.FromResult(OrganizationsWithUnresolvedSms.Contains(organizationId));
+    }
 
-    public Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct) =>
-        Task.FromResult(IntegrationConnections.FirstOrDefault(i => i.Id == id));
+    public Task<IntegrationConnection?> GetIntegrationAsync(Guid id, CancellationToken ct)
+    {
+        return Task.FromResult(IntegrationConnections.FirstOrDefault(i => i.Id == id));
+    }
 
     public Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
         Guid establishmentId,
@@ -414,7 +463,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var map = EstablishmentIntegrations.FirstOrDefault(m => m.EstablishmentId == establishmentId);
         if (map is null)
+        {
             return Task.FromResult<IntegrationConnection?>(null);
+        }
+
         return Task.FromResult(
             IntegrationConnections.FirstOrDefault(i =>
                 i.Id == map.IntegrationConnectionId && i.Status != "Archived"
@@ -432,7 +484,10 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     {
         var idx = IntegrationConnections.FindIndex(i => i.Id == connection.Id);
         if (idx >= 0)
+        {
             IntegrationConnections[idx] = connection;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -445,8 +500,9 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     public Task<IReadOnlyList<IntegrationEstablishmentView>> ListIntegrationEstablishmentsAsync(
         IReadOnlyCollection<Guid> integrationIds,
         CancellationToken ct
-    ) =>
-        Task.FromResult<IReadOnlyList<IntegrationEstablishmentView>>(
+    )
+    {
+        return Task.FromResult<IReadOnlyList<IntegrationEstablishmentView>>(
             (
                 from map in EstablishmentIntegrations
                 join establishment in Establishments on map.EstablishmentId equals establishment.Id
@@ -459,17 +515,20 @@ public sealed class InMemoryAdminRepository : IAdminRepository
                 )
             ).ToList()
         );
+    }
 
     public Task<IReadOnlyList<EstablishmentOwnerView>> ListEstablishmentOwnersAsync(
         IReadOnlyCollection<Guid> establishmentIds,
         CancellationToken ct
-    ) =>
-        Task.FromResult<IReadOnlyList<EstablishmentOwnerView>>(
+    )
+    {
+        return Task.FromResult<IReadOnlyList<EstablishmentOwnerView>>(
             Establishments
                 .Where(x => establishmentIds.Contains(x.Id))
                 .Select(x => new EstablishmentOwnerView(x.Id, x.OrganizationId))
                 .ToList()
         );
+    }
 
     public Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
         Guid integrationId,
@@ -495,16 +554,26 @@ public sealed class InMemoryAdminRepository : IAdminRepository
             EstablishmentIntegrations.RemoveAll(m => m.EstablishmentId == estId);
             EstablishmentIntegrations.Add(new EstablishmentIntegration(estId, integrationId));
         }
+
         return Task.CompletedTask;
     }
 
-    public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> operation, CancellationToken ct) => operation();
+    public Task<T> ExecuteInTransactionAsync<T>(Func<Task<T>> operation, CancellationToken ct)
+    {
+        return operation();
+    }
 
-    public Task ExecuteInTransactionAsync(Func<Task> operation, CancellationToken ct) => operation();
+    public Task ExecuteInTransactionAsync(Func<Task> operation, CancellationToken ct)
+    {
+        return operation();
+    }
 
     public Task<(long DatabaseSizeBytes, int ActiveConnections)> GetPostgresOperationalMetricsAsync(
         CancellationToken ct
-    ) => Task.FromResult<(long DatabaseSizeBytes, int ActiveConnections)>((1024 * 1024 * 10, 3));
+    )
+    {
+        return Task.FromResult<(long DatabaseSizeBytes, int ActiveConnections)>((1024 * 1024 * 10, 3));
+    }
 
     public IReadOnlyList<DailyMetricPointView>? DailyTelemetry { get; set; }
 
@@ -515,7 +584,9 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     )
     {
         if (DailyTelemetry is { } telemetry)
+        {
             return Task.FromResult<IReadOnlyList<DailyMetricPointView>>(telemetry.TakeLast(days).ToList());
+        }
 
         var list = new List<DailyMetricPointView>();
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
@@ -524,6 +595,7 @@ public sealed class InMemoryAdminRepository : IAdminRepository
             var date = today.AddDays(-i);
             list.Add(new DailyMetricPointView(date, 5, 2, 1, 10, 4));
         }
+
         return Task.FromResult<IReadOnlyList<DailyMetricPointView>>(list);
     }
 
@@ -532,5 +604,8 @@ public sealed class InMemoryAdminRepository : IAdminRepository
     public Task<IReadOnlyDictionary<Guid, OrganizationActivityView>> GetOrganizationActivityAsync(
         DateTimeOffset now,
         CancellationToken ct
-    ) => Task.FromResult<IReadOnlyDictionary<Guid, OrganizationActivityView>>(Activity);
+    )
+    {
+        return Task.FromResult<IReadOnlyDictionary<Guid, OrganizationActivityView>>(Activity);
+    }
 }

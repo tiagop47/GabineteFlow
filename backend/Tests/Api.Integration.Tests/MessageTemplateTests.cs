@@ -40,14 +40,7 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
             staff,
             HttpMethod.Put,
             $"/api/communications/templates/{template.Id}",
-            new SaveMessageTemplate(
-                name,
-                "email",
-                "Consulta",
-                "Texto novo",
-                Active: false,
-                Version: template.Version
-            )
+            new SaveMessageTemplate(name, "email", "Consulta", "Texto novo", false, template.Version)
         );
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var saved = (await updated.Content.ReadFromJsonAsync<MessageTemplateView>())!;
@@ -113,7 +106,9 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
         finally
         {
             foreach (var reply in replies)
+            {
                 reply.Dispose();
+            }
         }
     }
 
@@ -170,7 +165,7 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
                 }
             )
             .Build();
-        await GabineteFlow.Api.Setup.BootstrapAsync(fixture.Factory.Services, config, fixture.ClinicId);
+        await Setup.BootstrapAsync(fixture.Factory.Services, config, fixture.ClinicId);
         using var client = fixture.Client();
         using var login = await Send(
             client,
@@ -214,7 +209,10 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
                 "Profissional Clínico",
             }
         )
+        {
             Assert.DoesNotContain(invented, preview.GetRawText());
+        }
+
         Assert.False(string.IsNullOrWhiteSpace(preview.GetProperty("nomeGabinete").GetString()));
         Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync("/api/communications/logs")).StatusCode);
     }
@@ -247,7 +245,10 @@ public sealed class MessageTemplateTests(PostgresFixture fixture) : IClassFixtur
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (idempotencyKey is { } key)
+        {
             request.Headers.Add("Idempotency-Key", key.ToString());
+        }
+
         return await client.SendAsync(request);
     }
 }

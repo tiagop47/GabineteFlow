@@ -22,15 +22,20 @@ namespace GabineteFlow.Infrastructure.Integration.Tests;
 
 public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
-    private AdminDbContext Database(params IInterceptor[] interceptors) =>
-        new(
+    private AdminDbContext Database(params IInterceptor[] interceptors)
+    {
+        return new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>()
                 .UseNpgsql(fixture.Connection)
                 .AddInterceptors(interceptors)
                 .Options
         );
+    }
 
-    private static IntegrationSecretProtection Protection() => new(new EphemeralDataProtectionProvider());
+    private static IntegrationSecretProtection Protection()
+    {
+        return new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+    }
 
     [PostgresFact]
     public async Task Xd_legacy_upgrade_preserves_state_and_runtime_reads_only_with_the_right_key()
@@ -45,7 +50,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             DateTimeOffset.UtcNow
         );
         var raw = IntegrationConfigSerializer.Serialize(
-            new("xd.internal", 3308, "xd", "reader", "xd-test-secret", 1)
+            new XdConnectionConfig("xd.internal", 3308, "xd", "reader", "xd-test-secret", 1)
         );
         var connection = new IntegrationConnection(
             Guid.NewGuid(),
@@ -59,7 +64,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         database.Organizations.Add(organization);
         database.Establishments.Add(establishment);
         database.IntegrationConnections.Add(connection);
-        database.EstablishmentIntegrations.Add(new(establishment.Id, connection.Id));
+        database.EstablishmentIntegrations.Add(new EstablishmentIntegration(establishment.Id, connection.Id));
         await database.SaveChangesAsync();
         var protection = Protection();
         var upgrade = new IntegrationSecretUpgradeService(database, protection);
@@ -81,7 +86,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         {
             using var provider = new ServiceCollection()
                 .AddScoped(_ => Database())
-                .AddSingleton<IOrganizationModules>(new FixedXdModules(organization.Id, licensed: true))
+                .AddSingleton<IOrganizationModules>(new FixedXdModules(organization.Id, true))
                 .AddSingleton(keys)
                 .BuildServiceProvider();
             var reader = new EstablishmentXdService(
@@ -92,6 +97,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             );
             return reader.Capabilities.Configured;
         }
+
         Assert.True(Configured(protection));
         Assert.False(Configured(Protection()));
     }
@@ -114,7 +120,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             "XD archived",
             IntegrationProvider.Xd,
             IntegrationConfigSerializer.Serialize(
-                new("xd.invalid", 3308, "xd", "test-user", "xd-test-secret", 1, ContactWriteEnabled: true)
+                new XdConnectionConfig("xd.invalid", 3308, "xd", "test-user", "xd-test-secret", 1, true)
             ),
             DateTimeOffset.UtcNow
         );
@@ -122,20 +128,24 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         database.Organizations.Add(organization);
         database.Establishments.Add(establishment);
         database.IntegrationConnections.Add(connection);
-        database.EstablishmentIntegrations.Add(new(establishment.Id, connection.Id));
+        database.EstablishmentIntegrations.Add(new EstablishmentIntegration(establishment.Id, connection.Id));
         await database.SaveChangesAsync();
         using var provider = new ServiceCollection()
             .AddScoped(_ => Database())
-            .AddSingleton<IOrganizationModules>(new FixedXdModules(organization.Id, licensed: true))
+            .AddSingleton<IOrganizationModules>(new FixedXdModules(organization.Id, true))
             .AddSingleton(Protection())
             .BuildServiceProvider();
-        EstablishmentXdService ResolveXd() =>
-            new(
+
+        EstablishmentXdService ResolveXd()
+        {
+            return new EstablishmentXdService(
                 new ClinicContext(establishment.Id, "test"),
                 provider.GetRequiredService<IServiceScopeFactory>(),
                 NullLoggerFactory.Instance,
                 NullLogger<EstablishmentXdService>.Instance
             );
+        }
+
         var active = ResolveXd();
         Assert.True(active.Capabilities.CustomerRead);
         Assert.True(active.Capabilities.CustomerWrite);
@@ -174,7 +184,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             "XD licence",
             IntegrationProvider.Xd,
             IntegrationConfigSerializer.Serialize(
-                new("xd.invalid", 3308, "xd", "test-user", "xd-test-secret", 1, ContactWriteEnabled: true)
+                new XdConnectionConfig("xd.invalid", 3308, "xd", "test-user", "xd-test-secret", 1, true)
             ),
             DateTimeOffset.UtcNow
         );
@@ -182,22 +192,25 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
         database.Organizations.Add(organization);
         database.Establishments.Add(establishment);
         database.IntegrationConnections.Add(connection);
-        database.EstablishmentIntegrations.Add(new(establishment.Id, connection.Id));
+        database.EstablishmentIntegrations.Add(new EstablishmentIntegration(establishment.Id, connection.Id));
         await database.SaveChangesAsync();
 
-        var licensed = new FixedXdModules(organization.Id, licensed: true);
+        var licensed = new FixedXdModules(organization.Id, true);
         using var provider = new ServiceCollection()
             .AddScoped(_ => Database())
             .AddSingleton<IOrganizationModules>(licensed)
             .AddSingleton(Protection())
             .BuildServiceProvider();
-        EstablishmentXdService ResolveXd() =>
-            new(
+
+        EstablishmentXdService ResolveXd()
+        {
+            return new EstablishmentXdService(
                 new ClinicContext(establishment.Id, "test"),
                 provider.GetRequiredService<IServiceScopeFactory>(),
                 NullLoggerFactory.Instance,
                 NullLogger<EstablishmentXdService>.Instance
             );
+        }
 
         var active = ResolveXd();
         Assert.True(active.Capabilities.Configured);
@@ -258,8 +271,10 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
     {
         public bool Licensed { get; set; } = licensed;
 
-        public Task<bool> HasModuleAsync(Guid orgId, string module, CancellationToken ct) =>
-            Task.FromResult(orgId == organizationId && module == ModuleCatalog.XdSync && Licensed);
+        public Task<bool> HasModuleAsync(Guid orgId, string module, CancellationToken ct)
+        {
+            return Task.FromResult(orgId == organizationId && module == ModuleCatalog.XdSync && Licensed);
+        }
     }
 
     [PostgresFact]
@@ -306,6 +321,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             Assert.Equal(original.Name, stored.Name);
             Assert.Equal(original.Provider, stored.Provider);
         }
+
         var afterSecondRun = await database
             .IntegrationConnections.AsNoTracking()
             .Where(x => ids.Contains(x.Id))
@@ -398,12 +414,16 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
     {
         await using var seed = Database();
         var organization = Organization();
-        string Config(string password) =>
-            provider == IntegrationProvider.USendit
+
+        string Config(string password)
+        {
+            return provider == IntegrationProvider.USendit
                 ? Configuration(password)
                 : IntegrationConfigSerializer.Serialize(
-                    new("xd.internal", 3308, "xd", "reader", password, 1)
+                    new XdConnectionConfig("xd.internal", 3308, "xd", "reader", password, 1)
                 );
+        }
+
         var row = new IntegrationConnection(
             Guid.NewGuid(),
             organization.Id,
@@ -456,21 +476,36 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
                 Executed = true;
                 await edit();
             }
+
             return result;
         }
     }
 
-    private static Organization Organization() =>
-        new(Guid.NewGuid(), "Secret upgrade test", null, null, DateTimeOffset.UtcNow);
+    private static Organization Organization()
+    {
+        return new Organization(Guid.NewGuid(), "Secret upgrade test", null, null, DateTimeOffset.UtcNow);
+    }
 
-    private static string Configuration(string password = "sensitive-test-password") =>
-        IntegrationConfigSerializer.SerializeUSendit(
-            new("test-subuser", password, "TESTE", "Sandbox", 1, 4, 200, 1000)
+    private static string Configuration(string password = "sensitive-test-password")
+    {
+        return IntegrationConfigSerializer.SerializeUSendit(
+            new USenditConnectionConfig("test-subuser", password, "TESTE", "Sandbox", 1, 4, 200, 1000)
         );
+    }
 
     private static IntegrationConnection Connection(
         Guid organizationId,
         string configuration,
         DateTimeOffset now
-    ) => new(Guid.NewGuid(), organizationId, "SMS account", IntegrationProvider.USendit, configuration, now);
+    )
+    {
+        return new IntegrationConnection(
+            Guid.NewGuid(),
+            organizationId,
+            "SMS account",
+            IntegrationProvider.USendit,
+            configuration,
+            now
+        );
+    }
 }

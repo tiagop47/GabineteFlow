@@ -77,8 +77,10 @@ public sealed record SignedDocumentView(
     bool EffectivePromotionalEmail
 );
 
-/// <summary>Exact copy, format v1: canonical text, options, signer, strokes and the SHA-256 of the UTF-8 bytes of
-/// <see cref="DocumentText"/>.</summary>
+/// <summary>
+///     Exact copy, format v1: canonical text, options, signer, strokes and the SHA-256 of the UTF-8 bytes of
+///     <see cref="DocumentText" />.
+/// </summary>
 public sealed record SignedDocumentCopy(
     int FormatVersion,
     Guid SignedDocumentId,
@@ -151,6 +153,8 @@ public sealed record SigningReceipt(Guid SignedDocumentId, string DocumentSha256
 
 public sealed record SigningUnlockRequest(Guid? StaffMemberId, string? Pin, string? Actor = null);
 
-/// <summary>Who may leave the tablet on a closed request: minimal metadata for the PIN exit dialog,
-/// available even after the request expired or was cancelled.</summary>
+/// <summary>
+///     Who may leave the tablet on a closed request: minimal metadata for the PIN exit dialog,
+///     available even after the request expired or was cancelled.
+/// </summary>
 public sealed record SigningSessionExitOptions(bool HasDistinctIssuer);

@@ -35,7 +35,13 @@ public sealed partial class CashAndAdminConcurrencyTests
             );
             await new ClinicRepository(winnerDb, scenario.Clock).CloseCashDayAsync(
                 context,
-                new(scenario.Day.ToString("yyyy-MM-dd"), 0m, scenario.Sale.Total, 0m, null),
+                new BlindCashCloseRequest(
+                    scenario.Day.ToString("yyyy-MM-dd"),
+                    0m,
+                    scenario.Sale.Total,
+                    0m,
+                    null
+                ),
                 scenario.Clock.GetUtcNow(),
                 "Fechado",
                 default
@@ -60,6 +66,7 @@ public sealed partial class CashAndAdminConcurrencyTests
             );
             Assert.Contains("chave já foi usada", conflict.Message);
         }
+
         Assert.Equal(1, await retryDb.CashMovements.CountAsync(x => x.PatientId == scenario.Patient.Id));
     }
 
@@ -78,7 +85,10 @@ public sealed partial class CashAndAdminConcurrencyTests
                     .Parameters.Cast<DbParameter>()
                     .Any(x => x.Value is string key && key.StartsWith("cash-day:", StringComparison.Ordinal))
             )
+            {
                 await commitAndClose();
+            }
+
             return result;
         }
     }

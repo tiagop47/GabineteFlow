@@ -66,46 +66,53 @@ public sealed class XdOptions
 }
 
 /// <summary>
-/// Adaptador de integração com MariaDB/XD.
-/// Todas as consultas operam estritamente em transações READ ONLY com colunas nomeadas e mapeamento tipado.
-/// A única escrita está em XdReadAdapter.ContactWrite.cs.
+///     Adaptador de integração com MariaDB/XD.
+///     Todas as consultas operam estritamente em transações READ ONLY com colunas nomeadas e mapeamento tipado.
+///     A única escrita está em XdReadAdapter.ContactWrite.cs.
 /// </summary>
 public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAdapter> logger)
     : IXdIntegrationService
 {
+    private const string CustomerColumns =
+        "Id, KeyId, COALESCE(NULLIF(Name, ''), BusinessName, KeyId) AS CustomerName, Vat, ContactEmail, Email1, MobilePhone1, MobilePhone2, Phone1, Phone2, Inactive, CAST(SyncStamp AS CHAR) AS SyncStampValue";
+
+    // Sales invoices only (not credit notes, receipts, quotes or stock moves); CreationDate is XD local time.
+    private const string BilledDaysSql =
+        @"
+            SELECT d.EntityKeyId AS CustomerKey, DATE(d.CreationDate) AS BilledOn
+            FROM documentsheaders d
+            JOIN xconfigdocumentstypes t ON t.Id = d.DocumentTypeId
+            WHERE d.Deleted = 0
+              AND t.InvoiceType IN ('FT', 'FR', 'FS')
+              AND d.CreationDate >= @from AND d.CreationDate < @until
+              AND d.EntityKeyId IN ({0})
+            GROUP BY d.EntityKeyId, DATE(d.CreationDate)";
+
     private readonly XdOptions settings = options.Value;
     private string EffectiveConnectionString => settings.BuildConnectionString();
 
     private int EffectiveCustomerEntityType =>
         int.TryParse(settings.CustomerEntityType, out var type) ? type : 0;
 
-    public Guid ConnectionId =>
-        Guid.TryParse(settings.ConnectionId, out var id) && id != Guid.Empty
-            ? id
-            : (Configured ? DeterministicGuid(EffectiveConnectionString) : Guid.Empty);
-
-    public XdCapabilities Capabilities =>
-        new(Configured, Configured, Configured && settings.ContactWriteEnabled, Configured, false);
-
     private bool Configured =>
         !string.IsNullOrWhiteSpace(settings.ConnectionString)
         || (!string.IsNullOrWhiteSpace(settings.Host) && !string.IsNullOrWhiteSpace(settings.User));
 
-    private static Guid DeterministicGuid(string input)
-    {
-        var hash = MD5.HashData(Encoding.UTF8.GetBytes(input));
-        return new Guid(hash);
-    }
+    public Guid ConnectionId =>
+        Guid.TryParse(settings.ConnectionId, out var id) && id != Guid.Empty ? id
+        : Configured ? DeterministicGuid(EffectiveConnectionString)
+        : Guid.Empty;
 
-    private const string CustomerColumns =
-        "Id, KeyId, COALESCE(NULLIF(Name, ''), BusinessName, KeyId) AS CustomerName, Vat, ContactEmail, Email1, MobilePhone1, MobilePhone2, Phone1, Phone2, Inactive, CAST(SyncStamp AS CHAR) AS SyncStampValue";
+    public XdCapabilities Capabilities =>
+        new(Configured, Configured, Configured && settings.ContactWriteEnabled, Configured);
 
     public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,
         int afterId,
         CancellationToken ct
-    ) =>
-        QueryReadOnlyAsync(
+    )
+    {
+        return QueryReadOnlyAsync(
                 $"SELECT {CustomerColumns} FROM entities WHERE EntityType = @type AND Id > @after AND Inactive = 0 AND (LOCATE(@query, Name) > 0 OR LOCATE(@query, Vat) > 0) ORDER BY Id LIMIT 30",
                 cmd =>
                 {
@@ -117,9 +124,11 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
                 ct
             )
             .ContinueWith(t => (IReadOnlyList<XdCustomer>)t.Result, ct);
+    }
 
-    public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
-        QueryReadOnlyAsync(
+    public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct)
+    {
+        return QueryReadOnlyAsync(
                 $"SELECT {CustomerColumns} FROM entities WHERE EntityType = @type AND Inactive = 0 ORDER BY Id",
                 null,
                 MapCustomer,
@@ -127,6 +136,7 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
                 ct
             )
             .ContinueWith(t => (IReadOnlyList<XdCustomer>)t.Result, ct);
+    }
 
     public async Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct)
     {
@@ -156,7 +166,9 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
                     cmd =>
                     {
                         for (var i = 0; i < chunk.Length; i++)
+                        {
                             cmd.Parameters.AddWithValue(names[i], chunk[i]);
+                        }
                     },
                     reader => new XdCustomerBirthday(
                         reader.GetString(0),
@@ -171,21 +183,9 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
                 )
             );
         }
+
         return result;
     }
-
-    internal static DateOnly? ParseBirthDate(string? value, DateOnly today) =>
-        value is { Length: >= 10 }
-        && DateOnly.TryParseExact(
-            value.AsSpan(0, 10),
-            "yyyy-MM-dd",
-            CultureInfo.InvariantCulture,
-            DateTimeStyles.None,
-            out var date
-        )
-        && date <= today
-            ? date
-            : null;
 
     public async Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct)
     {
@@ -282,6 +282,7 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
                 entry = (row.EmployeeName, new List<XdEmployeeMethodTotal>());
                 map[row.EmployeeId] = entry;
             }
+
             entry.Methods.Add(new XdEmployeeMethodTotal(row.MethodName, row.Total));
         }
 
@@ -293,18 +294,6 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
             ))
             .ToList();
     }
-
-    // Sales invoices only (not credit notes, receipts, quotes or stock moves); CreationDate is XD local time.
-    private const string BilledDaysSql =
-        @"
-            SELECT d.EntityKeyId AS CustomerKey, DATE(d.CreationDate) AS BilledOn
-            FROM documentsheaders d
-            JOIN xconfigdocumentstypes t ON t.Id = d.DocumentTypeId
-            WHERE d.Deleted = 0
-              AND t.InvoiceType IN ('FT', 'FR', 'FS')
-              AND d.CreationDate >= @from AND d.CreationDate < @until
-              AND d.EntityKeyId IN ({0})
-            GROUP BY d.EntityKeyId, DATE(d.CreationDate)";
 
     public async Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
         IReadOnlyCollection<string> customerKeys,
@@ -326,7 +315,9 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
                         cmd.Parameters.AddWithValue("@from", from.ToDateTime(TimeOnly.MinValue));
                         cmd.Parameters.AddWithValue("@until", to.AddDays(1).ToDateTime(TimeOnly.MinValue));
                         for (var index = 0; index < chunk.Length; index++)
+                        {
                             cmd.Parameters.AddWithValue(names[index], chunk[index]);
+                        }
                     },
                     reader => new XdBilledDay(
                         reader.GetString(reader.GetOrdinal("CustomerKey")),
@@ -337,7 +328,30 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
                 )
             );
         }
+
         return result;
+    }
+
+    private static Guid DeterministicGuid(string input)
+    {
+        var hash = MD5.HashData(Encoding.UTF8.GetBytes(input));
+        return new Guid(hash);
+    }
+
+    internal static DateOnly? ParseBirthDate(string? value, DateOnly today)
+    {
+        return
+            value is { Length: >= 10 }
+            && DateOnly.TryParseExact(
+                value.AsSpan(0, 10),
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var date
+            )
+            && date <= today
+            ? date
+            : null;
     }
 
     private async Task<List<T>> QueryReadOnlyAsync<T>(
@@ -349,7 +363,9 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
     )
     {
         if (!Configured)
+        {
             throw new XdNotConfiguredException();
+        }
 
         var timer = Stopwatch.StartNew();
         try
@@ -365,7 +381,9 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
 
             // In addition to SELECT-only credentials, the transaction disallows accidental mutations.
             await using (var mode = new MySqlCommand("SET TRANSACTION READ ONLY", connection))
+            {
                 await mode.ExecuteNonQueryAsync(ct);
+            }
 
             await using var transaction = await connection.BeginTransactionAsync(ct);
             await using var command = new MySqlCommand(sql, connection, transaction);

@@ -13,7 +13,10 @@ public sealed class SaleLine : ClinicEntity
         : base(clinicId)
     {
         if (quantity is < 1 or > MaxQuantity)
+        {
             throw new DomainException($"A quantidade deve estar entre 1 e {MaxQuantity}.");
+        }
+
         SaleId = saleId;
         ArticleId = article.Id;
         Code = article.Code;

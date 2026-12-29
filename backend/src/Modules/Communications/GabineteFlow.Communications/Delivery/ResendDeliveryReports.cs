@@ -41,12 +41,15 @@ internal sealed class ResendDeliveryReports(
     private const int TimestampToleranceSeconds = 300;
     private const string MessageTag = "gf-message";
 
-    internal static string? String(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object
-        && element.TryGetProperty(name, out var value)
-        && value.ValueKind == JsonValueKind.String
+    internal static string? String(JsonElement element, string name)
+    {
+        return
+            element.ValueKind == JsonValueKind.Object
+            && element.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+    }
 
     /// <summary>Decodes a whsec_ signing secret (Base64 after the optional prefix). False when the
     /// secret is absent, empty or not valid Base64 — readiness and webhook verification share this
@@ -55,15 +58,24 @@ internal sealed class ResendDeliveryReports(
     {
         key = null;
         if (string.IsNullOrWhiteSpace(secret))
+        {
             return false;
+        }
+
         var raw = secret.Trim();
         if (raw.StartsWith("whsec_", StringComparison.Ordinal))
+        {
             raw = raw[6..];
+        }
+
         try
         {
             var decoded = Convert.FromBase64String(raw);
             if (decoded.Length == 0)
+            {
                 return false;
+            }
+
             key = decoded;
             return true;
         }
@@ -87,7 +99,10 @@ internal sealed class ResendDeliveryReports(
             // Strict replay window: anything older or further ahead than five minutes is refused.
             || Math.Abs(now.ToUnixTimeSeconds() - seconds) > TimestampToleranceSeconds
         )
+        {
             return false;
+        }
+
         // Svix signs "{id}.{timestamp}.{raw body}" as bytes: the body is never re-encoded.
         var prefix = Encoding.UTF8.GetBytes($"{svixId}.{svixTimestamp}.");
         var signed = new byte[prefix.Length + rawBody.Length];
@@ -99,7 +114,10 @@ internal sealed class ResendDeliveryReports(
         {
             var comma = entry.IndexOf(',');
             if (comma <= 0 || !entry.AsSpan(0, comma).Equals("v1", StringComparison.Ordinal))
+            {
                 continue;
+            }
+
             byte[] candidate;
             try
             {
@@ -109,19 +127,26 @@ internal sealed class ResendDeliveryReports(
             {
                 continue;
             }
+
             if (
                 candidate.Length == expected.Length
                 && CryptographicOperations.FixedTimeEquals(expected, candidate)
             )
+            {
                 return true;
+            }
         }
+
         return false;
     }
 
     private static Guid? MessageId(JsonElement data)
     {
         if (!data.TryGetProperty("tags", out var tags))
+        {
             return null;
+        }
+
         string? raw = null;
         if (tags.ValueKind == JsonValueKind.Object)
         {
@@ -135,22 +160,38 @@ internal sealed class ResendDeliveryReports(
                     tag.ValueKind == JsonValueKind.Object
                     && string.Equals(String(tag, "name"), MessageTag, StringComparison.Ordinal)
                 )
+                {
                     raw = String(tag, "value");
+                }
             }
         }
+
         return Guid.TryParse(raw, out var id) ? id : null;
     }
 
     private static string? Recipient(JsonElement data)
     {
         if (!data.TryGetProperty("to", out var to))
+        {
             return null;
+        }
+
         if (to.ValueKind == JsonValueKind.String)
+        {
             return to.GetString();
+        }
+
         if (to.ValueKind == JsonValueKind.Array)
+        {
             foreach (var item in to.EnumerateArray())
+            {
                 if (item.ValueKind == JsonValueKind.String)
+                {
                     return item.GetString();
+                }
+            }
+        }
+
         return null;
     }
 
@@ -160,7 +201,10 @@ internal sealed class ResendDeliveryReports(
         {
             var value = String(element, name);
             if (value is null)
+            {
                 continue;
+            }
+
             return DateTimeOffset.TryParse(
                 value,
                 CultureInfo.InvariantCulture,
@@ -170,6 +214,7 @@ internal sealed class ResendDeliveryReports(
                 ? parsed
                 : null;
         }
+
         return clock.GetUtcNow();
     }
 
@@ -186,8 +231,12 @@ internal sealed class ResendDeliveryReports(
         var candidates = new List<SigningCandidate>();
         var storedOrganizations = new HashSet<Guid>();
         if (TryDecodeSvixSecret(configuration["Resend:WebhookSigningSecret"], out var platform))
-            candidates.Add(new(null, platform));
+        {
+            candidates.Add(new SigningCandidate(null, platform));
+        }
+
         if (webhookSecrets is not null)
+        {
             foreach (var entry in await webhookSecrets.LoadAsync(ct))
             {
                 storedOrganizations.Add(entry.OrganizationId);
@@ -196,8 +245,12 @@ internal sealed class ResendDeliveryReports(
                     && TryDecodeSvixSecret(secret, out var stored)
                     && !candidates.Any(x => x.Key.AsSpan().SequenceEqual(stored))
                 )
-                    candidates.Add(new(entry.OrganizationId, stored));
+                {
+                    candidates.Add(new SigningCandidate(entry.OrganizationId, stored));
+                }
             }
+        }
+
         return (candidates, storedOrganizations);
     }
 
@@ -211,26 +264,39 @@ internal sealed class ResendDeliveryReports(
     {
         var (candidates, storedOrganizations) = await SigningKeysAsync(ct);
         if (candidates.Count == 0)
+        {
             return 503;
+        }
+
         if (
             string.IsNullOrWhiteSpace(svixId)
             || string.IsNullOrWhiteSpace(svixTimestamp)
             || string.IsNullOrWhiteSpace(svixSignature)
         )
+        {
             return 401;
+        }
+
         var matched = Authenticate(candidates, rawBody, svixId, svixTimestamp, svixSignature);
         if (matched is null)
+        {
             return 401;
+        }
 
         // Only now, with the signature proven over these exact bytes, is the body parsed as JSON.
         if (!TryReadDeliveryEvent(rawBody, out var delivery, out var earlyStatus))
+        {
             return earlyStatus;
+        }
 
         await using var connection = await source.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         var receiptStatus = await RecordReceiptAsync(connection, transaction, matched, svixId, rawBody, ct);
         if (receiptStatus is { } status)
+        {
             return status;
+        }
+
         await ApplyDeliveryAsync(connection, transaction, matched, storedOrganizations, delivery, ct);
         await transaction.CommitAsync(ct);
         return 200;
@@ -249,8 +315,13 @@ internal sealed class ResendDeliveryReports(
     {
         var now = clock.GetUtcNow();
         foreach (var candidate in candidates)
+        {
             if (Authentic(rawBody, svixId, svixTimestamp, svixSignature, candidate.Key, now))
+            {
                 return candidate;
+            }
+        }
+
         return null;
     }
 
@@ -274,6 +345,7 @@ internal sealed class ResendDeliveryReports(
             status = 400;
             return false;
         }
+
         using (document)
         {
             var payload = document.RootElement;
@@ -282,30 +354,40 @@ internal sealed class ResendDeliveryReports(
                 status = 400;
                 return false;
             }
+
             var type = String(payload, "type");
             var terminalFailure = type is "email.bounced" or "email.complained";
             if (type != "email.delivered" && !terminalFailure)
+            {
                 return false; // Opens, clicks and delays change nothing here and never trigger a resend.
+            }
+
             if (!payload.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
             {
                 status = 400;
                 return false;
             }
+
             if (MessageId(data) is not { } messageId)
+            {
                 return false; // Other applications may share this Resend account.
+            }
+
             var recipient = Recipient(data);
             if (string.IsNullOrWhiteSpace(recipient))
             {
                 status = 400;
                 return false;
             }
+
             var at = EventTime(payload, data);
             if (at is null)
             {
                 status = 400;
                 return false;
             }
-            delivery = new(type, terminalFailure, messageId, recipient, at.Value);
+
+            delivery = new DeliveryEvent(type, terminalFailure, messageId, recipient, at.Value);
             return true;
         }
     }
@@ -340,8 +422,11 @@ internal sealed class ResendDeliveryReports(
             receipt.Parameters.AddWithValue(payloadHash);
             receipt.Parameters.AddWithValue(clock.GetUtcNow());
             if (await receipt.ExecuteNonQueryAsync(ct) == 1)
+            {
                 return null;
+            }
         }
+
         await using var existing = new NpgsqlCommand(
             "SELECT \"PayloadHash\" FROM communications.webhook_receipts WHERE \"TokenHash\" = $1",
             connection,
@@ -480,10 +565,12 @@ internal sealed class ResendDeliveryReports(
         await note.ExecuteNonQueryAsync(ct);
     }
 
-    private static string ScopePredicate(SigningCandidate matched, int index) =>
-        matched.OrganizationId is { }
+    private static string ScopePredicate(SigningCandidate matched, int index)
+    {
+        return matched.OrganizationId is not null
             ? $"\"OrganizationId\" = ${index}"
             : $"\"OrganizationId\" <> ALL(${index})";
+    }
 
     private sealed record DeliveryEvent(
         string? Type,
@@ -493,6 +580,8 @@ internal sealed class ResendDeliveryReports(
         DateTimeOffset At
     );
 
-    private static string FailureCode(string? type) =>
-        type == "email.complained" ? "resend_email_complained" : "resend_email_bounced";
+    private static string FailureCode(string? type)
+    {
+        return type == "email.complained" ? "resend_email_complained" : "resend_email_bounced";
+    }
 }

@@ -12,7 +12,10 @@ public sealed partial class XdReadAdapter
     public async Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct)
     {
         if (!Configured)
+        {
             throw new XdNotConfiguredException();
+        }
+
         var timer = Stopwatch.StartNew();
         var connectionId = Guid.TryParse(settings.ConnectionId, out var configuredId)
             ? configuredId
@@ -28,7 +31,10 @@ public sealed partial class XdReadAdapter
             await using var connection = new MySqlConnection(options.ConnectionString);
             await connection.OpenAsync(ct);
             await using (var mode = new MySqlCommand("SET TRANSACTION READ ONLY", connection))
+            {
                 await mode.ExecuteNonQueryAsync(ct);
+            }
+
             await using var transaction = await connection.BeginTransactionAsync(
                 IsolationLevel.RepeatableRead,
                 ct
@@ -42,9 +48,11 @@ public sealed partial class XdReadAdapter
                 )
             )
             await using (var reader = await command.ExecuteReaderAsync(ct))
+            {
                 while (await reader.ReadAsync(ct))
+                {
                     families.Add(
-                        new(
+                        new XdFamilyRow(
                             reader.GetInt32(0),
                             reader.IsDBNull(1) ? null : reader.GetString(1),
                             reader.IsDBNull(2) ? 0 : reader.GetInt32(2),
@@ -52,6 +60,9 @@ public sealed partial class XdReadAdapter
                             reader.IsDBNull(4) || !reader.GetBoolean(4)
                         )
                     );
+                }
+            }
+
             var articles = new List<XdArticleRow>();
             await using (
                 var command = new MySqlCommand(
@@ -64,9 +75,11 @@ public sealed partial class XdReadAdapter
                 )
             )
             await using (var reader = await command.ExecuteReaderAsync(ct))
+            {
                 while (await reader.ReadAsync(ct))
+                {
                     articles.Add(
-                        new(
+                        new XdArticleRow(
                             reader.IsDBNull(0) ? null : reader.GetString(0),
                             reader.IsDBNull(1) ? null : reader.GetString(1),
                             reader.IsDBNull(2) ? null : reader.GetDecimal(2),
@@ -76,6 +89,9 @@ public sealed partial class XdReadAdapter
                             !reader.IsDBNull(6) && reader.GetBoolean(6)
                         )
                     );
+                }
+            }
+
             var result = XdArticleCatalogMapper.Map(connectionId, families, articles);
             await transaction.CommitAsync(ct);
             logger.LogInformation(

@@ -4,11 +4,11 @@ using System.Text.RegularExpressions;
 namespace GabineteFlow.Hosting;
 
 /// <summary>
-/// Sanitiza mensagens, stack traces, URLs e identificadores antes de serem persistidos
-/// no esquema admin.platform_errors ou registados nos logs estruturados.
-/// Remove credenciais, connection strings, tokens JWT/Bearer, dados fiscais (NIF), emails e telefones.
-/// É uma defesa adicional: não garante a remoção de conteúdo clínico ou de nomes em texto livre,
-/// pelo que os chamadores devem continuar a evitar registar mensagens de exceções e payloads.
+///     Sanitiza mensagens, stack traces, URLs e identificadores antes de serem persistidos
+///     no esquema admin.platform_errors ou registados nos logs estruturados.
+///     Remove credenciais, connection strings, tokens JWT/Bearer, dados fiscais (NIF), emails e telefones.
+///     É uma defesa adicional: não garante a remoção de conteúdo clínico ou de nomes em texto livre,
+///     pelo que os chamadores devem continuar a evitar registar mensagens de exceções e payloads.
 /// </summary>
 public static partial class PlatformErrorSanitizer
 {
@@ -27,6 +27,7 @@ public static partial class PlatformErrorSanitizer
     private static readonly string[] NifColumns = ["nif", "nipc", "contribuinte", "tax", "vat"];
     private static readonly string[] EmailColumns = ["email", "mail"];
     private static readonly string[] PhoneColumns = ["phone", "mobile", "telefone", "telemovel", "msisdn"];
+
     private static readonly string[] PersonalColumns =
     [
         "name",
@@ -41,13 +42,15 @@ public static partial class PlatformErrorSanitizer
     ];
 
     /// <summary>
-    /// Sanitiza mensagens de texto livre, payloads ou stack traces.
-    /// Se a sanitização exceder o tempo limite, devolve um marcador em vez do texto original.
+    ///     Sanitiza mensagens de texto livre, payloads ou stack traces.
+    ///     Se a sanitização exceder o tempo limite, devolve um marcador em vez do texto original.
     /// </summary>
     public static string SanitizeText(string? input)
     {
         if (string.IsNullOrWhiteSpace(input))
+        {
             return string.Empty;
+        }
 
         var text = Bound(input);
         try
@@ -94,13 +97,15 @@ public static partial class PlatformErrorSanitizer
     }
 
     /// <summary>
-    /// Sanitiza caminhos de pedido HTTP e parâmetros da Query String,
-    /// mantendo parâmetros diagnósticos inócuos e mascarando tokens, passwords, segredos e contactos.
+    ///     Sanitiza caminhos de pedido HTTP e parâmetros da Query String,
+    ///     mantendo parâmetros diagnósticos inócuos e mascarando tokens, passwords, segredos e contactos.
     /// </summary>
     public static string SanitizePath(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
+        {
             return "/";
+        }
 
         try
         {
@@ -116,8 +121,8 @@ public static partial class PlatformErrorSanitizer
     }
 
     /// <summary>
-    /// Descrição técnica de uma falha para logs: cadeia de tipos e código SQLSTATE, nunca a mensagem,
-    /// que pode citar parâmetros, contactos ou respostas de fornecedores.
+    ///     Descrição técnica de uma falha para logs: cadeia de tipos e código SQLSTATE, nunca a mensagem,
+    ///     que pode citar parâmetros, contactos ou respostas de fornecedores.
     /// </summary>
     public static (string Types, string? Code) Describe(Exception exception)
     {
@@ -135,8 +140,11 @@ public static partial class PlatformErrorSanitizer
                 && current is DbException { SqlState: { Length: 5 } state }
                 && state.All(char.IsAsciiLetterOrDigit)
             )
+            {
                 code = state;
+            }
         }
+
         return (string.Join('>', types), code);
     }
 
@@ -159,8 +167,10 @@ public static partial class PlatformErrorSanitizer
         return placeholder is null ? match.Value : $"Key ({columns})=({placeholder})";
     }
 
-    private static bool HasAny(string columns, string[] names) =>
-        names.Any(name => columns.Contains(name, StringComparison.OrdinalIgnoreCase));
+    private static bool HasAny(string columns, string[] names)
+    {
+        return names.Any(name => columns.Contains(name, StringComparison.OrdinalIgnoreCase));
+    }
 
     // --- Regexes pré-compiladas com Source Generator (.NET 10), com tempo limite ---
 

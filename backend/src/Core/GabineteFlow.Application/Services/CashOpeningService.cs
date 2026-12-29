@@ -18,7 +18,10 @@ public sealed class CashOpeningService(
     {
         var (today, zone) = await TodayAsync(clinic, ct);
         if (date > today)
+        {
             throw new DomainException("A data de abertura ainda não chegou.");
+        }
+
         var status = await store.GetStatusAsync(clinic, date ?? today, zone, ct);
         return date is null ? status : status with { CurrentDate = today };
     }
@@ -33,12 +36,18 @@ public sealed class CashOpeningService(
         var now = clock.GetUtcNow();
         var today = LocalDate(now, zone);
         if (request.Date == default)
+        {
             throw new DomainException("Indique a data da abertura de caixa.");
+        }
+
         if (request.Date != today)
+        {
             throw new ConflictException(
                 "O dia da caixa mudou. Reveja a data e confirme a abertura novamente.",
                 "CashOpeningDateChanged"
             );
+        }
+
         await store.OpenAsync(context, request.Amount, today, zone, now, ct);
         return await store.GetStatusAsync(context.ClinicId, today, zone, ct);
     }
@@ -49,9 +58,13 @@ public sealed class CashOpeningService(
         return (LocalDate(clock.GetUtcNow(), zone), zone);
     }
 
-    private async Task<TimeZoneInfo> ZoneAsync(Guid clinic, CancellationToken ct) =>
-        TimeZoneInfo.FindSystemTimeZoneById((await clinics.GetWorkspaceAsync(clinic, ct)).TimeZone);
+    private async Task<TimeZoneInfo> ZoneAsync(Guid clinic, CancellationToken ct)
+    {
+        return TimeZoneInfo.FindSystemTimeZoneById((await clinics.GetWorkspaceAsync(clinic, ct)).TimeZone);
+    }
 
-    private static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo zone) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
+    private static DateOnly LocalDate(DateTimeOffset instant, TimeZoneInfo zone)
+    {
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zone).DateTime);
+    }
 }

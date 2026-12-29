@@ -18,7 +18,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         using var client = await Login();
         var (patient, service, practitioner) = await Seed(client);
         var article = await Article(client);
-        await Template(client, article, sessionCount: 1);
+        await Template(client, article, 1);
         using var sold = await Sell(client, article, patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
 
@@ -149,7 +149,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         using var client = await Login();
         var (patient, service, practitioner) = await Seed(client);
         var article = await Article(client);
-        await Template(client, article, sessionCount: 3);
+        await Template(client, article, 3);
         using var sold = await Sell(client, article, patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
 
@@ -217,7 +217,10 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         return client;
     }
 
-    private static string Key() => Guid.NewGuid().ToString("N");
+    private static string Key()
+    {
+        return Guid.NewGuid().ToString("N");
+    }
 
     private async Task<(Guid Patient, Guid Service, Guid Practitioner)> Seed(HttpClient client)
     {
@@ -266,12 +269,16 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         var practitioner = new Practitioner(fixture.ClinicId, name);
         db.StaffMembers.Add(staff);
         db.Practitioners.Add(practitioner);
-        db.PractitionerStaffLinks.Add(new(fixture.ClinicId, practitioner.Id, organization, staff.Id));
+        db.PractitionerStaffLinks.Add(
+            new PractitionerStaffLink(fixture.ClinicId, practitioner.Id, organization, staff.Id)
+        );
         await db.SaveChangesAsync();
         return practitioner.Id;
     }
 
-    private async Task<Guid> Article(HttpClient client) => (
+    private async Task<Guid> Article(HttpClient client)
+    {
+        return (
             await Created(
                 client,
                 "/api/articles",
@@ -284,6 +291,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
                 }
             )
         ).GetProperty("id").GetGuid();
+    }
 
     private async Task Template(HttpClient client, Guid article, int sessionCount)
     {
@@ -296,8 +304,9 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
-    private Task<HttpResponseMessage> Sell(HttpClient client, Guid article, Guid patientId) =>
-        Send(
+    private Task<HttpResponseMessage> Sell(HttpClient client, Guid article, Guid patientId)
+    {
+        return Send(
             client,
             HttpMethod.Post,
             "/api/sales",
@@ -309,6 +318,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
             },
             Key()
         );
+    }
 
     private static int nextAppointmentOffset;
 
@@ -354,7 +364,10 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         return await client.SendAsync(request);
     }
 }

@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Authentication;
 
 namespace GabineteFlow.Api.Signing;
 
-/// <summary>On the reception tablet the team cookie stays in the browser during signing. While the request also
-/// carries a SigningSession cookie for a tablet that has not exited signing mode, team routes answer 423.
-/// The request may already be expired or remotely cancelled when staff use the PIN to exit.</summary>
+/// <summary>
+///     On the reception tablet the team cookie stays in the browser during signing. While the request also
+///     carries a SigningSession cookie for a tablet that has not exited signing mode, team routes answer 423.
+///     The request may already be expired or remotely cancelled when staff use the PIN to exit.
+/// </summary>
 public sealed class SigningModeLockMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, ISigningSessionService signing)

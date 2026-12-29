@@ -84,7 +84,11 @@ public sealed class CashAndConcurrencyUnitTests
             Mock.Of<IXdCustomerLinkRepository>(),
             xd.Object,
             clock.Object
-        ).PerformBlindCashCloseAsync(context, new("2031-04-15", 0, 0, 0, null), default);
+        ).PerformBlindCashCloseAsync(
+            context,
+            new BlindCashCloseRequest("2031-04-15", 0, 0, 0, null),
+            default
+        );
 
         Assert.Equal("Exato", result.Status);
         Assert.Equal(["CloseCashDay", "XdDailyTotals", "XdEmployeeTotals"], order);
@@ -338,7 +342,9 @@ public sealed class CashAndConcurrencyUnitTests
                 zone
             );
         if (allowed)
+        {
             act();
+        }
         else
         {
             var ex = Assert.Throws<DomainException>(act);

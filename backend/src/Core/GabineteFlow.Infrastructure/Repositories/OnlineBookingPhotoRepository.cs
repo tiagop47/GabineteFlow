@@ -10,15 +10,21 @@ namespace GabineteFlow.Infrastructure.Repositories;
 public sealed class OnlineBookingPhotoRepository(ApplicationDbContext db, TimeProvider clock)
     : IOnlineBookingPhotoRepository
 {
-    public Task<bool> PractitionerExistsAsync(Guid clinic, Guid practitioner, CancellationToken ct) =>
-        db.Practitioners.AnyAsync(p => p.ClinicId == clinic && p.Id == practitioner, ct);
+    public Task<bool> PractitionerExistsAsync(Guid clinic, Guid practitioner, CancellationToken ct)
+    {
+        return db.Practitioners.AnyAsync(p => p.ClinicId == clinic && p.Id == practitioner, ct);
+    }
 
-    public Task<bool> EquipmentExistsAsync(Guid clinic, Guid equipment, CancellationToken ct) =>
-        db.Equipment.AnyAsync(e => e.ClinicId == clinic && e.Id == equipment, ct);
+    public Task<bool> EquipmentExistsAsync(Guid clinic, Guid equipment, CancellationToken ct)
+    {
+        return db.Equipment.AnyAsync(e => e.ClinicId == clinic && e.Id == equipment, ct);
+    }
 
-    public Task<OnlineBookingPhoto?> GetAsync(Guid clinic, Guid practitioner, CancellationToken ct) =>
-        db.Set<OnlineBookingPhoto>()
+    public Task<OnlineBookingPhoto?> GetAsync(Guid clinic, Guid practitioner, CancellationToken ct)
+    {
+        return db.Set<OnlineBookingPhoto>()
             .SingleOrDefaultAsync(p => p.ClinicId == clinic && p.PractitionerId == practitioner, ct);
+    }
 
     public async Task SaveAsync(
         OnlineBookingPhoto photo,
@@ -28,11 +34,17 @@ public sealed class OnlineBookingPhotoRepository(ApplicationDbContext db, TimePr
     )
     {
         if (photo.ClinicId != context.ClinicId)
+        {
             throw new NotFoundException();
+        }
+
         if (isNew)
+        {
             db.Set<OnlineBookingPhoto>().Add(photo);
+        }
+
         db.AuditEntries.Add(
-            new(
+            new AuditEntry(
                 context.ClinicId,
                 context.ActorId,
                 "OnlineBooking.PhotoUpdated",
@@ -55,8 +67,10 @@ public sealed class OnlineBookingPhotoRepository(ApplicationDbContext db, TimePr
         }
     }
 
-    public Task<OnlineBookingCoverPhoto?> GetCoverAsync(Guid clinic, CancellationToken ct) =>
-        db.OnlineBookingCoverPhotos.SingleOrDefaultAsync(p => p.ClinicId == clinic, ct);
+    public Task<OnlineBookingCoverPhoto?> GetCoverAsync(Guid clinic, CancellationToken ct)
+    {
+        return db.OnlineBookingCoverPhotos.SingleOrDefaultAsync(p => p.ClinicId == clinic, ct);
+    }
 
     public async Task SaveCoverAsync(
         OnlineBookingCoverPhoto photo,
@@ -66,11 +80,17 @@ public sealed class OnlineBookingPhotoRepository(ApplicationDbContext db, TimePr
     )
     {
         if (photo.ClinicId != context.ClinicId)
+        {
             throw new NotFoundException();
+        }
+
         if (isNew)
+        {
             db.OnlineBookingCoverPhotos.Add(photo);
+        }
+
         db.AuditEntries.Add(
-            new(
+            new AuditEntry(
                 context.ClinicId,
                 context.ActorId,
                 "OnlineBooking.CoverPhotoUpdated",

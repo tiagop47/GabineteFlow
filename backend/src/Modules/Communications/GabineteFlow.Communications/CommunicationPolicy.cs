@@ -28,7 +28,10 @@ internal sealed record QuietHours
     public QuietHours(TimeOnly start, TimeOnly end)
     {
         if (start == end)
+        {
             throw new DomainException("O início e fim do período de silêncio devem ser diferentes.");
+        }
+
         Start = start;
         End = end;
     }
@@ -36,8 +39,10 @@ internal sealed record QuietHours
     public TimeOnly Start { get; }
     public TimeOnly End { get; }
 
-    public bool Contains(TimeOnly localTime) =>
-        Start < End ? localTime >= Start && localTime < End : localTime >= Start || localTime < End;
+    public bool Contains(TimeOnly localTime)
+    {
+        return Start < End ? localTime >= Start && localTime < End : localTime >= Start || localTime < End;
+    }
 }
 
 /// <summary>All facts must be resolved by trusted server state, never client-supplied permission flags.</summary>
@@ -66,26 +71,53 @@ internal static class CommunicationPolicy
     {
         ArgumentNullException.ThrowIfNull(context);
         if (!context.SendingEnabled)
+        {
             return Deny("communications_disabled");
+        }
+
         if (!context.OrganizationEnabled)
+        {
             return Deny("organization_disabled");
+        }
+
         if (!context.Authorized)
+        {
             return Deny("not_authorized");
+        }
+
         if (!Enum.IsDefined(context.Channel) || !Enum.IsDefined(context.Purpose))
+        {
             return Deny("invalid_channel_or_purpose");
+        }
+
         if (
             !context.CommunicationsLicensed
             || !(context.Channel == CommunicationChannel.Sms ? context.SmsLicensed : context.EmailLicensed)
         )
+        {
             return Deny("module_not_licensed");
+        }
+
         if (!context.ChannelEnabled)
+        {
             return Deny("channel_disabled");
+        }
+
         if (!context.HasRecipient)
+        {
             return Deny("recipient_missing");
+        }
+
         if (EvaluatePreferences(context.Channel, context.Purpose, context.Preferences) is { } denial)
+        {
             return denial;
+        }
+
         if (context.QuietHours?.Contains(context.LocalTime) == true)
+        {
             return Deny("quiet_hours");
+        }
+
         return new CommunicationPolicyDecision(true, "eligible");
     }
 
@@ -96,14 +128,26 @@ internal static class CommunicationPolicy
     )
     {
         if (recipient.BlockedAll)
+        {
             return Deny("recipient_opted_out");
+        }
+
         var preferences = channel == CommunicationChannel.Sms ? recipient.Sms : recipient.Email;
         if (purpose == CommunicationPurpose.Promotional && !preferences.PromotionalConsent)
+        {
             return Deny("promotional_consent_required");
+        }
+
         if (purpose == CommunicationPurpose.Transactional && !preferences.TransactionalAllowed)
+        {
             return Deny("transactional_disabled");
+        }
+
         return null;
     }
 
-    private static CommunicationPolicyDecision Deny(string code) => new(false, code);
+    private static CommunicationPolicyDecision Deny(string code)
+    {
+        return new CommunicationPolicyDecision(false, code);
+    }
 }

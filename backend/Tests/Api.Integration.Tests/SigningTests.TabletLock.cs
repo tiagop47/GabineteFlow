@@ -23,13 +23,19 @@ public sealed partial class SigningTests
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
+        }
+
         var patient = await Patient(leader);
         var (id, secret) = await CreateRequest(leader, patient);
 
         // Same browser: the team cookie is still there when the client takes the tablet.
         using (var opened = await Open(leader, id, secret))
+        {
             Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
+        }
+
         foreach (
             var path in new[]
             {
@@ -43,26 +49,45 @@ public sealed partial class SigningTests
             Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
             Assert.Contains("SigningModeActive", await locked.Content.ReadAsStringAsync());
         }
+
         using (
             var write = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
         )
+        {
             Assert.Equal(HttpStatusCode.Locked, write.StatusCode);
+        }
+
         using (var signing = await leader.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.OK, signing.StatusCode);
+        }
 
         using (var wrong = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "0000" }))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
+        }
+
         using (var still = await leader.GetAsync($"/api/patients/{patient}"))
+        {
             Assert.Equal(HttpStatusCode.Locked, still.StatusCode);
+        }
 
         using (
             var unlocked = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "135790" })
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        }
+
         using (var back = await leader.GetAsync($"/api/patients/{patient}"))
+        {
             Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        }
+
         using (var ended = await leader.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
+        }
 
         // An invalid/expired signing cookie is removed by the middleware and does not lock the team API.
         using var stale = new HttpRequestMessage(HttpMethod.Get, $"/api/patients/{patient}");
@@ -89,7 +114,10 @@ public sealed partial class SigningTests
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
+        }
+
         var patient = await Patient(leader);
         var (id, secret) = await CreateRequest(leader, patient);
         using var tablet = await Login(world);
@@ -99,18 +127,32 @@ public sealed partial class SigningTests
         using (
             var cancel = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+        }
+
         using (var gone = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, gone.StatusCode);
+        }
+
         using (var locked = await tablet.GetAsync($"/api/patients/{patient}"))
+        {
             Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
+        }
 
         using (
             var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        }
+
         using (var back = await tablet.GetAsync($"/api/patients/{patient}"))
+        {
             Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        }
+
         var request = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/signing-requests/{id}");
         Assert.Equal("Cancelled", request.GetProperty("status").GetString());
         Assert.Equal("Cancelled", request.GetProperty("statusReason").GetString());
@@ -133,7 +175,10 @@ public sealed partial class SigningTests
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
+        }
+
         var patient = await Patient(leader);
         var (id, secret) = await CreateRequest(leader, patient);
 
@@ -148,20 +193,30 @@ public sealed partial class SigningTests
             Assert.Equal(HttpStatusCode.Locked, locked.StatusCode);
             Assert.Contains("SigningModeActive", await locked.Content.ReadAsStringAsync());
         }
+
         using (var expired = await leader.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Gone, expired.StatusCode);
+        }
 
         clock.Advance(TimeSpan.FromHours(8));
         using (var stillLocked = await leader.GetAsync($"/api/patients/{patient}"))
+        {
             Assert.Equal(HttpStatusCode.Locked, stillLocked.StatusCode);
+        }
 
         // PIN exit still works after request expiry and releases the team session.
         using (
             var unlocked = await SendSigning(leader, "/api/signing/session/unlock", new { pin = "135790" })
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        }
+
         using (var back = await leader.GetAsync($"/api/patients/{patient}"))
+        {
             Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+        }
 
         await AssertStaleSigningCookieCleared(leader, patient, signingCookiePair);
     }
@@ -180,25 +235,37 @@ public sealed partial class SigningTests
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
+        }
+
         var patient = await Patient(leader);
         var (id, secret) = await CreateRequest(leader, patient);
         using var tablet = await Login(world);
         using (var opened = await Open(tablet, id, secret))
+        {
             Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
+        }
+
         Assert.Null(await TabletExitedAtUtc(world, id));
 
         // A remote cancel ends document access but the tablet has not exited: still no exit recorded.
         using (
             var cancel = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+        }
+
         Assert.Null(await TabletExitedAtUtc(world, id));
 
         using (
             var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        }
+
         Assert.NotNull(await TabletExitedAtUtc(world, id));
 
         // Abandon is the other tablet exit and records the same state.
@@ -206,9 +273,15 @@ public sealed partial class SigningTests
         var (otherId, otherSecret) = await CreateRequest(leader, otherPatient);
         using var otherTablet = await Login(world);
         using (var openedOther = await Open(otherTablet, otherId, otherSecret))
+        {
             Assert.Equal(HttpStatusCode.NoContent, openedOther.StatusCode);
+        }
+
         using (var abandoned = await SendSigning(otherTablet, "/api/signing/session/abandon", new { }))
+        {
             Assert.Equal(HttpStatusCode.NoContent, abandoned.StatusCode);
+        }
+
         Assert.NotNull(await TabletExitedAtUtc(world, otherId));
     }
 

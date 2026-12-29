@@ -19,7 +19,10 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
     {
         public DateTimeOffset Now { get; set; } = new(2031, 1, 7, 12, 0, 0, TimeSpan.Zero);
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     [PostgresFact]
@@ -30,7 +33,11 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
         );
         using var saleClient = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         using (
             var login = await Send(
@@ -40,13 +47,20 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
                 new { username = "admin", password = fixture.Password }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        }
+
         var article = await Article(saleClient, 20m);
         var card = await SaleId(saleClient, "Card", article);
         var mbWay = await SaleId(saleClient, "MbWay", article);
         clock.Now = clock.Now.AddDays(1);
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         using (
             var login = await Send(
@@ -56,11 +70,20 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
                 new { username = "admin", password = fixture.Password }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+        }
+
         using (var refunded = await Void(client, card, "Previous-day card refund"))
+        {
             Assert.Equal(HttpStatusCode.OK, refunded.StatusCode);
+        }
+
         using (var refunded = await Void(client, mbWay, "Previous-day MB WAY refund"))
+        {
             Assert.Equal(HttpStatusCode.OK, refunded.StatusCode);
+        }
+
         var summary = await Summary(client);
         Assert.Equal(-20m, summary.GetProperty("totalCardIncome").GetDecimal());
         Assert.Equal(-20m, summary.GetProperty("totalMbWayIncome").GetDecimal());
@@ -234,11 +257,20 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         var card = await SaleId(client, "Card", article);
 
         using (var noReason = await Void(client, card, " "))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, noReason.StatusCode);
+        }
+
         using (var voided = await Void(client, card, "Engano"))
+        {
             Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+        }
+
         using (var again = await Void(client, card, "Outra vez"))
+        {
             Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        }
+
         (await Void(client, cash, "Engano")).Dispose();
 
         var after = await Summary(client);
@@ -343,7 +375,10 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+        }
+
         try
         {
             var key = Guid.NewGuid().ToString();
@@ -356,7 +391,9 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
             using var lookup = await client.GetAsync($"/api/sales/by-key/{key}");
             Assert.Equal(HttpStatusCode.NotFound, lookup.StatusCode);
             using (var voided = await Void(client, earlier, "Depois do fecho"))
+            {
                 Assert.Equal(HttpStatusCode.Conflict, voided.StatusCode);
+            }
         }
         finally
         {
@@ -368,6 +405,7 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
             );
             Assert.Equal(HttpStatusCode.NoContent, reopened.StatusCode);
         }
+
         await SaleId(client, "Cash", article);
     }
 
@@ -377,7 +415,9 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         using var client = await Login();
         var unpriced = await Article(client, 0m);
         using (var sale = await Sell(client, "Cash", [(unpriced, 1)], Guid.NewGuid().ToString()))
+        {
             Assert.Equal(HttpStatusCode.Conflict, sale.StatusCode);
+        }
 
         var article = await Article(client, 4m);
         using (
@@ -388,9 +428,14 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
                 new { active = false, version = 1 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        }
+
         using (var sale = await Sell(client, "Cash", [(article, 1)], Guid.NewGuid().ToString()))
+        {
             Assert.Equal(HttpStatusCode.Conflict, sale.StatusCode);
+        }
 
         using var unknown = await Sell(client, "Cash", [(Guid.NewGuid(), 1)], Guid.NewGuid().ToString());
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
@@ -402,8 +447,10 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         using var client = await Login();
         var article = await Article(client, 10m);
         var sale = await SaleId(client, "Cash", article);
-        object Body(int version) =>
-            new
+
+        object Body(int version)
+        {
+            return new
             {
                 name = "Novo nome",
                 price = 99m,
@@ -413,11 +460,17 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
                 code = (string?)null,
                 version,
             };
+        }
 
         using (var stale = await Send(client, HttpMethod.Put, $"/api/articles/{article}", Body(9)))
+        {
             Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        }
+
         using (var saved = await Send(client, HttpMethod.Put, $"/api/articles/{article}", Body(1)))
+        {
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        }
 
         var line = (await client.GetFromJsonAsync<JsonElement>($"/api/sales/{sale}")).GetProperty("lines")[0];
         Assert.Equal(10m, line.GetProperty("unitPrice").GetDecimal());
@@ -435,7 +488,10 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         Assert.NotEmpty(await reception.GetFromJsonAsync<JsonElement[]>("/api/articles") ?? []);
 
         using (var voided = await Void(reception, sale, "Engano"))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, voided.StatusCode);
+        }
+
         using (
             var created = await Send(
                 reception,
@@ -450,17 +506,21 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, created.StatusCode);
+        }
     }
 
     [Theory]
     [InlineData(typeof(SalesController))]
     [InlineData(typeof(ArticlesController))]
-    public void Practitioners_stay_blocked_by_the_default_deny_filter(Type controller) =>
+    public void Practitioners_stay_blocked_by_the_default_deny_filter(Type controller)
+    {
         Assert.DoesNotContain(
             controller.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly),
             method => method.GetCustomAttributes<EmployeeAccessAttribute>().Any()
         );
+    }
 
     [PostgresFact]
     public async Task A_sale_with_a_patient_shows_in_the_list_and_in_the_gdpr_export()
@@ -509,7 +569,9 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         var history = await client.GetFromJsonAsync<JsonElement[]>($"/api/sales/by-patient/{patient}");
         Assert.Equal(sale.GetProperty("id").GetGuid(), Assert.Single(history!).GetProperty("id").GetGuid());
         using (var missing = await client.GetAsync($"/api/sales/by-patient/{Guid.NewGuid()}"))
+        {
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
 
         var export = await client.GetFromJsonAsync<JsonElement>($"/api/patients/{patient}/export");
         Assert.Equal(
@@ -523,23 +585,60 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
     [PostgresFact]
     public async Task Sales_near_local_midnight_are_listed_on_their_lisbon_day_in_summer_and_on_dst_days()
     {
-        var clock = new Clock { Now = new(2031, 7, 14, 20, 0, 0, TimeSpan.Zero) };
+        var clock = new Clock { Now = new DateTimeOffset(2031, 7, 14, 20, 0, 0, TimeSpan.Zero) };
         await using var factory = fixture.Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(clock))
         );
         Guid article;
         using (var client = await LoginAt(factory, clock, clock.Now))
+        {
             article = await Article(client, 4m);
-        // 00:30 and 23:30 on 15 July (WEST), then 00:10 on 16 July.
-        var summerFirst = await SaleAt(factory, clock, new(2031, 7, 14, 23, 30, 0, TimeSpan.Zero), article);
-        var summerLast = await SaleAt(factory, clock, new(2031, 7, 15, 22, 30, 0, TimeSpan.Zero), article);
-        var summerNext = await SaleAt(factory, clock, new(2031, 7, 15, 23, 10, 0, TimeSpan.Zero), article);
-        // Spring forward on 30 March 2031: 23:30 WET on the 29th, 00:30 WET and 23:30 WEST on the 30th.
-        var springBefore = await SaleAt(factory, clock, new(2031, 3, 29, 23, 30, 0, TimeSpan.Zero), article);
-        var springFirst = await SaleAt(factory, clock, new(2031, 3, 30, 0, 30, 0, TimeSpan.Zero), article);
-        var springLast = await SaleAt(factory, clock, new(2031, 3, 30, 22, 30, 0, TimeSpan.Zero), article);
+        }
 
-        using var reader = await LoginAt(factory, clock, new(2031, 7, 16, 9, 0, 0, TimeSpan.Zero));
+        // 00:30 and 23:30 on 15 July (WEST), then 00:10 on 16 July.
+        var summerFirst = await SaleAt(
+            factory,
+            clock,
+            new DateTimeOffset(2031, 7, 14, 23, 30, 0, TimeSpan.Zero),
+            article
+        );
+        var summerLast = await SaleAt(
+            factory,
+            clock,
+            new DateTimeOffset(2031, 7, 15, 22, 30, 0, TimeSpan.Zero),
+            article
+        );
+        var summerNext = await SaleAt(
+            factory,
+            clock,
+            new DateTimeOffset(2031, 7, 15, 23, 10, 0, TimeSpan.Zero),
+            article
+        );
+        // Spring forward on 30 March 2031: 23:30 WET on the 29th, 00:30 WET and 23:30 WEST on the 30th.
+        var springBefore = await SaleAt(
+            factory,
+            clock,
+            new DateTimeOffset(2031, 3, 29, 23, 30, 0, TimeSpan.Zero),
+            article
+        );
+        var springFirst = await SaleAt(
+            factory,
+            clock,
+            new DateTimeOffset(2031, 3, 30, 0, 30, 0, TimeSpan.Zero),
+            article
+        );
+        var springLast = await SaleAt(
+            factory,
+            clock,
+            new DateTimeOffset(2031, 3, 30, 22, 30, 0, TimeSpan.Zero),
+            article
+        );
+
+        using var reader = await LoginAt(
+            factory,
+            clock,
+            new DateTimeOffset(2031, 7, 16, 9, 0, 0, TimeSpan.Zero)
+        );
         var summer = await SaleIdsOn(reader, "2031-07-15");
         Assert.Contains(summerFirst, summer);
         Assert.Contains(summerLast, summer);
@@ -580,7 +679,11 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
     {
         clock.Now = at;
         var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         using var login = await Send(
             client,
@@ -592,15 +695,24 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         return client;
     }
 
-    private static string Unique(string name) => $"{name} {Guid.NewGuid():N}"[..20];
+    private static string Unique(string name)
+    {
+        return $"{name} {Guid.NewGuid():N}"[..20];
+    }
 
-    private static decimal Delta(JsonElement before, JsonElement after, string field) =>
-        after.GetProperty(field).GetDecimal() - before.GetProperty(field).GetDecimal();
+    private static decimal Delta(JsonElement before, JsonElement after, string field)
+    {
+        return after.GetProperty(field).GetDecimal() - before.GetProperty(field).GetDecimal();
+    }
 
-    private static Task<JsonElement> Summary(HttpClient client) =>
-        client.GetFromJsonAsync<JsonElement>("/api/cash-register/summary");
+    private static Task<JsonElement> Summary(HttpClient client)
+    {
+        return client.GetFromJsonAsync<JsonElement>("/api/cash-register/summary");
+    }
 
-    private static async Task<Guid> Article(HttpClient client, decimal price, Guid? family = null) => (
+    private static async Task<Guid> Article(HttpClient client, decimal price, Guid? family = null)
+    {
+        return (
             await Created(
                 client,
                 "/api/articles",
@@ -614,6 +726,7 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
                 }
             )
         ).GetProperty("id").GetGuid();
+    }
 
     private static async Task<JsonElement> Created(HttpClient client, string url, object body)
     {
@@ -634,17 +747,21 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         string method,
         (Guid Article, int Quantity)[] items,
         string? key
-    ) =>
-        Send(
+    )
+    {
+        return Send(
             client,
             HttpMethod.Post,
             "/api/sales",
             new { method, items = items.Select(x => new { articleId = x.Article, quantity = x.Quantity }) },
             key
         );
+    }
 
-    private static Task<HttpResponseMessage> Void(HttpClient client, Guid sale, string reason) =>
-        Send(client, HttpMethod.Post, $"/api/sales/{sale}/void", new { reason });
+    private static Task<HttpResponseMessage> Void(HttpClient client, Guid sale, string reason)
+    {
+        return Send(client, HttpMethod.Post, $"/api/sales/{sale}/void", new { reason });
+    }
 
     private async Task<HttpClient> Login(string user = "admin")
     {
@@ -671,7 +788,10 @@ public sealed class SalesTests(PostgresFixture fixture) : IClassFixture<Postgres
         var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         return await client.SendAsync(request);
     }
 }

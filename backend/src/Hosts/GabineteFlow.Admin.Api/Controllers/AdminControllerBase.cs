@@ -9,12 +9,7 @@ namespace GabineteFlow.Admin.Api.Controllers;
 [Authorize(Policy = PlatformOwnerCredentials.Scheme)]
 public abstract class AdminControllerBase : ControllerBase
 {
-    protected string CurrentActorId
-    {
-        get
-        {
-            return User.FindFirstValue(ClaimTypes.NameIdentifier)
-                ?? throw new InvalidOperationException("Authenticated platform actor is required.");
-        }
-    }
+    protected string CurrentActorId =>
+        User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? throw new InvalidOperationException("Authenticated platform actor is required.");
 }

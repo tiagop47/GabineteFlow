@@ -6,8 +6,9 @@ namespace GabineteFlow.Admin.Core.Persistence;
 // Migration generation needs only a provider and model, never production credentials.
 public sealed class AdminDbContextFactory : IDesignTimeDbContextFactory<AdminDbContext>
 {
-    public AdminDbContext CreateDbContext(string[] args) =>
-        new(
+    public AdminDbContext CreateDbContext(string[] args)
+    {
+        return new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>()
                 .UseNpgsql(
                     Environment.GetEnvironmentVariable("ConnectionStrings__Admin")
@@ -15,4 +16,5 @@ public sealed class AdminDbContextFactory : IDesignTimeDbContextFactory<AdminDbC
                 )
                 .Options
         );
+    }
 }

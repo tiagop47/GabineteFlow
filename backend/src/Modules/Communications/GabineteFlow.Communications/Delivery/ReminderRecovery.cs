@@ -32,11 +32,14 @@ internal sealed class ReminderRecovery(
         {
             minutes = 15;
             if (configuredMinutes is not null)
+            {
                 logger.LogWarning(
                     "Communications:ReminderRecoveryMinutes invalid; using {Minutes} minutes.",
                     minutes
                 );
+            }
         }
+
         var interval = TimeSpan.FromMinutes(minutes);
         try
         {
@@ -47,7 +50,9 @@ internal sealed class ReminderRecovery(
                 {
                     var planned = await RunOnceAsync(stoppingToken);
                     if (planned > 0)
+                    {
                         logger.LogInformation("Lembretes recuperados: {Count}.", planned);
+                    }
                 }
                 catch (Exception ex)
                     when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
@@ -60,6 +65,7 @@ internal sealed class ReminderRecovery(
                         errorCode
                     );
                 }
+
                 await Task.Delay(interval, clock, stoppingToken);
             }
         }
@@ -70,24 +76,37 @@ internal sealed class ReminderRecovery(
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
         if (!gate.SendingEnabled && configuration is not SmsAccountConfiguration { StoredAccounts: true })
+        {
             return 0;
+        }
+
         var planned = 0;
         Candidate? after = null;
         while (true)
         {
             var page = await CandidatesAsync(after, ct);
             foreach (var candidate in page)
+            {
                 if (await PlanAsync(candidate, ct))
+                {
                     planned++;
+                }
+            }
+
             if (page.Count < Batch)
+            {
                 return planned;
+            }
+
             // Start and id together: appointments at the same time on a page boundary are not skipped.
             after = page[^1];
         }
     }
 
-    internal async Task<IReadOnlyList<Guid>> CandidateIdsAsync(CancellationToken ct) =>
-        (await CandidatesAsync(null, ct)).Select(x => x.Id).ToList();
+    internal async Task<IReadOnlyList<Guid>> CandidateIdsAsync(CancellationToken ct)
+    {
+        return (await CandidatesAsync(null, ct)).Select(x => x.Id).ToList();
+    }
 
     // System scope (no request): reads across organizations, in pages ordered by start.
     private async Task<IReadOnlyList<Candidate>> CandidatesAsync(Candidate? after, CancellationToken ct)
@@ -115,12 +134,13 @@ internal sealed class ReminderRecovery(
         DateTimeOffset now,
         DateTimeOffset start,
         Guid id
-    ) =>
-        query.Where(appointment =>
+    )
+    {
+        return query.Where(appointment =>
             appointment.StartsAt > now
             && (
                 appointment.StartsAt > start
-                || appointment.StartsAt == start && appointment.Id.CompareTo(id) > 0
+                || (appointment.StartsAt == start && appointment.Id.CompareTo(id) > 0)
             )
             && (
                 appointment.Status == AppointmentStatus.Scheduled
@@ -128,15 +148,17 @@ internal sealed class ReminderRecovery(
             )
             && !appointment.PendingApproval
         );
+    }
 
     private static IQueryable<Appointment> FilterEligibleForReminder(
         IQueryable<Appointment> query,
         DbContext db,
         DateTimeOffset now
-    ) =>
+    )
+    {
         // Push the ReminderHoursBefore window and channel-specific refusal into SQL so un-planable
         // appointments never re-enter the lock/decrypt loop every recovery cycle.
-        query.Where(appointment =>
+        return query.Where(appointment =>
             db.Set<CommunicationSettings>()
                 .Any(settings =>
                     settings.ClinicId == appointment.ClinicId
@@ -193,6 +215,7 @@ internal sealed class ReminderRecovery(
                         )
                 )
         );
+    }
 
     private async Task<bool> PlanAsync(Candidate candidate, CancellationToken ct)
     {
@@ -208,20 +231,28 @@ internal sealed class ReminderRecovery(
             .AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == candidate.Id, ct);
         if (!IsRecoverableAppointment(appointment, candidate.StartsAt))
+        {
             return false;
+        }
 
         var reminderChannel = await FindActiveReminderChannelAsync(db, appointment!.ClinicId, ct);
         if (reminderChannel is null)
+        {
             return false;
+        }
 
         if (await HasExistingReminderAsync(db, appointment, reminderChannel, ct))
+        {
             return false;
+        }
 
         await services
             .GetRequiredService<AppointmentNotificationInterceptor>()
             .PlanAppointmentAsync(db, appointment, AppointmentEvent.ReminderMissing, clock.GetUtcNow(), ct);
         if (!db.ChangeTracker.Entries<OutboxMessage>().Any(x => x.State == EntityState.Added))
+        {
             return false;
+        }
 
         try
         {
@@ -236,18 +267,21 @@ internal sealed class ReminderRecovery(
         }
     }
 
-    private static bool IsRecoverableAppointment(Appointment? appointment, DateTimeOffset expectedStart) =>
-        appointment is not null
-        && appointment.StartsAt == expectedStart
-        && !appointment.PendingApproval
-        && appointment.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed;
+    private static bool IsRecoverableAppointment(Appointment? appointment, DateTimeOffset expectedStart)
+    {
+        return appointment is not null
+            && appointment.StartsAt == expectedStart
+            && !appointment.PendingApproval
+            && appointment.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed;
+    }
 
     internal static Task<string?> FindActiveReminderChannelAsync(
         DbContext db,
         Guid clinicId,
         CancellationToken ct
-    ) =>
-        (
+    )
+    {
+        return (
             from settings in db.Set<CommunicationSettings>().AsNoTracking()
             where settings.ClinicId == clinicId && settings.ReminderTemplateId != null
             join template in db.Set<MessageTemplate>().AsNoTracking()
@@ -264,14 +298,16 @@ internal sealed class ReminderRecovery(
                 )
             select template.Channel
         ).SingleOrDefaultAsync(ct);
+    }
 
     private static Task<bool> HasExistingReminderAsync(
         DbContext db,
         Appointment appointment,
         string reminderChannel,
         CancellationToken ct
-    ) =>
-        db.Set<OutboxMessage>()
+    )
+    {
+        return db.Set<OutboxMessage>()
             .AsNoTracking()
             .AnyAsync(
                 m =>
@@ -282,4 +318,5 @@ internal sealed class ReminderRecovery(
                     && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt),
                 ct
             );
+    }
 }

@@ -26,7 +26,9 @@ public static class AdminAnalyticsCalculator
     public static AdminAnalyticsChartData? Build(IReadOnlyList<DailyMetricPointView> series)
     {
         if (series.Count == 0)
+        {
             return null;
+        }
 
         var ordered = series.OrderBy(s => s.Date).ToList();
         var labels = ordered.Select(s => s.Date.ToString("dd/MM")).ToArray();
@@ -52,11 +54,15 @@ public static class AdminAnalyticsCalculator
     public static double? ComputeWeekOverWeekChange(double[] values)
     {
         if (values.Length < 14)
+        {
             return null;
+        }
 
         var previousWeek = values[^14..^7].Sum();
         if (previousWeek == 0)
+        {
             return null;
+        }
 
         var currentWeek = values[^7..].Sum();
         return Math.Round((currentWeek - previousWeek) / previousWeek * 100, 1);

@@ -24,7 +24,7 @@ public sealed class RetentionTests
         );
         var establishment = Guid.NewGuid();
         repository.IntegrationConnections.Add(connection);
-        repository.EstablishmentIntegrations.Add(new(establishment, connection.Id));
+        repository.EstablishmentIntegrations.Add(new EstablishmentIntegration(establishment, connection.Id));
         var service = new AdminApplicationService(repository, TimeProvider.System);
         await service.DeleteIntegrationAsync("operator", connection.Id, default);
         await service.DeleteIntegrationAsync("operator", connection.Id, default);

@@ -56,22 +56,39 @@ public sealed partial class BackupPolicy
     )
     {
         if (localRetentionDays is < 1 or > 365)
+        {
             throw new AdminDomainException("Retenção local: indique entre 1 e 365 dias.");
+        }
+
         if (remoteRetentionDays is < 1 or > 3650)
+        {
             throw new AdminDomainException("Retenção remota: indique entre 1 e 3650 dias.");
+        }
+
         if (restoreTestIntervalDays is < 0 or > 90)
+        {
             throw new AdminDomainException("Teste de restauro: indique entre 0 (desligado) e 90 dias.");
+        }
+
         var keys = (recipients ?? "")
             .Split(['\n', '\r', ',', ' '], StringSplitOptions.RemoveEmptyEntries)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         if (keys.Length > 10)
+        {
             throw new AdminDomainException("Chaves de cifra: máximo de 10.");
+        }
+
         foreach (var key in keys)
+        {
             if (!AgeRecipient().IsMatch(key))
+            {
                 throw new AdminDomainException(
                     "Chave de cifra inválida: use a chave pública age (age1…), nunca a privada (AGE-SECRET-KEY…)."
                 );
+            }
+        }
+
         Enabled = enabled;
         DailyAt = new TimeOnly(dailyAt.Hour, dailyAt.Minute);
         TimeZone = CommercialRules.TimeZone(timeZone);
@@ -144,20 +161,32 @@ public sealed partial class BackupDestination
     {
         var validHost = ValidHost(host);
         if (port is < 1 or > 65535)
+        {
             throw new AdminDomainException("Porta: indique entre 1 e 65535.");
+        }
+
         var user = username?.Trim() ?? "";
         if (!User().IsMatch(user))
+        {
             throw new AdminDomainException(
                 "Utilizador SSH inválido: letras minúsculas, números, '.', '_' ou '-', até 32 caracteres."
             );
+        }
+
         var directory = remoteDirectory?.Trim() ?? "";
         if (!Directory().IsMatch(directory) || directory.Split('/').Contains(".."))
+        {
             throw new AdminDomainException(
                 "Pasta remota inválida: caminho absoluto (ex.: /backups/gabineteflow) só com letras, números, '.', '_', '-' e '/'."
             );
+        }
+
         var key = NormalizeHostKey(hostKey);
         if (Host != validHost || Port != port)
+        {
             ObservedHostKey = null;
+        }
+
         Name = CommercialRules.Text(name, 100, "Nome do destino");
         Host = validHost;
         Port = port;
@@ -180,7 +209,10 @@ public sealed partial class BackupDestination
     public void RequestTest(DateTimeOffset now)
     {
         if (!Active)
+        {
             throw new AdminDomainException("O destino está desativado.");
+        }
+
         TestRequestedAt = now.ToUniversalTime();
     }
 
@@ -201,7 +233,10 @@ public sealed partial class BackupDestination
     {
         var data = key?.Split(' ') is [_, var encoded, ..] ? encoded : null;
         if (data is null)
+        {
             return null;
+        }
+
         try
         {
             var hash = System.Security.Cryptography.SHA256.HashData(Convert.FromBase64String(data));
@@ -220,13 +255,19 @@ public sealed partial class BackupDestination
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
         );
         if (parts.Length == 0)
+        {
             return null;
+        }
+
         // Accept a full known_hosts / ssh-keyscan line ("host type key") or "type key [comment]".
         var start = Array.FindIndex(parts, p => KeyType().IsMatch(p));
         if (start < 0 || start + 1 >= parts.Length || !KeyData().IsMatch(parts[start + 1]))
+        {
             throw new AdminDomainException(
                 "Chave do servidor inválida: cole a linha de ssh-keyscan ou o conteúdo de ssh_host_ed25519_key.pub."
             );
+        }
+
         return parts[start] + " " + parts[start + 1];
     }
 
@@ -234,9 +275,15 @@ public sealed partial class BackupDestination
     {
         var value = host?.Trim().ToLowerInvariant() ?? "";
         if (IPAddress.TryParse(value, out var address) && !value.Contains('%'))
+        {
             return address.ToString();
+        }
+
         if (value.Length <= 253 && HostName().IsMatch(value))
+        {
             return value;
+        }
+
         throw new AdminDomainException(
             "Servidor inválido: indique um IP (IPv4/IPv6) ou nome DNS, sem utilizador, porta ou protocolo."
         );
@@ -275,8 +322,9 @@ public sealed class BackupRun
 {
     private BackupRun() { }
 
-    public static BackupRun Request(string actor, DateTimeOffset now) =>
-        new()
+    public static BackupRun Request(string actor, DateTimeOffset now)
+    {
+        return new BackupRun
         {
             Id = Guid.NewGuid(),
             Trigger = "Manual",
@@ -284,6 +332,7 @@ public sealed class BackupRun
             RequestedAt = now.ToUniversalTime(),
             Status = BackupRunStatus.Requested,
         };
+    }
 
     public Guid Id { get; private set; }
     public string Trigger { get; private set; } = "Manual";

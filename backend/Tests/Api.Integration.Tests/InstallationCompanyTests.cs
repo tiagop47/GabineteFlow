@@ -14,21 +14,38 @@ public sealed class InstallationCompanyTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
-    public Task InitializeAsync() => fixture.InitializeAsync();
+    public Task InitializeAsync()
+    {
+        return fixture.InitializeAsync();
+    }
 
-    public Task DisposeAsync() => fixture.DisposeAsync();
+    public Task DisposeAsync()
+    {
+        return fixture.DisposeAsync();
+    }
 
-    private AdminDbContext Database() =>
-        new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
+    private AdminDbContext Database()
+    {
+        return new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+    }
 
     // The subscription starts at the creation instant; authorization below reads the system clock,
     // which Windows time sync can step back by about a second. Creating it a minute earlier keeps
     // the access checks stable.
-    private static AdminApplicationService Service(AdminDbContext db) =>
-        new(new AdminRepository(db), new EarlierClock(TimeSpan.FromMinutes(1)));
+    private static AdminApplicationService Service(AdminDbContext db)
+    {
+        return new AdminApplicationService(
+            new AdminRepository(db),
+            new EarlierClock(TimeSpan.FromMinutes(1))
+        );
+    }
 
-    private static CreateOrganizationRequest Request(string name) =>
-        new(name, null, null, "Sede", "Europe/Lisbon", null);
+    private static CreateOrganizationRequest Request(string name)
+    {
+        return new CreateOrganizationRequest(name, null, null, "Sede", "Europe/Lisbon", null);
+    }
 
     [PostgresFact]
     public async Task Concurrent_provisioning_creates_exactly_one_company_and_preserves_the_winner()
@@ -45,6 +62,7 @@ public sealed class InstallationCompanyTests : IAsyncLifetime
                 return null;
             }
         }
+
         var results = await Task.WhenAll(Create("Cliente A"), Create("Cliente B"));
         var installed = Assert.Single(results, x => x is not null)!;
         await using var verify = Database();
@@ -69,7 +87,7 @@ public sealed class InstallationCompanyTests : IAsyncLifetime
         var second = await application.CreateEstablishmentAsync(
             "test",
             company.Id,
-            new("Filial", "Europe/Lisbon"),
+            new CreateEstablishmentRequest("Filial", "Europe/Lisbon"),
             default
         );
         var source = new DatabaseEstablishmentAccessService(fixture.Connection, TimeProvider.System);

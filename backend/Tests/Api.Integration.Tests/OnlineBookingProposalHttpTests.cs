@@ -11,6 +11,7 @@ using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -23,6 +24,7 @@ public sealed class OnlineBookingProposalHttpTests
     private static readonly DateTimeOffset ProposedStart = new(2030, 5, 2, 10, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset ProposedEnd = ProposedStart.AddMinutes(30);
     private static readonly DateTimeOffset ExpiresAt = ProposedStart.AddHours(-2);
+
     private static readonly JsonSerializerOptions ApiJson = new(JsonSerializerDefaults.Web)
     {
         Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() },
@@ -55,12 +57,12 @@ public sealed class OnlineBookingProposalHttpTests
             "Consulta",
             "Ana",
             [],
-            CanProposeInPortal: true,
-            ProposalStatus: AppointmentProposalStatus.Proposed,
-            ProposalVersion: 1,
-            ProposedStartsAt: ProposedStart,
-            ProposedEndsAt: ProposedEnd,
-            ProposalExpiresAt: ExpiresAt
+            true,
+            AppointmentProposalStatus.Proposed,
+            1,
+            ProposedStart,
+            ProposedEnd,
+            ExpiresAt
         );
 
         booking
@@ -106,7 +108,7 @@ public sealed class OnlineBookingProposalHttpTests
             .ReturnsAsync(
                 new EstablishmentAccessResult(
                     EstablishmentAccessStatus.Authorized,
-                    new(
+                    new EstablishmentExecutionContext(
                         root.ClinicId,
                         root.ClinicId,
                         "actor",
@@ -128,7 +130,11 @@ public sealed class OnlineBookingProposalHttpTests
             })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Test-Role", "Admin");
         var csrf = (await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf"))!.Token;
@@ -138,7 +144,9 @@ public sealed class OnlineBookingProposalHttpTests
             var req = PostPropose(appointmentId, csrf, null, new { startsAt = ProposedStart.ToString("O") })
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.PreconditionRequired, res.StatusCode);
+        }
 
         // Unknown / free-message field -> 400
         using (
@@ -150,7 +158,9 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        }
 
         // Missing CSRF -> 400
         using (
@@ -162,7 +172,9 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        }
 
         // Valid propose -> 200 + ETag + no-store + flat proposal fields
         using (
@@ -198,7 +210,9 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.PreconditionFailed, res.StatusCode);
+        }
 
         // Conflict (anonymous/closed/unavailable) -> 409
         using (
@@ -210,7 +224,9 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
+        }
 
         // Practitioner role denied -> 403 (EmployeeAccessFilter default deny)
         var practitionerRights = new Mock<IEstablishmentAccessService>();
@@ -219,7 +235,7 @@ public sealed class OnlineBookingProposalHttpTests
             .ReturnsAsync(
                 new EstablishmentAccessResult(
                     EstablishmentAccessStatus.Authorized,
-                    new(
+                    new EstablishmentExecutionContext(
                         root.ClinicId,
                         root.ClinicId,
                         "actor",
@@ -238,7 +254,11 @@ public sealed class OnlineBookingProposalHttpTests
             })
         );
         using var practitionerClient = practitionerFactory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         practitionerClient.DefaultRequestHeaders.Add("X-Test-Role", "Practitioner");
         var practitionerCsrf = (
@@ -253,13 +273,18 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await practitionerClient.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        }
+
         using (
             var res = await practitionerClient.GetAsync(
                 $"/api/online-booking/requests/{appointmentId}/proposal-slots?date=2030-05-02"
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
+        }
     }
 
     [Fact]
@@ -364,7 +389,11 @@ public sealed class OnlineBookingProposalHttpTests
             })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
 
         var anonCsrf = (await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf"))!.Token;
@@ -378,13 +407,17 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        }
 
         // Redeem portal session
         var token = new string('a', 43);
         using (var req = PostPortal("/api/patient-portal/session/gabinete/redeem", anonCsrf, new { token }))
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        }
 
         var portalCsrf = (
             await client.GetFromJsonAsync<CsrfTokenView>("/api/patient-portal/session/gabinete")
@@ -415,7 +448,9 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.NotFound, res.StatusCode);
+        }
 
         // Decline on paused booking slug (homepage still published) -> 200
         using (
@@ -441,7 +476,9 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        }
 
         // Missing CSRF -> 400
         using (
@@ -452,10 +489,12 @@ public sealed class OnlineBookingProposalHttpTests
             )
         )
         using (var res = await client.SendAsync(req))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        }
 
         // Rate limit enforced (patient-portal-redeem = 10/min; we already made 5 calls hitting that policy).
-        HttpStatusCode lastStatus = HttpStatusCode.OK;
+        var lastStatus = HttpStatusCode.OK;
         for (var i = 0; i < 8; i++)
         {
             using var req = PostPortal(
@@ -466,8 +505,11 @@ public sealed class OnlineBookingProposalHttpTests
             using var res = await client.SendAsync(req);
             lastStatus = res.StatusCode;
             if (lastStatus == HttpStatusCode.TooManyRequests)
+            {
                 break;
+            }
         }
+
         Assert.Equal(HttpStatusCode.TooManyRequests, lastStatus);
     }
 
@@ -486,9 +528,15 @@ public sealed class OnlineBookingProposalHttpTests
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
         };
         if (csrf is not null)
+        {
             req.Headers.Add("X-CSRF-TOKEN", csrf);
+        }
+
         if (ifMatch is not null)
+        {
             req.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
         return req;
     }
 
@@ -499,7 +547,10 @@ public sealed class OnlineBookingProposalHttpTests
             Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
         };
         if (csrf is not null)
+        {
             req.Headers.Add("X-CSRF-TOKEN", csrf);
+        }
+
         return req;
     }
 }

@@ -5,7 +5,10 @@ namespace GabineteFlow.Domain.Tests;
 
 public sealed class StaffPermissionsTests
 {
-    private static StaffMember Member() => new(Guid.NewGuid(), "user-1", "Marta Lopes");
+    private static StaffMember Member()
+    {
+        return new StaffMember(Guid.NewGuid(), "user-1", "Marta Lopes");
+    }
 
     [Fact]
     public void New_member_has_no_grants_so_only_their_own_agenda()

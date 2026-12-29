@@ -160,6 +160,7 @@ public sealed class ResendIntegrationPageTests(AdminApiFixture factory) : IClass
             var reference = page.IndexOf($"<code>{id}</code>", StringComparison.Ordinal);
             Assert.True(reference >= 0 && reference < confirmation);
         }
+
         Assert.DoesNotContain(otherId.ToString(), page);
         factory.Repository.OpenUnknownSms.Clear();
     }
@@ -179,8 +180,12 @@ public sealed class ResendIntegrationPageTests(AdminApiFixture factory) : IClass
         return client;
     }
 
-    private static async Task<string?> ReadCsrfAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>("/admin/api/auth/csrf")).GetProperty("token").GetString();
+    private static async Task<string?> ReadCsrfAsync(HttpClient client)
+    {
+        return (await client.GetFromJsonAsync<JsonElement>("/admin/api/auth/csrf"))
+            .GetProperty("token")
+            .GetString();
+    }
 
     private static async Task<string> SaveAsync(
         HttpClient client,

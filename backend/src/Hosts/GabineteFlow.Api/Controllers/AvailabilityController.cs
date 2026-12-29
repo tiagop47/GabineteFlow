@@ -18,8 +18,10 @@ public sealed class AvailabilityController(
     [HttpGet]
     [Authorize(Roles = "Admin,Practitioner")]
     [EmployeeAccess(EmployeeOperation.ReadOwnAvailability)]
-    public async Task<ActionResult<AvailabilityView>> Get(Guid practitionerId, CancellationToken ct) =>
-        Ok(await availability.GetAsync(context.ClinicId, practitionerId, ct));
+    public async Task<ActionResult<AvailabilityView>> Get(Guid practitionerId, CancellationToken ct)
+    {
+        return Ok(await availability.GetAsync(context.ClinicId, practitionerId, ct));
+    }
 
     [HttpPut]
     [Authorize(Policy = "Admin")]
@@ -27,5 +29,8 @@ public sealed class AvailabilityController(
         Guid practitionerId,
         AvailabilityDefinition definition,
         CancellationToken ct
-    ) => Ok(await availability.UpdateAsync(context, practitionerId, definition, ct));
+    )
+    {
+        return Ok(await availability.UpdateAsync(context, practitionerId, definition, ct));
+    }
 }

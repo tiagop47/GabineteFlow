@@ -103,7 +103,10 @@ public sealed class InvoicingWakeup
 {
     private readonly Channel<bool> channel = Channel.CreateBounded<bool>(1);
 
-    public void Signal() => channel.Writer.TryWrite(true);
+    public void Signal()
+    {
+        channel.Writer.TryWrite(true);
+    }
 
     internal async Task WaitAsync(CancellationToken ct)
     {

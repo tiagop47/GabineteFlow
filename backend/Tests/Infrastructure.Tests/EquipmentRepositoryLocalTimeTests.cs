@@ -66,11 +66,13 @@ public sealed class EquipmentRepositoryLocalTimeTests
         int startMinute,
         int endMinute,
         double expected
-    ) =>
+    )
+    {
         Assert.Equal(
             expected,
             WindowMinutes("Europe/Lisbon", new DateOnly(2026, 10, 25), 0, startMinute, endMinute)
         );
+    }
 
     [Theory]
     // The Azores repeat 00:00–01:00 local on the same date.
@@ -80,11 +82,13 @@ public sealed class EquipmentRepositoryLocalTimeTests
         int startMinute,
         int endMinute,
         double expected
-    ) =>
+    )
+    {
         Assert.Equal(
             expected,
             WindowMinutes("Atlantic/Azores", new DateOnly(2026, 10, 25), 0, startMinute, endMinute)
         );
+    }
 
     [Fact]
     public void Lisbon_spring_forward_gap_contributes_zero_for_the_nonexistent_hour()

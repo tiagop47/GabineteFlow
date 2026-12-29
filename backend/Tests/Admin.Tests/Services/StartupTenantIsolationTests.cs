@@ -12,7 +12,9 @@ public sealed class AdminPostgresFactAttribute : FactAttribute
     public AdminPostgresFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(TestPostgres.ConnectionString))
+        {
             Skip = "Configure GABINETEFLOW_TEST_POSTGRES for a disposable database test.";
+        }
     }
 }
 
@@ -38,6 +40,7 @@ public sealed class StartupTenantIsolationTests
                 await command.ExecuteNonQueryAsync();
                 created = true;
             }
+
             await using var db = new AdminDbContext(
                 new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(connection).Options
             );

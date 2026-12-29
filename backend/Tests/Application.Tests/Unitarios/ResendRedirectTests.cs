@@ -74,8 +74,8 @@ public sealed class ResendRedirectTests
         });
 
         using var content = new FormUrlEncodedContent([
-            new("username", "fixture"),
-            new("password", "fixture"),
+            new KeyValuePair<string, string>("username", "fixture"),
+            new KeyValuePair<string, string>("password", "fixture"),
         ]);
         using var result = await http.PostAsync($"http://127.0.0.1:{port}/send", content)
             .WaitAsync(TimeSpan.FromSeconds(10));
@@ -96,8 +96,11 @@ public sealed class ResendRedirectTests
         {
             const string length = "Content-Length:";
             if (header.StartsWith(length, StringComparison.OrdinalIgnoreCase))
+            {
                 contentLength = int.Parse(header[length.Length..].Trim());
+            }
         }
+
         Assert.True(contentLength > 0);
         await request.ReadBlockAsync(new char[contentLength], ct);
     }

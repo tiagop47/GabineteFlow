@@ -16,6 +16,9 @@ public sealed class CashRegisterApplicationService(
     TimeProvider clock
 )
 {
+    private const string CashClosureAlreadyClosed =
+        "O fecho deste dia já foi registado. Para o corrigir, um administrador tem de o reabrir.";
+
     public CashRegisterApplicationService(
         IClinicRepository store,
         IXdIntegrationService xd,
@@ -27,7 +30,10 @@ public sealed class CashRegisterApplicationService(
         ClinicContext context,
         CreateCashMovement request,
         CancellationToken ct
-    ) => (await AddCashMovementAsync(context, request, null, ct)).Movement;
+    )
+    {
+        return (await AddCashMovementAsync(context, request, null, ct)).Movement;
+    }
 
     public async Task<CreatedCashMovement> AddCashMovementAsync(
         ClinicContext context,
@@ -51,8 +57,10 @@ public sealed class CashRegisterApplicationService(
         return await cash.AddCashMovementWithIdempotencyAsync(context, movement, ct);
     }
 
-    private DateOnly CashDate(string? value, TimeZoneInfo zone) =>
-        CashRegisterCalculator.ParseOrToday(value, clock.GetUtcNow(), zone);
+    private DateOnly CashDate(string? value, TimeZoneInfo zone)
+    {
+        return CashRegisterCalculator.ParseOrToday(value, clock.GetUtcNow(), zone);
+    }
 
     public async Task<CashRegisterSummary> GetDailyCashRegisterAsync(
         Guid clinic,
@@ -68,8 +76,10 @@ public sealed class CashRegisterApplicationService(
         return CashRegisterCalculator.Summarize(date, movements);
     }
 
-    /// <summary>Daily close for the leader: revenue split by origin, sessions paid and per-client lines,
-    /// all on the same cash-day base as <see cref="GetDailyCashRegisterAsync"/>.</summary>
+    /// <summary>
+    ///     Daily close for the leader: revenue split by origin, sessions paid and per-client lines,
+    ///     all on the same cash-day base as <see cref="GetDailyCashRegisterAsync" />.
+    /// </summary>
     public async Task<DailySummaryReport> GetDailySummaryAsync(
         Guid clinic,
         string? dateString,
@@ -142,13 +152,17 @@ public sealed class CashRegisterApplicationService(
         if (xdConnected)
         {
             if (diff > 0)
+            {
                 discrepancies.Add(
                     $"Registado no GabineteFlow valor superior ao emitido no XD em {diff:N2} €."
                 );
+            }
             else if (diff < 0)
+            {
                 discrepancies.Add(
                     $"Emitido no XD valor superior ao registado no GabineteFlow em {Math.Abs(diff):N2} €."
                 );
+            }
         }
         else
         {
@@ -191,9 +205,6 @@ public sealed class CashRegisterApplicationService(
         return ClosureResult(closure, recon);
     }
 
-    private const string CashClosureAlreadyClosed =
-        "O fecho deste dia já foi registado. Para o corrigir, um administrador tem de o reabrir.";
-
     public async Task<BlindCashCloseResult?> GetCashClosureAsync(
         Guid clinic,
         string date,
@@ -215,7 +226,10 @@ public sealed class CashRegisterApplicationService(
     )
     {
         if (string.IsNullOrWhiteSpace(request.Reason))
+        {
             throw new DomainException("Indique o motivo da reabertura.");
+        }
+
         var day = await ClosureDayAsync(context.ClinicId, date, ct);
         await cash.ReopenCashClosureAsync(context, day, request.Reason.Trim(), clock.GetUtcNow(), ct);
     }
@@ -231,7 +245,7 @@ public sealed class CashRegisterApplicationService(
     {
         var counted = x.CountedCash + x.CountedCard + x.CountedMbWay;
         var expected = x.ExpectedCash + x.ExpectedCard + x.ExpectedMbWay;
-        return new(
+        return new BlindCashCloseResult(
             x.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             x.ClosedBy,
             x.ClosedAt,
@@ -261,7 +275,10 @@ public sealed class CashRegisterApplicationService(
         var start = AppointmentApplication.ParseInstant(from);
         var end = AppointmentApplication.ParseInstant(to);
         if (end <= start || end - start > TimeSpan.FromDays(32))
+        {
             throw new DomainException("Indique um intervalo positivo até 32 dias.");
+        }
+
         var result = await reports.GetActivityReportAsync(clinic, start, end, ct);
         return result with { From = from, To = to };
     }

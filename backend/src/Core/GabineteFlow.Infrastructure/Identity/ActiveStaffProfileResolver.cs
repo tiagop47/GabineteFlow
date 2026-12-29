@@ -13,8 +13,9 @@ public sealed class ActiveStaffProfileResolver(ApplicationDbContext db) : IActiv
         Guid clinicId,
         Guid? organizationId,
         CancellationToken ct
-    ) =>
-        (
+    )
+    {
+        return (
             from link in db.PractitionerStaffLinks.AsNoTracking()
             join staff in db.StaffMembers
                 on new { link.OrganizationId, Id = link.StaffMemberId } equals new
@@ -36,4 +37,5 @@ public sealed class ActiveStaffProfileResolver(ApplicationDbContext db) : IActiv
                 && (!organizationId.HasValue || link.OrganizationId == organizationId)
             select new ActiveStaffProfile(staff.Id, link.PractitionerId, staff.Permissions)
         ).SingleOrDefaultAsync(ct);
+    }
 }

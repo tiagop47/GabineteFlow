@@ -1,8 +1,8 @@
 namespace GabineteFlow.Domain.Entities;
 
 /// <summary>
-/// The float a clinic's day starts with, confirmed by a person. One per day: the suggestion is what was
-/// counted at the last close, and keeping it shows whether cash moved while the till was closed.
+///     The float a clinic's day starts with, confirmed by a person. One per day: the suggestion is what was
+///     counted at the last close, and keeping it shows whether cash moved while the till was closed.
 /// </summary>
 public sealed class CashOpening : ClinicEntity
 {

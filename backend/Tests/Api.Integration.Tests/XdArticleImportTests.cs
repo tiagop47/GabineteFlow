@@ -38,14 +38,18 @@ public sealed class XdArticleImportTests(PostgresFixture fixture) : IClassFixtur
             new("XD-A", "Artigo XD", 12.35m, 23m, ArticleKind.Service, 2, false),
             new("XD-B", "Outro XD", 5m, 0m, ArticleKind.Product, null, false),
         ];
-        void Snapshot(IReadOnlyList<XdCatalogArticle> rows, IEnumerable<string> seen, int skipped = 0) =>
-            fixture.Xd.ArticleCatalog = new(
+
+        void Snapshot(IReadOnlyList<XdCatalogArticle> rows, IEnumerable<string> seen, int skipped = 0)
+        {
+            fixture.Xd.ArticleCatalog = new XdArticleCatalog(
                 fixture.Xd.ConnectionId,
                 families,
                 rows,
                 seen.ToHashSet(StringComparer.OrdinalIgnoreCase),
                 skipped
             );
+        }
+
         Snapshot(articles, articles.Select(x => x.Key));
         using var first = await Send(client, HttpMethod.Post, "/api/articles/import-xd", new { });
         Assert.Equal(HttpStatusCode.OK, first.StatusCode);
@@ -86,6 +90,7 @@ public sealed class XdArticleImportTests(PostgresFixture fixture) : IClassFixtur
             Assert.Equal((await db.ArticleFamilies.SingleAsync(x => x.XdGroupId == 1)).Id, child.ParentId);
             Assert.Equal(4, child.SortOrder);
         }
+
         Snapshot([articles[0] with { Price = 15m }], ["XD-A"]);
         using var missing = await Send(client, HttpMethod.Post, "/api/articles/import-xd", new { });
         Assert.Equal(HttpStatusCode.OK, missing.StatusCode);
@@ -128,6 +133,7 @@ public sealed class XdArticleImportTests(PostgresFixture fixture) : IClassFixtur
         {
             fixture.Xd.Unavailable = false;
         }
+
         Assert.Equal(before, await Counts());
     }
 

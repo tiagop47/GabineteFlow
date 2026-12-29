@@ -17,7 +17,10 @@ public sealed class SchedulingConcurrencyUnitTests
 
     private sealed class FixedClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     [Fact]
@@ -219,7 +222,7 @@ public sealed class SchedulingConcurrencyUnitTests
         await Assert.ThrowsAsync<StaleVersionException>(() =>
             service.SaveSettingsAsync(
                 context,
-                new SaveOnlineBookingSettings(false, "clinica-faro", 12, 30, [], null, Version: 1),
+                new SaveOnlineBookingSettings(false, "clinica-faro", 12, 30, [], null, 1),
                 default
             )
         );
@@ -394,7 +397,7 @@ public sealed class SchedulingConcurrencyUnitTests
                 "Maria Silva",
                 "912 345 678",
                 null,
-                Consent: true
+                true
             ),
             "req-key",
             default

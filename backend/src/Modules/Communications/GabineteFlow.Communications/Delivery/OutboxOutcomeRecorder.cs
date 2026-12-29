@@ -34,12 +34,15 @@ internal sealed class OutboxOutcomeRecorder(
             case DeliveryOutcome.Accepted:
                 message.MarkAccepted(result.MessageId, clock.GetUtcNow());
                 if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
+                {
                     await attempt.Credits.SettleAsync(
                         message.OrganizationId,
                         message.Id,
                         result.CreditsSpent ?? reserved,
                         CancellationToken.None
                     );
+                }
+
                 break;
             case DeliveryOutcome.Unknown:
                 message.MarkUnknown(
@@ -58,7 +61,10 @@ internal sealed class OutboxOutcomeRecorder(
                 );
                 attempt.ProviderNotReached = true;
                 if (message.Status == OutboxMessageStatus.Failed)
+                {
                     attempt.SetSmsRefundReason("SMS não enviado: " + result.ErrorCode);
+                }
+
                 break;
             case DeliveryOutcome.Rejected:
                 message.MarkRejected("Não enviado (" + result.ErrorCode + ").", clock.GetUtcNow());
@@ -67,6 +73,7 @@ internal sealed class OutboxOutcomeRecorder(
             default:
                 throw new InvalidOperationException("Unexpected provider outcome.");
         }
+
         await attempt.Safeguards.RecordOutcomeAsync(message.Channel, result.Outcome, CancellationToken.None);
     }
 
@@ -88,28 +95,42 @@ internal sealed class OutboxOutcomeRecorder(
                 errorCode
             );
         }
+
         if (message.Status == OutboxMessageStatus.Processing)
         {
             if (ct.IsCancellationRequested)
+            {
                 message.Postpone(clock.GetUtcNow());
+            }
             else
+            {
                 message.MarkFailed(
                     "Erro interno antes do envio; nova tentativa automática.",
                     clock.GetUtcNow()
                 );
+            }
         }
+
         // A reservation made for this attempt must not block the retry: nothing reached the provider.
         if (attempt.CooldownReserved)
+        {
             attempt.ReleaseCooldownOnCommit = true;
+        }
+
         if (message.Status == OutboxMessageStatus.Failed && attempt.RefundReason is null)
+        {
             attempt.SetSmsRefundReason("SMS não enviado: erro interno");
+        }
     }
 
     public void HandleAfterSendFailure(OutboxMessage message, Exception ex)
     {
         // After the provider call the request may have arrived: never repeated, reconciled instead.
         if (message.Status == OutboxMessageStatus.Processing)
+        {
             message.MarkUnknown("Erro depois do pedido ao fornecedor; resultado por confirmar.");
+        }
+
         var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
         logger.LogError(
             "Outbox: mensagem {Id} falhou depois do pedido ao fornecedor ({ErrorType}, {ErrorCode}).",
@@ -139,7 +160,9 @@ internal sealed class OutboxOutcomeRecorder(
             ? await CompleteWithCompensationAsync(db, item, attempt, compensation)
             : await PersistUncompensatedDispatchAsync(db, item, message);
         if (affected != 1)
+        {
             return;
+        }
 
         await ApplyFencedCompensationAsync(attempt, compensation);
         logger.LogInformation(
@@ -164,9 +187,14 @@ internal sealed class OutboxOutcomeRecorder(
     {
         var (affected, failure) = await TryCommitCompensatedDispatchAsync(db, item, attempt, compensation);
         if (failure is not null && IsTransactionConflict(failure))
+        {
             (affected, failure) = await TryCommitCompensatedDispatchAsync(db, item, attempt, compensation);
+        }
+
         if (failure is null)
+        {
             return affected;
+        }
 
         var (errorType, errorCode) = OutboxProcessor.DescribeFailure(failure);
         logger.LogError(
@@ -209,6 +237,7 @@ internal sealed class OutboxOutcomeRecorder(
                     return (0, ex);
                 }
             }
+
             await transaction.CommitAsync(CancellationToken.None);
             return (affected, null);
         }
@@ -230,8 +259,11 @@ internal sealed class OutboxOutcomeRecorder(
                     SqlState: PostgresErrorCodes.DeadlockDetected or PostgresErrorCodes.SerializationFailure
                 }
             )
+            {
                 return true;
+            }
         }
+
         return false;
     }
 
@@ -255,14 +287,16 @@ internal sealed class OutboxOutcomeRecorder(
         DbContext db,
         OutboxProcessor.Claimed item,
         OutboxMessage message
-    ) =>
-        OutboxProcessor.PersistAsync(
+    )
+    {
+        return OutboxProcessor.PersistAsync(
             db,
             message,
             OutboxMessageStatus.Processing,
             CancellationToken.None,
             item.NextAttemptAt
         );
+    }
 
     private async Task ApplyInTransactionCompensationAsync(
         DbContext db,
@@ -288,8 +322,12 @@ internal sealed class OutboxOutcomeRecorder(
                 );
             }
         }
+
         if (compensation.ReleaseCooldown)
+        {
             await RecipientGuard.ReleaseReservationAsync(db, configuration, message, CancellationToken.None);
+        }
+
         if (
             compensation.WalletRefund is { } refund
             && attempt.Credits is SmsCreditService creditService
@@ -299,7 +337,10 @@ internal sealed class OutboxOutcomeRecorder(
         {
             var reason = refund.Trim();
             if (reason.Length > 200)
+            {
                 reason = reason[..200];
+            }
+
             await creditService.RefundInTransactionAsync(
                 connection,
                 npgsqlTx,
@@ -317,9 +358,14 @@ internal sealed class OutboxOutcomeRecorder(
     )
     {
         if (attempt.ReleaseCooldownOnCommit && !compensation.ReleaseCooldown)
+        {
             await TryReleaseCooldownAsync(attempt.Cooldown, attempt.Message);
+        }
+
         if (attempt.RefundReason is { } refundReason && compensation.WalletRefund is null)
+        {
             await TryRefundAsync(attempt.Credits, attempt.Message, refundReason);
+        }
     }
 
     internal static void MarkNotAttempted(
@@ -340,15 +386,21 @@ internal sealed class OutboxOutcomeRecorder(
         var delay = TimeSpan.FromMinutes(Math.Pow(4, Math.Min(message.AttemptCount, 3)));
         var next = OutboxProcessor.WithinSendingWindow(now + delay, timeZone);
         if (next < deadline.Value)
-            message.MarkFailed(reason, now, provenRetryAt: next);
+        {
+            message.MarkFailed(reason, now, next);
+        }
         else
+        {
             message.MarkRejected(RetryDeadlinePassed, now);
+        }
     }
 
-    public Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason) =>
-        configuration is SmsAccountConfiguration { ProviderBalance: true }
+    public Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason)
+    {
+        return configuration is SmsAccountConfiguration { ProviderBalance: true }
             ? Task.CompletedTask
             : walletRefunds.TryRefundWalletAsync(credits, message.OrganizationId, message.Id, reason);
+    }
 
     private async Task TryReleaseCooldownAsync(IRecipientCooldown cooldown, OutboxMessage message)
     {

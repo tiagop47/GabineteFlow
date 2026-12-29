@@ -6,27 +6,31 @@ namespace GabineteFlow.Invoicing;
 
 internal sealed partial class FiscalProcessor
 {
-    private Task<FiscalProviderResult<ProviderDocument>> GetOneAsync(
-        Work work,
-        long id,
-        CancellationToken ct
-    ) => CallAsync(() => provider!.GetOneAsync(work.Document.Scope, id, ct), ct);
+    private Task<FiscalProviderResult<ProviderDocument>> GetOneAsync(Work work, long id, CancellationToken ct)
+    {
+        return CallAsync(() => provider!.GetOneAsync(work.Document.Scope, id, ct), ct);
+    }
 
     private Task<FiscalProviderResult<IReadOnlyList<ProviderDocument>>> SearchAsync(
         FiscalDocument doc,
         string reference,
         CancellationToken ct
-    ) => CallAsync(() => provider!.SearchAsync(doc.Scope, reference, ct), ct);
+    )
+    {
+        return CallAsync(() => provider!.SearchAsync(doc.Scope, reference, ct), ct);
+    }
 
     private static ProviderDocument[] Candidates(
         FiscalDocument doc,
         string reference,
         IReadOnlyList<ProviderDocument> documents
-    ) =>
-        documents
+    )
+    {
+        return documents
             .Where(x => x.Scope == doc.Scope && x.Reference == reference)
             .DistinctBy(x => x.Id)
             .ToArray();
+    }
 
     private async Task FindDraftAsync(Work work, CancellationToken ct)
     {
@@ -58,6 +62,7 @@ internal sealed partial class FiscalProcessor
                             return Task.CompletedTask;
                         }
                     }
+
                     Next(locked, attempt, FiscalState.DraftUnknown, "DraftSearchEmpty", Backoff(locked));
                     return Task.CompletedTask;
                 },
@@ -122,7 +127,10 @@ internal sealed partial class FiscalProcessor
                 .SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
         if (doc.Version != version)
+        {
             throw new StaleVersionException();
+        }
+
         if (
             doc.State != FiscalState.DraftUnknown
             || doc.VoidRequested
@@ -131,10 +139,16 @@ internal sealed partial class FiscalProcessor
             || !await IsLicensedAsync(organization, ct)
             || !await CanSendAsync(doc, ct)
         )
+        {
             throw new ConflictException("A intenção de faturação não pode ser repetida.");
+        }
+
         var attempt = await LoadAttemptAsync(doc, ct);
         if (attempt.EmptySearchAt is null)
+        {
             throw new ConflictException("Aguarde a reconciliação do rascunho.");
+        }
+
         Abandon(doc, attempt, auditActor, auditReason);
         await Db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -179,6 +193,7 @@ internal sealed partial class FiscalProcessor
                     Next(doc, attempt, FiscalState.Cancelled, "DraftAbsent");
                     return;
                 }
+
                 if (
                     draft is null
                     || draft.Id != id
@@ -189,16 +204,19 @@ internal sealed partial class FiscalProcessor
                     Next(doc, attempt, FiscalState.Review, "DraftMismatch");
                     return;
                 }
+
                 if (doc.VoidRequested)
                 {
                     remove = true;
                     return;
                 }
+
                 if (!doc.Matches(draft, attempt.Reference))
                 {
                     Next(doc, attempt, FiscalState.Review, "DraftMismatch");
                     return;
                 }
+
                 if (!await HasValidCreditLineCorrespondenceAsync(doc, ct))
                 {
                     Next(doc, attempt, FiscalState.Review, "CreditReferenceMismatch");
@@ -213,7 +231,10 @@ internal sealed partial class FiscalProcessor
         );
 
         if (closing is null)
+        {
             return;
+        }
+
         if (remove)
         {
             var delete = await CallAsync(
@@ -221,14 +242,21 @@ internal sealed partial class FiscalProcessor
                 ct
             );
             if (delete.Outcome == FiscalProviderOutcome.Success && delete.Value)
+            {
                 await FinishAsync(closing, FiscalState.Cancelled, "DraftDeleted", ct);
+            }
             else
+            {
                 await FinishBackedOffAsync(closing, "DraftDeleteUnconfirmed", ct);
+            }
+
             return;
         }
 
         if (!send)
+        {
             return;
+        }
 
         var current = closing.Document;
         var closed = await CallAsync(
@@ -330,12 +358,17 @@ internal sealed partial class FiscalProcessor
                     .OrderBy(x => x.Position)
                     .ToListAsync(ct);
                 if (lines.Count != remote.ProductIds.Count)
+                {
                     throw new InvalidOperationException(
                         "The saved fiscal lines do not match the fiscal payload."
                     );
+                }
 
                 for (var i = 0; i < lines.Count; i++)
+                {
                     lines[i].ProviderDocumentProductId = remote.ProductIds[i];
+                }
+
                 Record(attempt, FiscalProviderResult<bool>.Success(true));
                 locked.IssuedAt = Now;
                 locked.EmissionDate = remote.Date;
@@ -350,7 +383,9 @@ internal sealed partial class FiscalProcessor
                     "IssueConfirmed"
                 );
                 if (locked.VoidRequested && !locked.DuplicateDetected)
+                {
                     FiscalPlanner.AddCredit(Db, locked, lines, Now, Actor);
+                }
             },
             ct
         );
@@ -359,9 +394,14 @@ internal sealed partial class FiscalProcessor
     private async Task<bool> HasValidCreditLineCorrespondenceAsync(FiscalDocument doc, CancellationToken ct)
     {
         if (doc.DocumentType != FiscalDocumentType.CreditNote)
+        {
             return true;
+        }
+
         if (!doc.HasValidCreditPayload() || doc.RelatedDocumentId is not Guid relatedId)
+        {
             return false;
+        }
 
         var original = await Db.Set<FiscalDocument>()
             .AsNoTracking()
@@ -373,7 +413,9 @@ internal sealed partial class FiscalProcessor
             original is not { ProviderDocumentId: > 0 }
             || original.ProviderDocumentId != payload.RelatedProviderDocumentId
         )
+        {
             return false;
+        }
 
         var originalLines = await Db.Set<FiscalDocumentLine>()
             .AsNoTracking()
@@ -381,7 +423,9 @@ internal sealed partial class FiscalProcessor
             .OrderBy(x => x.Position)
             .ToListAsync(ct);
         if (originalLines.Count != payload.Lines.Length)
+        {
             return false;
+        }
 
         for (var i = 0; i < payload.Lines.Length; i++)
         {
@@ -392,13 +436,17 @@ internal sealed partial class FiscalProcessor
                 || stored.ProviderDocumentProductId != line.RelatedProviderDocumentProductId
                 || !FiscalDocument.MatchesLine(line, stored)
             )
+            {
                 return false;
+            }
         }
+
         return true;
     }
 
-    private Task<Work?> DeferCloseAsync(Work work, bool review, string code, CancellationToken ct) =>
-        UpdateAsync(
+    private Task<Work?> DeferCloseAsync(Work work, bool review, string code, CancellationToken ct)
+    {
+        return UpdateAsync(
             work,
             (doc, attempt) =>
             {
@@ -422,9 +470,11 @@ internal sealed partial class FiscalProcessor
             },
             ct
         );
+    }
 
-    private Task<Work?> FinishBackedOffAsync(Work work, string code, CancellationToken ct) =>
-        UpdateAsync(
+    private Task<Work?> FinishBackedOffAsync(Work work, string code, CancellationToken ct)
+    {
+        return UpdateAsync(
             work,
             (doc, attempt) =>
             {
@@ -433,6 +483,7 @@ internal sealed partial class FiscalProcessor
             },
             ct
         );
+    }
 
     private async Task ReconcileOrphansAsync(Work work, CancellationToken ct)
     {
@@ -475,7 +526,10 @@ internal sealed partial class FiscalProcessor
                         ct
                     );
                     if (recorded is null)
+                    {
                         return;
+                    }
+
                     known = ids;
                 }
             }
@@ -492,7 +546,10 @@ internal sealed partial class FiscalProcessor
                 var result = await GetOneAsync(work, id, ct);
                 var remote = result.Value;
                 if (result.Outcome == FiscalProviderOutcome.Success && remote is null)
+                {
                     continue;
+                }
+
                 remaining.Add(id);
                 if (
                     result.Outcome != FiscalProviderOutcome.Success
@@ -501,10 +558,14 @@ internal sealed partial class FiscalProcessor
                     || remote.Reference != reference
                     || remote.Scope != doc.Scope
                 )
+                {
                     continue;
+                }
 
                 if (remote.Status == ProviderDocumentStatus.Issued)
+                {
                     duplicate = true;
+                }
                 else if (
                     remote.Status == ProviderDocumentStatus.Draft
                     && doc.LeaseUntil > Now
@@ -533,7 +594,9 @@ internal sealed partial class FiscalProcessor
                     ct
                 );
                 if (confirmed is null)
+                {
                     return;
+                }
             }
         }
 
@@ -549,6 +612,7 @@ internal sealed partial class FiscalProcessor
                     locked.DuplicateDetected = true;
                     FiscalPlanner.Transition(Db, locked, FiscalState.Review, "OrphanAlreadyIssued", Now);
                 }
+
                 return Task.CompletedTask;
             },
             ct

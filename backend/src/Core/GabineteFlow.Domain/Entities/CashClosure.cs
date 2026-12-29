@@ -56,7 +56,10 @@ public sealed class CashClosure : ClinicEntity
     public void Reopen(string actor, string reason, DateTimeOffset at)
     {
         if (ReopenedAt.HasValue)
+        {
             throw new ConflictException("Este fecho de caixa já foi reaberto.");
+        }
+
         ReopenedBy = Rules.Text(actor, 450, "Operador");
         ReopenReason = Rules.Text(reason, MaxReasonLength, "Motivo");
         ReopenedAt = at.ToUniversalTime();

@@ -49,7 +49,7 @@ public sealed partial class CommunicationsDispatchTests
                     services.AddSingleton(credits.Object);
                 },
                 new Dictionary<string, string> { ["Communications:AllowedRecipients:1"] = "+351912000477" },
-                smsChoice: null
+                null
             );
             await using var ownedFactory = factory;
             var originalSettings = await ReadSettingsAsync(factory.Services, reminder.ClinicId);
@@ -77,26 +77,38 @@ public sealed partial class CommunicationsDispatchTests
                         clock.Now = stored.NextAttemptAt;
                         await worker.ProcessBatchAsync(default);
                     }
+
                     Assert.Equal(
                         "+351912000477",
                         Assert.Single(sms.Sent, x => x.MessageId == reminder.Id).Recipient
                     );
                     return;
                 }
+
                 Assert.DoesNotContain(sms.Sent, x => x.MessageId == reminder.Id);
                 Assert.Equal(OutboxMessageStatus.Failed, stored.Status);
                 if (change == "automation")
+                {
                     Assert.Contains("automação desligada", stored.LastError);
+                }
+
                 if (change == "template-deactivated")
+                {
                     Assert.Contains("modelo removido ou desativado", stored.LastError);
+                }
             }
             finally
             {
                 // The clinic settings and templates are shared by the other reminder tests in this fixture.
                 if (change == "automation")
+                {
                     await RestoreSettingsAsync(factory.Services, originalSettings);
+                }
+
                 if (change == "template-deactivated" && reminder.TemplateId is { } templateId)
+                {
                     await RestoreTemplateActiveAsync(factory.Services, reminder.ClinicId, templateId);
+                }
             }
         }
 
@@ -225,6 +237,7 @@ public sealed partial class CommunicationsDispatchTests
                 Assert.True(deactivated.IsSuccessStatusCode, await deactivated.Content.ReadAsStringAsync());
                 return;
             }
+
             if (change == "automation")
             {
                 var settings = await client.GetFromJsonAsync<JsonElement>("/api/communications/settings");
@@ -245,6 +258,7 @@ public sealed partial class CommunicationsDispatchTests
                 Assert.True(disabled.IsSuccessStatusCode, await disabled.Content.ReadAsStringAsync());
                 return;
             }
+
             var appointment = reminder.AppointmentId!.Value;
             var details = await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}");
             var patient = details.GetProperty("appointment").GetProperty("patientId").GetGuid();
@@ -261,6 +275,7 @@ public sealed partial class CommunicationsDispatchTests
                 Assert.True(moved.IsSuccessStatusCode, await moved.Content.ReadAsStringAsync());
                 return;
             }
+
             if (change == "refusal")
             {
                 using var refused = await SendAsync(
@@ -277,6 +292,7 @@ public sealed partial class CommunicationsDispatchTests
                 Assert.True(refused.IsSuccessStatusCode, await refused.Content.ReadAsStringAsync());
                 return;
             }
+
             var current = await client.GetFromJsonAsync<JsonElement>($"/api/patients/{patient}");
             using var updated = await SendAsync(
                 client,

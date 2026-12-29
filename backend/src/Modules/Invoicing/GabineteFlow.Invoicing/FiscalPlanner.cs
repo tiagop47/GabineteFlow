@@ -16,14 +16,19 @@ public sealed class FiscalPlanner(
 {
     private DbContext Db => database.Context;
 
-    public void SignalCommitted() => wakeup.Signal();
+    public void SignalCommitted()
+    {
+        wakeup.Signal();
+    }
 
-    internal static FiscalChannel ChannelFor(bool source, decimal total, bool pack, bool ready, bool xd) =>
-        !source || total <= 0 ? FiscalChannel.SemDocumento
-        : pack ? FiscalChannel.Externo
-        : ready ? FiscalChannel.Moloni
-        : xd ? FiscalChannel.Xd
-        : FiscalChannel.Externo;
+    internal static FiscalChannel ChannelFor(bool source, decimal total, bool pack, bool ready, bool xd)
+    {
+        return !source || total <= 0 ? FiscalChannel.SemDocumento
+            : pack ? FiscalChannel.Externo
+            : ready ? FiscalChannel.Moloni
+            : xd ? FiscalChannel.Xd
+            : FiscalChannel.Externo;
+    }
 
     public async Task PlanSaleAsync(
         Guid organization,
@@ -45,7 +50,9 @@ public sealed class FiscalPlanner(
         );
         movement.AssignFiscalChannel(channel);
         if (settings is null)
+        {
             return;
+        }
 
         var lines = sale
             .Lines.Select(x => new FiscalPayloadLine(
@@ -83,12 +90,18 @@ public sealed class FiscalPlanner(
     )
     {
         if (movement.Type != CashMovementType.Income)
+        {
             return;
+        }
+
         var settings = await GetReadyAsync(organization, ct);
         if (appointmentDay is null)
         {
             if (settings is not null && movement.PatientId is not null)
+            {
                 throw new DomainException("Registe este recebimento na consulta ou no ponto de venda.");
+            }
+
             return;
         }
 
@@ -102,7 +115,9 @@ public sealed class FiscalPlanner(
             )
         );
         if (settings is null)
+        {
             return;
+        }
 
         // Service fiscal classification is supplied in F2. The simulator accepts this neutral line.
         AddIssue(
@@ -115,7 +130,7 @@ public sealed class FiscalPlanner(
             timeZone,
             movement.Method,
             movement.Amount,
-            [new("Consulta", 1, movement.Amount, null, null, movement.Amount)],
+            [new FiscalPayloadLine("Consulta", 1, movement.Amount, null, null, movement.Amount)],
             movement.CreatedAt,
             movement.CreatedBy
         );
@@ -204,13 +219,21 @@ public sealed class FiscalPlanner(
             .ForUpdate()
             .FirstOrDefaultAsync(ct);
         if (document is null)
+        {
             return;
+        }
 
         var state = document.RequestVoid();
         if (state == FiscalState.Cancelled)
+        {
             document.LeaseUntil = null;
+        }
+
         if (state == FiscalState.Drafted)
+        {
             document.NextRunAt = now;
+        }
+
         // A live lease remains fenced even when a void records its request during a provider call.
         Transition(Db, document, state, "VoidRequested", now, actor);
         if (state == FiscalState.Issued)
@@ -230,15 +253,19 @@ public sealed class FiscalPlanner(
     )
     {
         if (original.ProviderDocumentId is not long relatedDocumentId || relatedDocumentId <= 0)
+        {
             throw new InvalidOperationException(
                 "Cannot plan a credit note without the original provider document id."
             );
+        }
 
         var originalPayload = original.Payload;
         if (originalPayload.Lines.Length == 0 || originalLines.Count != originalPayload.Lines.Length)
+        {
             throw new InvalidOperationException(
                 "The saved fiscal lines do not match the original fiscal payload."
             );
+        }
 
         var seenProductIds = new HashSet<long>();
         var creditLines = new FiscalPayloadLine[originalPayload.Lines.Length];
@@ -253,9 +280,11 @@ public sealed class FiscalPlanner(
                 || !seenProductIds.Add(relatedProductId)
                 || !FiscalDocument.MatchesLine(sourceLine, stored)
             )
+            {
                 throw new InvalidOperationException(
                     "The original fiscal lines do not carry valid, unique provider product ids."
                 );
+            }
 
             creditLines[i] = sourceLine with { RelatedProviderDocumentProductId = relatedProductId };
         }

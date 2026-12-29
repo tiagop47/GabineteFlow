@@ -15,6 +15,8 @@ public sealed class ArticleXdImportController(XdArticleImportService service, Cl
     : ControllerBase
 {
     [HttpPost]
-    public async Task<ActionResult<XdArticleImportResult>> Import(CancellationToken ct) =>
-        Ok(await service.ImportAsync(context, ct));
+    public async Task<ActionResult<XdArticleImportResult>> Import(CancellationToken ct)
+    {
+        return Ok(await service.ImportAsync(context, ct));
+    }
 }

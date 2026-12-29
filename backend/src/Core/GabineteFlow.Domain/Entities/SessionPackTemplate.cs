@@ -3,8 +3,8 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Domain.Entities;
 
 /// <summary>
-/// Sellable bundle of sessions bound to one local article (XD articles bill through the XD itself).
-/// Buying the article grants <see cref="SessionCount"/> sessions per unit, optionally expiring.
+///     Sellable bundle of sessions bound to one local article (XD articles bill through the XD itself).
+///     Buying the article grants <see cref="SessionCount" /> sessions per unit, optionally expiring.
 /// </summary>
 public sealed class SessionPackTemplate : ClinicEntity
 {
@@ -46,11 +46,17 @@ public sealed class SessionPackTemplate : ClinicEntity
     private void Apply(int sessionCount, int? validityDays)
     {
         if (sessionCount is < MinSessionCount or > MaxSessionCount)
+        {
             throw new DomainException(
                 $"O número de sessões deve estar entre {MinSessionCount} e {MaxSessionCount}."
             );
+        }
+
         if (validityDays is < 1 or > MaxValidityDays)
+        {
             throw new DomainException($"A validade deve estar entre 1 e {MaxValidityDays} dias.");
+        }
+
         SessionCount = sessionCount;
         ValidityDays = validityDays;
     }

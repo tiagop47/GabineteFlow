@@ -72,9 +72,15 @@ public sealed partial class IntegrationAdminService
         var estIds = assignedEstablishmentIds.Distinct().ToList();
         var owners = await integrations.ListEstablishmentOwnersAsync(estIds, ct);
         if (owners.Count != estIds.Count)
+        {
             throw new AdminNotFoundException("Estabelecimento não encontrado.");
+        }
+
         if (owners.Any(x => x.OrganizationId != organizationId))
+        {
             throw new AdminConflictException("O estabelecimento não pertence à organização.");
+        }
+
         return estIds;
     }
 
@@ -98,7 +104,10 @@ public sealed partial class IntegrationAdminService
         var rawConfig = RequireSecretProtection()
             .Protect(organizationId, IntegrationConfigSerializer.Serialize(config), IntegrationProvider.Xd);
         if (rawConfig.Length > 4000)
+        {
             throw new AdminDomainException("A configuração XD excede o tamanho permitido após cifragem.");
+        }
+
         return rawConfig;
     }
 
@@ -109,7 +118,9 @@ public sealed partial class IntegrationAdminService
     )
     {
         if (!string.IsNullOrEmpty(requestedPassword) || existing is null)
+        {
             return requestedPassword ?? "";
+        }
 
         var prevConfig =
             IntegrationConfigSerializer.DeserializeXd(
@@ -126,10 +137,12 @@ public sealed partial class IntegrationAdminService
     public Task<TestIntegrationResult> TestXdIntegrationAsync(
         ConfigureXdIntegrationRequest request,
         CancellationToken ct
-    ) =>
-        xdConnectionTester is not null
+    )
+    {
+        return xdConnectionTester is not null
             ? xdConnectionTester.TestConnectionAsync(request, ct)
             : throw new InvalidOperationException("IXdConnectionTester não está registado.");
+    }
 
     private async Task AuditPriorIntegrationAssignmentsAsync(
         string actorId,
@@ -146,11 +159,15 @@ public sealed partial class IntegrationAdminService
         {
             var connection = await integrations.GetIntegrationByEstablishmentAsync(id, ct);
             if (connection is not null)
+            {
                 prior.Add((id, connection.Id));
+            }
         }
+
         foreach (var pair in prior)
+        {
             await audit.AddAuditEntryAsync(
-                new(
+                new CommercialAuditEntry(
                     Guid.NewGuid(),
                     actorId,
                     "Integration.AssignmentBeforeChange",
@@ -161,9 +178,12 @@ public sealed partial class IntegrationAdminService
                 ),
                 ct
             );
+        }
+
         foreach (var id in establishmentIds)
+        {
             await audit.AddAuditEntryAsync(
-                new(
+                new CommercialAuditEntry(
                     Guid.NewGuid(),
                     actorId,
                     "Integration.Assigned",
@@ -174,5 +194,6 @@ public sealed partial class IntegrationAdminService
                 ),
                 ct
             );
+        }
     }
 }
