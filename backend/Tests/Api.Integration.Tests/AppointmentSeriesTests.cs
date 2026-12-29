@@ -409,6 +409,7 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
             builder.UseSetting("USendit:CreditsPerSegmentInternational", "1");
             builder.UseSetting("Communications:Limits:SmsCreditsPerOrganizationPerDay", "100");
             builder.UseSetting("Communications:Limits:SmsCreditsPlatformPerDay", "100");
+            builder.UseSetting("Communications:RecipientHashKey", new string('k', 32));
             builder.UseSetting("Communications:AllowedRecipients:0", phone);
         });
         using var client = host.CreateClient(
