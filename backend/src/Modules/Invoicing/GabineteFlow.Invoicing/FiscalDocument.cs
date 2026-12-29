@@ -97,18 +97,26 @@ public sealed class FiscalDocument : IFiscalHistory
     internal FiscalProviderScope Scope => new(ConnectionId, ProviderCompanyId, DocumentSetId);
     internal FiscalPayload Payload => JsonSerializer.Deserialize<FiscalPayload>(PayloadJson)!;
 
-    internal DateOnly LocalDate(DateTimeOffset utc) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(utc, TimeZone).DateTime);
+    internal DateOnly LocalDate(DateTimeOffset utc)
+    {
+        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(utc, TimeZone).DateTime);
+    }
 
-    internal static string Hash(FiscalPayload payload) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload))));
+    internal static string Hash(FiscalPayload payload)
+    {
+        return Convert.ToHexString(
+            SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(payload)))
+        );
+    }
 
     // Drafts keep the hash of the shape they were stored with: without the line reference (before credit
     // notes) or with it written as null (credit notes until 12/12/2026); jsonb storage rules out hashing the text.
     // A corrupted payload without lines is rejected instead of failing while it is rewritten for hashing.
-    private bool HasIntactPayload(FiscalPayload payload) =>
-        payload.Lines is not null
-        && (PayloadHash == Hash(payload) || PayloadHash == HashWithNullLineReferences(payload));
+    private bool HasIntactPayload(FiscalPayload payload)
+    {
+        return payload.Lines is not null
+            && (PayloadHash == Hash(payload) || PayloadHash == HashWithNullLineReferences(payload));
+    }
 
     private static string HashWithNullLineReferences(FiscalPayload payload)
     {
@@ -117,14 +125,18 @@ public sealed class FiscalDocument : IFiscalHistory
         {
             var fields = line!.AsObject();
             if (!fields.ContainsKey(nameof(FiscalPayloadLine.RelatedProviderDocumentProductId)))
+            {
                 fields[nameof(FiscalPayloadLine.RelatedProviderDocumentProductId)] = null;
+            }
         }
 
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(node.ToJsonString())));
     }
 
-    internal bool Identifies(ProviderDocument document, string reference) =>
-        document.Id > 0 && document.Scope == Scope && document.Reference == reference;
+    internal bool Identifies(ProviderDocument document, string reference)
+    {
+        return document.Id > 0 && document.Scope == Scope && document.Reference == reference;
+    }
 
     internal bool Matches(ProviderDocument document, string reference)
     {
@@ -142,7 +154,10 @@ public sealed class FiscalDocument : IFiscalHistory
     internal bool HasValidCreditPayload()
     {
         if (DocumentType != FiscalDocumentType.CreditNote)
+        {
             return true;
+        }
+
         var payload = Payload;
         return payload.Type == FiscalDocumentType.CreditNote
             && payload.PaymentMethod is null
@@ -153,13 +168,15 @@ public sealed class FiscalDocument : IFiscalHistory
                 == payload.Lines.Length;
     }
 
-    internal static bool MatchesLine(FiscalPayloadLine payloadLine, FiscalDocumentLine storedLine) =>
-        payloadLine.Designation == storedLine.Designation
-        && payloadLine.Quantity == storedLine.Quantity
-        && payloadLine.NetPrice == storedLine.NetPrice
-        && payloadLine.TaxRate == storedLine.TaxRate
-        && payloadLine.ExemptionReason == storedLine.ExemptionReason
-        && payloadLine.Total == storedLine.Total;
+    internal static bool MatchesLine(FiscalPayloadLine payloadLine, FiscalDocumentLine storedLine)
+    {
+        return payloadLine.Designation == storedLine.Designation
+            && payloadLine.Quantity == storedLine.Quantity
+            && payloadLine.NetPrice == storedLine.NetPrice
+            && payloadLine.TaxRate == storedLine.TaxRate
+            && payloadLine.ExemptionReason == storedLine.ExemptionReason
+            && payloadLine.Total == storedLine.Total;
+    }
 
     internal FiscalState RequestVoid()
     {

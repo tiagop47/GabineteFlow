@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
+using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -15,8 +16,9 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         Guid organizationId,
         Guid? establishmentId,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .EstablishmentAccesses.AsNoTracking()
             .Where(x =>
                 x.OrganizationId == organizationId
@@ -32,9 +34,11 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                 x.GrantedAt
             ))
             .ToListAsync(ct);
+    }
 
-    public Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct) =>
-        db
+    public Task<OrganizationView?> GetOrganizationViewAsync(Guid organizationId, CancellationToken ct)
+    {
+        return db
             .Organizations.AsNoTracking()
             .Where(x => x.Id == organizationId)
             .Select(x => new OrganizationView(
@@ -46,13 +50,15 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                 x.CreatedAt
             ))
             .SingleOrDefaultAsync(ct);
+    }
 
     public Task<EstablishmentView?> GetEstablishmentViewAsync(
         Guid organizationId,
         Guid establishmentId,
         CancellationToken ct
-    ) =>
-        db
+    )
+    {
+        return db
             .Establishments.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && x.Id == establishmentId)
             .Select(x => new EstablishmentView(
@@ -64,23 +70,27 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                 x.CreatedAt
             ))
             .SingleOrDefaultAsync(ct);
+    }
 
     public async Task<IReadOnlyList<AuthorizationOrganization>> ListAuthorizationOrganizationsAsync(
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .Organizations.AsNoTracking()
             .OrderBy(x => x.Id)
             .Take(2)
             .Select(x => new AuthorizationOrganization(x.Id, x.Status))
             .ToListAsync(ct);
+    }
 
     public async Task<IReadOnlyList<AuthorizedEstablishment>> ListAuthorizedEstablishmentsAsync(
         string userId,
         Guid organizationId,
         CancellationToken ct
-    ) =>
-        await (
+    )
+    {
+        return await (
             from establishment in db.Establishments.AsNoTracking()
             let leader = db.OrganizationLeaders.Any(x =>
                 x.OrganizationId == organizationId && x.UserId == userId && x.Active
@@ -113,12 +123,14 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                 leader
             )
         ).ToListAsync(ct);
+    }
 
     public Task<AuthorizationSubscription?> GetAuthorizationSubscriptionAsync(
         Guid organizationId,
         CancellationToken ct
-    ) =>
-        db
+    )
+    {
+        return db
             .Subscriptions.AsNoTracking()
             .Where(x => x.OrganizationId == organizationId)
             .Select(x => new AuthorizationSubscription(
@@ -129,12 +141,14 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                 x.GracePeriodDays
             ))
             .SingleOrDefaultAsync(ct);
+    }
 
     public async Task<IReadOnlyList<string>> ListAuthorizationModulesAsync(
         Guid subscriptionId,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .SubscriptionModules.AsNoTracking()
             .Where(x =>
                 x.SubscriptionId == subscriptionId
@@ -144,18 +158,21 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             )
             .Select(x => x.ModuleCode)
             .ToListAsync(ct);
+    }
 
     public async Task<IReadOnlyList<Establishment>> ListLeaderEstablishmentsAsync(
         string userId,
         CancellationToken ct
-    ) =>
-        await (
+    )
+    {
+        return await (
             from leader in db.OrganizationLeaders.AsNoTracking()
             join establishment in db.Establishments
                 on leader.OrganizationId equals establishment.OrganizationId
             where leader.UserId == userId && leader.Active && establishment.Active
             select establishment
         ).ToListAsync(ct);
+    }
 
     // Organizations
     public async Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct)
@@ -180,7 +197,10 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     {
         var company = InstallationCompany.Resolve(await ListOrganizationsAsync(ct));
         if (company?.Id != id)
+        {
             return null;
+        }
+
         return await db.Organizations.FirstOrDefaultAsync(o => o.Id == id, ct);
     }
 
@@ -188,12 +208,16 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     {
         // Serialize initial provisioning, including concurrent requests in separate Admin processes.
         if (db.Database.CurrentTransaction is null)
+        {
             throw new InvalidOperationException("Company provisioning requires a transaction.");
+        }
+
         await db.Database.AdvisoryLockAsync(714290032L, ct);
         if (await db.Organizations.AnyAsync(ct))
-            throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
-                "A empresa desta instalação já está configurada."
-            );
+        {
+            throw new AdminConflictException("A empresa desta instalação já está configurada.");
+        }
+
         db.Organizations.Add(org);
         await db.SaveChangesAsync(ct);
     }
@@ -201,7 +225,21 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     public async Task UpdateOrganizationAsync(Organization org, CancellationToken ct)
     {
         db.Organizations.Update(org);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException concurrency)
+        {
+            foreach (var entry in concurrency.Entries)
+            {
+                await entry.ReloadAsync(ct);
+            }
+
+            throw new AdminConflictException(
+                "A empresa foi alterada entretanto. Recarregue a página e repita."
+            );
+        }
     }
 
     // Establishments
@@ -249,14 +287,20 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             .Select(x => (Guid?)x.OrganizationId)
             .SingleOrDefaultAsync(ct);
         if (owner is { } existing && existing != est.OrganizationId)
-            throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
-                "O gabinete já pertence a outra organização operacional."
-            );
+        {
+            throw new AdminConflictException("O gabinete já pertence a outra organização operacional.");
+        }
+
         if (owner is null)
+        {
             db.ClinicOwnerships.Add(new ClinicOwnership(est.Id, est.OrganizationId));
+        }
+
         await db.SaveChangesAsync(ct);
         if (ownTransaction is not null)
+        {
             await ownTransaction.CommitAsync(ct);
+        }
     }
 
     public async Task UpdateEstablishmentAsync(Establishment est, CancellationToken ct)
@@ -279,7 +323,9 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 
         await db.SaveChangesAsync(ct);
         if (ownTransaction is not null)
+        {
             await ownTransaction.CommitAsync(ct);
+        }
     }
 
     // Subscriptions
@@ -460,29 +506,31 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         return await db.IntegrationConnections.FirstOrDefaultAsync(i => i.Id == id, ct);
     }
 
-    public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct) =>
-        GabineteFlow.Communications.SmsAccountChangeGuard.HasUnresolvedSubmissionsAsync(
-            db,
-            organizationId,
-            ct
-        );
+    public Task<bool> HasUnresolvedSmsSubmissionsAsync(Guid organizationId, CancellationToken ct)
+    {
+        return Communications.SmsAccountChangeGuard.HasUnresolvedSubmissionsAsync(db, organizationId, ct);
+    }
 
-    public Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct) =>
-        GabineteFlow.Communications.SmsOperatorDisposition.ListOpenUnknownAsync(db, organizationId, ct);
+    public Task<IReadOnlyList<Guid>> ListOpenUnknownSmsAsync(Guid organizationId, CancellationToken ct)
+    {
+        return Communications.SmsOperatorDisposition.ListOpenUnknownAsync(db, organizationId, ct);
+    }
 
     public Task<IReadOnlyList<Guid>> CloseUnknownSmsWithoutResendAsync(
         Guid organizationId,
         DateTimeOffset closedAt,
         Guid[] reviewedIds,
         CancellationToken ct
-    ) =>
-        GabineteFlow.Communications.SmsOperatorDisposition.CloseUnknownWithoutResendAsync(
+    )
+    {
+        return Communications.SmsOperatorDisposition.CloseUnknownWithoutResendAsync(
             db,
             organizationId,
             closedAt,
             reviewedIds,
             ct
         );
+    }
 
     public async Task<IntegrationConnection?> GetIntegrationByEstablishmentAsync(
         Guid establishmentId,
@@ -508,11 +556,11 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             when (ex.InnerException
                     is Npgsql.PostgresException
                     {
-                        ConstraintName: "IX_integration_connections_ActiveUSenditPerOrg",
+                        ConstraintName: "IX_integration_connections_ActiveUSenditPerOrg"
                     }
             )
         {
-            throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
+            throw new AdminConflictException(
                 "Esta empresa já tem uma conta uSendit. Edite a ligação existente."
             );
         }
@@ -523,9 +571,14 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         // Reconfiguration can return a replacement while the original is still tracked in this request.
         var tracked = db.IntegrationConnections.Local.FirstOrDefault(x => x.Id == connection.Id);
         if (tracked is null)
+        {
             db.IntegrationConnections.Update(connection);
+        }
         else
+        {
             db.Entry(tracked).CurrentValues.SetValues(connection);
+        }
+
         await db.SaveChangesAsync(ct);
     }
 
@@ -533,7 +586,9 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     {
         var conn = await db.IntegrationConnections.FirstOrDefaultAsync(i => i.Id == id, ct);
         if (conn is not null)
+        {
             conn.Archive();
+        }
 
         await db.SaveChangesAsync(ct);
     }
@@ -541,8 +596,9 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     public async Task<IReadOnlyList<IntegrationEstablishmentView>> ListIntegrationEstablishmentsAsync(
         IReadOnlyCollection<Guid> integrationIds,
         CancellationToken ct
-    ) =>
-        await (
+    )
+    {
+        return await (
             from map in db.EstablishmentIntegrations.AsNoTracking()
             join establishment in db.Establishments.AsNoTracking()
                 on map.EstablishmentId equals establishment.Id
@@ -554,16 +610,19 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
                 establishment.Name
             )
         ).ToListAsync(ct);
+    }
 
     public async Task<IReadOnlyList<EstablishmentOwnerView>> ListEstablishmentOwnersAsync(
         IReadOnlyCollection<Guid> establishmentIds,
         CancellationToken ct
-    ) =>
-        await db
+    )
+    {
+        return await db
             .Establishments.AsNoTracking()
             .Where(x => establishmentIds.Contains(x.Id))
             .Select(x => new EstablishmentOwnerView(x.Id, x.OrganizationId))
             .ToListAsync(ct);
+    }
 
     public async Task<IReadOnlyList<Guid>> ListEstablishmentIdsForIntegrationAsync(
         Guid integrationId,
@@ -601,10 +660,14 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
 
         // Flush deletions before inserts so PostgreSQL enforces UNIQUE(EstablishmentId) cleanly during reassignment.
         if (db.ChangeTracker.HasChanges())
+        {
             await db.SaveChangesAsync(ct);
+        }
 
         foreach (var estId in targets)
+        {
             db.EstablishmentIntegrations.Add(new EstablishmentIntegration(estId, integrationId));
+        }
 
         try
         {
@@ -614,11 +677,11 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             when (ex.InnerException
                     is Npgsql.PostgresException
                     {
-                        ConstraintName: "IX_establishment_integrations_EstablishmentId",
+                        ConstraintName: "IX_establishment_integrations_EstablishmentId"
                     }
             )
         {
-            throw new GabineteFlow.Admin.Domain.Exceptions.AdminConflictException(
+            throw new AdminConflictException(
                 "Um dos gabinetes selecionados foi associado concorrentemente a outra ligação XD. Atualize e tente novamente."
             );
         }
@@ -629,7 +692,10 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
     {
         // Join a caller's transaction so a larger unit (organization + leader account) commits or fails as one.
         if (db.Database.CurrentTransaction is not null)
+        {
             return await operation();
+        }
+
         var strategy = db.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
@@ -647,6 +713,7 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
             await operation();
             return;
         }
+
         var strategy = db.Database.CreateExecutionStrategy();
         await strategy.ExecuteAsync(async () =>
         {
@@ -688,12 +755,14 @@ public sealed class AdminRepository(AdminDbContext db) : IAdminRepository
         var until = since.AddDays(days);
         Guid? org = organizationId is { } id && id != Guid.Empty ? id : null;
 
-        async Task<Dictionary<DateOnly, int>> PerDayAsync(IQueryable<DateTimeOffset> moments) =>
-            await moments
+        async Task<Dictionary<DateOnly, int>> PerDayAsync(IQueryable<DateTimeOffset> moments)
+        {
+            return await moments
                 .Where(at => at >= since && at < until)
                 .GroupBy(at => DateOnly.FromDateTime(at.UtcDateTime))
                 .Select(g => new { Day = g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.Day, x => x.Count, ct);
+        }
 
         var appointments = await PerDayAsync(
             db.Set<AppointmentActivity>()

@@ -17,15 +17,17 @@ public sealed class ArticleFamily : ClinicEntity
         SortOrder = sortOrder;
     }
 
-    public static ArticleFamily FromXd(Guid clinicId, int xdGroupId, string name, int sortOrder = 0) =>
-        new(clinicId, name, sortOrder) { XdGroupId = xdGroupId };
-
     public int Version { get; private set; } = 1;
     public string Name { get; private set; } = "";
     public Guid? ParentId { get; private set; }
     public int SortOrder { get; private set; }
     public bool Active { get; private set; } = true;
     public int? XdGroupId { get; private set; }
+
+    public static ArticleFamily FromXd(Guid clinicId, int xdGroupId, string name, int sortOrder = 0)
+    {
+        return new ArticleFamily(clinicId, name, sortOrder) { XdGroupId = xdGroupId };
+    }
 
     public void Update(string name, int sortOrder)
     {
@@ -39,7 +41,10 @@ public sealed class ArticleFamily : ClinicEntity
     {
         var syncedName = Rules.Text(name, MaxNameLength, "Família");
         if (syncedName == Name && active == Active && sortOrder == SortOrder)
+        {
             return;
+        }
+
         Name = syncedName;
         Active = active;
         SortOrder = sortOrder;
@@ -53,17 +58,32 @@ public sealed class ArticleFamily : ClinicEntity
         for (var current = parentId; current is not null; depth++)
         {
             if (current == Id)
+            {
                 throw new DomainException("Uma família não pode ficar dentro de si própria.");
+            }
+
             if (depth >= MaxDepth)
+            {
                 throw new DomainException($"As famílias só podem ter até {MaxDepth} níveis.");
+            }
+
             if (!parentsById.TryGetValue(current.Value, out current))
+            {
                 throw new NotFoundException();
+            }
         }
+
         // Moving a family carries its subfamilies with it.
         if (depth + LevelsBelow(Id, parentsById) > MaxDepth)
+        {
             throw new DomainException($"As famílias só podem ter até {MaxDepth} níveis.");
+        }
+
         if (ParentId == parentId)
+        {
             return;
+        }
+
         ParentId = parentId;
         Version++;
     }
@@ -78,7 +98,10 @@ public sealed class ArticleFamily : ClinicEntity
     {
         RefuseIfImported();
         if (!Active)
+        {
             return;
+        }
+
         Active = false;
         Version++;
     }
@@ -86,6 +109,8 @@ public sealed class ArticleFamily : ClinicEntity
     private void RefuseIfImported()
     {
         if (XdGroupId is not null)
+        {
             throw new ConflictException("Esta família vem do XD: altere-a no XD.");
+        }
     }
 }

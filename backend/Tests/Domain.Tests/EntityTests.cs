@@ -59,8 +59,10 @@ public sealed class EntityTests
     [InlineData("invalid")]
     [InlineData("a@localhost")]
     [InlineData("Name <a@example.com>")]
-    public void Patient_rejects_invalid_email(string email) =>
+    public void Patient_rejects_invalid_email(string email)
+    {
         Assert.Throws<DomainException>(() => new Patient(clinic, "Ana", Now, email));
+    }
 
     [Fact]
     public void Patient_rejects_oversized_fields()
@@ -98,8 +100,10 @@ public sealed class EntityTests
     [InlineData(30, -1)]
     [InlineData(30, 1000000)]
     [InlineData(30, 1.001)]
-    public void Service_rejects_invalid_duration_or_price(int minutes, double price) =>
+    public void Service_rejects_invalid_duration_or_price(int minutes, double price)
+    {
         Assert.Throws<DomainException>(() => new Service(clinic, "Consulta", minutes, (decimal)price));
+    }
 
     [Fact]
     public void Practitioner_normalizes_name_and_can_be_deactivated()
@@ -125,6 +129,35 @@ public sealed class EntityTests
         Assert.Equal(25, service.Price);
         Assert.Throws<DomainException>(() => service.ChangePrice(-1));
         Assert.Equal(25, service.Price);
+    }
+
+    [Fact]
+    public void Birth_date_is_compared_against_the_clinic_day_not_utc()
+    {
+        // Lisboa no verão (UTC+1): 2026-07-14T23:30Z já é 2026-07-15 localmente.
+        var lisbonSummer = new DateTimeOffset(2026, 7, 14, 23, 30, 0, TimeSpan.Zero);
+        var lisbonToday = new DateOnly(2026, 7, 15);
+        var patient = new Patient(clinic, "Ana", lisbonSummer, birthDate: lisbonToday, today: lisbonToday);
+        Assert.Equal(lisbonToday, patient.BirthDate);
+        patient.ChangeBirthDate(lisbonToday, lisbonToday);
+        Assert.Equal(lisbonToday, patient.BirthDate);
+
+        // Açores no inverno (UTC-1): 2026-12-29T00:30Z ainda é 2026-12-28 localmente.
+        var azoresWinter = new DateTimeOffset(2026, 12, 29, 0, 30, 0, TimeSpan.Zero);
+        var azoresToday = new DateOnly(2026, 12, 28);
+        Assert.Throws<DomainException>(() =>
+            new Patient(
+                clinic,
+                "Ana",
+                azoresWinter,
+                birthDate: new DateOnly(2026, 12, 29),
+                today: azoresToday
+            )
+        );
+        Assert.Throws<DomainException>(() =>
+            patient.ChangeBirthDate(new DateOnly(2026, 12, 29), azoresToday)
+        );
+        Assert.Equal(lisbonToday, patient.BirthDate);
     }
 
     [Fact]
@@ -200,11 +233,20 @@ public sealed class EntityTests
         var service = new Service(clinic, "Consulta", 30, 10);
         var practitioner = new Practitioner(clinic, "Maria");
         if (inactive == "patient")
+        {
             patient.Deactivate();
+        }
+
         if (inactive == "service")
+        {
             service.Deactivate();
+        }
+
         if (inactive == "practitioner")
+        {
             practitioner.Deactivate();
+        }
+
         Assert.Throws<DomainException>(() =>
             Appointment.Schedule(clinic, patient, service, practitioner, Now, null, null, null)
         );
@@ -225,10 +267,10 @@ public sealed class EntityTests
             "Paciente refere dores musculares lombares há 3 dias.",
             "Lombalgia mecânica",
             "Repouso relativo e alongamentos.",
-            isConfidential: false,
-            recordedAt: Now,
-            createdAt: Now,
-            createdBy: "dra.maria"
+            false,
+            Now,
+            Now,
+            "dra.maria"
         );
 
         Assert.Equal(clinic, record.ClinicId);
@@ -251,7 +293,7 @@ public sealed class EntityTests
             "Paciente com melhoria significativa após tratamento.",
             "Lombalgia em resolução",
             "Manter reforço muscular.",
-            isConfidential: true,
+            true,
             updateTime
         );
 

@@ -59,6 +59,7 @@ public sealed class PaginationTests(PostgresFixture fixture) : IClassFixture<Pos
         );
         var prefix = "Page-" + Guid.NewGuid().ToString("N");
         foreach (var owner in new[] { clinic, otherClinic })
+        {
             for (var i = 0; i < 23; i++)
             {
                 // Identical names exercise the stable ID tie-breaker across pages.
@@ -66,6 +67,8 @@ public sealed class PaginationTests(PostgresFixture fixture) : IClassFixture<Pos
                 db.Services.Add(new Service(owner, prefix, 30, 20));
                 db.Practitioners.Add(new Practitioner(owner, prefix));
             }
+        }
+
         await db.SaveChangesAsync();
         var store = new ClinicRepository(db, TimeProvider.System);
         var patients = await store.PatientsPageAsync(clinic, prefix.ToUpperInvariant(), 1, 10, default);

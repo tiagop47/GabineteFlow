@@ -61,7 +61,10 @@ public static class HttpProblems
     {
         var extensions = new Dictionary<string, object?> { ["traceId"] = context.TraceIdentifier };
         if (code is not null)
+        {
             extensions["code"] = code;
+        }
+
         context.Response.Headers[CorrelationHeader] = context.TraceIdentifier;
         return Results
             .Problem(
@@ -73,8 +76,9 @@ public static class HttpProblems
             .ExecuteAsync(context);
     }
 
-    public static string Title(int status) =>
-        status switch
+    public static string Title(int status)
+    {
+        return status switch
         {
             400 => "Pedido inválido.",
             401 => "É necessário iniciar sessão.",
@@ -89,6 +93,7 @@ public static class HttpProblems
             503 => "O serviço está temporariamente indisponível. Tente novamente.",
             _ => "Não foi possível concluir o pedido.",
         };
+    }
 
     private static void AddTrace(HttpContext context, ProblemDetails problem)
     {
@@ -99,7 +104,10 @@ public static class HttpProblems
                 || problem.Title == "An error occurred while processing your request."
             )
         )
+        {
             problem.Title = Title(status);
+        }
+
         problem.Extensions["traceId"] = context.TraceIdentifier;
         context.Response.Headers[CorrelationHeader] = context.TraceIdentifier;
     }
@@ -112,7 +120,9 @@ public static class HttpProblems
             {
                 AddTrace(context.HttpContext, problem);
                 if (result.ContentTypes.Count == 0)
+                {
                     result.ContentTypes.Add("application/problem+json");
+                }
             }
         }
 

@@ -54,8 +54,11 @@ public sealed class PatientArchiveTests
         var service = new Service(clinic, "Consulta", 30, 25);
         var practitioner = new Practitioner(clinic, "Profissional de teste");
         var start = Now.AddDays(1);
-        Appointment Schedule() =>
-            Appointment.Schedule(clinic, patient, service, practitioner, start, null, null, null);
+
+        Appointment Schedule()
+        {
+            return Appointment.Schedule(clinic, patient, service, practitioner, start, null, null, null);
+        }
 
         var existing = Schedule();
         patient.Archive(Now);

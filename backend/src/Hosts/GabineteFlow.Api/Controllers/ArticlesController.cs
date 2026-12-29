@@ -1,4 +1,3 @@
-using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -12,8 +11,10 @@ namespace GabineteFlow.Api.Controllers;
 public sealed class ArticlesController(SalesService service, ClinicContext context) : ControllerBase
 {
     [HttpGet]
-    public async Task<ActionResult<IReadOnlyList<ArticleView>>> List(CancellationToken ct) =>
-        Ok(await service.ListArticlesAsync(context.ClinicId, ct));
+    public async Task<ActionResult<IReadOnlyList<ArticleView>>> List(CancellationToken ct)
+    {
+        return Ok(await service.ListArticlesAsync(context.ClinicId, ct));
+    }
 
     [HttpPost]
     [Authorize(Policy = "Admin")]
@@ -25,11 +26,10 @@ public sealed class ArticlesController(SalesService service, ClinicContext conte
 
     [HttpPut("{id:guid}")]
     [Authorize(Policy = "Admin")]
-    public async Task<ActionResult<ArticleView>> Update(
-        Guid id,
-        UpdateArticle request,
-        CancellationToken ct
-    ) => Ok(await service.UpdateArticleAsync(context, id, request, ct));
+    public async Task<ActionResult<ArticleView>> Update(Guid id, UpdateArticle request, CancellationToken ct)
+    {
+        return Ok(await service.UpdateArticleAsync(context, id, request, ct));
+    }
 
     [HttpPut("{id:guid}/active")]
     [Authorize(Policy = "Admin")]
@@ -37,11 +37,16 @@ public sealed class ArticlesController(SalesService service, ClinicContext conte
         Guid id,
         SetArticleActive request,
         CancellationToken ct
-    ) => Ok(await service.SetArticleActiveAsync(context, id, request, ct));
+    )
+    {
+        return Ok(await service.SetArticleActiveAsync(context, id, request, ct));
+    }
 
     [HttpGet("families")]
-    public async Task<ActionResult<IReadOnlyList<ArticleFamilyView>>> Families(CancellationToken ct) =>
-        Ok(await service.ListFamiliesAsync(context.ClinicId, ct));
+    public async Task<ActionResult<IReadOnlyList<ArticleFamilyView>>> Families(CancellationToken ct)
+    {
+        return Ok(await service.ListFamiliesAsync(context.ClinicId, ct));
+    }
 
     [HttpPost("families")]
     [Authorize(Policy = "Admin")]
@@ -60,7 +65,10 @@ public sealed class ArticlesController(SalesService service, ClinicContext conte
         Guid id,
         UpdateArticleFamily request,
         CancellationToken ct
-    ) => Ok(await service.UpdateFamilyAsync(context, id, request, ct));
+    )
+    {
+        return Ok(await service.UpdateFamilyAsync(context, id, request, ct));
+    }
 
     [HttpDelete("families/{id:guid}")]
     [Authorize(Policy = "Admin")]

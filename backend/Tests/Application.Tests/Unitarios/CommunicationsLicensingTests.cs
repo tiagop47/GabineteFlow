@@ -20,9 +20,9 @@ public sealed class CommunicationsLicensingTests
         modules
             .Setup(m => m.HasModuleAsync(organizationId, ModuleCatalog.Communications, default))
             .ReturnsAsync(licensed);
-        var type = typeof(GabineteFlow.Api.DependencyInjection).Assembly.GetType(
+        var type = typeof(Api.DependencyInjection).Assembly.GetType(
             "GabineteFlow.Api.CommunicationsLicensing",
-            throwOnError: true
+            true
         )!;
         var licensing = (ICommunicationsLicensing)Activator.CreateInstance(type, modules.Object)!;
 

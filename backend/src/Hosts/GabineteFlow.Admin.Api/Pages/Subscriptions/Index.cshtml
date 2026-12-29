@@ -1,106 +1,116 @@
 @page "/admin/subscriptions"
 @using GabineteFlow.Domain.Commercial
-@model GabineteFlow.Admin.Api.Pages.Subscriptions.IndexModel
+@model IndexModel
 @{
-    ViewData["Title"] = "Gestão de Subscrições & Módulos";
+  ViewData["Title"] = "Gestão de Subscrições & Módulos";
 }
 
 <div class="space-y-6 max-w-7xl mx-auto">
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-            <h1 class="text-2xl font-bold tracking-tight text-black font-mono">SUBSCRIÇÕES & LICENCIAMENTO MODULAR</h1>
-            <p class="text-xs text-zinc-600 font-sans mt-0.5">Subscrição sem prazo e utilizadores ilimitados. Os módulos aplicam-se a todos os gabinetes; a suspensão e o cancelamento são geridos no painel.</p>
-        </div>
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold tracking-tight text-black font-mono">SUBSCRIÇÕES & LICENCIAMENTO MODULAR</h1>
+      <p class="text-xs text-zinc-600 font-sans mt-0.5">Subscrição sem prazo e utilizadores ilimitados. Os módulos
+        aplicam-se a todos os gabinetes; a suspensão e o cancelamento são geridos no painel.</p>
     </div>
+  </div>
 
-    <div class="bg-white border border-zinc-200 overflow-hidden">
-        <div class="overflow-x-auto">
-            <table class="w-full text-left border-collapse font-mono text-xs">
-                <thead>
-                    <tr class="bg-zinc-50 border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-zinc-600">
-                        <th class="py-3 px-4">CLIENTE / ORGANIZAÇÃO</th>
-                        <th class="py-3 px-4">ESTADO</th>
-                        <th class="py-3 px-4">VALIDADE</th>
-                        <th class="py-3 px-4">UTILIZADORES</th>
-                        <th class="py-3 px-4">MÓDULOS LICENCIADOS</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-zinc-100 text-zinc-700">
-                    @if (Model.Items.Count == 0)
-                    {
-                        <tr>
-                            <td colspan="5" class="py-12 text-center text-zinc-600 font-sans text-sm">
-                                Nenhuma subscrição ativa encontrada na plataforma.
-                            </td>
-                        </tr>
-                    }
-                    @foreach (var item in Model.Items)
-                    {
-                        var activeModules = item.Modules.Where(m => m.Active).Select(m => m.ModuleCode).ToArray();
+  <div class="bg-white border border-zinc-200 overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="w-full text-left border-collapse font-mono text-xs">
+        <thead>
+        <tr class="bg-zinc-50 border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+          <th class="py-3 px-4">CLIENTE / ORGANIZAÇÃO</th>
+          <th class="py-3 px-4">ESTADO</th>
+          <th class="py-3 px-4">VALIDADE</th>
+          <th class="py-3 px-4">UTILIZADORES</th>
+          <th class="py-3 px-4">MÓDULOS LICENCIADOS</th>
+        </tr>
+        </thead>
+        <tbody class="divide-y divide-zinc-100 text-zinc-700">
+        @if (Model.Items.Count == 0)
+        {
+          <tr>
+            <td colspan="5" class="py-12 text-center text-zinc-600 font-sans text-sm">
+              Nenhuma subscrição ativa encontrada na plataforma.
+            </td>
+          </tr>
+        }
+        @foreach (var item in Model.Items)
+        {
+          var activeModules = item.Modules.Where(m => m.Active)
+            .Select(m => m.ModuleCode)
+            .ToArray();
 
-                        <tr class="hover:bg-zinc-50 transition-colors">
-                            <td class="py-3 px-4">
-                                <div class="font-bold text-black font-mono">@item.Organization.LegalName</div>
-                                <div class="text-[10px] text-zinc-600">NIF: @(item.Organization.VatNumber ?? "—")</div>
-                            </td>
-                            <td class="py-3 px-4">
-                                @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active)
-                                {
-                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-black text-white">
+          <tr class="hover:bg-zinc-50 transition-colors">
+            <td class="py-3 px-4">
+              <div class="font-bold text-black font-mono">@item.Organization.LegalName</div>
+              <div class="text-[10px] text-zinc-600">NIF: @(item.Organization.VatNumber ?? "—")</div>
+            </td>
+            <td class="py-3 px-4">
+              @if (item.Subscription.Status == SubscriptionStatus.Active)
+              {
+                <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-black text-white">
                                         ATIVA
                                     </span>
-                                }
-                                else if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Trial)
-                                {
-                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300">
+              }
+              else if (item.Subscription.Status == SubscriptionStatus.Trial)
+              {
+                <span
+                  class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300">
                                         TRIAL
                                     </span>
-                                }
-                                else if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended)
-                                {
-                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-200 text-black border border-zinc-400" title="@item.Subscription.SuspensionReason">
+              }
+              else if (item.Subscription.Status == SubscriptionStatus.Suspended)
+              {
+                <span
+                  class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-200 text-black border border-zinc-400"
+                  title="@item.Subscription.SuspensionReason">
                                         SUSPENSA
                                     </span>
-                                }
-                                else
-                                {
-                                    <span class="text-[10px] font-mono uppercase text-zinc-600">@(item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Cancelled ? "CANCELADA" : "PENDENTE")</span>
-                                }
-                            </td>
-                            <td class="py-3 px-4 text-zinc-600">
-                                Sem prazo
-                            </td>
-                            <td class="py-3 px-4 text-zinc-600">
-                                Ilimitado
-                            </td>
-                            <td class="py-3 px-4">
-                                <div class="flex items-center flex-wrap gap-1.5">
-                                    <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300">
+              }
+              else
+              {
+                <span
+                  class="text-[10px] font-mono uppercase text-zinc-600">
+                  @(item.Subscription.Status == SubscriptionStatus.Cancelled ? "CANCELADA" : "PENDENTE")
+                </span>
+              }
+            </td>
+            <td class="py-3 px-4 text-zinc-600">
+              Sem prazo
+            </td>
+            <td class="py-3 px-4 text-zinc-600">
+              Ilimitado
+            </td>
+            <td class="py-3 px-4">
+              <div class="flex items-center flex-wrap gap-1.5">
+                                    <span
+                                      class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase bg-zinc-100 text-black border border-zinc-300">
                                         CORE
                                     </span>
 
-                                    @foreach (var module in ModuleCatalog.All.Where(m => m.Code != ModuleCatalog.Core))
-                                    {
-                                        var active = activeModules.Contains(module.Code, StringComparer.OrdinalIgnoreCase);
-                                        var missingDependency = module.Dependencies.Any(d => !ModuleCatalog.IsLicensed(activeModules, d));
-                                        <form method="post" asp-page-handler="ToggleModule" class="inline">
-                                            @Html.AntiForgeryToken()
-                                            <input type="hidden" name="orgId" value="@item.Organization.Id" />
-                                            <input type="hidden" name="moduleCode" value="@module.Code" />
-                                            <input type="hidden" name="activate" value="@(active ? "false" : "true")" />
-                                            <button type="submit" disabled="@(!active && missingDependency)"
-                                                title="@(missingDependency ? "Requer: " + string.Join(", ", module.Dependencies) : (active ? "Desativar " : "Ativar ") + module.Name)"
-                                                class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono border border-zinc-300 disabled:opacity-50 @(active ? "bg-black text-white" : "bg-white text-zinc-600")">
-                                                @(active ? "Ativo: " : "+ ")@module.Name
-                                            </button>
-                                        </form>
-                                    }
-                                </div>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+                @foreach (var module in ModuleCatalog.All.Where(m => m.Code != ModuleCatalog.Core))
+                {
+                  var active = activeModules.Contains(module.Code, StringComparer.OrdinalIgnoreCase);
+                  var missingDependency = module.Dependencies.Any(d => !ModuleCatalog.IsLicensed(activeModules, d));
+                  <form method="post" asp-page-handler="ToggleModule" class="inline">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="orgId" value="@item.Organization.Id"/>
+                    <input type="hidden" name="moduleCode" value="@module.Code"/>
+                    <input type="hidden" name="activate" value="@(active ? "false" : "true")"/>
+                    <button type="submit" disabled="@(!active && missingDependency)"
+                            title="@(missingDependency ? "Requer: " + string.Join(", ", module.Dependencies) : (active ? "Desativar " : "Ativar ") + module.Name)"
+                            class="inline-flex items-center px-2 py-0.5 text-[10px] font-mono border border-zinc-300 disabled:opacity-50 @(active ? "bg-black text-white" : "bg-white text-zinc-600")">
+                      @(active ? "Ativo: " : "+ ")@module.Name
+                    </button>
+                  </form>
+                }
+              </div>
+            </td>
+          </tr>
+        }
+        </tbody>
+      </table>
     </div>
+  </div>
 </div>

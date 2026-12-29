@@ -137,11 +137,13 @@ public sealed class XdCustomerImportTests
                 (references, _, _) => linked.AddRange(references)
             )
             .Returns(Task.CompletedTask);
-        service = new(store.Object, xdLinks.Object, xd.Object, TimeProvider.System);
+        service = new ClinicApplication(store.Object, xdLinks.Object, xd.Object, TimeProvider.System);
     }
 
-    private static XdCustomer Customer(int id, string? tax = null, string? phone = null) =>
-        new(id, $"K{id}", $"Cliente {id}", tax, null, phone, false);
+    private static XdCustomer Customer(int id, string? tax = null, string? phone = null)
+    {
+        return new XdCustomer(id, $"K{id}", $"Cliente {id}", tax, null, phone, false);
+    }
 
     private async Task<XdSyncResult> Import(XdMatchCandidate[] local, params XdCustomer[] customers)
     {
@@ -191,20 +193,29 @@ public sealed class XdCustomerImportTests
         var reference = Guid.NewGuid();
         var state = new XdContactState(context.ClinicId, reference, XdContactField.Phone);
         if (syncedPhone is not null)
+        {
             state.Reconcile(syncedPhone, syncedPhone, "s0", false);
+        }
+
         var patient = new Patient(context.ClinicId, "Cliente sintético", DateTimeOffset.UtcNow, phone: phone);
         patients[patient.Id] = patient;
         if (syncedPhone is not null)
+        {
             externalContacts[(customer, XdContactField.Phone)] = syncedPhone;
+        }
+
         var link = new XdContactLink(reference, patient.Id, customer, $"K{customer}", phone, null, [state]);
         links.Add(link);
         return link;
     }
 
-    private void WritingOn() =>
+    private void WritingOn()
+    {
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, true));
+    }
 
-    private void WriteWill(XdContactWriteOutcome outcome) =>
+    private void WriteWill(XdContactWriteOutcome outcome)
+    {
         xd.Setup(x =>
                 x.WriteCustomerContactAsync(
                     It.IsAny<int>(),
@@ -232,14 +243,22 @@ public sealed class XdCustomerImportTests
                             || externalContacts.GetValueOrDefault((customer, field)) != expected
                         )
                     )
+                    {
                         return new XdContactWriteResult(XdContactWriteOutcome.Changed);
+                    }
+
                     if (outcome == XdContactWriteOutcome.Written)
+                    {
                         externalContacts[(customer, field)] = value;
+                    }
+
                     return new XdContactWriteResult(outcome, "s9");
                 }
             );
+    }
 
-    private void NoWrites() =>
+    private void NoWrites()
+    {
         xd.Verify(
             x =>
                 x.WriteCustomerContactAsync(
@@ -252,6 +271,7 @@ public sealed class XdCustomerImportTests
                 ),
             Times.Never
         );
+    }
 
     [Fact]
     public async Task A_number_changed_in_the_xd_reaches_the_linked_record()
@@ -345,7 +365,10 @@ public sealed class XdCustomerImportTests
                 (int customer, string _, XdContactField _, string? _, string value, CancellationToken _) =>
                 {
                     if (!unknownWrites.TryAdd(customer, value))
+                    {
                         throw new InvalidOperationException("Repeated write with an unknown outcome.");
+                    }
+
                     throw new XdUnavailableException();
                 }
             );
@@ -423,7 +446,7 @@ public sealed class XdCustomerImportTests
         var patient = Guid.NewGuid();
         xdLinks
             .Setup(x => x.GetXdMatchCandidatesAsync(context.ClinicId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new(patient, "123456789", null, true, false)]);
+            .ReturnsAsync([new XdMatchCandidate(patient, "123456789", null, true, false)]);
         xdLinks
             .Setup(x =>
                 x.PatientsNotInXdAsync(context.ClinicId, Connection, 1, 1, It.IsAny<CancellationToken>())
@@ -514,7 +537,7 @@ public sealed class XdCustomerImportTests
         erased.UnionWith([1, 2]);
 
         var result = await Import(
-            [new(Guid.NewGuid(), "123456789", null, true, false)],
+            [new XdMatchCandidate(Guid.NewGuid(), "123456789", null, true, false)],
             Customer(1),
             Customer(2, "123456789"),
             Customer(3)

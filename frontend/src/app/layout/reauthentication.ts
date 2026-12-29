@@ -11,6 +11,7 @@ import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Auth, Session } from '../core/auth';
 import { errorMessage } from '../core/errors';
+import { SessionSync } from '../core/session-sync';
 import { Dialog } from '../shared/dialog';
 import { PasswordField } from '../shared/ui/password-field';
 import { UiAlert, UiButton, UiField } from '../shared/ui/primitives';
@@ -64,6 +65,7 @@ import { UiAlert, UiButton, UiField } from '../shared/ui/primitives';
 export class Reauthentication {
   protected readonly session = inject(Session);
   private readonly auth = inject(Auth);
+  private readonly sessionSync = inject(SessionSync);
   private readonly router = inject(Router);
   private readonly passwordInput = viewChild<ElementRef<HTMLInputElement>>('passwordInput');
   protected readonly password = new FormControl('', {
@@ -109,7 +111,7 @@ export class Reauthentication {
       await this.auth.endServerSession().catch(() => undefined);
     } finally {
       this.password.reset();
-      this.auth.clearContext();
+      Auth.terminateLocalSession(this.auth, this.sessionSync);
       this.busyAction.set(null);
     }
     await this.router.navigate(['/entrar']);

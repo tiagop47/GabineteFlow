@@ -10,6 +10,7 @@ using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Scheduling.Availability;
 using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -25,9 +26,15 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
-    public Task InitializeAsync() => fixture.InitializeAsync();
+    public Task InitializeAsync()
+    {
+        return fixture.InitializeAsync();
+    }
 
-    public Task DisposeAsync() => fixture.DisposeAsync();
+    public Task DisposeAsync()
+    {
+        return fixture.DisposeAsync();
+    }
 
     [PostgresFact]
     public async Task Employee_can_finish_own_paid_consultation_early_and_rebook_the_released_time()
@@ -178,7 +185,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 s.OrganizationId == world.Organization
             );
             admin.SubscriptionModules.Add(
-                new(
+                new SubscriptionModule(
                     Guid.NewGuid(),
                     subscription.Id,
                     "SmartScheduling",
@@ -189,6 +196,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             );
             await admin.SaveChangesAsync();
         }
+
         var person = await Employee(world, leader);
         var original = await Resources(world.Clinic);
         var waiting = await Resources(world.Clinic);
@@ -247,6 +255,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             messagesBefore = await db.Set<OutboxMessage>().CountAsync(m => m.ClinicId == world.Clinic);
         }
+
         using var changed = await Send(
             leader,
             HttpMethod.Put,
@@ -306,7 +315,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.Created);
         Assert.Single(results, r => r.StatusCode == HttpStatusCode.PreconditionFailed);
         foreach (var response in results)
+        {
             response.Dispose();
+        }
+
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -323,6 +335,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             Assert.Equal(refreshed.PractitionerId, appointment.PractitionerId);
             Assert.Equal(refreshed.ServiceId, appointment.ServiceId);
         }
+
         await using (
             var admin = new AdminDbContext(
                 new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
@@ -339,16 +352,19 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             module.Deactivate();
             await admin.SaveChangesAsync();
         }
+
         Assert.Equal(
             HttpStatusCode.Forbidden,
             (await leader.GetAsync("/api/smart-scheduling/waitlist")).StatusCode
         );
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
             Assert.True(
                 await scope
                     .ServiceProvider.GetRequiredService<ApplicationDbContext>()
                     .WaitlistEntries.AnyAsync(e => e.Id == entry && e.Status == "Booked")
             );
+        }
     }
 
     [PostgresFact]
@@ -364,7 +380,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         {
             var sub = await admin.Subscriptions.SingleAsync(s => s.OrganizationId == world.Organization);
             admin.SubscriptionModules.Add(
-                new(
+                new SubscriptionModule(
                     Guid.NewGuid(),
                     sub.Id,
                     "SmartScheduling",
@@ -375,6 +391,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             );
             await admin.SaveChangesAsync();
         }
+
         var person = await Employee(world, leader);
         var original = await Resources(world.Clinic);
         var next = DateTimeOffset.UtcNow.AddDays(3);
@@ -411,6 +428,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.Created, added.StatusCode);
             ids.Add((await added.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
         }
+
         using var other = await Login(world);
         var suggestions = (await Suggestions(leader, vacancy)).ToDictionary(s => s.EntryId);
         var responses = await Task.WhenAll(
@@ -430,7 +448,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Created);
         Assert.Single(responses, r => r.StatusCode == HttpStatusCode.Conflict);
         foreach (var response in responses)
+        {
             response.Dispose();
+        }
+
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var rows = await db.WaitlistEntries.Where(e => ids.Contains(e.Id)).ToListAsync();
@@ -438,15 +459,18 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Single(rows, e => e.Status == "Waiting" && e.AppointmentId == null && e.Version == 1);
     }
 
-    private static async Task<WaitlistSuggestion[]> Suggestions(HttpClient client, Guid vacancy) =>
-        (
+    private static async Task<WaitlistSuggestion[]> Suggestions(HttpClient client, Guid vacancy)
+    {
+        return (
             await client.GetFromJsonAsync<WaitlistSuggestion[]>(
                 $"/api/smart-scheduling/vacancies/{vacancy}/suggestions"
             )
         )!;
+    }
 
-    private static ApproveWaitlistSuggestion Approval(Guid vacancy, WaitlistSuggestion suggestion) =>
-        new(
+    private static ApproveWaitlistSuggestion Approval(Guid vacancy, WaitlistSuggestion suggestion)
+    {
+        return new ApproveWaitlistSuggestion(
             vacancy,
             suggestion.Version,
             suggestion.StartsAt,
@@ -455,6 +479,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             suggestion.PractitionerId,
             suggestion.EquipmentId
         );
+    }
 
     [PostgresFact]
     public async Task Employee_receives_colleague_client_without_clinical_access_and_stale_arrival_is_rejected()
@@ -482,7 +507,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 version: 1
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NotFound, withoutGrant.StatusCode);
+        }
+
         await GrantTeamAgenda(leader, first.Member.Id);
         using var arrived = await Send(
             employee,
@@ -619,11 +647,14 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             if (xd is not null)
+            {
                 builder.ConfigureServices(services =>
                 {
                     services.RemoveAll<IXdIntegrationService>();
                     services.AddSingleton<IXdIntegrationService>(xd);
                 });
+            }
+
             builder.UseEnvironment("Development");
             builder.UseSetting("Setup:InitializeOnStart", "false");
             builder.UseSetting("ConnectionStrings:Clinic", connection);
@@ -657,7 +688,11 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 
         // The old password no longer works.
         using var stale = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         stale.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
         using var old = await Send(
@@ -670,7 +705,11 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 
         // The temporary one signs in, but only the password change is reachable.
         using var colleague = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         colleague.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
         using var login = await Send(
@@ -734,7 +773,11 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 
         // The temporary password is dead and the chosen one works.
         using var again = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         again.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
         using var dead = await Send(
@@ -762,10 +805,15 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 
         // Five wrong passwords lock the account.
         using var locked = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         locked.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
         for (var i = 0; i < 5; i++)
+        {
             (
                 await Send(
                     locked,
@@ -774,6 +822,8 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                     new { username = person.Username, password = "wrong-" + i }
                 )
             ).Dispose();
+        }
+
         using var denied = await Send(
             locked,
             HttpMethod.Post,
@@ -839,7 +889,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         await using var admin = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
         );
-        var service = new GabineteFlow.Admin.Core.Services.ClinicAccountService(admin, TimeProvider.System);
+        var service = new Admin.Core.Services.ClinicAccountService(admin, TimeProvider.System);
         var listed = await service.ListAsync(world.Organization, CancellationToken.None);
         Assert.Contains(listed, x => x.UserId == leaderId && x.IsLeader);
         Assert.Contains(listed, x => x.UserName == person.Username && !x.IsLeader);
@@ -853,7 +903,11 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         );
         Assert.Equal("admin", name);
         using var stale = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         stale.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
         using var old = await Send(
@@ -864,7 +918,11 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         );
         Assert.Equal(HttpStatusCode.Unauthorized, old.StatusCode);
         using var fresh = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         fresh.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
         using var login = await Send(
@@ -935,13 +993,13 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         );
         // The subscription starts at the creation instant; the API authorizes with the system clock, which
         // Windows time sync can step back by about a second. Creating it a minute earlier keeps login stable.
-        var organizations = new GabineteFlow.Admin.Core.Services.AdminApplicationService(
+        var organizations = new Admin.Core.Services.AdminApplicationService(
             new AdminRepository(admin),
             new EarlierClock(TimeSpan.FromMinutes(1))
         );
-        var accounts = new GabineteFlow.Admin.Core.Services.ClinicAccountService(admin, TimeProvider.System);
+        var accounts = new Admin.Core.Services.ClinicAccountService(admin, TimeProvider.System);
         var userName = "lider." + Guid.NewGuid().ToString("N")[..8];
-        var request = new GabineteFlow.Admin.Core.Dtos.CreateOrganizationRequest(
+        var request = new Admin.Core.Dtos.CreateOrganizationRequest(
             "Nova Empresa Lda",
             null,
             null,
@@ -950,7 +1008,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             3
         );
 
-        GabineteFlow.Admin.Core.Dtos.OrganizationView org;
+        Admin.Core.Dtos.OrganizationView org;
         string temporary;
         await using (var transaction = await admin.Database.BeginTransactionAsync())
         {
@@ -969,6 +1027,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             Assert.Equal(userName, name);
             await transaction.CommitAsync();
         }
+
         var establishment = await admin
             .Establishments.AsNoTracking()
             .SingleAsync(x => x.OrganizationId == org.Id);
@@ -987,7 +1046,11 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 
         // The leader signs in with the temporary password, must replace it, and then runs the organization.
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", establishment.Id.ToString());
         using var login = await Send(
@@ -1058,7 +1121,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         public Guid SecondClinic { get; } = secondClinic;
         public Guid ForeignClinic { get; } = foreignClinic;
 
-        public ValueTask DisposeAsync() => Factory.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return Factory.DisposeAsync();
+        }
     }
 
     private async Task<World> CreateWorld(TestXd? xd = null)
@@ -1104,7 +1170,13 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             new OrganizationLeader(org.Id, adminId)
         );
         await admin.SaveChangesAsync();
-        return new(new TenantFactory(fixture.Connection, xd), org.Id, clinic, secondClinic, foreignClinic);
+        return new World(
+            new TenantFactory(fixture.Connection, xd),
+            org.Id,
+            clinic,
+            secondClinic,
+            foreignClinic
+        );
     }
 
     private static async Task<HttpResponseMessage> Send(
@@ -1123,16 +1195,26 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version.HasValue)
+        {
             request.Headers.Add("If-Match", $"\"{version}\"");
+        }
+
         return await client.SendAsync(request);
     }
 
     private async Task<HttpClient> Login(World world, string username = "admin", Guid? clinic = null)
     {
         var client = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", (clinic ?? world.Clinic).ToString());
         using var response = await Send(
@@ -1194,8 +1276,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         return (await response.Content.ReadFromJsonAsync<TeamMemberView>())!;
     }
 
-    private static Task<TeamMemberView> GrantTeamAgenda(HttpClient leader, Guid memberId) =>
-        SetPermissions(leader, memberId, StaffPermissions.TeamAgenda);
+    private static Task<TeamMemberView> GrantTeamAgenda(HttpClient leader, Guid memberId)
+    {
+        return SetPermissions(leader, memberId, StaffPermissions.TeamAgenda);
+    }
 
     private async Task<(Guid Patient, Guid Service)> Resources(Guid clinic)
     {
@@ -1219,14 +1303,16 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         (Guid Patient, Guid Service) resources,
         Guid practitioner,
         string start = "2030-01-07T09:00:00Z"
-    ) =>
-        new
+    )
+    {
+        return new
         {
             patientId = resources.Patient,
             serviceId = resources.Service,
             practitionerId = practitioner,
             startsAt = start,
         };
+    }
 
     private async Task<Guid> SeedExistingAppointment(
         Guid clinic,
@@ -1308,6 +1394,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             );
             await db.SaveChangesAsync();
         }
+
         using var changed = await Send(
             leader,
             HttpMethod.Put,
@@ -1332,16 +1419,17 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             // Both profiles have real hours: the public organization catalogue must still exclude the orphan.
             foreach (var profileId in new[] { employee.Practitioner, legacyId })
             {
-                var availability = new GabineteFlow.Scheduling.Availability.PractitionerAvailability(
+                var availability = new Scheduling.Availability.PractitionerAvailability(
                     world.Clinic,
                     profileId,
                     "Europe/Lisbon",
-                    new(true, [new(1, 540, 720)], [], 0)
+                    new AvailabilityDefinition(true, [new WeeklyWindow(1, 540, 720)], [], 0)
                 );
                 db.Add(availability);
             }
+
             await db.SaveChangesAsync();
-            var catalogue = await new GabineteFlow.Infrastructure.Repositories.OnlineBookingRepository(
+            var catalogue = await new Infrastructure.Repositories.OnlineBookingRepository(
                 db
             ).ListBookablePractitionersAsync(world.Clinic, default);
             Assert.Equal(employee.Practitioner, Assert.Single(catalogue).Id);
@@ -1554,6 +1642,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             db.Practitioners.AddRange(legacy, other);
             await db.SaveChangesAsync();
         }
+
         var data = await Resources(world.Clinic);
         await SeedExistingAppointment(world.Clinic, data, legacyId);
 
@@ -1573,7 +1662,9 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 $"/api/team/establishments/{world.ForeignClinic}/agenda-profiles"
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+        }
 
         const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
         var column = Assert.Single(
@@ -1651,7 +1742,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 Guid.NewGuid().ToString()
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
+        }
+
         const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
         const string list = "/api/appointments?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
         using var employee = await Login(world, first.Username);
@@ -1661,7 +1755,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.DoesNotContain("Agenda.ReadBoard", await Capabilities(employee));
         Assert.Contains("Agenda.ReadOwn", await Capabilities(employee));
         using (var board = await employee.GetAsync("/api/agenda/team" + range))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, board.StatusCode);
+        }
+
         Assert.Equal(0, (await employee.GetFromJsonAsync<JsonElement>(list)).GetArrayLength());
 
         // Employees cannot grant themselves anything; unknown, stale and leader changes are refused.
@@ -1673,7 +1770,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 new SetTeamMemberPermissions([StaffPermissions.TeamAgenda], first.Member.Version)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, self.StatusCode);
+        }
+
         using (
             var unknown = await Send(
                 leader,
@@ -1682,7 +1782,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 new SetTeamMemberPermissions(["Finance.Everything"], first.Member.Version)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        }
+
         using (
             var stale = await Send(
                 leader,
@@ -1691,7 +1794,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 new SetTeamMemberPermissions([StaffPermissions.TeamAgenda], first.Member.Version - 1)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        }
+
         using var leaderSelf = await Send(leader, HttpMethod.Post, "/api/team/members/self");
         var leaderMember = (await leaderSelf.Content.ReadFromJsonAsync<TeamMemberView>())!;
         using (
@@ -1702,7 +1808,9 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 new SetTeamMemberPermissions([], leaderMember.Version)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Conflict, full.StatusCode);
+        }
 
         // Granted to this person: effective on the next request, without signing in again.
         var granted = await GrantTeamAgenda(leader, first.Member.Id);
@@ -1714,13 +1822,18 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Equal(0, (await employee.GetFromJsonAsync<JsonElement>(list)).GetArrayLength());
         // Per person: the colleague without the grant is still limited to their own agenda.
         using (var other = await colleague.GetAsync("/api/agenda/team" + range))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, other.StatusCode);
+        }
 
         // Revoked: the board closes again immediately.
         var revoked = await SetPermissions(leader, first.Member.Id);
         Assert.Empty(revoked.Permissions!);
         using (var closed = await employee.GetAsync("/api/agenda/team" + range))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, closed.StatusCode);
+        }
+
         Assert.DoesNotContain("Agenda.ReadBoard", await Capabilities(employee));
 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -1823,8 +1936,14 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Contains("Agenda.ReadBoardBilledOnly", await Capabilities(employee));
         var board = await employee.GetFromJsonAsync<JsonElement>("/api/equipment/board?date=2030-01-07");
 
-        JsonElement MachineItem(Guid id) =>
-            board.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == id);
+        JsonElement MachineItem(Guid id)
+        {
+            return board
+                .GetProperty("items")
+                .EnumerateArray()
+                .Single(x => x.GetProperty("id").GetGuid() == id);
+        }
+
         var colleagueSession = Assert.Single(
             MachineItem(colleagueMachine).GetProperty("sessions").EnumerateArray()
         );
@@ -1857,12 +1976,14 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Equal("Appointment patient", visible.GetProperty("patientName").GetString());
     }
 
-    private static async Task<string[]> Capabilities(HttpClient client) =>
-        (await client.GetFromJsonAsync<JsonElement>("/api/auth/me"))
+    private static async Task<string[]> Capabilities(HttpClient client)
+    {
+        return (await client.GetFromJsonAsync<JsonElement>("/api/auth/me"))
             .GetProperty("capabilities")
             .EnumerateArray()
             .Select(x => x.GetString()!)
             .ToArray();
+    }
 
     [PostgresFact]
     public async Task Undo_arrival_requires_current_version_own_booking_and_audits_only_success()
@@ -1990,9 +2111,13 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             Assert.True(response.StatusCode == HttpStatusCode.Created, await BookingFailure(response));
             response.Dispose();
         }
+
         const string range = "?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z";
         using (var withoutGrant = await employee.GetAsync("/api/agenda/team" + range))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, withoutGrant.StatusCode);
+        }
+
         await GrantTeamAgenda(leader, first.Member.Id);
         var board = await employee.GetFromJsonAsync<JsonElement>("/api/agenda/team" + range);
         Assert.Equal(2, board.GetProperty("resources").GetArrayLength());
@@ -2241,7 +2366,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.Equal(2, await db.Appointments.CountAsync(x => x.ClinicId == world.Clinic));
         Assert.Equal(
-            GabineteFlow.Domain.Enums.AppointmentStatus.Scheduled,
+            Domain.Enums.AppointmentStatus.Scheduled,
             (await db.Appointments.SingleAsync(x => x.Id == otherId)).Status
         );
     }
@@ -2403,6 +2528,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             ids.Add(member.Id);
             response.Dispose();
         }
+
         var id = Assert.Single(ids);
         var staff = await db
             .StaffMembers.AsNoTracking()
@@ -2595,7 +2721,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             leader,
             HttpMethod.Put,
             $"/api/practitioners/{scheduledPerson.Practitioner}/availability",
-            new GabineteFlow.Scheduling.Availability.AvailabilityDefinition(true, [new(1, 540, 1020)], [], 0)
+            new Scheduling.Availability.AvailabilityDefinition(true, [new WeeklyWindow(1, 540, 1020)], [], 0)
         );
         Assert.Equal(HttpStatusCode.OK, savedSchedule.StatusCode);
 
@@ -2752,10 +2878,8 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Equal(first.Member.Id, session.StaffMemberId);
         Assert.Contains("Agenda.ReadOwn", session.Capabilities!);
         Assert.DoesNotContain("Team.Manage", session.Capabilities!);
-        var agenda = (
-            await employee.GetFromJsonAsync<JsonElement>(
-                "/api/appointments?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z"
-            )
+        var agenda = await employee.GetFromJsonAsync<JsonElement>(
+            "/api/appointments?from=2030-01-07T00:00:00Z&to=2030-01-08T00:00:00Z"
         );
         Assert.Equal(firstId, Assert.Single(agenda.EnumerateArray()).GetProperty("id").GetGuid());
         Assert.False(agenda[0].TryGetProperty("expectedPrice", out _));
@@ -2797,6 +2921,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
                 $"{path}: {denied.StatusCode}; {await denied.Content.ReadAsStringAsync()}"
             );
         }
+
         using var cancelled = await Send(
             employee,
             HttpMethod.Post,
@@ -2899,7 +3024,9 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         Assert.Equal(2, persisted.Count);
         Assert.All(persisted, booking => Assert.Equal(employee.Member.Id, booking.StaffMemberId));
         foreach (var result in results)
+        {
             result.Dispose();
+        }
     }
 
     [PostgresFact]
@@ -3001,6 +3128,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             Assert.Equal("Shared edited", appointment.GetProperty("patientName").GetString());
             Assert.Equal("912345678", appointment.GetProperty("patientPhone").GetString());
         }
+
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
         json.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
         var history = await leader.GetFromJsonAsync<PagedResult<PatientAppointmentHistoryItem>>(
@@ -3067,12 +3195,59 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             .SingleAsync();
         var patient = new Patient(foreignOrg, "Private foreign patient", DateTimeOffset.UtcNow);
         db.Patients.Add(patient);
+        var practitioner = new Practitioner(world.Clinic, "Profissional isolado");
+        db.Practitioners.Add(practitioner);
         await db.SaveChangesAsync();
+        var resources = await Resources(world.Clinic);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             UPDATE "ClinicOrganizations" SET "OrganizationId" = {foreignOrg} WHERE "ClinicId" = {world.Clinic}
             """
         );
+        var article = new Article(
+            world.Clinic,
+            "Artigo isolado",
+            10m,
+            23m,
+            GabineteFlow.Domain.Enums.ArticleKind.Product
+        );
+        var packArticle = new Article(
+            world.Clinic,
+            "Pack isolado",
+            50m,
+            23m,
+            GabineteFlow.Domain.Enums.ArticleKind.Product
+        );
+        var packTemplate = new SessionPackTemplate(world.Clinic, packArticle.Id, null, 5, null);
+        var seedSaleKey = $"seed-{Guid.NewGuid():N}";
+        var packSale = Sale.Create(
+            world.Clinic,
+            [(packArticle, 1)],
+            GabineteFlow.Domain.Enums.PaymentMethod.Cash,
+            patient.Id,
+            "seed",
+            DateTimeOffset.UtcNow,
+            seedSaleKey
+        );
+        var pack = new PatientSessionPack(
+            world.Clinic,
+            patient.Id,
+            packTemplate.Id,
+            packSale.Id,
+            packSale.Lines[0].Id,
+            "Pack isolado",
+            null,
+            5,
+            DateTimeOffset.UtcNow,
+            null
+        );
+        var appointmentId = await SeedExistingAppointment(
+            world.Clinic,
+            (patient.Id, resources.Service),
+            practitioner.Id
+        );
+        db.AddRange(article, packArticle, packTemplate, packSale, pack);
+        await db.SaveChangesAsync();
         var search = await leader.GetFromJsonAsync<PatientView[]>("/api/patients");
         Assert.Empty(search!);
         Assert.Equal(
@@ -3086,6 +3261,138 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             new { name = "Must fail closed" }
         );
         Assert.Equal(HttpStatusCode.BadRequest, created.StatusCode);
+
+        // Sales and session packs resolve the same caller-scoped organization: patient sales
+        // listing, sale creation (plain and pack-bearing), pack listing and pack redemption all
+        // fail closed and leave no sale, cash, pack, ledger or fiscal side effect behind.
+        var salesKey = $"sale-{Guid.NewGuid():N}";
+        var packSaleKey = $"pack-{Guid.NewGuid():N}";
+        var settleKey = $"settle-{Guid.NewGuid():N}";
+        var salesBefore = await db.Sales.CountAsync(x => x.ClinicId == world.Clinic);
+        var movementsBefore = await db.CashMovements.CountAsync(x => x.ClinicId == world.Clinic);
+        var packsBefore = await db.PatientSessionPacks.CountAsync(x => x.ClinicId == world.Clinic);
+        var ledgerBefore = await db.SessionPackLedgerEntries.CountAsync(x => x.ClinicId == world.Clinic);
+        var fiscalBefore = await db.Set<GabineteFlow.Invoicing.FiscalDocument>()
+            .CountAsync(x => x.ClinicId == world.Clinic);
+
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await leader.GetAsync($"/api/sales/by-patient/{patient.Id}")).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await leader.GetAsync($"/api/session-packs/patients/{patient.Id}")).StatusCode
+        );
+        using (
+            var sale = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/sales",
+                new
+                {
+                    method = "Cash",
+                    patientId = patient.Id,
+                    items = new[] { new { articleId = article.Id, quantity = 1 } },
+                },
+                key: salesKey
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, sale.StatusCode);
+        using (
+            var packSaleRequest = await Send(
+                leader,
+                HttpMethod.Post,
+                "/api/sales",
+                new
+                {
+                    method = "Cash",
+                    patientId = patient.Id,
+                    items = new[] { new { articleId = packArticle.Id, quantity = 1 } },
+                },
+                key: packSaleKey
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, packSaleRequest.StatusCode);
+        using (
+            var settle = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/appointments/{appointmentId}/settle-pack",
+                new { },
+                key: settleKey
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, settle.StatusCode);
+
+        Assert.Equal(salesBefore, await db.Sales.CountAsync(x => x.ClinicId == world.Clinic));
+        Assert.Equal(movementsBefore, await db.CashMovements.CountAsync(x => x.ClinicId == world.Clinic));
+        Assert.Equal(packsBefore, await db.PatientSessionPacks.CountAsync(x => x.ClinicId == world.Clinic));
+        Assert.Equal(
+            ledgerBefore,
+            await db.SessionPackLedgerEntries.CountAsync(x => x.ClinicId == world.Clinic)
+        );
+        Assert.Equal(
+            fiscalBefore,
+            await db.Set<GabineteFlow.Invoicing.FiscalDocument>().CountAsync(x => x.ClinicId == world.Clinic)
+        );
+        Assert.False(
+            await db.Sales.AnyAsync(x =>
+                x.ClinicId == world.Clinic
+                && (x.IdempotencyKey == salesKey || x.IdempotencyKey == packSaleKey)
+            )
+        );
+        var storedPack = await db
+            .PatientSessionPacks.AsNoTracking()
+            .SingleAsync(x => x.ClinicId == world.Clinic && x.Id == pack.Id);
+        Assert.Equal(5, storedPack.RemainingSessions);
+        Assert.Null(storedPack.VoidedAtUtc);
+        Assert.False(
+            await db
+                .Appointments.AsNoTracking()
+                .Where(x => x.Id == appointmentId)
+                .Select(x => x.PaymentRecorded)
+                .SingleAsync()
+        );
+
+        // Sale reads and the void path apply the same session-organization filter: under
+        // ClinicOrganizations drift the foreign-org sale stays invisible and cannot be voided.
+        var salesDay = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+        var listedSales = await leader.GetFromJsonAsync<JsonElement>($"/api/sales?date={salesDay}");
+        Assert.DoesNotContain(
+            listedSales.EnumerateArray(),
+            x =>
+                x.TryGetProperty("patientName", out var name)
+                && name.ValueKind == JsonValueKind.String
+                && name.GetString() == "Private foreign patient"
+        );
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await leader.GetAsync($"/api/sales/{packSale.Id}")).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await leader.GetAsync($"/api/sales/by-key/{seedSaleKey}")).StatusCode
+        );
+        using (
+            var voidAttempt = await Send(
+                leader,
+                HttpMethod.Post,
+                $"/api/sales/{packSale.Id}/void",
+                new { reason = "Tentativa fora da organização" }
+            )
+        )
+            Assert.Equal(HttpStatusCode.BadRequest, voidAttempt.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await leader.GetAsync($"/api/appointments/{appointmentId}/pre-intake")).StatusCode
+        );
+
+        var storedSale = await db
+            .Sales.AsNoTracking()
+            .SingleAsync(x => x.ClinicId == world.Clinic && x.Id == packSale.Id);
+        Assert.Null(storedSale.VoidedAt);
+        Assert.Equal(salesBefore, await db.Sales.CountAsync(x => x.ClinicId == world.Clinic));
+        Assert.Equal(movementsBefore, await db.CashMovements.CountAsync(x => x.ClinicId == world.Clinic));
     }
 
     [PostgresFact]
@@ -3245,14 +3552,19 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         var listed = await leader.GetFromJsonAsync<JsonElement>("/api/team/members");
         Assert.Equal(1, listed.GetProperty("totalCount").GetInt32());
         foreach (var update in updates)
+        {
             update.Dispose();
+        }
     }
 
     private async Task<string> BookingFailure(HttpResponseMessage response)
     {
         var body = await response.Content.ReadAsStringAsync();
         if ((int)response.StatusCode < 500)
+        {
             return body;
+        }
+
         await using var db = new AdminDbContext(
             new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
         );
@@ -3278,7 +3590,9 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 
         // Not configured: nobody receives a contact, so the app hides the entry.
         foreach (var client in new[] { leader, managerClient, employeeClient, receptionClient })
+        {
             Assert.Null((await client.GetFromJsonAsync<SessionView>("/api/auth/me"))!.SupportContact);
+        }
 
         await using (var admin = AdminContext())
         {
@@ -3304,7 +3618,10 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         // The Angular client reads these exact names; a case-insensitive deserialiser would hide a mismatch.
         var raw = await leader.GetStringAsync("/api/auth/me");
         foreach (var name in new[] { "displayName", "phone", "whatsapp", "email", "schedule" })
+        {
             Assert.Contains($"\"{name}\":", raw);
+        }
+
         Assert.DoesNotContain("\"whatsApp\"", raw);
         Assert.Equal(
             expected,
@@ -3333,6 +3650,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             admin.Organizations.Add(foreign);
             await admin.SaveChangesAsync();
         }
+
         using var mixed = await leader.GetAsync("/api/auth/me");
         var mixedBody = await mixed.Content.ReadAsStringAsync();
         Assert.DoesNotContain("+351930000000", mixedBody);
@@ -3399,8 +3717,12 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         );
     }
 
-    private AdminDbContext AdminContext() =>
-        new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
+    private AdminDbContext AdminContext()
+    {
+        return new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+    }
 
     private async Task<string> Member(World world, HttpClient leader, string role)
     {
@@ -3428,5 +3750,8 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
 /// authorization check reads the system clock, which Windows time sync can step back.</summary>
 internal sealed class EarlierClock(TimeSpan offset) : TimeProvider
 {
-    public override DateTimeOffset GetUtcNow() => System.GetUtcNow() - offset;
+    public override DateTimeOffset GetUtcNow()
+    {
+        return System.GetUtcNow() - offset;
+    }
 }

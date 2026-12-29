@@ -47,11 +47,11 @@ public sealed class CommunicationsConcurrencyUnitTests
         var email = new ResendEmailGateway(factory, config, logger: NullLogger<ResendEmailGateway>.Instance);
 
         var smsResult = await sms.SendAsync(
-            new(Guid.NewGuid(), "+351912345678", "Lembrete", "Gabinete"),
+            new SmsSubmission(Guid.NewGuid(), "+351912345678", "Lembrete", "Gabinete"),
             CancellationToken.None
         );
         var emailResult = await email.SendAsync(
-            new(
+            new EmailSubmission(
                 Guid.NewGuid(),
                 "utente@example.invalid",
                 "Ana",
@@ -84,8 +84,9 @@ public sealed class CommunicationsConcurrencyUnitTests
         var slot1 = Now.AddDays(3);
         var slot2 = Now.AddDays(4);
 
-        NotificationPlan Plan(AppointmentEvent @event, DateTimeOffset startsAt, int version) =>
-            AppointmentNotificationPlanner.Plan(
+        NotificationPlan Plan(AppointmentEvent @event, DateTimeOffset startsAt, int version)
+        {
+            return AppointmentNotificationPlanner.Plan(
                 new AppointmentNotificationContext(
                     @event,
                     new AppointmentFacts(
@@ -104,16 +105,17 @@ public sealed class CommunicationsConcurrencyUnitTests
                     "Dra. Marta",
                     TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon"),
                     Now,
-                    SendingEnabled: true,
-                    CommunicationsLicensed: true,
-                    SmsLicensed: true,
-                    EmailLicensed: false
+                    true,
+                    true,
+                    true,
+                    false
                 )
             );
+        }
 
-        var booked = Assert.Single(Plan(AppointmentEvent.Booked, slot1, version: 1).Messages);
-        var moved = Assert.Single(Plan(AppointmentEvent.Rescheduled, slot2, version: 2).Messages);
-        var movedBack = Assert.Single(Plan(AppointmentEvent.Rescheduled, slot1, version: 3).Messages);
+        var booked = Assert.Single(Plan(AppointmentEvent.Booked, slot1, 1).Messages);
+        var moved = Assert.Single(Plan(AppointmentEvent.Rescheduled, slot2, 2).Messages);
+        var movedBack = Assert.Single(Plan(AppointmentEvent.Rescheduled, slot1, 3).Messages);
 
         Assert.Equal(3, new[] { booked.EventKey, moved.EventKey, movedBack.EventKey }.Distinct().Count());
     }
@@ -143,7 +145,7 @@ public sealed class CommunicationsConcurrencyUnitTests
                 }
             )
             .Build();
-        var accounts = new SmsAccountConfiguration(baseline, storedAccounts: true);
+        var accounts = new SmsAccountConfiguration(baseline, true);
         var delivery = new DeliveryConfiguration(accounts);
 
         // The email overlay pins only the delivery mode: the platform Resend:* values keep applying,
@@ -194,10 +196,10 @@ public sealed class CommunicationsConcurrencyUnitTests
                 "Dra. Marta",
                 TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon"),
                 Now,
-                SendingEnabled: true,
-                CommunicationsLicensed: true,
-                SmsLicensed: false,
-                EmailLicensed: true
+                true,
+                true,
+                false,
+                true
             )
         );
 
@@ -231,7 +233,10 @@ public sealed class CommunicationsConcurrencyUnitTests
 
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
-        public HttpClient CreateClient(string name) => new(handler, disposeHandler: false);
+        public HttpClient CreateClient(string name)
+        {
+            return new HttpClient(handler, false);
+        }
     }
 
     private sealed class ThrowingHandler(Func<Exception> create) : HttpMessageHandler
@@ -239,6 +244,9 @@ public sealed class CommunicationsConcurrencyUnitTests
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
-        ) => throw create();
+        )
+        {
+            throw create();
+        }
     }
 }

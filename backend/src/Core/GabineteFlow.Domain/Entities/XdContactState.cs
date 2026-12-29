@@ -17,13 +17,17 @@ public enum XdContactAction
     WriteToXd,
 }
 
-/// <summary>What the app knows about one contact field of one linked XD customer. Comparing both sides with the last
-/// synchronized value tells which side changed. The XD records when a record was saved, never which field changed,
-/// so when both sides changed nobody is chosen automatically: reception decides. An open record in the XD saves
-/// everything back, restoring old values with a newer stamp, so a lost write is reported instead of being rewritten.
-/// Deleted with its link, including on anonymization.</summary>
+/// <summary>
+///     What the app knows about one contact field of one linked XD customer. Comparing both sides with the last
+///     synchronized value tells which side changed. The XD records when a record was saved, never which field changed,
+///     so when both sides changed nobody is chosen automatically: reception decides. An open record in the XD saves
+///     everything back, restoring old values with a newer stamp, so a lost write is reported instead of being rewritten.
+///     Deleted with its link, including on anonymization.
+/// </summary>
 public sealed class XdContactState : ClinicEntity
 {
+    private int? originalVersion;
+
     private XdContactState() { }
 
     public XdContactState(Guid clinicId, Guid referenceId, XdContactField field)
@@ -40,8 +44,6 @@ public sealed class XdContactState : ClinicEntity
     public XdContactIssue Issue { get; private set; }
     public string? IssueXdValue { get; private set; }
     public int Version { get; private set; } = 1;
-
-    private int? originalVersion;
     public int ExpectedVersion => originalVersion ?? Version;
 
     // A write in progress: what the XD held and its stamp before writing, what was written and the stamp it got.
@@ -50,9 +52,15 @@ public sealed class XdContactState : ClinicEntity
     public string? StampBefore { get; private set; }
     public string? WrittenStamp { get; private set; }
 
-    public void AcceptVersion() => originalVersion = null;
+    public void AcceptVersion()
+    {
+        originalVersion = null;
+    }
 
-    public XdContactState Copy() => (XdContactState)MemberwiseClone();
+    public XdContactState Copy()
+    {
+        return (XdContactState)MemberwiseClone();
+    }
 
     private void BumpVersion()
     {
@@ -65,7 +73,10 @@ public sealed class XdContactState : ClinicEntity
         var before = Fingerprint();
         var action = ReconcileCore(appValue, xdValue, stamp, canWrite);
         if (Fingerprint() != before)
+        {
             BumpVersion();
+        }
+
         return action;
     }
 
@@ -74,7 +85,10 @@ public sealed class XdContactState : ClinicEntity
         var app = XdContactRules.Clean(appValue);
         var xd = XdContactRules.Clean(xdValue);
         if (WrittenValue is not null && SettleWrite(xd, stamp))
+        {
             return XdContactAction.None;
+        }
+
         if (Issue != XdContactIssue.None)
         {
             if (xd is not null && Same(app, xd))
@@ -83,27 +97,42 @@ public sealed class XdContactState : ClinicEntity
                 ClearIssue();
             }
             else
+            {
                 IssueXdValue = xd;
+            }
+
             return XdContactAction.None;
         }
+
         if (xd is not null && Same(app, xd))
         {
             Synced = xd;
             return XdContactAction.None;
         }
+
         if (Synced is null)
         {
             if (app is null)
+            {
                 return xd is null ? XdContactAction.None : Take(xd);
+            }
+
             return xd is null ? Push(app, canWrite) : Flag(XdContactIssue.Conflict, xd);
         }
+
         // An empty side is not a change: it never erases the other one.
         var xdChanged = xd is not null && !Same(xd, Synced);
         var appChanged = app is not null && !Same(app, Synced);
         if (xdChanged && appChanged)
+        {
             return Flag(XdContactIssue.Conflict, xd);
+        }
+
         if (xdChanged)
+        {
             return Take(xd!);
+        }
+
         return appChanged ? Push(app!, canWrite) : XdContactAction.None;
     }
 
@@ -136,21 +165,30 @@ public sealed class XdContactState : ClinicEntity
         BumpVersion();
     }
 
-    /// <summary>Reception chose. With the XD value as the new baseline, keeping the app's value makes it a plain change
-    /// on the app's side, and it follows the normal path to the XD.</summary>
+    /// <summary>
+    ///     Reception chose. With the XD value as the new baseline, keeping the app's value makes it a plain change
+    ///     on the app's side, and it follows the normal path to the XD.
+    /// </summary>
     public void Resolve(bool useXd)
     {
         if (Issue == XdContactIssue.None)
+        {
             throw new ConflictException("Este contacto já não precisa de revisão.");
+        }
+
         if (useXd && IssueXdValue is null)
+        {
             throw new DomainException("O XD não tem valor para este contacto.");
+        }
+
         Synced = IssueXdValue;
         ClearIssue();
         BumpVersion();
     }
 
-    public string Fingerprint() =>
-        string.Join(
+    public string Fingerprint()
+    {
+        return string.Join(
             '|',
             Synced,
             Issue,
@@ -160,6 +198,7 @@ public sealed class XdContactState : ClinicEntity
             StampBefore,
             WrittenStamp
         );
+    }
 
     // Returns true when nothing else may happen in this pass.
     private bool SettleWrite(string? xd, string? stamp)
@@ -170,6 +209,7 @@ public sealed class XdContactState : ClinicEntity
             ClearWrite();
             return false;
         }
+
         var backToPrevious = Same(xd, PreviousXdValue);
         // Back to the old value after our write, or a save in the XD while the outcome was unknown: lost.
         if (backToPrevious && (WrittenStamp is not null || stamp != StampBefore))
@@ -178,6 +218,7 @@ public sealed class XdContactState : ClinicEntity
             Flag(XdContactIssue.WriteLost, xd);
             return true;
         }
+
         // Unchanged since before a write with an unknown outcome means it never landed; safe to evaluate again.
         ClearWrite();
         return false;
@@ -189,8 +230,12 @@ public sealed class XdContactState : ClinicEntity
         return XdContactAction.TakeFromXd;
     }
 
-    private XdContactAction Push(string app, bool canWrite) =>
-        canWrite && XdContactRules.Writable(Field, app) ? XdContactAction.WriteToXd : XdContactAction.None;
+    private XdContactAction Push(string app, bool canWrite)
+    {
+        return canWrite && XdContactRules.Writable(Field, app)
+            ? XdContactAction.WriteToXd
+            : XdContactAction.None;
+    }
 
     private XdContactAction Flag(XdContactIssue issue, string? xd)
     {
@@ -213,5 +258,8 @@ public sealed class XdContactState : ClinicEntity
         WrittenStamp = null;
     }
 
-    private bool Same(string? left, string? right) => XdContactRules.Same(Field, left, right);
+    private bool Same(string? left, string? right)
+    {
+        return XdContactRules.Same(Field, left, right);
+    }
 }

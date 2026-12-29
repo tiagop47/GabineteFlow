@@ -7,6 +7,9 @@ namespace GabineteFlow.Infrastructure.Repositories;
 /// <summary>Saving with database constraint violations mapped to domain conflicts, shared by the repositories.</summary>
 internal static class ClinicPersistence
 {
+    internal const string ClinicalRecordIdempotencyConflictMessage =
+        "Idempotency-Key já usada com dados diferentes.";
+
     /// <summary>Saves and maps database constraint violations to domain conflicts.</summary>
     internal static async Task SaveAsync(ApplicationDbContext db, CancellationToken ct)
     {
@@ -39,20 +42,22 @@ internal static class ClinicPersistence
         }
     }
 
-    internal const string ClinicalRecordIdempotencyConflictMessage =
-        "Idempotency-Key já usada com dados diferentes.";
-
-    internal static bool IsClinicalRecordSubmissionConflict(DbUpdateException exception) =>
-        exception.InnerException
+    internal static bool IsClinicalRecordSubmissionConflict(DbUpdateException exception)
+    {
+        return exception.InnerException
             is PostgresException { SqlState: "23505", ConstraintName: "PK_ClinicalRecordSubmissions" };
+    }
 
-    internal static string UniqueConstraintMessage(DbUpdateException exception) =>
-        IsClinicalRecordSubmissionConflict(exception)
+    internal static string UniqueConstraintMessage(DbUpdateException exception)
+    {
+        return IsClinicalRecordSubmissionConflict(exception)
             ? ClinicalRecordIdempotencyConflictMessage
             : "Já existe uma associação para esta ficha ou cliente XD.";
+    }
 
-    internal static string AppointmentConflictMessage(DbUpdateException exception) =>
-        (exception.InnerException as PostgresException)?.ConstraintName switch
+    internal static string AppointmentConflictMessage(DbUpdateException exception)
+    {
+        return (exception.InnerException as PostgresException)?.ConstraintName switch
         {
             "appointment_patient_overlap" =>
                 "Este cliente já tem outra marcação neste horário na organização.",
@@ -62,4 +67,5 @@ internal static class ClinicPersistence
             _ =>
                 "Não foi possível guardar a marcação devido a um conflito. Atualize a agenda antes de tentar novamente.",
         };
+    }
 }

@@ -50,7 +50,9 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         Assert.Contains(">37<", global.Replace(" ", ""));
 
         foreach (var invented in new[] { "99.98", "32.4 ms", "28 ms", "19 ms", "P95", "REGRESSÃO" })
+        {
             Assert.DoesNotContain(invented, global);
+        }
 
         // No backup agent in a fresh database: every page says so.
         Assert.Contains("Requer atenção", global);
@@ -61,7 +63,9 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
 
         var infrastructure = await Html(client, "/admin/infrastructure");
         foreach (var invented in new[] { "gabineteflow-proxy", "Up (HTTPS/ACME Ativo", "Worker Agendado" })
+        {
             Assert.DoesNotContain(invented, infrastructure);
+        }
     }
 
     [AdminPostgresFact]
@@ -106,7 +110,7 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
     public async Task Analytics_distinguishes_a_zero_previous_week_from_missing_telemetry()
     {
         using var client = await LoginAsync();
-        factory.Repository.DailyTelemetry = AnalyticsPageModelTests.DailyPoints(previousWeek: 0);
+        factory.Repository.DailyTelemetry = AnalyticsPageModelTests.DailyPoints(0);
         try
         {
             var html = await Html(client, "/admin/analytics?periodDays=14");
@@ -136,8 +140,11 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         {
             var attributes = WebUtility.HtmlDecode(script.Groups[1].Value);
             if (!attributes.Contains("src="))
+            {
                 Assert.Contains($"nonce=\"{nonce}\"", attributes);
+            }
         }
+
         Assert.DoesNotMatch(@"(?i)\son(?:click|change|submit|input)=", html);
         using var second = await client.GetAsync("/admin/analytics");
         Assert.DoesNotContain(
@@ -277,15 +284,19 @@ public sealed class AnalyticsPageModelTests
         );
     }
 
-    private static bool HasSafeErrorType(object state) =>
-        state is IReadOnlyList<KeyValuePair<string, object?>> fields
-        && fields.Any(field =>
-            field.Key == "ExceptionType" && Equals(field.Value, "InvalidOperationException")
-        )
-        && state.ToString() == "Platform error summary unavailable. ExceptionType=InvalidOperationException";
+    private static bool HasSafeErrorType(object state)
+    {
+        return state is IReadOnlyList<KeyValuePair<string, object?>> fields
+            && fields.Any(field =>
+                field.Key == "ExceptionType" && Equals(field.Value, "InvalidOperationException")
+            )
+            && state.ToString()
+                == "Platform error summary unavailable. ExceptionType=InvalidOperationException";
+    }
 
-    internal static IReadOnlyList<DailyMetricPointView> DailyPoints(int previousWeek) =>
-        Enumerable
+    internal static IReadOnlyList<DailyMetricPointView> DailyPoints(int previousWeek)
+    {
+        return Enumerable
             .Range(0, 14)
             .Select(day => new DailyMetricPointView(
                 new DateOnly(2026, 11, 1).AddDays(day),
@@ -296,4 +307,5 @@ public sealed class AnalyticsPageModelTests
                 day < 7 ? previousWeek : 4
             ))
             .ToList();
+    }
 }

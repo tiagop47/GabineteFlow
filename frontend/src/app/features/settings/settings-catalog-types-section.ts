@@ -11,6 +11,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { injectClinicOperation } from '../../core/clinic-operation';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorDetails } from '../../core/errors';
 import { CatalogType } from '../../core/models';
@@ -37,6 +38,7 @@ export class SettingsCatalogTypesSection {
   private readonly api = inject(ClinicApi);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+  private readonly typeOp = injectClinicOperation();
 
   protected readonly notice = signal('');
   protected readonly actionError = signal('');
@@ -113,6 +115,7 @@ export class SettingsCatalogTypesSection {
 
   protected async toggleTypeActive(type: CatalogType): Promise<void> {
     if (this.savingType() || this.togglingTypeId()) return;
+    const op = this.typeOp.begin();
     this.savingType.set(true);
     this.togglingTypeId.set(type.id);
     this.actionError.set('');
@@ -121,19 +124,23 @@ export class SettingsCatalogTypesSection {
     const nextActive = type.active === false;
     try {
       const updated = await firstValueFrom(this.api.setCatalogTypeActive(type, nextActive));
-      if (this.editingType()?.id === type.id) {
-        if (updated?.id === type.id) this.editingType.set(updated);
-        else this.cancelType();
+      if (op.current()) {
+        if (this.editingType()?.id === type.id) {
+          if (updated?.id === type.id) this.editingType.set(updated);
+          else this.cancelType();
+        }
+        this.reloadRequested.emit();
+        this.showSuccess(
+          nextActive ? `Tipo «${type.name}» restaurado.` : `Tipo «${type.name}» arquivado.`,
+        );
       }
-      this.reloadRequested.emit();
-      this.showSuccess(
-        nextActive ? `Tipo «${type.name}» restaurado.` : `Tipo «${type.name}» arquivado.`,
-      );
     } catch (error) {
-      this.setError(error);
+      if (op.current()) this.setError(error);
     } finally {
-      this.togglingTypeId.set(null);
-      this.savingType.set(false);
+      if (op.ownsBusy()) {
+        this.togglingTypeId.set(null);
+        this.savingType.set(false);
+      }
     }
   }
 
@@ -158,6 +165,7 @@ export class SettingsCatalogTypesSection {
   protected async saveType(): Promise<void> {
     this.typeForm.markAllAsTouched();
     if (this.typeForm.invalid || this.savingType()) return;
+    const op = this.typeOp.begin();
     this.savingType.set(true);
     this.actionError.set('');
     this.actionErrorRef.set(null);
@@ -168,29 +176,34 @@ export class SettingsCatalogTypesSection {
       await firstValueFrom(
         this.api.saveCatalogType({ kind, name: this.typeForm.controls.name.value }, editing),
       );
-      this.cancelType();
-      this.reloadRequested.emit();
-      this.showSuccess('Tipo guardado.');
+      if (op.current()) {
+        this.cancelType();
+        this.reloadRequested.emit();
+        this.showSuccess('Tipo guardado.');
+      }
     } catch (error) {
-      this.setError(error);
+      if (op.current()) this.setError(error);
     } finally {
-      this.savingType.set(false);
+      if (op.ownsBusy()) this.savingType.set(false);
     }
   }
 
   protected async createPresetType(kind: CatalogType['kind'], name: string): Promise<void> {
     if (this.savingType()) return;
+    const op = this.typeOp.begin();
     this.savingType.set(true);
     this.actionError.set('');
     this.actionErrorRef.set(null);
     try {
       const created = await firstValueFrom(this.api.saveCatalogType({ kind, name }, null));
-      this.typeCreated.emit(created);
-      this.showSuccess(`Tipo «${created.name}» adicionado ao catálogo.`);
+      if (op.current()) {
+        this.typeCreated.emit(created);
+        this.showSuccess(`Tipo «${created.name}» adicionado ao catálogo.`);
+      }
     } catch (error) {
-      this.setError(error);
+      if (op.current()) this.setError(error);
     } finally {
-      this.savingType.set(false);
+      if (op.ownsBusy()) this.savingType.set(false);
     }
   }
 

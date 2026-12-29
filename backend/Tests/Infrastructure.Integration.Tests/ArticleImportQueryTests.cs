@@ -22,7 +22,10 @@ public sealed class ArticleImportQueryTests(PostgresFixture fixture) : IClassFix
         )
         {
             if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            {
                 Reads++;
+            }
+
             return ValueTask.FromResult(result);
         }
     }
@@ -38,6 +41,7 @@ public sealed class ArticleImportQueryTests(PostgresFixture fixture) : IClassFix
                 .Options
         );
         var importer = new XdArticleImportRepository(db, TimeProvider.System);
+
         XdArticleCatalog Catalog(int count)
         {
             var rows = Enumerable
@@ -52,18 +56,27 @@ public sealed class ArticleImportQueryTests(PostgresFixture fixture) : IClassFix
                     false
                 ))
                 .ToArray();
-            return new(fixture.Xd.ConnectionId, [], rows, rows.Select(x => x.Key).ToHashSet(), 0);
+            return new XdArticleCatalog(
+                fixture.Xd.ConnectionId,
+                [],
+                rows,
+                rows.Select(x => x.Key).ToHashSet(),
+                0
+            );
         }
+
         Assert.Equal(
             1,
-            (await importer.ImportAsync(new(fixture.ClinicId, "actor"), Catalog(1), default)).ImportedArticles
+            (
+                await importer.ImportAsync(new ClinicContext(fixture.ClinicId, "actor"), Catalog(1), default)
+            ).ImportedArticles
         );
         var one = counter.Reads;
         counter.Reads = 0;
         Assert.Equal(
             9,
             (
-                await importer.ImportAsync(new(fixture.ClinicId, "actor"), Catalog(10), default)
+                await importer.ImportAsync(new ClinicContext(fixture.ClinicId, "actor"), Catalog(10), default)
             ).ImportedArticles
         );
         Assert.Equal(3, one);

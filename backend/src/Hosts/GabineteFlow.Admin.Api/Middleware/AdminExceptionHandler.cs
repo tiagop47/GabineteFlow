@@ -19,7 +19,9 @@ public sealed class AdminExceptionHandler(
     )
     {
         if (httpContext.Response.HasStarted)
+        {
             return false;
+        }
 
         var persistence = failures.Classify(exception);
         var (status, detail, code) = exception switch
@@ -56,7 +58,7 @@ public sealed class AdminExceptionHandler(
                 "A operação colide com um registo existente ou restrição de dados.",
                 null
             ),
-            _ => (500, "Ocorreu um erro interno inesperado no processamento da operação.", (string?)null),
+            _ => (500, "Ocorreu um erro interno inesperado no processamento da operação.", null),
         };
 
         if (status >= 500)
@@ -83,12 +85,16 @@ public sealed class AdminExceptionHandler(
         }
 
         if (status == 503)
+        {
             httpContext.Response.Headers.RetryAfter = "1";
+        }
 
-        await HttpProblems.WriteAsync(httpContext, status, title: detail, detail: detail, code: code);
+        await HttpProblems.WriteAsync(httpContext, status, detail, detail, code);
         return true;
     }
 
-    private static string UserFacingMessage(Exception exception, int status) =>
-        string.IsNullOrWhiteSpace(exception.Message) ? HttpProblems.Title(status) : exception.Message;
+    private static string UserFacingMessage(Exception exception, int status)
+    {
+        return string.IsNullOrWhiteSpace(exception.Message) ? HttpProblems.Title(status) : exception.Message;
+    }
 }

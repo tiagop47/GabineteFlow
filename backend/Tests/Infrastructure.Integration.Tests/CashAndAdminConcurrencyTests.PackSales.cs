@@ -161,7 +161,7 @@ public sealed partial class CashAndAdminConcurrencyTests
             .SingleAsync();
         var article = await new SalesRepository(setup, clock).AddArticleAsync(
             context,
-            new($"Pack corrida {Guid.NewGuid():N}"[..20], 30m, 23m, ArticleKind.Service),
+            new CreateArticle($"Pack corrida {Guid.NewGuid():N}"[..20], 30m, 23m, ArticleKind.Service),
             default
         );
         var patient = new Patient(organization, "Cliente Pack Corrida", noon, null, "912000222");
@@ -170,7 +170,7 @@ public sealed partial class CashAndAdminConcurrencyTests
 
         var items = await new SalesRepository(setup, clock).LoadSaleItemsAsync(
             fixture.ClinicId,
-            [new(article.Id, 1)],
+            [new SaleItem(article.Id, 1)],
             default
         );
         var sale = Sale.Create(
@@ -193,6 +193,6 @@ public sealed partial class CashAndAdminConcurrencyTests
             patientId: patient.Id,
             saleId: sale.Id
         );
-        return new(organization, patient, sale, movement, day, clock);
+        return new PackSaleScenario(organization, patient, sale, movement, day, clock);
     }
 }

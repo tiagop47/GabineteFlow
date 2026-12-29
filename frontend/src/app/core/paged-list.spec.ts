@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { EMPTY, Subject } from 'rxjs';
 import { PagedList } from './paged-list';
 import { PagedResult } from './models';
 
@@ -54,6 +54,16 @@ describe('Listas paginadas', () => {
     reply(1, 2, ['resposta antiga']);
     expect(list.items()).toEqual(['Ana']);
     expect(list.page()).toBe(1);
+  });
+
+  it('deixa de carregar quando a leitura termina sem emitir resultados', () => {
+    reply(0, 1, ['primeira']);
+    load.mockReturnValueOnce(EMPTY);
+    list.reload();
+    TestBed.tick();
+    expect(list.loading()).toBe(false);
+    expect(list.error()).toBe('');
+    expect(list.items()).toEqual(['primeira']);
   });
 
   it('atualiza a primeira página depois de criar sem acrescentar uma lista ilimitada', () => {

@@ -5,6 +5,7 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Mappers;
 using GabineteFlow.Domain.Entities;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -169,7 +170,11 @@ public sealed class PatientSearchEndpointTests
             .ReturnsAsync([active, archived.ToDto()]);
 
         using var practitioner = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         practitioner.DefaultRequestHeaders.Add("X-Test-Role", "Practitioner");
 
@@ -195,7 +200,11 @@ public sealed class PatientSearchEndpointTests
         Assert.Equal(HttpStatusCode.OK, legacy.StatusCode);
 
         using var missingProfile = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         missingProfile.DefaultRequestHeaders.Add("X-Test-Role", "Practitioner");
         missingProfile.DefaultRequestHeaders.Add("X-Test-Identity", "no-profile");
@@ -205,7 +214,7 @@ public sealed class PatientSearchEndpointTests
             .ReturnsAsync(
                 new EstablishmentAccessResult(
                     EstablishmentAccessStatus.Authorized,
-                    new(
+                    new EstablishmentExecutionContext(
                         baseFactory.ClinicId,
                         baseFactory.ClinicId,
                         "no-profile",
@@ -222,7 +231,11 @@ public sealed class PatientSearchEndpointTests
             })
         );
         using var noProfileClient = noProfileFactory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         noProfileClient.DefaultRequestHeaders.Add("X-Test-Role", "Practitioner");
         noProfileClient.DefaultRequestHeaders.Add("X-Test-Identity", "no-profile");
@@ -237,7 +250,11 @@ public sealed class PatientSearchEndpointTests
     private static HttpClient ClientWithRole(ControllerTests.ControllerFactory factory, string role)
     {
         var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Test-Role", role);
         return client;

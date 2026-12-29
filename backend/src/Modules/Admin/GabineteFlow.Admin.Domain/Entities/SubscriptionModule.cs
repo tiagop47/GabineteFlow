@@ -17,9 +17,12 @@ public sealed class SubscriptionModule
     )
     {
         if (scope != ModuleScope.Organization || establishmentId.HasValue)
-            throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+        {
+            throw new Exceptions.AdminDomainException(
                 "Os módulos pertencem à organização e não podem ser licenciados por gabinete."
             );
+        }
+
         Id = CommercialRules.Identifier(id, "Módulo de subscrição");
         SubscriptionId = CommercialRules.Identifier(subscriptionId, "Subscrição");
         ModuleCode = CommercialRules.Text(moduleCode, 50, "Código do módulo");
@@ -45,9 +48,12 @@ public sealed class SubscriptionModule
     public void Activate()
     {
         if (Scope != ModuleScope.Organization || EstablishmentId is not null)
-            throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+        {
+            throw new Exceptions.AdminDomainException(
                 "Os módulos só podem ser ativados para a organização inteira."
             );
+        }
+
         Active = true;
     }
 }

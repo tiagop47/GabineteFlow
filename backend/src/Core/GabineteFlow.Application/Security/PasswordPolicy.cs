@@ -13,12 +13,16 @@ public static class PasswordPolicy
     public const int MinimumDigits = 3;
 
     /// <summary>Random temporary password that satisfies the rules (length, upper, digits).</summary>
-    public static string GenerateTemporary() =>
-        "Gf!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(10)) + "a429";
+    public static string GenerateTemporary()
+    {
+        return "Gf!" + Convert.ToHexString(RandomNumberGenerator.GetBytes(10)) + "a429";
+    }
 
     /// <summary>The rule the clinic accounts enforce through Identity, applied to platform administrators too.</summary>
-    public static bool IsStrong(string? password) =>
-        password is { Length: >= MinimumLength and <= MaximumLength }
-        && password.Any(char.IsUpper)
-        && password.Count(char.IsDigit) >= MinimumDigits;
+    public static bool IsStrong(string? password)
+    {
+        return password is { Length: >= MinimumLength and <= MaximumLength }
+            && password.Any(char.IsUpper)
+            && password.Count(char.IsDigit) >= MinimumDigits;
+    }
 }

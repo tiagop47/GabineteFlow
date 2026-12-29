@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Application.Signing;
@@ -13,8 +14,10 @@ public sealed class SigningSessionException(int status, string code) : Exception
     public string Code { get; } = code;
 }
 
-/// <summary>Deterministic renderer v1. The SHA-256 covers the UTF-8 bytes of the rendered text, which has no
-/// timestamps, so the same template, names and choices always produce the same hash.</summary>
+/// <summary>
+///     Deterministic renderer v1. The SHA-256 covers the UTF-8 bytes of the rendered text, which has no
+///     timestamps, so the same template, names and choices always produce the same hash.
+/// </summary>
 public static class SigningDocumentRenderer
 {
     public const int Version = 1;
@@ -43,30 +46,46 @@ public static class SigningDocumentRenderer
         text.Append(Normalize(body)).Append("\n\n");
         text.Append("Opções facultativas:\n");
         foreach (var option in options)
+        {
             text.Append(Chosen(choices, option.Key) ? "[x] " : "[ ] ")
                 .Append(Normalize(option.Label))
                 .Append('\n');
+        }
+
         return text.ToString();
     }
 
-    public static string Sha256(string value) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    public static string Sha256(string value)
+    {
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    }
 
-    public static SigningChoices RequireChoices(SigningChoices? choices) =>
-        choices is { PromotionalSms: not null, PromotionalEmail: not null }
+    public static SigningChoices RequireChoices(SigningChoices? choices)
+    {
+        return choices is { PromotionalSms: not null, PromotionalEmail: not null }
             ? choices
             : throw new DomainException("Indique cada opção (sim ou não).");
+    }
 
-    public static string OptionsJson(SigningChoices choices) => JsonSerializer.Serialize(choices, Json);
+    public static string OptionsJson(SigningChoices choices)
+    {
+        return JsonSerializer.Serialize(choices, Json);
+    }
 
-    public static SigningChoices ParseChoices(string json) =>
-        JsonSerializer.Deserialize<SigningChoices>(json, Json) ?? new(false, false);
+    public static SigningChoices ParseChoices(string json)
+    {
+        return JsonSerializer.Deserialize<SigningChoices>(json, Json) ?? new SigningChoices(false, false);
+    }
 
-    public static string TemplateOptionsJson(IReadOnlyList<DocumentTemplateOption> options) =>
-        JsonSerializer.Serialize(options, Json);
+    public static string TemplateOptionsJson(IReadOnlyList<DocumentTemplateOption> options)
+    {
+        return JsonSerializer.Serialize(options, Json);
+    }
 
-    public static IReadOnlyList<DocumentTemplateOption> ParseTemplateOptions(string json) =>
-        JsonSerializer.Deserialize<DocumentTemplateOption[]>(json, Json) ?? [];
+    public static IReadOnlyList<DocumentTemplateOption> ParseTemplateOptions(string json)
+    {
+        return JsonSerializer.Deserialize<DocumentTemplateOption[]>(json, Json) ?? [];
+    }
 
     /// <summary>Exactly the two promotional channels, each once, with a short plain label.</summary>
     public static IReadOnlyList<DocumentTemplateOption> ValidateRgpdMarketingOptions(
@@ -78,13 +97,16 @@ public static class SigningDocumentRenderer
             || options.Any(x => x is null)
             || !options.Select(x => x.Key).Order().SequenceEqual(RgpdMarketingOptionKeys.Order())
         )
+        {
             throw new DomainException(
                 "As opções devem ser SMS promocional e email promocional, uma vez cada."
             );
+        }
+
         return options
             .Select(x => new DocumentTemplateOption(
                 x.Key,
-                Domain.Rules.PlainText(x.Label, 300, "Opção")
+                Rules.PlainText(x.Label, 300, "Opção")
                     ?? throw new DomainException("Indique o texto de cada opção.")
             ))
             .ToArray();
@@ -96,8 +118,9 @@ public static class SigningDocumentRenderer
         SigningChoices choices,
         string signerName,
         int[][][] strokes
-    ) =>
-        Sha256(
+    )
+    {
+        return Sha256(
             JsonSerializer.Serialize(
                 new
                 {
@@ -110,24 +133,33 @@ public static class SigningDocumentRenderer
                 Json
             )
         );
+    }
 
     public static string SignerName(string? value)
     {
-        var name = Domain.Rules.PlainText(value, 100, "Nome do signatário");
+        var name = Rules.PlainText(value, 100, "Nome do signatário");
         if (name is null || name.Length < 2)
+        {
             throw new DomainException("Indique o nome de quem assina.");
+        }
+
         return name;
     }
 
-    private static bool Chosen(SigningChoices choices, string key) =>
-        key switch
+    private static bool Chosen(SigningChoices choices, string key)
+    {
+        return key switch
         {
             PromotionalSms => choices.PromotionalSms == true,
             PromotionalEmail => choices.PromotionalEmail == true,
             _ => false,
         };
+    }
 
-    private static string Normalize(string value) => value.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+    private static string Normalize(string value)
+    {
+        return value.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+    }
 }
 
 /// <summary>Polylines of integer points normalized to 0..4096. Pressure, speed and tilt are never collected.</summary>
@@ -141,31 +173,58 @@ public static class SignatureStrokes
     public static (int Strokes, int Points) Validate(int[][][]? strokes)
     {
         if (strokes is null || strokes.Length == 0)
+        {
             throw new DomainException("Desenhe a assinatura.");
+        }
+
         if (strokes.Length > MaxStrokes)
+        {
             throw new DomainException("A assinatura tem traços a mais. Limpe e assine de novo.");
+        }
+
         var total = 0;
         foreach (var stroke in strokes)
         {
             if (stroke is null || stroke.Length == 0 || stroke.Length > MaxPointsPerStroke)
+            {
                 throw new DomainException("Traço da assinatura inválido.");
+            }
+
             foreach (var point in stroke)
+            {
                 if (
                     point is not { Length: 2 }
                     || point[0] is < 0 or > MaxCoordinate
                     || point[1] is < 0 or > MaxCoordinate
                 )
+                {
                     throw new DomainException("Ponto da assinatura inválido.");
+                }
+            }
+
             total += stroke.Length;
         }
+
         if (total > MaxPoints)
+        {
             throw new DomainException("A assinatura tem pontos a mais. Limpe e assine de novo.");
+        }
+
         if (total < 2)
+        {
             throw new DomainException("Desenhe a assinatura.");
+        }
+
         return (strokes.Length, total);
     }
 
-    public static string ToJson(int[][][] strokes) => JsonSerializer.Serialize(strokes);
+    public static string ToJson(int[][][] strokes)
+    {
+        return JsonSerializer.Serialize(strokes);
+    }
 
-    public static int[][][] FromJson(string json) => JsonSerializer.Deserialize<int[][][]>(json) ?? [];
+    public static int[][][] FromJson(string json)
+    {
+        return JsonSerializer.Deserialize<int[][][]>(json) ?? [];
+    }
 }

@@ -51,7 +51,9 @@ public sealed class SupportModel(AdminReadService readService, AdminApplicationS
                 ct
             );
             if (!found)
+            {
                 return NotFound();
+            }
         }
         catch (AdminConflictException conflict)
         {
@@ -65,7 +67,7 @@ public sealed class SupportModel(AdminReadService readService, AdminApplicationS
         {
             Response.StatusCode = StatusCodes.Status400BadRequest;
             Error = ex.Message;
-            await LoadAsync(ct, keepInput: true);
+            await LoadAsync(ct, true);
             return Page();
         }
 
@@ -81,11 +83,17 @@ public sealed class SupportModel(AdminReadService readService, AdminApplicationS
         var contact = await readService.GetInstallationSupportContactAsync(ct);
         HasCompany = contact is not null;
         if (contact is null)
+        {
             return;
+        }
+
         Configured = contact.Configured;
         // After a validation error keep what was typed, and the submitted version, so it can be corrected.
         if (keepInput)
+        {
             return;
+        }
+
         Version = contact.Version;
         DisplayName = contact.DisplayName;
         Phone = contact.Phone;

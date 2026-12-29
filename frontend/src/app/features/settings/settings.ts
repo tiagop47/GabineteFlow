@@ -98,6 +98,7 @@ export class Settings {
 
   protected readonly workspace = signal<Workspace | null>(null);
   protected readonly savingWorkspace = signal(false);
+  private workspaceSaveSeq = 0;
   protected readonly ticketPreset = signal('80');
   protected readonly loading = signal(true);
   protected readonly error = signal('');
@@ -156,14 +157,25 @@ export class Settings {
     const original = this.workspace();
     this.workspaceForm.markAllAsTouched();
     if (!original || this.workspaceForm.invalid || this.savingWorkspace()) return;
+    const seq = ++this.workspaceSaveSeq;
+    const startedClinicId = this.session.user()?.clinicId;
+    const startedContextEpoch = this.session.contextEpoch();
     this.savingWorkspace.set(true);
     this.error.set('');
     this.errorRef.set(null);
     this.workspaceNotice.set('');
     try {
       const workspace = await firstValueFrom(
-        this.api.updateWorkspace(this.workspaceForm.getRawValue(), original),
+        this.api
+          .updateWorkspace(this.workspaceForm.getRawValue(), original)
+          .pipe(takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: undefined },
       );
+      // A late answer belongs to the clinic that started the save; after a switch it
+      // must not overwrite the new clinic's workspace, form, session or notices.
+      if (!workspace || !this.isCurrentWorkspaceSave(seq, startedClinicId, startedContextEpoch)) {
+        return;
+      }
       this.workspace.set(workspace);
       this.resetWorkspace(workspace);
       this.session.user.update((user) =>
@@ -172,10 +184,26 @@ export class Settings {
       this.workspaceNotice.set('Espaço de trabalho guardado.');
       this.toast.show('Espaço de trabalho guardado.', { tone: 'success' });
     } catch (error) {
+      if (!this.isCurrentWorkspaceSave(seq, startedClinicId, startedContextEpoch)) return;
       this.setSectionError(this.error, this.errorRef, error);
     } finally {
-      this.savingWorkspace.set(false);
+      if (!this.destroyRef.destroyed && seq === this.workspaceSaveSeq) {
+        this.savingWorkspace.set(false);
+      }
     }
+  }
+
+  private isCurrentWorkspaceSave(
+    seq: number,
+    clinicId: string | undefined,
+    contextEpoch: number,
+  ): boolean {
+    return (
+      !this.destroyRef.destroyed &&
+      seq === this.workspaceSaveSeq &&
+      this.session.contextEpoch() === contextEpoch &&
+      this.session.user()?.clinicId === clinicId
+    );
   }
 
   protected loadTypes(): void {

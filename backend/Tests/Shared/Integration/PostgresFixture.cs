@@ -32,8 +32,10 @@ public sealed class PostgresFactAttribute : FactAttribute
     public PostgresFactAttribute()
     {
         if (string.IsNullOrWhiteSpace(TestPostgres.ConnectionString))
+        {
             Skip =
                 "Configure GABINETEFLOW_TEST_POSTGRES para PostgreSQL de testes (permissão CREATE DATABASE).";
+        }
     }
 }
 
@@ -49,31 +51,44 @@ public sealed class TestXd : IXdIntegrationService
     public Task<XdContactWriteResult> WriteCustomerContactAsync(
         int customerId,
         string customerKey,
-        GabineteFlow.Domain.Entities.XdContactField field,
+        XdContactField field,
         string? expected,
         string value,
         CancellationToken ct
-    ) => throw new NotSupportedException();
+    )
+    {
+        throw new NotSupportedException();
+    }
 
-    public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct) =>
-        Unavailable
+    public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct)
+    {
+        return Unavailable
             ? throw new XdUnavailableException()
-            : Task.FromResult(ArticleCatalog ?? new(ConnectionId, [], [], new HashSet<string>(), 0));
+            : Task.FromResult(
+                ArticleCatalog ?? new XdArticleCatalog(ConnectionId, [], [], new HashSet<string>(), 0)
+            );
+    }
 
     public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
         string query,
         int afterId,
         CancellationToken ct
-    ) => throw new NotSupportedException();
+    )
+    {
+        throw new NotSupportedException();
+    }
 
-    public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<XdCustomer>>([]);
+    public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct)
+    {
+        return Task.FromResult<IReadOnlyList<XdCustomer>>([]);
+    }
 
     public Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
         IReadOnlyCollection<string> customerKeys,
         CancellationToken ct
-    ) =>
-        Unavailable
+    )
+    {
+        return Unavailable
             ? throw new XdUnavailableException()
             : Task.FromResult<IReadOnlyList<XdCustomerBirthday>>(
                 customerKeys
@@ -85,26 +100,39 @@ public sealed class TestXd : IXdIntegrationService
                     )
                     .ToArray()
             );
+    }
 
     public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct)
     {
         if (Unavailable)
+        {
             throw new XdUnavailableException();
+        }
+
         return Task.FromResult<XdCustomer?>(
-            id == 404 ? null : new(id, $"key-{id}", "Paciente teste XD", null, null, null, id == 410)
+            id == 404
+                ? null
+                : new XdCustomer(id, $"key-{id}", "Paciente teste XD", null, null, null, id == 410)
         );
     }
 
-    public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<XdMethodTotal>>([]);
+    public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct)
+    {
+        return Task.FromResult<IReadOnlyList<XdMethodTotal>>([]);
+    }
 
-    public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct) =>
-        Task.FromResult<IReadOnlyList<XdEmployee>>([]);
+    public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct)
+    {
+        return Task.FromResult<IReadOnlyList<XdEmployee>>([]);
+    }
 
     public Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
         DateOnly date,
         CancellationToken ct
-    ) => Task.FromResult<IReadOnlyList<XdEmployeeDailyTotal>>([]);
+    )
+    {
+        return Task.FromResult<IReadOnlyList<XdEmployeeDailyTotal>>([]);
+    }
 
     /// <summary>Invoices the fake XD reports; tests add (customer key, XD local day) pairs.</summary>
     public HashSet<XdBilledDay> Billed { get; } = [];
@@ -117,7 +145,10 @@ public sealed class TestXd : IXdIntegrationService
     )
     {
         if (Unavailable)
+        {
             throw new XdUnavailableException();
+        }
+
         return Task.FromResult<IReadOnlyList<XdBilledDay>>(
             Billed
                 // MariaDB's default collation compares customer keys case-insensitively.
@@ -146,13 +177,11 @@ public sealed class TestFactory(string connection, Guid clinic, TestXd xd) : Web
             services.RemoveAll<IEstablishmentAccessService>();
             services.RemoveAll<IEstablishmentDirectory>();
             services.RemoveAll<IOrganizationModules>();
-            services.AddScoped<FixtureEstablishmentAccess>(sp =>
-                new(
-                    sp.GetRequiredService<ApplicationDbContext>(),
-                    sp.GetRequiredService<UserManager<AppUser>>(),
-                    clinic
-                )
-            );
+            services.AddScoped<FixtureEstablishmentAccess>(sp => new FixtureEstablishmentAccess(
+                sp.GetRequiredService<ApplicationDbContext>(),
+                sp.GetRequiredService<UserManager<AppUser>>(),
+                clinic
+            ));
             services.AddScoped<IEstablishmentAccessService>(sp =>
                 sp.GetRequiredService<FixtureEstablishmentAccess>()
             );
@@ -185,7 +214,10 @@ public sealed class PostgresFixture : IAsyncLifetime
     {
         admin = TestPostgres.ConnectionString;
         if (string.IsNullOrWhiteSpace(admin))
+        {
             return;
+        }
+
         database = "gabineteflow_test_" + Guid.NewGuid().ToString("N");
         // Migrations run once per test process; every fixture still gets its own copy of the migrated schema.
         var template = await MigratedTemplate.GetAsync(admin);
@@ -211,6 +243,7 @@ public sealed class PostgresFixture : IAsyncLifetime
                 }
             }
         }
+
         Connection = new NpgsqlConnectionStringBuilder(admin) { Database = database }.ConnectionString;
         Factory = new TestFactory(Connection, ClinicId, Xd);
         var settings = new ConfigurationBuilder()
@@ -233,20 +266,35 @@ public sealed class PostgresFixture : IAsyncLifetime
         // Isolate in-memory rate limiter state between scenarios without disabling production security.
         var host = new TestFactory(Connection, ClinicId, Xd);
         requestHosts.Add(host);
-        return host.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+        return host.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
+        );
     }
 
     public async Task DisposeAsync()
     {
         if (string.IsNullOrWhiteSpace(admin))
+        {
             return;
+        }
+
         foreach (var host in requestHosts)
+        {
             await host.DisposeAsync();
+        }
+
         await Factory.DisposeAsync();
         NpgsqlConnection.ClearAllPools();
         // Only this fixture's generated database, never the database from the supplied connection string.
         if (!database.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+        {
             throw new InvalidOperationException();
+        }
+
         await using var connection = new NpgsqlConnection(admin);
         await connection.OpenAsync();
         await using var command = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", connection);
@@ -279,6 +327,7 @@ internal static class MigratedTemplate
                     AppDomain.CurrentDomain.ProcessExit += (_, _) => Drop();
                 }
             }
+
             return template;
         }
     }
@@ -297,7 +346,10 @@ internal static class MigratedTemplate
         catch
         {
             lock (Gate)
+            {
                 template = null;
+            }
+
             try
             {
                 await using var connection = new NpgsqlConnection(admin);
@@ -312,6 +364,7 @@ internal static class MigratedTemplate
             {
                 // Best effort; a leaked partial template keeps the disposable gabineteflow_test_ prefix.
             }
+
             throw;
         }
     }
@@ -324,6 +377,7 @@ internal static class MigratedTemplate
             await using var command = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
             await command.ExecuteNonQueryAsync();
         }
+
         var connectionString = new NpgsqlConnectionStringBuilder(admin) { Database = name }.ConnectionString;
         // The application's own DbContext configuration applies the migrations, exactly as before.
         await using (var factory = new TestFactory(connectionString, Guid.NewGuid(), new TestXd()))
@@ -331,6 +385,7 @@ internal static class MigratedTemplate
             await using var scope = factory.Services.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.MigrateAsync();
         }
+
         await using (
             var adminDb = new GabineteFlow.Admin.Core.Persistence.AdminDbContext(
                 new DbContextOptionsBuilder<GabineteFlow.Admin.Core.Persistence.AdminDbContext>()
@@ -338,7 +393,10 @@ internal static class MigratedTemplate
                     .Options
             )
         )
+        {
             await adminDb.Database.MigrateAsync();
+        }
+
         // PostgreSQL refuses to copy a template that still has open sessions, including idle pooled ones
         // the application opened under derived connection strings. Fixtures wait for this task, so no other
         // fixture pool exists yet.
@@ -349,7 +407,10 @@ internal static class MigratedTemplate
     private static void Drop()
     {
         if (server is null || template is not { IsCompletedSuccessfully: true })
+        {
             return;
+        }
+
         try
         {
             using var connection = new NpgsqlConnection(server);

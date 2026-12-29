@@ -21,7 +21,10 @@ public sealed record FiscalProviderResult<T>(
     int? Code = null
 )
 {
-    public static FiscalProviderResult<T> Success(T value) => new(FiscalProviderOutcome.Success, value);
+    public static FiscalProviderResult<T> Success(T value)
+    {
+        return new FiscalProviderResult<T>(FiscalProviderOutcome.Success, value);
+    }
 }
 
 public sealed record FiscalProviderScope(Guid ConnectionId, long CompanyId, long DocumentSetId);
@@ -54,6 +57,7 @@ public interface IFiscalDocumentProvider
         long id,
         CancellationToken ct
     );
+
     Task<FiscalProviderResult<bool>> CloseAsync(
         FiscalProviderScope scope,
         long authorizedDraftId,
@@ -68,10 +72,12 @@ public interface IFiscalDocumentProvider
         string reference,
         CancellationToken ct
     );
+
     Task<FiscalProviderResult<bool>> DeleteDraftAsync(
         FiscalProviderScope scope,
         long id,
         CancellationToken ct
     );
+
     Task<FiscalProviderResult<bool>> CancelAsync(FiscalProviderScope scope, long id, CancellationToken ct);
 }

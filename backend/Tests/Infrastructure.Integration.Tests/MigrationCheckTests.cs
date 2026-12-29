@@ -33,6 +33,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
             insert.Parameters.AddWithValue("id", marker);
             await insert.ExecuteNonQueryAsync();
         }
+
         try
         {
             await Check(fixture.Connection, 3);
@@ -51,11 +52,16 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
     [PostgresFact]
     public async Task Check_on_empty_database_returns_two_without_creating_tables()
     {
-        var name = "gabineteflow_migration_check_" + Guid.NewGuid().ToString("N");
+        var name = "gabineteflow_test_mig_chk_" + Guid.NewGuid().ToString("N");
+        var created = false;
         await using var root = new NpgsqlConnection(fixture.Connection);
         await root.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", root))
+        {
             await create.ExecuteNonQueryAsync();
+            created = true;
+        }
+
         try
         {
             await Check(
@@ -65,15 +71,18 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
         }
         finally
         {
-            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{name}\" WITH (FORCE)", root);
-            await drop.ExecuteNonQueryAsync();
+            if (created && name.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+            {
+                await using var drop = new NpgsqlCommand($"DROP DATABASE \"{name}\" WITH (FORCE)", root);
+                await drop.ExecuteNonQueryAsync();
+            }
         }
     }
 
     [PostgresFact]
     public async Task Check_in_tenant_mode_reports_a_pending_admin_migration()
     {
-        await Check(fixture.Connection, 0, tenancy: true);
+        await Check(fixture.Connection, 0, true);
         await using var connection = new NpgsqlConnection(fixture.Connection);
         await connection.OpenAsync();
         var adminMigration = typeof(GabineteFlow.Admin.Core.Persistence.AdminDbContext)
@@ -94,9 +103,10 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
             remove.Parameters.AddWithValue("id", adminMigration);
             Assert.Equal(1, await remove.ExecuteNonQueryAsync());
         }
+
         try
         {
-            await Check(fixture.Connection, 2, tenancy: true);
+            await Check(fixture.Connection, 2, true);
         }
         finally
         {
@@ -133,6 +143,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
             Assert.Equal(expectedCode, Environment.ExitCode);
             Assert.Equal(before, (await db.Database.GetAppliedMigrationsAsync()).ToArray());
             if (expectedCode == 2 && !tenancy)
+            {
                 Assert.Empty(
                     await db
                         .Database.SqlQueryRaw<string>(
@@ -140,6 +151,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
                         )
                         .ToListAsync()
                 );
+            }
         }
         finally
         {

@@ -97,18 +97,41 @@ public sealed class USenditAuthenticationTests
         Assert.Null(handler.Uri);
     }
 
-    private static ConfigureUSenditIntegrationRequest Request() =>
-        new("Gateway", "subuser", "test-password", "Empresa", "Sandbox", 1, 4, 100, 1000);
+    private static ConfigureUSenditIntegrationRequest Request()
+    {
+        return new ConfigureUSenditIntegrationRequest(
+            "Gateway",
+            "subuser",
+            "test-password",
+            "Empresa",
+            "Sandbox",
+            1,
+            4,
+            100,
+            1000
+        );
+    }
 
-    private static IntegrationAdminService Service(ProbeHandler handler) =>
-        new(new InMemoryAdminRepository(), TimeProvider.System, new ProbeFactory(handler));
+    private static IntegrationAdminService Service(ProbeHandler handler)
+    {
+        var repository = new InMemoryAdminRepository();
+        return new IntegrationAdminService(
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
+            TimeProvider.System,
+            new ProbeFactory(handler)
+        );
+    }
 
     private sealed class ProbeFactory(ProbeHandler handler) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name)
         {
             Assert.Equal("USenditCredentials", name);
-            return new(handler, disposeHandler: false);
+            return new HttpClient(handler, false);
         }
     }
 
@@ -126,7 +149,7 @@ public sealed class USenditAuthenticationTests
             Uri = request.RequestUri!.AbsoluteUri;
             Method = request.Method;
             Body = await request.Content!.ReadAsStringAsync(ct);
-            return new(HttpStatusCode.OK)
+            return new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(response, Encoding.UTF8, "text/xml"),
             };

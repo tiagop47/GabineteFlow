@@ -1,6 +1,6 @@
 using System.Data;
 using GabineteFlow.Application.Abstractions;
-using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
 using GabineteFlow.Scheduling;
@@ -21,13 +21,18 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
     {
         // Supports a local week including a DST transition. Never silently omit expected clients.
         if (to <= rangeStart || to - rangeStart > TimeSpan.FromDays(8))
+        {
             throw new DomainException("Consulte um intervalo positivo até 8 dias.");
+        }
+
         await using var snapshot =
             db.Database.IsNpgsql() && db.Database.CurrentTransaction is null
                 ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)
                 : null;
         if (snapshot is not null)
+        {
             await db.Database.ReadOnlyTransactionAsync(ct);
+        }
 
         // Bound the agenda before looking up patient details, so the planner can use their keys.
         var appointments = await db
@@ -37,7 +42,7 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
                 && !appointment.PendingApproval
                 && appointment.StartsAt < to
                 && appointment.EndsAt > rangeStart
-                && appointment.StartsAt > rangeStart.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                && appointment.StartsAt > rangeStart.AddMinutes(-Rules.MaxDurationMinutes)
             )
             .OrderBy(appointment => appointment.StartsAt)
             .ThenBy(appointment => appointment.Id)
@@ -61,7 +66,9 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
             .Take(5001)
             .ToListAsync(ct);
         if (appointments.Count > 5000)
+        {
             throw new DomainException("Demasiadas marcações. Consulte um intervalo mais curto.");
+        }
 
         var items = new List<TeamAgendaItem>(appointments.Count);
         if (appointments.Count > 0)
@@ -89,7 +96,10 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
                         out var patient
                     )
                 )
+                {
                     continue;
+                }
+
                 items.Add(
                     new TeamAgendaItem(
                         appointment.Id,
@@ -111,6 +121,7 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
                 );
             }
         }
+
         var booked = items.Select(x => x.PractitionerId).Distinct().ToArray();
         var organizationMode = caller?.CurrentTenant is not null;
         var activeTeam = TeamPractitioners.Active(db, clinic).Select(x => x.Id);
@@ -131,7 +142,10 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
             ))
             .ToListAsync(ct);
         if (snapshot is not null)
+        {
             await snapshot.CommitAsync(ct);
-        return new(resources, items);
+        }
+
+        return new TeamAgenda(resources, items);
     }
 }

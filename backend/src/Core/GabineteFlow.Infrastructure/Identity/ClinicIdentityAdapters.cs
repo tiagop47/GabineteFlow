@@ -14,7 +14,7 @@ public sealed class ClinicClaimsFactory(
     protected override async Task<ClaimsIdentity> GenerateClaimsAsync(AppUser user)
     {
         var identity = await base.GenerateClaimsAsync(user);
-        identity.AddClaim(new("clinic_id", user.ClinicId.ToString()));
+        identity.AddClaim(new Claim("clinic_id", user.ClinicId.ToString()));
         return identity;
     }
 }
@@ -22,8 +22,9 @@ public sealed class ClinicClaimsFactory(
 /// <summary>Enforces PasswordPolicy for clinic accounts: Identity has no rule for a minimum number of digits.</summary>
 public sealed class PasswordPolicyValidator : IPasswordValidator<AppUser>
 {
-    public Task<IdentityResult> ValidateAsync(UserManager<AppUser> manager, AppUser user, string? password) =>
-        Task.FromResult(
+    public Task<IdentityResult> ValidateAsync(UserManager<AppUser> manager, AppUser user, string? password)
+    {
+        return Task.FromResult(
             PasswordPolicy.IsStrong(password)
                 ? IdentityResult.Success
                 : IdentityResult.Failed(
@@ -35,4 +36,5 @@ public sealed class PasswordPolicyValidator : IPasswordValidator<AppUser>
                     }
                 )
         );
+    }
 }

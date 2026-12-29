@@ -1,4 +1,5 @@
 import { DOCUMENT } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -113,7 +114,27 @@ export class ScreenLockPage {
   }
 
   async switchAccount(): Promise<void> {
-    this.lock.clear();
-    await this.router.navigateByUrl('/entrar', { replaceUrl: true });
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.error.set('');
+    this.navigationFailed.set(false);
+    try {
+      if (this.account?.notice && !(await this.retryLogout())) return;
+      this.lock.clear();
+      await this.router.navigateByUrl('/entrar', { replaceUrl: true });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private async retryLogout(): Promise<boolean> {
+    try {
+      await this.auth.endServerSession();
+      return true;
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 401) return true;
+      this.error.set('Não foi possível terminar a sessão. Verifique a ligação e tente novamente.');
+      return false;
+    }
   }
 }

@@ -1,3 +1,4 @@
+using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Application.Abstractions;
@@ -26,7 +27,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     [InlineData(false)]
     public async Task Mandatory_birthday_retry_never_sends_after_the_window_or_the_expiry(bool canRetry)
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         var services = factory.Services;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
@@ -34,13 +35,16 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         var message = Assert.Single(await MessagesAsync(scenario));
         var expiry = message.ExpiresAt!.Value;
         scenario.Clock.Now = canRetry ? expiry.AddHours(-4) : expiry.AddHours(-3).AddMinutes(-1);
-        scenario.Sms.Result = new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_401");
+        scenario.Sms.Result = new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_401");
         var worker = services.GetRequiredService<OutboxProcessor>();
         await worker.ProcessBatchAsync(default);
         var after = Assert.Single(await MessagesAsync(scenario));
         Assert.Equal(canRetry ? OutboxMessageStatus.Pending : OutboxMessageStatus.Failed, after.Status);
         if (!canRetry)
+        {
             Assert.Contains("contacte o paciente", after.LastError);
+        }
+
         scenario.Clock.Now = expiry;
         await worker.ProcessBatchAsync(default);
         Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
@@ -50,13 +54,13 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     [PostgresFact]
     public async Task Birthday_opt_out_during_extended_retries_stops_the_sms_and_refunds_the_reservation()
     {
-        var scenario = await SetupAsync(linked: false, consent: true, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, true, new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
         var message = Assert.Single(await MessagesAsync(scenario));
         var worker = factory.Services.GetRequiredService<OutboxProcessor>();
-        scenario.Sms.Result = new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_401");
+        scenario.Sms.Result = new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_401");
         for (var i = 0; i < 6; i++)
         {
             await worker.ProcessBatchAsync(default);
@@ -65,6 +69,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             Assert.Equal(i + 1, pending.AttemptCount);
             scenario.Clock.Now = pending.NextAttemptAt;
         }
+
         Assert.Equal(6, scenario.Sms.Sent.Count(x => x.MessageId == message.Id));
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -75,11 +80,12 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                 "birthday-test",
                 scenario.Organization,
                 scenario.Patient,
-                new(true, true, false, false, current.Version, BirthdaySmsAllowed: false),
+                new UpdatePatientCommunicationPreferences(true, true, false, false, current.Version, false),
                 default
             );
         }
-        scenario.Sms.Result = new(DeliveryOutcome.Accepted, "fixture-birthday");
+
+        scenario.Sms.Result = new GatewayResult(DeliveryOutcome.Accepted, "fixture-birthday");
         await worker.ProcessBatchAsync(default);
         var refused = Assert.Single(await MessagesAsync(scenario));
         Assert.Equal(OutboxMessageStatus.Failed, refused.Status);
@@ -101,7 +107,10 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     {
         public DateTimeOffset Now { get; set; } = new(2031, 2, 28, 11, 0, 0, TimeSpan.Zero);
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     private sealed class Gate : IDeliveryGate
@@ -109,7 +118,10 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         public bool SendingEnabled { get; set; } = true;
         public bool Ready { get; set; } = true;
 
-        public bool ChannelReady(string channel) => SendingEnabled && Ready;
+        public bool ChannelReady(string channel)
+        {
+            return SendingEnabled && Ready;
+        }
     }
 
     private sealed class Sms : ISmsGateway
@@ -123,12 +135,17 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         {
             Sent.Add(message);
             if (ObserveSubmission is { } observe)
+            {
                 await observe(message);
+            }
+
             return Result;
         }
 
-        public Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct) =>
-            Task.FromResult(ReconciliationResult);
+        public Task<GatewayResult> ReconcileAsync(Guid messageId, CancellationToken ct)
+        {
+            return Task.FromResult(ReconciliationResult);
+        }
     }
 
     private sealed record Scenario(
@@ -163,6 +180,15 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                 )
             )
             .ReturnsAsync(true);
+        credits
+            .Setup(x =>
+                x.ListPendingRefundsAsync(
+                    It.IsAny<DbContext>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(Array.Empty<(Guid OrganizationId, Guid MessageId)>());
         var cooldown = new Mock<IRecipientCooldown>();
         cooldown
             .Setup(x =>
@@ -236,14 +262,14 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         var context = new ClinicContext(fixture.ClinicId, "birthday-test");
         var patient = await app.CreatePatientAsync(
             context,
-            new("Aniversário teste", Phone: "912000701", BirthDate: birthDate),
+            new CreatePatient("Aniversário teste", Phone: "912000701", BirthDate: birthDate),
             default
         );
         if (linked)
         {
             var id = Interlocked.Increment(ref customerId);
             await app.LinkPatientAsync(context, patient.Id, id, default);
-            source.Dates[$"key-{id}"] = new(2000, 2, 29);
+            source.Dates[$"key-{id}"] = new DateOnly(2000, 2, 29);
         }
 
         if (consent is { } choice)
@@ -254,7 +280,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                 "birthday-test",
                 organization,
                 patient.Id,
-                new(true, true, false, false, 1, BirthdaySmsAllowed: choice),
+                new UpdatePatientCommunicationPreferences(true, true, false, false, 1, choice),
                 default
             );
         }
@@ -264,10 +290,23 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         await settings.SaveAsync(
             fixture.ClinicId,
             "birthday-test",
-            new(true, false, "Gabinete", null, null, 24, null, null, null, null, current.Version, true),
+            new SaveCommunicationSettings(
+                true,
+                false,
+                "Gabinete",
+                null,
+                null,
+                24,
+                null,
+                null,
+                null,
+                null,
+                current.Version,
+                true
+            ),
             default
         );
-        return new(factory, patient.Id, organization, source, clock, sms, gate, credits);
+        return new Scenario(factory, patient.Id, organization, source, clock, sms, gate, credits);
     }
 
     private async Task<List<OutboxMessage>> MessagesAsync(Scenario scenario)
@@ -339,12 +378,13 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                 "birthday-test",
                 scenario.Organization,
                 scenario.Patient,
-                new(true, false, false, false, 1),
+                new UpdatePatientCommunicationPreferences(true, false, false, false, 1),
                 default
             );
             Assert.True(saved.BirthdaySmsAllowed);
             Assert.False(saved.PromotionalSmsConsent);
         }
+
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
         var message = Assert.Single(await MessagesAsync(scenario));
         Assert.StartsWith("Parabens, Aniversario!", message.Content);
@@ -372,7 +412,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                 "birthday-test",
                 scenario.Organization,
                 scenario.Patient,
-                new(false, false, false, false, 1),
+                new UpdatePatientCommunicationPreferences(false, false, false, false, 1),
                 default
             );
 
@@ -391,7 +431,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         scenario.Source.Dates[key] = null;
         await dispatcher.RunOnceAsync(default);
         Assert.Empty(await MessagesAsync(scenario));
-        scenario.Source.Dates[key] = new(2000, 2, 29);
+        scenario.Source.Dates[key] = new DateOnly(2000, 2, 29);
         scenario.Source.ConnectionId = Guid.NewGuid();
         await dispatcher.RunOnceAsync(default);
         Assert.Empty(await MessagesAsync(scenario));
@@ -406,7 +446,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         var scenario = await SetupAsync();
         await using var factory = scenario.Factory;
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
-        scenario.Clock.Now = new(2031, 3, 1, 0, 1, 0, TimeSpan.Zero);
+        scenario.Clock.Now = new DateTimeOffset(2031, 3, 1, 0, 1, 0, TimeSpan.Zero);
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
         Assert.Empty(scenario.Sms.Sent);
         Assert.Equal(OutboxMessageStatus.Failed, Assert.Single(await MessagesAsync(scenario)).Status);
@@ -419,6 +459,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         await using var factory = scenario.Factory;
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
         await using (var scope = factory.Services.CreateAsyncScope())
+        {
             await scope
                 .ServiceProvider.GetRequiredService<IRecipientPreferencesService>()
                 .UpdateAsync(
@@ -426,9 +467,11 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                     "birthday-test",
                     scenario.Organization,
                     scenario.Patient,
-                    new(true, true, false, false, 1, BirthdaySmsAllowed: false),
+                    new UpdatePatientCommunicationPreferences(true, true, false, false, 1, false),
                     default
                 );
+        }
+
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
         Assert.Empty(scenario.Sms.Sent);
@@ -467,14 +510,14 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         var provisioner = new AdminApplicationService(repository, scenario.Clock);
         var company = await provisioner.CreateOrganizationAsync(
             "birthday-test",
-            new("Clínica teste", null, null, "Sede", "Europe/Lisbon", null),
+            new CreateOrganizationRequest("Clínica teste", null, null, "Sede", "Europe/Lisbon", null),
             default
         );
         var first = Assert.Single(await repository.ListEstablishmentsAsync(company.Id, default));
         var second = await provisioner.CreateEstablishmentAsync(
             "birthday-test",
             company.Id,
-            new("Filial", "Europe/Lisbon"),
+            new CreateEstablishmentRequest("Filial", "Europe/Lisbon"),
             default
         );
         await using var scope = factory.Services.CreateAsyncScope();
@@ -482,21 +525,33 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         var firstContext = new ClinicContext(first.Id, "birthday-test");
         var patient = await app.CreatePatientAsync(
             firstContext,
-            new("Paciente partilhado", Phone: "912000702"),
+            new CreatePatient("Paciente partilhado", Phone: "912000702"),
             default
         );
         var id = Interlocked.Increment(ref customerId);
         scenario.Source.Dates.Clear();
-        scenario.Source.Dates[$"key-{id}"] = new(2000, 2, 29);
+        scenario.Source.Dates[$"key-{id}"] = new DateOnly(2000, 2, 29);
         foreach (var clinic in new[] { first.Id, second.Id })
         {
-            await app.LinkPatientAsync(new(clinic, "birthday-test"), patient.Id, id, default);
+            await app.LinkPatientAsync(new ClinicContext(clinic, "birthday-test"), patient.Id, id, default);
             await scope
                 .ServiceProvider.GetRequiredService<ICommunicationSettingsService>()
                 .SaveAsync(
                     clinic,
                     "birthday-test",
-                    new(true, false, "Gabinete", null, null, 24, null, null, null, null, 0),
+                    new SaveCommunicationSettings(
+                        true,
+                        false,
+                        "Gabinete",
+                        null,
+                        null,
+                        24,
+                        null,
+                        null,
+                        null,
+                        null,
+                        0
+                    ),
                     default
                 );
         }
@@ -517,7 +572,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         bool lastClinicSends
     )
     {
-        var scenario = await SetupAsync(linked: false);
+        var scenario = await SetupAsync(false);
         await using var factory = scenario.Factory;
         await using var scope = factory.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -532,17 +587,18 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         var last = clinics.Max();
         var app = services.GetRequiredService<IClinicApplicationService>();
         var patient = await app.CreatePatientAsync(
-            new(first, "birthday-test"),
-            new("Paciente da filial", Phone: "912000703", BirthDate: new(2000, 2, 28)),
+            new ClinicContext(first, "birthday-test"),
+            new CreatePatient("Paciente da filial", Phone: "912000703", BirthDate: new DateOnly(2000, 2, 28)),
             default
         );
         var settings = services.GetRequiredService<ICommunicationSettingsService>();
 
-        async Task Birthdays(Guid clinic, bool enabled) =>
+        async Task Birthdays(Guid clinic, bool enabled)
+        {
             await settings.SaveAsync(
                 clinic,
                 "birthday-test",
-                new(
+                new SaveCommunicationSettings(
                     true,
                     false,
                     "Gabinete",
@@ -558,9 +614,13 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                 ),
                 default
             );
+        }
 
         foreach (var clinic in clinics)
+        {
             await Birthdays(clinic, clinic != last || lastClinicSends);
+        }
+
         var domainPatient = await db.Patients.SingleAsync(x => x.Id == patient.Id);
         var service = new Service(last, "Consulta", 30, 10);
         var practitioner = new Practitioner(last, "Profissional");
@@ -631,7 +691,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             await settings.SaveAsync(
                 fixture.ClinicId,
                 "birthday-test",
-                new(
+                new SaveCommunicationSettings(
                     true,
                     false,
                     "Gabinete",
@@ -640,8 +700,8 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                     24,
                     null,
                     null,
-                    new(11, 0),
-                    new(14, 0),
+                    new TimeOnly(11, 0),
+                    new TimeOnly(14, 0),
                     current.Version
                 ),
                 default
@@ -667,7 +727,20 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             var disabled = await settings.SaveAsync(
                 fixture.ClinicId,
                 "birthday-test",
-                new(true, false, "Gabinete", null, null, 24, null, null, null, null, current.Version, false),
+                new SaveCommunicationSettings(
+                    true,
+                    false,
+                    "Gabinete",
+                    null,
+                    null,
+                    24,
+                    null,
+                    null,
+                    null,
+                    null,
+                    current.Version,
+                    false
+                ),
                 default
             );
             Assert.False(disabled.BirthdaySmsEnabled);
@@ -681,7 +754,19 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             var unchanged = await settings.SaveAsync(
                 fixture.ClinicId,
                 "birthday-test",
-                new(true, false, "Gabinete", null, null, 24, null, null, null, null, current.Version),
+                new SaveCommunicationSettings(
+                    true,
+                    false,
+                    "Gabinete",
+                    null,
+                    null,
+                    24,
+                    null,
+                    null,
+                    null,
+                    null,
+                    current.Version
+                ),
                 default
             );
             Assert.False(unchanged.BirthdaySmsEnabled);
@@ -702,9 +787,15 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             var app = scope.ServiceProvider.GetRequiredService<IClinicApplicationService>();
             var patient = await app.GetPatientAsync(fixture.ClinicId, scenario.Patient, default);
             await app.UpdatePatientAsync(
-                new(fixture.ClinicId, "birthday-test"),
+                new ClinicContext(fixture.ClinicId, "birthday-test"),
                 scenario.Patient,
-                new(patient.Name, patient.Email, "912000799", patient.TaxNumber, patient.Version),
+                new UpdatePatient(
+                    patient.Name,
+                    patient.Email,
+                    "912000799",
+                    patient.TaxNumber,
+                    patient.Version
+                ),
                 default
             );
         }
@@ -732,7 +823,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             )
             .ReturnsAsync(() =>
             {
-                scenario.Clock.Now = new(2031, 3, 1, 0, 0, 0, TimeSpan.Zero);
+                scenario.Clock.Now = new DateTimeOffset(2031, 3, 1, 0, 0, 0, TimeSpan.Zero);
                 return true;
             });
         await factory.Services.GetRequiredService<OutboxProcessor>().ProcessBatchAsync(default);
@@ -755,7 +846,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     [PostgresFact]
     public async Task A_patient_without_xd_uses_the_date_on_the_record_even_while_xd_is_unavailable()
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         scenario.Source.Unavailable = true;
         await factory.Services.GetRequiredService<BirthdayDispatcher>().RunOnceAsync(default);
@@ -770,14 +861,14 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     [PostgresFact]
     public async Task Linking_a_record_makes_xd_authoritative_and_the_date_read_only_on_the_backend()
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         await using var scope = factory.Services.CreateAsyncScope();
         var app = scope.ServiceProvider.GetRequiredService<IClinicApplicationService>();
         var context = new ClinicContext(fixture.ClinicId, "birthday-test");
         var customer = Interlocked.Increment(ref customerId);
-        fixture.Xd.Birthdays[$"key-{customer}"] = new(1990, 8, 15);
-        scenario.Source.Dates[$"key-{customer}"] = new(1990, 8, 15);
+        fixture.Xd.Birthdays[$"key-{customer}"] = new DateOnly(1990, 8, 15);
+        scenario.Source.Dates[$"key-{customer}"] = new DateOnly(1990, 8, 15);
         await app.LinkPatientAsync(context, scenario.Patient, customer, default);
         var patient = await app.GetPatientAsync(fixture.ClinicId, scenario.Patient, default);
         Assert.True(patient.BirthDateReadOnly);
@@ -787,9 +878,15 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             app.UpdatePatientAsync(
                 context,
                 patient.Id,
-                new(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version)
+                new UpdatePatient(
+                    patient.Name,
+                    patient.Email,
+                    patient.Phone,
+                    patient.TaxNumber,
+                    patient.Version
+                )
                 {
-                    BirthDate = new(2000, 2, 29),
+                    BirthDate = new DateOnly(2000, 2, 29),
                 },
                 default
             )
@@ -810,7 +907,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     [PostgresFact]
     public async Task Local_date_can_be_changed_cleared_and_exported_and_is_erased_by_anonymization()
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var factory = scenario.Factory;
         await using var scope = factory.Services.CreateAsyncScope();
         var app = scope.ServiceProvider.GetRequiredService<IClinicApplicationService>();
@@ -821,14 +918,14 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         patient = await app.UpdatePatientAsync(
             context,
             patient.Id,
-            new(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version),
+            new UpdatePatient(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version),
             default
         );
         Assert.Equal(new DateOnly(2000, 2, 29), patient.BirthDate);
         patient = await app.UpdatePatientAsync(
             context,
             patient.Id,
-            new(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version)
+            new UpdatePatient(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version)
             {
                 BirthDate = null,
             },
@@ -838,9 +935,9 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         patient = await app.UpdatePatientAsync(
             context,
             patient.Id,
-            new(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version)
+            new UpdatePatient(patient.Name, patient.Email, patient.Phone, patient.TaxNumber, patient.Version)
             {
-                BirthDate = new(2030, 2, 28),
+                BirthDate = new DateOnly(2030, 2, 28),
             },
             default
         );
@@ -848,7 +945,12 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             scope.ServiceProvider.GetRequiredService<GabineteFlow.Application.Services.PatientPrivacyService>();
         var exported = await privacy.ExportAsync(context, patient.Id, default);
         Assert.Equal(new DateOnly(2030, 2, 28), exported.Patient.BirthDate);
-        await privacy.AnonymizeAsync(context, patient.Id, new(patient.Name, patient.Version), default);
+        await privacy.AnonymizeAsync(
+            context,
+            patient.Id,
+            new AnonymizePatient(patient.Name, patient.Version),
+            default
+        );
         var anonymous = await app.GetPatientAsync(fixture.ClinicId, patient.Id, default);
         Assert.True(anonymous.IsAnonymized);
         Assert.Null(anonymous.BirthDate);
@@ -857,7 +959,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     [PostgresFact]
     public async Task Unreadable_sms_account_records_clinic_status_and_returns_zero_without_throwing()
     {
-        var scenario = await SetupAsync(linked: false, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(false, birthDate: new DateOnly(2000, 2, 29));
         await using var baseFactory = scenario.Factory;
         await using var factory = baseFactory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
@@ -889,7 +991,10 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
             Guid organizationId,
             CancellationToken ct
-        ) => throw new InvalidOperationException("Falha sintética ao ler conta SMS");
+        )
+        {
+            throw new InvalidOperationException("Falha sintética ao ler conta SMS");
+        }
     }
 
     private sealed class CountingThrowingBirthdaySource : IBirthdaySource
@@ -910,7 +1015,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     [PostgresFact]
     public async Task Unreadable_sms_account_skips_xd_read_during_mandatory_birthday_retry()
     {
-        var scenario = await SetupAsync(linked: true, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(true, birthDate: new DateOnly(2000, 2, 29));
         await using var baseFactory = scenario.Factory;
         scenario.Clock.Now = scenario.Clock.Now.AddHours(2);
         Assert.Equal(
@@ -950,7 +1055,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
     [PostgresFact]
     public async Task Birthday_keyset_pagination_never_skips_boundary_patient_when_earlier_page_shrinks()
     {
-        var scenario = await SetupAsync(linked: true, birthDate: new(2000, 2, 29));
+        var scenario = await SetupAsync(true, birthDate: new DateOnly(2000, 2, 29));
         await using var baseFactory = scenario.Factory;
         Guid? deletedOnFirstPage = null;
         var expectedBirthdayPatients = new HashSet<Guid>();
@@ -965,7 +1070,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                     $"Paginacao {i}",
                     scenario.Clock.Now,
                     phone: "+351912000491",
-                    birthDate: new(2000, 2, 29)
+                    birthDate: new DateOnly(2000, 2, 29)
                 ))
                 .ToList();
             db.Patients.AddRange(extras);
@@ -997,8 +1102,12 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
             // Pick a different unlinked patient seeded by this test on page 1 to delete during page 1's XD read.
             deletedOnFirstPage = extraOnPage1[1];
             foreach (var id in extraIds)
+            {
                 if (id != linkedExtra && id != deletedOnFirstPage.Value)
+                {
                     expectedBirthdayPatients.Add(id);
+                }
+            }
         }
 
         var shrunk = false;
@@ -1011,7 +1120,10 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                     async ct =>
                     {
                         if (shrunk)
+                        {
                             return;
+                        }
+
                         shrunk = true;
                         await using var scope = sp.GetRequiredService<IServiceScopeFactory>()
                             .CreateAsyncScope();

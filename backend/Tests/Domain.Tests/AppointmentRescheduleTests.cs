@@ -60,7 +60,7 @@ public sealed class AppointmentRescheduleTests
         var (appointment, clinicId, _, _, _) = CreateBooking();
         var unlinkedPractitioner = new Practitioner(clinicId, "Carla");
 
-        appointment.Reschedule(Now.AddDays(3), 45, unlinkedPractitioner, staff: null);
+        appointment.Reschedule(Now.AddDays(3), 45, unlinkedPractitioner, null);
 
         Assert.Equal(unlinkedPractitioner.Id, appointment.PractitionerId);
         Assert.Null(appointment.StaffOrganizationId);
@@ -98,7 +98,7 @@ public sealed class AppointmentRescheduleTests
         var (appointment, clinicId, orgId, _, _) = CreateBooking();
         var practitioner = new Practitioner(clinicId, "Bruno");
         var inactiveStaff = new StaffMember(orgId, "user-bruno", "Bruno");
-        inactiveStaff.Change("Bruno", active: false, transferBufferMinutes: 0);
+        inactiveStaff.Change("Bruno", false, 0);
 
         Assert.Throws<ConflictException>(() =>
             appointment.Reschedule(Now.AddDays(3), 45, practitioner, inactiveStaff)

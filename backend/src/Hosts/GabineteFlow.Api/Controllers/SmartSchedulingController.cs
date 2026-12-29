@@ -35,8 +35,10 @@ public sealed class SmartSchedulingController(ISmartSchedulingService service, C
     }
 
     [HttpGet("vacancies")]
-    public async Task<ActionResult<IReadOnlyList<VacancyView>>> Vacancies(CancellationToken ct) =>
-        Ok(await service.VacanciesAsync(context.ClinicId, ct));
+    public async Task<ActionResult<IReadOnlyList<VacancyView>>> Vacancies(CancellationToken ct)
+    {
+        return Ok(await service.VacanciesAsync(context.ClinicId, ct));
+    }
 
     [HttpGet("vacancies/{id:guid}/suggestions")]
     public async Task<ActionResult<IReadOnlyList<WaitlistSuggestion>>> Suggestions(
@@ -53,7 +55,10 @@ public sealed class SmartSchedulingController(ISmartSchedulingService service, C
         Guid id,
         ApproveWaitlistSuggestion request,
         CancellationToken ct
-    ) => StatusCode(201, (await service.ApproveAsync(context, id, request, ct)).Appointment);
+    )
+    {
+        return StatusCode(201, (await service.ApproveAsync(context, id, request, ct)).Appointment);
+    }
 
     [HttpPost("waitlist/{id:guid}/cancel")]
     public async Task<IActionResult> Cancel(

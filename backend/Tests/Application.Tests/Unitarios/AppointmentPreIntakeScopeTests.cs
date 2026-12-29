@@ -44,7 +44,7 @@ public sealed class AppointmentPreIntakeScopeTests
         );
 
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            service.AppointmentPreIntakeAsync(context, appointmentId, admin: false, default)
+            service.AppointmentPreIntakeAsync(context, appointmentId, false, default)
         );
     }
 }

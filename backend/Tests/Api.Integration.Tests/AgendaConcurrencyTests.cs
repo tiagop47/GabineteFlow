@@ -35,9 +35,14 @@ public sealed class AgendaConcurrencyTests(PostgresFixture fixture) : IClassFixt
         // Sequential: the application-level staff check runs after the first booking is committed.
         var sequential = "2031-03-04T09:00:00Z";
         using (var first = await Book(client, patients[0], service, practitioners[0], sequential))
+        {
             Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        }
+
         using (var second = await Book(client, patients[1], service, practitioners[1], sequential))
+        {
             Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        }
 
         // Parallel: only the database exclusion constraints decide.
         var start = "2031-03-04T10:00:00Z";
@@ -101,15 +106,21 @@ public sealed class AgendaConcurrencyTests(PostgresFixture fixture) : IClassFixt
         );
         var people = new Guid[practitioners];
         for (var i = 0; i < practitioners; i++)
+        {
             people[i] = await FixtureStaffProvisioning.PractitionerAsync(
                 fixture,
                 $"Profissional {i} {marker}"
             );
+        }
+
         var clients = new Guid[patients];
         for (var i = 0; i < patients; i++)
+        {
             clients[i] = await Created(
                 await Send(client, "/api/patients", new { name = $"Paciente {i} {marker}" })
             );
+        }
+
         return (client, service, people, clients);
     }
 
@@ -139,6 +150,7 @@ public sealed class AgendaConcurrencyTests(PostgresFixture fixture) : IClassFixt
                 new PractitionerStaffLink(fixture.ClinicId, practitioner, organization, staff.Id)
             );
         }
+
         await db.SaveChangesAsync();
     }
 
@@ -156,8 +168,9 @@ public sealed class AgendaConcurrencyTests(PostgresFixture fixture) : IClassFixt
         Guid service,
         Guid practitioner,
         string start
-    ) =>
-        Send(
+    )
+    {
+        return Send(
             client,
             "/api/appointments",
             new
@@ -169,6 +182,7 @@ public sealed class AgendaConcurrencyTests(PostgresFixture fixture) : IClassFixt
             },
             Guid.NewGuid().ToString()
         );
+    }
 
     private static async Task<HttpResponseMessage> Send(
         HttpClient client,
@@ -181,7 +195,10 @@ public sealed class AgendaConcurrencyTests(PostgresFixture fixture) : IClassFixt
         var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         return await client.SendAsync(request);
     }
 

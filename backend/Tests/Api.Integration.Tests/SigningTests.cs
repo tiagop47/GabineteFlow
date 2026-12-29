@@ -24,9 +24,15 @@ public sealed partial class SigningTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
-    public Task InitializeAsync() => fixture.InitializeAsync();
+    public Task InitializeAsync()
+    {
+        return fixture.InitializeAsync();
+    }
 
-    public Task DisposeAsync() => fixture.DisposeAsync();
+    public Task DisposeAsync()
+    {
+        return fixture.DisposeAsync();
+    }
 
     private static readonly int[][][] Strokes =
     [
@@ -56,15 +62,26 @@ public sealed partial class SigningTests : IAsyncLifetime
 
         using var intruder = Anonymous(world);
         using (var wrong = await Open(intruder, id, secret[..^1] + (secret[^1] == 'A' ? 'B' : 'A')))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, wrong.StatusCode);
+        }
+
         using (var unknown = await Open(intruder, Guid.NewGuid(), secret))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, unknown.StatusCode);
+        }
 
         using var tablet = Anonymous(world);
         using (var opened = await Open(tablet, id, secret))
+        {
             Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
+        }
+
         using (var reused = await Open(intruder, id, secret))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, reused.StatusCode);
+        }
+
         using var session = await tablet.GetAsync("/api/signing/session");
         Assert.Equal(HttpStatusCode.OK, session.StatusCode);
         Assert.Contains("no-store", session.Headers.CacheControl?.ToString());
@@ -76,14 +93,21 @@ public sealed partial class SigningTests : IAsyncLifetime
         using var factory = new ControllerTests.ControllerFactory();
         using var staff = factory.Client();
         using (var read = await staff.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, read.StatusCode);
+        }
+
         foreach (var path in new[] { "preview", "sign", "unlock" })
         {
             using var write = await Send(staff, HttpMethod.Post, $"/api/signing/session/{path}", new { });
             Assert.Equal(HttpStatusCode.Unauthorized, write.StatusCode);
         }
+
         using (var copy = await staff.GetAsync("/api/signing/session/copy"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, copy.StatusCode);
+        }
+
         factory.Repository.VerifyNoOtherCalls();
     }
 
@@ -96,7 +120,10 @@ public sealed partial class SigningTests : IAsyncLifetime
         var (id, secret) = await CreateRequest(leader, patient);
 
         using (var staffOnSigning = await leader.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, staffOnSigning.StatusCode);
+        }
+
         using (
             var staffSigns = await Send(
                 leader,
@@ -105,7 +132,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 Choices(true, false)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, staffSigns.StatusCode);
+        }
 
         using var tablet = await OpenedTablet(world, id, secret);
         tablet.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
@@ -184,6 +213,7 @@ public sealed partial class SigningTests : IAsyncLifetime
                     .GetGuid()
             );
         }
+
         using (
             var different = await SendSigning(
                 tablet,
@@ -191,7 +221,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 SignBody(true, false, hash, "Outro Nome")
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Conflict, different.StatusCode);
+        }
 
         var copy = await tablet.GetFromJsonAsync<JsonElement>("/api/signing/session/copy");
         Assert.Equal(documentId, copy.GetProperty("signedDocumentId").GetGuid());
@@ -250,7 +282,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 SignBody(true, false, hashWithoutConsent)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Conflict, tampered.StatusCode);
+        }
 
         var invalidBodies = new object[]
         {
@@ -294,7 +328,7 @@ public sealed partial class SigningTests : IAsyncLifetime
                     ],
                 ]
             ),
-            SignBody(false, false, hashWithoutConsent, name: " "),
+            SignBody(false, false, hashWithoutConsent, " "),
             new
             {
                 options = new { promotionalSms = (bool?)null, promotionalEmail = false },
@@ -338,7 +372,10 @@ public sealed partial class SigningTests : IAsyncLifetime
             x => Assert.Contains(x.StatusCode, new[] { HttpStatusCode.Created, HttpStatusCode.OK })
         );
         foreach (var response in responses)
+        {
             response.Dispose();
+        }
+
         await using var scope = world.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.Equal(1, await db.SignedDocuments.CountAsync(x => x.SigningRequestId == id));
@@ -360,8 +397,11 @@ public sealed partial class SigningTests : IAsyncLifetime
                     x.SetProperty(r => r.ExpiresAtUtc, DateTimeOffset.UtcNow.AddMinutes(-1))
                 );
         }
+
         using (var expired = await Open(Anonymous(world), expiredId, expiredSecret))
+        {
             Assert.Equal(HttpStatusCode.Gone, expired.StatusCode);
+        }
 
         // Opening a cancelled request before redemption answers 409.
         var (cancelledId, cancelledSecret) = await CreateRequest(leader, patient);
@@ -372,9 +412,14 @@ public sealed partial class SigningTests : IAsyncLifetime
                 $"/api/documents/signing-requests/{cancelledId}/cancel"
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, cancelBeforeOpen.StatusCode);
+        }
+
         using (var openCancelled = await Open(Anonymous(world), cancelledId, cancelledSecret))
+        {
             Assert.Equal(HttpStatusCode.Conflict, openCancelled.StatusCode);
+        }
 
         // Cancelling an already-opened session ends it (401 on session endpoints; 409 on repeated cancel).
         var (id, secret) = await CreateRequest(leader, patient);
@@ -383,17 +428,28 @@ public sealed partial class SigningTests : IAsyncLifetime
         using (
             var cancel = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, cancel.StatusCode);
+        }
+
         using (
             var again = await Send(leader, HttpMethod.Post, $"/api/documents/signing-requests/{id}/cancel")
         )
+        {
             Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        }
+
         using (
             var sign = await SendSigning(tablet, "/api/signing/session/sign", SignBody(false, false, hash))
         )
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, sign.StatusCode);
+        }
+
         using (var session = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, session.StatusCode);
+        }
 
         // A session whose request then expires answers 410.
         var (lateId, lateSecret) = await CreateRequest(leader, patient);
@@ -407,10 +463,13 @@ public sealed partial class SigningTests : IAsyncLifetime
                     x.SetProperty(r => r.ExpiresAtUtc, DateTimeOffset.UtcNow.AddMinutes(-1))
                 );
         }
+
         using (
             var lateSign = await SendSigning(late, "/api/signing/session/sign", SignBody(false, false, hash))
         )
+        {
             Assert.Equal(HttpStatusCode.Gone, lateSign.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -427,7 +486,9 @@ public sealed partial class SigningTests : IAsyncLifetime
         using (
             var list = await receptionClient.GetAsync($"/api/documents/signing-requests?patientId={patient}")
         )
+        {
             Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        }
 
         using var practitionerClient = await Login(world, practitioner.Username);
         using (
@@ -438,13 +499,21 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { patientId = patient }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
         using (var deniedRead = await practitionerClient.GetAsync($"/api/documents/signing-requests/{id}"))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, deniedRead.StatusCode);
+        }
 
         using var otherWorkspace = await Login(world, clinic: world.SecondClinic);
         using (var hidden = await otherWorkspace.GetAsync($"/api/documents/signing-requests/{id}"))
+        {
             Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        }
+
         using (
             var hiddenCancel = await Send(
                 otherWorkspace,
@@ -452,7 +521,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 $"/api/documents/signing-requests/{id}/cancel"
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NotFound, hiddenCancel.StatusCode);
+        }
 
         using var tablet = await OpenedTablet(world, id, secret);
         var hash = (await Preview(tablet, true, true)).GetProperty("renderedSha256").GetString()!;
@@ -470,6 +541,7 @@ public sealed partial class SigningTests : IAsyncLifetime
             using var otherRead = await otherWorkspace.GetAsync(path);
             Assert.Equal(HttpStatusCode.NotFound, otherRead.StatusCode);
         }
+
         var status = await receptionClient.GetFromJsonAsync<JsonElement>(
             $"/api/documents/signing-requests/{id}"
         );
@@ -493,7 +565,10 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { pin = "2468" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, ownPin.StatusCode);
+        }
+
         using (
             var othersPin = await Send(
                 receptionClient,
@@ -502,7 +577,10 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { pin = "1357" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, othersPin.StatusCode);
+        }
+
         using (
             var leaderPin = await Send(
                 leader,
@@ -511,7 +589,10 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, leaderPin.StatusCode);
+        }
+
         using (
             var shortPin = await Send(
                 leader,
@@ -520,7 +601,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { pin = "12" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.BadRequest, shortPin.StatusCode);
+        }
 
         var patient = await Patient(leader);
         var (id, secret) = await CreateRequest(receptionClient, patient);
@@ -531,17 +614,29 @@ public sealed partial class SigningTests : IAsyncLifetime
             using var wrong = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "0000" });
             Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
         }
+
         using (var stillOpen = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.OK, stillOpen.StatusCode);
+        }
 
         // The witness is also the issuer here; their PIN ends the session.
         using (var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "2468" }))
+        {
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        }
+
         using (var ended = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
+        }
+
         tablet.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
         using (var team = await tablet.GetAsync($"/api/patients/{patient}"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, team.StatusCode);
+        }
+
         var request = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/signing-requests/{id}");
         Assert.Equal("Cancelled", request.GetProperty("status").GetString());
         Assert.Equal("Unlocked", request.GetProperty("statusReason").GetString());
@@ -555,7 +650,7 @@ public sealed partial class SigningTests : IAsyncLifetime
         var reception = await Employee(world, leader, "Reception");
         using var receptionClient = await Login(world, reception.Username);
         var patient = await Patient(leader);
-        var documentId = await SignedDocument(world, leader, patient, sms: true, email: true);
+        var documentId = await SignedDocument(world, leader, patient, true, true);
 
         using (
             var denied = await Send(
@@ -565,7 +660,10 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
         using (
             var revoked = await Send(
                 leader,
@@ -574,7 +672,10 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, revoked.StatusCode);
+        }
+
         using (
             var repeated = await Send(
                 leader,
@@ -583,7 +684,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { scope = "PromotionalSms" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, repeated.StatusCode);
+        }
 
         var preferences = await Preferences(leader, patient);
         Assert.False(preferences.GetProperty("promotionalSmsConsent").GetBoolean());
@@ -606,7 +709,7 @@ public sealed partial class SigningTests : IAsyncLifetime
         await using var world = await CreateWorld();
         using var leader = await Login(world);
         var patient = await Patient(leader);
-        var documentId = await SignedDocument(world, leader, patient, sms: true, email: false);
+        var documentId = await SignedDocument(world, leader, patient, true, false);
         var (id, secret) = await CreateRequest(leader, patient);
         using var tablet = await OpenedTablet(world, id, secret);
 
@@ -623,15 +726,23 @@ public sealed partial class SigningTests : IAsyncLifetime
                 }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, anonymized.StatusCode);
+        }
 
         using (var session = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, session.StatusCode);
+        }
+
         var request = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/signing-requests/{id}");
         Assert.Equal("Cancelled", request.GetProperty("status").GetString());
         Assert.Equal("Anonymized", request.GetProperty("statusReason").GetString());
         using (var proof = await leader.GetAsync($"/api/documents/{documentId}/copy"))
+        {
             Assert.Equal(HttpStatusCode.OK, proof.StatusCode);
+        }
+
         using (
             var again = await Send(
                 leader,
@@ -640,7 +751,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { patientId = patient }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -656,9 +769,15 @@ public sealed partial class SigningTests : IAsyncLifetime
 
         // Pending reads revalidate the patient like SignAsync: 409 PatientInactive.
         using (var session = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Conflict, session.StatusCode);
+        }
+
         using (var preview = await SendSigning(tablet, "/api/signing/session/preview", Choices(false, false)))
+        {
             Assert.Equal(HttpStatusCode.Conflict, preview.StatusCode);
+        }
+
         using (
             var sign = await SendSigning(
                 tablet,
@@ -666,7 +785,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 SignBody(false, false, new string('a', 64))
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Conflict, sign.StatusCode);
+        }
 
         // The signed copy read revalidates too.
         var signedPatient = await Patient(leader);
@@ -680,13 +801,21 @@ public sealed partial class SigningTests : IAsyncLifetime
                 SignBody(false, false, hash)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, signed.StatusCode);
+        }
+
         await Archive(leader, signedPatient);
 
         using (var copy = await signedTablet.GetAsync("/api/signing/session/copy"))
+        {
             Assert.Equal(HttpStatusCode.Conflict, copy.StatusCode);
+        }
+
         using (var session = await signedTablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Conflict, session.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -700,7 +829,9 @@ public sealed partial class SigningTests : IAsyncLifetime
         var hash = (await Preview(tablet, false, false)).GetProperty("renderedSha256").GetString()!;
         var body = SignBody(false, false, hash);
         using (var signed = await SendSigning(tablet, "/api/signing/session/sign", body))
+        {
             Assert.Equal(HttpStatusCode.Created, signed.StatusCode);
+        }
 
         await Archive(leader, patient);
 
@@ -757,6 +888,7 @@ public sealed partial class SigningTests : IAsyncLifetime
             );
             Assert.Equal(HttpStatusCode.NoContent, setPin.StatusCode);
         }
+
         using var created = await Send(
             leader,
             HttpMethod.Post,
@@ -782,7 +914,10 @@ public sealed partial class SigningTests : IAsyncLifetime
                 )
                 .ToListAsync();
             foreach (var access in accesses)
+            {
                 access.Revoke();
+            }
+
             await admin.SaveChangesAsync();
         }
 
@@ -808,7 +943,7 @@ public sealed partial class SigningTests : IAsyncLifetime
         var first = Assert.Single(templates!);
         Assert.Equal(1, first.GetProperty("revision").GetInt32());
         var patient = await Patient(leader);
-        var documentId = await SignedDocument(world, leader, patient, sms: false, email: false);
+        var documentId = await SignedDocument(world, leader, patient, false, false);
         var before = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/{documentId}/copy");
 
         var reception = await Employee(world, leader, "Reception");
@@ -831,7 +966,10 @@ public sealed partial class SigningTests : IAsyncLifetime
                 body
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        }
+
         using (
             var published = await Send(
                 leader,
@@ -840,7 +978,10 @@ public sealed partial class SigningTests : IAsyncLifetime
                 body
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, published.StatusCode);
+        }
+
         var current = Assert.Single(
             (await leader.GetFromJsonAsync<JsonElement[]>("/api/documents/templates"))!
         );
@@ -874,8 +1015,10 @@ public sealed partial class SigningTests : IAsyncLifetime
             .GetGuid();
     }
 
-    private static object Choices(bool sms, bool email) =>
-        new { options = new { promotionalSms = sms, promotionalEmail = email } };
+    private static object Choices(bool sms, bool email)
+    {
+        return new { options = new { promotionalSms = sms, promotionalEmail = email } };
+    }
 
     private static object SignBody(
         bool sms,
@@ -883,8 +1026,9 @@ public sealed partial class SigningTests : IAsyncLifetime
         string hash,
         string name = "Cliente Ficticio",
         int[][][]? strokes = null
-    ) =>
-        new
+    )
+    {
+        return new
         {
             options = new { promotionalSms = sms, promotionalEmail = email },
             signerName = name,
@@ -892,9 +1036,12 @@ public sealed partial class SigningTests : IAsyncLifetime
             expectedRenderedSha256 = hash,
             rendererVersion = 1,
         };
+    }
 
-    private static string Sha256(string text) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    private static string Sha256(string text)
+    {
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+    }
 
     private static async Task<JsonElement> Preview(HttpClient tablet, bool sms, bool email)
     {
@@ -903,8 +1050,10 @@ public sealed partial class SigningTests : IAsyncLifetime
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private static Task<JsonElement> Preferences(HttpClient leader, Guid patient) =>
-        leader.GetFromJsonAsync<JsonElement>($"/api/patients/{patient}/communication-preferences");
+    private static Task<JsonElement> Preferences(HttpClient leader, Guid patient)
+    {
+        return leader.GetFromJsonAsync<JsonElement>($"/api/patients/{patient}/communication-preferences");
+    }
 
     private static async Task Archive(HttpClient leader, Guid patient)
     {
@@ -939,6 +1088,7 @@ public sealed partial class SigningTests : IAsyncLifetime
             );
             Assert.Equal(HttpStatusCode.NoContent, setPin.StatusCode);
         }
+
         using var created = await Send(
             client,
             HttpMethod.Post,
@@ -966,7 +1116,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new UpdateTeamMember(member.Name, false, member.TransferBufferMinutes, member.Version)
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, deactivate.StatusCode);
+        }
 
         using (
             var pin = await Send(
@@ -976,7 +1128,9 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { pin = "2468" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NotFound, pin.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -1000,7 +1154,9 @@ public sealed partial class SigningTests : IAsyncLifetime
         );
         Assert.All(responses, response => Assert.Equal(HttpStatusCode.NoContent, response.StatusCode));
         foreach (var response in responses)
+        {
             response.Dispose();
+        }
     }
 
     [PostgresFact]
@@ -1033,11 +1189,15 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { pin = "246810" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, setPin.StatusCode);
+        }
 
         var (id, secret) = await CreateRequest(leader, patient);
         using (var removePin = await Send(leader, HttpMethod.Delete, $"/api/team/members/{leaderMember}/pin"))
+        {
             Assert.Equal(HttpStatusCode.NoContent, removePin.StatusCode);
+        }
 
         using (var openDenied = await Open(leader, id, secret))
         {
@@ -1054,21 +1214,40 @@ public sealed partial class SigningTests : IAsyncLifetime
                 new { pin = "246810" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, restorePin.StatusCode);
+        }
+
         using (var opened = await Open(leader, id, secret))
+        {
             Assert.Equal(HttpStatusCode.NoContent, opened.StatusCode);
+        }
 
         using (var abandoned = await SendSigning(leader, "/api/signing/session/abandon", new { }))
+        {
             Assert.Equal(HttpStatusCode.NoContent, abandoned.StatusCode);
+        }
 
         using (var signingAfter = await leader.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, signingAfter.StatusCode);
+        }
+
         using (var teamAfter = await leader.GetAsync("/api/auth/me"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, teamAfter.StatusCode);
+        }
     }
 
-    private static async Task<HttpResponseMessage> Open(HttpClient tablet, Guid id, string secret) =>
-        await Send(tablet, HttpMethod.Post, "/api/signing/session/open", new { requestId = id, secret });
+    private static async Task<HttpResponseMessage> Open(HttpClient tablet, Guid id, string secret)
+    {
+        return await Send(
+            tablet,
+            HttpMethod.Post,
+            "/api/signing/session/open",
+            new { requestId = id, secret }
+        );
+    }
 
     private static async Task<HttpClient> OpenedTablet(World world, Guid id, string secret)
     {
@@ -1102,10 +1281,16 @@ public sealed partial class SigningTests : IAsyncLifetime
             : (await tablet.GetFromJsonAsync<JsonElement>("/api/auth/csrf")).GetProperty("token").GetString();
     }
 
-    private static HttpClient Anonymous(World world) =>
-        world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+    private static HttpClient Anonymous(World world)
+    {
+        return world.Factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
+    }
 
     private static async Task<Guid> Patient(HttpClient leader)
     {
@@ -1151,9 +1336,15 @@ public sealed partial class SigningTests : IAsyncLifetime
     {
         private DateTimeOffset current = start;
 
-        public override DateTimeOffset GetUtcNow() => current;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return current;
+        }
 
-        public void Advance(TimeSpan delta) => current = current.Add(delta);
+        public void Advance(TimeSpan delta)
+        {
+            current = current.Add(delta);
+        }
     }
 
     private sealed class TenantFactory(string connection, TimeProvider? clock = null)
@@ -1190,7 +1381,10 @@ public sealed partial class SigningTests : IAsyncLifetime
         public Guid Clinic { get; } = clinic;
         public Guid SecondClinic { get; } = secondClinic;
 
-        public ValueTask DisposeAsync() => Factory.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            return Factory.DisposeAsync();
+        }
     }
 
     private async Task<World> CreateWorld(TimeProvider? clock = null)
@@ -1230,7 +1424,7 @@ public sealed partial class SigningTests : IAsyncLifetime
             new OrganizationLeader(org.Id, adminId)
         );
         await admin.SaveChangesAsync();
-        return new(new TenantFactory(fixture.Connection, clock), clinic, secondClinic);
+        return new World(new TenantFactory(fixture.Connection, clock), clinic, secondClinic);
     }
 
     private static async Task<HttpResponseMessage> Send(
@@ -1252,7 +1446,11 @@ public sealed partial class SigningTests : IAsyncLifetime
     private async Task<HttpClient> Login(World world, string username = "admin", Guid? clinic = null)
     {
         var client = world.Factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", (clinic ?? world.Clinic).ToString());
         using var response = await Send(

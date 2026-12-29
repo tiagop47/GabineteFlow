@@ -43,7 +43,10 @@ internal static class EmailAccountSettings
     {
         var settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         if (!string.IsNullOrWhiteSpace(mode))
+        {
             settings["Communications:Delivery:Mode"] = mode;
+        }
+
         if (account is not null)
         {
             settings["Resend:ApiKey"] = account.ApiKey;
@@ -56,6 +59,7 @@ internal static class EmailAccountSettings
             // Always overwrite so a stored account without a signing secret never inherits the platform secret.
             settings["Resend:WebhookSigningSecret"] = account.WebhookSigningSecret ?? "";
         }
+
         return settings;
     }
 
@@ -67,12 +71,21 @@ internal static class EmailAccountSettings
     )
     {
         if (email is null || email.Count == 0)
+        {
             return sms;
+        }
+
         if (sms is null || sms.Count == 0)
+        {
             return email;
+        }
+
         var merged = new Dictionary<string, string?>(email, StringComparer.OrdinalIgnoreCase);
         foreach (var pair in sms)
+        {
             merged[pair.Key] = pair.Value;
+        }
+
         return merged;
     }
 }

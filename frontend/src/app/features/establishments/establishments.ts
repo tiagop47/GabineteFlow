@@ -10,6 +10,7 @@ import {
 import { ActivatedRoute, Router } from '@angular/router';
 import { Auth, EstablishmentChoice, internalReturn, Session } from '../../core/auth';
 import { errorMessage } from '../../core/errors';
+import { readScreenLockReturn } from '../../core/screen-lock-storage';
 import { Icon } from '../../shared/icon';
 import { UiAlert, UiBadge, UiButton, UiEmptyState, UiSkeleton } from '../../shared/ui/primitives';
 
@@ -44,9 +45,15 @@ export class Establishments {
   });
 
   constructor() {
+    if (this.redirectIfLocked()) return;
     // This page is outside the operational shell: switching destroys the previous views.
     this.auth.clearContext();
     void this.load();
+  }
+  private redirectIfLocked(): boolean {
+    if (!readScreenLockReturn()) return false;
+    void this.router.navigateByUrl('/bloqueado', { replaceUrl: true });
+    return true;
   }
   protected async load(): Promise<void> {
     this.busy.set(true);
@@ -54,6 +61,7 @@ export class Establishments {
     this.error.set('');
     try {
       const items = await this.auth.establishments();
+      if (this.redirectIfLocked()) return;
       this.choices.set(items);
       if (items.length === 1 && items[0].operational !== false) {
         this.busy.set(false);
@@ -72,13 +80,14 @@ export class Establishments {
     }
   }
   protected async select(id: string): Promise<void> {
-    if (this.busy()) return;
+    if (this.busy() || this.redirectIfLocked()) return;
     this.busy.set(true);
     this.pendingAction.set('select');
     this.opening.set(id);
     this.error.set('');
     try {
       await this.auth.selectEstablishment(id);
+      if (this.redirectIfLocked()) return;
       this.session.setDefaultEstablishment(id);
       // Keep the screen that triggered the selection instead of always landing on the dashboard.
       await this.router.navigateByUrl(
@@ -99,6 +108,7 @@ export class Establishments {
   }
   /** Retries the operation that produced the current error (load, select or logout). */
   protected retry(): void {
+    if (this.redirectIfLocked()) return;
     const action = this.recovery;
     this.recovery = null;
     if (action) void action();

@@ -37,11 +37,22 @@
 </div>
 } @else if (pending()) {
 <div class="mb-4 flex flex-wrap items-center gap-3" role="status">
-  <gf-alert tone="warning" class="min-w-0 flex-1"
-    >{{ recoveryNote() || 'Ficou uma venda por confirmar. Repita com a mesma chave para recuperar o
-    registo sem o duplicar.' }}</gf-alert
-  >
+  <gf-alert tone="warning" class="min-w-0 flex-1">
+    {{ recoveryNote() || 'Ficou uma venda por confirmar. Repita com a mesma chave para recuperar o
+    registo sem o duplicar.' }} @if (recoveryMismatch(); as mismatch) {
+    <p class="my-2 wrap-anywhere">
+      Venda encontrada: {{ mismatch.reference }} · {{ euros(mismatch.total) }} · {{
+      methodLabels[mismatch.method] }} · {{ ticketDate(mismatch) }}
+    </p>
+    <p class="m-0">
+      <a routerLink="/vendas/historico" class="font-semibold text-current underline"
+        >Ver no histórico</a
+      >
+    </p>
+    }
+  </gf-alert>
   <div class="flex flex-wrap gap-3">
+    @if (!recoveryMismatch()) {
     <button
       gfButton
       variant="primary"
@@ -50,9 +61,40 @@
     >
       {{ recoveryAction() === 'retrying' ? 'A repetir…' : 'Repetir venda' }}
     </button>
+    }
     <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="recover()">
       {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar' }}
     </button>
+    @if (recoveryMismatch() || recoveryRejectedNotFound()) { @if (confirmingDiscardMismatch()) {
+    <button
+      type="button"
+      gfButton
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="cancelDiscardMismatch()"
+    >
+      Cancelar
+    </button>
+    <button
+      type="button"
+      gfButton
+      variant="danger"
+      [disabled]="busy()"
+      (click)="discardMismatchedAttempt()"
+    >
+      Confirmar descarte
+    </button>
+    } @else {
+    <button
+      type="button"
+      gfButton
+      variant="secondary"
+      [disabled]="busy()"
+      (click)="requestDiscardMismatch()"
+    >
+      Descartar tentativa
+    </button>
+    } }
   </div>
 </div>
 } @if (!paying() && paymentError(); as failure) {

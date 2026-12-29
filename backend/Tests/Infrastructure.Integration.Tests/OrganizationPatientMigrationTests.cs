@@ -11,11 +11,14 @@ public sealed class OrganizationPatientMigrationTests
     private static async Task WithLegacyDatabase(Func<ApplicationDbContext, Task> check)
     {
         var server = TestPostgres.ConnectionString!;
-        var database = "gf_patient_migration_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_pat_mig_" + Guid.NewGuid().ToString("N");
         await using var connection = new NpgsqlConnection(server);
         await connection.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", connection))
+        {
             await create.ExecuteNonQueryAsync();
+        }
+
         try
         {
             var target = new NpgsqlConnectionStringBuilder(server)
@@ -35,8 +38,11 @@ public sealed class OrganizationPatientMigrationTests
         }
         finally
         {
-            if (!database.StartsWith("gf_patient_migration_", StringComparison.Ordinal))
+            if (!database.StartsWith("gabineteflow_test_pat_mig_", StringComparison.Ordinal))
+            {
                 throw new InvalidOperationException();
+            }
+
             await using var drop = new NpgsqlCommand(
                 $"DROP DATABASE \"{database}\" WITH (FORCE)",
                 connection
@@ -62,16 +68,19 @@ public sealed class OrganizationPatientMigrationTests
             """
         );
         if (map)
+        {
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"""
                 INSERT INTO "ClinicOrganizations" ("ClinicId", "OrganizationId") VALUES ({clinic}, {organization});
                 """
             );
+        }
     }
 
     [PostgresFact]
-    public Task Existing_patient_is_backfilled_from_explicit_mapping_without_changing_its_id() =>
-        WithLegacyDatabase(async db =>
+    public Task Existing_patient_is_backfilled_from_explicit_mapping_without_changing_its_id()
+    {
+        return WithLegacyDatabase(async db =>
         {
             var org = Guid.NewGuid();
             var patient = Guid.NewGuid();
@@ -83,13 +92,15 @@ public sealed class OrganizationPatientMigrationTests
             Assert.Equal("123456789", row.TaxNumber);
             Assert.False(db.Database.HasPendingModelChanges());
         });
+    }
 
     [PostgresFact]
-    public Task Missing_ownership_aborts_without_assigning_a_company_or_losing_a_patient() =>
-        WithLegacyDatabase(async db =>
+    public Task Missing_ownership_aborts_without_assigning_a_company_or_losing_a_patient()
+    {
+        return WithLegacyDatabase(async db =>
         {
             var clinic = Guid.NewGuid();
-            await Seed(db, clinic, Guid.NewGuid(), Guid.NewGuid(), map: false);
+            await Seed(db, clinic, Guid.NewGuid(), Guid.NewGuid(), false);
             var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync());
             Assert.Contains("missing ClinicOrganizations", error.MessageText);
             Assert.Equal(
@@ -99,10 +110,12 @@ public sealed class OrganizationPatientMigrationTests
                     .SingleAsync()
             );
         });
+    }
 
     [PostgresFact]
-    public Task Duplicate_normalized_tax_numbers_abort_without_merging_or_deleting_records() =>
-        WithLegacyDatabase(async db =>
+    public Task Duplicate_normalized_tax_numbers_abort_without_merging_or_deleting_records()
+    {
+        return WithLegacyDatabase(async db =>
         {
             var org = Guid.NewGuid();
             await Seed(db, Guid.NewGuid(), org, Guid.NewGuid());
@@ -116,4 +129,5 @@ public sealed class OrganizationPatientMigrationTests
                     .SingleAsync()
             );
         });
+    }
 }

@@ -15,10 +15,12 @@ public sealed class CashClosuresController(ICashRegisterApplicationService servi
     : ControllerBase
 {
     [HttpGet("{date}")]
-    public async Task<ActionResult<BlindCashCloseResult>> Get(string date, CancellationToken ct) =>
-        await service.GetCashClosureAsync(context.ClinicId, date, ct) is { } closure
+    public async Task<ActionResult<BlindCashCloseResult>> Get(string date, CancellationToken ct)
+    {
+        return await service.GetCashClosureAsync(context.ClinicId, date, ct) is { } closure
             ? Ok(closure)
             : NoContent();
+    }
 
     [HttpPost("{date}/reopen")]
     [Authorize(Policy = "Admin")]

@@ -1,9 +1,12 @@
 using GabineteFlow.Admin.Core.Hosting;
 using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
-using GabineteFlow.Hosting;
+using GabineteFlow.Infrastructure.Integrations;
 using GabineteFlow.Infrastructure.Repositories;
+using GabineteFlow.Infrastructure.Services;
 using GabineteFlow.Invoicing;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,39 +36,66 @@ public static class DependencyInjection
         );
         // Ports of the communications module: same database and tenant scope as the rest of the clinic.
         services.AddScoped<ICommunicationsDatabase, CommunicationsDatabase>();
-        services.AddScoped<ICommunicationHealthReader, Integrations.CommunicationHealthReaderAdapter>();
-        services.AddScoped<IPatientContactPreferencesPort, Integrations.PatientContactPreferencesAdapter>();
+        services.AddScoped<ICommunicationHealthReader, CommunicationHealthReaderAdapter>();
+        services.AddScoped<IPatientContactPreferencesPort, PatientContactPreferencesAdapter>();
         services.AddScoped<IInvoicingDatabase, InvoicingDatabase>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
         services.TryAddScoped<ICallerContextAccessor, NullCallerContextAccessor>();
         services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
-        services.AddScoped<ITeamAdministrationService, Services.TeamAdministrationService>();
-        services.AddScoped<IDocumentSigningService, Services.DocumentSigningService>();
-        services.AddScoped<IBilledTeamAgendaFilter, Services.BilledTeamAgendaFilter>();
-        services.AddScoped<IClinicRepository, ClinicRepository>();
-        services.AddScoped<IWorkspaceCatalogRepository>(sp => sp.GetRequiredService<IClinicRepository>());
-        services.AddScoped<IPatientRepository>(sp => sp.GetRequiredService<IClinicRepository>());
-        services.AddScoped<ICashRegisterRepository>(sp => sp.GetRequiredService<IClinicRepository>());
-        services.AddScoped<IClinicalRecordsRepository>(sp => sp.GetRequiredService<IClinicRepository>());
-        services.AddScoped<IReportsRepository>(sp => sp.GetRequiredService<IClinicRepository>());
+        services.AddScoped<IOrganizationEstablishmentService, OrganizationEstablishmentService>();
+        services.AddScoped<ITeamMemberService, TeamMemberService>();
+        services.AddScoped<ITeamAdministrationService, TeamAdministrationService>();
+        services.AddScoped<DocumentTemplateService>();
+        services.AddScoped<IDocumentTemplateService>(sp => sp.GetRequiredService<DocumentTemplateService>());
+        services.AddScoped<ISigningRequestService, SigningRequestService>();
+        services.AddScoped<IStaffPinService, StaffPinService>();
+        services.AddScoped<ISigningSessionService, SigningSessionService>();
+        services.AddScoped<IDocumentSigningService, DocumentSigningService>();
+        services.AddScoped<IBilledTeamAgendaFilter, BilledTeamAgendaFilter>();
+        services.AddScoped<IWorkspaceCatalogRepository, WorkspaceCatalogRepository>();
+        services.AddScoped<IPatientRepository, PatientRepository>();
+        services.AddScoped<IAppointmentRepository, AppointmentRepository>();
+        services.AddScoped<ICashRegisterRepository, CashRegisterRepository>();
+        services.AddScoped<IClinicalRecordsRepository, ClinicalRecordsRepository>();
+        services.AddScoped<IReportsRepository, ReportsRepository>();
+        services.AddScoped<IClinicRepository>(sp => new ClinicRepository(
+            sp.GetRequiredService<IWorkspaceCatalogRepository>(),
+            sp.GetRequiredService<IPatientRepository>(),
+            sp.GetRequiredService<IAppointmentRepository>(),
+            sp.GetRequiredService<ICashRegisterRepository>(),
+            sp.GetRequiredService<IClinicalRecordsRepository>(),
+            sp.GetRequiredService<IReportsRepository>()
+        ));
         services.AddScoped<IXdCustomerLinkRepository, XdCustomerLinkRepository>();
         services.AddScoped<IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<IDatabaseReadiness, DatabaseReadiness>();
         services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();
         services.AddScoped<ISalesRepository, SalesRepository>();
         services.AddScoped<ISessionPacksRepository, SessionPacksRepository>();
-        services.AddScoped<IInstallationBranding, Integrations.InstallationBranding>();
-        services.AddScoped<IInstallationSupportContact, Integrations.InstallationSupportContact>();
+        services.AddScoped<IInstallationBranding, InstallationBranding>();
+        services.AddScoped<IInstallationSupportContact, InstallationSupportContact>();
         services.AddScoped<ICashOpeningRepository, CashOpeningRepository>();
         services.AddScoped<IXdArticleImportRepository, XdArticleImportRepository>();
-        services.AddScoped<Scheduling.Abstractions.ITeamAgendaReader, TeamAgendaReader>();
-        services.AddScoped<Scheduling.Abstractions.AgendaAccessContext>();
-        services.AddScoped<Scheduling.Abstractions.ISlotRepository, SlotRepository>();
-        services.AddScoped<Scheduling.Abstractions.IAvailabilityRepository, AvailabilityRepository>();
+        services.AddScoped<ITeamAgendaReader, TeamAgendaReader>();
+        services.AddScoped<AgendaAccessContext>();
+        services.AddScoped<ISlotRepository, SlotRepository>();
+        services.AddScoped<IAvailabilityRepository, AvailabilityRepository>();
         services.AddScoped<ITodayQueries, TodayQueries>();
         services.AddScoped<IAuthenticationService, AuthenticationService>();
         services.AddScoped<IOnlineBookingRepository, OnlineBookingRepository>();
+        services.AddScoped<IOnlineBookingConfigurationRepository>(sp =>
+            sp.GetRequiredService<IOnlineBookingRepository>()
+        );
+        services.AddScoped<IOnlineBookingPublicCatalogRepository>(sp =>
+            sp.GetRequiredService<IOnlineBookingRepository>()
+        );
+        services.AddScoped<IOnlineBookingRequestsRepository>(sp =>
+            sp.GetRequiredService<IOnlineBookingRepository>()
+        );
+        services.AddScoped<IOnlineBookingPortalRepository>(sp =>
+            sp.GetRequiredService<IOnlineBookingRepository>()
+        );
         services.AddScoped<IOnlineBookingPhotoRepository, OnlineBookingPhotoRepository>();
         services.AddScoped<IPublicNewsRepository, PublicNewsRepository>();
         services.AddScoped<IPatientPrivacyRepository, PatientPrivacyRepository>();
@@ -92,6 +122,6 @@ internal sealed class InvoicingDatabase(ApplicationDbContext context) : IInvoici
 
 internal sealed class NullCallerContextAccessor : ICallerContextAccessor
 {
-    public GabineteFlow.Application.Dtos.EstablishmentExecutionContext? CurrentTenant => null;
+    public EstablishmentExecutionContext? CurrentTenant => null;
     public bool CanAuthorizeClinicalAccess => false;
 }

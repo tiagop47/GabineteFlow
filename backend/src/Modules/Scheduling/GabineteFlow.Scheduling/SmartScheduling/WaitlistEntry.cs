@@ -25,9 +25,15 @@ public sealed class WaitlistEntry : ClinicEntity
         PatientId = Rules.Identifier(patient, "Cliente");
         ServiceId = Rules.Identifier(service, "Serviço");
         if (preferredPractitioner.HasValue)
+        {
             Rules.Identifier(preferredPractitioner.Value, "Profissional");
+        }
+
         if (earliest < now || latest <= earliest || latest - earliest > TimeSpan.FromDays(90))
+        {
             throw new DomainException("Indique um intervalo futuro de disponibilidade até 90 dias.");
+        }
+
         PreferredPractitionerId = preferredPractitioner;
         EarliestStart = earliest.ToUniversalTime();
         LatestEnd = latest.ToUniversalTime();
@@ -63,6 +69,8 @@ public sealed class WaitlistEntry : ClinicEntity
     private void EnsureWaiting()
     {
         if (Status != "Waiting")
+        {
             throw new ConflictException("Esta entrada já foi tratada. Atualize a lista.");
+        }
     }
 }

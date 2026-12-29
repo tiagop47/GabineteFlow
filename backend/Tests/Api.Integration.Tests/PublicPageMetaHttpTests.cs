@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
@@ -151,7 +152,10 @@ public sealed class PublicPageMetaHttpTests
         Assert.DoesNotContain("manifest.webmanifest", html);
         Assert.DoesNotContain("apple-touch-icon", html);
         foreach (var tag in InstallTags)
+        {
             Assert.DoesNotContain(tag, html);
+        }
+
         Assert.DoesNotContain("viewport-fit=cover", html);
         Assert.Contains("content=\"width=device-width, initial-scale=1\"", html);
         Assert.Contains("content=\"#244f46\"", html);
@@ -215,7 +219,7 @@ public sealed class PublicPageMetaHttpTests
         }
         finally
         {
-            Directory.Delete(webRoot.FullName, recursive: true);
+            Directory.Delete(webRoot.FullName, true);
         }
     }
 
@@ -245,7 +249,10 @@ public sealed class PublicPageMetaHttpTests
             {
                 var html = await client.GetStringAsync(path);
                 foreach (var tag in InstallTags)
+                {
                     Assert.Contains(tag, html);
+                }
+
                 Assert.Contains("viewport-fit=cover", html);
                 Assert.Contains("#fffefa", html);
             }
@@ -303,16 +310,14 @@ public sealed class PublicPageMetaHttpTests
                 .Setup(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(target);
             if (mode == "disabled")
+            {
                 booking
                     .Setup(x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()))
                     .ReturnsAsync((PublicHomeContent?)null);
+            }
         }
-        using var factory = Public(
-            root,
-            booking,
-            licensed: mode != "unlicensed",
-            template: new FixedTemplate()
-        );
+
+        using var factory = Public(root, booking, mode != "unlicensed", new FixedTemplate());
         using var client = Client(factory);
 
         using var response = await client.GetAsync($"{prefix}{Slug}");
@@ -345,13 +350,7 @@ public sealed class PublicPageMetaHttpTests
     )
     {
         using var root = new ControllerTests.ControllerFactory();
-        var booking = Repository(
-            root.ClinicId,
-            null,
-            [],
-            pagePublished: pagePublished,
-            bookingEnabled: bookingEnabled
-        );
+        var booking = Repository(root.ClinicId, null, [], pagePublished, bookingEnabled);
         using var factory = Public(root, booking);
         using var client = Client(factory);
 
@@ -388,7 +387,8 @@ public sealed class PublicPageMetaHttpTests
     {
         using var root = new ControllerTests.ControllerFactory();
         var booking = Repository(root.ClinicId, null, []);
-        using var factory = Public(root, booking);
+        var cache = new TestMemoryCache();
+        using var factory = Public(root, booking, memoryCache: cache);
         using var client = Client(factory);
 
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/g/{Slug}")).StatusCode);
@@ -398,6 +398,34 @@ public sealed class PublicPageMetaHttpTests
         booking.Verify(
             x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()),
             Times.Once
+        );
+
+        // Past the 30-second lifetime the page is rendered again and picks up fresh data.
+        cache.UtcNow = cache.UtcNow.AddSeconds(31);
+        booking
+            .Setup(x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+                new PublicHomeContent(
+                    "Clinica Nova",
+                    "Europe/Lisbon",
+                    Intro,
+                    null,
+                    [],
+                    [],
+                    [],
+                    BookingEnabled: true,
+                    HasCoverImage: false
+                )
+            );
+        var refreshed = await client.GetStringAsync($"/g/{Slug}");
+        Assert.Contains("<title>Clinica Nova</title>", refreshed);
+        booking.Verify(
+            x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()),
+            Times.Exactly(2)
+        );
+        booking.Verify(
+            x => x.GetEnabledHomeAsync(root.ClinicId, Slug, It.IsAny<CancellationToken>()),
+            Times.Exactly(2)
         );
     }
 
@@ -410,7 +438,11 @@ public sealed class PublicPageMetaHttpTests
         using var factory = Public(root, booking);
         using var primary = Client(factory);
         using var alternate = factory.CreateClient(
-            new() { BaseAddress = new("https://127.0.0.1:9443"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://127.0.0.1:9443"),
+                AllowAutoRedirect = false,
+            }
         );
 
         foreach (var client in new[] { primary, alternate, primary })
@@ -505,13 +537,18 @@ public sealed class PublicPageMetaHttpTests
         var booking = Repository(root.ClinicId, null, []);
         var failure = new PostgresException("synthetic failure", "ERROR", "ERROR", sqlState);
         if (prefix == "/g/")
+        {
             booking
                 .Setup(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()))
                 .ThrowsAsync(failure);
+        }
         else
+        {
             booking
                 .Setup(x => x.FindEnabledBySlugAsync(Slug, It.IsAny<CancellationToken>()))
                 .ThrowsAsync(failure);
+        }
+
         using var factory = Public(root, booking, template: new FixedTemplate());
         using var client = Client(factory);
 
@@ -524,9 +561,14 @@ public sealed class PublicPageMetaHttpTests
             Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
             Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
             if (expected == HttpStatusCode.ServiceUnavailable)
+            {
                 Assert.Equal("1", Assert.Single(response.Headers.GetValues("Retry-After")));
+            }
             else
+            {
                 Assert.False(response.Headers.Contains("Retry-After"));
+            }
+
             var html = await response.Content.ReadAsStringAsync();
             Assert.Contains("Serviço temporariamente indisponível", html);
             Assert.Contains("Tentar novamente", html);
@@ -574,9 +616,14 @@ public sealed class PublicPageMetaHttpTests
             Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
             Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
             if (expected == HttpStatusCode.ServiceUnavailable)
+            {
                 Assert.Equal("1", Assert.Single(response.Headers.GetValues("Retry-After")));
+            }
             else
+            {
                 Assert.False(response.Headers.Contains("Retry-After"));
+            }
+
             var html = await response.Content.ReadAsStringAsync();
             Assert.Contains("Serviço temporariamente indisponível", html);
             Assert.Contains("Tentar novamente", html);
@@ -609,7 +656,10 @@ public sealed class PublicPageMetaHttpTests
         Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         if (expected == HttpStatusCode.ServiceUnavailable)
+        {
             Assert.Equal("1", Assert.Single(response.Headers.GetValues("Retry-After")));
+        }
+
         Assert.Empty(await response.Content.ReadAsByteArrayAsync());
     }
 
@@ -650,6 +700,7 @@ public sealed class PublicPageMetaHttpTests
             .Setup(x => x.FindPublicPageBySlugAsync(Slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(pagePublished ? target : null);
         if (pagePublished)
+        {
             booking
                 .Setup(x => x.GetEnabledHomeAsync(clinic, Slug, It.IsAny<CancellationToken>()))
                 .ReturnsAsync(
@@ -661,10 +712,11 @@ public sealed class PublicPageMetaHttpTests
                         [],
                         team,
                         [],
-                        BookingEnabled: bookingEnabled,
+                        bookingEnabled,
                         HasCoverImage: hasCover
                     )
                 );
+        }
 
         booking
             .Setup(x => x.FindEnabledBySlugAsync(Slug, It.IsAny<CancellationToken>()))
@@ -700,7 +752,8 @@ public sealed class PublicPageMetaHttpTests
         bool licensed = true,
         IPublicPageTemplate? template = null,
         string? webRoot = null,
-        bool withoutPageMetadata = false
+        bool withoutPageMetadata = false,
+        IMemoryCache? memoryCache = null
     )
     {
         var modules = new Mock<IOrganizationModules>();
@@ -712,7 +765,10 @@ public sealed class PublicPageMetaHttpTests
         return root.WithWebHostBuilder(builder =>
         {
             if (webRoot is not null)
+            {
                 builder.UseWebRoot(webRoot);
+            }
+
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<IOnlineBookingRepository>();
@@ -721,14 +777,18 @@ public sealed class PublicPageMetaHttpTests
                 services.AddSingleton(modules.Object);
                 // The SPA fallback must serve this test's index.html, never a stale local build in wwwroot.
                 if (webRoot is not null)
+                {
                     services.Configure<StaticFileOptions>(options =>
                         options.FileProvider = new PhysicalFileProvider(webRoot)
                     );
+                }
+
                 if (template is not null)
                 {
                     services.RemoveAll<IPublicPageTemplate>();
                     services.AddSingleton(template);
                 }
+
                 if (withoutPageMetadata)
                 {
                     // Still a registered service, so routing accepts it; resolution fails per request.
@@ -737,16 +797,32 @@ public sealed class PublicPageMetaHttpTests
                         throw new InvalidOperationException("synthetic page metadata failure")
                     );
                 }
+                if (memoryCache is not null)
+                {
+                    services.RemoveAll<IMemoryCache>();
+                    services.AddSingleton(memoryCache);
+                }
             });
         });
     }
 
-    private static HttpClient Client(WebApplicationFactory<Program> factory) =>
-        factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false });
+    private static HttpClient Client(WebApplicationFactory<Program> factory)
+    {
+        return factory.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
+        );
+    }
 
     private sealed class FailingTemplate(Exception failure) : IPublicPageTemplate
     {
-        public string Read() => throw failure;
+        public string Read()
+        {
+            throw failure;
+        }
     }
 
     private static readonly string[] InstallTags =
@@ -761,8 +837,9 @@ public sealed class PublicPageMetaHttpTests
 
     private sealed class FixedTemplate : IPublicPageTemplate
     {
-        public string Read() =>
-            """
+        public string Read()
+        {
+            return """
                 <!doctype html><html lang="pt-PT"><head><meta charset="utf-8" />
                 <title>GabineteFlow</title>
                 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -779,5 +856,6 @@ public sealed class PublicPageMetaHttpTests
                 <meta name=apple-mobile-web-app-title content="GabineteFlow">
                 </head><body><gf-root></gf-root><script src="main.js"></script></body></html>
                 """;
+        }
     }
 }

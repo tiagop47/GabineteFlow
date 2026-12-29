@@ -8,8 +8,8 @@ using GabineteFlow.Domain.Exceptions;
 namespace GabineteFlow.Application.Services;
 
 /// <summary>
-/// Articles and the till. Works the same with or without the XD: a sale is local and never writes to the
-/// XD, and it is not a tax document.
+///     Articles and the till. Works the same with or without the XD: a sale is local and never writes to the
+///     XD, and it is not a tax document.
 /// </summary>
 public sealed class SalesService(
     ISalesRepository store,
@@ -17,47 +17,68 @@ public sealed class SalesService(
     TimeProvider clock
 )
 {
-    public Task<IReadOnlyList<ArticleFamilyView>> ListFamiliesAsync(Guid clinic, CancellationToken ct) =>
-        store.ListFamiliesAsync(clinic, ct);
+    public Task<IReadOnlyList<ArticleFamilyView>> ListFamiliesAsync(Guid clinic, CancellationToken ct)
+    {
+        return store.ListFamiliesAsync(clinic, ct);
+    }
 
-    public Task<IReadOnlyList<ArticleView>> ListArticlesAsync(Guid clinic, CancellationToken ct) =>
-        store.ListArticlesAsync(clinic, ct);
+    public Task<IReadOnlyList<ArticleView>> ListArticlesAsync(Guid clinic, CancellationToken ct)
+    {
+        return store.ListArticlesAsync(clinic, ct);
+    }
 
     public Task<ArticleFamilyView> AddFamilyAsync(
         ClinicContext context,
         CreateArticleFamily request,
         CancellationToken ct
-    ) => store.AddFamilyAsync(context, request, ct);
+    )
+    {
+        return store.AddFamilyAsync(context, request, ct);
+    }
 
     public Task<ArticleFamilyView> UpdateFamilyAsync(
         ClinicContext context,
         Guid id,
         UpdateArticleFamily request,
         CancellationToken ct
-    ) => store.UpdateFamilyAsync(context, id, request, ct);
+    )
+    {
+        return store.UpdateFamilyAsync(context, id, request, ct);
+    }
 
-    public Task DeactivateFamilyAsync(ClinicContext context, Guid id, CancellationToken ct) =>
-        store.DeactivateFamilyAsync(context, id, ct);
+    public Task DeactivateFamilyAsync(ClinicContext context, Guid id, CancellationToken ct)
+    {
+        return store.DeactivateFamilyAsync(context, id, ct);
+    }
 
     public Task<ArticleView> AddArticleAsync(
         ClinicContext context,
         CreateArticle request,
         CancellationToken ct
-    ) => store.AddArticleAsync(context, request, ct);
+    )
+    {
+        return store.AddArticleAsync(context, request, ct);
+    }
 
     public Task<ArticleView> UpdateArticleAsync(
         ClinicContext context,
         Guid id,
         UpdateArticle request,
         CancellationToken ct
-    ) => store.UpdateArticleAsync(context, id, request, ct);
+    )
+    {
+        return store.UpdateArticleAsync(context, id, request, ct);
+    }
 
     public Task<ArticleView> SetArticleActiveAsync(
         ClinicContext context,
         Guid id,
         SetArticleActive request,
         CancellationToken ct
-    ) => store.SetArticleActiveAsync(context, id, request, ct);
+    )
+    {
+        return store.SetArticleActiveAsync(context, id, request, ct);
+    }
 
     public async Task<CreatedSale> SellAsync(
         ClinicContext context,
@@ -69,11 +90,15 @@ public sealed class SalesService(
         var key = Rules.Text(idempotencyKey, Sale.MaxIdempotencyKeyLength, "Idempotency-Key");
         var earlier = await store.FindSaleByKeyAsync(context.ClinicId, key, ct);
         if (earlier is not null)
-            return new(Replay(earlier, request), true);
+        {
+            return new CreatedSale(Replay(earlier, request), true);
+        }
 
         var zone = await ClinicZoneAsync(context.ClinicId, ct);
         if (request.PatientId is Guid patient)
+        {
             await store.EnsurePatientAsync(context.ClinicId, patient, ct);
+        }
 
         var items = await store.LoadSaleItemsAsync(context.ClinicId, request.Items, ct);
         var now = clock.GetUtcNow();
@@ -100,15 +125,20 @@ public sealed class SalesService(
         );
 
         if (await store.AddSaleAsync(context, sale, movement, day, ct))
-            return new(await GetSaleAsync(context.ClinicId, sale.Id, ct), false);
+        {
+            return new CreatedSale(await GetSaleAsync(context.ClinicId, sale.Id, ct), false);
+        }
+
         var winner =
             await store.FindSaleByKeyAsync(context.ClinicId, key, ct)
             ?? throw new ConflictException("Não foi possível confirmar a venda. Atualize antes de repetir.");
-        return new(Replay(winner, request), true);
+        return new CreatedSale(Replay(winner, request), true);
     }
 
-    public async Task<SaleView> GetSaleAsync(Guid clinic, Guid id, CancellationToken ct) =>
-        await store.GetSaleAsync(clinic, id, ct) ?? throw new NotFoundException();
+    public async Task<SaleView> GetSaleAsync(Guid clinic, Guid id, CancellationToken ct)
+    {
+        return await store.GetSaleAsync(clinic, id, ct) ?? throw new NotFoundException();
+    }
 
     public async Task<SaleView> GetSaleByKeyAsync(Guid clinic, string key, CancellationToken ct)
     {

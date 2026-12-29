@@ -83,8 +83,9 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
         return (organization, a, b, foreignOrganization, foreign);
     }
 
-    private static OutboxMessage Message(Guid clinic, Guid organization, string eventKey) =>
-        OutboxMessage.Create(
+    private static OutboxMessage Message(Guid clinic, Guid organization, string eventKey)
+    {
+        return OutboxMessage.Create(
             clinic,
             organization,
             "sms",
@@ -94,4 +95,5 @@ public sealed class OutboxIntegrityTests(PostgresFixture fixture) : IClassFixtur
             "Fixture only",
             eventKey
         );
+    }
 }

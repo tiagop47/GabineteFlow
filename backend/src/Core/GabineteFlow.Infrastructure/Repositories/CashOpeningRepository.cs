@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
@@ -25,9 +26,9 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
             .Select(x => new { x.Amount, x.SuggestedAmount })
             .SingleOrDefaultAsync(ct);
         var lastClose = await LastCloseAsync(clinic, today, ct);
-        decimal? suggested = opening is null ? lastClose?.CountedCash : opening.SuggestedAmount;
+        var suggested = opening is null ? lastClose?.CountedCash : opening.SuggestedAmount;
         var manualFloat = opening is null && await HasFloatTodayAsync(clinic, today, zone, ct);
-        return new(
+        return new CashOpeningStatus(
             today,
             opening is not null || manualFloat,
             opening?.Amount,
@@ -55,12 +56,17 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
                 ct
             )
         )
+        {
             throw new ConflictException("O fecho de caixa de hoje já foi feito.");
+        }
+
         if (
             await db.CashOpenings.AnyAsync(x => x.ClinicId == context.ClinicId && x.Date == today, ct)
             || await HasFloatTodayAsync(context.ClinicId, today, zone, ct)
         )
+        {
             throw new ConflictException(AlreadyOpen);
+        }
 
         var lastClose = await LastCloseAsync(context.ClinicId, today, ct);
         var opening = new CashOpening(
@@ -74,6 +80,7 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
         db.CashOpenings.Add(opening);
         // A drawer may start empty: the opening is still recorded, but a movement must be above zero.
         if (amount > 0)
+        {
             db.CashMovements.Add(
                 CashMovement.Create(
                     context.ClinicId,
@@ -86,7 +93,11 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
                     cashDate: today
                 )
             );
-        db.AuditEntries.Add(new(context.ClinicId, context.ActorId, "CashOpening.Created", opening.Id, at));
+        }
+
+        db.AuditEntries.Add(
+            new AuditEntry(context.ClinicId, context.ActorId, "CashOpening.Created", opening.Id, at)
+        );
         try
         {
             await db.SaveChangesAsync(ct);
@@ -98,15 +109,15 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
         }
     }
 
-    private sealed record LastClose(DateOnly Date, decimal CountedCash);
-
-    private Task<LastClose?> LastCloseAsync(Guid clinic, DateOnly today, CancellationToken ct) =>
-        db
+    private Task<LastClose?> LastCloseAsync(Guid clinic, DateOnly today, CancellationToken ct)
+    {
+        return db
             .CashClosures.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Date < today && x.ReopenedAt == null)
             .OrderByDescending(x => x.Date)
             .Select(x => new LastClose(x.Date, x.CountedCash))
             .FirstOrDefaultAsync(ct);
+    }
 
     private Task<bool> HasFloatTodayAsync(
         Guid clinic,
@@ -147,6 +158,10 @@ public sealed class CashOpeningRepository(ApplicationDbContext db) : ICashOpenin
         );
     }
 
-    private static DateTimeOffset StartOf(DateOnly day, TimeZoneInfo zone) =>
-        GabineteFlow.Domain.Rules.LocalDayStartUtc(day, zone);
+    private static DateTimeOffset StartOf(DateOnly day, TimeZoneInfo zone)
+    {
+        return Rules.LocalDayStartUtc(day, zone);
+    }
+
+    private sealed record LastClose(DateOnly Date, decimal CountedCash);
 }

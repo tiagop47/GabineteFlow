@@ -6,6 +6,7 @@ import { ClinicApi } from '../../core/clinic-api';
 import { Patient, Service } from '../../core/models';
 import { BookingEditor } from './booking-editor';
 import { Session } from '../../core/auth';
+import { ReloadProtection } from '../../core/app-update';
 import { ToastService } from '../../shared/ui/toast';
 
 describe('Criar cliente durante uma marcação', () => {
@@ -747,5 +748,59 @@ describe('Criar cliente durante uma marcação', () => {
     expect(show).toHaveBeenCalledWith('Confirme ou feche a marcação pendente antes de sair', {
       duration: 4000,
     });
+  });
+
+  it('bloqueia a atualização da app enquanto o rascunho está sujo e liberta ao destruir', () => {
+    mount(patient, 'practitioner');
+    const protection = TestBed.inject(ReloadProtection);
+    expect(protection.blocked()).toBe(false);
+    fill('expectedPrice', '55');
+    expect(protection.blocked()).toBe(true);
+    fixture.destroy();
+    expect(protection.blocked()).toBe(false);
+  });
+
+  it('bloqueia a atualização da app enquanto existe uma marcação por confirmar', async () => {
+    mount(patient, 'practitioner');
+    const editor = fixture.componentInstance;
+    editor['form'].controls.serviceId.setValue('service');
+    api.book.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+    await editor.submit();
+    editor['form'].reset();
+    fixture.detectChanges();
+    expect(editor['pendingBooking']()).not.toBeNull();
+    expect(TestBed.inject(ReloadProtection).blocked()).toBe(true);
+  });
+
+  it('não emite saved quando a marcação resolve depois de o editor ser destruído', async () => {
+    mount(patient, 'practitioner');
+    const editor = fixture.componentInstance;
+    const saved = vi.spyOn(editor.saved, 'emit');
+    editor['form'].controls.serviceId.setValue('service');
+    const pendingBook = new Subject<unknown>();
+    api.book.mockReturnValueOnce(pendingBook);
+    const submitting = editor.submit();
+    fixture.destroy();
+    pendingBook.next({});
+    pendingBook.complete();
+    await submitting;
+    expect(saved).not.toHaveBeenCalled();
+    expect(editor['pendingBooking']()).toBeNull();
+  });
+
+  it('ignora a resposta de marcação depois de mudar o contexto', async () => {
+    mount(patient, 'practitioner');
+    const editor = fixture.componentInstance;
+    const saved = vi.spyOn(editor.saved, 'emit');
+    editor['form'].controls.serviceId.setValue('service');
+    const pendingBook = new Subject<unknown>();
+    api.book.mockReturnValueOnce(pendingBook);
+    const submitting = editor.submit();
+    TestBed.inject(Session).bumpContextEpoch();
+    pendingBook.error(new HttpErrorResponse({ status: 0 }));
+    await submitting;
+    expect(saved).not.toHaveBeenCalled();
+    expect(editor['pendingBooking']()).toBeNull();
+    expect(editor['error']()).toBe('');
   });
 });

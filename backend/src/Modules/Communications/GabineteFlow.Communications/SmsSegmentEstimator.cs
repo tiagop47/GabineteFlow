@@ -17,6 +17,7 @@ internal static class SmsSegmentEstimator
 {
     private const string BasicAlphabet =
         "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
+
     private const string ExtendedAlphabet = "\f^{}\\[~]|€";
 
     public static SmsEstimate Estimate(string text)
@@ -28,15 +29,24 @@ internal static class SmsSegmentEstimator
         {
             // uSendit documents UCS-2, not UTF-16. A surrogate pair cannot be silently billed as UCS-2.
             if (char.IsSurrogate(character))
+            {
                 throw new DomainException(
                     "O SMS contém caracteres não suportados por UCS-2 (por exemplo, emoji)."
                 );
+            }
+
             if (BasicAlphabet.Contains(character))
+            {
                 gsmUnits++;
+            }
             else if (ExtendedAlphabet.Contains(character))
+            {
                 gsmUnits += 2;
+            }
             else
+            {
                 gsm = false;
+            }
         }
 
         var units = gsm ? gsmUnits : text.Length;
@@ -59,9 +69,11 @@ internal static class SmsSegmentEstimator
                     segments++;
                     used = 0;
                 }
+
                 used += size;
             }
         }
+
         return new SmsEstimate(gsm ? SmsEncoding.Gsm7 : SmsEncoding.Ucs2, units, segments);
     }
 
@@ -71,7 +83,10 @@ internal static class SmsSegmentEstimator
     public static string ToGsm(string? text)
     {
         if (string.IsNullOrEmpty(text))
+        {
             return text ?? "";
+        }
+
         var result = new StringBuilder(text.Length);
         foreach (var character in text)
         {
@@ -85,6 +100,7 @@ internal static class SmsSegmentEstimator
                 result.Append(character);
                 continue;
             }
+
             var basic = character.ToString().Normalize(NormalizationForm.FormD)[0];
             result.Append(
                 char.IsAsciiLetter(basic) ? basic
@@ -96,6 +112,7 @@ internal static class SmsSegmentEstimator
                 : character
             );
         }
+
         return result.ToString();
     }
 }

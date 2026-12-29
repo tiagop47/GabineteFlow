@@ -2,8 +2,10 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Domain.Entities;
 
-/// <summary>Cover image of the public homepage (module OnlineBooking). Visible only while the page itself is
-/// published; the row is kept with Png = null after removal so the version history is preserved.</summary>
+/// <summary>
+///     Cover image of the public homepage (module OnlineBooking). Visible only while the page itself is
+///     published; the row is kept with Png = null after removal so the version history is preserved.
+/// </summary>
 public sealed class OnlineBookingCoverPhoto
 {
     private OnlineBookingCoverPhoto() { }
@@ -20,7 +22,10 @@ public sealed class OnlineBookingCoverPhoto
     public void SetPng(byte[] png)
     {
         if (png is not { Length: > 0 } || png.Length > 163840)
+        {
             throw new DomainException("A imagem de capa preparada excede 160 KiB. Escolha outra imagem.");
+        }
+
         Png = png.ToArray();
         Version++;
     }

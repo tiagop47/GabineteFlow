@@ -15,8 +15,8 @@ namespace GabineteFlow.Infrastructure.Repositories;
 /// <summary>Reception use cases. The API enforces roles; this service also verifies the current company license.</summary>
 public sealed class SmartSchedulingService(
     ApplicationDbContext db,
-    IClinicApplicationService appointments,
-    IClinicRepository repository,
+    IAppointmentApplicationService appointments,
+    IWorkspaceCatalogRepository repository,
     WaitlistMatcher matcher,
     TimeProvider clock,
     IOrganizationModules modules
@@ -26,7 +26,10 @@ public sealed class SmartSchedulingService(
     {
         await LicensedOrganizationAsync(clinic, ct);
         if (page is < 1 or > 10000)
+        {
             throw new DomainException("Página inválida.");
+        }
+
         var query = db.WaitlistEntries.AsNoTracking().Where(e => e.ClinicId == clinic);
         var count = await query.CountAsync(ct);
         var items = await (
@@ -60,7 +63,7 @@ public sealed class SmartSchedulingService(
             .Skip((page - 1) * 30)
             .Take(30)
             .ToListAsync(ct);
-        return new(items, page, 30, count);
+        return new PagedResult<WaitlistEntryView>(items, page, 30, count);
     }
 
     public async Task<CreatedResourceView> AddAsync(
@@ -86,7 +89,10 @@ public sealed class SmartSchedulingService(
                 p.Id == person && p.Active
             )
         )
+        {
             throw new NotFoundException();
+        }
+
         var entry = new WaitlistEntry(
             context.ClinicId,
             organization,
@@ -98,7 +104,10 @@ public sealed class SmartSchedulingService(
             clock.GetUtcNow()
         );
         if (entry.LatestEnd - entry.EarliestStart < TimeSpan.FromMinutes(service.DurationMinutes))
+        {
             throw new DomainException("O intervalo é demasiado curto para o serviço.");
+        }
+
         db.WaitlistEntries.Add(entry);
         Audit(context, "Waitlist.Added", entry.Id);
         try
@@ -109,7 +118,8 @@ public sealed class SmartSchedulingService(
         {
             throw new ConflictException("O cliente já está em espera por este serviço no gabinete.");
         }
-        return new(entry.Id, entry.Version);
+
+        return new CreatedResourceView(entry.Id, entry.Version);
     }
 
     public async Task<IReadOnlyList<VacancyView>> VacanciesAsync(Guid clinic, CancellationToken ct)
@@ -186,6 +196,87 @@ public sealed class SmartSchedulingService(
         return await MatchAsync(vacancy, ct);
     }
 
+    public async Task<CreatedAppointment> ApproveAsync(
+        ClinicContext context,
+        Guid id,
+        ApproveWaitlistSuggestion request,
+        CancellationToken ct
+    )
+    {
+        await LicensedOrganizationAsync(context.ClinicId, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var entry = await LockedEntry(context.ClinicId, id, request.Version, ct);
+        var vacancy = await VacancyAsync(context.ClinicId, request.VacancyId, ct);
+        var suggestion =
+            (await MatchAsync(vacancy, ct)).SingleOrDefault(s => s.EntryId == id)
+            ?? throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
+        request.EnsureMatches(
+            suggestion.StartsAt,
+            suggestion.EndsAt,
+            suggestion.ServiceId,
+            suggestion.PractitionerId,
+            suggestion.EquipmentId
+        );
+        CreatedAppointment result;
+        try
+        {
+            result = await appointments.ScheduleAsync(
+                context,
+                new ScheduleAppointment(
+                    entry.PatientId,
+                    entry.ServiceId,
+                    vacancy.PractitionerId,
+                    suggestion.StartsAt.ToString("O")
+                ),
+                $"waitlist:{entry.Id}",
+                ct
+            );
+        }
+        catch (Exception ex)
+            when (ex is PostgresException { SqlState: "55P03" }
+                || ex is DbUpdateException { InnerException: PostgresException { SqlState: "55P03" } }
+            )
+        {
+            throw new ConflictException(
+                "A agenda está ocupada por outra operação. Atualize e tente novamente."
+            );
+        }
+        catch (Exception ex) when (ex is NotFoundException or DomainException)
+        {
+            throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
+        }
+
+        // Scheduling reads the catalogue again and writes inside this transaction.
+        var booked = result.Appointment;
+        var equipmentId = await db
+            .Appointments.Where(a => a.ClinicId == context.ClinicId && a.Id == booked.Id)
+            .Select(a => a.EquipmentId)
+            .SingleAsync(ct);
+        request.EnsureMatches(
+            booked.StartsAt,
+            booked.EndsAt,
+            booked.ServiceId,
+            booked.PractitionerId,
+            equipmentId
+        );
+        entry.Book(result.Appointment.Id);
+        Audit(context, "Waitlist.Booked", entry.Id);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    public async Task CancelAsync(ClinicContext context, Guid id, int version, CancellationToken ct)
+    {
+        await LicensedOrganizationAsync(context.ClinicId, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var entry = await LockedEntry(context.ClinicId, id, version, ct);
+        entry.Cancel();
+        Audit(context, "Waitlist.Cancelled", id);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
     private async Task<IReadOnlyList<WaitlistSuggestion>> MatchAsync(
         AppointmentVacancy vacancy,
         CancellationToken ct
@@ -228,16 +319,20 @@ public sealed class SmartSchedulingService(
                     a.Status != AppointmentStatus.Cancelled
                     && a.Status != AppointmentStatus.NoShow
                     && (
-                        a.OrganizationId == vacancy.OrganizationId
+                        (
+                            a.OrganizationId == vacancy.OrganizationId
                             && a.PatientId == entry.PatientId
                             && a.StartsAt < end
                             && a.EndsAt > start
-                        || service.EquipmentId != null
+                        )
+                        || (
+                            service.EquipmentId != null
                             && a.ClinicId == clinic
                             && a.EquipmentId == service.EquipmentId
                             && !a.PendingApproval
                             && a.StartsAt < end.AddMinutes(cleanup ?? 0)
                             && a.EquipmentBusyUntilUtc > start
+                        )
                     )
                 )
             orderby entry.RequestedAt, entry.Id
@@ -253,7 +348,7 @@ public sealed class SmartSchedulingService(
             .Take(200)
             .ToListAsync(ct);
         var matches = matcher.FindMatches(
-            new(
+            new SmartSchedulingContext(
                 vacancy.OrganizationId,
                 new HashSet<Guid> { clinic },
                 new HashSet<string> { SmartSchedulingModule.Code }
@@ -267,7 +362,7 @@ public sealed class SmartSchedulingService(
                 c.DurationMinutes,
                 new HashSet<Guid> { clinic },
                 c.Entry.PreferredPractitionerId,
-                [new(c.Entry.EarliestStart, c.Entry.LatestEnd)],
+                [new AvailabilityWindow(c.Entry.EarliestStart, c.Entry.LatestEnd)],
                 c.Entry.RequestedAt
             )),
             clock.GetUtcNow()
@@ -277,7 +372,7 @@ public sealed class SmartSchedulingService(
         {
             var candidate = candidates.Single(c => c.Entry.Id == match.EntryId);
             result.Add(
-                new(
+                new WaitlistSuggestion(
                     match.EntryId,
                     candidate.Entry.Version,
                     candidate.Name,
@@ -290,87 +385,8 @@ public sealed class SmartSchedulingService(
                 )
             );
         }
-        return result;
-    }
 
-    public async Task<CreatedAppointment> ApproveAsync(
-        ClinicContext context,
-        Guid id,
-        ApproveWaitlistSuggestion request,
-        CancellationToken ct
-    )
-    {
-        await LicensedOrganizationAsync(context.ClinicId, ct);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var entry = await LockedEntry(context.ClinicId, id, request.Version, ct);
-        var vacancy = await VacancyAsync(context.ClinicId, request.VacancyId, ct);
-        var suggestion =
-            (await MatchAsync(vacancy, ct)).SingleOrDefault(s => s.EntryId == id)
-            ?? throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
-        request.EnsureMatches(
-            suggestion.StartsAt,
-            suggestion.EndsAt,
-            suggestion.ServiceId,
-            suggestion.PractitionerId,
-            suggestion.EquipmentId
-        );
-        CreatedAppointment result;
-        try
-        {
-            result = await appointments.ScheduleAsync(
-                context,
-                new(
-                    entry.PatientId,
-                    entry.ServiceId,
-                    vacancy.PractitionerId,
-                    suggestion.StartsAt.ToString("O")
-                ),
-                $"waitlist:{entry.Id}",
-                ct
-            );
-        }
-        catch (Exception ex)
-            when (ex is PostgresException { SqlState: "55P03" }
-                || ex is DbUpdateException { InnerException: PostgresException { SqlState: "55P03" } }
-            )
-        {
-            throw new ConflictException(
-                "A agenda está ocupada por outra operação. Atualize e tente novamente."
-            );
-        }
-        catch (Exception ex) when (ex is NotFoundException or DomainException)
-        {
-            throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
-        }
-        // Scheduling reads the catalogue again and writes inside this transaction.
-        var booked = result.Appointment;
-        var equipmentId = await db
-            .Appointments.Where(a => a.ClinicId == context.ClinicId && a.Id == booked.Id)
-            .Select(a => a.EquipmentId)
-            .SingleAsync(ct);
-        request.EnsureMatches(
-            booked.StartsAt,
-            booked.EndsAt,
-            booked.ServiceId,
-            booked.PractitionerId,
-            equipmentId
-        );
-        entry.Book(result.Appointment.Id);
-        Audit(context, "Waitlist.Booked", entry.Id);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
         return result;
-    }
-
-    public async Task CancelAsync(ClinicContext context, Guid id, int version, CancellationToken ct)
-    {
-        await LicensedOrganizationAsync(context.ClinicId, ct);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var entry = await LockedEntry(context.ClinicId, id, version, ct);
-        entry.Cancel();
-        Audit(context, "Waitlist.Cancelled", id);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
     }
 
     private async Task<WaitlistEntry> LockedEntry(Guid clinic, Guid id, int version, CancellationToken ct)
@@ -387,13 +403,20 @@ public sealed class SmartSchedulingService(
                 "A entrada está a ser tratada por outra pessoa. Atualize e tente novamente."
             );
         }
+
         var entry =
             await db.WaitlistEntries.SingleOrDefaultAsync(e => e.ClinicId == clinic && e.Id == id, ct)
             ?? throw new NotFoundException();
         if (entry.Version != version)
+        {
             throw new StaleVersionException();
+        }
+
         if (entry.Status != "Waiting")
+        {
             throw new ConflictException("Esta entrada já foi tratada.");
+        }
+
         return entry;
     }
 
@@ -413,7 +436,10 @@ public sealed class SmartSchedulingService(
                 p.Id == a.PractitionerId && p.Active
             )
         )
+        {
             throw new ConflictException("O horário ou o profissional já não está disponível.");
+        }
+
         if (
             await db.Services.AnyAsync(
                 s => s.ClinicId == clinic && s.Id == a.ServiceId && s.OccupiesPractitioner,
@@ -431,7 +457,10 @@ public sealed class SmartSchedulingService(
                 ct
             )
         )
+        {
             throw new ConflictException("Esta vaga já foi ocupada.");
+        }
+
         if (a.EquipmentId is Guid equipmentId)
         {
             var cleanup = await db
@@ -440,7 +469,10 @@ public sealed class SmartSchedulingService(
                 .Select(e => (int?)e.CleanupMinutes)
                 .SingleOrDefaultAsync(ct);
             if (cleanup is null)
+            {
                 throw new ConflictException("A máquina desta vaga já não está disponível.");
+            }
+
             if (
                 await MachineBookings(clinic)
                     .AnyAsync(
@@ -451,13 +483,24 @@ public sealed class SmartSchedulingService(
                         ct
                     )
             )
+            {
                 throw new ConflictException("Esta vaga já foi ocupada.");
+            }
         }
-        return new(a.OrganizationId, clinic, a.ServiceId, a.PractitionerId, a.StartsAt, a.EndsAt);
+
+        return new AppointmentVacancy(
+            a.OrganizationId,
+            clinic,
+            a.ServiceId,
+            a.PractitionerId,
+            a.StartsAt,
+            a.EndsAt
+        );
     }
 
-    private IQueryable<Appointment> MachineBookings(Guid clinic) =>
-        db.Appointments.Where(a =>
+    private IQueryable<Appointment> MachineBookings(Guid clinic)
+    {
+        return db.Appointments.Where(a =>
             a.ClinicId == clinic
             && !a.PendingApproval
             && (
@@ -466,15 +509,21 @@ public sealed class SmartSchedulingService(
                 || a.Status == AppointmentStatus.Completed
             )
         );
+    }
 
-    private void Audit(ClinicContext context, string action, Guid id) =>
-        db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, id, clock.GetUtcNow()));
+    private void Audit(ClinicContext context, string action, Guid id)
+    {
+        db.AuditEntries.Add(new AuditEntry(context.ClinicId, context.ActorId, action, id, clock.GetUtcNow()));
+    }
 
     private async Task<Guid> LicensedOrganizationAsync(Guid clinic, CancellationToken ct)
     {
         var organization = await repository.GetOrganizationIdAsync(clinic, ct);
         if (!await modules.HasModuleAsync(organization, SmartSchedulingModule.Code, ct))
+        {
             throw new NotFoundException();
+        }
+
         return organization;
     }
 }

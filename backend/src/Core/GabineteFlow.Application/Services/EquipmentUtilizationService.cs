@@ -1,5 +1,6 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain;
 using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Application.Services;
@@ -11,15 +12,20 @@ public sealed class EquipmentUtilizationService(
     TimeProvider clock
 )
 {
-    public Task<EquipmentUtilizationReport> GetAsync(Guid clinicId, string? period, CancellationToken ct) =>
-        GetAsync(clinicId, period, clock.GetUtcNow(), publicEquipmentIds: null, ct);
+    public Task<EquipmentUtilizationReport> GetAsync(Guid clinicId, string? period, CancellationToken ct)
+    {
+        return GetAsync(clinicId, period, clock.GetUtcNow(), null, ct);
+    }
 
     internal Task<EquipmentUtilizationReport> GetForPortalAsync(
         Guid clinicId,
         IReadOnlyList<Guid> publicEquipmentIds,
         DateTimeOffset now,
         CancellationToken ct
-    ) => GetAsync(clinicId, "7d", now, publicEquipmentIds, ct);
+    )
+    {
+        return GetAsync(clinicId, "7d", now, publicEquipmentIds, ct);
+    }
 
     private async Task<EquipmentUtilizationReport> GetAsync(
         Guid clinicId,
@@ -31,7 +37,10 @@ public sealed class EquipmentUtilizationService(
     {
         // Only an omitted parameter selects the default; a supplied blank value is invalid input.
         if (period is not null && string.IsNullOrWhiteSpace(period))
+        {
             throw new DomainException("Período inválido. Use 7d, 30d ou month.");
+        }
+
         var key = period ?? "30d";
         var workspace = await clinicStore.GetWorkspaceAsync(clinicId, ct);
         var zone = TimeZoneInfo.FindSystemTimeZoneById(workspace.TimeZone);
@@ -56,9 +65,11 @@ public sealed class EquipmentUtilizationService(
             publicEquipmentIds,
             ct
         );
-        return new(key, fromDate, toDate, workspace.TimeZone, items);
+        return new EquipmentUtilizationReport(key, fromDate, toDate, workspace.TimeZone, items);
     }
 
-    private static DateTimeOffset ToUtc(DateOnly date, TimeZoneInfo zone) =>
-        GabineteFlow.Domain.Rules.LocalDayStartUtc(date, zone);
+    private static DateTimeOffset ToUtc(DateOnly date, TimeZoneInfo zone)
+    {
+        return Rules.LocalDayStartUtc(date, zone);
+    }
 }

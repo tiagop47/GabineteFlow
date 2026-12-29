@@ -31,7 +31,9 @@ public sealed partial class CommunicationsDispatchTests
             );
             await using var ownedFactory = factory;
             failure.MessageId = reminder.Id;
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+            );
 
             var logger = new RecordingLogger();
             using var worker = NewWorker(factory.Services, clock, logger);
@@ -60,7 +62,10 @@ public sealed partial class CommunicationsDispatchTests
             public bool ShouldFailCommit(DbTransaction transaction)
             {
                 if (!ReferenceEquals(transaction, pendingCommit))
+                {
                     return false;
+                }
+
                 pendingCommit = null;
                 return true;
             }
@@ -82,9 +87,13 @@ public sealed partial class CommunicationsDispatchTests
                 {
                     matchedUpdate = true;
                     if (duringUpdate)
+                    {
                         throw Conflict(sqlState);
+                    }
+
                     pendingCommit = transaction;
                 }
+
                 return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
             }
         }
@@ -100,12 +109,17 @@ public sealed partial class CommunicationsDispatchTests
             )
             {
                 if (update.ShouldFailCommit(transaction))
+                {
                     throw Conflict(sqlState);
+                }
+
                 return base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
             }
         }
 
-        private static PostgresException Conflict(string sqlState) =>
-            new("Injected transaction conflict", "ERROR", "ERROR", sqlState);
+        private static PostgresException Conflict(string sqlState)
+        {
+            return new PostgresException("Injected transaction conflict", "ERROR", "ERROR", sqlState);
+        }
     }
 }

@@ -12,7 +12,7 @@ namespace GabineteFlow.Admin.Core.Services;
 
 public sealed class DockerTelemetryService(
     IConfiguration configuration,
-    IAdminRepository repository,
+    IAdminTelemetryRepository repository,
     ILogger<DockerTelemetryService> logger,
     TimeProvider? clock = null
 ) : IDockerTelemetryService
@@ -81,7 +81,9 @@ public sealed class DockerTelemetryService(
                     var verJson = await verResp.Content.ReadAsStringAsync(cts.Token);
                     using var verDoc = JsonDocument.Parse(verJson);
                     if (verDoc.RootElement.TryGetProperty("Version", out var vProp))
+                    {
                         dockerVersion = vProp.GetString() ?? "Docker Engine";
+                    }
 
                     // Listagem de contentores
                     var listResp = await client.GetAsync("/containers/json?all=true", cts.Token);
@@ -202,7 +204,9 @@ public sealed class DockerTelemetryService(
         {
             var resp = await client.GetAsync($"/containers/{containerId}/stats?stream=false", ct);
             if (!resp.IsSuccessStatusCode)
+            {
                 return (0, 0, 0, 0, 0, 0, 0, 0);
+            }
 
             var json = await resp.Content.ReadAsStringAsync(ct);
             using var doc = JsonDocument.Parse(json);
@@ -214,12 +218,17 @@ public sealed class DockerTelemetryService(
             if (root.TryGetProperty("memory_stats", out var memStats))
             {
                 if (memStats.TryGetProperty("usage", out var u))
+                {
                     memUsage = u.GetInt64();
+                }
+
                 if (memStats.TryGetProperty("limit", out var l))
+                {
                     memLimit = l.GetInt64();
+                }
             }
 
-            var memPct = memLimit > 0 ? Math.Round((memUsage / (double)memLimit) * 100.0, 1) : 0.0;
+            var memPct = memLimit > 0 ? Math.Round(memUsage / (double)memLimit * 100.0, 1) : 0.0;
 
             // CPU
             double cpuPct = 0;
@@ -241,7 +250,7 @@ public sealed class DockerTelemetryService(
 
                 if (sysDelta > 0 && cpuDelta > 0)
                 {
-                    cpuPct = Math.Round((cpuDelta / (double)sysDelta) * onlineCpus * 100.0, 1);
+                    cpuPct = Math.Round(cpuDelta / (double)sysDelta * onlineCpus * 100.0, 1);
                 }
             }
 
@@ -253,9 +262,14 @@ public sealed class DockerTelemetryService(
                 foreach (var iface in nets.EnumerateObject())
                 {
                     if (iface.Value.TryGetProperty("rx_bytes", out var r))
+                    {
                         rx += r.GetInt64();
+                    }
+
                     if (iface.Value.TryGetProperty("tx_bytes", out var t))
+                    {
                         tx += t.GetInt64();
+                    }
                 }
             }
 
@@ -306,7 +320,7 @@ public sealed class DockerTelemetryService(
                 {
                     var sock = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
                     await sock.ConnectAsync(new UnixDomainSocketEndPoint(unixSocket), ct);
-                    return new NetworkStream(sock, ownsSocket: true);
+                    return new NetworkStream(sock, true);
                 },
             };
             return (
@@ -361,7 +375,10 @@ public sealed class DockerTelemetryService(
             var ar = tcp.BeginConnect(host, port, null, null);
             var success = ar.AsyncWaitHandle.WaitOne(TimeSpan.FromMilliseconds(250));
             if (!success)
+            {
                 return false;
+            }
+
             tcp.EndConnect(ar);
             return true;
         }
@@ -386,13 +403,17 @@ public sealed class DockerTelemetryService(
                     {
                         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                         if (parts.Length > 1 && long.TryParse(parts[1], out var val))
+                        {
                             totalKb = val;
+                        }
                     }
                     else if (line.StartsWith("MemAvailable:", StringComparison.OrdinalIgnoreCase))
                     {
                         var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                         if (parts.Length > 1 && long.TryParse(parts[1], out var val))
+                        {
                             availKb = val;
+                        }
                     }
                 }
 
@@ -400,7 +421,7 @@ public sealed class DockerTelemetryService(
                 {
                     var totalGb = Math.Round(totalKb / 1024.0 / 1024.0, 1);
                     var usedGb = Math.Round((totalKb - availKb) / 1024.0 / 1024.0, 1);
-                    var pct = Math.Round((usedGb / totalGb) * 100.0, 1);
+                    var pct = Math.Round(usedGb / totalGb * 100.0, 1);
                     return (totalGb, usedGb, pct);
                 }
             }
@@ -413,7 +434,7 @@ public sealed class DockerTelemetryService(
         var usedBytes = gcInfo.MemoryLoadBytes;
         var tGb = Math.Max(1.0, Math.Round(totalBytes / 1024.0 / 1024.0 / 1024.0, 1));
         var uGb = Math.Round(usedBytes / 1024.0 / 1024.0 / 1024.0, 2);
-        return (tGb, uGb, Math.Round((uGb / tGb) * 100.0, 1));
+        return (tGb, uGb, Math.Round(uGb / tGb * 100.0, 1));
     }
 
     private static (double TotalGb, double FreeGb, double UsedGb, double Percent) GetHostDiskMetrics()
@@ -432,7 +453,7 @@ public sealed class DockerTelemetryService(
         var freeGb = Math.Round(mainDrive.AvailableFreeSpace / 1024.0 / 1024.0 / 1024.0, 1);
         var usedGb = Math.Round(totalGb - freeGb, 1);
 
-        var pct = totalGb > 0 ? Math.Round((usedGb / totalGb) * 100.0, 1) : 0;
+        var pct = totalGb > 0 ? Math.Round(usedGb / totalGb * 100.0, 1) : 0;
 
         return (totalGb, freeGb, usedGb, pct);
     }

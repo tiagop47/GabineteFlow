@@ -20,11 +20,12 @@ public sealed class BirthdayEvidenceDowngradeTests
     public Task Downgrade_is_refused_while_a_submitted_birthday_could_be_sent_again(
         int status,
         bool? submissionStarted
-    ) =>
-        WithBirthday(
+    )
+    {
+        return WithBirthday(
             status,
             submissionStarted,
-            anySubmissionStarted: true,
+            true,
             async db =>
             {
                 var error = await Assert.ThrowsAsync<PostgresException>(() =>
@@ -39,6 +40,7 @@ public sealed class BirthdayEvidenceDowngradeTests
                 Assert.True(evidence);
             }
         );
+    }
 
     [PostgresTheory]
     [InlineData(3, false, false)]
@@ -48,8 +50,9 @@ public sealed class BirthdayEvidenceDowngradeTests
         int status,
         bool submissionStarted,
         bool anySubmissionStarted
-    ) =>
-        WithBirthday(
+    )
+    {
+        return WithBirthday(
             status,
             submissionStarted,
             anySubmissionStarted,
@@ -63,6 +66,7 @@ public sealed class BirthdayEvidenceDowngradeTests
                 );
             }
         );
+    }
 
     private static async Task WithBirthday(
         int status,
@@ -71,11 +75,16 @@ public sealed class BirthdayEvidenceDowngradeTests
         Func<ApplicationDbContext, Task> check
     )
     {
-        var database = "gf_birthday_evidence_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_bday_evid_" + Guid.NewGuid().ToString("N");
+        var created = false;
         await using var server = new NpgsqlConnection(TestPostgres.ConnectionString);
         await server.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", server))
+        {
             await create.ExecuteNonQueryAsync();
+            created = true;
+        }
+
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(TestPostgres.ConnectionString)
@@ -92,8 +101,14 @@ public sealed class BirthdayEvidenceDowngradeTests
         }
         finally
         {
-            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", server);
-            await drop.ExecuteNonQueryAsync();
+            if (created && database.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+            {
+                await using var drop = new NpgsqlCommand(
+                    $"DROP DATABASE \"{database}\" WITH (FORCE)",
+                    server
+                );
+                await drop.ExecuteNonQueryAsync();
+            }
         }
     }
 
@@ -107,7 +122,7 @@ public sealed class BirthdayEvidenceDowngradeTests
         var organization = Guid.NewGuid();
         var clinic = new Clinic(Guid.NewGuid(), "Downgrade fixture");
         db.Clinics.Add(clinic);
-        db.ClinicOrganizations.Add(new(clinic.Id, organization));
+        db.ClinicOrganizations.Add(new ClinicOrganization(clinic.Id, organization));
         var message = OutboxMessage.Create(
             clinic.Id,
             organization,
@@ -117,7 +132,7 @@ public sealed class BirthdayEvidenceDowngradeTests
             null,
             "Fixture only",
             Guid.NewGuid().ToString(),
-            messageType: BirthdaySchedule.MessageType
+            BirthdaySchedule.MessageType
         );
         var entry = db.Set<OutboxMessage>().Add(message);
         entry.Property(x => x.Status).CurrentValue = status;

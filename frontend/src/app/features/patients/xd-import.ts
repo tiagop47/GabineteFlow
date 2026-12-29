@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  effect,
   inject,
   output,
   signal,
@@ -14,10 +15,12 @@ import {
   debounceTime,
   distinctUntilChanged,
   firstValueFrom,
+  map,
   of,
   switchMap,
 } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
+import { Session } from '../../core/auth';
 import { Patient, XdCustomer } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
@@ -31,6 +34,10 @@ export class XdImport {
   readonly closed = output<void>();
   readonly saved = output<Patient>();
   private readonly api = inject(ClinicApi);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly session = inject(Session);
+  private importSeq = 0;
+  private resultsEpoch = this.session.contextEpoch();
   protected readonly query = new FormControl('', { nonNullable: true });
   protected readonly customers = signal<XdCustomer[]>([]);
   protected readonly selected = signal<XdCustomer | null>(null);
@@ -40,29 +47,48 @@ export class XdImport {
   protected readonly error = signal('');
   protected readonly confirmDiscard = signal(false);
   constructor() {
+    let lastContextEpoch = this.session.contextEpoch();
+    effect(() => {
+      const epoch = this.session.contextEpoch();
+      if (epoch === lastContextEpoch) return;
+      lastContextEpoch = epoch;
+      this.customers.set([]);
+      this.selected.set(null);
+      this.loading.set(false);
+      this.searched.set(false);
+      this.error.set('');
+      this.resultsEpoch = this.session.contextEpoch();
+    });
     this.query.valueChanges
       .pipe(
         debounceTime(300),
         distinctUntilChanged(),
         switchMap((query) => {
+          const epoch = this.session.contextEpoch();
           this.error.set('');
           this.selected.set(null);
           this.searched.set(query.trim().length >= 2);
           if (query.trim().length < 2) {
             this.loading.set(false);
-            return of([]);
+            return of({ epoch, customers: [] as XdCustomer[] });
           }
           this.loading.set(true);
           return this.api.xdCustomers(query.trim()).pipe(
             catchError((error) => {
-              this.error.set(errorMessage(error));
-              return of([]);
+              if (this.isActiveContext(epoch)) this.error.set(errorMessage(error));
+              return of([] as XdCustomer[]);
             }),
+            map((customers) => ({ epoch, customers })),
           );
         }),
-        takeUntilDestroyed(inject(DestroyRef)),
+        takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((customers) => {
+      .subscribe(({ epoch, customers }) => {
+        if (!this.isActiveContext(epoch)) {
+          this.loading.set(false);
+          return;
+        }
+        this.resultsEpoch = epoch;
         this.customers.set(customers);
         this.loading.set(false);
       });
@@ -81,17 +107,25 @@ export class XdImport {
     this.closed.emit();
   }
 
+  private isActiveContext(epoch: number): boolean {
+    return !this.destroyRef.destroyed && this.session.contextEpoch() === epoch;
+  }
+
   async import(): Promise<void> {
+    if (this.resultsEpoch !== this.session.contextEpoch()) return;
     const selected = this.selected();
     if (!selected || this.busy()) return;
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.importSeq;
     this.busy.set(true);
     this.error.set('');
     try {
-      this.saved.emit(await firstValueFrom(this.api.importPatient(selected.id)));
+      const patient = await firstValueFrom(this.api.importPatient(selected.id));
+      if (this.isActiveContext(epoch)) this.saved.emit(patient);
     } catch (error) {
-      this.error.set(errorMessage(error));
+      if (this.isActiveContext(epoch)) this.error.set(errorMessage(error));
     } finally {
-      this.busy.set(false);
+      if (!this.destroyRef.destroyed && seq === this.importSeq) this.busy.set(false);
     }
   }
 }
