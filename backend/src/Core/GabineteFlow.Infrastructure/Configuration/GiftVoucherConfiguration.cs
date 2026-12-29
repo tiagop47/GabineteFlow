@@ -65,10 +65,7 @@ public sealed class GiftVoucherLedgerEntryConfiguration : IEntityTypeConfigurati
         builder.HasIndex(x => new { x.ClinicId, x.IdempotencyKey }).IsUnique();
         builder.ToTable(t =>
         {
-            t.HasCheckConstraint(
-                "gift_voucher_ledger_kind",
-                "\"Kind\" IN ('Issue','Redeem','Void')"
-            );
+            t.HasCheckConstraint("gift_voucher_ledger_kind", "\"Kind\" IN ('Issue','Redeem','Void')");
             t.HasCheckConstraint("gift_voucher_ledger_delta", "\"Delta\" <> 0");
             t.HasCheckConstraint("gift_voucher_ledger_balance", "\"BalanceAfter\" >= 0");
         });
