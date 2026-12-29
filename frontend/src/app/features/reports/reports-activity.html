@@ -138,9 +138,7 @@
             <td class="num font-semibold" data-label="Faturação concluída">
               {{ euros(p.completedRevenue) }}
             </td>
-            <td class="num" data-label="Faturação prevista">
-              {{ euros(p.expectedRevenue) }}
-            </td>
+            <td class="num" data-label="Faturação prevista">{{ euros(p.expectedRevenue) }}</td>
             <td class="num" data-label="% da clínica">
               {{ act.totalCompletedRevenue > 0 ? ((p.completedRevenue / act.totalCompletedRevenue) *
               100 | number: '1.1-1') : '0.0' }}%
@@ -180,11 +178,7 @@
               {{ euros(s.completedRevenue) }}
             </td>
             <td class="num" data-label="Preço médio praticado">
-              {{
-                euros(
-                  s.completedAppointments > 0 ? s.completedRevenue / s.completedAppointments : 0,
-                )
-              }}
+              {{ averagePrice(s.completedRevenue, s.completedAppointments) }}
             </td>
           </tr>
           } @empty {

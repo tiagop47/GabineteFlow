@@ -91,9 +91,7 @@ describe('XdImport pesquisa', () => {
   it('mostra o erro da pesquisa e limpa o estado de carregamento', async () => {
     vi.useFakeTimers();
     const xdCustomers = vi.fn(() =>
-      throwError(
-        () => new HttpErrorResponse({ status: 503, error: { code: 'XdUnavailable' } }),
-      ),
+      throwError(() => new HttpErrorResponse({ status: 503, error: { code: 'XdUnavailable' } })),
     );
     const fixture = create({ xdCustomers, importPatient: vi.fn() });
     const component = fixture.componentInstance;

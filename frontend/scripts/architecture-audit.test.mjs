@@ -64,11 +64,7 @@ const listSources = async (dir) => {
   for (const entry of entries) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) files.push(...(await listSources(path)));
-    else if (
-      entry.isFile() &&
-      entry.name.endsWith('.ts') &&
-      !entry.name.endsWith('.spec.ts')
-    ) {
+    else if (entry.isFile() && entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts')) {
       files.push(path);
     }
   }
