@@ -477,9 +477,7 @@ export class PatientDetail {
 
   private isActivePatient(targetId: string, epoch: number): boolean {
     return (
-      !this.destroyRef.destroyed &&
-      this.id() === targetId &&
-      this.session.contextEpoch() === epoch
+      !this.destroyRef.destroyed && this.id() === targetId && this.session.contextEpoch() === epoch
     );
   }
 
