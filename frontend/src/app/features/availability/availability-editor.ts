@@ -256,6 +256,7 @@ export class AvailabilityEditor {
   }
   protected normalizeEndTime(index: number): void {
     const row = this.rows()[index];
+    if (!row) return;
     const value = row.end.trim();
     let normalized = value;
     if (/^\d{1,2}$/.test(value)) {

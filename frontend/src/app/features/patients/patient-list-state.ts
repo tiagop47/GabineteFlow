@@ -14,4 +14,8 @@ export class PatientListState {
     source: this.context,
     computation: () => ({ query: '', page: 1 }),
   });
+
+  constructor() {
+    this.session.onContextCleared(() => this.request.set({ query: '', page: 1 }));
+  }
 }
