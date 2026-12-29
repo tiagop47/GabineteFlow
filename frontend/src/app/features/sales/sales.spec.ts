@@ -1245,7 +1245,7 @@ describe('Sales', () => {
     },
   );
 
-  it('desbloqueia o POS por descarte quando a repetição é recusada por caixa fechado', async () => {
+  it('não oferece descarte quando a repetição é recusada por caixa fechado', async () => {
     const attempt = storeSale();
     api.sell.mockReturnValue(
       throwError(
@@ -1264,23 +1264,38 @@ describe('Sales', () => {
     await page.finish();
     fixture.detectChanges();
 
+    // A 409 lookup 404 only rules out this retry: the first request may still commit.
     expect(api.sell).toHaveBeenCalledExactlyOnceWith(attempt.body, attempt.key);
     expect(api.saleByKey).toHaveBeenCalledExactlyOnceWith(attempt.key);
     expect(page.pending()).not.toBeNull();
     expect(page.paymentError()).toContain('O fecho de caixa de hoje já foi feito.');
-    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(page.recoveryRejectedNotFound()).toBe(false);
+    expect(page.frozen()).toBe(true);
     expect(saleButton(root, 'Repetir venda')).toBeDefined();
+    expect(saleButton(root, 'Descartar tentativa')).toBeUndefined();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBe(JSON.stringify(attempt));
+  });
+
+  it('esconde o descarte quando uma verificação posterior da mesma chave fica incerta', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(page.recoveryRejectedNotFound()).toBe(true);
     expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
 
-    saleButton(root, 'Descartar tentativa')!.click();
-    fixture.detectChanges();
-    saleButton(root, 'Confirmar descarte')!.click();
+    api.saleByKey.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    saleButton(root, 'Verificar')!.click();
+    await settle(fixture);
     fixture.detectChanges();
 
-    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
-    expect(page.pending()).toBeNull();
-    expect(page.frozen()).toBe(false);
-    expect(api.sell).toHaveBeenCalledTimes(1);
+    expect(page.recoveryRejectedNotFound()).toBe(false);
+    expect(saleButton(root, 'Descartar tentativa')).toBeUndefined();
+    expect(page.pending()).not.toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey)).not.toBeNull();
   });
 
   it('verifica uma entrada ilegível pela chave recuperável e só liberta após encontrar a venda', async () => {

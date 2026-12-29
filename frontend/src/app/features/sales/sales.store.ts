@@ -500,6 +500,7 @@ export class SalesStore {
     if (this.busy()) return;
     this.busy.set(true);
     this.paymentError.set('');
+    this.recoveryRejectedNotFound.set(false);
     this.recoveryAction.set('verifying');
     try {
       await this.verify();
@@ -655,12 +656,13 @@ export class SalesStore {
       const message = errorMessage(error);
       await this.verify(
         cashDayClosed ? message : `Não foi possível confirmar o registo da venda. ${message}`,
-        true,
+        !retry,
       );
       return;
     }
     if (retry && rejected) {
-      await this.verify(errorMessage(error), true);
+      // A rejection can rule out this request only. A previous request may still commit.
+      this.paymentError.set(errorMessage(error));
       return;
     }
     this.paymentError.set(
@@ -735,7 +737,9 @@ export class SalesStore {
       error instanceof HttpErrorResponse && error.status === 404
         ? this.recoveryUnreadable()
           ? 'A venda ainda não foi encontrada. Verifique novamente ou contacte o suporte com a referência.'
-          : 'A venda ainda não foi encontrada. Repita com a mesma chave.'
+          : this.recoveryRejectedNotFound()
+            ? 'A venda ainda não foi encontrada. Repita com a mesma chave. Como o servidor recusou o primeiro envio, também pode descartar a tentativa.'
+            : 'A venda ainda não foi encontrada. Repita com a mesma chave.'
         : 'Não foi possível verificar a venda anterior. Tente verificar novamente.',
     );
   }
