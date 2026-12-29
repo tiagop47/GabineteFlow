@@ -108,6 +108,8 @@ export class OnlineBookingSettingsPage implements OnInit {
   private settingsLoadSeq = 0;
   private profileLoadSeq = 0;
   private readinessLoadSeq = 0;
+  private profileSaveSeq = 0;
+  private settingsSaveSeq = 0;
 
   protected readonly tabs = ONLINE_BOOKING_TABS;
   protected readonly activeTab = signal<OnlineBookingTab>(
@@ -433,6 +435,14 @@ export class OnlineBookingSettingsPage implements OnInit {
     } catch {
       if (!this.isCurrentLoad(seq, epoch, this.equipmentLoadSeq)) return;
       this.equipmentStates.set('error');
+    } finally {
+      if (
+        !this.destroyed &&
+        seq === this.equipmentLoadSeq &&
+        this.equipmentStates() === 'loading'
+      ) {
+        this.equipmentStates.set('error');
+      }
     }
   }
 
@@ -605,7 +615,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.settingsLoaded.set(false);
       this.error.set(errorMessage(error));
     } finally {
-      if (this.isCurrentLoad(seq, epoch, this.settingsLoadSeq)) this.loading.set(false);
+      if (!this.destroyed && seq === this.settingsLoadSeq) this.loading.set(false);
     }
   }
 
@@ -629,7 +639,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.profileLoaded.set(false);
       this.profileError.set(errorMessage(error));
     } finally {
-      if (this.isCurrentLoad(seq, epoch, this.profileLoadSeq)) this.profileLoading.set(false);
+      if (!this.destroyed && seq === this.profileLoadSeq) this.profileLoading.set(false);
     }
   }
 
@@ -703,6 +713,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   private async performProfileSave(): Promise<void> {
     if (!this.absorbDraftHighlight()) return;
     const epoch = this.session.contextEpoch();
+    const seq = ++this.profileSaveSeq;
     this.profileSaving.set(true);
     this.profileError.set(null);
     this.profileNotice.set(null);
@@ -721,7 +732,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       }
       this.profileError.set(errorMessage(error));
     } finally {
-      if (this.isActiveContext(epoch)) this.profileSaving.set(false);
+      if (!this.destroyed && seq === this.profileSaveSeq) this.profileSaving.set(false);
     }
   }
 
@@ -805,6 +816,14 @@ export class OnlineBookingSettingsPage implements OnInit {
       if (!this.isCurrentLoad(seq, epoch, this.readinessLoadSeq)) return;
       this.readiness.set(null);
       this.readinessState.set('error');
+    } finally {
+      if (
+        !this.destroyed &&
+        seq === this.readinessLoadSeq &&
+        this.readinessState() === 'loading'
+      ) {
+        this.readinessState.set('error');
+      }
     }
   }
 
@@ -894,6 +913,7 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   private async performSettingsSave(): Promise<void> {
     const epoch = this.session.contextEpoch();
+    const seq = ++this.settingsSaveSeq;
     this.saving.set(true);
     this.error.set(null);
     this.settingsStale.set(false);
@@ -932,7 +952,7 @@ export class OnlineBookingSettingsPage implements OnInit {
       }
       this.error.set(errorMessage(error));
     } finally {
-      if (this.isActiveContext(epoch)) this.saving.set(false);
+      if (!this.destroyed && seq === this.settingsSaveSeq) this.saving.set(false);
     }
   }
 }

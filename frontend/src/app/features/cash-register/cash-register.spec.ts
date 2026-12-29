@@ -443,6 +443,33 @@ describe('Cash register availability', () => {
     },
   );
 
+  it('recusa repetir um movimento pendente de outro gabinete sem chamar a API', async () => {
+    const recovery = movementRecovery();
+    const body = {
+      type: 'Expense',
+      amount: 12,
+      description: 'Material',
+      method: 'Cash',
+    } as const;
+    recovery.save('op-1', 'clinic-1', { key: 'journal-key', body });
+    const { fixture, page } = await recoveredPage();
+
+    TestBed.inject(Session).selectEstablishment('clinic-2');
+    await fixture.componentInstance['retryPendingMovement']();
+    fixture.detectChanges();
+
+    expect(api.addCashMovement).not.toHaveBeenCalled();
+    expect(fixture.componentInstance['recoveryError']()).toBe(
+      'Volte ao gabinete do movimento anterior para recuperar o registo.',
+    );
+    expect(page.textContent).toContain('Volte ao gabinete do movimento anterior');
+    expect(fixture.componentInstance['pendingMovement']()).toEqual({
+      key: 'journal-key',
+      body,
+    });
+    expect(recovery.read('op-1', 'clinic-1')).toEqual({ key: 'journal-key', body });
+  });
+
   it('blocks both entry buttons for unreadable recovery until discard is confirmed', async () => {
     const recovery = movementRecovery();
     sessionStorage.setItem('gabineteflow.cash-movement-recovery.v1:op-1:clinic-1', '{');

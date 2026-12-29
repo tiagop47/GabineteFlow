@@ -14,6 +14,7 @@ import {
   debounceTime,
   distinctUntilChanged,
   firstValueFrom,
+  map,
   of,
   switchMap,
 } from 'rxjs';
@@ -34,6 +35,7 @@ export class XdImport {
   private readonly api = inject(ClinicApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly session = inject(Session);
+  private importSeq = 0;
   protected readonly query = new FormControl('', { nonNullable: true });
   protected readonly customers = signal<XdCustomer[]>([]);
   protected readonly selected = signal<XdCustomer | null>(null);
@@ -48,24 +50,27 @@ export class XdImport {
         debounceTime(300),
         distinctUntilChanged(),
         switchMap((query) => {
+          const epoch = this.session.contextEpoch();
           this.error.set('');
           this.selected.set(null);
           this.searched.set(query.trim().length >= 2);
           if (query.trim().length < 2) {
             this.loading.set(false);
-            return of([]);
+            return of({ epoch, customers: [] as XdCustomer[] });
           }
           this.loading.set(true);
           return this.api.xdCustomers(query.trim()).pipe(
             catchError((error) => {
-              this.error.set(errorMessage(error));
-              return of([]);
+              if (this.isActiveContext(epoch)) this.error.set(errorMessage(error));
+              return of([] as XdCustomer[]);
             }),
+            map((customers) => ({ epoch, customers })),
           );
         }),
         takeUntilDestroyed(this.destroyRef),
       )
-      .subscribe((customers) => {
+      .subscribe(({ epoch, customers }) => {
+        if (!this.isActiveContext(epoch)) return;
         this.customers.set(customers);
         this.loading.set(false);
       });
@@ -92,6 +97,7 @@ export class XdImport {
     const selected = this.selected();
     if (!selected || this.busy()) return;
     const epoch = this.session.contextEpoch();
+    const seq = ++this.importSeq;
     this.busy.set(true);
     this.error.set('');
     try {
@@ -100,7 +106,7 @@ export class XdImport {
     } catch (error) {
       if (this.isActiveContext(epoch)) this.error.set(errorMessage(error));
     } finally {
-      if (this.isActiveContext(epoch)) this.busy.set(false);
+      if (!this.destroyRef.destroyed && seq === this.importSeq) this.busy.set(false);
     }
   }
 }

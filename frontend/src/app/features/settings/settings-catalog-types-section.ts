@@ -41,6 +41,7 @@ export class SettingsCatalogTypesSection {
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly session = inject(Session);
+  private typeOpSeq = 0;
 
   protected readonly notice = signal('');
   protected readonly actionError = signal('');
@@ -117,6 +118,7 @@ export class SettingsCatalogTypesSection {
 
   protected async toggleTypeActive(type: CatalogType): Promise<void> {
     if (this.savingType() || this.togglingTypeId()) return;
+    const seq = ++this.typeOpSeq;
     this.savingType.set(true);
     this.togglingTypeId.set(type.id);
     this.actionError.set('');
@@ -139,7 +141,7 @@ export class SettingsCatalogTypesSection {
     } catch (error) {
       if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      if (this.isActiveContext(epoch)) {
+      if (!this.destroyRef.destroyed && seq === this.typeOpSeq) {
         this.togglingTypeId.set(null);
         this.savingType.set(false);
       }
@@ -167,6 +169,7 @@ export class SettingsCatalogTypesSection {
   protected async saveType(): Promise<void> {
     this.typeForm.markAllAsTouched();
     if (this.typeForm.invalid || this.savingType()) return;
+    const seq = ++this.typeOpSeq;
     this.savingType.set(true);
     this.actionError.set('');
     this.actionErrorRef.set(null);
@@ -186,12 +189,13 @@ export class SettingsCatalogTypesSection {
     } catch (error) {
       if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      if (this.isActiveContext(epoch)) this.savingType.set(false);
+      if (!this.destroyRef.destroyed && seq === this.typeOpSeq) this.savingType.set(false);
     }
   }
 
   protected async createPresetType(kind: CatalogType['kind'], name: string): Promise<void> {
     if (this.savingType()) return;
+    const seq = ++this.typeOpSeq;
     this.savingType.set(true);
     this.actionError.set('');
     this.actionErrorRef.set(null);
@@ -205,7 +209,7 @@ export class SettingsCatalogTypesSection {
     } catch (error) {
       if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      if (this.isActiveContext(epoch)) this.savingType.set(false);
+      if (!this.destroyRef.destroyed && seq === this.typeOpSeq) this.savingType.set(false);
     }
   }
 

@@ -131,6 +131,7 @@ export class BookingEditor implements OnInit {
     return person ? `${when} · ${person.name}` : when;
   });
   protected readonly pendingBooking = signal<{ key: string; body: Booking } | null>(null);
+  private bookingSeq = 0;
 
   constructor() {
     inject(ReloadProtection).register(() => this.hasUnsavedChanges(), this.destroyRef);
@@ -349,6 +350,7 @@ export class BookingEditor implements OnInit {
 
   private async sendBooking(attempt: { key: string; body: Booking }): Promise<void> {
     const epoch = this.session.contextEpoch();
+    const seq = ++this.bookingSeq;
     this.busy.set(true);
     this.error.set('');
     try {
@@ -360,7 +362,7 @@ export class BookingEditor implements OnInit {
       if (!this.isActiveContext(epoch)) return;
       this.handleBookingError(attempt, error);
     } finally {
-      if (this.isActiveContext(epoch)) this.busy.set(false);
+      if (!this.destroyRef.destroyed && seq === this.bookingSeq) this.busy.set(false);
     }
   }
 
