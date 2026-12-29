@@ -680,6 +680,46 @@ describe('Agenda Inteligente com aprovação humana', () => {
     )!;
     expect(emptyForm.textContent).toContain('Ainda não existem serviços ativos');
   });
+
+  it('passa a «Prazo terminado» quando o latestEnd de um pedido em espera é atingido', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(new Date('2030-01-07T10:00:00Z'));
+    try {
+      const entry: WaitlistEntry = {
+        id: 'w-expiring',
+        patientId: 'p1',
+        patientName: 'Inês Costa',
+        patientPhone: null,
+        serviceId: 's1',
+        serviceName: 'Marcação',
+        preferredPractitionerId: null,
+        earliestStart: '2030-01-07T09:00:00Z',
+        latestEnd: '2030-01-07T10:00:05Z',
+        requestedAt: '2030-01-06T10:00:00Z',
+        status: 'Waiting',
+        version: 1,
+        appointmentId: null,
+      };
+      api.list.mockReturnValue(of({ items: [entry], page: 1, totalPages: 1 }));
+      const fixture = TestBed.createComponent(SmartScheduling);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const component = fixture.componentInstance;
+      expect(component['state'](entry)).toBe('Em espera');
+      expect((fixture.nativeElement as HTMLElement).textContent).toContain('Em espera');
+
+      vi.advanceTimersByTime(6_000);
+      fixture.detectChanges();
+
+      expect(component['state'](entry)).toBe('Prazo terminado');
+      expect((fixture.nativeElement as HTMLElement).textContent).toContain('Prazo terminado');
+      expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Em espera');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 it('envia os instantes apresentados e os recursos com a versão da sugestão', () => {
