@@ -100,15 +100,43 @@ describe('XdImport pesquisa', () => {
     expect(xdCustomers).toHaveBeenCalledExactlyOnceWith('ana');
 
     TestBed.inject(Session).bumpContextEpoch();
+    fixture.detectChanges();
     pending.next([{ ...customer, name: 'Resultado de outro contexto' }]);
     pending.complete();
     await vi.advanceTimersByTimeAsync(0);
     fixture.detectChanges();
 
     expect(component['customers']()).toEqual([]);
-    expect(component['loading']()).toBe(true);
+    expect(component['selected']()).toBeNull();
+    expect(component['loading']()).toBe(false);
+    expect(component['searched']()).toBe(false);
     expect(component['error']()).toBe('');
     expect(fixture.nativeElement.textContent).not.toContain('Resultado de outro contexto');
+  });
+
+  it('limpa resultados, seleção e carregamento quando o contexto muda', async () => {
+    vi.useFakeTimers();
+    const xdCustomers = vi.fn(() => of<XdCustomer[]>([customer]));
+    const fixture = create({ xdCustomers, importPatient: vi.fn() });
+    const component = fixture.componentInstance;
+
+    component['query'].setValue('cli');
+    await vi.advanceTimersByTimeAsync(300);
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.detectChanges();
+    expect(component['customers']()).toEqual([customer]);
+
+    component['selected'].set(customer);
+    component['loading'].set(true);
+    component['error'].set('falha anterior');
+    TestBed.inject(Session).bumpContextEpoch();
+    fixture.detectChanges();
+
+    expect(component['customers']()).toEqual([]);
+    expect(component['selected']()).toBeNull();
+    expect(component['loading']()).toBe(false);
+    expect(component['searched']()).toBe(false);
+    expect(component['error']()).toBe('');
   });
 
   it('mostra o erro da pesquisa e limpa o estado de carregamento', async () => {
@@ -232,5 +260,21 @@ describe('XdImport importação', () => {
 
     expect(saved).not.toHaveBeenCalled();
     expect(component['error']()).toBe('');
+  });
+
+  it('recusa importar uma seleção de um contexto anterior', async () => {
+    const importPatient = vi.fn(() => of(patient));
+    const fixture = create({ xdCustomers: vi.fn(), importPatient });
+    const component = fixture.componentInstance;
+    component['selected'].set(customer);
+    const saved = vi.fn();
+    component.saved.subscribe(saved);
+
+    TestBed.inject(Session).bumpContextEpoch();
+    await component.import();
+
+    expect(importPatient).not.toHaveBeenCalled();
+    expect(saved).not.toHaveBeenCalled();
+    expect(component['busy']()).toBe(false);
   });
 });

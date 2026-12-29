@@ -1181,7 +1181,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
       version: 1,
     };
     const archiveA = new Subject<Patient>();
-    const { fixture, element, setCurrentPatient } = setupArchive(
+    const { fixture, element, patientLoader, setCurrentPatient } = setupArchive(
       patientA,
       ['Admin'],
       () => archiveA,
@@ -1212,6 +1212,7 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     fixture.detectChanges();
     expect(fixture.componentInstance['patient']()?.id).toBe('patient-a');
 
+    const readsBefore = patientLoader.mock.calls.length;
     archiveA.next({ ...patientA, active: false, isArchived: true, version: 2 });
     archiveA.complete();
     await fixture.whenStable();
@@ -1223,6 +1224,10 @@ describe('Arquivo e reativação de cliente na ficha', () => {
     expect(current?.version).toBe(1);
     expect(fixture.componentInstance['archiveBusy']()).toBe(false);
     expect(element.textContent).not.toContain('Cliente arquivado');
+    // The server committed the archive while the ficha was away: returning to
+    // the same patient in the same context triggers a fresh reconciliation read.
+    expect(patientLoader).toHaveBeenLastCalledWith('patient-a');
+    expect(patientLoader.mock.calls.length).toBe(readsBefore + 1);
     fixture.destroy();
   });
 });
