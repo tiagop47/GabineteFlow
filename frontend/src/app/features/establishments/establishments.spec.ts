@@ -52,6 +52,20 @@ describe('Escolha de gabinete', () => {
     expect(router.navigateByUrl).toHaveBeenCalledWith('/bloqueado', { replaceUrl: true });
   });
 
+  it('não grava nem abre o gabinete se o ecrã bloquear durante a seleção', async () => {
+    const setDefault = vi.spyOn(TestBed.inject(Session), 'setDefaultEstablishment');
+    auth.establishments.mockResolvedValue([{ id: 'a', name: 'Sede' }]);
+    auth.selectEstablishment.mockImplementationOnce(async () => {
+      saveScreenLockReturn('operador', '/agenda', 'a');
+    });
+    const fixture = TestBed.createComponent(Establishments);
+    await fixture.whenStable();
+    await vi.waitFor(() => expect(router.navigateByUrl).toHaveBeenCalledOnce());
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/bloqueado', { replaceUrl: true });
+    expect(auth.selectEstablishment).toHaveBeenCalledWith('a');
+    expect(setDefault).not.toHaveBeenCalled();
+  });
+
   it('valida automaticamente o único gabinete autorizado antes de abrir a agenda', async () => {
     auth.establishments.mockResolvedValue([
       { id: 'a', organizationId: 'org-a', organizationName: 'Organização A', name: 'Sede' },

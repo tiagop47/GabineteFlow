@@ -257,31 +257,72 @@ describe('SigningSession', () => {
     expect(el.textContent).toContain('Imprimir / Guardar PDF');
   });
 
-  it('transitions to expired state on 410 and cancelled state on 409', async () => {
-    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
-    const expiredFixture = TestBed.createComponent(SigningSession);
-    expiredFixture.detectChanges();
-    http
-      .expectOne('/api/signing/session')
-      .flush({ code: 'SigningSessionExpired' }, { status: 410, statusText: 'Gone' });
-    await Promise.resolve();
-    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
-    await expiredFixture.whenStable();
-    expiredFixture.detectChanges();
-    expect(expiredFixture.nativeElement.textContent).toContain('expirou');
+  function requireStaffReauthentication(): Session {
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'user',
+      name: 'Operador',
+      roles: ['Reception'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    session.reauthenticationRequired.set(true);
+    return session;
+  }
 
-    const cancelledFixture = TestBed.createComponent(SigningSession);
-    cancelledFixture.detectChanges();
-    http
-      .expectOne('/api/signing/session')
-      .flush({ code: 'SigningRequestCancelled' }, { status: 409, statusText: 'Conflict' });
+  it.each(['Pending', 'Signed'])('isola o tablet ao recarregar um pedido %s', async (status) => {
+    const session = requireStaffReauthentication();
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http.expectOne('/api/signing/session').flush({ status, csrfToken: 'session-csrf' });
     await Promise.resolve();
-    http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
-    await cancelledFixture.whenStable();
-    cancelledFixture.detectChanges();
-    expect(cancelledFixture.nativeElement.textContent).toContain('cancelado');
-    expect(mode).not.toHaveBeenCalled();
-    expect(TestBed.inject(Session).signingModeActive()).toBe(false);
+    if (status === 'Signed') {
+      http
+        .expectOne('/api/signing/session/copy')
+        .flush({}, { status: 503, statusText: 'Unavailable' });
+    }
+    await fixture.whenStable();
+    expect(session.user()).toBeNull();
+    expect(session.reauthenticationRequired()).toBe(false);
+    expect(session.signingModeActive()).toBe(true);
+    expect(mode).toHaveBeenCalledOnce();
+    expect(mode).toHaveBeenCalledWith(true);
+  });
+
+  it.each([
+    { status: 410, statusText: 'Gone', code: 'SigningSessionExpired', message: 'expirou' },
+    { status: 409, statusText: 'Conflict', code: 'SigningRequestCancelled', message: 'cancelado' },
+  ])(
+    'mantém o tablet isolado quando o pedido $message ($status)',
+    async ({ status, statusText, code, message }) => {
+      const session = requireStaffReauthentication();
+      const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+      const fixture = TestBed.createComponent(SigningSession);
+      fixture.detectChanges();
+      http.expectOne('/api/signing/session').flush({ code }, { status, statusText });
+      await Promise.resolve();
+      http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain(message);
+      expect(session.user()).toBeNull();
+      expect(session.reauthenticationRequired()).toBe(false);
+      expect(session.signingModeActive()).toBe(true);
+      expect(mode).toHaveBeenCalledOnce();
+      expect(mode).toHaveBeenCalledWith(true);
+    },
+  );
+
+  it('não bloqueia a saída de um tablet desativado noutro separador por haver rascunho', async () => {
+    const fixture = await bootstrapPendingSession();
+    const input = fixture.nativeElement.querySelector('input[type="text"]') as HTMLInputElement;
+    input.value = 'Assinante';
+    input.dispatchEvent(new Event('input'));
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    TestBed.inject(Session).signingModeActive.set(false);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
   });
 
   it('unlocks with PIN and returns to login when staff session is no longer valid', async () => {
@@ -301,6 +342,7 @@ describe('SigningSession', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    expect(mode).not.toHaveBeenCalled();
     (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
     fixture.detectChanges();
 
@@ -435,12 +477,14 @@ describe('SigningSession', () => {
   });
 
   it('keeps PIN exit available when session was closed on another device (401 on GET /session, 200 on /session/csrf)', async () => {
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
     const fixture = TestBed.createComponent(SigningSession);
     fixture.detectChanges();
     http
       .expectOne('/api/signing/session')
       .flush({ code: 'SigningSessionInvalid' }, { status: 401, statusText: 'Unauthorized' });
     await Promise.resolve();
+    expect(mode).not.toHaveBeenCalled();
     http.expectOne('/api/signing/session/csrf').flush({ token: 'still-locked-csrf' });
     await Promise.resolve();
     http.expectOne('/api/signing/session/exit-options').flush({ hasDistinctIssuer: false });
@@ -449,6 +493,8 @@ describe('SigningSession', () => {
 
     expect(fixture.nativeElement.textContent).toContain('cancelado');
     expect(fixture.nativeElement.textContent).toContain('Sair com PIN de funcionário');
+    expect(mode).toHaveBeenCalledWith(true);
+    expect(TestBed.inject(Session).signingModeActive()).toBe(true);
     fixture.destroy();
   });
 
