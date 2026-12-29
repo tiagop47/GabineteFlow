@@ -114,6 +114,7 @@ export class CashRegister {
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
   private loadVersion = 0;
+  private busySeq = 0;
   private readScope: CashReadScope | undefined;
   private readonly clinicId = computed(
     () => this.session.establishmentId() ?? this.session.user()?.clinicId ?? null,
@@ -298,6 +299,7 @@ export class CashRegister {
       return;
     }
     this.openingFieldError.set('');
+    const seq = ++this.busySeq;
     this.busy.set(true);
     this.openingError.set('');
     this.openingDayNotice.set('');
@@ -318,7 +320,7 @@ export class CashRegister {
     } catch (err) {
       await this.recoverFromOpeningError(date, err, epoch, clinicId);
     } finally {
-      if (this.isActiveContext(epoch, clinicId)) this.busy.set(false);
+      if (!this.destroyed && seq === this.busySeq) this.busy.set(false);
     }
   }
 
@@ -594,7 +596,12 @@ export class CashRegister {
     const attempt = existing ?? this.prepareManualMovementAttempt();
     if (!attempt) return;
     const retry = existing !== null;
+    if (retry && this.pendingMovementContextMismatch()) {
+      this.recoveryError.set('Volte ao gabinete do movimento anterior para recuperar o registo.');
+      return;
+    }
 
+    const seq = ++this.busySeq;
     this.busy.set(true);
     this.notice.set('');
     const error = this.showManualModal() ? this.movementError : this.recoveryError;
@@ -611,8 +618,17 @@ export class CashRegister {
     } catch (err) {
       this.reportManualMovementFailure(attempt, retry, err, error, epoch, clinicId);
     } finally {
-      if (this.isActiveContext(epoch, clinicId)) this.busy.set(false);
+      if (!this.destroyed && seq === this.busySeq) this.busy.set(false);
     }
+  }
+
+  private pendingMovementContextMismatch(): boolean {
+    const pending = this.pendingMovementContext;
+    if (!pending) return false;
+    const current = this.recoveryContext();
+    return (
+      !current || current.userId !== pending.userId || current.clinicId !== pending.clinicId
+    );
   }
 
   private prepareManualMovementAttempt() {
