@@ -424,7 +424,7 @@ describe('Hoje', () => {
 });
 
 describe('Hoje — atualização controlada', () => {
-  const api = { today: vi.fn() };
+  const api = { today: vi.fn(), appointment: () => new Subject<Appointment>() };
   let fixture: ComponentFixture<Today>;
   let visibility: 'visible' | 'hidden';
 
@@ -506,6 +506,44 @@ describe('Hoje — atualização controlada', () => {
     expect(api.today).toHaveBeenCalledTimes(5);
   });
 
+  it('não repete o temporizador com o detalhe aberto e atualiza ao fechar após 60 s', async () => {
+    fixture = TestBed.createComponent(Today);
+    await render();
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('ol button')!.click();
+    await render();
+    const detail = fixture.debugElement.query(By.directive(AppointmentDetail))
+      .componentInstance as AppointmentDetail;
+    const clockUpdates = vi.spyOn(fixture.componentInstance['now'], 'set');
+
+    vi.advanceTimersByTime(65_000);
+    expect(clockUpdates.mock.calls.length).toBeLessThanOrEqual(1);
+    expect(api.today).toHaveBeenCalledTimes(1);
+
+    detail.closed.emit();
+    expect(api.today).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(60_000);
+    expect(api.today).toHaveBeenCalledTimes(3);
+  });
+
+  it('suspende as tentativas durante um pedido que atravessa a meia-noite', async () => {
+    const pending = new Subject<TodayView>();
+    api.today.mockReturnValueOnce(of({ ...day, now: '2026-11-07T23:59:59Z' }));
+    api.today.mockReturnValueOnce(pending);
+    fixture = TestBed.createComponent(Today);
+    await render();
+    button('Atualizar')!.click();
+    const clockUpdates = vi.spyOn(fixture.componentInstance['now'], 'set');
+
+    vi.advanceTimersByTime(65_000);
+    expect(clockUpdates).toHaveBeenCalledTimes(1);
+    expect(fixture.componentInstance['previousDay']()).toBe(true);
+    expect(api.today).toHaveBeenCalledTimes(2);
+
+    pending.error(new HttpErrorResponse({ status: 503 }));
+    vi.advanceTimersByTime(1_000);
+    expect(api.today).toHaveBeenCalledTimes(3);
+  });
+
   it('suspende leituras ocultas e atualiza ao regressar', async () => {
     fixture = TestBed.createComponent(Today);
     await render();
@@ -577,6 +615,27 @@ describe('Hoje — atualização controlada', () => {
     await render();
     expect(fixture.nativeElement.textContent).not.toContain('Maria Silva');
     expect(button('Tentar novamente')).toBeDefined();
+    expect(fixture.componentInstance['timer']).toBeUndefined();
+    vi.advanceTimersByTime(125_000);
+    expect(api.today).toHaveBeenCalledTimes(2);
+
+    api.today.mockReturnValue(of(day));
+    button('Tentar novamente')!.click();
+    expect(api.today).toHaveBeenCalledTimes(3);
+    vi.advanceTimersByTime(60_000);
+    expect(api.today).toHaveBeenCalledTimes(4);
+  });
+
+  it('aguarda o intervalo normal de atualização se a hora do servidor for inválida', async () => {
+    api.today.mockReturnValueOnce(of({ ...day, now: 'inválido' }));
+    fixture = TestBed.createComponent(Today);
+    await render();
+    expect(button('Tentar novamente')).toBeDefined();
+    vi.advanceTimersByTime(59_999);
+    expect(api.today).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(1);
+    expect(api.today).toHaveBeenCalledTimes(2);
+    expect(fixture.componentInstance['data']()).toEqual(day);
   });
 
   it('cancela pedido antigo ao mudar gabinete e não aceita a resposta tardia', async () => {
