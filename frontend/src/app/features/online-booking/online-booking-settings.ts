@@ -554,6 +554,8 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected async loadSettingsAndServices(): Promise<void> {
+    this.settingsSaveOp.invalidate();
+    this.saving.set(false);
     const op = this.settingsLoadOp.begin();
     this.error.set(null);
     this.settingsStale.set(false);
@@ -603,6 +605,8 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.profileLoading.set(false);
       return;
     }
+    this.profileSaveOp.invalidate();
+    this.profileSaving.set(false);
     const op = this.profileLoadOp.begin();
     this.profileLoading.set(true);
     this.profileError.set(null);
@@ -656,6 +660,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected onHighlightInput(value: string): void {
+    this.profileDraftRev++;
     this.newHighlight.set(value);
     this.highlightError.set(null);
   }
@@ -671,12 +676,14 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.highlightError.set('Já atingiu o limite de 6 destaques.');
       return;
     }
+    this.profileDraftRev++;
     this.highlights.update((current) => [...current, text]);
     this.newHighlight.set('');
     this.highlightError.set(null);
   }
 
   protected removeHighlight(index: number): void {
+    this.profileDraftRev++;
     this.highlights.update((current) => current.filter((_, i) => i !== index));
     this.highlightError.set(null);
   }
@@ -779,6 +786,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected toggle(id: string): void {
+    this.rulesDraftRev++;
     const next = new Set(this.selected());
     if (next.has(id)) next.delete(id);
     else next.add(id);
