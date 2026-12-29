@@ -400,18 +400,12 @@ export class CashRegister {
   }
 
   private isCurrentRead(scope: CashReadScope, op: OperationTicket): boolean {
-    return (
-      op.current() &&
-      scope.date === this.selectedDate() &&
-      scope.clinicId === this.clinicId()
-    );
+    return op.current() && scope.date === this.selectedDate() && scope.clinicId === this.clinicId();
   }
 
   private ownsRead(scope: CashReadScope, op: OperationTicket): boolean {
     return (
-      op.ownsBusy() &&
-      scope.date === this.selectedDate() &&
-      scope.clinicId === this.clinicId()
+      op.ownsBusy() && scope.date === this.selectedDate() && scope.clinicId === this.clinicId()
     );
   }
 
