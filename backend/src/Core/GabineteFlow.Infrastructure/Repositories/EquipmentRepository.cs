@@ -310,6 +310,15 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
 
     private sealed record BoardShortestService(Guid Id, string Name, int DurationMinutes);
 
+    private sealed record BookedAggregate(
+        Guid EquipmentId,
+        int BookedCount,
+        int CompletedCount,
+        double BookedMinutes
+    );
+
+    private sealed record FutureAggregate(Guid EquipmentId, int UpcomingCount, DateTimeOffset NextStartsAt);
+
     private static EquipmentView View(Equipment entity, bool hasPublishedPhoto = false) =>
         new(
             entity.Id,
@@ -371,40 +380,48 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         if (publicEquipmentIds is not null)
             bookedQuery = bookedQuery.Where(x => equipmentQuery.Any(e => e.Id == x.EquipmentId));
 
-        var booked = await bookedQuery
-            .Select(x => new
-            {
-                x.EquipmentId,
-                x.Status,
-                x.StartsAt,
-                x.EndsAt,
-            })
-            .ToListAsync(ct);
-        var futureQuery = db
-            .Appointments.AsNoTracking()
-            .Where(x =>
-                x.ClinicId == clinicId
-                && x.EquipmentId != null
-                && x.StartsAt >= nowUtc
-                && !x.PendingApproval
-                && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed)
-            )
-            .Select(x => new { x.EquipmentId, x.StartsAt });
-        var future = publicEquipmentIds is null ? await futureQuery.ToListAsync(ct) : [];
         var portalCutoff = publicEquipmentIds is null ? (DateTimeOffset?)null : periodEndUtc;
+        var bookedByEquipment = await bookedQuery
+            .GroupBy(x => x.EquipmentId!.Value)
+            .Select(g => new BookedAggregate(
+                g.Key,
+                g.Count(),
+                g.Count(b => b.Status == AppointmentStatus.Completed),
+                g.Sum(b =>
+                    (
+                        (
+                            portalCutoff.HasValue && b.EndsAt > portalCutoff.Value
+                                ? portalCutoff.Value
+                                : b.EndsAt
+                        ) - b.StartsAt
+                    ).TotalMinutes
+                )
+            ))
+            .ToDictionaryAsync(x => x.EquipmentId, ct);
+        // Portal queries never aggregate future appointments; only staff reports look ahead.
+        var futureByEquipment = publicEquipmentIds is null
+            ? await db
+                .Appointments.AsNoTracking()
+                .Where(x =>
+                    x.ClinicId == clinicId
+                    && x.EquipmentId != null
+                    && x.StartsAt >= nowUtc
+                    && !x.PendingApproval
+                    && (x.Status == AppointmentStatus.Scheduled || x.Status == AppointmentStatus.Confirmed)
+                )
+                .GroupBy(x => x.EquipmentId!.Value)
+                .Select(g => new FutureAggregate(g.Key, g.Count(), g.Min(f => f.StartsAt)))
+                .ToDictionaryAsync(x => x.EquipmentId, ct)
+            : new Dictionary<Guid, FutureAggregate>();
         var availableMinutes = await AvailableMinutesAsync(clinicId, fromDate, toDate, portalCutoff, ct);
         var availableHours = Math.Round(availableMinutes / 60.0, 1);
         var hasAvailability = (portalCutoff is null ? availableHours : availableMinutes) > 0;
         return equipment
             .Select(x =>
             {
-                var rows = booked.Where(b => b.EquipmentId == x.Id).ToList();
-                var bookedMinutes = rows.Sum(b =>
-                    (
-                        (portalCutoff is { } cutoff && b.EndsAt > cutoff ? cutoff : b.EndsAt) - b.StartsAt
-                    ).TotalMinutes
-                );
-                var upcoming = future.Where(f => f.EquipmentId == x.Id).ToList();
+                bookedByEquipment.TryGetValue(x.Id, out var booked);
+                var bookedMinutes = booked?.BookedMinutes ?? 0;
+                futureByEquipment.TryGetValue(x.Id, out var upcoming);
                 return new EquipmentUtilizationItem(
                     x.Id,
                     x.Name,
@@ -413,13 +430,13 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                     x.Published,
                     x.PublicDescription,
                     x.Version,
-                    rows.Count(b => b.Status == AppointmentStatus.Completed),
-                    rows.Count,
+                    booked?.CompletedCount ?? 0,
+                    booked?.BookedCount ?? 0,
                     Math.Round(bookedMinutes / 60.0, 1),
                     availableHours,
                     hasAvailability ? Math.Round(bookedMinutes / availableMinutes * 100.0, 1) : null,
-                    upcoming.Count == 0 ? null : upcoming.Min(f => f.StartsAt),
-                    upcoming.Count,
+                    upcoming?.NextStartsAt,
+                    upcoming?.UpcomingCount ?? 0,
                     x.CleanupMinutes
                 );
             })
