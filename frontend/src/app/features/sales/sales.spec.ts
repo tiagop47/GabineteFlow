@@ -92,7 +92,16 @@ const sold: Sale = {
   createdAt: '2026-11-01T12:00:00Z',
   voidedAt: null,
   voidReason: null,
-  lines: [],
+  lines: [
+    {
+      articleId: 'solto',
+      name: 'Artigo solto',
+      quantity: 1,
+      unitPrice: 10,
+      taxRate: 23,
+      lineTotal: 10,
+    },
+  ],
 };
 
 describe('Sales', () => {
@@ -491,6 +500,7 @@ describe('Sales', () => {
     packTemplatesLoading(): boolean;
     packTemplatesFailed(): boolean;
     paymentError(): string;
+    recoveryNote(): string;
   }
 
   it('shows all sellable articles directly on open, hides empty families and never offers unsellable articles', async () => {
@@ -1053,6 +1063,27 @@ describe('Sales', () => {
     expect(page.ticket()).toEqual(sold);
     expect(page.pending()).toBeNull();
   });
+
+  it.each([
+    ['different lines', { ...sold, lines: [{ ...sold.lines[0], articleId: 'outro' }] }],
+    ['different patient', { ...sold, patientId: 'p1' }],
+    ['different method', { ...sold, method: 'Card' as const }],
+  ])(
+    'refuses to auto-confirm a recovered sale with %s and keeps the attempt frozen',
+    async (_label, mismatched) => {
+      api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+      api.saleByKey.mockReturnValue(of(mismatched));
+      const { page } = await start();
+      page.add(page.tiles().articles[0]);
+      await page.finish();
+      expect(api.saleByKey).toHaveBeenCalledOnce();
+      expect(page.ticket()).toBeNull();
+      expect(page.pending()).not.toBeNull();
+      expect(sessionStorage.getItem(recoveryStorageKey)).not.toBeNull();
+      expect(page.paymentError()).toContain('não corresponde');
+      expect(page.recoveryNote()).toContain('difere do cesto');
+    },
+  );
 
   it.each([false, true])(
     'distingue a recusa de caixa fechada numa repetição (%s)',

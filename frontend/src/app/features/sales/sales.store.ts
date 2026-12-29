@@ -641,7 +641,8 @@ export class SalesStore {
   }
 
   private async verify(conflictMessage?: string): Promise<void> {
-    const key = this.pending()?.key ?? this.unreadableRecoveryKey();
+    const pending = this.pending();
+    const key = pending?.key ?? this.unreadableRecoveryKey();
     if (!key) return;
     if (!this.isCurrentRecoveryContext()) {
       this.recoveryNote.set('Volte ao gabinete da venda anterior para recuperar o registo.');
@@ -649,6 +650,18 @@ export class SalesStore {
     }
     try {
       const sale = await firstValueFrom(this.api.saleByKey(key));
+      if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
+      // A readable attempt must match the recorded sale before it can be confirmed;
+      // a mismatch stays frozen so the operator can check the real sale first.
+      if (pending && !this.saleMatchesAttempt(sale, pending)) {
+        this.paymentError.set(
+          'A venda encontrada para a chave pendente não corresponde ao cesto guardado; nada foi confirmado.',
+        );
+        this.recoveryNote.set(
+          'O registo da venda encontrado difere do cesto deste dispositivo (cliente, pagamento ou artigos). Verifique a venda anterior antes de tentar novamente.',
+        );
+        return;
+      }
       this.confirm(sale, key);
     } catch (error) {
       if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
@@ -665,6 +678,25 @@ export class SalesStore {
           : 'A venda ainda não foi encontrada. Repita com a mesma chave.'
         : 'Não foi possível verificar a venda anterior. Tente verificar novamente.',
     );
+  }
+
+  /** The recorded sale must carry the same patient, method and per-article quantities as the frozen attempt. */
+  private saleMatchesAttempt(sale: Sale, attempt: SaleAttempt): boolean {
+    if (sale.method !== attempt.body.method) return false;
+    if ((sale.patientId ?? null) !== (attempt.body.patientId ?? null)) return false;
+    const expected = new Map<string, number>();
+    for (const item of attempt.body.items) {
+      expected.set(item.articleId, (expected.get(item.articleId) ?? 0) + item.quantity);
+    }
+    const actual = new Map<string, number>();
+    for (const line of sale.lines) {
+      actual.set(line.articleId, (actual.get(line.articleId) ?? 0) + line.quantity);
+    }
+    if (actual.size !== expected.size) return false;
+    for (const [articleId, quantity] of expected) {
+      if (actual.get(articleId) !== quantity) return false;
+    }
+    return true;
   }
 
   private confirm(sale: Sale, key: string): void {
