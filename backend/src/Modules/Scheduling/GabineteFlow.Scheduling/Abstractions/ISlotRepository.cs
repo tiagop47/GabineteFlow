@@ -16,7 +16,8 @@ public interface ISlotRepository
         DateTimeOffset from,
         DateTimeOffset to,
         int stepMinutes,
-        CancellationToken ct
+        CancellationToken ct,
+        bool withinSingleClinicDay = false
     );
 
     Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(

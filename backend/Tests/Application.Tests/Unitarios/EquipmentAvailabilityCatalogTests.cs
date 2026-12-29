@@ -107,7 +107,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     OnlineBookingService.StepMinutes,
-                    It.IsAny<CancellationToken>()
+                    It.IsAny<CancellationToken>(),
+                    true
                 )
             )
             .Callback<
@@ -117,8 +118,9 @@ public sealed class EquipmentAvailabilityCatalogTests
                 DateTimeOffset,
                 DateTimeOffset,
                 int,
-                CancellationToken
-            >((_, _, serviceIds, _, _, _, _) => calls.Add(serviceIds.ToArray()))
+                CancellationToken,
+                bool
+            >((_, _, serviceIds, _, _, _, _, _) => calls.Add(serviceIds.ToArray()))
             .ReturnsAsync(
                 (
                     Guid _,
@@ -127,7 +129,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     DateTimeOffset from,
                     DateTimeOffset _,
                     int _,
-                    CancellationToken _
+                    CancellationToken _,
+                    bool _
                 ) =>
                     serviceIds.ToDictionary(
                         id => id,
@@ -194,7 +197,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     OnlineBookingService.StepMinutes,
-                    It.IsAny<CancellationToken>()
+                    It.IsAny<CancellationToken>(),
+                    true
                 )
             )
             .Callback<
@@ -204,8 +208,9 @@ public sealed class EquipmentAvailabilityCatalogTests
                 DateTimeOffset,
                 DateTimeOffset,
                 int,
-                CancellationToken
-            >((_, _, _, from, to, _, _) => ranges.Add((from, to)))
+                CancellationToken,
+                bool
+            >((_, _, _, from, to, _, _, _) => ranges.Add((from, to)))
             .ReturnsAsync(new Dictionary<Guid, AvailableSlot>());
 
         await sut.GetEquipmentAvailabilityAsync(target, CancellationToken.None);
@@ -259,7 +264,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     OnlineBookingService.StepMinutes,
-                    It.IsAny<CancellationToken>()
+                    It.IsAny<CancellationToken>(),
+                    true
                 )
             )
             .Callback<
@@ -269,8 +275,9 @@ public sealed class EquipmentAvailabilityCatalogTests
                 DateTimeOffset,
                 DateTimeOffset,
                 int,
-                CancellationToken
-            >((_, _, _, from, to, _, _) => ranges.Add((from, to)))
+                CancellationToken,
+                bool
+            >((_, _, _, from, to, _, _, _) => ranges.Add((from, to)))
             .ReturnsAsync(
                 (
                     Guid _,
@@ -279,7 +286,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     DateTimeOffset from,
                     DateTimeOffset to,
                     int _,
-                    CancellationToken _
+                    CancellationToken _,
+                    bool _
                 ) =>
                 {
                     var found = new Dictionary<Guid, AvailableSlot>();
@@ -369,7 +377,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     OnlineBookingService.StepMinutes,
-                    It.IsAny<CancellationToken>()
+                    It.IsAny<CancellationToken>(),
+                    true
                 )
             )
             .Callback<
@@ -379,8 +388,9 @@ public sealed class EquipmentAvailabilityCatalogTests
                 DateTimeOffset,
                 DateTimeOffset,
                 int,
-                CancellationToken
-            >((_, _, serviceIds, from, to, _, _) => calls.Add((serviceIds.ToArray(), from, to)))
+                CancellationToken,
+                bool
+            >((_, _, serviceIds, from, to, _, _, _) => calls.Add((serviceIds.ToArray(), from, to)))
             .ReturnsAsync(
                 (
                     Guid _,
@@ -389,7 +399,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     DateTimeOffset from,
                     DateTimeOffset to,
                     int _,
-                    CancellationToken _
+                    CancellationToken _,
+                    bool _
                 ) =>
                 {
                     var found = new Dictionary<Guid, AvailableSlot>();
@@ -472,7 +483,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<int>(),
-                    It.IsAny<CancellationToken>()
+                    It.IsAny<CancellationToken>(),
+                    true
                 ),
             Times.Never
         );
@@ -530,7 +542,8 @@ public sealed class EquipmentAvailabilityCatalogTests
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<DateTimeOffset>(),
                     It.IsAny<int>(),
-                    It.IsAny<CancellationToken>()
+                    It.IsAny<CancellationToken>(),
+                    true
                 ),
             Times.Never
         );

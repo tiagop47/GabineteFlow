@@ -691,6 +691,113 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         );
     }
 
+    [PostgresFact]
+    public async Task Online_booking_never_offers_or_accepts_a_slot_crossing_clinic_midnight()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Lisbon");
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(7);
+        while (day.DayOfWeek != DayOfWeek.Monday)
+            day = day.AddDays(1);
+        var s = await Configure(practitioners: 1, specificDay: day);
+        var person = s.Practitioners[0];
+        var nextDay = day.AddDays(1);
+        var availability = await s.Staff.GetFromJsonAsync<JsonElement>(
+            $"/api/practitioners/{person}/availability"
+        );
+        using var hours = await Send(
+            s.Staff,
+            HttpMethod.Put,
+            $"/api/practitioners/{person}/availability",
+            new AvailabilityDefinition(
+                true,
+                [
+                    new WeeklyWindow((int)day.DayOfWeek, 22 * 60, 24 * 60),
+                    new WeeklyWindow((int)nextDay.DayOfWeek, 0, 2 * 60),
+                ],
+                [],
+                availability.GetProperty("version").GetInt32()
+            )
+        );
+        Assert.Equal(HttpStatusCode.OK, hours.StatusCode);
+
+        // Clinic-local midnight ending `day`, in UTC; 23:30/23:45/00:00 local sit on either side.
+        var dayEndUtc = GabineteFlow.Domain.Rules.LocalDayStartUtc(nextDay, zone);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var repository = new SlotRepository(db, new AgendaAccessContext());
+        var team = new[] { person };
+        var services = new[] { s.Service };
+
+        // 23:30–00:00 ends exactly at clinic midnight: still offered.
+        var atMidnight = await repository.FirstByServiceAsync(
+            fixture.ClinicId,
+            team,
+            services,
+            dayEndUtc.AddMinutes(-30),
+            dayEndUtc.AddHours(2),
+            15,
+            default,
+            withinSingleClinicDay: true
+        );
+        var endingAtMidnight = Assert.Single(atMidnight).Value;
+        Assert.Equal(dayEndUtc.AddMinutes(-30), endingAtMidnight.StartsAt);
+        Assert.Equal(dayEndUtc, endingAtMidnight.EndsAt);
+
+        // 23:45–00:15 crosses clinic midnight: skipped, the next offer is 00:00–00:30.
+        var crossed = await repository.FirstByServiceAsync(
+            fixture.ClinicId,
+            team,
+            services,
+            dayEndUtc.AddMinutes(-15),
+            dayEndUtc.AddHours(2),
+            15,
+            default,
+            withinSingleClinicDay: true
+        );
+        var nextDaySlot = Assert.Single(crossed).Value;
+        Assert.Equal(dayEndUtc, nextDaySlot.StartsAt);
+        Assert.Equal(dayEndUtc.AddMinutes(30), nextDaySlot.EndsAt);
+
+        // Internal board searches keep the previous behaviour and still allow the crossing slot.
+        var internalSearch = await repository.FirstByServiceAsync(
+            fixture.ClinicId,
+            team,
+            services,
+            dayEndUtc.AddMinutes(-15),
+            dayEndUtc.AddHours(2),
+            15,
+            default
+        );
+        var crossing = Assert.Single(internalSearch).Value;
+        Assert.Equal(dayEndUtc.AddMinutes(-15), crossing.StartsAt);
+        Assert.Equal(dayEndUtc.AddMinutes(15), crossing.EndsAt);
+
+        var booking = scope.ServiceProvider.GetRequiredService<PublicBookingApplicationService>();
+        var target = await booking.ResolveAsync(s.Slug, default);
+        OnlineBookingRequest Req(DateTimeOffset start, string phone) =>
+            new(s.Service, person, start.ToString("O"), "Pessoa Meia-Noite", phone, null, true);
+
+        var accepted = await booking.RequestAsync(
+            target,
+            Req(dayEndUtc.AddMinutes(-30), "917700001"),
+            Guid.NewGuid().ToString("N"),
+            null,
+            default
+        );
+        Assert.Equal(dayEndUtc.AddMinutes(-30), accepted.StartsAt);
+        Assert.Equal(dayEndUtc, accepted.EndsAt);
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            booking.RequestAsync(
+                target,
+                Req(dayEndUtc.AddMinutes(-15), "917700002"),
+                Guid.NewGuid().ToString("N"),
+                null,
+                default
+            )
+        );
+    }
+
     private sealed class QueryCounter : DbCommandInterceptor
     {
         public int Count { get; set; }
