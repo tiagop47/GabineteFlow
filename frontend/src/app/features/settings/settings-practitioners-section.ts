@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   inject,
   input,
   output,
@@ -46,6 +47,7 @@ export class SettingsPractitionersSection {
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly availabilityEditor = viewChild(AvailabilityEditor);
 
   protected readonly skeletonRows = [1, 2, 3];
@@ -102,19 +104,22 @@ export class SettingsPractitionersSection {
     const name = this.newPractitionerTypeName().trim();
     if (!name || this.savingQuickType()) return;
     this.savingQuickType.set(true);
+    const epoch = this.session.contextEpoch();
     try {
       const created = await firstValueFrom(
         this.api.saveCatalogType({ kind: 'Practitioner', name }, null),
       );
-      this.catalogTypeCreated.emit(created);
-      this.practitionerForm.controls.typeId.setValue(created.id);
-      this.newPractitionerTypeName.set('');
-      this.showQuickPractitionerType.set(false);
-      this.showSuccess(`Tipo «${created.name}» criado e selecionado com sucesso.`);
+      if (this.isActiveContext(epoch)) {
+        this.catalogTypeCreated.emit(created);
+        this.practitionerForm.controls.typeId.setValue(created.id);
+        this.newPractitionerTypeName.set('');
+        this.showQuickPractitionerType.set(false);
+        this.showSuccess(`Tipo «${created.name}» criado e selecionado com sucesso.`);
+      }
     } catch (error) {
-      this.setError(error);
+      if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      this.savingQuickType.set(false);
+      if (this.isActiveContext(epoch)) this.savingQuickType.set(false);
     }
   }
 
@@ -139,6 +144,7 @@ export class SettingsPractitionersSection {
     this.practitionersError.set('');
     this.practitionersErrorRef.set(null);
     this.notice.set('');
+    const epoch = this.session.contextEpoch();
     try {
       const original = this.editingPractitioner();
       const value = this.practitionerForm.getRawValue();
@@ -148,18 +154,24 @@ export class SettingsPractitionersSection {
           ? this.api.updatePractitioner(original, data)
           : this.api.createPractitioner(data.name, data.typeId),
       );
-      this.practitioners.reload(true);
-      this.editingPractitioner.set(null);
-      this.showPractitionerForm.set(false);
-      this.practitionerForm.reset();
-      this.showSuccess(
-        original ? 'Profissional atualizado.' : 'Profissional criado. Já aparece na agenda.',
-      );
+      if (this.isActiveContext(epoch)) {
+        this.practitioners.reload(true);
+        this.editingPractitioner.set(null);
+        this.showPractitionerForm.set(false);
+        this.practitionerForm.reset();
+        this.showSuccess(
+          original ? 'Profissional atualizado.' : 'Profissional criado. Já aparece na agenda.',
+        );
+      }
     } catch (error) {
-      this.setError(error);
+      if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      this.savingPractitioner.set(false);
+      if (this.isActiveContext(epoch)) this.savingPractitioner.set(false);
     }
+  }
+
+  private isActiveContext(epoch: number): boolean {
+    return !this.destroyRef.destroyed && this.session.contextEpoch() === epoch;
   }
 
   private showSuccess(message: string): void {
