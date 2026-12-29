@@ -1072,6 +1072,64 @@ describe('Equipa e Gabinetes da organização', () => {
     );
   });
 
+  it('não mostra a palavra-passe temporária quando a reposição resolve após a mudança de contexto', async () => {
+    const pending = new Subject<{ temporaryPassword: string }>();
+    mockTeamApi.resetPassword.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['select'](employee);
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+    panel['resetting'].set(employee);
+    fixture.detectChanges();
+
+    const resetting = panel['confirmReset']();
+    mockSession.contextEpoch.update((epoch) => epoch + 1);
+    pending.next({ temporaryPassword: 'Gf!TEMP-9999z' });
+    pending.complete();
+    await resetting;
+    fixture.detectChanges();
+
+    expect(panel['reset']()).toBeNull();
+    expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Gf!TEMP-9999z');
+  });
+
+  it('não recarrega a lista nem mostra toast quando a revogação resolve após a mudança de contexto', async () => {
+    const assignment = {
+      establishmentId: 'est-1',
+      establishmentName: 'Gabinete Principal',
+      role: 'Practitioner',
+      active: true,
+      practitionerId: 'profile-1',
+      version: 1,
+    };
+    const member: TeamMember = { ...employee, assignments: [assignment] };
+    const pending = new Subject<unknown>();
+    mockTeamApi.revoke.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['members'].set([member]);
+    instance['select'](member);
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+    panel['revoking'].set({ member, assignment });
+    fixture.detectChanges();
+
+    const listCalls = mockTeamApi.list.mock.calls.length;
+    const revoking = panel['confirmRevoke']();
+    mockSession.contextEpoch.update((epoch) => epoch + 1);
+    pending.next(undefined);
+    pending.complete();
+    await revoking;
+    fixture.detectChanges();
+
+    expect(mockTeamApi.list.mock.calls.length).toBe(listCalls);
+    expect(toastMessages()).not.toContain('Acesso revogado');
+    expect(panel['working']()).toBe(false);
+  });
+
   it('pede confirmação em diálogo antes de desativar a conta de um funcionário', async () => {
     mockTeamApi.update.mockReturnValue(of({ ...employee, active: false }));
     const fixture = TestBed.createComponent(Team);

@@ -152,6 +152,8 @@ export class PatientDetail {
   protected readonly recordsRefresh = signal(0);
   protected readonly patientRefresh = signal(0);
   private lastPatientId: string | null = null;
+  private patientGeneration = 0;
+  private archiveSeq = 0;
 
   protected readonly archiveDialog = signal<'archive' | 'reactivate' | null>(null);
   protected readonly archiveBusy = signal(false);
@@ -222,6 +224,7 @@ export class PatientDetail {
       const idChanged = this.lastPatientId !== patientId;
       this.lastPatientId = patientId;
       if (idChanged) {
+        this.patientGeneration += 1;
         this.patientEditor.set(false);
         this.editor.set(false);
         this.recordEditor.set(false);
@@ -448,13 +451,15 @@ export class PatientDetail {
     if (!mode || !current || this.archiveBusy()) return;
     const nextActive = mode === 'reactivate';
     const targetId = current.id;
+    const generation = this.patientGeneration;
     const epoch = this.session.contextEpoch();
+    const seq = ++this.archiveSeq;
     this.archiveBusy.set(true);
     this.archiveError.set('');
     this.archiveStale.set(false);
     try {
       const updated = await firstValueFrom(this.api.setPatientActive(current, nextActive));
-      if (this.isActivePatient(targetId, epoch)) {
+      if (this.isActivePatient(targetId, generation, epoch)) {
         this.patient.set(updated);
         this.archiveDialog.set(null);
         this.archiveNotice.set(
@@ -464,20 +469,23 @@ export class PatientDetail {
         );
       }
     } catch (error) {
-      if (this.isActivePatient(targetId, epoch)) {
+      if (this.isActivePatient(targetId, generation, epoch)) {
         if (error instanceof HttpErrorResponse && error.status === 412) {
           this.archiveStale.set(true);
         }
         this.archiveError.set(errorMessage(error));
       }
     } finally {
-      if (this.isActivePatient(targetId, epoch)) this.archiveBusy.set(false);
+      if (!this.destroyRef.destroyed && seq === this.archiveSeq) this.archiveBusy.set(false);
     }
   }
 
-  private isActivePatient(targetId: string, epoch: number): boolean {
+  private isActivePatient(targetId: string, generation: number, epoch: number): boolean {
     return (
-      !this.destroyRef.destroyed && this.id() === targetId && this.session.contextEpoch() === epoch
+      !this.destroyRef.destroyed &&
+      this.id() === targetId &&
+      this.patientGeneration === generation &&
+      this.session.contextEpoch() === epoch
     );
   }
 
