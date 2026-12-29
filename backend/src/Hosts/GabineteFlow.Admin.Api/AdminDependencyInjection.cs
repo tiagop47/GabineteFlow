@@ -22,15 +22,10 @@ public static class AdminDependencyInjection
 {
     public static WebApplicationBuilder AddAdminDependencies(this WebApplicationBuilder builder)
     {
-        builder.AddAdminDatabase();
+        var connectionString = builder.AddAdminDatabase();
         // Only the SMS credits wallet of the communications module (same database, schema "communications").
         // It also blocks every outbound HTTP client of the panel before it reaches a provider.
-        builder.Services.AddCommunications(
-            builder.Configuration,
-            CommunicationsHost.Admin,
-            builder.Configuration.GetConnectionString("Admin")
-                ?? throw new InvalidOperationException("Configure ConnectionStrings__Admin.")
-        );
+        builder.Services.AddCommunications(builder.Configuration, CommunicationsHost.Admin, connectionString);
         builder.AddDomainAndApplicationServices();
         builder.AddAdminSecurity();
         builder.AddWebServices();
@@ -38,7 +33,7 @@ public static class AdminDependencyInjection
         return builder;
     }
 
-    public static void AddAdminDatabase(this WebApplicationBuilder builder)
+    public static string AddAdminDatabase(this WebApplicationBuilder builder)
     {
         var connectionString =
             builder.Configuration.GetConnectionString("Admin")
@@ -53,20 +48,19 @@ public static class AdminDependencyInjection
             );
         }
 
-        if (string.IsNullOrWhiteSpace(connectionString) && !builder.Environment.IsDevelopment())
+        if (string.IsNullOrWhiteSpace(connectionString))
         {
             throw new InvalidOperationException(
                 "Configure a connection string 'Admin', 'DefaultConnection' ou 'Postgres:ConnectionString' para a administração central."
             );
         }
 
-        connectionString ??=
-            "Host=localhost;Port=55432;Database=gabineteflow;Username=gabineteflow;Password=password123";
-
         builder.Services.AddDbContext<AdminDbContext>(options =>
         {
             options.UseNpgsql(connectionString);
         });
+
+        return connectionString;
     }
 
     public static void AddDomainAndApplicationServices(this WebApplicationBuilder builder)
