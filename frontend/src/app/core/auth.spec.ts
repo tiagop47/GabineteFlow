@@ -33,6 +33,7 @@ describe('Segurança HTTP', () => {
     });
     http = TestBed.inject(HttpClient);
     requests = TestBed.inject(HttpTestingController);
+    router.url = '/agenda';
     router.navigate.mockClear();
     router.createUrlTree.mockReset();
   });
@@ -57,14 +58,53 @@ describe('Segurança HTTP', () => {
   });
   it('redireciona para /assinar quando a API devolve 423 SigningModeActive', () => {
     const session = TestBed.inject(Session);
+    const broadcast = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+    session.user.set(staff);
     const failed = vi.fn();
     http.get('/api/patients').subscribe({ error: failed });
+    session.reauthenticationRequired.set(true);
     requests
       .expectOne('/api/patients')
       .flush({ code: 'SigningModeActive' }, { status: 423, statusText: 'Locked' });
     expect(failed).toHaveBeenCalledOnce();
     expect(session.signingModeActive()).toBe(true);
+    expect(session.reauthenticationRequired()).toBe(false);
+    expect(session.user()).toBeNull();
     expect(router.navigate).toHaveBeenCalledWith(['/assinar'], { replaceUrl: true });
+
+    http.get('/api/patients').subscribe({ error: failed });
+    requests
+      .expectOne('/api/patients')
+      .flush({ code: 'SigningModeActive' }, { status: 423, statusText: 'Locked' });
+    expect(broadcast).toHaveBeenCalledOnce();
+    expect(broadcast).toHaveBeenCalledWith(true);
+  });
+  it('ignora um 423 atrasado de outro gabinete sem interromper a reautenticação', () => {
+    const session = TestBed.inject(Session);
+    const broadcast = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+    session.user.set(staff);
+    http.get('/api/patients').subscribe({ error: () => undefined });
+    session.selectEstablishment('outro');
+    session.reauthenticationRequired.set(true);
+    requests
+      .expectOne('/api/patients')
+      .flush({ code: 'SigningModeActive' }, { status: 423, statusText: 'Locked' });
+    expect(session.user()).toBe(staff);
+    expect(session.reauthenticationRequired()).toBe(true);
+    expect(session.signingModeActive()).toBe(false);
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+  it('ignora um 423 de um contexto já limpo mesmo sem utilizador ou gabinete', () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    http.get('/api/patients').subscribe({ error: () => undefined });
+    auth.clearContext();
+    requests
+      .expectOne('/api/patients')
+      .flush({ code: 'SigningModeActive' }, { status: 423, statusText: 'Locked' });
+    expect(session.signingModeActive()).toBe(false);
+    expect(router.navigate).not.toHaveBeenCalled();
   });
   it('bloqueia o ecrã sem navegar nem repetir a escrita quando a sessão expira', () => {
     const session = TestBed.inject(Session);
@@ -163,6 +203,34 @@ describe('Segurança HTTP', () => {
     expect(readScreenLockReturn()).toBeNull();
     expect(broadcast).toHaveBeenCalledOnce();
     expect(router.navigate).not.toHaveBeenCalled();
+  });
+  it('volta ao tablet sem bloquear o ecrã nem concluir a saída se o logout responder 423', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const sync = TestBed.inject(SessionSync);
+    const mode = vi.spyOn(sync, 'broadcastSigningMode');
+    const lock = vi.spyOn(sync, 'broadcastLock');
+    const logout = vi.spyOn(sync, 'broadcastLogout');
+    session.user.set(staff);
+    session.reauthenticationRequired.set(true);
+
+    const pending = expect(auth.logout()).rejects.toMatchObject({ status: 423 });
+    requests.expectOne('/api/auth/csrf').flush({ token: 't' });
+    requests
+      .expectOne('/api/auth/logout')
+      .flush({ code: 'SigningModeActive' }, { status: 423, statusText: 'Locked' });
+    await pending;
+
+    expect(session.user()).toBeNull();
+    expect(session.reauthenticationRequired()).toBe(false);
+    expect(session.signingModeActive()).toBe(true);
+    expect(readScreenLockReturn()).toBeNull();
+    expect(mode).toHaveBeenCalledOnce();
+    expect(mode).toHaveBeenCalledWith(true);
+    expect(lock).not.toHaveBeenCalled();
+    expect(logout).not.toHaveBeenCalled();
+    expect(router.navigate).toHaveBeenCalledOnce();
+    expect(router.navigate).toHaveBeenCalledWith(['/assinar'], { replaceUrl: true });
   });
   it('bloqueia o ecrã e avisa quando a saída falha por o servidor estar indisponível', async () => {
     const auth = TestBed.inject(Auth);
@@ -356,6 +424,18 @@ describe('Segurança HTTP', () => {
     expect(session.establishmentId()).toBe('new');
     expect(session.selectionRequired()).toBe(false);
     expect(router.navigate).not.toHaveBeenCalled();
+  });
+  it('partilha a restauração enquanto aplica o gabinete predefinido no arranque', async () => {
+    const session = TestBed.inject(Session);
+    const auth = TestBed.inject(Auth);
+    session.setDefaultEstablishment(staff.clinicId, false);
+    const first = auth.restore();
+    expect(session.establishmentId()).toBe(staff.clinicId);
+    const second = auth.restore();
+    const me = requests.expectOne('/api/auth/me');
+    expect(me.request.headers.get('X-Establishment-Id')).toBe(staff.clinicId);
+    me.flush(staff);
+    expect(await Promise.all([first, second])).toEqual([true, true]);
   });
   it('guarda o estabelecimento escolhido automaticamente pelo servidor ao restaurar a sessão', async () => {
     const auth = TestBed.inject(Auth);
@@ -692,6 +772,80 @@ describe('Segurança HTTP', () => {
     );
   };
 
+  it.each([
+    { url: '/bloqueado', state: 'empty', redirect: true },
+    { url: '/assinar', state: 'empty', redirect: true },
+    { url: '/estabelecimentos', state: 'empty', redirect: true },
+    { url: '/agenda', state: 'locked', redirect: true },
+    { url: '/agenda', state: 'signing', redirect: true },
+    { url: '/entrar', state: 'locked', redirect: false },
+    { url: '/lojas', state: 'signing', redirect: false },
+    { url: '/g/loja', state: 'locked', redirect: false },
+  ])('sincroniza a saída em $url sem utilizador local ($state)', ({ url, state, redirect }) => {
+    TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    router.url = url;
+    if (state === 'locked') saveScreenLockReturn(staff.name, '/agenda', 'c');
+    if (state === 'signing') session.signingModeActive.set(true);
+    emitSessionEvent({ id: 'exit', senderId: 'other-tab', type: 'logout' });
+    expect(readScreenLockReturn()).toBeNull();
+    expect(session.signingModeActive()).toBe(false);
+    if (redirect) {
+      expect(router.navigate).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
+    } else {
+      expect(router.navigate).not.toHaveBeenCalled();
+    }
+  });
+
+  it('sai de /assinar quando outro separador desbloqueia o tablet', () => {
+    TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const broadcast = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+    session.signingModeActive.set(true);
+    router.url = '/assinar';
+    emitSessionEvent({ id: 'exit', senderId: 'other-tab', type: 'signing-mode', active: false });
+    expect(session.signingModeActive()).toBe(false);
+    expect(router.navigate).toHaveBeenCalledWith(['/hoje'], { replaceUrl: true });
+    expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it.each(['login', 'perfil alterado', 'perfil válido', 'falha do perfil'])(
+    'não encerra a nova sessão de outro separador durante a reautenticação (%s)',
+    async (stage) => {
+      const auth = TestBed.inject(Auth);
+      const session = TestBed.inject(Session);
+      const end = vi.spyOn(auth, 'endServerSession').mockResolvedValue(undefined);
+      const broadcast = vi.spyOn(TestBed.inject(SessionSync), 'broadcastReauthenticated');
+      session.user.set(staff);
+      session.reauthenticationRequired.set(true);
+      const pending = expect(auth.reauthenticate('teste')).rejects.toMatchObject({
+        error: { code: 'SessionIdentityChanged' },
+      });
+      requests.expectOne('/api/auth/csrf').flush({ token: 't' });
+      const login = requests.expectOne('/api/auth/login');
+      const otherLogin = { id: 'new', senderId: 'other-tab', type: 'login', userId: staff.id };
+      if (stage === 'login') {
+        emitSessionEvent(otherLogin);
+        login.flush(null);
+      } else {
+        login.flush(null);
+        await Promise.resolve();
+        const me = requests.expectOne('/api/auth/me');
+        emitSessionEvent(otherLogin);
+        if (stage === 'falha do perfil') {
+          me.flush({}, { status: 403, statusText: 'Forbidden' });
+        } else {
+          me.flush(stage === 'perfil alterado' ? { ...staff, id: 'other' } : staff);
+        }
+      }
+      await pending;
+      requests.expectNone('/api/auth/me');
+      expect(end).not.toHaveBeenCalled();
+      expect(broadcast).not.toHaveBeenCalled();
+      expect(session.reauthenticationRequired()).toBe(true);
+    },
+  );
+
   it.each(['lock', 'logout', 'login'])(
     'descarta a restauração pendente ao receber %s antes de conhecer o utilizador',
     async (type) => {
@@ -722,6 +876,23 @@ describe('Segurança HTTP', () => {
     requests.expectOne('/api/auth/csrf').flush({ token: 't' });
     requests.expectOne('/api/auth/logout').flush(null);
     await logout;
+  });
+
+  it('ignora o 423 de uma saída ultrapassada por um novo login da mesma conta', async () => {
+    const auth = TestBed.inject(Auth);
+    const session = TestBed.inject(Session);
+    const broadcast = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+    session.user.set(staff);
+    const pending = expect(auth.logout()).rejects.toMatchObject({ status: 423 });
+    requests.expectOne('/api/auth/csrf').flush({ token: 't' });
+    const logout = requests.expectOne('/api/auth/logout');
+    emitSessionEvent({ id: 'new', senderId: 'other-tab', type: 'login', userId: staff.id });
+    logout.flush({ code: 'SigningModeActive' }, { status: 423, statusText: 'Locked' });
+    await pending;
+    expect(session.user()).toBe(staff);
+    expect(session.signingModeActive()).toBe(false);
+    expect(router.navigate).not.toHaveBeenCalled();
+    expect(broadcast).not.toHaveBeenCalled();
   });
 
   it('uma restauração antiga não substitui a conta de um login mais recente', async () => {
@@ -771,6 +942,22 @@ describe('Segurança HTTP', () => {
     requests.expectNone('/api/auth/me');
     expect(readScreenLockReturn()).not.toBeNull();
     expect(broadcast).not.toHaveBeenCalled();
+  });
+
+  it('rejeita uma falha de seleção de um login ultrapassado como mudança de identidade', async () => {
+    const auth = TestBed.inject(Auth);
+    const login = expect(auth.login(staff.name, 'teste')).rejects.toMatchObject({
+      error: { code: 'SessionIdentityChanged' },
+    });
+    requests.expectOne('/api/auth/csrf').flush({ token: 't' });
+    requests.expectOne('/api/auth/login').flush(null);
+    await Promise.resolve();
+    const me = requests.expectOne('/api/auth/me');
+    emitSessionEvent({ id: 'new', senderId: 'other-tab', type: 'login', userId: 'other' });
+    me.flush({ code: 'EstablishmentSelectionRequired' }, { status: 403, statusText: 'Forbidden' });
+    await login;
+    requests.expectNone('/api/auth/establishments');
+    expect(TestBed.inject(Session).selectionRequired()).toBe(false);
   });
 
   it.each([false, true])(

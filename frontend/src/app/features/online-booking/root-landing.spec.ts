@@ -3,6 +3,7 @@ import { provideRouter, Router } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { routes } from '../../app.routes';
 import { Auth, Session } from '../../core/auth';
+import { saveScreenLockReturn } from '../../core/screen-lock-storage';
 import { OnlineBookingApi } from './online-booking-api';
 
 describe('Raiz pública (/)', () => {
@@ -41,6 +42,28 @@ describe('Raiz pública (/)', () => {
 
     expect(router.url).toBe('/lojas');
     expect(stores).toHaveBeenCalledOnce();
+  });
+
+  it('respeita o bloqueio antes de restaurar a sessão ou consultar as lojas', async () => {
+    const restore = vi.spyOn(TestBed.inject(Auth), 'restore');
+    saveScreenLockReturn('operador', '/agenda', 'a', 'Saída falhada');
+
+    await router.navigateByUrl('/');
+
+    expect(router.url).toBe('/bloqueado');
+    expect(restore).not.toHaveBeenCalled();
+    expect(stores).not.toHaveBeenCalled();
+  });
+
+  it('mantém o bloqueio recebido enquanto aguarda as lojas', async () => {
+    stores.mockImplementationOnce(() => {
+      saveScreenLockReturn('operador', '/agenda', 'a');
+      return of({ stores: [store] });
+    });
+
+    await router.navigateByUrl('/');
+
+    expect(router.url).toBe('/bloqueado');
   });
 
   it('envia o visitante sem sessão para /lojas quando há várias lojas publicadas', async () => {

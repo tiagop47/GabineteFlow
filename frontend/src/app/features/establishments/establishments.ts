@@ -87,6 +87,7 @@ export class Establishments {
     this.error.set('');
     try {
       await this.auth.selectEstablishment(id);
+      if (this.redirectIfLocked()) return;
       this.session.setDefaultEstablishment(id);
       // Keep the screen that triggered the selection instead of always landing on the dashboard.
       await this.router.navigateByUrl(
