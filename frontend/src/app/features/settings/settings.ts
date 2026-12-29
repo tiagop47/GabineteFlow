@@ -156,6 +156,7 @@ export class Settings {
     const original = this.workspace();
     this.workspaceForm.markAllAsTouched();
     if (!original || this.workspaceForm.invalid || this.savingWorkspace()) return;
+    const startedClinicId = this.session.user()?.clinicId;
     this.savingWorkspace.set(true);
     this.error.set('');
     this.errorRef.set(null);
@@ -164,6 +165,9 @@ export class Settings {
       const workspace = await firstValueFrom(
         this.api.updateWorkspace(this.workspaceForm.getRawValue(), original),
       );
+      // A late answer belongs to the clinic that started the save; after a switch it
+      // must not overwrite the new clinic's workspace, form, session or notices.
+      if (this.session.user()?.clinicId !== startedClinicId) return;
       this.workspace.set(workspace);
       this.resetWorkspace(workspace);
       this.session.user.update((user) =>
@@ -172,6 +176,7 @@ export class Settings {
       this.workspaceNotice.set('Espaço de trabalho guardado.');
       this.toast.show('Espaço de trabalho guardado.', { tone: 'success' });
     } catch (error) {
+      if (this.session.user()?.clinicId !== startedClinicId) return;
       this.setSectionError(this.error, this.errorRef, error);
     } finally {
       this.savingWorkspace.set(false);

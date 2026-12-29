@@ -939,3 +939,205 @@ describe('CX-118 e handover de configuração', () => {
     expect(el.textContent).not.toContain('Atualizar gabinete');
   });
 });
+
+describe('Espaço de trabalho (separador gabinete)', () => {
+  const original = {
+    id: 'clinic',
+    name: 'Gabinete',
+    timeZone: 'Europe/Lisbon',
+    ticketWidthMm: 80,
+    version: 3,
+  };
+  const updated = {
+    id: 'clinic',
+    name: 'Gabinete do Chiado',
+    timeZone: 'Europe/Paris',
+    ticketWidthMm: 58,
+    version: 4,
+  };
+  const empty = { items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 1 };
+  const api = {
+    workspace: vi.fn(() => of(original)),
+    updateWorkspace: vi.fn(() => of(updated)),
+    servicesPage: vi.fn(() => of(empty)),
+    practitionersPage: vi.fn(() => of(empty)),
+    catalogTypes: vi.fn(() => of([])),
+    equipment: vi.fn(() => of([])),
+  };
+  type SettingsPage = {
+    workspace: { (): typeof original | null };
+    workspaceForm: {
+      controls: {
+        name: { setValue(value: string): void; markAsDirty(): void };
+        timeZone: { setValue(value: string): void };
+        ticketWidthMm: { setValue(value: number): void };
+      };
+      dirty: boolean;
+    };
+    savingWorkspace: { (): boolean };
+    error: { (): string };
+    errorRef: { (): string | null };
+    workspaceNotice: { (): string };
+    saveWorkspace(): Promise<void>;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    TestBed.configureTestingModule({
+      imports: [Settings],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      capabilities: [],
+      activeModules: ['Core'],
+    });
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, component: fixture.componentInstance as unknown as SettingsPage };
+  }
+
+  function dirtyForm(component: SettingsPage) {
+    component.workspaceForm.controls.name.setValue('Gabinete do Chiado');
+    component.workspaceForm.controls.name.markAsDirty();
+    component.workspaceForm.controls.timeZone.setValue('Europe/Paris');
+    component.workspaceForm.controls.ticketWidthMm.setValue(58);
+  }
+
+  it('guarda o espaço de trabalho e atualiza o nome e o fuso na sessão', async () => {
+    const { component } = await render();
+    dirtyForm(component);
+    await component.saveWorkspace();
+
+    expect(api['updateWorkspace']).toHaveBeenCalledExactlyOnceWith(
+      { name: 'Gabinete do Chiado', timeZone: 'Europe/Paris', ticketWidthMm: 58 },
+      original,
+    );
+    expect(component.workspace()?.name).toBe('Gabinete do Chiado');
+    expect(component.workspace()?.timeZone).toBe('Europe/Paris');
+    const user = TestBed.inject(Session).user();
+    expect(user?.clinicName).toBe('Gabinete do Chiado');
+    expect(user?.timeZone).toBe('Europe/Paris');
+    expect(component.workspaceNotice()).toBe('Espaço de trabalho guardado.');
+    expect(component.error()).toBe('');
+  });
+
+  it.each([80.5, 20, 250])('rejeita ticketWidthMm=%s antes de chamar a API', async (width) => {
+    const { component } = await render();
+    dirtyForm(component);
+    component.workspaceForm.controls.ticketWidthMm.setValue(width);
+    await component.saveWorkspace();
+
+    expect(api['updateWorkspace']).not.toHaveBeenCalled();
+    expect(component.savingWorkspace()).toBe(false);
+  });
+
+  it('ignora envios duplicados enquanto uma gravação está em curso', async () => {
+    const pendingSave = new Subject<typeof updated>();
+    api['updateWorkspace'].mockReturnValueOnce(pendingSave);
+    const { component } = await render();
+    dirtyForm(component);
+
+    const first = component.saveWorkspace();
+    const second = component.saveWorkspace();
+    await second;
+    expect(api['updateWorkspace']).toHaveBeenCalledOnce();
+    expect(component.savingWorkspace()).toBe(true);
+
+    pendingSave.next(updated);
+    pendingSave.complete();
+    await first;
+    expect(component.savingWorkspace()).toBe(false);
+  });
+
+  it.each([409, 412])(
+    'mantém o formulário sujo quando a gravação falha com HTTP %s',
+    async (status) => {
+      api['updateWorkspace'].mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status })),
+      );
+      const { component } = await render();
+      dirtyForm(component);
+      await component.saveWorkspace();
+
+      expect(component.workspaceForm.dirty).toBe(true);
+      expect(component.error()).not.toBe('');
+      expect(component.workspace()?.name).toBe('Gabinete');
+    },
+  );
+
+  it('não deixa uma gravação atrasada do gabinete A tocar nos dados do gabinete B', async () => {
+    const pendingSave = new Subject<typeof updated>();
+    api['updateWorkspace'].mockReturnValueOnce(pendingSave);
+    const { component } = await render();
+    dirtyForm(component);
+    const saving = component.saveWorkspace();
+    expect(api['updateWorkspace']).toHaveBeenCalledOnce();
+
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic-b',
+      clinicName: 'Clínica B',
+      timeZone: 'America/Sao_Paulo',
+      capabilities: [],
+      activeModules: ['Core'],
+    });
+    pendingSave.next(updated);
+    pendingSave.complete();
+    await saving;
+
+    const user = TestBed.inject(Session).user();
+    expect(user?.clinicId).toBe('clinic-b');
+    expect(user?.clinicName).toBe('Clínica B');
+    expect(user?.timeZone).toBe('America/Sao_Paulo');
+    expect(component.workspace()?.name).toBe('Gabinete');
+    expect(component.workspaceNotice()).toBe('');
+    expect(component.error()).toBe('');
+    expect(component.errorRef()).toBeNull();
+  });
+
+  it('não deixa um erro atrasado do gabinete A escrever no estado de erro do gabinete B', async () => {
+    const pendingSave = new Subject<typeof updated>();
+    api['updateWorkspace'].mockReturnValueOnce(pendingSave);
+    const { component } = await render();
+    dirtyForm(component);
+    const saving = component.saveWorkspace();
+
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic-b',
+      clinicName: 'Clínica B',
+      timeZone: 'America/Sao_Paulo',
+      capabilities: [],
+      activeModules: ['Core'],
+    });
+    pendingSave.error(
+      new HttpErrorResponse({
+        status: 500,
+        error: { code: 'ServerError', title: 'Falha interna.' },
+      }),
+    );
+    await saving;
+
+    const user = TestBed.inject(Session).user();
+    expect(user?.clinicName).toBe('Clínica B');
+    expect(user?.timeZone).toBe('America/Sao_Paulo');
+    expect(component.error()).toBe('');
+    expect(component.errorRef()).toBeNull();
+    expect(component.workspaceNotice()).toBe('');
+  });
+});
