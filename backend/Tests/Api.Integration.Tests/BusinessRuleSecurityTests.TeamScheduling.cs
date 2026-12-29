@@ -445,6 +445,68 @@ public sealed partial class BusinessRuleSecurityTests
     }
 
     [PostgresFact]
+    public async Task Batch_assignment_rolls_back_every_booking_when_only_one_conflicts()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader, transfer: 30);
+        var start = DateTimeOffset.UtcNow.AddDays(2);
+        await SeedTeamBooking(world.Clinic, employee.Practitioner, start, employee.Member.Id);
+
+        // Three future bookings on one SecondClinic profile: two clear of the travel buffer
+        // and, last by start time, one inside it, so the batch must fail as a whole.
+        var first = await SeedTeamBooking(world.SecondClinic, null, start.AddHours(-3), null);
+        var profile = first.PractitionerId;
+        var second = await SeedTeamBooking(world.SecondClinic, profile, start.AddHours(-2), null);
+        var conflicting = await SeedTeamBooking(world.SecondClinic, profile, start.AddMinutes(74), null);
+
+        using var rejected = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{employee.Member.Id}/assignments/{world.SecondClinic}",
+            new AssignTeamMember("Practitioner", profile)
+        );
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        foreach (var booking in new[] { first, second, conflicting })
+            Assert.Null((await db.Appointments.SingleAsync(x => x.Id == booking.Id)).StaffMemberId);
+        Assert.False(
+            await db.PractitionerStaffLinks.AnyAsync(x =>
+                x.ClinicId == world.SecondClinic
+                && x.PractitionerId == profile
+                && x.StaffMemberId == employee.Member.Id
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Travel_buffer_boundary_succeeds_at_exactly_thirty_minutes()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader, transfer: 30);
+        var start = DateTimeOffset.UtcNow.AddDays(2);
+        // 45-minute clinic-A booking ends at start+45; a SecondClinic booking at start+75 leaves
+        // exactly the 30-minute buffer, and the half-open check must accept it.
+        await SeedTeamBooking(world.Clinic, employee.Practitioner, start, employee.Member.Id);
+        var clear = await SeedTeamBooking(world.SecondClinic, null, start.AddMinutes(75), null);
+
+        using var assigned = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{employee.Member.Id}/assignments/{world.SecondClinic}",
+            new AssignTeamMember("Practitioner", clear.PractitionerId)
+        );
+        Assert.True(assigned.StatusCode == HttpStatusCode.OK, await assigned.Content.ReadAsStringAsync());
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var persisted = await db.Appointments.SingleAsync(x => x.Id == clear.Id);
+        Assert.Equal(employee.Member.Id, persisted.StaffMemberId);
+    }
+
+    [PostgresFact]
     public async Task Batch_staff_check_rejects_inactive_staff_before_querying()
     {
         await using var world = await CreateWorld();

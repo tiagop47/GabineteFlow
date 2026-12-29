@@ -71,11 +71,15 @@ public sealed class BirthdayEvidenceDowngradeTests
         Func<ApplicationDbContext, Task> check
     )
     {
-        var database = "gf_birthday_evidence_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_birthday_evidence_" + Guid.NewGuid().ToString("N");
+        var created = false;
         await using var server = new NpgsqlConnection(TestPostgres.ConnectionString);
         await server.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", server))
+        {
             await create.ExecuteNonQueryAsync();
+            created = true;
+        }
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(TestPostgres.ConnectionString)
@@ -92,8 +96,14 @@ public sealed class BirthdayEvidenceDowngradeTests
         }
         finally
         {
-            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", server);
-            await drop.ExecuteNonQueryAsync();
+            if (created && database.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+            {
+                await using var drop = new NpgsqlCommand(
+                    $"DROP DATABASE \"{database}\" WITH (FORCE)",
+                    server
+                );
+                await drop.ExecuteNonQueryAsync();
+            }
         }
     }
 
