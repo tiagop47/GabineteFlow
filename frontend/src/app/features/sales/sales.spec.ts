@@ -501,6 +501,12 @@ describe('Sales', () => {
     packTemplatesFailed(): boolean;
     paymentError(): string;
     recoveryNote(): string;
+    recoveryMismatch(): Sale | null;
+    confirmingDiscardMismatch(): boolean;
+    frozen(): boolean;
+    requestDiscardMismatch(): void;
+    cancelDiscardMismatch(): void;
+    discardMismatchedAttempt(): void;
   }
 
   it('shows all sellable articles directly on open, hides empty families and never offers unsellable articles', async () => {
@@ -1082,8 +1088,62 @@ describe('Sales', () => {
       expect(sessionStorage.getItem(recoveryStorageKey)).not.toBeNull();
       expect(page.paymentError()).toContain('não corresponde');
       expect(page.recoveryNote()).toContain('difere do cesto');
+      expect(page.recoveryMismatch()?.reference).toBe(mismatched.reference);
+      expect(page.recoveryMismatch()?.total).toBe(mismatched.total);
+      expect(page.confirmingDiscardMismatch()).toBe(false);
     },
   );
+
+  it('mostra a venda divergente e só liberta o POS depois do descarte confirmado', async () => {
+    const mismatched: Sale = {
+      ...sold,
+      reference: 'FOUND123',
+      patientId: 'p1',
+      patientName: 'Outra pessoa',
+      method: 'Card',
+      total: 99,
+      lines: [{ ...sold.lines[0], articleId: 'outro', lineTotal: 99 }],
+    };
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    api.saleByKey.mockReturnValue(of(mismatched));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const store = (fixture.componentInstance as unknown as { sales: { saleKey: string } }).sales;
+    const keyBeforeDiscard = store.saleKey;
+
+    expect(page.recoveryMismatch()?.reference).toBe('FOUND123');
+    expect(root.textContent).toContain('FOUND123');
+    expect(root.textContent).toContain('99,00');
+    expect(root.textContent).toContain('Multibanco / Cartão');
+    expect(root.querySelector('[role="status"] a[href="/vendas/historico"]')).not.toBeNull();
+    expect(saleButton(root, 'Repetir venda')).toBeUndefined();
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+    expect(page.frozen()).toBe(true);
+
+    saleButton(root, 'Descartar tentativa')!.click();
+    fixture.detectChanges();
+    expect(page.confirmingDiscardMismatch()).toBe(true);
+    expect(page.pending()).not.toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toContain(api.sell.mock.calls[0][1]);
+
+    saleButton(root, 'Confirmar descarte')!.click();
+    fixture.detectChanges();
+
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
+    expect(sessionStorage.getItem(`${recoveryStorageKey}:reference`)).toBeNull();
+    expect(page.pending()).toBeNull();
+    expect(page.recoveryMismatch()).toBeNull();
+    expect(page.confirmingDiscardMismatch()).toBe(false);
+    expect(page.paymentError()).toBe('');
+    expect(page.recoveryNote()).toBe('');
+    expect(page.cart()).toHaveLength(1);
+    expect(page.frozen()).toBe(false);
+    expect(store.saleKey).not.toBe(keyBeforeDiscard);
+    expect(api.sell).toHaveBeenCalledTimes(1);
+  });
 
   it.each([false, true])(
     'distingue a recusa de caixa fechada numa repetição (%s)',
