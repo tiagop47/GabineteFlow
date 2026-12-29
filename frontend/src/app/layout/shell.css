@@ -339,244 +339,12 @@
   gap: 8px;
   min-width: 0;
 }
-.topbar-establishment-switcher {
-  position: relative;
-  min-width: 0;
-}
-.establishment-switcher-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  max-width: 100%;
-  min-height: 44px;
-  padding: 4px 12px 4px 6px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: inherit;
-  cursor: pointer;
-  transition:
-    border-color var(--duration-micro) var(--ease-motion),
-    background var(--duration-micro) var(--ease-motion);
-}
-.establishment-switcher-btn:hover,
-.establishment-switcher-btn.open {
-  border-color: var(--color-brand-500);
-  background: var(--color-subtle);
-}
-.establishment-icon-badge {
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
-  background: var(--color-brand-50);
-  color: var(--color-brand-700);
-}
-.establishment-meta {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  text-align: left;
-}
-.establishment-label {
-  font-size: 0.75rem;
-  line-height: 1.2;
-  color: var(--color-muted);
-}
-.establishment-name {
-  overflow: hidden;
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.3;
-  color: var(--color-ink);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.establishment-chevron {
-  display: grid;
-  place-items: center;
-  margin-left: 4px;
-  color: var(--color-muted);
-  transition: transform var(--duration-micro) var(--ease-motion);
-}
-.establishment-chevron.rotated {
-  transform: rotate(180deg);
-}
-.establishment-dropdown {
-  position: absolute;
-  top: calc(100% + 8px);
-  left: 0;
-  z-index: 100;
-  min-width: 288px;
-  max-width: 360px;
-  padding: 8px 0;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-overlay);
-  animation: dropdownFadeIn var(--duration-panel) var(--ease-motion);
-}
 .switcher-error {
   flex-basis: 100%;
   min-width: 0;
 }
 .topbar:has(.switcher-error) {
   flex-wrap: wrap;
-}
-@keyframes dropdownFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-.dropdown-header {
-  padding: 8px 16px 10px;
-  border-bottom: 1px solid var(--color-line);
-}
-.dropdown-title {
-  margin: 0;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: var(--color-ink);
-}
-.dropdown-subtitle {
-  margin: 2px 0 0;
-  font-size: 0.75rem;
-  color: var(--color-muted);
-}
-.dropdown-list {
-  max-height: 280px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px 0;
-  list-style: none;
-}
-.dropdown-status {
-  margin: 0;
-  padding: 14px 16px;
-  font-size: 0.875rem;
-  text-align: center;
-  color: var(--color-muted);
-}
-.dropdown-status p {
-  margin: 0 0 8px;
-}
-.dropdown-retry {
-  min-height: 44px;
-  padding: 6px 14px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: 0.875rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-.dropdown-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px 0 0;
-  transition: background var(--duration-micro) var(--ease-motion);
-}
-.dropdown-item:hover,
-.dropdown-item:focus-within {
-  background: var(--color-subtle);
-}
-.dropdown-item.selected {
-  background: var(--color-brand-50);
-}
-.dropdown-item-main {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  min-height: 48px;
-  padding: 8px 16px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.dropdown-item-main:disabled {
-  cursor: progress;
-}
-.dropdown-item-name {
-  min-width: 0;
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: var(--color-ink);
-  overflow-wrap: anywhere;
-}
-.dropdown-item.selected .dropdown-item-name {
-  font-weight: 600;
-}
-.default-badge {
-  flex-shrink: 0;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--color-brand-100);
-  color: var(--color-brand-800);
-  font-size: 0.75rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.make-default-btn {
-  flex-shrink: 0;
-  min-height: 44px;
-  padding: 4px 12px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-size: 0.75rem;
-  font-weight: 500;
-  cursor: pointer;
-}
-.make-default-btn:hover,
-.dropdown-retry:hover {
-  background: var(--color-subtle);
-}
-.current-badge {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  margin-left: auto;
-  color: var(--color-brand-700);
-}
-.switching-badge {
-  flex-shrink: 0;
-  margin-left: auto;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--color-brand-700);
-  white-space: nowrap;
-}
-.dropdown-footer {
-  padding: 8px 16px 4px;
-  border-top: 1px solid var(--color-line);
-}
-.dropdown-footer a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 44px;
-  color: var(--color-brand-700);
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-decoration: none;
-}
-.dropdown-footer a:hover {
-  text-decoration: underline;
 }
 .user-role {
   flex-shrink: 0;
@@ -635,9 +403,6 @@ main {
   .topbar {
     padding: calc(8px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
       8px calc(16px + env(safe-area-inset-left, 0px));
-  }
-  .establishment-switcher-btn {
-    min-height: 48px;
   }
   .sidebar {
     position: fixed;
@@ -705,36 +470,13 @@ main {
   .user-role {
     display: none;
   }
-  .topbar-establishment-switcher {
-    position: static;
-  }
-  .establishment-dropdown {
-    top: calc(100% + 4px);
-    right: 16px;
-    left: 16px;
-    display: flex;
-    flex-direction: column;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    max-height: calc(100dvh - 76px);
-  }
-  .dropdown-list {
-    flex: 1 1 auto;
-    min-height: 0;
-    max-height: none;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   .main-nav a,
   .nav-group-toggle,
   .nav-group-chevron,
-  .establishment-switcher-btn,
-  .establishment-chevron,
-  .dropdown-item,
   .sidebar,
-  .sidebar.open,
-  .establishment-dropdown {
+  .sidebar.open {
     transition: none;
     animation: none;
   }
