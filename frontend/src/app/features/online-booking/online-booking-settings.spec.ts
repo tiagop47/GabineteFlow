@@ -6,9 +6,9 @@ import { Observable, of, Subject, throwError } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { User } from '../../core/models';
+import { confirmDraftDeparture } from '../../core/pos-draft.guard';
 import { AvailabilityApi } from '../availability/availability-api';
-import { OnlineBookingApi, PublicProfile } from './online-booking-api';
-import { onlineBookingLeaveGuard } from './online-booking-leave.guard';
+import { OnlineBookingApi, OnlineBookingSettings, PublicProfile } from './online-booking-api';
 import { OnlineBookingSettingsPage } from './online-booking-settings';
 
 describe('Contrato HTTP da imagem de capa', () => {
@@ -516,6 +516,55 @@ describe('Preparar a marcação online', () => {
     fixture.destroy();
   });
 
+  it('mantém a ativação e a privacidade editadas enquanto guarda as regras', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const pending = new Subject<OnlineBookingSettings>();
+    saveSettings.mockReturnValueOnce(pending);
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    const root = fixture.nativeElement as HTMLElement;
+    const enabled = root.querySelector<HTMLInputElement>('input[formcontrolname="enabled"]')!;
+    const privacy = root.querySelector<HTMLTextAreaElement>(
+      'textarea[formcontrolname="privacyNotice"]',
+    )!;
+    const preIntake = root.querySelector<HTMLInputElement>(
+      'input[formcontrolname="preIntakeEnabled"]',
+    )!;
+
+    enabled.click();
+    const saving = component['performSettingsSave']();
+    const submitted = saveSettings.mock.calls[0][0] as OnlineBookingSettings;
+    expect(submitted).toMatchObject({ enabled: false, preIntakeEnabled: false, version: 1 });
+    fixture.detectChanges();
+
+    enabled.click();
+    privacy.value = 'Aviso atualizado.';
+    privacy.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    preIntake.click();
+    pending.next({ ...submitted, version: 2 });
+    await saving;
+    fixture.detectChanges();
+
+    const draft = { enabled: true, privacyNotice: 'Aviso atualizado.', preIntakeEnabled: true };
+    expect(component['form'].getRawValue()).toMatchObject(draft);
+    expect(component['form'].dirty).toBe(true);
+    expect(component.hasUnsavedChanges()).toBe(true);
+    expect(component['notice']()).toContain('alterações mais recentes por guardar');
+    expect(component['publicUrl']()).toBeNull();
+    expect(component['saving']()).toBe(false);
+
+    saveSettings.mockReturnValueOnce(of({ ...submitted, ...draft, version: 3 }));
+    await component['performSettingsSave']();
+    expect(saveSettings).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...draft, version: 2 }),
+    );
+    expect(component.hasUnsavedChanges()).toBe(false);
+    fixture.destroy();
+  });
+
   it('sincroniza preIntakeEnabled com a resposta do save', async () => {
     readiness.mockReturnValue(
       of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
@@ -975,6 +1024,50 @@ describe('Preparar a marcação online', () => {
       expect.objectContaining({ pagePublished: false, version: 4 }),
     );
     expect(statusHomeLink()).toBeUndefined();
+    fixture.destroy();
+  });
+
+  it('mantém a publicação editada enquanto guarda o perfil e usa a nova versão ao guardar de novo', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const pending = new Subject<PublicProfile>();
+    saveProfile.mockReturnValueOnce(pending);
+    const fixture = await openSettings();
+    const component = fixture.componentInstance;
+    const root = fixture.nativeElement as HTMLElement;
+    const choose = (mode: 'hidden' | 'published') =>
+      root
+        .querySelector<HTMLInputElement>(
+          `input[formcontrolname="pagePublishedMode"][value="${mode}"]`,
+        )!
+        .click();
+
+    choose('hidden');
+    const saving = component['performProfileSave']();
+    expect(saveProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ pagePublished: false, version: 0 }),
+    );
+    fixture.detectChanges();
+
+    choose('published');
+    pending.next({ ...defaultProfile, pagePublished: false, version: 1 });
+    await saving;
+    fixture.detectChanges();
+
+    expect(component['profileForm'].controls.pagePublishedMode.value).toBe('published');
+    expect(component['profileForm'].dirty).toBe(true);
+    expect(component.hasUnsavedChanges()).toBe(true);
+    expect(component['profileNotice']()).toContain('alterações mais recentes por guardar');
+    expect(component['publicHomeUrl']()).toBeNull();
+    expect(component['profileSaving']()).toBe(false);
+
+    saveProfile.mockReturnValueOnce(of({ ...defaultProfile, pagePublished: true, version: 2 }));
+    await component['performProfileSave']();
+    expect(saveProfile).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pagePublished: true, version: 1 }),
+    );
+    expect(component.hasUnsavedChanges()).toBe(false);
     fixture.destroy();
   });
 
@@ -1443,7 +1536,12 @@ describe('Preparar a marcação online', () => {
 
   const leave = (component: OnlineBookingSettingsPage, url = '/hoje') =>
     TestBed.runInInjectionContext(() =>
-      onlineBookingLeaveGuard(component, {} as never, {} as never, { url } as never),
+      confirmDraftDeparture(
+        component,
+        {} as never,
+        { url: '/marcacao-online?tab=marcacao' } as never,
+        { url } as never,
+      ),
     );
 
   it('bloquear o ecrã, terminar sessão ou perder a sessão não espera pela confirmação do rascunho', async () => {
@@ -1482,6 +1580,7 @@ describe('Preparar a marcação online', () => {
       fixture.detectChanges();
       expect(component.hasUnsavedChanges()).toBe(true);
 
+      expect(leave(component, '/marcacao-online?tab=pagina-publica')).toBe(true);
       const decision = leave(component);
       expect(decision).not.toBe(true);
       const values: boolean[] = [];
