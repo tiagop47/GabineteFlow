@@ -61,7 +61,7 @@ Escolha a tarefa e abra apenas a secção indicada. Para localizar um assunto no
 
 ## Delegação no Ubuntu
 
-O coordenador consulta `porch --list-agents`. Usar perfis baratos/gratuitos (`devin-swe-2-flash-max`, ou OpenCode gratuito quando houver quota) para pesquisa read-only em paralelo e implementação delimitada em `git worktree`s separados (máx. 2 builds/testes pesados de `.NET`/Playwright em paralelo em `4C/8T`, com `--artifacts-path .local/<tarefa>`). Usar perfis de fronteira (`agy-gemini-4-neon`, `codex`) para decisões de desenho e revisões independentes de diff entre modelos. Seguir os perfis e limites do `AGENTS.md` global. Enviar caminhos e um contrato claro por agente. Pedir evidências curtas com ficheiro e linha.
+O coordenador consulta `porch --list-agents`. Usar perfis baratos/gratuitos (`devin-swe-2-flash-max`, ou OpenCode gratuito quando houver quota) em **3–5 workers `porch` em paralelo** para pesquisa read-only, revisões ou implementação `CODE-ONLY` em `git worktree`s disjuntos (sem correr builds/testes dentro dos workers), seguido de **validação centralizada** no coordenador. Manter máx. 2 builds/testes pesados em simultâneo (`.NET`, `ng build`, Vitest, Docker, Playwright em `4C/8T`, `9.1 GiB RAM`, com `--artifacts-path .local/<tarefa>`). Usar perfis de fronteira (`agy-gemini-4-neon`, `codex`) para decisões de desenho e revisões independentes de diff entre modelos. Seguir os perfis e limites do `AGENTS.md` global. Enviar caminhos e um contrato claro por agente. Pedir evidências curtas com ficheiro e linha.
 
 ## Manter esta documentação
 
