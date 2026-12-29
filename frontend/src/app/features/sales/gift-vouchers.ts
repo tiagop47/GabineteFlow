@@ -1,19 +1,25 @@
+import { DOCUMENT } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  ElementRef,
   OnInit,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
+  viewChild,
 } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, of } from 'rxjs';
+import { ReloadProtection } from '../../core/app-update';
 import { Session } from '../../core/auth';
 import { dateTimeLabel } from '../../core/clinic-time';
-import { injectClinicOperation } from '../../core/clinic-operation';
+import { OperationTicket, injectClinicOperation } from '../../core/clinic-operation';
 import { errorMessage } from '../../core/errors';
 import { countLabel, euros } from '../../core/format';
 import { DraftDeparture } from '../../core/pos-draft.guard';
@@ -83,6 +89,18 @@ const ENTRY_LABELS: Record<GiftVoucher['entries'][number]['kind'], string> = {
 
 const SEARCH_DEBOUNCE_MS = 300;
 const MAX_AMOUNT = 10000;
+const MAX_VALIDITY_DAYS = 3650;
+const MAX_VOID_REASON_LENGTH = 300;
+const AMOUNT_PATTERN = /^\d+(?:\.\d{1,2})?$/;
+const PRINT_ISOLATION_CLASS = 'gf-print-isolated';
+
+function parseCurrencyAmount(raw: string, max: number): number | null {
+  const trimmed = raw.trim();
+  if (!AMOUNT_PATTERN.test(trimmed)) return null;
+  const amount = Number(trimmed);
+  if (!Number.isFinite(amount) || amount < 0.01 || amount > max) return null;
+  return amount;
+}
 
 @Component({
   selector: 'gf-gift-vouchers',
@@ -105,8 +123,11 @@ export class GiftVouchers implements OnInit {
   private readonly api = inject(GiftVouchersApi);
   private readonly toast = inject(ToastService);
   private readonly sanitizer = inject(DomSanitizer);
-  private readonly operation = injectClinicOperation();
+  private readonly document = inject(DOCUMENT);
+  private readonly readOp = injectClinicOperation();
+  private readonly mutationOp = injectClinicOperation();
   private readonly destroyRef = inject(DestroyRef);
+  private readonly voucherTicket = viewChild<ElementRef<HTMLElement>>('voucherTicket');
   protected readonly departure = new DraftDeparture();
 
   protected readonly euros = euros;
@@ -122,6 +143,7 @@ export class GiftVouchers implements OnInit {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly notice = signal('');
+  protected readonly warning = signal('');
   protected readonly query = signal('');
   protected readonly statusFilter = signal<'All' | GiftVoucherStatus>('All');
   protected readonly issuing = signal<IssueForm | null>(null);
@@ -130,6 +152,7 @@ export class GiftVouchers implements OnInit {
   protected readonly printing = signal<GiftVoucher | null>(null);
   protected readonly issueError = signal('');
   protected readonly redeemError = signal('');
+  protected readonly redeemErrorTone = signal<'danger' | 'warning'>('danger');
   protected readonly voidError = signal('');
 
   protected readonly printQr = computed<SafeHtml | null>(() => {
@@ -154,8 +177,30 @@ export class GiftVouchers implements OnInit {
   private redeemAttempt: { fingerprint: string; key: string } | null = null;
 
   constructor() {
+    inject(ReloadProtection).register(() => this.hasUnsavedChanges(), this.destroyRef);
+    const win = this.document.defaultView;
+    const onBeforePrint = () => {
+      if (this.printing()) this.preparePrintTicket();
+    };
+    const onAfterPrint = () => this.releasePrintIsolation();
+    win?.addEventListener('beforeprint', onBeforePrint);
+    win?.addEventListener('afterprint', onAfterPrint);
     this.destroyRef.onDestroy(() => {
       if (this.reloadTimer !== null) clearTimeout(this.reloadTimer);
+      win?.removeEventListener('beforeprint', onBeforePrint);
+      win?.removeEventListener('afterprint', onAfterPrint);
+      this.releasePrintIsolation();
+    });
+
+    let lastContextEpoch = this.session.contextEpoch();
+    effect(() => {
+      const epoch = this.session.contextEpoch();
+      if (epoch === lastContextEpoch) return;
+      lastContextEpoch = epoch;
+      untracked(() => {
+        this.resetForContextSwitch();
+        void this.load();
+      });
     });
   }
 
@@ -163,22 +208,45 @@ export class GiftVouchers implements OnInit {
     void this.load();
   }
 
-  hasUnsavedChanges(): boolean {
-    const issue = this.issuing();
-    if (
-      issue &&
+  private resetForContextSwitch(): void {
+    if (this.reloadTimer !== null) {
+      clearTimeout(this.reloadTimer);
+      this.reloadTimer = null;
+    }
+    this.mutationOp.invalidate();
+    this.busy.set(false);
+    this.issuing.set(null);
+    this.redeeming.set(null);
+    this.voiding.set(null);
+    this.closePrint();
+    this.issueAttempt = null;
+    this.redeemAttempt = null;
+    this.issueError.set('');
+    this.redeemError.set('');
+    this.redeemErrorTone.set('danger');
+    this.voidError.set('');
+    this.notice.set('');
+    this.warning.set('');
+  }
+
+  private hasUnsavedIssue(issue: IssueForm | null): boolean {
+    return (
+      issue !== null &&
       (issue.amount.trim() !== '' ||
         issue.recipientName.trim() !== '' ||
         issue.buyerName.trim() !== '' ||
         issue.notes.trim() !== '' ||
         issue.validityDays.trim() !== '180')
-    ) {
-      return true;
-    }
+    );
+  }
+
+  hasUnsavedChanges(): boolean {
+    if (this.busy() || this.hasUnsavedIssue(this.issuing())) return true;
     const redeem = this.redeeming();
     if (
       redeem &&
-      (redeem.reference.trim() !== '' || Number(redeem.amount) !== redeem.voucher.remainingAmount)
+      (redeem.reference.trim() !== '' ||
+        (redeem.amount.trim() !== '' && Number(redeem.amount) !== redeem.voucher.remainingAmount))
     ) {
       return true;
     }
@@ -187,6 +255,10 @@ export class GiftVouchers implements OnInit {
   }
 
   requestLeaveConfirmation() {
+    if (this.busy()) {
+      this.toast.show('Aguarde o fim da gravação', { duration: 4000 });
+      return of(false);
+    }
     return this.departure.request();
   }
 
@@ -203,7 +275,7 @@ export class GiftVouchers implements OnInit {
   }
 
   protected async load(): Promise<GiftVoucher[] | null> {
-    const ticket = this.operation.begin();
+    const ticket = this.readOp.begin();
     const version = ++this.loadVersion;
     this.loading.set(true);
     try {
@@ -257,6 +329,7 @@ export class GiftVouchers implements OnInit {
   protected openIssue(): void {
     this.issueError.set('');
     this.notice.set('');
+    this.warning.set('');
     this.issueAttempt = null;
     this.issuing.set({
       amount: '',
@@ -280,11 +353,16 @@ export class GiftVouchers implements OnInit {
   }
 
   private issuePayload(form: IssueForm): IssueGiftVoucher | null {
-    const amount = Number(form.amount);
-    if (!Number.isFinite(amount) || amount < 0.01 || amount > MAX_AMOUNT) return null;
+    const amount = parseCurrencyAmount(form.amount, MAX_AMOUNT);
+    if (amount === null) return null;
     const validity = form.validityDays.trim();
     const validityDays = validity === '' ? null : Number(validity);
-    if (validityDays !== null && (!Number.isInteger(validityDays) || validityDays < 1)) return null;
+    if (
+      validityDays !== null &&
+      (!Number.isInteger(validityDays) || validityDays < 1 || validityDays > MAX_VALIDITY_DAYS)
+    ) {
+      return null;
+    }
     return {
       amount,
       paymentMethod: form.paymentMethod,
@@ -301,7 +379,9 @@ export class GiftVouchers implements OnInit {
     if (!form || this.busy()) return;
     const payload = this.issuePayload(form);
     if (!payload) {
-      this.issueError.set('Indique um montante entre 0,01 € e 10 000 € e uma validade válida.');
+      this.issueError.set(
+        'Indique um montante entre 0,01 € e 10 000 € (até 2 casas decimais) e uma validade até 3650 dias.',
+      );
       return;
     }
     const fingerprint = JSON.stringify(payload);
@@ -311,7 +391,7 @@ export class GiftVouchers implements OnInit {
     const key = this.issueAttempt.key;
     this.busy.set(true);
     this.issueError.set('');
-    const ticket = this.operation.begin();
+    const ticket = this.mutationOp.begin();
     try {
       const voucher = await firstValueFrom(this.api.issue(payload, key));
       if (!ticket.current()) return;
@@ -329,7 +409,9 @@ export class GiftVouchers implements OnInit {
 
   protected openRedeem(voucher: GiftVoucher): void {
     this.redeemError.set('');
+    this.redeemErrorTone.set('danger');
     this.notice.set('');
+    this.warning.set('');
     this.redeemAttempt = null;
     this.redeeming.set({
       voucher,
@@ -347,13 +429,12 @@ export class GiftVouchers implements OnInit {
     if (this.busy()) return;
     this.redeeming.set(null);
     this.redeemError.set('');
+    this.redeemErrorTone.set('danger');
   }
 
   private redeemPayload(target: RedeemTarget): { amount: number; reference: string | null } | null {
-    const amount = Number(target.amount);
-    if (!Number.isFinite(amount) || amount < 0.01 || amount > target.voucher.remainingAmount) {
-      return null;
-    }
+    const amount = parseCurrencyAmount(target.amount, target.voucher.remainingAmount);
+    if (amount === null) return null;
     return { amount, reference: target.reference.trim() || null };
   }
 
@@ -362,20 +443,26 @@ export class GiftVouchers implements OnInit {
     if (!target || this.busy()) return;
     const parsed = this.redeemPayload(target);
     if (!parsed) {
+      this.redeemErrorTone.set('danger');
       this.redeemError.set(
-        `Indique um montante entre 0,01 € e ${euros(target.voucher.remainingAmount)}.`,
+        `Indique um montante entre 0,01 € e ${euros(target.voucher.remainingAmount)}, com até 2 casas decimais.`,
       );
       return;
     }
     const body = { ...parsed, version: target.voucher.version };
-    const fingerprint = JSON.stringify(body);
+    const fingerprint = JSON.stringify({
+      voucherId: target.voucher.id,
+      amount: parsed.amount,
+      reference: parsed.reference,
+    });
     if (this.redeemAttempt?.fingerprint !== fingerprint) {
       this.redeemAttempt = { fingerprint, key: crypto.randomUUID() };
     }
     const key = this.redeemAttempt.key;
     this.busy.set(true);
     this.redeemError.set('');
-    const ticket = this.operation.begin();
+    this.redeemErrorTone.set('danger');
+    const ticket = this.mutationOp.begin();
     try {
       await firstValueFrom(this.api.redeem(target.voucher.id, body, key));
       if (!ticket.current()) return;
@@ -389,20 +476,75 @@ export class GiftVouchers implements OnInit {
       );
       await this.load();
     } catch (error) {
-      if (!ticket.current()) return;
-      this.redeemError.set(errorMessage(error));
-      const refreshed = await this.load();
-      const latest = refreshed?.find((voucher) => voucher.id === target.voucher.id);
-      if (latest) this.redeeming.set({ ...target, voucher: latest });
-      else this.redeeming.set(null);
+      await this.handleRedeemFailure(target, error, ticket);
     } finally {
       if (ticket.ownsBusy()) this.busy.set(false);
     }
   }
 
+  private async handleRedeemFailure(
+    target: RedeemTarget,
+    error: unknown,
+    ticket: OperationTicket,
+  ): Promise<void> {
+    if (!ticket.current()) return;
+    const fallbackError = errorMessage(error);
+    const refreshed = await this.load();
+    if (!ticket.current()) return;
+    if (refreshed === null) {
+      this.redeemErrorTone.set('danger');
+      this.redeemError.set(fallbackError);
+      return;
+    }
+    const latest = refreshed.find((voucher) => voucher.id === target.voucher.id);
+    if (!latest) {
+      this.redeemAttempt = null;
+      this.redeeming.set(null);
+      this.redeemError.set('');
+      const warning = `O vale ${target.voucher.code} já não está disponível nesta vista. Verifique o histórico antes de repetir o resgate.`;
+      this.warning.set(warning);
+      this.toast.show(warning, { tone: 'warning' });
+      return;
+    }
+    if (latest.remainingAmount !== target.voucher.remainingAmount) {
+      this.handleBalanceChanged(target, latest);
+      return;
+    }
+    if (!this.canRedeem(latest)) {
+      this.redeemAttempt = null;
+      this.redeeming.set(null);
+      this.redeemError.set('');
+      this.warning.set(fallbackError);
+      this.toast.show(fallbackError, { tone: 'warning' });
+      return;
+    }
+    this.redeemErrorTone.set('danger');
+    this.redeemError.set(fallbackError);
+    this.redeeming.set({ ...target, voucher: latest });
+  }
+
+  private handleBalanceChanged(target: RedeemTarget, latest: GiftVoucher): void {
+    const warning =
+      `O saldo do vale ${latest.code} já foi alterado ` +
+      `(de ${euros(target.voucher.remainingAmount)} para ${euros(latest.remainingAmount)}). ` +
+      'Verifique o histórico antes de tentar novamente.';
+    this.redeemAttempt = null;
+    if (this.canRedeem(latest)) {
+      this.redeemErrorTone.set('warning');
+      this.redeemError.set(warning);
+      this.redeeming.set({ ...target, voucher: latest, amount: '' });
+      return;
+    }
+    this.redeeming.set(null);
+    this.redeemError.set('');
+    this.warning.set(warning);
+    this.toast.show(warning, { tone: 'warning' });
+  }
+
   protected openVoid(voucher: GiftVoucher): void {
     this.voidError.set('');
     this.notice.set('');
+    this.warning.set('');
     this.voiding.set({ voucher, reason: '' });
   }
 
@@ -421,13 +563,13 @@ export class GiftVouchers implements OnInit {
     const target = this.voiding();
     if (!target || this.busy()) return;
     const reason = target.reason.trim();
-    if (reason.length < 3) {
-      this.voidError.set('Indique um motivo com pelo menos 3 caracteres.');
+    if (reason.length < 3 || reason.length > MAX_VOID_REASON_LENGTH) {
+      this.voidError.set('Indique um motivo entre 3 e 300 caracteres.');
       return;
     }
     this.busy.set(true);
     this.voidError.set('');
-    const ticket = this.operation.begin();
+    const ticket = this.mutationOp.begin();
     try {
       await firstValueFrom(
         this.api.voidVoucher(target.voucher.id, {
@@ -444,7 +586,8 @@ export class GiftVouchers implements OnInit {
       if (!ticket.current()) return;
       this.voidError.set(errorMessage(error));
       const refreshed = await this.load();
-      const latest = refreshed?.find((voucher) => voucher.id === target.voucher.id);
+      if (!ticket.current() || refreshed === null) return;
+      const latest = refreshed.find((voucher) => voucher.id === target.voucher.id);
       if (latest) this.voiding.set({ ...target, voucher: latest });
       else this.voiding.set(null);
     } finally {
@@ -452,7 +595,35 @@ export class GiftVouchers implements OnInit {
     }
   }
 
+  protected closePrint(): void {
+    this.printing.set(null);
+    this.releasePrintIsolation();
+  }
+
   protected printTicket(): void {
-    if (typeof window.print === 'function') window.print();
+    const win = this.document.defaultView;
+    if (!win || typeof win.print !== 'function') return;
+    this.preparePrintTicket();
+    win.print();
+  }
+
+  private preparePrintTicket(): void {
+    const ticket = this.voucherTicket()?.nativeElement;
+    if (!ticket) return;
+    this.removePrintRoot();
+    const root = this.document.createElement('div');
+    root.className = 'gf-print-root';
+    root.appendChild(ticket.cloneNode(true));
+    this.document.body.appendChild(root);
+    this.document.documentElement.classList.add(PRINT_ISOLATION_CLASS);
+  }
+
+  private releasePrintIsolation(): void {
+    this.removePrintRoot();
+    this.document.documentElement.classList.remove(PRINT_ISOLATION_CLASS);
+  }
+
+  private removePrintRoot(): void {
+    this.document.querySelectorAll('.gf-print-root').forEach((node) => node.remove());
   }
 }
