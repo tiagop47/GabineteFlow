@@ -101,6 +101,7 @@ describe('Equipa e Gabinetes da organização', () => {
       organizationRole: 'Leader',
       capabilities: ['Team.Manage'],
     }),
+    contextEpoch: signal(0),
   };
 
   beforeEach(() => {
@@ -1379,6 +1380,95 @@ describe('Equipa e Gabinetes da organização', () => {
 
     pending.next(undefined);
     await removal;
+  });
+
+  it('bloqueia a seleção de outro funcionário enquanto a gravação está em curso', async () => {
+    const pending = new Subject<TeamMember>();
+    mockTeamApi.update.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    const other: TeamMember = { ...employee, id: 'emp-2', userId: 'usr-2', name: 'Dr. Rui Alves' };
+    instance['members'].set([employee, other]);
+    instance['select'](employee);
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+
+    const saving = panel['save']();
+    fixture.detectChanges();
+    expect(panel['working']()).toBe(true);
+    const rows = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLButtonElement>('.member-row'),
+    );
+    expect(rows.length).toBe(2);
+    expect(rows.every((row) => row.disabled)).toBe(true);
+
+    instance['select'](other);
+    fixture.detectChanges();
+    expect(instance['selected']()?.id).toBe('emp-1');
+
+    pending.next({ ...employee, version: 2 });
+    pending.complete();
+    await saving;
+    fixture.detectChanges();
+    expect(instance['selected']()?.id).toBe('emp-1');
+    expect(toastMessages()).toContain('Funcionário atualizado.');
+  });
+
+  it('ignora a resposta tardia de gravação depois de selecionar outro funcionário', async () => {
+    const pending = new Subject<TeamMember>();
+    mockTeamApi.update.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    const other: TeamMember = { ...employee, id: 'emp-2', userId: 'usr-2', name: 'Dr. Rui Alves' };
+    instance['members'].set([employee, other]);
+    instance['select'](employee);
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+
+    const saving = panel['save']();
+    // A selection change that bypasses the row lock must not be overwritten by the late reply.
+    instance['selected'].set(other);
+    fixture.detectChanges();
+    expect(panel['member']()?.id).toBe('emp-2');
+
+    pending.next({ ...employee, name: 'Nome Tardio', version: 2 });
+    pending.complete();
+    await saving;
+    fixture.detectChanges();
+
+    expect(instance['selected']()?.id).toBe('emp-2');
+    expect(instance['selected']()?.name).toBe('Dr. Rui Alves');
+    expect(panel['editForm'].controls.name.value).toBe('Dr. Rui Alves');
+    expect(toastMessages()).not.toContain('Funcionário atualizado.');
+    expect(panel['working']()).toBe(false);
+  });
+
+  it('ignora a resposta tardia de atribuição depois de mudar o contexto', async () => {
+    const pending = new Subject<TeamMember>();
+    mockTeamApi.assign.mockReturnValue(pending);
+    const fixture = TestBed.createComponent(Team);
+    await fixture.whenStable();
+    const instance = fixture.componentInstance;
+    instance['members'].set([employee]);
+    instance['select'](employee);
+    fixture.detectChanges();
+    const panel = memberPanel(fixture);
+    panel['assignmentForm'].controls.establishmentId.setValue('est-1');
+
+    const assigning = panel['assign']();
+    expect(mockTeamApi.assign).toHaveBeenCalledWith(employee, 'est-1', 'Practitioner', '', false);
+    mockSession.contextEpoch.update((epoch) => epoch + 1);
+    pending.next({ ...employee, version: 2 });
+    pending.complete();
+    await assigning;
+    fixture.detectChanges();
+
+    expect(instance['selected']()).toBe(employee);
+    expect(toastMessages()).not.toContain('Acesso ao estabelecimento guardado.');
+    expect(toastMessages()).not.toContain('Perfil de agenda associado');
+    expect(panel['working']()).toBe(false);
   });
 
   describe('em modo funcionários', () => {
