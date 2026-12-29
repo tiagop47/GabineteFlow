@@ -1,9 +1,11 @@
 import { UiButton } from '../../shared/ui/primitives';
 import { HttpErrorResponse } from '@angular/common/http';
+import { Temporal } from '@js-temporal/polyfill';
 import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  effect,
   ElementRef,
   Injector,
   computed,
@@ -12,10 +14,13 @@ import {
   OnInit,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
+import { Session } from '../../core/auth';
+import { today } from '../../core/clinic-time';
 import { Patient } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
@@ -54,11 +59,21 @@ export class PatientEditor implements OnInit {
   readonly closed = output<void>();
   readonly saved = output<Patient>();
   private readonly api = inject(ClinicApi);
+  private readonly session = inject(Session);
   private readonly destroyRef = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
   /** Several editors can coexist (list + detail); ids must be unique per instance. */
   private readonly uid = `pe-${++nextEditorId}`;
+  constructor() {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') this.dayTick.update((n) => n + 1);
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    this.destroyRef.onDestroy(() =>
+      document.removeEventListener('visibilitychange', onVisibilityChange),
+    );
+  }
   protected readonly domId = (name: string) => `${this.uid}-${name}`;
   private latestPatient: Patient | null = null;
   protected readonly contactConflict = signal<{
@@ -86,7 +101,29 @@ export class PatientEditor implements OnInit {
     if (this.birthDateReadOnly()) return 'Data fornecida pelo XD. Altere-a no XD.';
     return 'Usada no SMS de aniversário, se não houver recusa.';
   });
-  protected readonly today = new Date().toISOString().slice(0, 10);
+  // Bumped at each clinic-local midnight (and when the tab becomes visible again) so `today()`
+  // never goes stale while the editor stays open across the day boundary.
+  private readonly dayTick = signal(0);
+  protected readonly today = computed(() => {
+    this.dayTick();
+    return today(this.session.timeZone());
+  });
+  private readonly midnightTimer = effect((onCleanup) => {
+    this.dayTick();
+    const zone = this.session.timeZone();
+    const nextMidnight = Temporal.Now.zonedDateTimeISO(zone)
+      .toPlainDate()
+      .add({ days: 1 })
+      .toZonedDateTime(zone)
+      .toInstant().epochMilliseconds;
+    const delay = Math.min(Math.max(1_000, nextMidnight - Date.now()), 2_147_483_647);
+    const handle = setTimeout(() => this.dayTick.update((n) => n + 1), delay);
+    onCleanup(() => clearTimeout(handle));
+  });
+  private readonly revalidateOnDayChange = effect(() => {
+    this.today();
+    untracked(() => this.form.controls.birthDate.updateValueAndValidity({ emitEvent: false }));
+  });
   protected readonly countryCodes = COUNTRY_DIAL_CODES;
   protected readonly form = inject(FormBuilder).nonNullable.group({
     name: ['', [Validators.required, Validators.maxLength(100)]],
@@ -97,7 +134,7 @@ export class PatientEditor implements OnInit {
     birthDate: [
       '',
       (control: AbstractControl<string>) =>
-        control.value > this.today ? { futureDate: true } : null,
+        control.value > this.today() ? { futureDate: true } : null,
     ],
   });
   protected selectedPlaceholder(): string {
