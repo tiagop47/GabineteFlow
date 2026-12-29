@@ -498,7 +498,9 @@ export class TeamMemberPanel {
         this.selectionCleared.emit();
         await this.reloadMembers()(true);
         if (!this.destroyRef.destroyed && this.session.contextEpoch() === epoch) {
-          this.toast.show(`Funcionário "${member.name}" removido com sucesso.`, { tone: 'success' });
+          this.toast.show(`Funcionário "${member.name}" removido com sucesso.`, {
+            tone: 'success',
+          });
         }
       }
     } catch (e) {
