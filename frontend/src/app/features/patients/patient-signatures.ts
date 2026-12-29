@@ -66,6 +66,8 @@ export class PatientSignatures {
   private readonly savePinOp = injectClinicOperation();
   private readonly startSigningOp = injectClinicOperation();
   private readonly cancelOp = injectClinicOperation();
+  private readonly copyOp = injectClinicOperation();
+  private readonly witnessesOp = injectClinicOperation();
   protected readonly session = inject(Session);
 
   protected readonly requests = signal<SigningRequestSummary[]>([]);
@@ -226,10 +228,13 @@ export class PatientSignatures {
   }
 
   private async loadWitnesses(defaultWitnessId: string): Promise<void> {
+    const patientId = this.patient().id;
+    const op = this.witnessesOp.begin();
     this.witnessLoading.set(true);
     this.witnessError.set('');
     try {
       const result = await firstValueFrom(this.teamApi.list('', 1, true));
+      if (!op.current() || this.patient().id !== patientId) return;
       const clinicId = this.session.establishmentId() ?? this.session.user()?.clinicId ?? null;
       const eligible = result.items
         .filter(
@@ -250,9 +255,11 @@ export class PatientSignatures {
         }
       }
     } catch (err) {
-      this.witnessError.set(errorMessage(err));
+      if (op.current() && this.patient().id === patientId) {
+        this.witnessError.set(errorMessage(err));
+      }
     } finally {
-      this.witnessLoading.set(false);
+      if (op.ownsBusy()) this.witnessLoading.set(false);
     }
   }
 
@@ -321,9 +328,15 @@ export class PatientSignatures {
         returnUrl: `/pacientes/${patientId}`,
       });
       this.collectDialogOpen.set(false);
-      await this.router.navigate(['/assinar']);
+      const navigated = await this.router.navigate(['/assinar']);
+      if (!navigated) {
+        this.handoff.clearAll();
+        if (op.current() && this.patient().id === patientId) this.reload();
+      }
     } catch (err) {
-      if (op.current()) this.createError.set(errorMessage(err));
+      if (op.current() && this.patient().id === patientId) {
+        this.createError.set(errorMessage(err));
+      }
     } finally {
       if (op.ownsBusy()) this.createBusy.set(false);
     }
@@ -336,34 +349,41 @@ export class PatientSignatures {
 
   protected async cancelPending(requestId: string): Promise<void> {
     if (this.cancelBusyId() || this.pendingRequest()?.id !== requestId) return;
+    const patientId = this.patient().id;
     const op = this.cancelOp.begin();
     this.cancelBusyId.set(requestId);
     this.cancelError.set('');
     try {
       await firstValueFrom(this.signingApi.cancelSigningRequest(requestId));
-      if (!op.current()) return;
+      if (!op.current() || this.patient().id !== patientId) return;
       this.cancelRequestId.set(null);
       this.reload();
     } catch (err) {
-      if (op.current()) this.cancelError.set(errorMessage(err));
+      if (op.current() && this.patient().id === patientId) {
+        this.cancelError.set(errorMessage(err));
+      }
     } finally {
       if (op.ownsBusy()) this.cancelBusyId.set(null);
     }
   }
 
   protected async openCopyDialog(signedDocumentId: string): Promise<void> {
+    const patientId = this.patient().id;
+    const op = this.copyOp.begin();
     this.activeCopyDocumentId.set(signedDocumentId);
     this.copyDialogOpen.set(true);
     this.copyLoading.set(true);
     this.copyError.set('');
     this.activeCopy.set(null);
+    const stale = () => !op.current() || this.patient().id !== patientId || !this.copyDialogOpen();
     try {
       const copy = await firstValueFrom(this.signingApi.getSignedDocumentCopy(signedDocumentId));
+      if (stale()) return;
       this.activeCopy.set(copy);
     } catch (err) {
-      this.copyError.set(errorMessage(err));
+      if (!stale()) this.copyError.set(errorMessage(err));
     } finally {
-      this.copyLoading.set(false);
+      if (op.ownsBusy()) this.copyLoading.set(false);
     }
   }
 

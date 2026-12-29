@@ -177,7 +177,8 @@ describe('Direitos RGPD do cliente', () => {
       await fixture.whenStable();
       fixture.detectChanges();
 
-      expect(createObjectURL).toHaveBeenCalledOnce();
+      // One URL backs the persistent «Descarregar ficheiro» link; downloadBlob creates its own.
+      expect(createObjectURL).toHaveBeenCalledTimes(2);
       const exportedBlob = createObjectURL.mock.calls[0][0];
       expect(exportedBlob.size).toBe(payload.length);
       expect(exportedBlob.type).toBe('application/json');
