@@ -80,6 +80,7 @@ export class SigningSession implements OnInit, OnDestroy {
 
   hasUnsavedChanges(): boolean {
     return (
+      this.session.signingModeActive() &&
       this.phase() === 'pending' &&
       !this.unlockBusy() &&
       (this.signerName().length > 0 ||
@@ -189,11 +190,6 @@ export class SigningSession implements OnInit, OnDestroy {
     this.strokes.set([]);
   }
 
-  private setSigningMode(active: boolean): void {
-    this.session.signingModeActive.set(active);
-    this.sessionSync.broadcastSigningMode(active);
-  }
-
   protected async initializeSession(): Promise<void> {
     this.wipeSignatureMemory();
     this.phase.set('loading');
@@ -204,7 +200,7 @@ export class SigningSession implements OnInit, OnDestroy {
     if (staged) {
       try {
         await firstValueFrom(this.api.openSession(staged.requestId, staged.accessSecret));
-        this.setSigningMode(true);
+        this.session.setSigningMode(true);
       } catch (error) {
         await this.handleTerminalOrLoadError(error);
         return;
@@ -221,12 +217,13 @@ export class SigningSession implements OnInit, OnDestroy {
     this.loadErrorRef.set(null);
     try {
       const state = await firstValueFrom(this.api.getSession());
-      // Avoid echoing an open or a sibling's broadcast back to the initiating tab.
-      if (state.status === 'Pending' && !this.session.signingModeActive()) {
-        this.setSigningMode(true);
-      }
+      this.session.setSigningMode(true);
       this.applySessionState(state);
     } catch (error) {
+      // A closed request still locks the tablet until PIN exit or abandonment.
+      if (error instanceof HttpErrorResponse && (error.status === 410 || error.status === 409)) {
+        this.session.setSigningMode(true);
+      }
       await this.handleTerminalOrLoadError(error);
     }
   }
@@ -285,6 +282,7 @@ export class SigningSession implements OnInit, OnDestroy {
         // locks the team API (423). Probing /session/csrf distinguishes that from no cookie.
         try {
           const { token } = await firstValueFrom(this.api.getSessionCsrf());
+          this.session.setSigningMode(true);
           this.csrfToken.set(token);
           void this.loadExitOptions();
           this.phase.set('cancelled');
@@ -571,7 +569,7 @@ export class SigningSession implements OnInit, OnDestroy {
       this.abandonConfirming.set(false);
       this.wipeSignatureMemory();
       this.handoff.clearAll();
-      this.setSigningMode(false);
+      this.session.setSigningMode(false);
       Auth.terminateLocalSession(this.auth, this.sessionSync);
       await this.router.navigate(['/entrar'], { replaceUrl: true });
     } catch (error) {
@@ -591,7 +589,7 @@ export class SigningSession implements OnInit, OnDestroy {
     this.wipeSignatureMemory();
     const returnUrl = this.handoff.returnUrl();
     this.handoff.clearAll();
-    this.setSigningMode(false);
+    this.session.setSigningMode(false);
     const staffValid = await this.auth.restore();
     if (staffValid) {
       await this.router.navigateByUrl(internalReturn(returnUrl, '/hoje'), { replaceUrl: true });

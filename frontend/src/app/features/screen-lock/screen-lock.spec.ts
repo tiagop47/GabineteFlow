@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
@@ -10,7 +11,7 @@ describe('Desbloquear o ecrã', () => {
     returnUrl: '/pacientes',
     establishmentId: 'clinic',
   };
-  const auth = { login: vi.fn(), selectEstablishment: vi.fn() };
+  const auth = { login: vi.fn(), selectEstablishment: vi.fn(), endServerSession: vi.fn() };
   const lock = { read: () => account, clear: vi.fn() };
   const router = { navigateByUrl: vi.fn() };
   beforeEach(() => {
@@ -138,6 +139,45 @@ describe('Desbloquear o ecrã', () => {
     const alert = fixture.nativeElement.querySelector('gf-alert') as HTMLElement | null;
     expect(alert?.textContent).toContain(notice);
     expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
+  });
+  it('permite trocar de conta sem repetir a saída num bloqueio normal', async () => {
+    vi.spyOn(lock, 'read').mockReturnValueOnce(account);
+    await mount().componentInstance.switchAccount();
+    expect(auth.endServerSession).not.toHaveBeenCalled();
+    expect(lock.clear).toHaveBeenCalledOnce();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/entrar', { replaceUrl: true });
+  });
+  it('mantém o bloqueio se a saída voltar a falhar e permite repetir a troca de conta', async () => {
+    vi.spyOn(lock, 'read').mockReturnValueOnce({ ...account, notice: 'Saída falhada' });
+    auth.endServerSession
+      .mockRejectedValueOnce(new HttpErrorResponse({ status: 503 }))
+      .mockResolvedValueOnce(undefined);
+    const fixture = mount();
+    await fixture.componentInstance.switchAccount();
+    fixture.detectChanges();
+    expect(lock.clear).not.toHaveBeenCalled();
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('[role=alert]')?.textContent).toContain(
+      'Não foi possível terminar a sessão',
+    );
+
+    const retry = fixture.componentInstance.switchAccount();
+    expect(lock.clear).not.toHaveBeenCalled();
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    await retry;
+    expect(auth.endServerSession).toHaveBeenCalledTimes(2);
+    expect(lock.clear).toHaveBeenCalledOnce();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/entrar', { replaceUrl: true });
+  });
+  it('aceita 401 como sessão já encerrada e bloqueia tentativas simultâneas', async () => {
+    vi.spyOn(lock, 'read').mockReturnValueOnce({ ...account, notice: 'Saída falhada' });
+    auth.endServerSession.mockRejectedValueOnce(new HttpErrorResponse({ status: 401 }));
+    const page = mount().componentInstance;
+    await Promise.all([page.switchAccount(), page.switchAccount(), page.unlock()]);
+    expect(auth.login).not.toHaveBeenCalled();
+    expect(auth.endServerSession).toHaveBeenCalledOnce();
+    expect(lock.clear).toHaveBeenCalledOnce();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/entrar', { replaceUrl: true });
   });
   it('foca o campo da palavra-passe ao abrir o bloqueio', async () => {
     const fixture = mount();
