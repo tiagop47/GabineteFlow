@@ -109,8 +109,7 @@ public sealed class OnlineBookingPublicCatalogService(
     )
     {
         await PublicAccessSettings(target, ct);
-        var practitioners = await configuration.ListBookablePractitionersAsync(target.ClinicId, ct);
-        return practitioners.Any(p => p.Id == practitionerId && p.ImageUrl is not null);
+        return await catalog.IsPublicPractitionerPhotoVisibleAsync(target.ClinicId, practitionerId, ct);
     }
 
     public async Task<bool> IsPublicEquipmentPhotoVisibleAsync(
@@ -120,8 +119,7 @@ public sealed class OnlineBookingPublicCatalogService(
     )
     {
         await PublicAccessSettings(target, ct);
-        var equipment = await catalog.ListPublishedEquipmentForBookingAsync(target.ClinicId, ct);
-        return equipment.Any(item => item.Id == equipmentId && item.ImageUrl is not null);
+        return await catalog.IsPublicEquipmentPhotoVisibleAsync(target.ClinicId, equipmentId, ct);
     }
 
     /// <summary>Free slots on one local day, within the notice window and the practitioners' working hours.</summary>

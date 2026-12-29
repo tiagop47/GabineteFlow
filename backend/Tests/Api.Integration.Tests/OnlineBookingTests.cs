@@ -1179,6 +1179,212 @@ public sealed partial class OnlineBookingTests(PostgresFixture fixture) : IClass
         Assert.False(types!.Single(x => x.Id == type.Id).Active);
     }
 
+    [PostgresFact]
+    public async Task Public_photo_visibility_checks_a_single_bookable_subject_per_clinic()
+    {
+        var clinic = fixture.ClinicId;
+        var marker = Guid.NewGuid().ToString("N")[..8];
+        var png = new byte[] { 137, 80, 78, 71 };
+
+        var visible = await FixtureStaffProvisioning.PractitionerAccountAsync(fixture, $"Visivel {marker}");
+        var noHours = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Sem horario {marker}"
+        );
+        var unenforced = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Nao imposto {marker}"
+        );
+        var inactiveStaff = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Equipa inativa {marker}"
+        );
+        var draftPhoto = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Foto rascunho {marker}"
+        );
+
+        // A second clinic of the same organization: its rows must stay invisible to the first clinic.
+        var otherClinic = Guid.NewGuid();
+        Guid organization;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            organization = await db
+                .ClinicOrganizations.Where(x => x.ClinicId == clinic)
+                .Select(x => x.OrganizationId)
+                .SingleAsync();
+            db.AddRange(
+                new Domain.Entities.Clinic(otherClinic, $"Outro gabinete {marker}"),
+                new Domain.Entities.ClinicOrganization(otherClinic, organization)
+            );
+            await db.SaveChangesAsync();
+        }
+        var otherPractitioner = await FixtureStaffProvisioning.PractitionerAccountAsync(
+            fixture,
+            $"Outro gabinete {marker}",
+            otherClinic
+        );
+
+        var machine = new Domain.Entities.Equipment(clinic, $"Laser {marker}", published: true);
+        var draftMachine = new Domain.Entities.Equipment(clinic, $"Rascunho {marker}", published: false);
+        var inactiveMachine = new Domain.Entities.Equipment(clinic, $"Inativa {marker}", published: true);
+        inactiveMachine.Update(inactiveMachine.Name, false, true, null);
+        var noPhotoMachine = new Domain.Entities.Equipment(clinic, $"Sem foto {marker}", published: true);
+        var draftPhotoMachine = new Domain.Entities.Equipment(
+            clinic,
+            $"Foto rascunho {marker}",
+            published: true
+        );
+        var otherMachine = new Domain.Entities.Equipment(
+            otherClinic,
+            $"Laser outro {marker}",
+            published: true
+        );
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var enforced = new AvailabilityDefinition(true, [new WeeklyWindow(1, 540, 720)], [], 0);
+            db.PractitionerAvailability.AddRange(
+                new PractitionerAvailability(clinic, visible.PractitionerId, "Europe/Lisbon", enforced),
+                new PractitionerAvailability(
+                    clinic,
+                    unenforced.PractitionerId,
+                    "Europe/Lisbon",
+                    enforced with
+                    {
+                        Enforced = false,
+                    }
+                ),
+                new PractitionerAvailability(clinic, inactiveStaff.PractitionerId, "Europe/Lisbon", enforced),
+                new PractitionerAvailability(clinic, draftPhoto.PractitionerId, "Europe/Lisbon", enforced),
+                new PractitionerAvailability(
+                    otherClinic,
+                    otherPractitioner.PractitionerId,
+                    "Europe/Lisbon",
+                    enforced
+                )
+            );
+            var staff = await db.StaffMembers.SingleAsync(x => x.Id == inactiveStaff.StaffMemberId);
+            staff.Change(staff.Name, false, 0);
+
+            Domain.Entities.OnlineBookingPhoto Photo(Guid owner, Guid subject, bool published)
+            {
+                var photo = new Domain.Entities.OnlineBookingPhoto(owner, subject);
+                photo.Update(png, published);
+                return photo;
+            }
+
+            db.AddRange(
+                machine,
+                draftMachine,
+                inactiveMachine,
+                noPhotoMachine,
+                draftPhotoMachine,
+                otherMachine,
+                Photo(clinic, visible.PractitionerId, true),
+                Photo(clinic, noHours.PractitionerId, true),
+                Photo(clinic, unenforced.PractitionerId, true),
+                Photo(clinic, inactiveStaff.PractitionerId, true),
+                Photo(clinic, draftPhoto.PractitionerId, false),
+                Photo(otherClinic, otherPractitioner.PractitionerId, true),
+                Photo(clinic, machine.Id, true),
+                Photo(clinic, draftMachine.Id, true),
+                Photo(clinic, inactiveMachine.Id, true),
+                Photo(clinic, draftPhotoMachine.Id, false),
+                Photo(otherClinic, otherMachine.Id, true)
+            );
+            await db.SaveChangesAsync();
+        }
+
+        var counter = new PhotoVisibilitySql();
+        await using var instrumented = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql(fixture.Connection)
+                .AddInterceptors(counter)
+                .Options
+        );
+        var repository = new OnlineBookingRepository(instrumented);
+        var ct = CancellationToken.None;
+
+        Assert.True(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, visible.PractitionerId, ct)
+        );
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, noHours.PractitionerId, ct)
+        );
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, unenforced.PractitionerId, ct)
+        );
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, inactiveStaff.PractitionerId, ct)
+        );
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, draftPhoto.PractitionerId, ct)
+        );
+        Assert.False(await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, Guid.NewGuid(), ct));
+
+        Assert.True(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, machine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, draftMachine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, inactiveMachine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, noPhotoMachine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, draftPhotoMachine.Id, ct));
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, Guid.NewGuid(), ct));
+
+        // Tenant isolation runs both ways: each clinic sees only its own published subjects.
+        Assert.False(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(
+                clinic,
+                otherPractitioner.PractitionerId,
+                ct
+            )
+        );
+        Assert.True(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(
+                otherClinic,
+                otherPractitioner.PractitionerId,
+                ct
+            )
+        );
+        Assert.False(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, otherMachine.Id, ct));
+        Assert.True(await repository.IsPublicEquipmentPhotoVisibleAsync(otherClinic, otherMachine.Id, ct));
+
+        // Point checks are single EXISTS probes: no catalog scan, no slug lookup, no ordering.
+        counter.Reads.Clear();
+        Assert.True(
+            await repository.IsPublicPractitionerPhotoVisibleAsync(clinic, visible.PractitionerId, ct)
+        );
+        var practitionerSql = Assert.Single(counter.Reads);
+        Assert.Contains("EXISTS", practitionerSql);
+        Assert.DoesNotContain("Slug", practitionerSql);
+        Assert.DoesNotContain("ORDER BY", practitionerSql);
+
+        counter.Reads.Clear();
+        Assert.True(await repository.IsPublicEquipmentPhotoVisibleAsync(clinic, machine.Id, ct));
+        var equipmentSql = Assert.Single(counter.Reads);
+        Assert.Contains("EXISTS", equipmentSql);
+        Assert.DoesNotContain("Slug", equipmentSql);
+        Assert.DoesNotContain("ORDER BY", equipmentSql);
+    }
+
+    private sealed class PhotoVisibilitySql : DbCommandInterceptor
+    {
+        public List<string> Reads { get; } = [];
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken ct = default
+        )
+        {
+            if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+                Reads.Add(command.CommandText);
+            return ValueTask.FromResult(result);
+        }
+    }
+
     private async Task<Setup> Configure(int practitioners, DateOnly? specificDay = null)
     {
         var staff = fixture.Client();

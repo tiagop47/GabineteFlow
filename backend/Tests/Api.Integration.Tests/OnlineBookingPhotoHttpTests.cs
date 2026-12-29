@@ -151,15 +151,15 @@ public sealed class OnlineBookingPhotoHttpTests
             )
             .ReturnsAsync([new PublicService(service, "Consulta", 30)]);
         booking
-            .Setup(x => x.ListBookablePractitionersAsync(root.ClinicId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-                bookable
-                    ? [new PublicPractitioner(Person, "Ana", "/api/public/booking/gabinete/images/" + Person)]
-                    : []
-            );
+            .Setup(x =>
+                x.IsPublicPractitionerPhotoVisibleAsync(root.ClinicId, Person, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(bookable && published);
         booking
-            .Setup(x => x.ListPublishedEquipmentForBookingAsync(root.ClinicId, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
+            .Setup(x =>
+                x.IsPublicEquipmentPhotoVisibleAsync(root.ClinicId, Person, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(false);
         var modules = new Mock<IOrganizationModules>();
         modules
             .Setup(x =>
@@ -179,6 +179,14 @@ public sealed class OnlineBookingPhotoHttpTests
         using var client = Client(factory);
         using var result = await client.GetAsync($"/api/public/booking/gabinete/images/{Person}");
         Assert.Equal(expected, result.StatusCode);
+        booking.Verify(
+            x => x.ListBookablePractitionersAsync(root.ClinicId, It.IsAny<CancellationToken>()),
+            Times.Never
+        );
+        booking.Verify(
+            x => x.ListPublishedEquipmentForBookingAsync(root.ClinicId, It.IsAny<CancellationToken>()),
+            Times.Never
+        );
         if (expected == HttpStatusCode.OK)
         {
             Assert.Equal("image/png", result.Content.Headers.ContentType!.MediaType);
