@@ -11,7 +11,7 @@ public sealed class AdminConcurrencyMigrationTests
     [PostgresFact]
     public async Task Upgrade_preserves_effective_grants_current_sms_account_and_latest_xd_assignment()
     {
-        var database = "gabineteflow_test_admin_concurrency_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_adm_conc_" + Guid.NewGuid().ToString("N");
         var created = false;
         await using var server = new NpgsqlConnection(TestPostgres.ConnectionString);
         await server.OpenAsync();

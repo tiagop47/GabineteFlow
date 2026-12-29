@@ -11,7 +11,7 @@ public sealed class PatientAnonymizationMigrationTests
     [PostgresFact]
     public async Task Upgrade_marks_legacy_anonymized_patients_and_removes_only_their_identifying_links()
     {
-        var database = "gabineteflow_test_anonymization_migration_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_anon_mig_" + Guid.NewGuid().ToString("N");
         var created = false;
         await using var server = new NpgsqlConnection(TestPostgres.ConnectionString);
         await server.OpenAsync();
