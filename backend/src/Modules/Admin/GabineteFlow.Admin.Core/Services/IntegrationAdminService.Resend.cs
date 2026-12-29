@@ -15,7 +15,7 @@ public sealed partial class IntegrationAdminService
         CancellationToken ct
     )
     {
-        return await repository.ExecuteInTransactionAsync(
+        return await transactions.ExecuteInTransactionAsync(
             async () =>
             {
                 var existing = await LoadEditableIntegrationAsync(

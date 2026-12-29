@@ -60,6 +60,10 @@ public sealed class XdIntegrationSecurityTests
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
         var service = new IntegrationAdminService(
             repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -99,6 +103,10 @@ public sealed class XdIntegrationSecurityTests
         Assert.Equal("new.internal", config.Host);
 
         var wrongKey = new IntegrationAdminService(
+            repository,
+            repository,
+            repository,
+            repository,
             repository,
             TimeProvider.System,
             secretProtection: new IntegrationSecretProtection(new EphemeralDataProtectionProvider())

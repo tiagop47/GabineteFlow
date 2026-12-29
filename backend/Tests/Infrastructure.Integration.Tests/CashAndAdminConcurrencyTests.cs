@@ -926,8 +926,10 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var modPause = new PauseSave();
         await using var db1 = AdminDb(modPause);
         await using var db2 = AdminDb();
-        var svc1 = new SubscriptionAdminService(new AdminRepository(db1), TimeProvider.System);
-        var svc2 = new SubscriptionAdminService(new AdminRepository(db2), TimeProvider.System);
+        var repository1 = new AdminRepository(db1);
+        var repository2 = new AdminRepository(db2);
+        var svc1 = new SubscriptionAdminService(repository1, repository1, repository1, TimeProvider.System);
+        var svc2 = new SubscriptionAdminService(repository2, repository2, repository2, TimeProvider.System);
 
         var assign1 = svc1.AssignModuleAsync("actor", orgId, new("Communications"), default);
         await modPause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -956,8 +958,28 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var uPause = new PauseSave();
         await using var u1 = AdminDb(uPause);
         await using var u2 = AdminDb();
-        var int1 = new IntegrationAdminService(new AdminRepository(u1), TimeProvider.System, null, protector);
-        var int2 = new IntegrationAdminService(new AdminRepository(u2), TimeProvider.System, null, protector);
+        var repositoryU1 = new AdminRepository(u1);
+        var repositoryU2 = new AdminRepository(u2);
+        var int1 = new IntegrationAdminService(
+            repositoryU1,
+            repositoryU1,
+            repositoryU1,
+            repositoryU1,
+            repositoryU1,
+            TimeProvider.System,
+            null,
+            protector
+        );
+        var int2 = new IntegrationAdminService(
+            repositoryU2,
+            repositoryU2,
+            repositoryU2,
+            repositoryU2,
+            repositoryU2,
+            TimeProvider.System,
+            null,
+            protector
+        );
         var uReq = new ConfigureUSenditIntegrationRequest(
             "SMS",
             "user",
@@ -994,14 +1016,24 @@ public sealed partial class CashAndAdminConcurrencyTests(PostgresFixture fixture
         var xdPause = new PauseSave();
         await using var x1 = AdminDb(xdPause);
         await using var x2 = AdminDb();
+        var repositoryX1 = new AdminRepository(x1);
+        var repositoryX2 = new AdminRepository(x2);
         var xdSvc1 = new IntegrationAdminService(
-            new AdminRepository(x1),
+            repositoryX1,
+            repositoryX1,
+            repositoryX1,
+            repositoryX1,
+            repositoryX1,
             TimeProvider.System,
             null,
             protector
         );
         var xdSvc2 = new IntegrationAdminService(
-            new AdminRepository(x2),
+            repositoryX2,
+            repositoryX2,
+            repositoryX2,
+            repositoryX2,
+            repositoryX2,
             TimeProvider.System,
             null,
             protector

@@ -421,6 +421,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         var clock = new FixedClock(now);
         var portal = new PatientPortalEquipmentService(
             services.GetRequiredService<IOnlineBookingRepository>(),
+            services.GetRequiredService<IOnlineBookingRepository>(),
             new EquipmentUtilizationService(
                 services.GetRequiredService<IEquipmentRepository>(),
                 services.GetRequiredService<IClinicRepository>(),

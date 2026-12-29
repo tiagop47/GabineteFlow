@@ -100,8 +100,19 @@ public sealed class USenditAuthenticationTests
     private static ConfigureUSenditIntegrationRequest Request() =>
         new("Gateway", "subuser", "test-password", "Empresa", "Sandbox", 1, 4, 100, 1000);
 
-    private static IntegrationAdminService Service(ProbeHandler handler) =>
-        new(new InMemoryAdminRepository(), TimeProvider.System, new ProbeFactory(handler));
+    private static IntegrationAdminService Service(ProbeHandler handler)
+    {
+        var repository = new InMemoryAdminRepository();
+        return new(
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
+            TimeProvider.System,
+            new ProbeFactory(handler)
+        );
+    }
 
     private sealed class ProbeFactory(ProbeHandler handler) : IHttpClientFactory
     {
