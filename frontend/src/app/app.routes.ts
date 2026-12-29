@@ -12,7 +12,6 @@ import {
   agendaReader,
   licensed,
 } from './core/auth';
-import { onlineBookingLeaveGuard } from './features/online-booking/online-booking-leave.guard';
 import { rootLanding } from './features/online-booking/root-landing';
 export const routes: Routes = [
   {
@@ -251,7 +250,7 @@ export const routes: Routes = [
         runGuardsAndResolvers: 'always',
         title: 'Marcação online · GabineteFlow',
         canActivate: [administrator, licensed('OnlineBooking')],
-        canDeactivate: [onlineBookingLeaveGuard],
+        canDeactivate: [confirmDraftDeparture],
         loadComponent: () =>
           import('./features/online-booking/online-booking-settings').then(
             (m) => m.OnlineBookingSettingsPage,
