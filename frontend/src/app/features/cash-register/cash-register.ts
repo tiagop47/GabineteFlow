@@ -141,6 +141,7 @@ export class CashRegister {
   protected readonly showDiscardConfirm = signal(false);
   private movementKey = crypto.randomUUID();
   private pendingMovementContext: { userId: string; clinicId: string } | null = null;
+  private manualDraftContext: { userId: string; clinicId: string } | null = null;
 
   // Data
   protected readonly summary = signal<CashRegisterSummary | null>(null);
@@ -236,6 +237,17 @@ export class CashRegister {
       const date = this.selectedDate();
       const clinicId = this.clinicId();
       untracked(() => void this.loadData({ date, clinicId }));
+    });
+    let lastContextEpoch = this.session.contextEpoch();
+    effect(() => {
+      const epoch = this.session.contextEpoch();
+      if (epoch === lastContextEpoch) return;
+      lastContextEpoch = epoch;
+      untracked(() => {
+        this.showManualModal.set(false);
+        this.manualDraftContext = null;
+        if (!this.pendingMovement()) this.movementKey = crypto.randomUUID();
+      });
     });
     void this.loadOpening();
   }
@@ -565,6 +577,7 @@ export class CashRegister {
       });
       this.movementKey = crypto.randomUUID();
     }
+    this.manualDraftContext = this.recoveryContext();
     this.showManualModal.set(true);
   }
 
@@ -593,18 +606,22 @@ export class CashRegister {
     if (this.busy() || this.movementRecoveryUnreadable()) return;
 
     const existing = this.pendingMovement();
-    const attempt = existing ?? this.prepareManualMovementAttempt();
-    if (!attempt) return;
     const retry = existing !== null;
+    const error = this.showManualModal() ? this.movementError : this.recoveryError;
     if (retry && this.pendingMovementContextMismatch()) {
-      this.recoveryError.set('Volte ao gabinete do movimento anterior para recuperar o registo.');
+      error.set('Volte ao gabinete do movimento anterior para recuperar o registo.');
       return;
     }
+    if (!retry && this.manualDraftContextMismatch()) {
+      error.set('Volte ao gabinete original antes de registar o movimento.');
+      return;
+    }
+    const attempt = existing ?? this.prepareManualMovementAttempt();
+    if (!attempt) return;
 
     const seq = ++this.busySeq;
     this.busy.set(true);
     this.notice.set('');
-    const error = this.showManualModal() ? this.movementError : this.recoveryError;
     error.set('');
     this.recoveryError.set('');
     const epoch = this.session.contextEpoch();
@@ -612,7 +629,12 @@ export class CashRegister {
     try {
       const movement = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
       this.clearPendingMovement(attempt.key);
-      if (!this.isActiveContext(epoch, clinicId)) return;
+      if (!this.isActiveContext(epoch, clinicId)) {
+        this.showManualModal.set(false);
+        this.manualDraftContext = null;
+        this.movementKey = crypto.randomUUID();
+        return;
+      }
       this.completeManualMovement(attempt, movement);
       await this.loadData();
     } catch (err) {
@@ -627,6 +649,13 @@ export class CashRegister {
     if (!pending) return false;
     const current = this.recoveryContext();
     return !current || current.userId !== pending.userId || current.clinicId !== pending.clinicId;
+  }
+
+  private manualDraftContextMismatch(): boolean {
+    const draft = this.manualDraftContext;
+    if (!draft) return false;
+    const current = this.recoveryContext();
+    return !current || current.userId !== draft.userId || current.clinicId !== draft.clinicId;
   }
 
   private prepareManualMovementAttempt() {
@@ -671,6 +700,7 @@ export class CashRegister {
     movement: { notice?: string | null; createdAt: string },
   ): void {
     this.showManualModal.set(false);
+    this.manualDraftContext = null;
     this.notice.set(movement.notice || 'Movimento de caixa registado com sucesso.');
     if (attempt.body.type === 'Income') {
       this.activeTicket.set({

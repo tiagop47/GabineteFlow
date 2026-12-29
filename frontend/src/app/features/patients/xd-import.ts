@@ -3,6 +3,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
+  effect,
   inject,
   output,
   signal,
@@ -36,6 +37,7 @@ export class XdImport {
   private readonly destroyRef = inject(DestroyRef);
   private readonly session = inject(Session);
   private importSeq = 0;
+  private resultsEpoch = this.session.contextEpoch();
   protected readonly query = new FormControl('', { nonNullable: true });
   protected readonly customers = signal<XdCustomer[]>([]);
   protected readonly selected = signal<XdCustomer | null>(null);
@@ -45,6 +47,18 @@ export class XdImport {
   protected readonly error = signal('');
   protected readonly confirmDiscard = signal(false);
   constructor() {
+    let lastContextEpoch = this.session.contextEpoch();
+    effect(() => {
+      const epoch = this.session.contextEpoch();
+      if (epoch === lastContextEpoch) return;
+      lastContextEpoch = epoch;
+      this.customers.set([]);
+      this.selected.set(null);
+      this.loading.set(false);
+      this.searched.set(false);
+      this.error.set('');
+      this.resultsEpoch = this.session.contextEpoch();
+    });
     this.query.valueChanges
       .pipe(
         debounceTime(300),
@@ -70,7 +84,11 @@ export class XdImport {
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe(({ epoch, customers }) => {
-        if (!this.isActiveContext(epoch)) return;
+        if (!this.isActiveContext(epoch)) {
+          this.loading.set(false);
+          return;
+        }
+        this.resultsEpoch = epoch;
         this.customers.set(customers);
         this.loading.set(false);
       });
@@ -94,6 +112,7 @@ export class XdImport {
   }
 
   async import(): Promise<void> {
+    if (this.resultsEpoch !== this.session.contextEpoch()) return;
     const selected = this.selected();
     if (!selected || this.busy()) return;
     const epoch = this.session.contextEpoch();
