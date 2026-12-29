@@ -392,10 +392,6 @@ export class Communications implements OnInit {
     if (state().status === 'loading' || this.pendingReads().has(resource)) return Promise.resolve();
     const pending = this.performRead(resource, state, apply);
     this.inflightReads.set(resource, pending);
-    const release = () => {
-      if (this.inflightReads.get(resource) === pending) this.inflightReads.delete(resource);
-    };
-    void pending.then(release, release);
     return pending;
   }
 
@@ -426,6 +422,7 @@ export class Communications implements OnInit {
           next.delete(resource);
           return next;
         });
+        this.inflightReads.delete(resource);
         // A superseded read must not leave the panel stuck on skeletons.
         if (!op.current() && state().status === 'loading') state.set({ status: 'idle' });
       }
