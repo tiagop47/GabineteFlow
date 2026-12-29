@@ -84,7 +84,7 @@ export class EquipmentBoardPage {
   private destroyed = false;
   private pendingReload = false;
   private request?: Subscription;
-  private timer?: ReturnType<typeof setInterval>;
+  private timer?: ReturnType<typeof setTimeout>;
   private establishment: string | null = null;
 
   protected readonly selected = computed(
@@ -119,13 +119,11 @@ export class EquipmentBoardPage {
         this.requestReload();
       });
     });
-    this.zone.runOutsideAngular(() => {
-      this.timer = setInterval(() => this.zone.run(() => this.tick()), 1000);
-    });
+    this.scheduleTick();
     document.addEventListener('visibilitychange', this.visibilityChanged);
     inject(DestroyRef).onDestroy(() => {
       this.destroyed = true;
-      if (this.timer !== undefined) clearInterval(this.timer);
+      this.clearTimer();
       this.request?.unsubscribe();
       document.removeEventListener('visibilitychange', this.visibilityChanged);
     });
@@ -163,13 +161,16 @@ export class EquipmentBoardPage {
           this.data.set(board);
           this.error.set('');
           this.denied = false;
+          this.scheduleTick();
         },
         error: (error: unknown) => {
           if (establishment !== this.establishment) return;
-          // Lost access removes the board; a transient failure keeps the last snapshot.
+          // Lost access removes the board and disarms the poll timer; a transient
+          // failure keeps the last snapshot and keeps polling.
           if (error instanceof HttpErrorResponse && [401, 403, 404].includes(error.status)) {
             this.data.set(null);
             this.denied = true;
+            this.clearTimer();
           }
           this.error.set(errorMessage(error));
         },
@@ -177,18 +178,60 @@ export class EquipmentBoardPage {
   }
 
   private readonly visibilityChanged = () => {
-    if (document.visibilityState !== 'hidden' && !this.denied) {
-      this.tick();
-      if (performance.now() - this.lastRequest >= REFRESH_MS) this.load();
+    if (document.visibilityState === 'hidden') {
+      this.clearTimer();
+      return;
     }
+    if (!this.denied) this.tick();
   };
 
+  private clearTimer(): void {
+    if (this.timer !== undefined) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+  }
+
+  /** Wakes only at the next whole-minute countdown change or the refresh deadline, never at 1 Hz. */
+  private scheduleTick(): void {
+    this.clearTimer();
+    if (this.destroyed || this.denied || document.visibilityState === 'hidden') return;
+    const delay = this.nextTickDelay();
+    this.zone.runOutsideAngular(() => {
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        this.zone.run(() => this.tick());
+      }, delay);
+    });
+  }
+
+  private nextTickDelay(): number {
+    const now = this.now();
+    let next = REFRESH_MS;
+    for (const item of this.data()?.items ?? []) {
+      const instant =
+        item.status === 'InSession'
+          ? item.currentEndsAtUtc
+          : item.status === 'Cleaning'
+            ? item.busyUntilUtc
+            : null;
+      if (!instant) continue;
+      const remaining = Date.parse(instant) - now;
+      if (remaining <= 0) continue;
+      // The displayed minutes drop each time the remaining time crosses a whole minute.
+      next = Math.min(next, remaining % 60_000 || 60_000);
+    }
+    const msUntilRefresh = Math.max(0, REFRESH_MS - (performance.now() - this.lastRequest));
+    return Math.min(Math.max(Math.min(next, msUntilRefresh), 1_000), 2_147_483_647);
+  }
+
   private tick(): void {
-    if (document.visibilityState === 'hidden') return;
+    if (this.destroyed || this.denied || document.visibilityState === 'hidden') return;
     const data = this.data();
     if (data) this.now.set(Date.parse(data.nowUtc) + Math.max(0, performance.now() - this.anchor));
     if (!this.denied && !this.refreshing() && performance.now() - this.lastRequest >= REFRESH_MS)
       this.load();
+    this.scheduleTick();
   }
 
   protected status(item: EquipmentBoardItem) {

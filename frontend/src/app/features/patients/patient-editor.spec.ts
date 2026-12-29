@@ -2,7 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { Subject, of, throwError, type Observable } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
-import { Patient } from '../../core/models';
+import { Session } from '../../core/auth';
+import { Patient, User } from '../../core/models';
 import { PatientEditor } from './patient-editor';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
@@ -388,6 +389,61 @@ describe('Erros de validação no editor', () => {
     ]);
     expect(document.activeElement).toBe(date);
     expect(api.createPatient).not.toHaveBeenCalled();
+  });
+
+  it('compara a data de nascimento com o dia do gabinete e não com UTC', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 2026-12-29T00:30Z ainda é 2026-12-28 às 23:30 nos Açores (UTC-1).
+    vi.setSystemTime(new Date('2026-12-29T00:30:00Z'));
+    try {
+      const azores: User = {
+        id: 'user',
+        name: 'Utilizador',
+        roles: ['Reception'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Atlantic/Azores',
+        activeModules: ['Core'],
+        capabilities: [],
+      };
+      const { component } = await setup();
+      TestBed.inject(Session).user.set(azores);
+      const control = component['form'].controls.birthDate;
+
+      control.setValue('2026-12-28');
+      expect(control.hasError('futureDate')).toBe(false);
+      control.setValue('2026-12-29');
+      expect(control.hasError('futureDate')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('atravessa a meia-noite do gabinete e revalida a data sem a reintroduzir', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    // 2026-07-14T22:30Z são 23:30 em Lisboa (UTC+1): falta meia hora para o dia do gabinete virar.
+    vi.setSystemTime(new Date('2026-07-14T22:30:00Z'));
+    try {
+      const { component, fixture } = await setup();
+      expect(component['today']()).toBe('2026-07-14');
+      const control = component['form'].controls.birthDate;
+      control.setValue('2026-07-15');
+      fixture.detectChanges();
+      expect(control.hasError('futureDate')).toBe(true);
+
+      vi.advanceTimersByTime(31 * 60_000);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(component['today']()).toBe('2026-07-15');
+      expect(control.value).toBe('2026-07-15');
+      expect(control.hasError('futureDate')).toBe(false);
+      expect(control.touched).toBe(false);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
   });
 
   it('gera ids únicos por instância para os erros', async () => {
