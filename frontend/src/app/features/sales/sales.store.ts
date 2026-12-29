@@ -636,34 +636,30 @@ export class SalesStore {
     }
   }
 
+  private isStaleRecoveryContext(): boolean {
+    return !this.destroyed && !this.isCurrentRecoveryContext();
+  }
+
   private async settle(error: unknown, retry: boolean): Promise<void> {
-    if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
-    const rejectedByServer =
-      error instanceof HttpErrorResponse &&
-      (error.status === 409 || definitelyRejected(error));
-    const cashDayClosed =
-      error instanceof HttpErrorResponse &&
-      error.status === 409 &&
-      error.error?.code === 'SalesCashDayClosed';
-    if (!retry && (definitelyRejected(error) || cashDayClosed)) {
+    if (this.isStaleRecoveryContext()) return;
+    const isConflict = error instanceof HttpErrorResponse && error.status === 409;
+    const cashDayClosed = isConflict && error.error?.code === 'SalesCashDayClosed';
+    const rejected = definitelyRejected(error);
+    if (!retry && (rejected || cashDayClosed)) {
       // A rejection can rule out this request only. A previous request may still commit.
-      const attempt = this.pending();
-      if (attempt) {
-        this.clearAttempt(attempt.key);
-        this.saleKey = crypto.randomUUID();
-      }
+      this.releasePendingAttempt();
       this.paymentError.set(errorMessage(error));
       return;
     }
-    if (error instanceof HttpErrorResponse && error.status === 409) {
+    if (isConflict) {
       const message = errorMessage(error);
       await this.verify(
         cashDayClosed ? message : `Não foi possível confirmar o registo da venda. ${message}`,
-        rejectedByServer,
+        true,
       );
       return;
     }
-    if (retry && definitelyRejected(error)) {
+    if (retry && rejected) {
       await this.verify(errorMessage(error), true);
       return;
     }
@@ -671,6 +667,13 @@ export class SalesStore {
       'Não foi possível confirmar o registo da venda. Verifique antes de repetir.',
     );
     await this.verify(undefined, false);
+  }
+
+  private releasePendingAttempt(): void {
+    const attempt = this.pending();
+    if (!attempt) return;
+    this.clearAttempt(attempt.key);
+    this.saleKey = crypto.randomUUID();
   }
 
   private async verify(conflictMessage?: string, rejectedByServer = false): Promise<void> {
@@ -683,36 +686,48 @@ export class SalesStore {
     }
     try {
       const sale = await firstValueFrom(this.api.saleByKey(key));
-      if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
-      this.recoveryRejectedNotFound.set(false);
-      // A readable attempt must match the recorded sale before it can be confirmed;
-      // a mismatch stays frozen so the operator can check the real sale first.
-      if (pending && !this.saleMatchesAttempt(sale, pending)) {
-        this.recoveryMismatch.set(sale);
-        this.paymentError.set(
-          'A venda encontrada para a chave pendente não corresponde ao cesto guardado; nada foi confirmado.',
-        );
-        this.recoveryNote.set(
-          'O registo da venda encontrado difere do cesto deste dispositivo (cliente, pagamento ou artigos). Verifique a venda anterior antes de tentar novamente.',
-        );
-        return;
-      }
-      this.confirm(sale, key);
+      if (this.isStaleRecoveryContext()) return;
+      this.handleVerifiedSale(sale, pending, key);
     } catch (error) {
-      if (!this.destroyed && !this.isCurrentRecoveryContext()) return;
-      if (conflictMessage) this.paymentError.set(conflictMessage);
-      // A definite server rejection plus a 404 lookup means nothing was written:
-      // the frozen attempt can be discarded. Uncertain outcomes keep the safe flow.
-      if (
-        rejectedByServer &&
-        !this.recoveryUnreadable() &&
-        error instanceof HttpErrorResponse &&
-        error.status === 404
-      ) {
-        this.recoveryRejectedNotFound.set(true);
-      }
-      this.showLookupResult(error);
+      if (this.isStaleRecoveryContext()) return;
+      this.handleVerifyFailure(error, conflictMessage, rejectedByServer);
     }
+  }
+
+  private handleVerifiedSale(sale: Sale, pending: SaleAttempt | null, key: string): void {
+    this.recoveryRejectedNotFound.set(false);
+    // A readable attempt must match the recorded sale before it can be confirmed;
+    // a mismatch stays frozen so the operator can check the real sale first.
+    if (pending && !this.saleMatchesAttempt(sale, pending)) {
+      this.recoveryMismatch.set(sale);
+      this.paymentError.set(
+        'A venda encontrada para a chave pendente não corresponde ao cesto guardado; nada foi confirmado.',
+      );
+      this.recoveryNote.set(
+        'O registo da venda encontrado difere do cesto deste dispositivo (cliente, pagamento ou artigos). Verifique a venda anterior antes de tentar novamente.',
+      );
+      return;
+    }
+    this.confirm(sale, key);
+  }
+
+  private handleVerifyFailure(
+    error: unknown,
+    conflictMessage: string | undefined,
+    rejectedByServer: boolean,
+  ): void {
+    if (conflictMessage) this.paymentError.set(conflictMessage);
+    // A definite server rejection plus a 404 lookup means nothing was written:
+    // the frozen attempt can be discarded. Uncertain outcomes keep the safe flow.
+    if (
+      rejectedByServer &&
+      !this.recoveryUnreadable() &&
+      error instanceof HttpErrorResponse &&
+      error.status === 404
+    ) {
+      this.recoveryRejectedNotFound.set(true);
+    }
+    this.showLookupResult(error);
   }
 
   private showLookupResult(error: unknown): void {
