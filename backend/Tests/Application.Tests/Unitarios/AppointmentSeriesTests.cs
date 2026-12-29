@@ -103,7 +103,10 @@ public sealed class AppointmentSeriesTests
     {
         var key = new string('k', 88);
         var (blank, blankKey, blankHash) = AppointmentApplication.PrepareSeries(
-            valid with { AdministrativeNotes = "   " },
+            valid with
+            {
+                AdministrativeNotes = "   ",
+            },
             key
         );
         var (none, _, noneHash) = AppointmentApplication.PrepareSeries(valid, key);

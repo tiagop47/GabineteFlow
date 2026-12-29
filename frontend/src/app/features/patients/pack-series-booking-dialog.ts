@@ -355,9 +355,7 @@ export class PackSeriesBookingDialog {
     if (Number.isNaN(expiryMs)) return false;
     const status = this.slotStatus(index);
     const iso =
-      status?.endsAt ??
-      status?.startsAt ??
-      draftToIsoInstant(draft, this.session.timeZone());
+      status?.endsAt ?? status?.startsAt ?? draftToIsoInstant(draft, this.session.timeZone());
     if (!iso) return false;
     const ms = Date.parse(iso);
     return !Number.isNaN(ms) && ms > expiryMs;

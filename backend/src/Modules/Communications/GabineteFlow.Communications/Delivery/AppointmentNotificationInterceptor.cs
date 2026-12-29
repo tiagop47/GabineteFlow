@@ -127,9 +127,7 @@ internal sealed class AppointmentNotificationInterceptor(
             .Where(a => !a.PendingApproval && a.Status != AppointmentStatus.Cancelled)
             .GroupBy(a => (a.ClinicId, a.PatientId))
             .Where(g => g.Count() > 1)
-            .SelectMany(g =>
-                g.OrderBy(a => a.StartsAt).ThenBy(a => a.Id).Skip(1).Select(a => a.Id)
-            )
+            .SelectMany(g => g.OrderBy(a => a.StartsAt).ThenBy(a => a.Id).Skip(1).Select(a => a.Id))
             .ToHashSet();
 
         var now = clock.GetUtcNow();
