@@ -17,11 +17,7 @@ import { injectClinicOperation } from '../../core/clinic-operation';
 import { errorMessage } from '../../core/errors';
 import { countLabel, euros } from '../../core/format';
 import { DraftDeparture } from '../../core/pos-draft.guard';
-import {
-  PAYMENT_METHOD_LABELS,
-  PAYMENT_METHOD_OPTIONS,
-  PaymentMethod,
-} from '../../core/models';
+import { PAYMENT_METHOD_LABELS, PAYMENT_METHOD_OPTIONS, PaymentMethod } from '../../core/models';
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { LoadError } from '../../shared/load-error';
@@ -182,8 +178,7 @@ export class GiftVouchers implements OnInit {
     const redeem = this.redeeming();
     if (
       redeem &&
-      (redeem.reference.trim() !== '' ||
-        Number(redeem.amount) !== redeem.voucher.remainingAmount)
+      (redeem.reference.trim() !== '' || Number(redeem.amount) !== redeem.voucher.remainingAmount)
     ) {
       return true;
     }
@@ -213,7 +208,10 @@ export class GiftVouchers implements OnInit {
     this.loading.set(true);
     try {
       const vouchers = await firstValueFrom(
-        this.api.list(this.query().trim(), this.statusFilter() === 'All' ? '' : this.statusFilter()),
+        this.api.list(
+          this.query().trim(),
+          this.statusFilter() === 'All' ? '' : this.statusFilter(),
+        ),
       );
       if (!ticket.current() || version !== this.loadVersion) return null;
       this.vouchers.set(vouchers);
@@ -353,11 +351,7 @@ export class GiftVouchers implements OnInit {
 
   private redeemPayload(target: RedeemTarget): { amount: number; reference: string | null } | null {
     const amount = Number(target.amount);
-    if (
-      !Number.isFinite(amount) ||
-      amount < 0.01 ||
-      amount > target.voucher.remainingAmount
-    ) {
+    if (!Number.isFinite(amount) || amount < 0.01 || amount > target.voucher.remainingAmount) {
       return null;
     }
     return { amount, reference: target.reference.trim() || null };
@@ -387,9 +381,12 @@ export class GiftVouchers implements OnInit {
       if (!ticket.current()) return;
       this.redeemAttempt = null;
       this.redeeming.set(null);
-      this.toast.show(`Resgate de ${euros(parsed.amount)} registado no vale ${target.voucher.code}.`, {
-        tone: 'success',
-      });
+      this.toast.show(
+        `Resgate de ${euros(parsed.amount)} registado no vale ${target.voucher.code}.`,
+        {
+          tone: 'success',
+        },
+      );
       await this.load();
     } catch (error) {
       if (!ticket.current()) return;
