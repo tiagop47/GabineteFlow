@@ -179,7 +179,10 @@ describe('Gift vouchers', () => {
   });
 
   it('shows the void action only to admins on untouched active vouchers', async () => {
-    const asAdmin = await start([voucher(), voucher({ id: 'v2', code: 'VG-0002', remainingAmount: 10 })]);
+    const asAdmin = await start([
+      voucher(),
+      voucher({ id: 'v2', code: 'VG-0002', remainingAmount: 10 }),
+    ]);
     const voids = () =>
       Array.from<HTMLButtonElement>(asAdmin.element.querySelectorAll('button')).filter(
         (b) => b.textContent?.trim() === 'Anular',

@@ -84,9 +84,6 @@ export class GiftVouchersApi {
   }
 
   voidVoucher(id: string, body: VoidGiftVoucher) {
-    return this.http.post<GiftVoucher>(
-      `/api/gift-vouchers/${encodeURIComponent(id)}/void`,
-      body,
-    );
+    return this.http.post<GiftVoucher>(`/api/gift-vouchers/${encodeURIComponent(id)}/void`, body);
   }
 }
