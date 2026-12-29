@@ -132,16 +132,20 @@ public sealed class EmployeeAccessFilter(
 
     private IActionResult? OwnScopeDenial(ActionExecutingContext action, EmployeeOperation operation)
     {
-        if (
-            operation == EmployeeOperation.ScheduleOwn
-            && (
-                !action.ActionArguments.TryGetValue("request", out var value)
-                || value is not ScheduleAppointment booking
-                || booking.PractitionerId != scope.PractitionerId
-            )
-        )
+        if (operation == EmployeeOperation.ScheduleOwn)
         {
-            return new ForbidResult();
+            action.ActionArguments.TryGetValue("request", out var value);
+            var practitionerId = value switch
+            {
+                ScheduleAppointment single => single.PractitionerId,
+                PreviewAppointmentSeriesRequest preview => preview.PractitionerId,
+                ScheduleAppointmentSeriesRequest series => series.PractitionerId,
+                _ => (Guid?)null,
+            };
+            if (practitionerId is null || practitionerId != scope.PractitionerId)
+            {
+                return new ForbidResult();
+            }
         }
 
         if (

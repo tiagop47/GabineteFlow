@@ -86,6 +86,38 @@ public sealed class AppointmentsController(
         return created.Replayed ? Ok(view) : Created($"/api/appointments/{created.Appointment.Id}", view);
     }
 
+    [HttpPost("series/preview")]
+    [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
+    public async Task<ActionResult<AppointmentSeriesPreviewResponse>> PreviewSeries(
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    )
+    {
+        return Ok(await appointments.PreviewSeriesAsync(context, request, ct));
+    }
+
+    [HttpPost("series")]
+    [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
+    public async Task<ActionResult<ScheduleAppointmentSeriesResponse>> ScheduleSeries(
+        ScheduleAppointmentSeriesRequest request,
+        CancellationToken ct
+    )
+    {
+        var created = await appointments.ScheduleSeriesAsync(
+            context,
+            request,
+            Request.Headers["Idempotency-Key"].ToString(),
+            ct
+        );
+        Response.Headers["Idempotency-Replayed"] = created.Replayed.ToString().ToLowerInvariant();
+        IReadOnlyList<AppointmentResponse> views =
+            access?.OwnAgendaOnly == true
+                ? created.Appointments.Select(PersonalView).ToArray()
+                : created.Appointments;
+        var response = new ScheduleAppointmentSeriesResponse(views, created.Replayed);
+        return created.Replayed ? Ok(response) : Created("/api/appointments", response);
+    }
+
     [HttpGet("{id:guid}")]
     [EmployeeAccess(EmployeeOperation.Read)]
     public async Task<ActionResult<AppointmentDetailsResponse>> Get(

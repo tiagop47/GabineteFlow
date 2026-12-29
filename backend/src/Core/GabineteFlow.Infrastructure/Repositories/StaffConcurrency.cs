@@ -92,36 +92,43 @@ public static class StaffConcurrency
             return;
         }
 
-        var from = appointment.StartsAt;
-        var to = appointment.EndsAt;
-        var travelFrom = from.AddMinutes(-staff.TransferBufferMinutes);
-        var travelTo = to.AddMinutes(staff.TransferBufferMinutes);
         if (
-            await db
-                .Appointments.AsNoTracking()
-                .AnyAsync(
-                    x =>
-                        x.BlocksPractitioner
-                        && !x.PendingApproval
-                        && x.Id != appointment.Id
-                        && x.StaffOrganizationId == staff.OrganizationId
-                        && x.StaffMemberId == staff.Id
-                        && (
-                            x.Status == AppointmentStatus.Scheduled
-                            || x.Status == AppointmentStatus.Confirmed
-                            || x.Status == AppointmentStatus.Completed
-                        )
-                        && x.StartsAt < (x.ClinicId == appointment.ClinicId ? to : travelTo)
-                        && x.StartsAt > travelFrom.AddMinutes(-Rules.MaxDurationMinutes)
-                        && x.EndsAt > (x.ClinicId == appointment.ClinicId ? from : travelFrom),
-                    ct
-                )
+            await Overlapping(db, staff, appointment.ClinicId, appointment.StartsAt, appointment.EndsAt)
+                .AnyAsync(x => x.Id != appointment.Id, ct)
         )
         {
             throw new ConflictException(
                 "O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes."
             );
         }
+    }
+
+    internal static IQueryable<Appointment> Overlapping(
+        ApplicationDbContext db,
+        StaffMember staff,
+        Guid clinic,
+        DateTimeOffset from,
+        DateTimeOffset to
+    )
+    {
+        var travelFrom = from.AddMinutes(-staff.TransferBufferMinutes);
+        var travelTo = to.AddMinutes(staff.TransferBufferMinutes);
+        return db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                x.BlocksPractitioner
+                && !x.PendingApproval
+                && x.StaffOrganizationId == staff.OrganizationId
+                && x.StaffMemberId == staff.Id
+                && (
+                    x.Status == AppointmentStatus.Scheduled
+                    || x.Status == AppointmentStatus.Confirmed
+                    || x.Status == AppointmentStatus.Completed
+                )
+                && x.StartsAt < (x.ClinicId == clinic ? to : travelTo)
+                && x.StartsAt > travelFrom.AddMinutes(-Rules.MaxDurationMinutes)
+                && x.EndsAt > (x.ClinicId == clinic ? from : travelFrom)
+            );
     }
 
     // Same per-booking rules as EnsureAvailableAsync, evaluated against one batched candidate load:
