@@ -104,4 +104,67 @@ public static class StaffConcurrency
                 "O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes."
             );
     }
+
+    // Same per-booking rules as EnsureAvailableAsync, evaluated against one batched candidate load:
+    // the staff-wide window is a superset of every booking window, and each booking still applies its
+    // own clinic/buffer bounds in memory, so semantics stay identical.
+    public static async Task EnsureAvailableBatchAsync(
+        ApplicationDbContext db,
+        IReadOnlyList<Appointment> appointments,
+        StaffMember staff,
+        CancellationToken ct
+    )
+    {
+        var blocking = appointments.Where(a => !a.PendingApproval && a.BlocksPractitioner).ToList();
+        if (blocking.Count == 0)
+            return;
+        if (!staff.Active)
+            throw new ConflictException("O colaborador está inativo.");
+        var buffer = staff.TransferBufferMinutes;
+        var travelFrom = blocking.Min(a => a.StartsAt).AddMinutes(-buffer);
+        var travelTo = blocking.Max(a => a.EndsAt).AddMinutes(buffer);
+        var candidates = await db
+            .Appointments.AsNoTracking()
+            .Where(x =>
+                x.BlocksPractitioner
+                && !x.PendingApproval
+                && x.StaffOrganizationId == staff.OrganizationId
+                && x.StaffMemberId == staff.Id
+                && (
+                    x.Status == AppointmentStatus.Scheduled
+                    || x.Status == AppointmentStatus.Confirmed
+                    || x.Status == AppointmentStatus.Completed
+                )
+                && x.StartsAt < travelTo
+                && x.StartsAt > travelFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                && x.EndsAt > travelFrom
+            )
+            .Select(x => new
+            {
+                x.Id,
+                x.ClinicId,
+                x.StartsAt,
+                x.EndsAt,
+            })
+            .ToListAsync(ct);
+        foreach (var booking in blocking)
+        {
+            var from = booking.StartsAt;
+            var to = booking.EndsAt;
+            var bookingTravelFrom = from.AddMinutes(-buffer);
+            var bookingTravelTo = to.AddMinutes(buffer);
+            if (
+                candidates.Any(x =>
+                    x.Id != booking.Id
+                    && x.StartsAt < (x.ClinicId == booking.ClinicId ? to : bookingTravelTo)
+                    && x.StartsAt
+                        > bookingTravelFrom.AddMinutes(-GabineteFlow.Domain.Rules.MaxDurationMinutes)
+                    && x.EndsAt > (x.ClinicId == booking.ClinicId ? from : bookingTravelFrom)
+                )
+            )
+                throw new ConflictException(
+                    "O colaborador tem outra marcação ou não dispõe do tempo de deslocação entre gabinetes."
+                );
+        }
+    }
 }

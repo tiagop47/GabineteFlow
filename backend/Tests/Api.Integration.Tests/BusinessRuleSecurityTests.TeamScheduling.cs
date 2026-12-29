@@ -1,12 +1,17 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.Abstractions;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -255,6 +260,211 @@ public sealed partial class BusinessRuleSecurityTests
         Assert.Equal(start, slots[unattended.Id].StartsAt);
         // A 20-minute gap cannot fit 20 minutes plus cleanup. The existing session ends at 10:05.
         Assert.Equal(start.AddMinutes(70), slots[cleaning.Id].StartsAt);
+    }
+
+    private sealed class StaffConflictQueryCounter : DbCommandInterceptor
+    {
+        private int count;
+        private readonly ConcurrentQueue<string> texts = new();
+
+        public int StaffConflictQueries => Volatile.Read(ref count);
+
+        public IReadOnlyCollection<string> Texts => texts;
+
+        public void Reset()
+        {
+            Interlocked.Exchange(ref count, 0);
+            while (texts.TryDequeue(out _)) { }
+        }
+
+        private void Count(DbCommand command)
+        {
+            if (IsStaffConflictQuery(command))
+            {
+                Interlocked.Increment(ref count);
+                texts.Enqueue(command.CommandText);
+            }
+        }
+
+        private static bool IsStaffConflictQuery(DbCommand command)
+        {
+            // EF consumes batched writes through a reader as well, and full-entity appointment
+            // loads list StaffMemberId as a column; only the conflict SELECT filters on it.
+            var sql = command.CommandText.TrimStart();
+            if (!sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+                return false;
+            sql = sql.Replace(" ", "", StringComparison.Ordinal);
+            return sql.Contains("\"Appointments\"", StringComparison.Ordinal)
+                && sql.Contains("\"StaffMemberId\"=@", StringComparison.Ordinal);
+        }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result
+        )
+        {
+            Count(command);
+            return base.ReaderExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Count(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override InterceptionResult<object> ScalarExecuting(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result
+        )
+        {
+            Count(command);
+            return base.ScalarExecuting(command, eventData, result);
+        }
+
+        public override ValueTask<InterceptionResult<object>> ScalarExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<object> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Count(command);
+            return base.ScalarExecutingAsync(command, eventData, result, cancellationToken);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Agenda_assignment_checks_all_future_bookings_with_one_staff_conflict_query()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader);
+        var start = DateTimeOffset.UtcNow.AddDays(2);
+        var profile = await SeedTeamBooking(world.SecondClinic, null, start, null);
+        var profileId = profile.PractitionerId;
+        for (var i = 1; i < 10; i++)
+            await SeedTeamBooking(world.SecondClinic, profileId, start.AddHours(2 * i), null);
+        await SeedTeamBooking(world.SecondClinic, profileId, start.AddHours(20), null, pending: true);
+        await SeedTeamBooking(world.SecondClinic, profileId, start.AddHours(22), null, machineOnly: true);
+
+        var counter = new StaffConflictQueryCounter();
+        using var observed = world.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+                services.ConfigureDbContext<ApplicationDbContext>(options => options.AddInterceptors(counter))
+            )
+        );
+        using var client = observed.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        client.DefaultRequestHeaders.Add("X-Establishment-Id", world.Clinic.ToString());
+        using var login = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/auth/login",
+            new { username = "admin", password = fixture.Password }
+        );
+        Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
+
+        counter.Reset();
+        using var assigned = await Send(
+            client,
+            HttpMethod.Put,
+            $"/api/team/members/{employee.Member.Id}/assignments/{world.SecondClinic}",
+            new AssignTeamMember("Practitioner", profileId)
+        );
+        Assert.True(assigned.StatusCode == HttpStatusCode.OK, await assigned.Content.ReadAsStringAsync());
+        Assert.True(
+            counter.StaffConflictQueries == 1,
+            $"expected 1 staff conflict query, got {counter.StaffConflictQueries}:\n"
+                + string.Join("\n---\n", counter.Texts)
+        );
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var moved = await db
+            .Appointments.Where(x => x.ClinicId == world.SecondClinic && x.PractitionerId == profileId)
+            .ToListAsync();
+        Assert.Equal(12, moved.Count);
+        Assert.All(moved, x => Assert.Equal(employee.Member.Id, x.StaffMemberId));
+    }
+
+    [PostgresFact]
+    public async Task Agenda_assignment_enforces_cross_clinic_travel_buffer_and_rolls_back_conflicts()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader, transfer: 30);
+        var start = DateTimeOffset.UtcNow.AddDays(2);
+        await SeedTeamBooking(world.Clinic, employee.Practitioner, start, employee.Member.Id);
+
+        // 1 minute inside the 30-minute travel buffer after the clinic-A booking ends at start+45.
+        var conflicting = await SeedTeamBooking(world.SecondClinic, null, start.AddMinutes(74), null);
+        using var rejected = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{employee.Member.Id}/assignments/{world.SecondClinic}",
+            new AssignTeamMember("Practitioner", conflicting.PractitionerId)
+        );
+        Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Null((await db.Appointments.SingleAsync(x => x.Id == conflicting.Id)).StaffMemberId);
+            Assert.False(
+                await db.PractitionerStaffLinks.AnyAsync(x =>
+                    x.ClinicId == world.SecondClinic
+                    && x.PractitionerId == conflicting.PractitionerId
+                    && x.StaffMemberId == employee.Member.Id
+                )
+            );
+        }
+
+        // Strictly outside the half-open buffer: start - 30min is past the clinic-A booking end.
+        var clear = await SeedTeamBooking(world.SecondClinic, null, start.AddMinutes(76), null);
+        using var assigned = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{employee.Member.Id}/assignments/{world.SecondClinic}",
+            new AssignTeamMember("Practitioner", clear.PractitionerId)
+        );
+        Assert.True(assigned.StatusCode == HttpStatusCode.OK, await assigned.Content.ReadAsStringAsync());
+        await using var check = fixture.Factory.Services.CreateAsyncScope();
+        var persisted = await check
+            .ServiceProvider.GetRequiredService<ApplicationDbContext>()
+            .Appointments.SingleAsync(x => x.Id == clear.Id);
+        Assert.Equal(employee.Member.Id, persisted.StaffMemberId);
+    }
+
+    [PostgresFact]
+    public async Task Batch_staff_check_rejects_inactive_staff_before_querying()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader);
+        var booking = await SeedTeamBooking(
+            world.Clinic,
+            employee.Practitioner,
+            DateTimeOffset.UtcNow.AddDays(2),
+            employee.Member.Id
+        );
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var staff = await db.StaffMembers.SingleAsync(x => x.Id == employee.Member.Id);
+        staff.Change("Employee", false, 0);
+        var persisted = await db.Appointments.SingleAsync(x => x.Id == booking.Id);
+        var error = await Assert.ThrowsAsync<ConflictException>(() =>
+            StaffConcurrency.EnsureAvailableBatchAsync(db, [persisted], staff, default)
+        );
+        Assert.Equal("O colaborador está inativo.", error.Message);
     }
 
     private async Task<Appointment> SeedTeamBooking(
