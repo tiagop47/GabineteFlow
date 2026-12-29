@@ -29,9 +29,15 @@ Anonimização é a exceção explícita para dados identificadores e vínculos 
 
 Para o isolamento e o âmbito explícito das consultas, seguir o [contrato da instalação](INSTALACAO-EMPRESA-UNICA.md#âmbito-dos-dados).
 
-## Validação
+## Validação e guardas em CI
 
 API e Admin preparam no arranque os metadados de validação MVC, incluindo records aninhados, antes de aceitar pedidos; sem isto, pedidos concorrentes no arranque a frio falhavam (`MvcValidationWarmup`, testes `MvcValidationWarmupTests` e `MvcValidationColdStartTests`).
+
+`ApiArchitectureTests` e `AdminControllerArchitectureTests` reforçam fronteiras em CI:
+- `Domain`, `Scheduling` e `Application` não referenciam EF Core, ASP.NET Core, Npgsql nem Resend (`Domain` sem referências `GabineteFlow.*`; `Scheduling` só `Domain`; `Application` só `Domain` e `Scheduling`).
+- `Infrastructure` isola `Microsoft.AspNetCore.Http` / `IHttpContextAccessor` apenas em `Identity/AuthenticationService.cs`, proíbe `IClinicApplicationService` e confina `IClinicRepository` a `DependencyInjection.cs` e `Repositories/ClinicRepository.cs`.
+- Controllers da API dependem apenas de contratos segregados (sem `IClinicApplicationService`, `IClinicRepository`, `IDocumentSigningService`, `ITeamAdministrationService` nem `RequestServices.Get*Service`). A composição DI mantém aliases de `IOnlineBookingRepository` no mesmo âmbito scoped e `OnlineBookingService` expõe apenas o construtor de composição.
+- `AdminDependencyInjection.AddAdminDatabase` devolve uma única connection string resolvida e reutilizada em `AdminDbContext` e `AddCommunications`, sem password hardcoded de fallback.
 
 
 [Suites e execução](TESTES.md) · [Aceitação pendente](ESTADO-PRODUTO.md).

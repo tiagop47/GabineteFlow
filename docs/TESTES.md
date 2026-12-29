@@ -20,7 +20,7 @@ As suites de integração incluem as fontes comuns de `backend/Tests/Shared/Inte
 Na raiz, escolher o comando da tarefa. O SDK vem de [global.json](../backend/global.json) e o CSharpier do manifesto em `backend/`.
 
 ```bash
-(cd backend && dotnet tool restore && dotnet csharpier check .)
+(cd backend && dotnet tool restore && dotnet tool run csharpier check .)
 dotnet build GabineteFlow.slnx -m:2 -v q
 dotnet test backend/Tests/Domain.Tests --no-build --verbosity minimal
 dotnet test backend/Tests/Application.Tests --filter FullyQualifiedName~EquipmentBoard --artifacts-path .local/application-tests
@@ -64,7 +64,7 @@ npm run format:check && npm run lint && npm run lint:ui && npm run lint:contrast
 
 O [Playwright](../frontend/playwright.visual.config.ts) separa imagens por plataforma. Em Linux, `GF_VISUAL_WORKERS=2 npm run e2e:visual -- --ignore-snapshots` verifica os cenários funcionais sem comparar imagens. Preservar as referências de Windows.
 
-- **Unitários (Vitest):** `npm test` (ou filtrado com `npx ng test --watch=false --include <ficheiro>`).
+- **Unitários (Vitest e Admin JS):** `npm test` corre Vitest e os testes JavaScript do Admin (`admin-js.test.mjs`); para filtrar um ficheiro Vitest, usar `npx ng test --watch=false --include <ficheiro>`.
 - **Isolamento dos testes Angular:** os ficheiros de teste podem partilhar o ambiente do browser no mesmo processo. `frontend/src/test-cleanup.ts` (em `setupFiles`) repõe simulações e limpa `localStorage`/`sessionStorage` depois de cada teste. Também simula `showModal`/`close`, que o jsdom não implementa. Não simular métodos de ciclo de vida de componentes (por exemplo `Dialog.prototype.ngAfterViewInit`): o efeito pode sobreviver à reposição. Uma falha que depende da ordem indica estado partilhado: reproduzir com os dois ficheiros em sequência em vez de repetir até passar.
 - **Regressão visual determinística (Playwright + Edge headless, sem contentores):** `npm run e2e:visual`. Corre sobre API simulada (`frontend/e2e/visual/mock-api.ts`), relógio/fuso fixos e viewports `390`, `1024` e `1440` (carregado, vazio, erro e carga), validando capturas, `axe-core`, ausência de scroll horizontal e alvos de toque. Para atualizar baselines após alterações visuais revistas e intencionais: `npm run e2e:visual:update`.
 - **E2E funcionais em stack descartável (cria contentor PostgreSQL 18 descartável; requer autorização):**
