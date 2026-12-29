@@ -4,6 +4,7 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Npgsql;
 
 namespace GabineteFlow.Communications;
 
@@ -16,10 +17,7 @@ internal static class ErasedRecipient
     {
         var secret = configuration["Communications:RecipientHashKey"];
         if (secret is null || secret.Length < 32)
-        {
             return null;
-        }
-
         return Prefix
             + Convert.ToHexString(
                 HMACSHA256.HashData(
@@ -47,18 +45,14 @@ internal sealed class CommunicationPrivacyService(
             .Select(x => x.Entity)
             .ToList();
         if (pending.Count > 0 && db.Database.CurrentTransaction is null)
-        {
             throw new InvalidOperationException(
                 "Message insertion requires the saving context's transaction."
             );
-        }
-
         var patients = new Dictionary<(Guid Organization, Guid Patient), List<OutboxMessage>>();
         foreach (var message in pending)
         {
             var patientId = message.BirthdayPatientId;
             if (patientId is null && message.AppointmentId is { } appointmentId)
-            {
                 patientId =
                     db.ChangeTracker.Entries<Appointment>()
                         .Where(x =>
@@ -71,19 +65,11 @@ internal sealed class CommunicationPrivacyService(
                         .Where(x => x.Id == appointmentId && x.OrganizationId == message.OrganizationId)
                         .Select(x => (Guid?)x.PatientId)
                         .SingleOrDefaultAsync(ct);
-            }
-
             if (patientId is not { } id)
-            {
                 continue;
-            }
-
             var key = (message.OrganizationId, id);
             if (!patients.TryGetValue(key, out var messages))
-            {
                 patients[key] = messages = [];
-            }
-
             messages.Add(message);
         }
 
@@ -104,10 +90,7 @@ internal sealed class CommunicationPrivacyService(
                         ct
                     );
             if (!erased)
-            {
                 continue;
-            }
-
             foreach (var message in messages)
             {
                 message.ErasePersonalData(
@@ -123,31 +106,26 @@ internal sealed class CommunicationPrivacyService(
         string channel,
         string recipient,
         IConfiguration configuration
-    )
-    {
-        return recipient.StartsWith(ErasedRecipient.Prefix, StringComparison.Ordinal) ? recipient
-            : channel == "email"
-                ? ErasedRecipient.Fingerprint(messageId, recipient, configuration)
-                    ?? throw new DomainException(
-                        "Configure a chave de proteção dos contactos antes de anonimizar mensagens de email."
-                    )
-            : ErasedRecipient.Prefix;
-    }
+    ) =>
+        recipient.StartsWith(ErasedRecipient.Prefix, StringComparison.Ordinal) ? recipient
+        : channel == "email"
+            ? ErasedRecipient.Fingerprint(messageId, recipient, configuration)
+                ?? throw new DomainException(
+                    "Configure a chave de proteção dos contactos antes de anonimizar mensagens de email."
+                )
+        : ErasedRecipient.Prefix;
 
     public async Task ErasePatientMessagesAsync(Guid organizationId, Guid patientId, CancellationToken ct)
     {
         var db = database.Context;
         if (db.Database.CurrentTransaction is null)
-        {
             throw new InvalidOperationException("Message erasure requires the patient's transaction.");
-        }
-
         await db.LockPatientMessagesAsync(organizationId, patientId, ct);
 
         var appointments = db.Set<Appointment>()
             .Where(x => x.OrganizationId == organizationId && x.PatientId == patientId)
             .Select(x => x.Id);
-        var messages = await db.Set<OutboxMessage>()
+        var ids = await db.Set<OutboxMessage>()
             .AsNoTracking()
             .Where(x =>
                 x.OrganizationId == organizationId
@@ -157,53 +135,88 @@ internal sealed class CommunicationPrivacyService(
                 )
             )
             .OrderBy(x => x.Id)
-            .Select(x => new { x.Id, x.Channel })
+            .Select(x => x.Id)
+            .ToArrayAsync(ct);
+        if (ids.Length == 0)
+            return;
+
+        // Row locking is a PostgreSQL primitive: one ordered FOR UPDATE locks and reads every candidate so a
+        // worker redirecting before HTTP serializes against the erasure. Ordered by Id like the candidate scan.
+        var lockedRows = await db
+            .Database.SqlQuery<LockedMessageRow>(
+                $"""
+                SELECT "Id", "Channel", "Recipient"
+                FROM communications.outbox_messages
+                WHERE "OrganizationId" = {organizationId} AND "Id" = ANY({ids})
+                ORDER BY "Id"
+                FOR UPDATE
+                """
+            )
             .ToListAsync(ct);
+        if (lockedRows.Count == 0)
+            return;
 
-        foreach (var message in messages)
-        {
-            // Row locking is a PostgreSQL primitive: serialize against a worker redirecting before HTTP.
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT \"Id\" FROM communications.outbox_messages WHERE \"OrganizationId\" = {organizationId} AND \"Id\" = {message.Id} FOR UPDATE",
-                ct
-            );
-            var current = await db.Set<OutboxMessage>()
-                .AsNoTracking()
-                .Where(x => x.OrganizationId == organizationId && x.Id == message.Id)
-                .Select(x => x.Recipient)
-                .SingleOrDefaultAsync(ct);
-            if (current is null)
-            {
-                continue;
-            }
+        var lockedIds = lockedRows.Select(x => x.Id).ToArray();
+        var redactedRecipients = lockedRows
+            .Select(x => Redact(x.Id, x.Channel, x.Recipient, configuration))
+            .ToArray();
 
-            var recipient = Redact(message.Id, message.Channel, current, configuration);
-            // Keep states, provider IDs and reservations: an ambiguous send must remain reconcilable.
-            await db.Set<OutboxMessage>()
-                .Where(x => x.OrganizationId == organizationId && x.Id == message.Id)
-                .ExecuteUpdateAsync(
-                    set =>
-                        set.SetProperty(
-                                x => x.Status,
-                                x =>
-                                    x.Status == OutboxMessageStatus.Pending
-                                    && x.AttemptCount == 0
-                                    && !db.Set<SmsLedgerEntry>()
-                                        .Any(entry =>
-                                            entry.OrganizationId == organizationId
-                                            && entry.MessageId == x.Id
-                                            && entry.Kind == SmsLedgerKind.Reserve
-                                        )
-                                        ? OutboxMessageStatus.Cancelled
-                                        : x.Status
-                            )
-                            .SetProperty(x => x.Recipient, recipient)
-                            .SetProperty(x => x.RecipientName, (string?)null)
-                            .SetProperty(x => x.Subject, (string?)null)
-                            .SetProperty(x => x.Content, "")
-                            .SetProperty(x => x.LastError, (string?)null),
-                    ct
-                );
-        }
+        // Keep states, provider IDs and reservations: an ambiguous send must remain reconcilable.
+        await db.Database.ExecuteSqlRawAsync(
+            """
+            UPDATE communications.outbox_messages AS m
+            SET
+                "Status" = CASE
+                    WHEN m."Status" = @pendingStatus
+                     AND m."AttemptCount" = 0
+                     AND NOT EXISTS (
+                         SELECT 1
+                         FROM communications.sms_ledger AS l
+                         WHERE l."OrganizationId" = @org
+                           AND l."MessageId" = m."Id"
+                           AND l."Kind" = @reserveKind
+                     )
+                    THEN @cancelledStatus
+                    ELSE m."Status"
+                END,
+                "Recipient" = v.recipient,
+                "RecipientName" = NULL,
+                "Subject" = NULL,
+                "Content" = '',
+                "LastError" = NULL
+            FROM unnest(@ids, @recipients) AS v(id, recipient)
+            WHERE m."OrganizationId" = @org
+              AND m."Id" = v.id
+            """,
+            [
+                new NpgsqlParameter("org", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = organizationId },
+                new NpgsqlParameter("pendingStatus", NpgsqlTypes.NpgsqlDbType.Integer)
+                {
+                    Value = (int)OutboxMessageStatus.Pending,
+                },
+                new NpgsqlParameter("cancelledStatus", NpgsqlTypes.NpgsqlDbType.Integer)
+                {
+                    Value = (int)OutboxMessageStatus.Cancelled,
+                },
+                new NpgsqlParameter("reserveKind", NpgsqlTypes.NpgsqlDbType.Text)
+                {
+                    Value = nameof(SmsLedgerKind.Reserve),
+                },
+                new NpgsqlParameter("ids", NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid)
+                {
+                    Value = lockedIds,
+                },
+                new NpgsqlParameter(
+                    "recipients",
+                    NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Text
+                )
+                {
+                    Value = redactedRecipients,
+                },
+            ],
+            ct
+        );
     }
+
+    internal sealed record LockedMessageRow(Guid Id, string Channel, string Recipient);
 }
