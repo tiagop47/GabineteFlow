@@ -4,7 +4,6 @@ using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Domain.Exceptions;
 using GabineteFlow.Domain.Commercial;
-using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Admin.Core.Services;
 
@@ -22,8 +21,8 @@ public sealed class AdminApplicationService(
         : this(
             repository,
             clock,
-            new SubscriptionAdminService(repository, clock),
-            new IntegrationAdminService(repository, clock),
+            new SubscriptionAdminService(repository, repository, repository, clock),
+            new IntegrationAdminService(repository, repository, repository, repository, repository, clock),
             null
         ) { }
 
@@ -37,7 +36,10 @@ public sealed class AdminApplicationService(
             async () =>
             {
                 if (InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct)) is not null)
+                {
                     throw new AdminConflictException("A empresa desta instalação já está configurada.");
+                }
+
                 var now = clock.GetUtcNow();
                 var orgId = Guid.NewGuid();
                 var org = new Organization(
@@ -50,7 +52,7 @@ public sealed class AdminApplicationService(
 
                 await repository.AddOrganizationAsync(org, ct);
                 await repository.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Organization.Created",
@@ -70,7 +72,7 @@ public sealed class AdminApplicationService(
                 var est = new Establishment(estId, org.Id, estName, request.TimeZone ?? "Europe/Lisbon", now);
                 await repository.AddEstablishmentAsync(est, ct);
                 await repository.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Establishment.Created",
@@ -101,7 +103,7 @@ public sealed class AdminApplicationService(
                 await repository.AddModuleAsync(coreModule, ct);
 
                 await repository.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Subscription.Created",
@@ -152,7 +154,7 @@ public sealed class AdminApplicationService(
                 await repository.AddEstablishmentAsync(est, ct);
 
                 await repository.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Establishment.Created",
@@ -177,29 +179,40 @@ public sealed class AdminApplicationService(
         );
     }
 
-    public Task<SubscriptionView> GetSubscriptionAsync(Guid organizationId, CancellationToken ct) =>
-        subscriptions.GetSubscriptionAsync(organizationId, ct);
+    public Task<SubscriptionView> GetSubscriptionAsync(Guid organizationId, CancellationToken ct)
+    {
+        return subscriptions.GetSubscriptionAsync(organizationId, ct);
+    }
 
     public Task SuspendSubscriptionAsync(
         string actorId,
         Guid organizationId,
         SuspendSubscriptionRequest request,
         CancellationToken ct
-    ) => subscriptions.SuspendSubscriptionAsync(actorId, organizationId, request, ct);
+    )
+    {
+        return subscriptions.SuspendSubscriptionAsync(actorId, organizationId, request, ct);
+    }
 
     public Task ReactivateSubscriptionAsync(
         string actorId,
         Guid organizationId,
         DateTimeOffset? newPeriodEnd,
         CancellationToken ct
-    ) => subscriptions.ReactivateSubscriptionAsync(actorId, organizationId, newPeriodEnd, ct);
+    )
+    {
+        return subscriptions.ReactivateSubscriptionAsync(actorId, organizationId, newPeriodEnd, ct);
+    }
 
     public Task AssignModuleAsync(
         string actorId,
         Guid organizationId,
         AssignModuleRequest request,
         CancellationToken ct
-    ) => subscriptions.AssignModuleAsync(actorId, organizationId, request, ct);
+    )
+    {
+        return subscriptions.AssignModuleAsync(actorId, organizationId, request, ct);
+    }
 
     public Task RevokeModuleAsync(
         string actorId,
@@ -207,7 +220,10 @@ public sealed class AdminApplicationService(
         string moduleCode,
         Guid? establishmentId,
         CancellationToken ct
-    ) => subscriptions.RevokeModuleAsync(actorId, organizationId, moduleCode, establishmentId, ct);
+    )
+    {
+        return subscriptions.RevokeModuleAsync(actorId, organizationId, moduleCode, establishmentId, ct);
+    }
 
     public async Task<UserAccessView> AssociateUserAsync(
         string actorId,
@@ -224,7 +240,9 @@ public sealed class AdminApplicationService(
                     await repository.GetEstablishmentAsync(establishmentId, ct)
                     ?? throw new AdminNotFoundException("Estabelecimento não encontrado.");
                 if (est.OrganizationId != organizationId)
+                {
                     throw new AdminConflictException("O estabelecimento não pertence à organização.");
+                }
 
                 _ =
                     await repository.GetSubscriptionForUpdateAsync(organizationId, ct)
@@ -258,7 +276,7 @@ public sealed class AdminApplicationService(
                 await repository.AddUserAccessAsync(access, ct);
 
                 await repository.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "UserAccess.Granted",
@@ -301,14 +319,16 @@ public sealed class AdminApplicationService(
                     ?? throw new AdminNotFoundException("Acesso de utilizador não encontrado.");
 
                 if (access.OrganizationId != organizationId)
+                {
                     throw new AdminConflictException("O acesso não pertence à organização especificada.");
+                }
 
                 access.Revoke();
                 await repository.UpdateUserAccessAsync(access, ct);
 
                 var now = clock.GetUtcNow();
                 await repository.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "UserAccess.Revoked",
@@ -324,11 +344,15 @@ public sealed class AdminApplicationService(
         );
     }
 
-    public Task<IReadOnlyList<IntegrationConnectionView>> ListIntegrationsAsync(CancellationToken ct) =>
-        integrations.ListIntegrationsAsync(ct);
+    public Task<IReadOnlyList<IntegrationConnectionView>> ListIntegrationsAsync(CancellationToken ct)
+    {
+        return integrations.ListIntegrationsAsync(ct);
+    }
 
-    public Task<IntegrationConnectionView?> GetIntegrationAsync(Guid id, CancellationToken ct) =>
-        integrations.GetIntegrationAsync(id, ct);
+    public Task<IntegrationConnectionView?> GetIntegrationAsync(Guid id, CancellationToken ct)
+    {
+        return integrations.GetIntegrationAsync(id, ct);
+    }
 
     public Task<IntegrationConnectionView> ConfigureXdIntegrationAsync(
         string actorId,
@@ -337,8 +361,9 @@ public sealed class AdminApplicationService(
         ConfigureXdIntegrationRequest request,
         IEnumerable<Guid> assignedEstablishmentIds,
         CancellationToken ct
-    ) =>
-        integrations.ConfigureXdIntegrationAsync(
+    )
+    {
+        return integrations.ConfigureXdIntegrationAsync(
             actorId,
             organizationId,
             integrationId,
@@ -346,11 +371,15 @@ public sealed class AdminApplicationService(
             assignedEstablishmentIds,
             ct
         );
+    }
 
     public Task<TestIntegrationResult> TestXdIntegrationAsync(
         ConfigureXdIntegrationRequest request,
         CancellationToken ct
-    ) => integrations.TestXdIntegrationAsync(request, ct);
+    )
+    {
+        return integrations.TestXdIntegrationAsync(request, ct);
+    }
 
     public Task<IntegrationConnectionView> ConfigureUSenditIntegrationAsync(
         string actorId,
@@ -358,12 +387,24 @@ public sealed class AdminApplicationService(
         Guid? integrationId,
         ConfigureUSenditIntegrationRequest request,
         CancellationToken ct
-    ) => integrations.ConfigureUSenditIntegrationAsync(actorId, organizationId, integrationId, request, ct);
+    )
+    {
+        return integrations.ConfigureUSenditIntegrationAsync(
+            actorId,
+            organizationId,
+            integrationId,
+            request,
+            ct
+        );
+    }
 
     public Task<TestIntegrationResult> TestUSenditIntegrationAsync(
         ConfigureUSenditIntegrationRequest request,
         CancellationToken ct
-    ) => integrations.TestUSenditIntegrationAsync(request, ct);
+    )
+    {
+        return integrations.TestUSenditIntegrationAsync(request, ct);
+    }
 
     public Task<IntegrationConnectionView> ConfigureResendIntegrationAsync(
         string actorId,
@@ -371,17 +412,31 @@ public sealed class AdminApplicationService(
         Guid? integrationId,
         ConfigureResendIntegrationRequest request,
         CancellationToken ct
-    ) => integrations.ConfigureResendIntegrationAsync(actorId, organizationId, integrationId, request, ct);
+    )
+    {
+        return integrations.ConfigureResendIntegrationAsync(
+            actorId,
+            organizationId,
+            integrationId,
+            request,
+            ct
+        );
+    }
 
     public Task<int> CloseUnknownSmsWithoutResendAsync(
         string actorId,
         Guid organizationId,
         string confirmation,
         CancellationToken ct
-    ) => integrations.CloseUnknownSmsWithoutResendAsync(actorId, organizationId, confirmation, ct);
+    )
+    {
+        return integrations.CloseUnknownSmsWithoutResendAsync(actorId, organizationId, confirmation, ct);
+    }
 
-    public Task DeleteIntegrationAsync(string actorId, Guid integrationId, CancellationToken ct) =>
-        integrations.DeleteIntegrationAsync(actorId, integrationId, ct);
+    public Task DeleteIntegrationAsync(string actorId, Guid integrationId, CancellationToken ct)
+    {
+        return integrations.DeleteIntegrationAsync(actorId, integrationId, ct);
+    }
 
     public async Task<PlatformGlobalMetricsView> GetPlatformMetricsAsync(CancellationToken ct)
     {
@@ -412,7 +467,9 @@ public sealed class AdminApplicationService(
             totalActiveUsers += activeUsers;
             totalEstablishments += establishments.Count;
             if (sub?.IsOperational(now) == true)
+            {
                 activeSubscriptions++;
+            }
 
             var modules = sub is not null ? await repository.ListModulesAsync(sub.Id, ct) : [];
             var hasComms = modules.Any(m => m.ModuleCode == "Communications" && m.Active);
@@ -541,19 +598,22 @@ public sealed class AdminApplicationService(
         Guid organizationId,
         string? displayName,
         CancellationToken ct
-    ) =>
-        await repository.ExecuteInTransactionAsync(
+    )
+    {
+        return await repository.ExecuteInTransactionAsync(
             async () =>
             {
                 await repository.GetSubscriptionForUpdateAsync(organizationId, ct);
                 var organization = await repository.GetOrganizationAsync(organizationId, ct);
                 if (organization is null)
+                {
                     return false;
+                }
 
                 organization.UpdateDetails(organization.LegalName, displayName, organization.VatNumber);
                 await repository.UpdateOrganizationAsync(organization, ct);
                 await repository.AddAuditEntryAsync(
-                    new(
+                    new CommercialAuditEntry(
                         Guid.NewGuid(),
                         actorId,
                         "Organization.DisplayNameChanged",
@@ -568,73 +628,71 @@ public sealed class AdminApplicationService(
             },
             ct
         );
+    }
 
-    public async Task<bool> UpdateInstallationSupportContactAsync(
+    public Task<bool> UpdateInstallationSupportContactAsync(
         string actorId,
         UpdateSupportContactRequest request,
         CancellationToken ct
     )
     {
-        try
-        {
-            return await repository.ExecuteInTransactionAsync(
-                async () =>
+        return repository.ExecuteInTransactionAsync(
+            async () =>
+            {
+                var company = InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct));
+                if (company is null)
                 {
-                    var company = InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct));
-                    if (company is null)
-                        return false;
-                    // Same lock as the other company edits, so two saves never interleave.
-                    await repository.GetSubscriptionForUpdateAsync(company.Id, ct);
-                    var organization =
-                        await repository.GetOrganizationAsync(company.Id, ct)
-                        ?? throw new AdminNotFoundException();
-                    if (organization.Version != request.Version)
-                        throw new AdminConflictException(
-                            "A empresa foi alterada entretanto. Recarregue a página e repita."
-                        );
-                    organization.UpdateSupportContact(
-                        request.DisplayName,
-                        request.Phone,
-                        request.WhatsApp,
-                        request.Email,
-                        request.Schedule
+                    return false;
+                }
+
+                // Same lock as the other company edits, so two saves never interleave.
+                await repository.GetSubscriptionForUpdateAsync(company.Id, ct);
+                var organization =
+                    await repository.GetOrganizationAsync(company.Id, ct)
+                    ?? throw new AdminNotFoundException();
+                if (organization.Version != request.Version)
+                {
+                    throw new AdminConflictException(
+                        "A empresa foi alterada entretanto. Recarregue a página e repita."
                     );
-                    await repository.UpdateOrganizationAsync(organization, ct);
-                    // Flags only: the contact itself stays out of the audit trail.
-                    await repository.AddAuditEntryAsync(
-                        new(
-                            Guid.NewGuid(),
-                            actorId,
-                            "Organization.SupportContactUpdated",
-                            "Organization",
-                            organization.Id,
-                            $"Configured={organization.SupportDisplayName is not null};"
-                                + $"Phone={organization.SupportPhone is not null};"
-                                + $"WhatsApp={organization.SupportWhatsApp is not null};"
-                                + $"Email={organization.SupportEmail is not null};"
-                                + $"Schedule={organization.SupportSchedule is not null}",
-                            clock.GetUtcNow()
-                        ),
-                        ct
-                    );
-                    return true;
-                },
-                ct
-            );
-        }
-        catch (DbUpdateConcurrencyException concurrency)
-        {
-            foreach (var entry in concurrency.Entries)
-                await entry.ReloadAsync(ct);
-            throw new AdminConflictException(
-                "A empresa foi alterada entretanto. Recarregue a página e repita."
-            );
-        }
+                }
+
+                organization.UpdateSupportContact(
+                    request.DisplayName,
+                    request.Phone,
+                    request.WhatsApp,
+                    request.Email,
+                    request.Schedule
+                );
+                await repository.UpdateOrganizationAsync(organization, ct);
+                // Flags only: the contact itself stays out of the audit trail.
+                await repository.AddAuditEntryAsync(
+                    new CommercialAuditEntry(
+                        Guid.NewGuid(),
+                        actorId,
+                        "Organization.SupportContactUpdated",
+                        "Organization",
+                        organization.Id,
+                        $"Configured={organization.SupportDisplayName is not null};"
+                            + $"Phone={organization.SupportPhone is not null};"
+                            + $"WhatsApp={organization.SupportWhatsApp is not null};"
+                            + $"Email={organization.SupportEmail is not null};"
+                            + $"Schedule={organization.SupportSchedule is not null}",
+                        clock.GetUtcNow()
+                    ),
+                    ct
+                );
+                return true;
+            },
+            ct
+        );
     }
 
-    private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b) =>
-        a is null ? b
-        : b is null ? a
-        : a > b ? a
-        : b;
+    private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b)
+    {
+        return a is null ? b
+            : b is null ? a
+            : a > b ? a
+            : b;
+    }
 }

@@ -5,9 +5,11 @@ import { NEVER, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Settings } from './settings';
 import { SettingsCatalogTypesSection } from './settings-catalog-types-section';
+import { SettingsPractitionersSection } from './settings-practitioners-section';
 import { ClinicApi } from '../../core/clinic-api';
-import { Equipment } from '../../core/models';
+import { CatalogType, Equipment, Practitioner } from '../../core/models';
 import { Session } from '../../core/auth';
+import { ToastService } from '../../shared/ui/toast';
 
 const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
 beforeEach(() =>
@@ -688,6 +690,27 @@ describe('Serviços ativos/inativos, descrição e tipos arquivados', () => {
     );
   });
 
+  it('cancela mutações de serviços quando a secção é destruída a meio do pedido', async () => {
+    const pending = new Subject<typeof activeService>();
+    api['setServiceActive'].mockReturnValueOnce(pending);
+    const { fixture, el } = await render();
+    api['servicesPage'].mockClear();
+
+    button(el, 'Desativar').click();
+    fixture.detectChanges();
+    button(el, 'Confirmar desativação').click();
+    fixture.destroy();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    pending.next({ ...activeService, active: false, version: 4 });
+    pending.complete();
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(api['setServiceActive']).toHaveBeenCalledOnce();
+    expect(api['servicesPage']).not.toHaveBeenCalled();
+    expect(TestBed.inject(ToastService).toasts()).toEqual([]);
+  });
+
   it('oculta tipos arquivados em novos serviços mas preserva o atual com etiqueta (arquivado)', async () => {
     const { fixture, el } = await render();
 
@@ -937,5 +960,320 @@ describe('CX-118 e handover de configuração', () => {
       'Copiar referência',
     );
     expect(el.textContent).not.toContain('Atualizar gabinete');
+  });
+});
+
+describe('Espaço de trabalho (separador gabinete)', () => {
+  const original = {
+    id: 'clinic',
+    name: 'Gabinete',
+    timeZone: 'Europe/Lisbon',
+    ticketWidthMm: 80,
+    version: 3,
+  };
+  const updated = {
+    id: 'clinic',
+    name: 'Gabinete do Chiado',
+    timeZone: 'Europe/Paris',
+    ticketWidthMm: 58,
+    version: 4,
+  };
+  const empty = { items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 1 };
+  const api = {
+    workspace: vi.fn(() => of(original)),
+    updateWorkspace: vi.fn(() => of(updated)),
+    servicesPage: vi.fn(() => of(empty)),
+    practitionersPage: vi.fn(() => of(empty)),
+    catalogTypes: vi.fn(() => of([])),
+    equipment: vi.fn(() => of([])),
+  };
+  type SettingsPage = {
+    workspace: { (): typeof original | null };
+    workspaceForm: {
+      controls: {
+        name: { setValue(value: string): void; markAsDirty(): void };
+        timeZone: { setValue(value: string): void };
+        ticketWidthMm: { setValue(value: number): void };
+      };
+      dirty: boolean;
+    };
+    savingWorkspace: { (): boolean };
+    error: { (): string };
+    errorRef: { (): string | null };
+    workspaceNotice: { (): string };
+    saveWorkspace(): Promise<void>;
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    TestBed.configureTestingModule({
+      imports: [Settings],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+      capabilities: [],
+      activeModules: ['Core'],
+    });
+  });
+
+  async function render() {
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    return { fixture, component: fixture.componentInstance as unknown as SettingsPage };
+  }
+
+  function dirtyForm(component: SettingsPage) {
+    component.workspaceForm.controls.name.setValue('Gabinete do Chiado');
+    component.workspaceForm.controls.name.markAsDirty();
+    component.workspaceForm.controls.timeZone.setValue('Europe/Paris');
+    component.workspaceForm.controls.ticketWidthMm.setValue(58);
+  }
+
+  it('guarda o espaço de trabalho e atualiza o nome e o fuso na sessão', async () => {
+    const { component } = await render();
+    dirtyForm(component);
+    await component.saveWorkspace();
+
+    expect(api['updateWorkspace']).toHaveBeenCalledExactlyOnceWith(
+      { name: 'Gabinete do Chiado', timeZone: 'Europe/Paris', ticketWidthMm: 58 },
+      original,
+    );
+    expect(component.workspace()?.name).toBe('Gabinete do Chiado');
+    expect(component.workspace()?.timeZone).toBe('Europe/Paris');
+    const user = TestBed.inject(Session).user();
+    expect(user?.clinicName).toBe('Gabinete do Chiado');
+    expect(user?.timeZone).toBe('Europe/Paris');
+    expect(component.workspaceNotice()).toBe('Espaço de trabalho guardado.');
+    expect(component.error()).toBe('');
+  });
+
+  it.each([80.5, 20, 250])('rejeita ticketWidthMm=%s antes de chamar a API', async (width) => {
+    const { component } = await render();
+    dirtyForm(component);
+    component.workspaceForm.controls.ticketWidthMm.setValue(width);
+    await component.saveWorkspace();
+
+    expect(api['updateWorkspace']).not.toHaveBeenCalled();
+    expect(component.savingWorkspace()).toBe(false);
+  });
+
+  it('ignora envios duplicados enquanto uma gravação está em curso', async () => {
+    const pendingSave = new Subject<typeof updated>();
+    api['updateWorkspace'].mockReturnValueOnce(pendingSave);
+    const { component } = await render();
+    dirtyForm(component);
+
+    const first = component.saveWorkspace();
+    const second = component.saveWorkspace();
+    await second;
+    expect(api['updateWorkspace']).toHaveBeenCalledOnce();
+    expect(component.savingWorkspace()).toBe(true);
+
+    pendingSave.next(updated);
+    pendingSave.complete();
+    await first;
+    expect(component.savingWorkspace()).toBe(false);
+  });
+
+  it.each([409, 412])(
+    'mantém o formulário sujo quando a gravação falha com HTTP %s',
+    async (status) => {
+      api['updateWorkspace'].mockReturnValueOnce(
+        throwError(() => new HttpErrorResponse({ status })),
+      );
+      const { component } = await render();
+      dirtyForm(component);
+      await component.saveWorkspace();
+
+      expect(component.workspaceForm.dirty).toBe(true);
+      expect(component.error()).not.toBe('');
+      expect(component.workspace()?.name).toBe('Gabinete');
+    },
+  );
+
+  it('não deixa uma gravação atrasada do gabinete A tocar nos dados do gabinete B', async () => {
+    const pendingSave = new Subject<typeof updated>();
+    api['updateWorkspace'].mockReturnValueOnce(pendingSave);
+    const { component } = await render();
+    dirtyForm(component);
+    const saving = component.saveWorkspace();
+    expect(api['updateWorkspace']).toHaveBeenCalledOnce();
+
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic-b',
+      clinicName: 'Clínica B',
+      timeZone: 'America/Sao_Paulo',
+      capabilities: [],
+      activeModules: ['Core'],
+    });
+    pendingSave.next(updated);
+    pendingSave.complete();
+    await saving;
+
+    const user = TestBed.inject(Session).user();
+    expect(user?.clinicId).toBe('clinic-b');
+    expect(user?.clinicName).toBe('Clínica B');
+    expect(user?.timeZone).toBe('America/Sao_Paulo');
+    expect(component.workspace()?.name).toBe('Gabinete');
+    expect(component.workspaceNotice()).toBe('');
+    expect(component.error()).toBe('');
+    expect(component.errorRef()).toBeNull();
+  });
+
+  it('não deixa um erro atrasado do gabinete A escrever no estado de erro do gabinete B', async () => {
+    const pendingSave = new Subject<typeof updated>();
+    api['updateWorkspace'].mockReturnValueOnce(pendingSave);
+    const { component } = await render();
+    dirtyForm(component);
+    const saving = component.saveWorkspace();
+
+    TestBed.inject(Session).user.set({
+      id: 'user',
+      name: 'Líder',
+      roles: ['Admin'],
+      clinicId: 'clinic-b',
+      clinicName: 'Clínica B',
+      timeZone: 'America/Sao_Paulo',
+      capabilities: [],
+      activeModules: ['Core'],
+    });
+    pendingSave.error(
+      new HttpErrorResponse({
+        status: 500,
+        error: { code: 'ServerError', title: 'Falha interna.' },
+      }),
+    );
+    await saving;
+
+    const user = TestBed.inject(Session).user();
+    expect(user?.clinicName).toBe('Clínica B');
+    expect(user?.timeZone).toBe('America/Sao_Paulo');
+    expect(component.error()).toBe('');
+    expect(component.errorRef()).toBeNull();
+    expect(component.workspaceNotice()).toBe('');
+  });
+
+  it('ignora uma gravação atrasada depois de A→B→A mesmo voltando ao mesmo gabinete', async () => {
+    const pendingSave = new Subject<typeof updated>();
+    api['updateWorkspace'].mockReturnValueOnce(pendingSave);
+    const { component } = await render();
+    dirtyForm(component);
+    const session = TestBed.inject(Session);
+    const switchClinic = (clinicId: string, clinicName: string, timeZone: string) => {
+      session.selectEstablishment(clinicId);
+      session.user.set({
+        ...session.user()!,
+        clinicId,
+        clinicName,
+        timeZone,
+      });
+    };
+
+    const saving = component.saveWorkspace();
+    expect(api['updateWorkspace']).toHaveBeenCalledOnce();
+
+    switchClinic('clinic-b', 'Clínica B', 'America/Sao_Paulo');
+    switchClinic('clinic', 'Gabinete', 'Europe/Lisbon');
+    pendingSave.next(updated);
+    pendingSave.complete();
+    await saving;
+
+    const user = session.user();
+    expect(user?.clinicId).toBe('clinic');
+    expect(user?.clinicName).toBe('Gabinete');
+    expect(user?.timeZone).toBe('Europe/Lisbon');
+    expect(component.workspace()?.name).toBe('Gabinete');
+    expect(component.workspaceNotice()).toBe('');
+    expect(component.error()).toBe('');
+    expect(component.savingWorkspace()).toBe(false);
+  });
+});
+
+describe('Mutações de configurações obsoletas após troca de contexto', () => {
+  const catalogType: CatalogType = {
+    id: 'type-1',
+    kind: 'Service',
+    name: 'Consulta',
+    active: true,
+    version: 1,
+  };
+  const emptyPage = { items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 1 };
+  let api: Record<string, ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    api = {
+      saveCatalogType: vi.fn(() => of(catalogType)),
+      createPractitioner: vi.fn(() =>
+        of({ id: 'prac-1', name: 'Dra. Ana', active: true, version: 1 } as Practitioner),
+      ),
+      practitionersPage: vi.fn(() => of(emptyPage)),
+    };
+    TestBed.configureTestingModule({
+      imports: [SettingsCatalogTypesSection, SettingsPractitionersSection],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+  });
+
+  it('não emite nem mostra nada quando a gravação de um tipo resolve após troca de clínica', async () => {
+    const pending = new Subject<CatalogType>();
+    api['saveCatalogType'].mockReturnValueOnce(pending);
+    const fixture = TestBed.createComponent(SettingsCatalogTypesSection);
+    fixture.componentRef.setInput('types', [catalogType]);
+    fixture.detectChanges();
+    const section = fixture.componentInstance;
+    const reloadRequested = vi.fn();
+    const typeCreated = vi.fn();
+    section.reloadRequested.subscribe(reloadRequested);
+    section.typeCreated.subscribe(typeCreated);
+
+    section['newType']();
+    section['typeForm'].controls.name.setValue('Novo tipo');
+    const saving = section['saveType']();
+    TestBed.inject(Session).bumpContextEpoch();
+    pending.next({ ...catalogType, id: 'type-2', name: 'Novo tipo' });
+    pending.complete();
+    await saving;
+    await fixture.whenStable();
+
+    expect(TestBed.inject(ToastService).toasts()).toEqual([]);
+    expect(reloadRequested).not.toHaveBeenCalled();
+    expect(typeCreated).not.toHaveBeenCalled();
+    expect(section['notice']()).toBe('');
+    expect(section['actionError']()).toBe('');
+    fixture.destroy();
+  });
+
+  it('não emite toast nem erro quando a criação de profissional resolve após destruição', async () => {
+    const pending = new Subject<Practitioner>();
+    api['createPractitioner'].mockReturnValueOnce(pending);
+    const fixture = TestBed.createComponent(SettingsPractitionersSection);
+    fixture.componentRef.setInput('types', []);
+    fixture.detectChanges();
+    const section = fixture.componentInstance;
+    const catalogTypeCreated = vi.fn();
+    section.catalogTypeCreated.subscribe(catalogTypeCreated);
+
+    section['practitionerForm'].controls.name.setValue('Dra. Ana');
+    const saving = section['savePractitioner']();
+    fixture.destroy();
+    pending.next({ id: 'prac-1', name: 'Dra. Ana' } as Practitioner);
+    pending.complete();
+    await saving;
+
+    expect(TestBed.inject(ToastService).toasts()).toEqual([]);
+    expect(catalogTypeCreated).not.toHaveBeenCalled();
+    expect(section['notice']()).toBe('');
+    expect(section['practitionersError']()).toBe('');
   });
 });

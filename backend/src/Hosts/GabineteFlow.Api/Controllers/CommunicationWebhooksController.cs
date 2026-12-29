@@ -24,6 +24,7 @@ public sealed class CommunicationWebhooksController(IResendDeliveryReports repor
             await Request.Body.CopyToAsync(memory, ct);
             rawBody = memory.ToArray();
         }
+
         return StatusCode(
             await reports.ReceiveAsync(
                 Request.Headers["svix-id"].ToString(),

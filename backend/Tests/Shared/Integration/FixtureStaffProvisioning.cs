@@ -12,7 +12,10 @@ internal static class FixtureStaffProvisioning
         PostgresFixture fixture,
         string name,
         Guid? clinic = null
-    ) => (await PractitionerAccountAsync(fixture, name, clinic)).PractitionerId;
+    )
+    {
+        return (await PractitionerAccountAsync(fixture, name, clinic)).PractitionerId;
+    }
 
     public static async Task<(
         Guid PractitionerId,
@@ -37,7 +40,9 @@ internal static class FixtureStaffProvisioning
         var practitioner = new Practitioner(clinicId, name);
         db.StaffMembers.Add(staff);
         db.Practitioners.Add(practitioner);
-        db.PractitionerStaffLinks.Add(new(clinicId, practitioner.Id, organization, staff.Id));
+        db.PractitionerStaffLinks.Add(
+            new PractitionerStaffLink(clinicId, practitioner.Id, organization, staff.Id)
+        );
         await db.SaveChangesAsync();
         return (practitioner.Id, username, staff.Id);
     }

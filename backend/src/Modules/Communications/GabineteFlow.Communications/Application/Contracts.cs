@@ -40,6 +40,7 @@ public interface ICommunicationsService
 public interface IMessageTemplateService
 {
     Task<IReadOnlyList<MessageTemplateView>> ListAsync(Guid clinicId, CancellationToken ct);
+
     Task<MessageTemplateView> CreateAsync(
         Guid clinicId,
         string actorId,
@@ -47,6 +48,7 @@ public interface IMessageTemplateService
         Guid? requestId,
         CancellationToken ct
     );
+
     Task<MessageTemplateView> UpdateAsync(
         Guid clinicId,
         string actorId,
@@ -59,6 +61,7 @@ public interface IMessageTemplateService
 public interface ICommunicationSettingsService
 {
     Task<CommunicationSettingsView> GetAsync(Guid clinicId, CancellationToken ct);
+
     Task<CommunicationSettingsView> SaveAsync(
         Guid clinicId,
         string actorId,
@@ -71,6 +74,7 @@ public interface ICommunicationSettingsService
 public interface IRecipientPreferencesService
 {
     Task<PatientCommunicationPreferences> GetAsync(Guid organizationId, Guid patientId, CancellationToken ct);
+
     Task<PatientCommunicationPreferences> UpdateAsync(
         Guid clinicId,
         string actorId,
@@ -119,6 +123,7 @@ public interface ISmsCreditAdministration
         Guid requestId,
         CancellationToken ct
     );
+
     Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct);
 }
 

@@ -30,6 +30,9 @@ public sealed class CashOpeningServiceTests
 
     private sealed class MidnightClock : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => new(2026, 7, 24, 23, 0, 1, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow()
+        {
+            return new DateTimeOffset(2026, 7, 24, 23, 0, 1, TimeSpan.Zero);
+        }
     }
 }

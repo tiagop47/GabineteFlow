@@ -17,8 +17,8 @@ public sealed class SubscriptionLifecycleTests
             SubscriptionStatus.Active,
             _baseTime.AddDays(-10),
             _baseTime.AddDays(20),
-            maxActiveUsers: 5,
-            gracePeriodDays: 3
+            5,
+            3
         );
 
         Assert.True(sub.IsOperational(_baseTime));
@@ -34,8 +34,8 @@ public sealed class SubscriptionLifecycleTests
             SubscriptionStatus.Active,
             _baseTime.AddDays(-30),
             _baseTime.AddDays(-2), // 2 days past due
-            maxActiveUsers: 5,
-            gracePeriodDays: 5 // within 5 days grace period
+            5,
+            5 // within 5 days grace period
         );
 
         Assert.True(sub.IsOperational(_baseTime));
@@ -53,8 +53,8 @@ public sealed class SubscriptionLifecycleTests
             status,
             _baseTime.AddDays(-30),
             _baseTime.AddDays(-6), // 6 days past due
-            maxActiveUsers: 5,
-            gracePeriodDays: 5 // 5 days grace period expired
+            5,
+            5 // 5 days grace period expired
         );
 
         Assert.True(sub.IsOperational(_baseTime.AddYears(10)));
@@ -75,7 +75,7 @@ public sealed class SubscriptionLifecycleTests
             SubscriptionStatus.Active,
             _baseTime.AddDays(-10),
             _baseTime.AddDays(20),
-            maxActiveUsers: 5
+            5
         );
 
         sub.Suspend("Falta de pagamento e contacto sem resposta", _baseTime);
@@ -95,7 +95,7 @@ public sealed class SubscriptionLifecycleTests
             SubscriptionStatus.Active,
             _baseTime.AddDays(-10),
             _baseTime.AddDays(20),
-            maxActiveUsers: 5
+            5
         );
 
         sub.Suspend("Manual suspension", _baseTime);
@@ -120,7 +120,7 @@ public sealed class SubscriptionLifecycleTests
             SubscriptionStatus.Active,
             _baseTime.AddDays(-10),
             _baseTime.AddDays(20),
-            maxActiveUsers: 5
+            5
         );
 
         Assert.Throws<AdminDomainException>(() => sub.Suspend("   ", _baseTime));

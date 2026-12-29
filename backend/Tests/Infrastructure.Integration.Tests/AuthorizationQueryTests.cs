@@ -1,4 +1,5 @@
 using System.Data.Common;
+using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Application.Dtos;
@@ -21,7 +22,10 @@ public sealed class AuthorizationQueryTests(PostgresFixture fixture) : IClassFix
         )
         {
             if (command.CommandText.TrimStart().StartsWith("SELECT", StringComparison.OrdinalIgnoreCase))
+            {
                 Reads.Add(command.CommandText);
+            }
+
             return ValueTask.FromResult(result);
         }
     }
@@ -37,7 +41,7 @@ public sealed class AuthorizationQueryTests(PostgresFixture fixture) : IClassFix
         var provisioner = new AdminApplicationService(new AdminRepository(setup), now);
         var company = await provisioner.CreateOrganizationAsync(
             "query-test",
-            new("Clínica de teste", null, null, "Sede", "Europe/Lisbon", null),
+            new CreateOrganizationRequest("Clínica de teste", null, null, "Sede", "Europe/Lisbon", null),
             default
         );
         var accounts = new ClinicAccountService(setup, now);
@@ -62,12 +66,15 @@ public sealed class AuthorizationQueryTests(PostgresFixture fixture) : IClassFix
         );
         var one = count.Reads.Count;
         for (var i = 1; i < 10; i++)
+        {
             await provisioner.CreateEstablishmentAsync(
                 "query-test",
                 company.Id,
-                new($"Gabinete {i}", "Europe/Lisbon"),
+                new CreateEstablishmentRequest($"Gabinete {i}", "Europe/Lisbon"),
                 default
             );
+        }
+
         count.Reads.Clear();
         Assert.Equal(
             EstablishmentAccessStatus.Authorized,
@@ -89,7 +96,7 @@ public sealed class AuthorizationQueryTests(PostgresFixture fixture) : IClassFix
         await provisioner.SuspendSubscriptionAsync(
             "query-test",
             company.Id,
-            new("Suspensão de teste"),
+            new SuspendSubscriptionRequest("Suspensão de teste"),
             default
         );
         Assert.Empty(await authorization.ResolveAllAsync(user.UserId, default));
@@ -118,7 +125,7 @@ public sealed class SubscriptionStartInstantTests(PostgresFixture fixture) : ICl
         var provisioner = new AdminApplicationService(new AdminRepository(setup), clock);
         var company = await provisioner.CreateOrganizationAsync(
             "instant-test",
-            new("Clínica do instante", null, null, "Sede", "Europe/Lisbon", null),
+            new CreateOrganizationRequest("Clínica do instante", null, null, "Sede", "Europe/Lisbon", null),
             default
         );
         var accounts = new ClinicAccountService(setup, clock);
@@ -150,5 +157,8 @@ internal sealed class SteppingClock(DateTimeOffset now) : TimeProvider
 {
     public DateTimeOffset Now { get; set; } = now;
 
-    public override DateTimeOffset GetUtcNow() => Now;
+    public override DateTimeOffset GetUtcNow()
+    {
+        return Now;
+    }
 }

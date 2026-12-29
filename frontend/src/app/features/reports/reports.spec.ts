@@ -329,6 +329,40 @@ describe('Operador na conferência de caixa', () => {
     expect(banner.classList.contains('shortage')).toBe(true);
   });
 
+  it('mostra Sobra com sinal positivo e sem classes de exato ou quebra', async () => {
+    api.blindCashClose.mockReturnValue(
+      of({
+        date: '2026-10-20',
+        closedBy: operatorId,
+        closedAt: '2026-10-20T12:00:00Z',
+        countedCash: 0,
+        countedCard: 0,
+        countedMbWay: 0,
+        totalCounted: 0,
+        expectedCash: 0,
+        expectedCard: 0,
+        expectedMbWay: 0,
+        expectedTotal: 0,
+        cashDifference: 0,
+        totalDifference: 25,
+        status: 'Sobra',
+        reconciliation: { xdTotal: 0, xdConnected: false, xdTotalsByMethod: [], discrepancies: [] },
+      }),
+    );
+    const fixture = TestBed.createComponent(Reports);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    enterCount(fixture.componentInstance);
+    await fixture.componentInstance.submitBlindClose();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const banner = fixture.nativeElement.querySelector('.diff-banner') as HTMLElement;
+    expect(banner.textContent).toContain('sobram');
+    expect(banner.classList.contains('overage')).toBe(true);
+    expect(banner.classList.contains('exact')).toBe(false);
+    expect(banner.classList.contains('shortage')).toBe(false);
+  });
+
   const result = {
     date: '2026-10-20',
     closedBy: operatorId,

@@ -7,6 +7,7 @@ using GabineteFlow.Domain.Enums;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Services;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -24,7 +25,9 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
                 "test-only-erasure-key-with-at-least-32-characters"
             )
         );
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         var (_, service, practitioner) = await Seed(client);
         const string name = "Pessoa fictícia privacidade";
         var patient = await Created(
@@ -68,7 +71,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
                 .SingleAsync();
             var otherClinic = new Clinic(Guid.NewGuid(), "Gabinete de privacidade");
             db.Clinics.Add(otherClinic);
-            db.ClinicOrganizations.Add(new(otherClinic.Id, organization));
+            db.ClinicOrganizations.Add(new ClinicOrganization(otherClinic.Id, organization));
             var pending = OutboxMessage.Create(
                 fixture.ClinicId,
                 organization,
@@ -132,6 +135,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             processingId = processing.Id;
             otherId = unrelated.Id;
         }
+
         await using var staleScope = host.Services.CreateAsyncScope();
         var staleDb = staleScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var inFlight = await staleDb.Set<OutboxMessage>().SingleAsync(x => x.Id == processingId);
@@ -174,6 +178,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
                 (await db.Set<OutboxMessage>().SingleAsync(x => x.Id == otherId)).Recipient
             );
         }
+
         var logs = await client.GetFromJsonAsync<CommunicationLogDto[]>("/api/communications/logs");
         var erasedLogs = logs!.Where(x => ids.Contains(x.Id)).ToList();
         Assert.NotEmpty(erasedLogs);
@@ -239,7 +244,9 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         await using var host = fixture.Factory.WithWebHostBuilder(b =>
             b.UseSetting("Communications:RecipientHashKey", "")
         );
-        using var client = host.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var client = host.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         await Seed(client);
         const string name = "Pessoa fictícia falha atómica";
         var patient = await Created(await Send(client, HttpMethod.Post, "/api/patients", new { name }));
@@ -266,6 +273,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             await db.SaveChangesAsync();
             messageId = message.Id;
         }
+
         using var erased = await Send(
             client,
             HttpMethod.Post,
@@ -330,6 +338,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             );
             await db.SaveChangesAsync();
         }
+
         var appointmentId = await Created(
             await Send(
                 client,
@@ -752,6 +761,7 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
             await db.SaveChangesAsync();
             (delivered, pending, recent) = (old.Id, waiting.Id, fresh.Id);
         }
+
         await Sql(
             $"UPDATE communications.outbox_messages SET \"CreatedAt\" = now() - interval '400 days' WHERE \"Id\" IN ('{delivered}', '{pending}')"
         );
@@ -846,7 +856,10 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         return await client.SendAsync(request);
     }
 

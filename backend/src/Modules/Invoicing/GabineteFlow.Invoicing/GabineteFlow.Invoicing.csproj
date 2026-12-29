@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <!-- Certified invoicing bounded module. Depends only on Domain and shared Postgres locking primitives;
-         hosts compose it through InvoicingModule (AddInvoicing / ApplyInvoicing). -->
+       hosts compose it through InvoicingModule (AddInvoicing / ApplyInvoicing). -->
     <ItemGroup>
         <ProjectReference Include="../../../Core/GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
         <ProjectReference Include="../../../Core/GabineteFlow.Persistence.Postgres/GabineteFlow.Persistence.Postgres.csproj" />

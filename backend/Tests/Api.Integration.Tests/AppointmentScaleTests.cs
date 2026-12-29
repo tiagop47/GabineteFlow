@@ -70,6 +70,7 @@ public sealed class AppointmentScaleTests(PostgresFixture fixture, ITestOutputHe
                 """
             );
         }
+
         var before = await SequentialScans();
         var clock = Stopwatch.StartNew();
 
@@ -79,7 +80,10 @@ public sealed class AppointmentScaleTests(PostgresFixture fixture, ITestOutputHe
                 $"/api/availability/slots?practitionerId={practitioner}&serviceId={service}&from={day}T00:00:00Z&to={day}T23:59:00Z"
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, slots.StatusCode);
+        }
+
         using (
             var booking = await Send(
                 client,
@@ -95,17 +99,25 @@ public sealed class AppointmentScaleTests(PostgresFixture fixture, ITestOutputHe
                 Guid.NewGuid().ToString()
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Created, booking.StatusCode);
+        }
+
         using (
             var agenda = await client.GetAsync(
                 $"/api/appointments?from={day}T00:00:00Z&to=2027-01-05T00:00:00Z"
             )
         )
+        {
             Assert.Equal(HttpStatusCode.OK, agenda.StatusCode);
+        }
+
         using (
             var team = await client.GetAsync($"/api/agenda/team?from={day}T00:00:00Z&to=2027-01-11T00:00:00Z")
         )
+        {
             Assert.Equal(HttpStatusCode.OK, team.StatusCode);
+        }
 
         output.WriteLine($"4 pedidos sobre {History} marcações históricas: {clock.ElapsedMilliseconds} ms");
         Assert.Equal(before, await SequentialScans());
@@ -146,7 +158,10 @@ public sealed class AppointmentScaleTests(PostgresFixture fixture, ITestOutputHe
         var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         return await client.SendAsync(request);
     }
 

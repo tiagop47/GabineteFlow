@@ -15,6 +15,7 @@ import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { Auth, internalReturn, Session } from '../../core/auth';
 import { errorDetails } from '../../core/errors';
+import { SessionSync } from '../../core/session-sync';
 import { Dialog } from '../../shared/dialog';
 import { ErrorReference } from '../../shared/error-reference';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -72,12 +73,14 @@ export class SigningSession implements OnInit, OnDestroy {
   private readonly handoff = inject(SigningHandoff);
   private readonly auth = inject(Auth);
   private readonly session = inject(Session);
+  private readonly sessionSync = inject(SessionSync);
   private readonly router = inject(Router);
 
   protected readonly departure = new DraftDeparture();
 
   hasUnsavedChanges(): boolean {
     return (
+      this.session.signingModeActive() &&
       this.phase() === 'pending' &&
       !this.unlockBusy() &&
       (this.signerName().length > 0 ||
@@ -197,6 +200,7 @@ export class SigningSession implements OnInit, OnDestroy {
     if (staged) {
       try {
         await firstValueFrom(this.api.openSession(staged.requestId, staged.accessSecret));
+        this.session.setSigningMode(true);
       } catch (error) {
         await this.handleTerminalOrLoadError(error);
         return;
@@ -213,8 +217,13 @@ export class SigningSession implements OnInit, OnDestroy {
     this.loadErrorRef.set(null);
     try {
       const state = await firstValueFrom(this.api.getSession());
+      this.session.setSigningMode(true);
       this.applySessionState(state);
     } catch (error) {
+      // A closed request still locks the tablet until PIN exit or abandonment.
+      if (error instanceof HttpErrorResponse && (error.status === 410 || error.status === 409)) {
+        this.session.setSigningMode(true);
+      }
       await this.handleTerminalOrLoadError(error);
     }
   }
@@ -273,6 +282,7 @@ export class SigningSession implements OnInit, OnDestroy {
         // locks the team API (423). Probing /session/csrf distinguishes that from no cookie.
         try {
           const { token } = await firstValueFrom(this.api.getSessionCsrf());
+          this.session.setSigningMode(true);
           this.csrfToken.set(token);
           void this.loadExitOptions();
           this.phase.set('cancelled');
@@ -559,8 +569,8 @@ export class SigningSession implements OnInit, OnDestroy {
       this.abandonConfirming.set(false);
       this.wipeSignatureMemory();
       this.handoff.clearAll();
-      this.session.user.set(null);
-      this.session.signingModeActive.set(false);
+      this.session.setSigningMode(false);
+      Auth.terminateLocalSession(this.auth, this.sessionSync);
       await this.router.navigate(['/entrar'], { replaceUrl: true });
     } catch (error) {
       const details = errorDetails(error);
@@ -579,6 +589,7 @@ export class SigningSession implements OnInit, OnDestroy {
     this.wipeSignatureMemory();
     const returnUrl = this.handoff.returnUrl();
     this.handoff.clearAll();
+    this.session.setSigningMode(false);
     const staffValid = await this.auth.restore();
     if (staffValid) {
       await this.router.navigateByUrl(internalReturn(returnUrl, '/hoje'), { replaceUrl: true });

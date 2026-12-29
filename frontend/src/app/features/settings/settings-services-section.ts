@@ -1,4 +1,13 @@
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
@@ -33,6 +42,7 @@ export class SettingsServicesSection {
   private readonly api = inject(ClinicApi);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly skeletonRows = [1, 2, 3];
   protected readonly euros = euros;
@@ -147,17 +157,22 @@ export class SettingsServicesSection {
     this.savingQuickType.set(true);
     try {
       const created = await firstValueFrom(
-        this.api.saveCatalogType({ kind: 'Service', name }, null),
+        this.api
+          .saveCatalogType({ kind: 'Service', name }, null)
+          .pipe(takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: undefined },
       );
+      if (this.destroyRef.destroyed || !created) return;
       this.catalogTypeCreated.emit(created);
       this.serviceForm.controls.typeId.setValue(created.id);
       this.newServiceTypeName.set('');
       this.showQuickServiceType.set(false);
       this.showSuccess(`Tipo «${created.name}» criado e selecionado com sucesso.`);
     } catch (error) {
+      if (this.destroyRef.destroyed) return;
       this.setError(error);
     } finally {
-      this.savingQuickType.set(false);
+      if (!this.destroyRef.destroyed) this.savingQuickType.set(false);
     }
   }
 
@@ -207,18 +222,23 @@ export class SettingsServicesSection {
         occupiesPractitioner: !value.equipmentId || !machineOnly,
         description: value.description.trim() || null,
       };
-      await firstValueFrom(
-        original ? this.api.updateService(original, data) : this.api.createService(data),
+      const saved = await firstValueFrom(
+        (original ? this.api.updateService(original, data) : this.api.createService(data)).pipe(
+          takeUntilDestroyed(this.destroyRef),
+        ),
+        { defaultValue: undefined },
       );
+      if (this.destroyRef.destroyed || !saved) return;
       this.services.reload(true);
       this.closeServiceForm();
       this.showSuccess(
         original ? 'Serviço atualizado.' : 'Serviço criado. Já pode ser usado nas marcações.',
       );
     } catch (error) {
+      if (this.destroyRef.destroyed) return;
       this.setError(error);
     } finally {
-      this.savingService.set(false);
+      if (!this.destroyRef.destroyed) this.savingService.set(false);
     }
   }
 
@@ -229,9 +249,13 @@ export class SettingsServicesSection {
     this.servicesErrorRef.set(null);
     this.notice.set('');
     try {
-      const updated = await firstValueFrom(this.api.setServiceActive(service, active));
+      const updated = await firstValueFrom(
+        this.api.setServiceActive(service, active).pipe(takeUntilDestroyed(this.destroyRef)),
+        { defaultValue: undefined },
+      );
+      if (this.destroyRef.destroyed || !updated) return;
       if (this.editingService()?.id === service.id) {
-        if (updated?.id === service.id) this.editingService.set(updated);
+        if (updated.id === service.id) this.editingService.set(updated);
         else {
           this.editingService.set(null);
           this.showServiceForm.set(false);
@@ -245,10 +269,11 @@ export class SettingsServicesSection {
           : `Serviço «${service.name}» desativado. As marcações existentes mantêm-se.`,
       );
     } catch (error) {
+      if (this.destroyRef.destroyed) return;
       this.confirmDeactivateService.set(null);
       this.setError(error);
     } finally {
-      this.togglingServiceId.set(null);
+      if (!this.destroyRef.destroyed) this.togglingServiceId.set(null);
     }
   }
 

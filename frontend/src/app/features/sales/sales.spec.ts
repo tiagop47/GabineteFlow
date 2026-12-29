@@ -92,7 +92,16 @@ const sold: Sale = {
   createdAt: '2026-11-01T12:00:00Z',
   voidedAt: null,
   voidReason: null,
-  lines: [],
+  lines: [
+    {
+      articleId: 'solto',
+      name: 'Artigo solto',
+      quantity: 1,
+      unitPrice: 10,
+      taxRate: 23,
+      lineTotal: 10,
+    },
+  ],
 };
 
 describe('Sales', () => {
@@ -491,6 +500,14 @@ describe('Sales', () => {
     packTemplatesLoading(): boolean;
     packTemplatesFailed(): boolean;
     paymentError(): string;
+    recoveryNote(): string;
+    recoveryMismatch(): Sale | null;
+    recoveryRejectedNotFound(): boolean;
+    confirmingDiscardMismatch(): boolean;
+    frozen(): boolean;
+    requestDiscardMismatch(): void;
+    cancelDiscardMismatch(): void;
+    discardMismatchedAttempt(): void;
   }
 
   it('shows all sellable articles directly on open, hides empty families and never offers unsellable articles', async () => {
@@ -1054,6 +1071,81 @@ describe('Sales', () => {
     expect(page.pending()).toBeNull();
   });
 
+  it.each([
+    ['different lines', { ...sold, lines: [{ ...sold.lines[0], articleId: 'outro' }] }],
+    ['different patient', { ...sold, patientId: 'p1' }],
+    ['different method', { ...sold, method: 'Card' as const }],
+  ])(
+    'refuses to auto-confirm a recovered sale with %s and keeps the attempt frozen',
+    async (_label, mismatched) => {
+      api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+      api.saleByKey.mockReturnValue(of(mismatched));
+      const { page } = await start();
+      page.add(page.tiles().articles[0]);
+      await page.finish();
+      expect(api.saleByKey).toHaveBeenCalledOnce();
+      expect(page.ticket()).toBeNull();
+      expect(page.pending()).not.toBeNull();
+      expect(sessionStorage.getItem(recoveryStorageKey)).not.toBeNull();
+      expect(page.paymentError()).toContain('não corresponde');
+      expect(page.recoveryNote()).toContain('difere do cesto');
+      expect(page.recoveryMismatch()?.reference).toBe(mismatched.reference);
+      expect(page.recoveryMismatch()?.total).toBe(mismatched.total);
+      expect(page.confirmingDiscardMismatch()).toBe(false);
+    },
+  );
+
+  it('mostra a venda divergente e só liberta o POS depois do descarte confirmado', async () => {
+    const mismatched: Sale = {
+      ...sold,
+      reference: 'FOUND123',
+      patientId: 'p1',
+      patientName: 'Outra pessoa',
+      method: 'Card',
+      total: 99,
+      lines: [{ ...sold.lines[0], articleId: 'outro', lineTotal: 99 }],
+    };
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    api.saleByKey.mockReturnValue(of(mismatched));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const store = (fixture.componentInstance as unknown as { sales: { saleKey: string } }).sales;
+    const keyBeforeDiscard = store.saleKey;
+
+    expect(page.recoveryMismatch()?.reference).toBe('FOUND123');
+    expect(root.textContent).toContain('FOUND123');
+    expect(root.textContent).toContain('99,00');
+    expect(root.textContent).toContain('Multibanco / Cartão');
+    expect(root.querySelector('[role="status"] a[href="/vendas/historico"]')).not.toBeNull();
+    expect(saleButton(root, 'Repetir venda')).toBeUndefined();
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+    expect(page.frozen()).toBe(true);
+
+    saleButton(root, 'Descartar tentativa')!.click();
+    fixture.detectChanges();
+    expect(page.confirmingDiscardMismatch()).toBe(true);
+    expect(page.pending()).not.toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toContain(api.sell.mock.calls[0][1]);
+
+    saleButton(root, 'Confirmar descarte')!.click();
+    fixture.detectChanges();
+
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
+    expect(sessionStorage.getItem(`${recoveryStorageKey}:reference`)).toBeNull();
+    expect(page.pending()).toBeNull();
+    expect(page.recoveryMismatch()).toBeNull();
+    expect(page.confirmingDiscardMismatch()).toBe(false);
+    expect(page.paymentError()).toBe('');
+    expect(page.recoveryNote()).toBe('');
+    expect(page.cart()).toHaveLength(1);
+    expect(page.frozen()).toBe(false);
+    expect(store.saleKey).not.toBe(keyBeforeDiscard);
+    expect(api.sell).toHaveBeenCalledTimes(1);
+  });
+
   it.each([false, true])(
     'distingue a recusa de caixa fechada numa repetição (%s)',
     async (retry) => {
@@ -1084,6 +1176,173 @@ describe('Sales', () => {
       }
     },
   );
+
+  it('liberta o POS por descarte quando o servidor rejeitou a venda e a chave não existe', async () => {
+    api.sell.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: { code: 'DomainRule', title: 'O artigo está inativo.' },
+          }),
+      ),
+    );
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const store = (fixture.componentInstance as unknown as { sales: { saleKey: string } }).sales;
+    const keyBeforeDiscard = store.saleKey;
+
+    expect(api.saleByKey).toHaveBeenCalledExactlyOnceWith(api.sell.mock.calls[0][1]);
+    expect(page.pending()).not.toBeNull();
+    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(page.frozen()).toBe(true);
+    expect(saleButton(root, 'Repetir venda')).toBeDefined();
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+
+    saleButton(root, 'Descartar tentativa')!.click();
+    fixture.detectChanges();
+    expect(page.confirmingDiscardMismatch()).toBe(true);
+    expect(page.pending()).not.toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toContain(api.sell.mock.calls[0][1]);
+
+    saleButton(root, 'Confirmar descarte')!.click();
+    fixture.detectChanges();
+
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBeNull();
+    expect(sessionStorage.getItem(`${recoveryStorageKey}:reference`)).toBeNull();
+    expect(page.pending()).toBeNull();
+    expect(page.recoveryRejectedNotFound()).toBe(false);
+    expect(page.confirmingDiscardMismatch()).toBe(false);
+    expect(page.paymentError()).toBe('');
+    expect(page.frozen()).toBe(false);
+    expect(store.saleKey).not.toBe(keyBeforeDiscard);
+    expect(api.sell).toHaveBeenCalledTimes(1);
+
+    page.add(page.tiles().articles[1]);
+    expect(page.cart()).toHaveLength(2);
+    expect(page.frozen()).toBe(false);
+  });
+
+  it.each([0, 500])(
+    'não oferece descarte quando o resultado da venda é incerto (HTTP %s) e a chave não existe',
+    async (status) => {
+      api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+      const { fixture, page } = await start();
+      page.add(page.tiles().articles[0]);
+      await page.finish();
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+
+      expect(page.pending()).not.toBeNull();
+      expect(api.saleByKey).toHaveBeenCalledOnce();
+      expect(page.recoveryRejectedNotFound()).toBe(false);
+      expect(page.frozen()).toBe(true);
+      expect(saleButton(root, 'Descartar tentativa')).toBeUndefined();
+      expect(saleButton(root, 'Repetir venda')).toBeDefined();
+    },
+  );
+
+  it('não oferece descarte quando a repetição é recusada por caixa fechado', async () => {
+    const attempt = storeSale();
+    api.sell.mockReturnValue(
+      throwError(
+        () =>
+          new HttpErrorResponse({
+            status: 409,
+            error: {
+              code: 'SalesCashDayClosed',
+              title: 'O fecho de caixa de hoje já foi feito.',
+            },
+          }),
+      ),
+    );
+    const { fixture, page } = await start();
+    const root = fixture.nativeElement as HTMLElement;
+    await page.finish();
+    fixture.detectChanges();
+
+    // A 409 lookup 404 only rules out this retry: the first request may still commit.
+    expect(api.sell).toHaveBeenCalledExactlyOnceWith(attempt.body, attempt.key);
+    expect(api.saleByKey).toHaveBeenCalledExactlyOnceWith(attempt.key);
+    expect(page.pending()).not.toBeNull();
+    expect(page.paymentError()).toContain('O fecho de caixa de hoje já foi feito.');
+    expect(page.recoveryRejectedNotFound()).toBe(false);
+    expect(page.frozen()).toBe(true);
+    expect(saleButton(root, 'Repetir venda')).toBeDefined();
+    expect(saleButton(root, 'Descartar tentativa')).toBeUndefined();
+    expect(sessionStorage.getItem(recoveryStorageKey)).toBe(JSON.stringify(attempt));
+  });
+
+  it('esconde o descarte quando uma verificação posterior da mesma chave fica incerta', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+
+    api.saleByKey.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    saleButton(root, 'Verificar')!.click();
+    await settle(fixture);
+    fixture.detectChanges();
+
+    expect(page.recoveryRejectedNotFound()).toBe(false);
+    expect(saleButton(root, 'Descartar tentativa')).toBeUndefined();
+    expect(page.pending()).not.toBeNull();
+    expect(sessionStorage.getItem(recoveryStorageKey)).not.toBeNull();
+  });
+
+  it('mantém o descarte elegível quando o Verificar manual volta a responder 404', async () => {
+    api.sell.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409 })));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+
+    await page.recover();
+    fixture.detectChanges();
+
+    expect(api.saleByKey).toHaveBeenCalledTimes(2);
+    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+    expect(page.pending()).not.toBeNull();
+  });
+
+  it('esconde o descarte e limpa a orientação quando a repetição é recusada', async () => {
+    api.sell
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 409 })))
+      .mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 403 })));
+    const { fixture, page } = await start();
+    page.add(page.tiles().articles[0]);
+    await page.finish();
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+
+    expect(page.recoveryRejectedNotFound()).toBe(true);
+    expect(page.recoveryNote()).toContain('descartar a tentativa');
+    expect(saleButton(root, 'Descartar tentativa')).toBeDefined();
+
+    saleButton(root, 'Repetir venda')!.click();
+    await settle(fixture);
+    fixture.detectChanges();
+
+    expect(api.sell).toHaveBeenCalledTimes(2);
+    expect(page.recoveryRejectedNotFound()).toBe(false);
+    expect(page.recoveryNote()).toBe('');
+    expect(page.paymentError()).toContain('Não tem permissão');
+    expect(saleButton(root, 'Descartar tentativa')).toBeUndefined();
+    expect(page.pending()).not.toBeNull();
+  });
 
   it('verifica uma entrada ilegível pela chave recuperável e só liberta após encontrar a venda', async () => {
     const marker = JSON.stringify({ key: 'pending-key', body: { items: [] } });

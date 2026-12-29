@@ -24,9 +24,15 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
         using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (version is not null)
+        {
             request.Headers.Add("If-Match", version);
+        }
+
         return await client.SendAsync(request);
     }
 
@@ -58,14 +64,16 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
         return (practitioner, patient.Id, service.Id);
     }
 
-    private static object Booking((Guid Practitioner, Guid Patient, Guid Service) seed, string time) =>
-        new
+    private static object Booking((Guid Practitioner, Guid Patient, Guid Service) seed, string time)
+    {
+        return new
         {
             patientId = seed.Patient,
             serviceId = seed.Service,
             practitionerId = seed.Practitioner,
             startsAt = time,
         };
+    }
 
     [PostgresFact]
     public async Task Manual_overtime_is_audited_while_conflicts_versions_roles_and_clinic_scope_remain_enforced()
@@ -76,7 +84,12 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
         var initial = (await client.GetFromJsonAsync<AvailabilityView>(path))!;
         Assert.Equal(0, initial.Version);
         Assert.False(initial.Enforced);
-        var definition = new AvailabilityDefinition(true, [new(1, 540, 780)], [new(2030, 1, 14)], 0);
+        var definition = new AvailabilityDefinition(
+            true,
+            [new WeeklyWindow(1, 540, 780)],
+            [new DateOnly(2030, 1, 14)],
+            0
+        );
         using var saved = await Send(client, HttpMethod.Put, path, definition);
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
         using var stale = await Send(client, HttpMethod.Put, path, definition);
@@ -151,6 +164,7 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
                 await db.Appointments.CountAsync(entry => entry.PractitionerId == seed.Practitioner)
             );
         }
+
         using var reception = await Login("reception");
         Assert.Equal(HttpStatusCode.Forbidden, (await reception.GetAsync(path)).StatusCode);
         using var denied = await Send(
@@ -166,10 +180,11 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            db.Clinics.Add(new(foreignClinic, "Foreign clinic"));
+            db.Clinics.Add(new Clinic(foreignClinic, "Foreign clinic"));
             db.Practitioners.Add(foreign);
             await db.SaveChangesAsync();
         }
+
         using var foreignWrite = await Send(
             client,
             HttpMethod.Put,
@@ -209,6 +224,8 @@ public sealed class AvailabilityApiTests(PostgresFixture fixture) : IClassFixtur
         Assert.True(schedule?.Enforced);
         Assert.Single(bookings);
         foreach (var result in results)
+        {
             result.Dispose();
+        }
     }
 }

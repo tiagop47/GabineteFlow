@@ -17,7 +17,9 @@ internal sealed partial class BirthdayDispatcher
             .Select(x => new BirthdaySettings(x.SmsEnabled, x.BirthdaySmsEnabled))
             .SingleOrDefaultAsync(ct);
         if (settings is null)
+        {
             return 0;
+        }
 
         var now = clock.GetUtcNow();
         if (!settings.BirthdaySmsEnabled)
@@ -35,7 +37,10 @@ internal sealed partial class BirthdayDispatcher
             ct
         );
         if (!accountLoaded)
+        {
             return 0;
+        }
+
         using var account = services.GetService<SmsAccountConfiguration>()?.Begin(accountSettings);
         if (
             !await CheckClinicChannelAndLicenceAsync(
@@ -48,7 +53,9 @@ internal sealed partial class BirthdayDispatcher
                 ct
             )
         )
+        {
             return 0;
+        }
 
         return await PlanClinicWindowAsync(services, db, clinicId, organizationId, now, ct);
     }
@@ -84,6 +91,7 @@ internal sealed partial class BirthdayDispatcher
             await ReportClinicResultAsync(db, clinicId, now, RestoredSmsPlanning.Reason, ct);
             return 0;
         }
+
         var source = services.GetService<IBirthdaySource>();
         var counts = new Dictionary<string, int>();
         var queued = await PlanAllPatientPagesAsync(db, source, clinicContext, counts, ct);

@@ -37,7 +37,12 @@ internal sealed class CommunicationsService(
             .GroupBy(a => a.Status)
             .Select(g => new { Status = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Status, x => x.Count, ct);
-        int Count(AppointmentStatus status) => byStatus.GetValueOrDefault(status);
+
+        int Count(AppointmentStatus status)
+        {
+            return byStatus.GetValueOrDefault(status);
+        }
+
         var completed = Count(AppointmentStatus.Completed);
         var noShow = Count(AppointmentStatus.NoShow);
         decimal? attendanceRate =
@@ -80,7 +85,7 @@ internal sealed class CommunicationsService(
             emailsSentMonth,
             balance.SmsCreditsAvailable,
             // No verified provider plafond is available; zero would falsely claim a known value.
-            SmsCreditsTotal: null,
+            null,
             preview,
             delivery is null ? null : [Status(delivery.Sms, smsWarning), Status(delivery.Email)],
             accountConfiguration is { ProviderBalance: true },
@@ -101,6 +106,7 @@ internal sealed class CommunicationsService(
             var (settings, _) = await LoadSmsAccountAsync(orgId, ct);
             return await ReadSmsBalanceAsync(orgId, settings, ct);
         }
+
         var (balance, deferred) = await balanceRefresh.RefreshAsync(orgId, ct);
         return balance with { RefreshDeferred = deferred };
     }
@@ -140,7 +146,7 @@ internal sealed class CommunicationsService(
             .Select(p => p.Name)
             .FirstOrDefaultAsync(ct);
 
-        return new(
+        return new CommunicationsPreviewContextDto(
             samplePatient?.Name,
             string.IsNullOrWhiteSpace(samplePatient?.Email) ? null : samplePatient.Email,
             samplePatient?.Phone,
@@ -193,21 +199,35 @@ internal sealed class CommunicationsService(
 
         var warnings = new List<string>();
         if (smsWarning is not null)
+        {
             warnings.Add(smsWarning);
+        }
+
         AddSmsBalanceWarnings(warnings, balance, threshold, now);
         if (overdue > 0)
+        {
             warnings.Add($"{overdue} mensagens estão atrasadas: o envio pode estar parado.");
+        }
+
         if (unknown > 0)
+        {
             warnings.Add($"{unknown} mensagens aguardam confirmação do fornecedor.");
+        }
+
         if (failed > 0)
+        {
             warnings.Add($"{failed} mensagens falharam nas últimas 24 horas: avise estes pacientes à mão.");
+        }
+
         if (
             delivery?.Mode == DeliveryMode.Live
             && accountConfiguration?["Communications:RestrictRecipients"] != "false"
         )
+        {
             warnings.Add("Só os números de teste autorizados recebem SMS: os pacientes não estão a receber.");
+        }
 
-        return new(
+        return new CommunicationsHealthDto(
             (delivery?.Mode ?? DeliveryMode.Off).ToString(),
             gate.SendingEnabled,
             balance.SmsCreditsAvailable,
@@ -274,6 +294,7 @@ internal sealed class CommunicationsService(
     )
     {
         if (accountConfiguration is { ProviderBalance: true })
+        {
             return balanceRefresh is null
                 ? SmsBalanceRefresh.View(null, null, null, null)
                 : await balanceRefresh.CurrentAsync(
@@ -282,6 +303,8 @@ internal sealed class CommunicationsService(
                     accountSettings?.GetValueOrDefault(ISmsAccountSource.AccountRevisionKey),
                     ct
                 );
+        }
+
         return SmsBalanceRefresh.View(
             credits is null ? null : await credits.BalanceAsync(orgId, ct),
             null,
@@ -298,20 +321,30 @@ internal sealed class CommunicationsService(
     )
     {
         if (delivery?.Sms.Ready != true)
+        {
             return;
+        }
+
         if (balance.SmsCreditsAvailable <= 0)
+        {
             warnings.Add("O saldo de SMS acabou: os lembretes e aniversários vão falhar até carregar.");
+        }
         else if (balance.SmsCreditsAvailable <= threshold)
+        {
             warnings.Add($"Saldo de SMS baixo: restam {balance.SmsCreditsAvailable} créditos.");
+        }
+
         if (
             accountConfiguration is { ProviderBalance: true }
             && (balance.SmsBalanceReadAt is null || balance.SmsBalanceReadAt < now - StaleBalanceAfter)
         )
+        {
             warnings.Add(
                 balance.SmsBalanceReadAt is null
                     ? "Ainda não foi possível ler o saldo de SMS na uSendit."
                     : "Não foi possível atualizar o saldo de SMS: o valor mostrado pode estar desatualizado."
             );
+        }
     }
 
     private async Task<(IReadOnlyDictionary<string, string?>? Settings, string? Warning)> LoadSmsAccountAsync(
@@ -320,7 +353,10 @@ internal sealed class CommunicationsService(
     )
     {
         if (accountSource is null)
+        {
             return (null, null);
+        }
+
         try
         {
             return (await accountSource.LoadAsync(orgId, ct), null);
@@ -344,7 +380,10 @@ internal sealed class CommunicationsService(
     private async Task<EmailAccount?> LoadEmailAccountAsync(Guid orgId, CancellationToken ct)
     {
         if (emailAccountSource is null)
+        {
             return null;
+        }
+
         try
         {
             return await emailAccountSource.LoadAsync(orgId, ct);
@@ -355,25 +394,33 @@ internal sealed class CommunicationsService(
         }
     }
 
-    private IReadOnlyDictionary<string, string?> EmailOverlay(EmailAccount? emailAccount) =>
-        EmailAccountSettings.For(
+    private IReadOnlyDictionary<string, string?> EmailOverlay(EmailAccount? emailAccount)
+    {
+        return EmailAccountSettings.For(
             emailAccount,
             accountConfiguration?.Baseline["Communications:Delivery:Mode"]
         );
+    }
 
     private const int DefaultLowCredits = 100;
     private static readonly TimeSpan OverdueAfter = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan StaleBalanceAfter = TimeSpan.FromHours(3);
 
-    private static DeliveryChannelStatus Status(ChannelReadiness channel, string? warning = null) =>
-        new(channel.Channel, channel.Ready, warning is null ? channel.Missing : [warning]);
+    private static DeliveryChannelStatus Status(ChannelReadiness channel, string? warning = null)
+    {
+        return new DeliveryChannelStatus(
+            channel.Channel,
+            channel.Ready,
+            warning is null ? channel.Missing : [warning]
+        );
+    }
 
     // First instant of the clinic's current month, in UTC, with the offset that applied on that day.
     private static DateTimeOffset StartOfMonth(DateTimeOffset now, string timeZone)
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
         var local = TimeZoneInfo.ConvertTime(now, zone);
-        return GabineteFlow.Domain.Rules.LocalDayStartUtc(new DateOnly(local.Year, local.Month, 1), zone);
+        return Domain.Rules.LocalDayStartUtc(new DateOnly(local.Year, local.Month, 1), zone);
     }
 
     public async Task<IReadOnlyList<CommunicationLogDto>> GetLogsAsync(Guid clinicId, CancellationToken ct)
@@ -397,10 +444,12 @@ internal sealed class CommunicationsService(
             .ToListAsync(ct);
     }
 
-    private async Task<Guid> OrganizationAsync(Guid clinicId, CancellationToken ct) =>
-        await Db.Set<ClinicOrganization>()
-            .Where(c => c.ClinicId == clinicId)
-            .Select(c => (Guid?)c.OrganizationId)
-            .SingleOrDefaultAsync(ct)
-        ?? throw new NotFoundException();
+    private async Task<Guid> OrganizationAsync(Guid clinicId, CancellationToken ct)
+    {
+        return await Db.Set<ClinicOrganization>()
+                .Where(c => c.ClinicId == clinicId)
+                .Select(c => (Guid?)c.OrganizationId)
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
+    }
 }

@@ -49,7 +49,12 @@ public sealed class OnlineBookingPhotoTests
     public async Task Saves_clean_image_and_publication_is_explicit()
     {
         var photo = Convert.ToBase64String(PublicPhotoPngTests.Image(extra: "private metadata"));
-        var result = await Service.SaveAsync(context, Person, new(photo, false, false, 0), default);
+        var result = await Service.SaveAsync(
+            context,
+            Person,
+            new SaveOnlineBookingPhoto(photo, false, false, 0),
+            default
+        );
         Assert.False(result.Published);
         Assert.Equal(1, result.Version);
         Assert.DoesNotContain(
@@ -76,10 +81,20 @@ public sealed class OnlineBookingPhotoTests
         var photo = new OnlineBookingPhoto(Clinic, Person);
         photo.Update(PublicPhotoPngTests.Image(), false);
         repository.Setup(x => x.GetAsync(Clinic, Person, It.IsAny<CancellationToken>())).ReturnsAsync(photo);
-        var published = await Service.SaveAsync(context, Person, new(null, true, false, 1), default);
+        var published = await Service.SaveAsync(
+            context,
+            Person,
+            new SaveOnlineBookingPhoto(null, true, false, 1),
+            default
+        );
         Assert.True(published.Published);
         Assert.NotNull(await Service.GetPublishedAsync(Clinic, Person, default));
-        var removed = await Service.SaveAsync(context, Person, new(null, false, true, 2), default);
+        var removed = await Service.SaveAsync(
+            context,
+            Person,
+            new SaveOnlineBookingPhoto(null, false, true, 2),
+            default
+        );
         Assert.Null(removed.PngBase64);
         Assert.False(removed.Published);
         Assert.Equal(3, removed.Version);
@@ -90,16 +105,16 @@ public sealed class OnlineBookingPhotoTests
     public async Task Stale_and_invalid_requests_never_save()
     {
         await Assert.ThrowsAsync<StaleVersionException>(() =>
-            Service.SaveAsync(context, Person, new(null, false, false, 4), default)
+            Service.SaveAsync(context, Person, new SaveOnlineBookingPhoto(null, false, false, 4), default)
         );
         await Assert.ThrowsAsync<DomainException>(() =>
-            Service.SaveAsync(context, Person, new(null, true, false, 0), default)
+            Service.SaveAsync(context, Person, new SaveOnlineBookingPhoto(null, true, false, 0), default)
         );
         await Assert.ThrowsAsync<DomainException>(() =>
-            Service.SaveAsync(context, Person, new("invalid", true, false, 0), default)
+            Service.SaveAsync(context, Person, new SaveOnlineBookingPhoto("invalid", true, false, 0), default)
         );
         await Assert.ThrowsAsync<DomainException>(() =>
-            Service.SaveAsync(context, Person, new(null, true, true, 0), default)
+            Service.SaveAsync(context, Person, new SaveOnlineBookingPhoto(null, true, true, 0), default)
         );
         repository.Verify(
             x =>
@@ -122,7 +137,12 @@ public sealed class OnlineBookingPhotoTests
             .ReturnsAsync(false);
         await Assert.ThrowsAsync<NotFoundException>(() => Service.GetAsync(other, Person, default));
         await Assert.ThrowsAsync<NotFoundException>(() =>
-            Service.SaveAsync(new(other, "test-actor"), Person, new(null, false, true, 0), default)
+            Service.SaveAsync(
+                new ClinicContext(other, "test-actor"),
+                Person,
+                new SaveOnlineBookingPhoto(null, false, true, 0),
+                default
+            )
         );
         repository.Verify(x => x.GetAsync(other, Person, It.IsAny<CancellationToken>()), Times.Never);
     }

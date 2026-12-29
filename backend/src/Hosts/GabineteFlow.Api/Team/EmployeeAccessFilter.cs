@@ -32,6 +32,7 @@ public sealed class EmployeeAccessFilter(
             await next();
             return;
         }
+
         if (permission is null)
         {
             action.Result = new ForbidResult();
@@ -52,6 +53,7 @@ public sealed class EmployeeAccessFilter(
             action.Result = new ForbidResult();
             return;
         }
+
         var denial = OwnScopeDenial(action, permission.Operation);
         if (denial is not null)
         {
@@ -63,28 +65,35 @@ public sealed class EmployeeAccessFilter(
         await next();
     }
 
-    private static bool AppliesToEmployee(ClaimsPrincipal user) =>
-        user.IsInRole("Practitioner") && !user.IsInRole("Admin") && !user.IsInRole("Reception");
+    private static bool AppliesToEmployee(ClaimsPrincipal user)
+    {
+        return user.IsInRole("Practitioner") && !user.IsInRole("Admin") && !user.IsInRole("Reception");
+    }
 
-    private static EmployeeAccessAttribute? EmployeePermissionOf(ActionExecutingContext action) =>
-        ((ControllerActionDescriptor)action.ActionDescriptor)
+    private static EmployeeAccessAttribute? EmployeePermissionOf(ActionExecutingContext action)
+    {
+        return ((ControllerActionDescriptor)action.ActionDescriptor)
             .MethodInfo.GetCustomAttributes(typeof(EmployeeAccessAttribute), false)
             .Cast<EmployeeAccessAttribute>()
             .SingleOrDefault();
+    }
 
     private async Task<ActiveStaffProfile?> ResolveProfileAsync(
         ActionExecutingContext action,
         ClaimsPrincipal user
-    ) =>
-        await profiles.ResolveAsync(
+    )
+    {
+        return await profiles.ResolveAsync(
             user.FindFirstValue(ClaimTypes.NameIdentifier) ?? "",
             context.ClinicId,
             action.HttpContext.Features.Get<EstablishmentExecutionContext>()?.OrganizationId,
             action.HttpContext.RequestAborted
         );
+    }
 
-    private static ObjectResult StaffProfileRequired() =>
-        new(
+    private static ObjectResult StaffProfileRequired()
+    {
+        return new ObjectResult(
             new ProblemDetails
             {
                 Status = 403,
@@ -95,6 +104,7 @@ public sealed class EmployeeAccessFilter(
         {
             StatusCode = 403,
         };
+    }
 
     private static bool OperationAllowed(
         EmployeeOperation operation,
@@ -130,7 +140,9 @@ public sealed class EmployeeAccessFilter(
                 || booking.PractitionerId != scope.PractitionerId
             )
         )
+        {
             return new ForbidResult();
+        }
 
         if (
             operation == EmployeeOperation.ManageOwn
@@ -139,7 +151,9 @@ public sealed class EmployeeAccessFilter(
             && reschedule.PractitionerId is Guid targetPractitioner
             && targetPractitioner != scope.PractitionerId
         )
+        {
             return new ForbidResult();
+        }
 
         if (
             operation == EmployeeOperation.ReadOwnAvailability
@@ -149,7 +163,9 @@ public sealed class EmployeeAccessFilter(
                 || requested != scope.PractitionerId
             )
         )
+        {
             return new NotFoundResult();
+        }
 
         return null;
     }
@@ -157,12 +173,16 @@ public sealed class EmployeeAccessFilter(
     private void ApplyScopeFlags(EmployeeOperation operation, ActiveStaffProfile profile)
     {
         if (operation == EmployeeOperation.ReadTeamAgenda)
+        {
             scope.TeamBoardBilledOnly = !profile.Has(StaffPermissions.TeamAgenda);
+        }
 
         // Narrow action-specific permission: the arrival endpoint fixes the transition server-side.
         // Tenant/workspace and active staff authorization above still apply. A colleague's client
         // can only be received by employees who may see the team agenda; otherwise only their own.
         if (operation == EmployeeOperation.ReceiveClient && profile.Has(StaffPermissions.TeamAgenda))
+        {
             scope.OwnAgendaOnly = false;
+        }
     }
 }

@@ -25,7 +25,10 @@ public sealed class IndexModel(AdminApplicationService applicationService, Admin
     {
         Metrics = await applicationService.GetPlatformMetricsAsync(ct);
         if (Selected is null)
+        {
             Org = null;
+        }
+
         Series = Org is null
             ? Metrics.RealDailyTelemetry ?? []
             : await readService.GetDailyTelemetryAsync(Org, Days, ct);

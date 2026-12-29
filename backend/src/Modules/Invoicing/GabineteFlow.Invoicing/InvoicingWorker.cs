@@ -22,7 +22,9 @@ internal sealed partial class InvoicingWorker(
                         .ServiceProvider.GetRequiredService<FiscalProcessor>()
                         .ProcessOneAsync(stoppingToken)
                 )
+                {
                     continue;
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -32,6 +34,7 @@ internal sealed partial class InvoicingWorker(
             {
                 ProcessingFailed(logger, ex.GetType().Name);
             }
+
             await wakeup.WaitAsync(stoppingToken);
         }
     }

@@ -70,4 +70,164 @@ describe('TeamApi', () => {
       assignments: [],
     });
   });
+
+  const member = {
+    id: 'm1',
+    userId: 'u1',
+    name: 'Ana',
+    username: 'ana',
+    active: true,
+    transferBufferMinutes: 0,
+    version: 9,
+    assignments: [
+      {
+        establishmentId: 'est-1',
+        establishmentName: 'Sede',
+        role: 'Practitioner',
+        active: true,
+        practitionerId: 'pr-9',
+        version: 3,
+      },
+      {
+        establishmentId: 'est-2',
+        establishmentName: 'Filial',
+        role: 'Reception',
+        active: false,
+        practitionerId: null,
+        version: 5,
+      },
+    ],
+  };
+
+  it('envia PUT /api/team/members/{id} com version no corpo em update', () => {
+    api.update(member, { name: 'Ana Silva', active: false, transferBufferMinutes: 10 }).subscribe();
+    const req = http.expectOne({ url: '/api/team/members/m1', method: 'PUT' });
+    expect(req.request.body).toEqual({
+      name: 'Ana Silva',
+      active: false,
+      transferBufferMinutes: 10,
+      version: 9,
+    });
+    req.flush(member);
+  });
+
+  it('envia PUT /api/team/members/{id}/permissions com permissions e version', () => {
+    api.setPermissions(member, ['Agenda.Team', 'Agenda.TeamBilled']).subscribe();
+    const req = http.expectOne({ url: '/api/team/members/m1/permissions', method: 'PUT' });
+    expect(req.request.body).toEqual({
+      permissions: ['Agenda.Team', 'Agenda.TeamBilled'],
+      version: 9,
+    });
+    req.flush(member);
+  });
+
+  it('envia a atribuição ativa com a version existente e reutiliza o practitionerId', () => {
+    api.assign(member, 'est-1', 'Practitioner').subscribe();
+    const req = http.expectOne({
+      url: '/api/team/members/m1/assignments/est-1',
+      method: 'PUT',
+    });
+    expect(req.request.body).toEqual({
+      role: 'Practitioner',
+      version: 3,
+      practitionerId: 'pr-9',
+      createNewProfile: false,
+    });
+    req.flush(member);
+  });
+
+  it('envia a atribuição inativa com a version dela e version 0 num gabinete novo', () => {
+    api.assign(member, 'est-2', 'Reception', null, false).subscribe();
+    const inactive = http.expectOne({
+      url: '/api/team/members/m1/assignments/est-2',
+      method: 'PUT',
+    });
+    expect(inactive.request.body).toEqual({
+      role: 'Reception',
+      version: 5,
+      practitionerId: null,
+      createNewProfile: false,
+    });
+    inactive.flush(member);
+
+    api.assign(member, 'est-3', 'Practitioner', 'pr-7').subscribe();
+    const fresh = http.expectOne({
+      url: '/api/team/members/m1/assignments/est-3',
+      method: 'PUT',
+    });
+    expect(fresh.request.body).toEqual({
+      role: 'Practitioner',
+      version: 0,
+      practitionerId: 'pr-7',
+      createNewProfile: false,
+    });
+    fresh.flush(member);
+  });
+
+  it('limpa o practitionerId com createNewProfile ou ao mudar para um papel sem agenda', () => {
+    api.assign(member, 'est-1', 'Practitioner', null, true).subscribe();
+    const created = http.expectOne({
+      url: '/api/team/members/m1/assignments/est-1',
+      method: 'PUT',
+    });
+    expect(created.request.body).toEqual({
+      role: 'Practitioner',
+      version: 3,
+      practitionerId: null,
+      createNewProfile: true,
+    });
+    created.flush(member);
+
+    api.assign(member, 'est-1', 'Reception', 'pr-2', false).subscribe();
+    const cleared = http.expectOne({
+      url: '/api/team/members/m1/assignments/est-1',
+      method: 'PUT',
+    });
+    expect(cleared.request.body).toEqual({
+      role: 'Reception',
+      version: 3,
+      practitionerId: null,
+      createNewProfile: false,
+    });
+    cleared.flush(member);
+  });
+
+  it('envia DELETE com ?version= na remoção de uma atribuição', () => {
+    api.revoke(member, member.assignments[0]).subscribe();
+    const req = http.expectOne(
+      (r) =>
+        r.method === 'DELETE' &&
+        r.url === '/api/team/members/m1/assignments/est-1' &&
+        r.params.get('version') === '3',
+    );
+    req.flush(null, { status: 204, statusText: 'No Content' });
+  });
+
+  it('envia PUT /api/organization/establishments/{id} com os valores anteriores', () => {
+    const establishment = {
+      id: 'e1',
+      organizationId: 'o1',
+      name: 'Sede antiga',
+      timeZone: 'Europe/Lisbon',
+      active: true,
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+    api
+      .updateEstablishment(establishment, {
+        name: 'Sede nova',
+        timeZone: 'Europe/Paris',
+        active: false,
+      })
+      .subscribe();
+    const req = http.expectOne({ url: '/api/organization/establishments/e1', method: 'PUT' });
+    expect(req.request.body).toEqual({
+      name: 'Sede nova',
+      timeZone: 'Europe/Paris',
+      active: false,
+      previousName: 'Sede antiga',
+      previousTimeZone: 'Europe/Lisbon',
+      previousActive: true,
+    });
+    req.flush({ ...establishment, name: 'Sede nova' });
+  });
 });

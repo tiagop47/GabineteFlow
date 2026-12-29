@@ -49,8 +49,10 @@ public sealed record PatientPreIntakeExport(
     string? PortalRequestOwnerId
 );
 
-/// <summary>Backoffice read of one appointment's pre-intake: appointment access facts plus the submitted
-/// clinical view (null when no Submitted pre-intake exists).</summary>
+/// <summary>
+///     Backoffice read of one appointment's pre-intake: appointment access facts plus the submitted
+///     clinical view (null when no Submitted pre-intake exists).
+/// </summary>
 public sealed record PreIntakeAppointmentSnapshot(
     Guid PatientId,
     Guid PractitionerId,

@@ -1,4 +1,3 @@
-using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -14,8 +13,10 @@ public sealed class SessionPacksController(SessionPacksApplicationService packs,
 {
     [HttpGet("templates")]
     [Authorize(Roles = "Admin,Reception")]
-    public async Task<ActionResult<IReadOnlyList<SessionPackTemplateView>>> Templates(CancellationToken ct) =>
-        Ok(await packs.ListTemplatesAsync(context.ClinicId, ct));
+    public async Task<ActionResult<IReadOnlyList<SessionPackTemplateView>>> Templates(CancellationToken ct)
+    {
+        return Ok(await packs.ListTemplatesAsync(context.ClinicId, ct));
+    }
 
     [HttpPost("templates")]
     [Authorize(Policy = "Admin")]
@@ -34,14 +35,20 @@ public sealed class SessionPacksController(SessionPacksApplicationService packs,
         Guid id,
         UpdateSessionPackTemplate request,
         CancellationToken ct
-    ) => Ok(await packs.UpdateTemplateAsync(context, id, request, ct));
+    )
+    {
+        return Ok(await packs.UpdateTemplateAsync(context, id, request, ct));
+    }
 
     [HttpGet("patients/{patientId:guid}")]
     [Authorize(Roles = "Admin,Reception")]
     public async Task<ActionResult<IReadOnlyList<PatientSessionPackView>>> PatientPacks(
         Guid patientId,
         CancellationToken ct
-    ) => Ok(await packs.ListPatientPacksAsync(context.ClinicId, patientId, ct));
+    )
+    {
+        return Ok(await packs.ListPatientPacksAsync(context.ClinicId, patientId, ct));
+    }
 
     [HttpPost("{id:guid}/adjust")]
     [Authorize(Policy = "Admin")]
@@ -49,5 +56,8 @@ public sealed class SessionPacksController(SessionPacksApplicationService packs,
         Guid id,
         AdjustSessionPack request,
         CancellationToken ct
-    ) => Ok(await packs.AdjustPackAsync(context, id, request, ct));
+    )
+    {
+        return Ok(await packs.AdjustPackAsync(context, id, request, ct));
+    }
 }

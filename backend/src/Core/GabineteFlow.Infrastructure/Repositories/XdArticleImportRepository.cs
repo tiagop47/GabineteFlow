@@ -1,5 +1,4 @@
 using System.Data;
-using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain;
@@ -36,9 +35,12 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
             var families = await ImportFamiliesAsync(context, catalog, ct);
             var articles = await ImportArticlesAsync(context, catalog, families.ByXdGroupId, ct);
             if (families.Changed || articles.Changed)
+            {
                 await db.SaveChangesAsync(ct);
+            }
+
             await transaction.CommitAsync(ct);
-            return new(
+            return new XdArticleImportResult(
                 articles.Imported,
                 articles.Updated,
                 families.Added,
@@ -84,20 +86,27 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
         foreach (var source in catalog.Families)
         {
             if (byXdGroupId.ContainsKey(source.Id))
+            {
                 continue;
+            }
+
             var family = ArticleFamily.FromXd(context.ClinicId, source.Id, source.Name, source.SortOrder);
             byXdGroupId.Add(source.Id, family);
             families.Add(family);
             db.ArticleFamilies.Add(family);
             added.Add(family.Id);
         }
+
         var parents = families.ToDictionary(x => x.Id, x => x.ParentId);
         foreach (var source in catalog.Families)
+        {
             parents[byXdGroupId[source.Id].Id] = source.ParentId.HasValue
                 ? byXdGroupId.TryGetValue(source.ParentId.Value, out var parent)
                     ? parent.Id
                     : throw new ConflictException("A família XD referencia uma família indisponível.")
                 : null;
+        }
+
         ValidateTree(parents);
         var updated = 0;
         foreach (var source in catalog.Families)
@@ -106,14 +115,17 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
             family.SyncFromXd(source.Name, source.Active, source.SortOrder);
             family.MoveTo(parents[family.Id], parents);
             if (added.Contains(family.Id))
+            {
                 Audit(context, "ArticleFamily.ImportedFromXd", family.Id);
+            }
             else if (family.Version != originalVersions[family.Id])
             {
                 updated++;
                 Audit(context, "ArticleFamily.UpdatedFromXd", family.Id);
             }
         }
-        return new(byXdGroupId, added.Count, updated, added.Count + updated > 0);
+
+        return new FamilyImport(byXdGroupId, added.Count, updated, added.Count + updated > 0);
     }
 
     private async Task<ArticleImport> ImportArticlesAsync(
@@ -147,8 +159,9 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
                     break;
             }
         }
+
         updated += DiscontinueMissingArticles(context, articles, seen, discontinued);
-        return new(imported, updated, skipped, imported + updated > 0);
+        return new ArticleImport(imported, updated, skipped, imported + updated > 0);
     }
 
     private ArticleSync SyncCatalogArticle(
@@ -160,7 +173,10 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
     )
     {
         if (!TryFamilyId(source, familiesByXdGroupId, out var familyId) || !IsValidXdArticle(source))
+        {
             return ArticleSync.Skipped;
+        }
+
         seen.Add(source.Key);
         if (!byKey.TryGetValue(source.Key, out var article))
         {
@@ -179,6 +195,7 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
             Audit(context, "Article.ImportedFromXd", article.Id);
             return ArticleSync.Imported;
         }
+
         if (
             !article.SyncFromXd(
                 source.Name,
@@ -189,7 +206,10 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
                 source.Discontinued
             )
         )
+        {
             return ArticleSync.Unchanged;
+        }
+
         Audit(context, "Article.UpdatedFromXd", article.Id);
         return ArticleSync.Updated;
     }
@@ -202,9 +222,15 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
     {
         familyId = null;
         if (!source.FamilyId.HasValue)
+        {
             return true;
+        }
+
         if (!familiesByXdGroupId.TryGetValue(source.FamilyId.Value, out var family))
+        {
             return false;
+        }
+
         familyId = family.Id;
         return true;
     }
@@ -218,7 +244,10 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
             Rules.Price(source.Price);
             Rules.TaxRate(source.TaxRate);
             if (!Enum.IsDefined(source.Kind))
+            {
                 throw new DomainException("Tipo de artigo inválido.");
+            }
+
             return true;
         }
         catch (DomainException)
@@ -240,6 +269,7 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
                 !seen.Contains(x.XdItemKey!) || discontinued.Contains(x.XdItemKey!)
             )
         )
+        {
             if (
                 article.SyncFromXd(
                     article.Name,
@@ -254,7 +284,35 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
                 updated++;
                 Audit(context, "Article.DiscontinuedFromXd", article.Id);
             }
+        }
+
         return updated;
+    }
+
+    private static void ValidateTree(IReadOnlyDictionary<Guid, Guid?> parents)
+    {
+        foreach (var id in parents.Keys)
+        {
+            var path = new HashSet<Guid>();
+            for (Guid? current = id; current.HasValue; )
+            {
+                if (
+                    !path.Add(current.Value)
+                    || path.Count > ArticleFamily.MaxDepth
+                    || !parents.TryGetValue(current.Value, out current)
+                )
+                {
+                    throw new ConflictException(
+                        "A árvore de famílias XD não pode ser aplicada às famílias locais."
+                    );
+                }
+            }
+        }
+    }
+
+    private void Audit(ClinicContext context, string action, Guid id)
+    {
+        db.AuditEntries.Add(new AuditEntry(context.ClinicId, context.ActorId, action, id, clock.GetUtcNow()));
     }
 
     private enum ArticleSync
@@ -273,26 +331,4 @@ public sealed class XdArticleImportRepository(ApplicationDbContext db, TimeProvi
     );
 
     private sealed record ArticleImport(int Imported, int Updated, int Skipped, bool Changed);
-
-    private static void ValidateTree(IReadOnlyDictionary<Guid, Guid?> parents)
-    {
-        foreach (var id in parents.Keys)
-        {
-            var path = new HashSet<Guid>();
-            for (Guid? current = id; current.HasValue; )
-            {
-                if (
-                    !path.Add(current.Value)
-                    || path.Count > ArticleFamily.MaxDepth
-                    || !parents.TryGetValue(current.Value, out current)
-                )
-                    throw new ConflictException(
-                        "A árvore de famílias XD não pode ser aplicada às famílias locais."
-                    );
-            }
-        }
-    }
-
-    private void Audit(ClinicContext context, string action, Guid id) =>
-        db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, id, clock.GetUtcNow()));
 }

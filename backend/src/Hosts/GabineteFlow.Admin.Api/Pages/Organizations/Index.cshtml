@@ -1,5 +1,5 @@
 @page "/admin/organizations"
-@model GabineteFlow.Admin.Api.Pages.Organizations.IndexModel
+@model IndexModel
 @{
   ViewData["Title"] = "Empresa";
 }
@@ -8,16 +8,17 @@
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
     <div>
       <h1 class="text-2xl font-bold tracking-tight text-black font-mono">EMPRESA</h1>
-      <p class="text-xs text-zinc-600 font-sans mt-0.5">Empresa desta instalação. O líder gere os seus gabinetes e a equipa.</p>
+      <p class="text-xs text-zinc-600 font-sans mt-0.5">Empresa desta instalação. O líder gere os seus gabinetes e a
+        equipa.</p>
     </div>
     @if (Model.Items.Count == 0)
     {
-    <div>
-      <a href="/admin/organizations/new"
-         class="inline-flex items-center px-4 py-2 bg-black hover:bg-zinc-800 text-white font-mono font-semibold text-xs transition">
-        CONFIGURAR EMPRESA
-      </a>
-    </div>
+      <div>
+        <a href="/admin/organizations/new"
+           class="inline-flex items-center px-4 py-2 bg-black hover:bg-zinc-800 text-white font-mono font-semibold text-xs transition">
+          CONFIGURAR EMPRESA
+        </a>
+      </div>
     }
   </div>
 
@@ -59,16 +60,17 @@
               }
               else
               {
-                var isAct = item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active;
+                var isAct = item.Subscription.Status == SubscriptionStatus.Active;
                 <div class="flex items-center gap-2">
-                  <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase font-mono @(isAct ? "bg-black text-white" : "bg-zinc-100 text-black border border-zinc-300")">
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase font-mono @(isAct ? "bg-black text-white" : "bg-zinc-100 text-black border border-zinc-300")">
                     @item.Subscription.Status
                   </span>
                   <span class="text-[10px] text-zinc-600 font-mono">
                     Utilizadores: <strong>Ilimitado</strong>
                   </span>
                 </div>
-                @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended && !string.IsNullOrWhiteSpace(item.Subscription.SuspensionReason))
+                @if (item.Subscription.Status == SubscriptionStatus.Suspended && !string.IsNullOrWhiteSpace(item.Subscription.SuspensionReason))
                 {
                   <div class="text-[10px] text-zinc-600 mt-1 font-mono">
                     MOTIVO: @item.Subscription.SuspensionReason
@@ -80,7 +82,8 @@
               <div class="flex flex-wrap gap-1">
                 @foreach (var mod in item.Modules.Where(m => m.Active))
                 {
-                  <span class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase font-mono bg-zinc-100 text-black border border-zinc-300">
+                  <span
+                    class="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase font-mono bg-zinc-100 text-black border border-zinc-300">
                     @mod.ModuleCode
                   </span>
                 }
@@ -91,11 +94,13 @@
               </div>
             </td>
             <td class="py-3 px-4 text-right space-x-3">
-              <a href="/admin/organizations/@item.Organization.Id/accounts" class="text-xs font-mono font-medium text-zinc-600 hover:text-black underline">CONTAS</a>
-              <a href="/admin/organizations/support" class="text-xs font-mono font-medium text-zinc-600 hover:text-black underline">SUPORTE</a>
+              <a href="/admin/organizations/@item.Organization.Id/accounts"
+                 class="text-xs font-mono font-medium text-zinc-600 hover:text-black underline">CONTAS</a>
+              <a href="/admin/organizations/support"
+                 class="text-xs font-mono font-medium text-zinc-600 hover:text-black underline">SUPORTE</a>
               @if (item.Subscription is not null)
               {
-                @if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Active || item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Trial)
+                @if (item.Subscription.Status == SubscriptionStatus.Active || item.Subscription.Status == SubscriptionStatus.Trial)
                 {
                   <form method="post" asp-page-handler="Suspend" class="inline">
                     @Html.AntiForgeryToken()
@@ -107,7 +112,7 @@
                     </button>
                   </form>
                 }
-                else if (item.Subscription.Status == GabineteFlow.Admin.Domain.Enums.SubscriptionStatus.Suspended)
+                else if (item.Subscription.Status == SubscriptionStatus.Suspended)
                 {
                   <form method="post" asp-page-handler="Reactivate" class="inline">
                     @Html.AntiForgeryToken()

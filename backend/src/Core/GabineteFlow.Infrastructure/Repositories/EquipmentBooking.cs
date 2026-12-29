@@ -14,7 +14,10 @@ internal static class EquipmentBooking
     )
     {
         if (!equipment.HasValue)
+        {
             return 0;
+        }
+
         var state = await db
             .Equipment.AsNoTracking()
             .Where(x => x.ClinicId == clinic && x.Id == equipment)
@@ -26,13 +29,19 @@ internal static class EquipmentBooking
             })
             .SingleOrDefaultAsync(ct);
         if (state is null || !state.Active)
+        {
             throw new ConflictException(
                 "A máquina deste serviço está desativada. Escolha outro horário ou serviço."
             );
+        }
+
         if (state.InMaintenance)
+        {
             throw new ConflictException(
                 "Este equipamento encontra-se em manutenção e não aceita novas marcações."
             );
+        }
+
         return state.CleanupMinutes;
     }
 }

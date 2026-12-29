@@ -8,6 +8,7 @@ using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.Availability;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -24,9 +25,9 @@ public sealed class PublicHomeEquipmentPersistenceTests(PostgresFixture fixture)
     {
         const string slug = "home-equipment";
         var clinic = fixture.ClinicId;
-        var published = new Equipment(clinic, "Laser", published: true, inMaintenance: true);
-        var draft = new Equipment(clinic, "Ecógrafo", published: true);
-        var noPhoto = new Equipment(clinic, "Bicicleta", published: true);
+        var published = new Equipment(clinic, "Laser", true, inMaintenance: true);
+        var draft = new Equipment(clinic, "Ecógrafo", true);
+        var noPhoto = new Equipment(clinic, "Bicicleta", true);
         var service = new Service(clinic, "Consulta", 30, 20, equipmentId: published.Id);
         var settings = new OnlineBookingSettings(clinic, slug);
         settings.Update(false, slug, 12, 30, [service.Id], null);
@@ -36,9 +37,9 @@ public sealed class PublicHomeEquipmentPersistenceTests(PostgresFixture fixture)
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII="
         );
         var publishedPhoto = new OnlineBookingPhoto(clinic, published.Id);
-        publishedPhoto.Update(png, published: true);
+        publishedPhoto.Update(png, true);
         var draftPhoto = new OnlineBookingPhoto(clinic, draft.Id);
-        draftPhoto.Update(png, published: false);
+        draftPhoto.Update(png, false);
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -83,10 +84,10 @@ public sealed class QualityPhotoFlagsPersistenceTests(PostgresFixture fixture)
     {
         var clinic = fixture.ClinicId;
         var otherClinic = new Clinic(Guid.NewGuid(), "Outro gabinete", "Europe/Lisbon");
-        var publishedEq = new Equipment(clinic, "Laser Qualidade", published: true);
-        var draftEq = new Equipment(clinic, "Ecógrafo Rascunho", published: true);
-        var clearedEq = new Equipment(clinic, "Vapor Removido", published: true);
-        var otherEq = new Equipment(otherClinic.Id, "Laser Outro", published: true);
+        var publishedEq = new Equipment(clinic, "Laser Qualidade", true);
+        var draftEq = new Equipment(clinic, "Ecógrafo Rascunho", true);
+        var clearedEq = new Equipment(clinic, "Vapor Removido", true);
+        var otherEq = new Equipment(otherClinic.Id, "Laser Outro", true);
 
         var bookableWithPhoto = new Practitioner(clinic, "Ana Com Foto");
         var bookableNoPhoto = new Practitioner(clinic, "Bruno Sem Foto");
@@ -109,21 +110,21 @@ public sealed class QualityPhotoFlagsPersistenceTests(PostgresFixture fixture)
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP1sAAAAASUVORK5CYII="
         );
         var eqPhotoPublished = new OnlineBookingPhoto(clinic, publishedEq.Id);
-        eqPhotoPublished.Update(png, published: true);
+        eqPhotoPublished.Update(png, true);
         var eqPhotoDraft = new OnlineBookingPhoto(clinic, draftEq.Id);
-        eqPhotoDraft.Update(png, published: false);
+        eqPhotoDraft.Update(png, false);
         var eqPhotoCleared = new OnlineBookingPhoto(clinic, clearedEq.Id);
-        eqPhotoCleared.Update(png, published: true);
-        eqPhotoCleared.Update(null, published: false);
+        eqPhotoCleared.Update(png, true);
+        eqPhotoCleared.Update(null, false);
         var otherEqPhoto = new OnlineBookingPhoto(otherClinic.Id, otherEq.Id);
-        otherEqPhoto.Update(png, published: true);
+        otherEqPhoto.Update(png, true);
 
         var anaPhoto = new OnlineBookingPhoto(clinic, bookableWithPhoto.Id);
-        anaPhoto.Update(png, published: true);
+        anaPhoto.Update(png, true);
         var brunoDraftPhoto = new OnlineBookingPhoto(clinic, bookableNoPhoto.Id);
-        brunoDraftPhoto.Update(png, published: false);
+        brunoDraftPhoto.Update(png, false);
         var carlaPhoto = new OnlineBookingPhoto(clinic, unavailableWithPhoto.Id);
-        carlaPhoto.Update(png, published: true);
+        carlaPhoto.Update(png, true);
 
         // Cover photo in another clinic must not leak into current clinic's profile.
         var otherCover = new OnlineBookingCoverPhoto(otherClinic.Id);
@@ -241,14 +242,18 @@ public sealed class PublicHomePersistenceTests(PostgresFixture fixture) : IClass
     [PostgresFact]
     public async Task Concurrent_first_profile_saves_return_one_success_and_write_one_audit_row()
     {
-        var gate = new SaveGate<PublicProfile>(EntityState.Added, expectedContexts: 2);
+        var gate = new SaveGate<PublicProfile>(EntityState.Added, 2);
         using var factory = fixture.Factory.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
                 services.ConfigureDbContext<ApplicationDbContext>(options => options.AddInterceptors(gate))
             )
         );
-        using var first = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
-        using var second = factory.CreateClient(new() { BaseAddress = new("https://localhost") });
+        using var first = factory.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
+        using var second = factory.CreateClient(
+            new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") }
+        );
         foreach (var client in new[] { first, second })
         {
             using var login = await OnlineBookingTests.Send(
@@ -300,6 +305,7 @@ public sealed class PublicHomePersistenceTests(PostgresFixture fixture) : IClass
         {
             gate.Release();
         }
+
         using var firstResponse = await firstSave.WaitAsync(WaitLimit);
         using var secondResponse = await secondSave.WaitAsync(WaitLimit);
         var responses = new[] { firstResponse, secondResponse };
@@ -465,13 +471,15 @@ public sealed class PublicHomePersistenceTests(PostgresFixture fixture) : IClass
         );
     }
 
-    private ApplicationDbContext OpenContext(params IInterceptor[] interceptors) =>
-        new(
+    private ApplicationDbContext OpenContext(params IInterceptor[] interceptors)
+    {
+        return new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql(fixture.Connection)
                 .AddInterceptors(interceptors)
                 .Options
         );
+    }
 
     private async Task AssertBlockedByAsync(
         ApplicationDbContext waiter,
@@ -491,9 +499,13 @@ public sealed class PublicHomePersistenceTests(PostgresFixture fixture) : IClass
                 )
                 .SingleAsync(timeout.Token);
             if (blocked)
+            {
                 return;
+            }
+
             await Task.Delay(20, timeout.Token);
         }
+
         Assert.Fail("The write completed before the transaction holding the shared lock could commit.");
     }
 
@@ -502,16 +514,21 @@ public sealed class PublicHomePersistenceTests(PostgresFixture fixture) : IClass
         where TEntity : class
     {
         private readonly ConcurrentDictionary<Guid, byte> contexts = new();
+
         private readonly TaskCompletionSource reached = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
+
         private readonly TaskCompletionSource release = new(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
 
         public Task Ready => reached.Task;
 
-        public void Release() => release.TrySetResult();
+        public void Release()
+        {
+            release.TrySetResult();
+        }
 
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
             DbContextEventData eventData,
@@ -523,9 +540,13 @@ public sealed class PublicHomePersistenceTests(PostgresFixture fixture) : IClass
             if (db.ChangeTracker.Entries<TEntity>().Any(x => x.State == state))
             {
                 if (contexts.TryAdd(db.ContextId.InstanceId, 0) && contexts.Count == expectedContexts)
+                {
                     reached.TrySetResult();
+                }
+
                 await release.Task.WaitAsync(WaitLimit + WaitLimit, cancellationToken);
             }
+
             return result;
         }
     }

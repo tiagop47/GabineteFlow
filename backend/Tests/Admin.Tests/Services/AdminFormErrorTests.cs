@@ -3,6 +3,7 @@ using GabineteFlow.Admin.Core.Abstractions;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
 using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Admin.Domain.Exceptions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
@@ -16,7 +17,16 @@ public sealed class AdminFormErrorTests
     [Fact]
     public async Task Xd_probe_returns_safe_feedback_when_connection_options_cannot_be_built()
     {
-        var service = new IntegrationAdminService(Mock.Of<IAdminRepository>(), TimeProvider.System);
+        var repository = Mock.Of<IAdminRepository>();
+        var service = new IntegrationAdminService(
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
+            TimeProvider.System,
+            xdConnectionTester: new GabineteFlow.Admin.Core.Persistence.MySqlXdConnectionTester()
+        );
         var request = new ConfigureXdIntegrationRequest("Teste", null!, 3308, "xd", "fake-user", null, 0);
 
         var result = await service.TestXdIntegrationAsync(request, default);
@@ -130,7 +140,9 @@ public sealed class AdminFormErrorTests
             .Setup(x =>
                 x.ExecuteInTransactionAsync(It.IsAny<Func<Task<bool>>>(), It.IsAny<CancellationToken>())
             )
-            .ThrowsAsync(new Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException("row changed"));
+            .ThrowsAsync(
+                new AdminConflictException("A empresa foi alterada entretanto. Recarregue a página e repita.")
+            );
         var context = new DefaultHttpContext();
         var page = new SupportModel(
             new AdminReadService(repository.Object),

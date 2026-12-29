@@ -16,13 +16,17 @@ public sealed class PasswordPolicyTests
     [InlineData("Abc12", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
-    public void Requires_length_one_uppercase_and_three_digits(string? password, bool expected) =>
+    public void Requires_length_one_uppercase_and_three_digits(string? password, bool expected)
+    {
         Assert.Equal(expected, PasswordPolicy.IsStrong(password));
+    }
 
     [Fact]
     public void Generated_temporary_password_satisfies_the_policy()
     {
         for (var i = 0; i < 1000; i++)
+        {
             Assert.True(PasswordPolicy.IsStrong(PasswordPolicy.GenerateTemporary()));
+        }
     }
 }

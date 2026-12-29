@@ -14,39 +14,60 @@ public sealed class AdminReadService(
         Guid organizationId,
         Guid? establishmentId,
         CancellationToken ct
-    ) => repository.ListUserAccessViewsAsync(organizationId, establishmentId, ct);
+    )
+    {
+        return repository.ListUserAccessViewsAsync(organizationId, establishmentId, ct);
+    }
 
-    public Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct) =>
-        repository.ListOrganizationsAsync(ct);
+    public Task<IReadOnlyList<OrganizationView>> ListOrganizationsAsync(CancellationToken ct)
+    {
+        return repository.ListOrganizationsAsync(ct);
+    }
 
-    public async Task<bool> HasAnyOrganizationAsync(CancellationToken ct) =>
-        (await repository.ListOrganizationsAsync(ct)).Count > 0;
+    public async Task<bool> HasAnyOrganizationAsync(CancellationToken ct)
+    {
+        return (await repository.ListOrganizationsAsync(ct)).Count > 0;
+    }
 
-    public Task<OrganizationView?> GetOrganizationAsync(Guid id, CancellationToken ct) =>
-        repository.GetOrganizationViewAsync(id, ct);
+    public Task<OrganizationView?> GetOrganizationAsync(Guid id, CancellationToken ct)
+    {
+        return repository.GetOrganizationViewAsync(id, ct);
+    }
 
     public Task<IReadOnlyList<EstablishmentView>> ListEstablishmentsAsync(
         Guid organizationId,
         CancellationToken ct
-    ) => repository.ListEstablishmentsAsync(organizationId, ct);
+    )
+    {
+        return repository.ListEstablishmentsAsync(organizationId, ct);
+    }
 
     public Task<EstablishmentView?> GetEstablishmentAsync(
         Guid organizationId,
         Guid establishmentId,
         CancellationToken ct
-    ) => repository.GetEstablishmentViewAsync(organizationId, establishmentId, ct);
+    )
+    {
+        return repository.GetEstablishmentViewAsync(organizationId, establishmentId, ct);
+    }
 
     public Task<IReadOnlyList<CommercialAuditView>> ListAuditAsync(
         Guid? targetId,
         int limit,
         CancellationToken ct
-    ) => repository.ListAuditEntriesAsync(targetId, limit, ct);
+    )
+    {
+        return repository.ListAuditEntriesAsync(targetId, limit, ct);
+    }
 
     public Task<IReadOnlyList<DailyMetricPointView>> GetDailyTelemetryAsync(
         Guid? organizationId,
         int days,
         CancellationToken ct
-    ) => repository.GetRealDailyTelemetryPointsAsync(organizationId, days, ct);
+    )
+    {
+        return repository.GetRealDailyTelemetryPointsAsync(organizationId, days, ct);
+    }
 
     public async Task<
         IReadOnlyList<OrganizationSubscriptionItemView>
@@ -73,6 +94,7 @@ public sealed class AdminReadService(
                 )
             );
         }
+
         return items;
     }
 
@@ -80,10 +102,16 @@ public sealed class AdminReadService(
     {
         var company = InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct));
         if (company is null)
+        {
             return null;
+        }
+
         var organization = await repository.GetOrganizationAsync(company.Id, ct);
         if (organization is null)
+        {
             return null;
+        }
+
         return new SupportContactView(
             organization.Version,
             organization.SupportDisplayName,
@@ -94,8 +122,10 @@ public sealed class AdminReadService(
         );
     }
 
-    public async Task<OrganizationView?> ResolveInstallationCompanyAsync(CancellationToken ct) =>
-        InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct));
+    public async Task<OrganizationView?> ResolveInstallationCompanyAsync(CancellationToken ct)
+    {
+        return InstallationCompany.Resolve(await repository.ListOrganizationsAsync(ct));
+    }
 
     public async Task<IntegrationsPageSnapshotView> LoadIntegrationsPageSnapshotAsync(
         OrganizationView company,

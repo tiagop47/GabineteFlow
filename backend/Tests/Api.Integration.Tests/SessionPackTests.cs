@@ -93,13 +93,13 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
     {
         using var client = await Login();
         var packArticle = await Article(client);
-        await Template(client, packArticle, sessionCount: 4);
+        await Template(client, packArticle, 4);
         var patient = await Patient(client);
 
-        using var noPatient = await Sell(client, packArticle, patientId: null);
+        using var noPatient = await Sell(client, packArticle, null);
         Assert.Equal(HttpStatusCode.BadRequest, noPatient.StatusCode);
 
-        using var sold = await Sell(client, packArticle, patient, quantity: 2);
+        using var sold = await Sell(client, packArticle, patient, 2);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
 
         var packs = await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}");
@@ -142,8 +142,8 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         var (patient, service, practitioner) = await Seed(client);
         var lateArticle = await Article(client);
         var earlyArticle = await Article(client);
-        await Template(client, lateArticle, sessionCount: 2, validityDays: 60);
-        await Template(client, earlyArticle, sessionCount: 2, validityDays: 10);
+        await Template(client, lateArticle, 2, 60);
+        await Template(client, earlyArticle, 2, 10);
         using var sold = await Sell(client, [lateArticle, earlyArticle], patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
 
@@ -174,18 +174,18 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
             result.GetProperty("packId").GetGuid(),
             (await replay.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("packId").GetGuid()
         );
-        using var otherKey = await SettlePack(client, first, key: Key());
+        using var otherKey = await SettlePack(client, first, Key());
         Assert.Equal(HttpStatusCode.Conflict, otherKey.StatusCode);
 
         // A cash movement on the same appointment loses the shared PaymentRecorded claim.
         using var cash = await CashSettle(client, second);
         Assert.Equal(HttpStatusCode.Created, cash.StatusCode);
-        using var blocked = await SettlePack(client, second, key: Key());
+        using var blocked = await SettlePack(client, second, Key());
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
 
         // The second appointment still consumes from the FEFO pack, now down to one session.
         var third = await Appointment(client, patient, service, practitioner);
-        using var settledThird = await SettlePack(client, third, key: Key());
+        using var settledThird = await SettlePack(client, third, Key());
         Assert.Equal(HttpStatusCode.OK, settledThird.StatusCode);
         Assert.Equal(
             early,
@@ -221,7 +221,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         using var secondClient = await Login("reception");
         var (patient, service, practitioner) = await Seed(client);
         var article = await Article(client);
-        await Template(client, article, sessionCount: 4);
+        await Template(client, article, 4);
         using var sold = await Sell(client, article, patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
         var appointment = await Appointment(client, patient, service, practitioner);
@@ -239,7 +239,10 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         var cancelledBody = await winner.Content.ReadFromJsonAsync<JsonElement>();
         Assert.False(cancelledBody.GetProperty("paymentRecorded").GetBoolean());
         foreach (var response in responses)
+        {
             response.Dispose();
+        }
+
         using var repeated = await Send(client, HttpMethod.Post, route, new { }, ifMatch: version + 1);
         Assert.Equal(HttpStatusCode.BadRequest, repeated.StatusCode);
 
@@ -268,7 +271,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         using var client = await Login();
         var (patient, service, practitioner) = await Seed(client);
         var article = await Article(client);
-        await Template(client, article, sessionCount: 1);
+        await Template(client, article, 1);
         using var sold = await Sell(client, article, patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
 
@@ -353,7 +356,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
 
         var (username, _) = await CreatePractitioner("Profissional login");
         using var employee = await Login(username);
-        using var denied = await SettlePack(employee, appointment, key: Key());
+        using var denied = await SettlePack(employee, appointment, Key());
         Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
     }
 
@@ -363,7 +366,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         using var client = await Login();
         var (patient, service, practitioner) = await Seed(client);
         var packArticle = await Article(client);
-        await Template(client, packArticle, sessionCount: 5);
+        await Template(client, packArticle, 5);
         using var sold = await Sell(client, packArticle, patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
         var appointment = await Appointment(client, patient, service, practitioner);
@@ -380,7 +383,9 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         finally
         {
             foreach (var response in sameKey)
+            {
                 response.Dispose();
+            }
         }
 
         // Distinct keys raced on another appointment: exactly one settlement wins, the rest conflict.
@@ -395,7 +400,9 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         finally
         {
             foreach (var response in raced)
+            {
                 response.Dispose();
+            }
         }
 
         var packs = await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}");
@@ -415,7 +422,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
     {
         using var client = await Login();
         var patient = await Patient(client);
-        var service = await Service(client, price: 0m);
+        var service = await Service(client, 0m);
         var practitioner = await Practitioner("Profissional free");
 
         var appointment = await Appointment(client, patient, service, practitioner);
@@ -433,7 +440,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         await Template(client, packArticle);
         using var sold = await Sell(client, packArticle, patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
-        using var blocked = await SettlePack(client, appointment, key: Key());
+        using var blocked = await SettlePack(client, appointment, Key());
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
     }
 
@@ -443,13 +450,14 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         using var client = await Login();
         var (patient, service, practitioner) = await Seed(client);
         var packArticle = await Article(client);
-        await Template(client, packArticle, sessionCount: 3);
+        await Template(client, packArticle, 3);
 
         var cleanSale = await SaleId(client, packArticle, patient);
         using (var voided = await Void(client, cleanSale))
         {
             Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
         }
+
         var packs = await client.GetFromJsonAsync<JsonElement[]>($"/api/session-packs/patients/{patient}");
         var voidedPack = Assert.Single(packs!, x => x.GetProperty("saleId").GetGuid() == cleanSale);
         Assert.Equal("Voided", voidedPack.GetProperty("status").GetString());
@@ -461,8 +469,11 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
 
         var usedSale = await SaleId(client, packArticle, patient);
         var appointment = await Appointment(client, patient, service, practitioner);
-        using (var settled = await SettlePack(client, appointment, key: Key()))
+        using (var settled = await SettlePack(client, appointment, Key()))
+        {
             Assert.Equal(HttpStatusCode.OK, settled.StatusCode);
+        }
+
         using var blocked = await Void(client, usedSale);
         Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
     }
@@ -472,7 +483,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
     {
         using var admin = await Login();
         var packArticle = await Article(admin);
-        await Template(admin, packArticle, sessionCount: 2);
+        await Template(admin, packArticle, 2);
         var patient = await Patient(admin);
         using var sold = await Sell(admin, packArticle, patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
@@ -589,7 +600,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         using var client = await Login();
         var patient = await Patient(client);
         var packArticle = await Article(client);
-        await Template(client, packArticle, sessionCount: 6);
+        await Template(client, packArticle, 6);
         using var sold = await Sell(client, packArticle, patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
 
@@ -615,12 +626,15 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         return client;
     }
 
-    private static string Key() => Guid.NewGuid().ToString("N");
+    private static string Key()
+    {
+        return Guid.NewGuid().ToString("N");
+    }
 
     private async Task<(Guid Patient, Guid Service, Guid Practitioner)> Seed(HttpClient client)
     {
         var patient = await Patient(client);
-        var service = await Service(client, price: 35m);
+        var service = await Service(client, 35m);
         var (_, practitioner) = await CreatePractitioner("Profissional " + Guid.NewGuid().ToString("N")[..6]);
         return (patient, service, practitioner);
     }
@@ -650,7 +664,10 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         return created.GetProperty("id").GetGuid();
     }
 
-    private async Task<Guid> Practitioner(string name) => (await CreatePractitioner(name)).Practitioner;
+    private async Task<Guid> Practitioner(string name)
+    {
+        return (await CreatePractitioner(name)).Practitioner;
+    }
 
     private async Task<(string Username, Guid Practitioner)> CreatePractitioner(string name)
     {
@@ -669,7 +686,9 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         var practitioner = new Practitioner(fixture.ClinicId, name);
         db.StaffMembers.Add(staff);
         db.Practitioners.Add(practitioner);
-        db.PractitionerStaffLinks.Add(new(fixture.ClinicId, practitioner.Id, organization, staff.Id));
+        db.PractitionerStaffLinks.Add(
+            new PractitionerStaffLink(fixture.ClinicId, practitioner.Id, organization, staff.Id)
+        );
         await db.SaveChangesAsync();
         return (username, practitioner.Id);
     }
@@ -692,7 +711,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
 
     private async Task<Guid> XdArticle(HttpClient client)
     {
-        fixture.Xd.ArticleCatalog = new(
+        fixture.Xd.ArticleCatalog = new XdArticleCatalog(
             fixture.Xd.ConnectionId,
             [],
             [new XdCatalogArticle("XD-PACK", "Pack XD", 50m, 23m, ArticleKind.Product, null, false)],
@@ -740,20 +759,19 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         return (await sold.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private Task<HttpResponseMessage> Sell(
-        HttpClient client,
-        Guid article,
-        Guid? patientId,
-        int quantity = 1
-    ) => Sell(client, [article], patientId, [quantity]);
+    private Task<HttpResponseMessage> Sell(HttpClient client, Guid article, Guid? patientId, int quantity = 1)
+    {
+        return Sell(client, [article], patientId, [quantity]);
+    }
 
     private Task<HttpResponseMessage> Sell(
         HttpClient client,
         Guid[] articles,
         Guid? patientId,
         int[]? quantities = null
-    ) =>
-        Send(
+    )
+    {
+        return Send(
             client,
             HttpMethod.Post,
             "/api/sales",
@@ -767,9 +785,12 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
             },
             Key()
         );
+    }
 
-    private Task<HttpResponseMessage> Void(HttpClient client, Guid sale) =>
-        Send(client, HttpMethod.Post, $"/api/sales/{sale}/void", new { reason = "Anulação de teste" });
+    private Task<HttpResponseMessage> Void(HttpClient client, Guid sale)
+    {
+        return Send(client, HttpMethod.Post, $"/api/sales/{sale}/void", new { reason = "Anulação de teste" });
+    }
 
     private static int nextAppointmentOffset;
 
@@ -798,16 +819,28 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         Guid appointment,
         string key,
         Guid? packId = null
-    ) => Send(client, HttpMethod.Post, $"/api/appointments/{appointment}/settle-pack", new { packId }, key);
+    )
+    {
+        return Send(
+            client,
+            HttpMethod.Post,
+            $"/api/appointments/{appointment}/settle-pack",
+            new { packId },
+            key
+        );
+    }
 
-    private async Task<int> AppointmentVersion(HttpClient client, Guid appointment) =>
-        (await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}"))
+    private async Task<int> AppointmentVersion(HttpClient client, Guid appointment)
+    {
+        return (await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}"))
             .GetProperty("appointment")
             .GetProperty("version")
             .GetInt32();
+    }
 
-    private Task<HttpResponseMessage> CashSettle(HttpClient client, Guid appointment) =>
-        Send(
+    private Task<HttpResponseMessage> CashSettle(HttpClient client, Guid appointment)
+    {
+        return Send(
             client,
             HttpMethod.Post,
             "/api/cash-register/movements",
@@ -820,6 +853,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
                 description = "Liquidação da consulta",
             }
         );
+    }
 
     private static async Task<JsonElement> Created(HttpClient client, string url, object body)
     {
@@ -844,9 +878,15 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
         request.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         if (key is not null)
+        {
             request.Headers.Add("Idempotency-Key", key);
+        }
+
         if (ifMatch.HasValue)
+        {
             request.Headers.Add("If-Match", $"\"{ifMatch.Value}\"");
+        }
+
         return await client.SendAsync(request);
     }
 }

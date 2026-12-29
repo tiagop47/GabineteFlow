@@ -7,6 +7,7 @@ import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
+import { CashState } from '../../core/cash-state';
 import { CashReconciliationReport, CashRegisterSummary } from '../../core/models';
 import { CashMovementRecoveryStore } from './cash-movement-recovery';
 import { CashRegister } from './cash-register';
@@ -442,6 +443,33 @@ describe('Cash register availability', () => {
     },
   );
 
+  it('recusa repetir um movimento pendente de outro gabinete sem chamar a API', async () => {
+    const recovery = movementRecovery();
+    const body = {
+      type: 'Expense',
+      amount: 12,
+      description: 'Material',
+      method: 'Cash',
+    } as const;
+    recovery.save('op-1', 'clinic-1', { key: 'journal-key', body });
+    const { fixture, page } = await recoveredPage();
+
+    TestBed.inject(Session).selectEstablishment('clinic-2');
+    await fixture.componentInstance['retryPendingMovement']();
+    fixture.detectChanges();
+
+    expect(api.addCashMovement).not.toHaveBeenCalled();
+    expect(fixture.componentInstance['recoveryError']()).toBe(
+      'Volte ao gabinete do movimento anterior para recuperar o registo.',
+    );
+    expect(page.textContent).toContain('Volte ao gabinete do movimento anterior');
+    expect(fixture.componentInstance['pendingMovement']()).toEqual({
+      key: 'journal-key',
+      body,
+    });
+    expect(recovery.read('op-1', 'clinic-1')).toEqual({ key: 'journal-key', body });
+  });
+
   it('blocks both entry buttons for unreadable recovery until discard is confirmed', async () => {
     const recovery = movementRecovery();
     sessionStorage.setItem('gabineteflow.cash-movement-recovery.v1:op-1:clinic-1', '{');
@@ -725,6 +753,103 @@ describe('Cash register availability', () => {
     fixture.detectChanges();
     expect(page.textContent).toContain('75,00');
     expect(page.textContent).not.toContain('999');
+  });
+
+  it('does not write the opening into CashState when the clinic changes mid-flight', async () => {
+    const probe = TestBed.createComponent(CashRegister);
+    const date = todayIn(probe);
+    const status = closedYesterday(date);
+    probe.destroy();
+    const fixture = await openingPage(status);
+    const page = fixture.componentInstance;
+    const cashState = TestBed.inject(CashState);
+    const setOpening = vi.spyOn(cashState, 'setOpening');
+    const post = new Subject<unknown>();
+    api.openCashRegister.mockReturnValueOnce(post);
+    page['startOpening'](status);
+    const confirmation = page['confirmOpening']();
+    await Promise.resolve();
+
+    TestBed.inject(Session).selectEstablishment('clinic-b');
+    post.next({ ...status, opened: true, openedAmount: 30 });
+    post.complete();
+    await confirmation;
+    fixture.detectChanges();
+
+    expect(api.openCashRegister).toHaveBeenCalledExactlyOnceWith(50, date);
+    expect(setOpening).not.toHaveBeenCalled();
+    expect(page['notice']()).toBe('');
+    expect(page['showOpening']()).toBe(true);
+  });
+
+  it('clears the old clinic recovery slot when the clinic changes mid-flight', async () => {
+    sessionStorage.clear();
+    const session = TestBed.inject(Session);
+    session.user.set({
+      id: 'op-1',
+      name: 'Ana',
+      roles: ['Reception'],
+      clinicId: 'clinic-1',
+      clinicName: 'Gabinete',
+      timeZone: 'Europe/Lisbon',
+    });
+    const recovery = TestBed.inject(CashMovementRecoveryStore);
+    const inFlight = new Subject<unknown>();
+    api.addCashMovement.mockReturnValueOnce(inFlight);
+    const fixture = TestBed.createComponent(CashRegister);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const page = fixture.componentInstance;
+    page.openManualModal();
+    page['manualForm'].setValue({
+      type: 'Expense',
+      amount: 12,
+      paymentMethod: 'Cash',
+      notes: 'Material',
+    });
+    const saving = page.submitManualMovement();
+    await Promise.resolve();
+    const attemptKey = page['pendingMovement']()!.key;
+    // Same key in the new clinic's slot: a live-context clear would delete it.
+    recovery.save('op-1', 'clinic-2', {
+      key: attemptKey,
+      body: { type: 'Income', amount: 5, method: 'Cash', description: 'Novo' },
+    });
+
+    session.selectEstablishment('clinic-2');
+    fixture.detectChanges();
+
+    // A troca de contexto fecha o modal do rascunho e limpa o contexto guardado.
+    expect(page['showManualModal']()).toBe(false);
+    expect(page['manualDraftContext']).toBeNull();
+
+    // Reenviar durante o voo não produz nova chamada à API.
+    await page.submitManualMovement();
+    expect(api.addCashMovement).toHaveBeenCalledOnce();
+
+    inFlight.next({
+      id: 'mov-1',
+      type: 'Expense',
+      amount: 12,
+      method: 'Cash',
+      description: 'Material',
+      createdAt: '2026-10-17T10:00:00Z',
+      createdBy: 'op-1',
+    });
+    inFlight.complete();
+    await saving;
+    fixture.detectChanges();
+
+    expect(recovery.read('op-1', 'clinic-1')).toBeNull();
+    expect(recovery.read('op-1', 'clinic-2')?.key).toBe(attemptKey);
+    expect(page['pendingMovement']()).toBeNull();
+    expect(page['notice']()).toBe('');
+    expect(page['showManualModal']()).toBe(false);
+    expect(page['movementKey']).not.toBe(attemptKey);
+
+    // O movimento concluído noutro contexto não pode ser reenviado.
+    await page['retryPendingMovement']();
+    expect(api.addCashMovement).toHaveBeenCalledOnce();
   });
 
   it('keeps one primary action in the header and the day picker labelled outside it', async () => {

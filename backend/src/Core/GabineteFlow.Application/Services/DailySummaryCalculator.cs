@@ -6,10 +6,10 @@ using GabineteFlow.Domain.Enums;
 namespace GabineteFlow.Application.Services;
 
 /// <summary>
-/// Pure assembly of the daily summary. Revenue uses the same cash-day base as
-/// <see cref="CashRegisterCalculator.Summarize"/>: every income counts once and every sale refund
-/// (Expense with SaleId) subtracts, so Revenue.Total always equals CashRegisterSummary.TotalIncome.
-/// Pack sale lines count as session revenue; the rest of a sale counts as articles.
+///     Pure assembly of the daily summary. Revenue uses the same cash-day base as
+///     <see cref="CashRegisterCalculator.Summarize" />: every income counts once and every sale refund
+///     (Expense with SaleId) subtracts, so Revenue.Total always equals CashRegisterSummary.TotalIncome.
+///     Pack sale lines count as session revenue; the rest of a sale counts as articles.
 /// </summary>
 public static class DailySummaryCalculator
 {
@@ -19,9 +19,9 @@ public static class DailySummaryCalculator
     {
         var sales = snapshot.Sales.ToDictionary(x => x.Id);
         var appointments = snapshot.Appointments.ToDictionary(x => x.Id);
-        decimal articles = 0m;
-        decimal sessionsRevenue = 0m;
-        decimal other = 0m;
+        var articles = 0m;
+        var sessionsRevenue = 0m;
+        var other = 0m;
         var individual = new HashSet<Guid>();
         var clients = new Dictionary<Guid, ClientBucket>();
         ClientBucket? anonymous = null;
@@ -31,7 +31,10 @@ public static class DailySummaryCalculator
             var sign = m.Type == CashMovementType.Expense ? -1m : 1m;
             DailySummaryAppointment? appointment = null;
             if (m.AppointmentId is { } appointmentId)
+            {
                 appointments.TryGetValue(appointmentId, out appointment);
+            }
+
             // Session payments record no patient on the movement; the appointment carries it.
             var patientId = m.PatientId ?? appointment?.PatientId;
             var patientName = m.PatientId is null ? appointment?.PatientName : m.PatientName;
@@ -46,7 +49,9 @@ public static class DailySummaryCalculator
                     if (sign > 0)
                     {
                         foreach (var line in sale.Lines)
+                        {
                             bucket.AddLine(m, new DailySummaryLine(line.Name, line.Quantity, line.LineTotal));
+                        }
                     }
                     else
                     {
@@ -76,7 +81,7 @@ public static class DailySummaryCalculator
 
         var all = clients
             .Select(kv => (Id: (Guid?)kv.Key, Bucket: kv.Value))
-            .Append((Id: (Guid?)null, Bucket: anonymous!))
+            .Append((Id: null, Bucket: anonymous!))
             .Where(x => x.Bucket is not null)
             .Select(x => new DailySummaryClient(
                 x.Id,
@@ -89,10 +94,7 @@ public static class DailySummaryCalculator
                 x.Bucket.Lines.Sum(l => l.Line.Amount)
             ))
             .OrderBy(x => x.PatientId is null)
-            .ThenBy(
-                x => x.PatientName,
-                StringComparer.Create(CultureInfo.GetCultureInfo("pt-PT"), ignoreCase: false)
-            )
+            .ThenBy(x => x.PatientName, StringComparer.Create(CultureInfo.GetCultureInfo("pt-PT"), false))
             .ThenBy(x => x.PatientId)
             .ToList();
 
@@ -121,11 +123,13 @@ public static class DailySummaryCalculator
             anonymous ??= new ClientBucket(AnonymousClient);
             return anonymous;
         }
+
         if (!clients.TryGetValue(id, out var bucket))
         {
             bucket = new ClientBucket(patientName ?? AnonymousClient);
             clients[id] = bucket;
         }
+
         return bucket;
     }
 

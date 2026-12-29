@@ -445,7 +445,7 @@ public sealed class PublicNewsAndPausedPageHttpTests
             true,
             false,
             true,
-            pagePublished: true
+            true
         );
         var newer = new PublicNewsItem(
             Guid.NewGuid(),
@@ -489,8 +489,8 @@ public sealed class PublicNewsAndPausedPageHttpTests
                         ),
                     ],
                     [],
-                    BookingEnabled: false,
-                    News: [newer, older]
+                    false,
+                    [newer, older]
                 )
             );
         booking
@@ -510,6 +510,11 @@ public sealed class PublicNewsAndPausedPageHttpTests
             ]);
         booking
             .Setup(x =>
+                x.GetVisiblePublicPhotoAsync(root.ClinicId, practitionerId, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(new byte[] { 137, 80, 78, 71 });
+        booking
+            .Setup(x =>
                 x.ListPortalRequestsAsync(
                     target,
                     "portal-user",
@@ -522,7 +527,7 @@ public sealed class PublicNewsAndPausedPageHttpTests
                 new PortalBookingRequests(
                     "Europe/Lisbon",
                     [
-                        new(
+                        new PortalBookingRequest(
                             Guid.NewGuid(),
                             DateTimeOffset.UtcNow,
                             "Consulta",
@@ -571,7 +576,11 @@ public sealed class PublicNewsAndPausedPageHttpTests
             })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
 
         // 1. Public home works when paused + published, shows news, sets bookingPaused=true & bookingAvailable=false
@@ -692,8 +701,9 @@ public sealed class PublicNewsAndPausedPageHttpTests
         bool licensed = true,
         Mock<IOnlineBookingRepository>? booking = null,
         TimeProvider? clock = null
-    ) =>
-        root.WithWebHostBuilder(builder =>
+    )
+    {
+        return root.WithWebHostBuilder(builder =>
             builder.ConfigureTestServices(services =>
             {
                 if (news is not null)
@@ -701,16 +711,19 @@ public sealed class PublicNewsAndPausedPageHttpTests
                     services.RemoveAll<IPublicNewsRepository>();
                     services.AddSingleton(news.Object);
                 }
+
                 if (booking is not null)
                 {
                     services.RemoveAll<IOnlineBookingRepository>();
                     services.AddSingleton(booking.Object);
                 }
+
                 if (clock is not null)
                 {
                     services.RemoveAll<TimeProvider>();
                     services.AddSingleton(clock);
                 }
+
                 var rights = new Mock<IEstablishmentAccessService>();
                 rights
                     .Setup(x =>
@@ -719,7 +732,7 @@ public sealed class PublicNewsAndPausedPageHttpTests
                     .ReturnsAsync(
                         new EstablishmentAccessResult(
                             EstablishmentAccessStatus.Authorized,
-                            new(
+                            new EstablishmentExecutionContext(
                                 root.ClinicId,
                                 root.ClinicId,
                                 "actor",
@@ -734,11 +747,16 @@ public sealed class PublicNewsAndPausedPageHttpTests
                 services.AddSingleton(rights.Object);
             })
         );
+    }
 
     private static HttpClient Client(WebApplicationFactory<Program> factory, string role = "Admin")
     {
         var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Test-Role", role);
         return client;
@@ -761,7 +779,10 @@ public sealed class PublicNewsAndPausedPageHttpTests
     {
         public DateTimeOffset Now { get; set; } = now;
 
-        public override DateTimeOffset GetUtcNow() => Now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return Now;
+        }
     }
 
     private sealed class NoSession(
@@ -770,7 +791,9 @@ public sealed class PublicNewsAndPausedPageHttpTests
         UrlEncoder encoder
     ) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
-            Task.FromResult(AuthenticateResult.NoResult());
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            return Task.FromResult(AuthenticateResult.NoResult());
+        }
     }
 }

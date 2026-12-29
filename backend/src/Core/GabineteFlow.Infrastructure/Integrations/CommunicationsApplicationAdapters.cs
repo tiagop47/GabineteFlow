@@ -12,7 +12,11 @@ internal sealed class CommunicationHealthReaderAdapter(ICommunicationsService co
     )
     {
         var health = await communications.GetHealthAsync(clinicId, ct);
-        return new(health.FailedLast24Hours, health.OverdueMessages, health.UnknownMessages);
+        return new CommunicationAttentionCounts(
+            health.FailedLast24Hours,
+            health.OverdueMessages,
+            health.UnknownMessages
+        );
     }
 }
 
@@ -23,7 +27,10 @@ internal sealed class PatientContactPreferencesAdapter(IRecipientPreferencesServ
         Guid organizationId,
         Guid patientId,
         CancellationToken ct
-    ) => Map(await preferences.GetAsync(organizationId, patientId, ct));
+    )
+    {
+        return Map(await preferences.GetAsync(organizationId, patientId, ct));
+    }
 
     public async Task<PatientContactPreferencesView> UpdateAsync(
         Guid clinicId,
@@ -32,8 +39,9 @@ internal sealed class PatientContactPreferencesAdapter(IRecipientPreferencesServ
         Guid patientId,
         UpdatePatientContactPreferencesRequest request,
         CancellationToken ct
-    ) =>
-        Map(
+    )
+    {
+        return Map(
             await preferences.UpdateAsync(
                 clinicId,
                 actorId,
@@ -50,9 +58,11 @@ internal sealed class PatientContactPreferencesAdapter(IRecipientPreferencesServ
                 ct
             )
         );
+    }
 
-    private static PatientContactPreferencesView Map(PatientCommunicationPreferences value) =>
-        new(
+    private static PatientContactPreferencesView Map(PatientCommunicationPreferences value)
+    {
+        return new PatientContactPreferencesView(
             value.TransactionalSmsAllowed,
             value.TransactionalEmailAllowed,
             value.PromotionalSmsConsent,
@@ -62,4 +72,5 @@ internal sealed class PatientContactPreferencesAdapter(IRecipientPreferencesServ
             value.Version,
             value.BirthdaySmsAllowed
         );
+    }
 }

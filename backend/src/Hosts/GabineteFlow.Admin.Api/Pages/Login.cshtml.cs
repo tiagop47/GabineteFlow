@@ -3,11 +3,12 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace GabineteFlow.Admin.Api.Pages;
 
 [AllowAnonymous]
-[Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("admin-login")]
+[EnableRateLimiting("admin-login")]
 public sealed class LoginModel(PlatformOwnerCredentials credentials) : PageModel
 {
     [BindProperty]

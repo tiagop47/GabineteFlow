@@ -1,6 +1,8 @@
+using GabineteFlow.Domain.Exceptions;
+
 namespace GabineteFlow.Domain.Entities;
 
-public sealed class Clinic
+public sealed class Clinic : INonDeletableEntity
 {
     private Clinic() { }
 
@@ -20,9 +22,10 @@ public sealed class Clinic
     public void UpdateTicketWidth(int widthMm)
     {
         if (widthMm is < 40 or > 210)
-            throw new GabineteFlow.Domain.Exceptions.DomainException(
-                "A largura do talão deve estar entre 40 e 210 mm."
-            );
+        {
+            throw new DomainException("A largura do talão deve estar entre 40 e 210 mm.");
+        }
+
         TicketWidthMm = widthMm;
         Version++;
     }

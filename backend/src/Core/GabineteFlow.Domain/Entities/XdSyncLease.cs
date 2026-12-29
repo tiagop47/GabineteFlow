@@ -1,8 +1,8 @@
 namespace GabineteFlow.Domain.Entities;
 
 /// <summary>
-/// Cooperative distributed lease for XD customer/contact syncs per (OrganizationId, ConnectionId).
-/// Held without keeping a database transaction or connection open across external XD MySQL calls.
+///     Cooperative distributed lease for XD customer/contact syncs per (OrganizationId, ConnectionId).
+///     Held without keeping a database transaction or connection open across external XD MySQL calls.
 /// </summary>
 public sealed class XdSyncLease
 {
@@ -34,5 +34,8 @@ public sealed class XdSyncLease
         ExpiresAt = expiresAt.ToUniversalTime();
     }
 
-    public void Release(DateTimeOffset at) => ExpiresAt = at.ToUniversalTime();
+    public void Release(DateTimeOffset at)
+    {
+        ExpiresAt = at.ToUniversalTime();
+    }
 }

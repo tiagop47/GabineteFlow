@@ -14,12 +14,22 @@ public sealed class ReviewRegressionTests
     private readonly Mock<IClinicRepository> store = new();
     private readonly Mock<IXdIntegrationService> xd = new();
 
-    private ClinicApplication Service(DateTimeOffset now) =>
-        new(store.Object, Mock.Of<IXdCustomerLinkRepository>(), xd.Object, new Clock(now));
+    private ClinicApplication Service(DateTimeOffset now)
+    {
+        return new ClinicApplication(
+            store.Object,
+            Mock.Of<IXdCustomerLinkRepository>(),
+            xd.Object,
+            new Clock(now)
+        );
+    }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 
     [Theory]
@@ -31,8 +41,23 @@ public sealed class ReviewRegressionTests
     {
         var now = DateTimeOffset.Parse("2026-10-22T12:00:00Z");
         SetupWorkspace();
-        CashMovementView Movement(CashMovementType type, PaymentMethod payment, decimal amount) =>
-            new(Guid.NewGuid(), null, null, null, type, payment, amount, "Review", now, "review");
+
+        CashMovementView Movement(CashMovementType type, PaymentMethod payment, decimal amount)
+        {
+            return new CashMovementView(
+                Guid.NewGuid(),
+                null,
+                null,
+                null,
+                type,
+                payment,
+                amount,
+                "Review",
+                now,
+                "review"
+            );
+        }
+
         store
             .Setup(x =>
                 x.ListCashMovementsAsync(
@@ -70,8 +95,10 @@ public sealed class ReviewRegressionTests
         var now = DateTimeOffset.Parse("2026-10-22T12:00:00Z");
         var day = new DateOnly(2026, 10, 22);
         SetupWorkspace();
-        CashMovementView Income(decimal amount, FiscalChannel channel) =>
-            new(
+
+        CashMovementView Income(decimal amount, FiscalChannel channel)
+        {
+            return new CashMovementView(
                 Guid.NewGuid(),
                 null,
                 null,
@@ -84,6 +111,8 @@ public sealed class ReviewRegressionTests
                 "test",
                 FiscalChannel: channel
             );
+        }
+
         store
             .Setup(x =>
                 x.ListCashMovementsAsync(
@@ -102,7 +131,7 @@ public sealed class ReviewRegressionTests
             ]);
         xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(verified);
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
-        xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync([new("Cartão", 30m)]);
+        xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync([new XdMethodTotal("Cartão", 30m)]);
         xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default)).ReturnsAsync([]);
 
         var result = await Service(now).GetCashReconciliationAsync(clinic, "2026-10-22", default);
@@ -110,9 +139,13 @@ public sealed class ReviewRegressionTests
         Assert.Equal(180m, result.GabineteSummary.TotalIncome);
         Assert.Equal(verified, result.XdConnected);
         if (verified)
+        {
             Assert.Equal(0m, result.Difference);
+        }
         else
+        {
             Assert.StartsWith("Reconciliação indisponível", Assert.Single(result.Discrepancies));
+        }
     }
 
     [Fact]
@@ -121,8 +154,10 @@ public sealed class ReviewRegressionTests
         var now = DateTimeOffset.Parse("2026-10-22T12:00:00Z");
         var day = new DateOnly(2026, 10, 22);
         SetupWorkspace();
-        CashMovementView Income(decimal amount, FiscalChannel channel) =>
-            new(
+
+        CashMovementView Income(decimal amount, FiscalChannel channel)
+        {
+            return new CashMovementView(
                 Guid.NewGuid(),
                 null,
                 null,
@@ -135,6 +170,8 @@ public sealed class ReviewRegressionTests
                 "test",
                 FiscalChannel: channel
             );
+        }
+
         store
             .Setup(x =>
                 x.ListCashMovementsAsync(
@@ -149,7 +186,7 @@ public sealed class ReviewRegressionTests
         // The XD adapter cannot verify its scope, which must not matter without app-issued invoices.
         xd.SetupGet(x => x.HasVerifiedReconciliationScope).Returns(false);
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, Documents: true));
-        xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync([new("Cartão", 80m)]);
+        xd.Setup(x => x.GetDailyTotalsAsync(day, default)).ReturnsAsync([new XdMethodTotal("Cartão", 80m)]);
         xd.Setup(x => x.GetDailyTotalsByEmployeeAsync(day, default)).ReturnsAsync([]);
 
         var result = await Service(now).GetCashReconciliationAsync(clinic, "2026-10-22", default);
@@ -207,8 +244,10 @@ public sealed class ReviewRegressionTests
         SetupWorkspace(zone);
         var day = DateOnly.ParseExact(expectedDay, "yyyy-MM-dd");
         var start = DateTimeOffset.Parse(expectedStart);
-        CashMovementView Income(decimal amount, DateTimeOffset at) =>
-            new(
+
+        CashMovementView Income(decimal amount, DateTimeOffset at)
+        {
+            return new CashMovementView(
                 Guid.NewGuid(),
                 null,
                 null,
@@ -220,6 +259,8 @@ public sealed class ReviewRegressionTests
                 at,
                 "test"
             );
+        }
+
         var movements = new[]
         {
             Income(100m, start.AddMinutes(-30)),
@@ -313,8 +354,10 @@ public sealed class ReviewRegressionTests
         );
     }
 
-    private void SetupWorkspace(string zone = "Europe/Lisbon") =>
+    private void SetupWorkspace(string zone = "Europe/Lisbon")
+    {
         store
             .Setup(x => x.GetWorkspaceAsync(clinic, default))
             .ReturnsAsync(new WorkspaceView(clinic, "Review", zone));
+    }
 }

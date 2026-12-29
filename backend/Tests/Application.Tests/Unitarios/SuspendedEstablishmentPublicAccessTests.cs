@@ -4,6 +4,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
+using GabineteFlow.Scheduling.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 
@@ -20,28 +21,49 @@ public sealed class SuspendedEstablishmentPublicAccessTests
     private static readonly Guid ServiceId = Guid.NewGuid();
     private const string Slug = "gabinete";
 
+    private static OnlineBookingService CreateOnlineBooking(
+        IOnlineBookingRepository booking,
+        IClinicRepository store,
+        ISlotRepository slots,
+        TimeProvider clock
+    ) =>
+        new(
+            new OnlineBookingConfigurationService(booking, store),
+            new OnlineBookingRequestsService(
+                booking,
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            ),
+            new OnlineBookingPortalRequestsService(booking, clock),
+            new OnlineBookingPublicCatalogService(
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            )
+        );
+
     private static PublicBookingApplicationService Service(
         Mock<IOnlineBookingRepository> booking,
         Mock<IPublicStoreDirectory> stores,
         Mock<IOrganizationModules> modules
     )
     {
-        var photoStore = new Mock<IOnlineBookingPhotoRepository>();
-        var photo = new OnlineBookingPhoto(Clinic, Subject);
-        photo.Update([1], true);
-        photoStore.Setup(x => x.GetAsync(Clinic, Subject, It.IsAny<CancellationToken>())).ReturnsAsync(photo);
-        var photos = new OnlineBookingPhotoService(photoStore.Object);
-        var online = new OnlineBookingService(
+        var online = CreateOnlineBooking(
             booking.Object,
             new Mock<IClinicRepository>().Object,
             new Mock<ISlotRepository>().Object,
             TimeProvider.System
         );
-        return new(
+        return new PublicBookingApplicationService(
+            booking.Object,
             booking.Object,
             modules.Object,
             online,
-            photos,
             stores.Object,
             NullLogger<PublicBookingApplicationService>.Instance
         );
@@ -86,16 +108,19 @@ public sealed class SuspendedEstablishmentPublicAccessTests
             .Setup(x =>
                 x.ListServicesAsync(Clinic, It.IsAny<IReadOnlyList<Guid>>(), It.IsAny<CancellationToken>())
             )
-            .ReturnsAsync([new(ServiceId, "Consulta", 30)]);
+            .ReturnsAsync([new PublicService(ServiceId, "Consulta", 30)]);
         booking
             .Setup(x => x.ListBookablePractitionersAsync(Clinic, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new(Subject, "Profissional", "/photo")]);
+            .ReturnsAsync([new PublicPractitioner(Subject, "Profissional", "/photo")]);
         booking
             .Setup(x => x.ListPublishedEquipmentForBookingAsync(Clinic, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         booking
             .Setup(x => x.ListPublishedEquipmentStateAsync(Clinic, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
+        booking
+            .Setup(x => x.GetVisiblePublicPhotoAsync(Clinic, Subject, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new byte[] { 1 });
         booking
             .Setup(x => x.GetEnabledHomeAsync(Clinic, Slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PublicHomeContent("Gabinete", "UTC", "Apresentação", null, [], [], []));
@@ -111,7 +136,7 @@ public sealed class SuspendedEstablishmentPublicAccessTests
         Func<PublicBookingApplicationService, Task> read
     )
     {
-        var (_, _, _, activeService) = Harness(active: true);
+        var (_, _, _, activeService) = Harness(true);
         await read(activeService);
         var (_, _, _, service) = Harness();
         await Assert.ThrowsAsync<NotFoundException>(() => read(service));
@@ -119,7 +144,7 @@ public sealed class SuspendedEstablishmentPublicAccessTests
 
     public static TheoryData<Func<PublicBookingApplicationService, Task>> PublicReads()
     {
-        return new()
+        return new TheoryData<Func<PublicBookingApplicationService, Task>>
         {
             s => s.GetPageAsync(Slug, CancellationToken.None),
             s => s.GetHomeAsync(Slug, CancellationToken.None),

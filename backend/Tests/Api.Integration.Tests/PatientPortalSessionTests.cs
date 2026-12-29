@@ -9,6 +9,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -93,7 +94,15 @@ public sealed class PatientPortalSessionTests
         var target = new PublicBookingTarget(root.ClinicId, root.ClinicId) { ClinicName = "Clínica Exemplo" };
         var requests = new PortalBookingRequests(
             "Europe/Lisbon",
-            [new(Guid.NewGuid(), DateTimeOffset.UtcNow, "Avaliação", "Ana", PortalBookingStatus.Pending)],
+            [
+                new PortalBookingRequest(
+                    Guid.NewGuid(),
+                    DateTimeOffset.UtcNow,
+                    "Avaliação",
+                    "Ana",
+                    PortalBookingStatus.Pending
+                ),
+            ],
             false
         );
         booking
@@ -181,7 +190,10 @@ public sealed class PatientPortalSessionTests
                 (Guid clinicId, string token, CancellationToken ct) =>
                 {
                     if (used || token != tokenFromEmail)
+                    {
                         return null;
+                    }
+
                     used = true;
                     return new PatientPortalCredential("account", "stamp");
                 }
@@ -204,7 +216,11 @@ public sealed class PatientPortalSessionTests
                 })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         const string portal = "/api/patient-portal/session/gabinete";
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(portal)).StatusCode);
@@ -287,7 +303,9 @@ public sealed class PatientPortalSessionTests
             (await client.PostAsync("/api/patient-portal/session/logout", null)).StatusCode
         );
         if (revoke)
+        {
             identity.Setup(x => x.IsCurrentAsync(root.ClinicId, "account", "stamp")).ReturnsAsync(false);
+        }
         else
         {
             client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", token);
@@ -296,6 +314,7 @@ public sealed class PatientPortalSessionTests
                 (await client.PostAsync("/api/patient-portal/session/logout", null)).StatusCode
             );
         }
+
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(portal)).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(portal + "/requests")).StatusCode);
 
@@ -320,7 +339,10 @@ public sealed class PatientPortalSessionTests
             };
             message.Headers.Add("Idempotency-Key", "portal-test");
             if (csrfToken.Length > 0)
+            {
                 message.Headers.Add("X-CSRF-TOKEN", csrfToken);
+            }
+
             return await client.SendAsync(message);
         }
     }
@@ -381,7 +403,11 @@ public sealed class PatientPortalSessionTests
                 })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
@@ -447,7 +473,11 @@ public sealed class PatientPortalSessionTests
                 })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
@@ -502,7 +532,9 @@ public sealed class PatientPortalSessionTests
                 {
                     tokenFromEmail = link.Fragment["#link=".Length..];
                     if (tokenFromEmail.Contains('&'))
+                    {
                         tokenFromEmail = tokenFromEmail[..tokenFromEmail.IndexOf('&')];
+                    }
                 }
             )
             .ReturnsAsync(true);
@@ -517,7 +549,10 @@ public sealed class PatientPortalSessionTests
                 (Guid clinicId, string token, CancellationToken ct) =>
                 {
                     if (used || token != tokenFromEmail)
+                    {
                         return null;
+                    }
+
                     used = true;
                     return new PatientPortalCredential("account", "stamp", email);
                 }
@@ -541,7 +576,11 @@ public sealed class PatientPortalSessionTests
                 })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
@@ -611,7 +650,9 @@ public sealed class PatientPortalSessionTests
                 {
                     tokenFromEmail = link.Fragment["#link=".Length..];
                     if (tokenFromEmail.Contains('&'))
+                    {
                         tokenFromEmail = tokenFromEmail[..tokenFromEmail.IndexOf('&')];
+                    }
                 }
             )
             .ReturnsAsync(true);
@@ -626,7 +667,10 @@ public sealed class PatientPortalSessionTests
                 (Guid clinicId, string token, CancellationToken ct) =>
                 {
                     if (used || token != tokenFromEmail)
+                    {
                         return null;
+                    }
+
                     used = true;
                     return new PatientPortalCredential("account", "stamp", email);
                 }
@@ -650,7 +694,11 @@ public sealed class PatientPortalSessionTests
                 })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);
@@ -731,7 +779,11 @@ public sealed class PatientPortalSessionTests
             })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
 
         // Missing CSRF -> 400
@@ -845,7 +897,9 @@ public sealed class PatientPortalSessionTests
                 {
                     tokenFromEmail = link.Fragment["#link=".Length..];
                     if (tokenFromEmail.Contains('&'))
+                    {
                         tokenFromEmail = tokenFromEmail[..tokenFromEmail.IndexOf('&')];
+                    }
                 }
             )
             .ReturnsAsync(true);
@@ -860,7 +914,10 @@ public sealed class PatientPortalSessionTests
                 (Guid clinicId, string token, CancellationToken ct) =>
                 {
                     if (used || token != tokenFromEmail)
+                    {
                         return null;
+                    }
+
                     used = true;
                     return new PatientPortalCredential("account", "stamp", email);
                 }
@@ -888,7 +945,11 @@ public sealed class PatientPortalSessionTests
                 })
         );
         using var client = factory.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         if (withStaff)
         {
@@ -909,6 +970,7 @@ public sealed class PatientPortalSessionTests
                 $"{options.Cookie.Name}={options.TicketDataFormat.Protect(ticket)}"
             );
         }
+
         var csrf = await client.GetFromJsonAsync<CsrfTokenView>("/api/auth/csrf");
         Assert.Equal(withStaff ? "staff-account" : null, csrf!.UserId);
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", csrf!.Token);

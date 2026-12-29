@@ -42,8 +42,10 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) =>
-        SaveChangesAsync(true, cancellationToken);
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        return SaveChangesAsync(true, cancellationToken);
+    }
 
     public override Task<int> SaveChangesAsync(
         bool acceptAllChangesOnSuccess,
@@ -61,22 +63,28 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
             if (
                 entry.Entity is SubscriptionModule module
                 && module.Active
-                && (entry.State is EntityState.Added or EntityState.Modified)
+                && entry.State is EntityState.Added or EntityState.Modified
                 && (
-                    module.Scope != GabineteFlow.Admin.Domain.Enums.ModuleScope.Organization
+                    module.Scope != Domain.Enums.ModuleScope.Organization
                     || module.EstablishmentId is not null
                 )
             )
-                throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+            {
+                throw new Domain.Exceptions.AdminDomainException(
                     "Os módulos ativos só podem pertencer à organização inteira."
                 );
+            }
+
             if (
                 entry.Entity is CommercialAuditEntry
                 && entry.State is EntityState.Modified or EntityState.Deleted
             )
-                throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+            {
+                throw new Domain.Exceptions.AdminDomainException(
                     "A auditoria é imutável: não pode ser alterada nem eliminada."
                 );
+            }
+
             // Current integration mappings are replaced explicitly; their previous values
             // are retained in commercial audit by the application service in the same transaction.
             if (
@@ -84,13 +92,18 @@ public sealed class AdminDbContext(DbContextOptions<AdminDbContext> options) : D
                 && entry.Entity is not EstablishmentIntegration
                 && entry.Entity is not PlatformError
             )
-                throw new GabineteFlow.Admin.Domain.Exceptions.AdminDomainException(
+            {
+                throw new Domain.Exceptions.AdminDomainException(
                     "A eliminação física de registos não é permitida. Desative ou arquive para conservar a rastreabilidade."
                 );
+            }
         }
     }
 
-    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.AddRowLocking();
+    protected override void OnConfiguring(DbContextOptionsBuilder options)
+    {
+        options.AddRowLocking();
+    }
 
     protected override void OnModelCreating(ModelBuilder model)
     {

@@ -84,7 +84,9 @@ public sealed class IntegrationSecretProtectionTests
         finally
         {
             if (Directory.Exists(directory))
-                Directory.Delete(directory, recursive: true);
+            {
+                Directory.Delete(directory, true);
+            }
         }
     }
 

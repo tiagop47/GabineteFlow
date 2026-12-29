@@ -39,6 +39,7 @@ internal sealed class OutboxMessage : ClinicEntity
 
     /// <summary>"transactional" or "promotional": consent rules differ.</summary>
     public string Purpose { get; private set; } = "transactional";
+
     public Guid? AppointmentId { get; private set; }
     public Guid? BirthdayPatientId { get; private set; }
     public Guid? BirthdayConnectionId { get; private set; }
@@ -47,11 +48,13 @@ internal sealed class OutboxMessage : ClinicEntity
     /// <summary>Start of the appointment the content was written for; a message of an older time never leaves.
     /// Null for messages planned before this was recorded.</summary>
     public DateTimeOffset? AppointmentStartsAt { get; private set; }
+
     public Guid? TemplateId { get; private set; }
 
     /// <summary>Estimated SMS segments (0 for email or not estimated); the processor estimates again before
     /// reserving credits, so a stale value is never billed.</summary>
     public int Segments { get; private set; }
+
     public OutboxMessageStatus Status { get; private set; }
     public bool? SubmissionStarted { get; private set; }
     public bool? AnySubmissionStarted { get; private set; }
@@ -101,21 +104,40 @@ internal sealed class OutboxMessage : ClinicEntity
         Rules.Identifier(organizationId, "Organização");
 
         if (string.IsNullOrWhiteSpace(channel))
+        {
             throw new DomainException("Canal de comunicação obrigatório.");
+        }
+
         if (string.IsNullOrWhiteSpace(recipient))
+        {
             throw new DomainException("Destinatário obrigatório.");
+        }
+
         if (string.IsNullOrWhiteSpace(content))
+        {
             throw new DomainException("Conteúdo da mensagem obrigatório.");
+        }
+
         if (string.IsNullOrWhiteSpace(eventKey))
+        {
             throw new DomainException("Chave de evento obrigatória.");
+        }
 
         var normalizedChannel = channel.Trim().ToLowerInvariant();
         if (normalizedChannel is not ("sms" or "email"))
+        {
             throw new DomainException("Canal de comunicação deve ser 'sms' ou 'email'.");
+        }
+
         if (purpose is not ("transactional" or "promotional"))
+        {
             throw new DomainException("Finalidade da comunicação inválida.");
+        }
+
         if (segments < 0)
+        {
             throw new DomainException("Número de segmentos SMS inválido.");
+        }
 
         var now = (createdAt ?? DateTimeOffset.UtcNow).ToUniversalTime();
         return new OutboxMessage(clinicId)
@@ -204,7 +226,10 @@ internal sealed class OutboxMessage : ClinicEntity
     public void Postpone(DateTimeOffset until)
     {
         if (Status != OutboxMessageStatus.Processing)
+        {
             return;
+        }
+
         Status = OutboxMessageStatus.Pending;
         NextAttemptAt = until;
     }
@@ -214,24 +239,34 @@ internal sealed class OutboxMessage : ClinicEntity
     public void RedirectTo(string recipient)
     {
         if (Status == OutboxMessageStatus.Processing)
+        {
             Recipient = recipient;
+        }
     }
 
     /// <summary>Why a message is still waiting, without counting an attempt.</summary>
-    public void Note(string reason) => LastError = Error(reason);
+    public void Note(string reason)
+    {
+        LastError = Error(reason);
+    }
 
     /// <summary>Spaces out reconciliation queries of a message whose outcome is still unknown.</summary>
     public void AwaitReconciliation(DateTimeOffset next)
     {
         if (Status == OutboxMessageStatus.Unknown)
+        {
             NextAttemptAt = next;
+        }
     }
 
     /// <summary>Withdraws a message nobody tried to send yet. Sent or in-flight messages are not touched.</summary>
     public bool Cancel(string reason)
     {
         if (Status != OutboxMessageStatus.Pending)
+        {
             return false;
+        }
+
         Status = OutboxMessageStatus.Cancelled;
         LastError = Error(reason);
         return true;
@@ -244,8 +279,10 @@ internal sealed class OutboxMessage : ClinicEntity
         AttemptCount++;
         LastError = Error(error);
         if (provenRetryAt is not null && MaxAttempts < int.MaxValue)
-            // Preserve the remaining budget for failures other than proven non-submission.
+        // Preserve the remaining budget for failures other than proven non-submission.
+        {
             MaxAttempts++;
+        }
 
         if (AttemptCount >= MaxAttempts && provenRetryAt is null)
         {
@@ -265,8 +302,10 @@ internal sealed class OutboxMessage : ClinicEntity
         }
     }
 
-    private static string Error(string error) =>
-        string.IsNullOrWhiteSpace(error)
+    private static string Error(string error)
+    {
+        return string.IsNullOrWhiteSpace(error)
             ? "Erro desconhecido no envio."
             : error.Trim()[..Math.Min(error.Trim().Length, 2000)];
+    }
 }

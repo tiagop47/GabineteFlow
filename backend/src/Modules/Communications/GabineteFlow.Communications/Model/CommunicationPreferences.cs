@@ -42,7 +42,10 @@ internal sealed class CommunicationPreferences
             !patientActive
             && (transactionalSms || transactionalEmail || promotionalSms || promotionalEmail || birthdaySms)
         )
+        {
             throw new DomainException("Não é possível autorizar comunicações para um paciente inativo.");
+        }
+
         TransactionalSmsAllowed = transactionalSms;
         TransactionalEmailAllowed = transactionalEmail;
         PromotionalSmsConsent = promotionalSms;
@@ -54,6 +57,8 @@ internal sealed class CommunicationPreferences
     }
 
     /// <summary>Erasure or opposition: every authorization withdrawn.</summary>
-    public void WithdrawAll(DateTimeOffset at, string actorId) =>
+    public void WithdrawAll(DateTimeOffset at, string actorId)
+    {
         Change(false, false, false, false, false, true, at, actorId);
+    }
 }

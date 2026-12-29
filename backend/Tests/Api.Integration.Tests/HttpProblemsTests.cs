@@ -155,14 +155,19 @@ public sealed class HttpProblemsProbeController : ControllerBase
     public sealed record BindingProbe(Guid Id);
 
     [HttpPost]
-    public IActionResult Bind(BindingProbe request) => Ok(request);
+    public IActionResult Bind(BindingProbe request)
+    {
+        return Ok(request);
+    }
 
     [HttpGet]
-    public IActionResult Deny() =>
-        new ObjectResult(new ProblemDetails { Status = 403, Title = "Acesso recusado." })
+    public IActionResult Deny()
+    {
+        return new ObjectResult(new ProblemDetails { Status = 403, Title = "Acesso recusado." })
         {
             StatusCode = 403,
         };
+    }
 }
 
 [ApiController]
@@ -171,12 +176,17 @@ public sealed class ThrowingWarmupProbeController : ControllerBase
 {
     public sealed record ThrowingRecord(string? Name) : IValidatableObject
     {
-        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
             throw new InvalidOperationException("sensitive-warmup-text");
+        }
     }
 
     [HttpPost]
-    public IActionResult Submit(ThrowingRecord request) => Ok(request);
+    public IActionResult Submit(ThrowingRecord request)
+    {
+        return Ok(request);
+    }
 }
 
 file sealed class CapturingLoggerFactory(List<(LogLevel Level, Exception? Exception, string Message)> logs)
@@ -184,7 +194,10 @@ file sealed class CapturingLoggerFactory(List<(LogLevel Level, Exception? Except
 {
     public void AddProvider(ILoggerProvider provider) { }
 
-    public ILogger CreateLogger(string categoryName) => new CapturingLogger(logs);
+    public ILogger CreateLogger(string categoryName)
+    {
+        return new CapturingLogger(logs);
+    }
 
     public void Dispose() { }
 
@@ -192,9 +205,15 @@ file sealed class CapturingLoggerFactory(List<(LogLevel Level, Exception? Except
         : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
+            where TState : notnull
+        {
+            return null;
+        }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
 
         public void Log<TState>(
             LogLevel logLevel,
@@ -202,6 +221,9 @@ file sealed class CapturingLoggerFactory(List<(LogLevel Level, Exception? Except
             TState state,
             Exception? exception,
             Func<TState, Exception?, string> formatter
-        ) => logs.Add((logLevel, exception, formatter(state, exception)));
+        )
+        {
+            logs.Add((logLevel, exception, formatter(state, exception)));
+        }
     }
 }

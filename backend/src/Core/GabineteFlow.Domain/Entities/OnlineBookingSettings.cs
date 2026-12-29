@@ -3,8 +3,10 @@ using GabineteFlow.Domain.Exceptions;
 
 namespace GabineteFlow.Domain.Entities;
 
-/// <summary>Public booking page of one clinic (module OnlineBooking). Requests enter the agenda holding their
-/// slot and wait for the reception to accept them.</summary>
+/// <summary>
+///     Public booking page of one clinic (module OnlineBooking). Requests enter the agenda holding their
+///     slot and wait for the reception to accept them.
+/// </summary>
 public sealed partial class OnlineBookingSettings
 {
     public const int PrivacyNoticeMaxLength = 6000;
@@ -22,6 +24,7 @@ public sealed partial class OnlineBookingSettings
 
     /// <summary>Public address segment: /marcar/{slug}. Unique across all clinics.</summary>
     public string Slug { get; private set; } = "";
+
     public int MinNoticeHours { get; private set; } = 12;
     public int MaxDaysAhead { get; private set; } = 30;
     public List<Guid> ServiceIds { get; private set; } = [];
@@ -30,6 +33,7 @@ public sealed partial class OnlineBookingSettings
 
     /// <summary>Article-9 clinical pre-intake in the patient portal. Requires a saved privacy notice.</summary>
     public bool PreIntakeEnabled { get; private set; }
+
     public int Version { get; private set; } = 1;
 
     public void Update(
@@ -44,27 +48,51 @@ public sealed partial class OnlineBookingSettings
     )
     {
         if (minNoticeHours is < 0 or > 168)
+        {
             throw new DomainException("Antecedência mínima: entre 0 e 168 horas.");
+        }
+
         if (maxDaysAhead is < 1 or > 180)
+        {
             throw new DomainException("Marcação até: entre 1 e 180 dias.");
+        }
+
         var services = serviceIds.Where(id => id != Guid.Empty).Distinct().ToList();
         if (services.Count > 100)
+        {
             throw new DomainException("Máximo de 100 serviços online.");
+        }
+
         if (enabled && services.Count == 0)
+        {
             throw new DomainException("Escolha pelo menos um serviço para marcação online.");
+        }
+
         var text = intro?.Trim();
         if (text?.Length > 300)
+        {
             throw new DomainException("Mensagem de apresentação: máximo 300 caracteres.");
+        }
+
         var notice = privacyNotice?.Trim();
         if (notice?.Length > PrivacyNoticeMaxLength)
+        {
             throw new DomainException($"Aviso de privacidade: máximo {PrivacyNoticeMaxLength} caracteres.");
+        }
+
         if (notice?.Contains('\0') == true)
+        {
             throw new DomainException("O aviso de privacidade contém um carácter inválido.");
+        }
+
         var effectivePreIntakeEnabled = preIntakeEnabled ?? PreIntakeEnabled;
         if (effectivePreIntakeEnabled && string.IsNullOrWhiteSpace(privacyNotice ?? PrivacyNotice))
+        {
             throw new DomainException(
                 "Configure e guarde o Aviso de privacidade antes de ativar a pré-ficha clínica."
             );
+        }
+
         Enabled = enabled;
         Slug = ValidSlug(slug);
         MinNoticeHours = minNoticeHours;
@@ -72,9 +100,15 @@ public sealed partial class OnlineBookingSettings
         ServiceIds = services;
         Intro = string.IsNullOrEmpty(text) ? null : text;
         if (notice is not null)
+        {
             PrivacyNotice = notice.Length == 0 ? null : notice;
+        }
+
         if (preIntakeEnabled.HasValue)
+        {
             PreIntakeEnabled = preIntakeEnabled.Value;
+        }
+
         Version++;
     }
 
@@ -82,9 +116,12 @@ public sealed partial class OnlineBookingSettings
     {
         var slug = value?.Trim().ToLowerInvariant() ?? "";
         if (!SlugPattern().IsMatch(slug))
+        {
             throw new DomainException(
                 "Endereço: 3 a 60 letras minúsculas, números ou hífenes (ex.: clinica-faro)."
             );
+        }
+
         return slug;
     }
 

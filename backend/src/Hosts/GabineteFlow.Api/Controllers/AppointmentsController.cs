@@ -6,6 +6,7 @@ using GabineteFlow.Communications;
 using GabineteFlow.Domain.Commercial;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,7 +21,7 @@ public sealed class AppointmentsController(
     ClinicContext context,
     PatientPrivacyService privacy,
     SessionPacksApplicationService packs,
-    GabineteFlow.Scheduling.Abstractions.AgendaAccessContext? access = null,
+    AgendaAccessContext? access = null,
     AppointmentNotificationOutcome? notificationOutcome = null
 ) : ControllerBase
 {
@@ -30,14 +31,20 @@ public sealed class AppointmentsController(
     public Task<ActionResult<IReadOnlyList<PatientOptionView>>> PatientOptions(
         [FromQuery] string? query,
         CancellationToken ct
-    ) => BuildPatientOptionsAsync(query, ct);
+    )
+    {
+        return BuildPatientOptionsAsync(query, ct);
+    }
 
     [HttpPost("patient-options/search")]
     [EmployeeAccess(EmployeeOperation.SearchPatientOptions)]
     public Task<ActionResult<IReadOnlyList<PatientOptionView>>> SearchPatientOptions(
         [FromBody] SearchPatientOptionsRequest request,
         CancellationToken ct
-    ) => BuildPatientOptionsAsync(request.Query, ct);
+    )
+    {
+        return BuildPatientOptionsAsync(request.Query, ct);
+    }
 
     private async Task<ActionResult<IReadOnlyList<PatientOptionView>>> BuildPatientOptionsAsync(
         string? query,
@@ -45,7 +52,10 @@ public sealed class AppointmentsController(
     )
     {
         if (string.IsNullOrWhiteSpace(query) || query.Trim().Length < 2)
+        {
             return Ok(Array.Empty<PatientOptionView>());
+        }
+
         var patientsResult = await patients.SearchPatientsAsync(context.ClinicId, query, 1, ct);
         return Ok(
             patientsResult
@@ -92,7 +102,10 @@ public sealed class AppointmentsController(
             && ModuleCatalog.IsLicensed(tenant.ActiveModules, ModuleCatalog.XdSync);
         var result = await appointments.GetAppointmentAsync(context.ClinicId, id, canEnrich, ct);
         if (enrich && !canEnrich)
-            result = result with { Xd = new("NotAvailable", null, null) };
+        {
+            result = result with { Xd = new XdEnrichment("NotAvailable", null, null) };
+        }
+
         SetVersion(result.Appointment.Version);
         return access?.OwnAgendaOnly == true
             ? Ok(
@@ -118,8 +131,9 @@ public sealed class AppointmentsController(
         return access?.OwnAgendaOnly == true ? Ok(items.Select(PersonalView).ToArray()) : Ok(items);
     }
 
-    private static PersonalAppointmentView PersonalView(AppointmentView item) =>
-        new(
+    private static PersonalAppointmentView PersonalView(AppointmentView item)
+    {
+        return new PersonalAppointmentView(
             item.Id,
             item.PatientId,
             item.PatientName,
@@ -136,9 +150,12 @@ public sealed class AppointmentsController(
             item.PaymentRecorded,
             item.Notice
         );
+    }
 
-    /// <summary>Clinical pre-intake of one appointment: reception is refused by role, practitioners only for
-    /// their own authorized appointments. Every authorized read is audited; non-submitted states return 204.</summary>
+    /// <summary>
+    ///     Clinical pre-intake of one appointment: reception is refused by role, practitioners only for
+    ///     their own authorized appointments. Every authorized read is audited; non-submitted states return 204.
+    /// </summary>
     [HttpGet("{id:guid}/pre-intake")]
     [Authorize(Roles = "Admin,Practitioner")]
     [EmployeeAccess(EmployeeOperation.OwnPatientsClinical)]
@@ -166,16 +183,19 @@ public sealed class AppointmentsController(
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
 
-    /// <summary>Settles the appointment with one session of a patient pack. Shares the atomic
-    /// PaymentRecorded claim with cash movements and settle-free, so an appointment is billed once.</summary>
+    /// <summary>
+    ///     Settles the appointment with one session of a patient pack. Shares the atomic
+    ///     PaymentRecorded claim with cash movements and settle-free, so an appointment is billed once.
+    /// </summary>
     [HttpPost("{id:guid}/settle-pack")]
     [Authorize(Roles = "Admin,Reception")]
     public async Task<ActionResult<SettleWithPackResponse>> SettlePack(
         Guid id,
         SettleAppointmentWithPackRequest request,
         CancellationToken ct
-    ) =>
-        Ok(
+    )
+    {
+        return Ok(
             await packs.SettleAppointmentWithPackAsync(
                 context,
                 id,
@@ -184,6 +204,7 @@ public sealed class AppointmentsController(
                 ct
             )
         );
+    }
 
     [HttpPost("{id:guid}/attendance")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
@@ -205,8 +226,6 @@ public sealed class AppointmentsController(
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
 
-    public sealed record AttendanceRequest(string State);
-
     [HttpPost("{id:guid}/arrival")]
     [EmployeeAccess(EmployeeOperation.ReceiveClient)]
     public async Task<ActionResult<PersonalAppointmentView>> Arrival(Guid id, CancellationToken ct)
@@ -219,23 +238,31 @@ public sealed class AppointmentsController(
 
     [HttpPost("{id:guid}/confirm")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public Task<ActionResult<AppointmentResponse>> Confirm(Guid id, CancellationToken ct) =>
-        Transition(id, AppointmentStatus.Confirmed, ct);
+    public Task<ActionResult<AppointmentResponse>> Confirm(Guid id, CancellationToken ct)
+    {
+        return Transition(id, AppointmentStatus.Confirmed, ct);
+    }
 
     [HttpPost("{id:guid}/complete")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public Task<ActionResult<AppointmentResponse>> Complete(Guid id, CancellationToken ct) =>
-        Transition(id, AppointmentStatus.Completed, ct);
+    public Task<ActionResult<AppointmentResponse>> Complete(Guid id, CancellationToken ct)
+    {
+        return Transition(id, AppointmentStatus.Completed, ct);
+    }
 
     [HttpPost("{id:guid}/cancel")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public Task<ActionResult<AppointmentResponse>> Cancel(Guid id, CancellationToken ct) =>
-        Transition(id, AppointmentStatus.Cancelled, ct);
+    public Task<ActionResult<AppointmentResponse>> Cancel(Guid id, CancellationToken ct)
+    {
+        return Transition(id, AppointmentStatus.Cancelled, ct);
+    }
 
     [HttpPost("{id:guid}/no-show")]
     [EmployeeAccess(EmployeeOperation.ManageOwn)]
-    public Task<ActionResult<AppointmentResponse>> NoShow(Guid id, CancellationToken ct) =>
-        Transition(id, AppointmentStatus.NoShow, ct);
+    public Task<ActionResult<AppointmentResponse>> NoShow(Guid id, CancellationToken ct)
+    {
+        return Transition(id, AppointmentStatus.NoShow, ct);
+    }
 
     private async Task<ActionResult<AppointmentResponse>> Transition(
         Guid id,
@@ -283,7 +310,10 @@ public sealed class AppointmentsController(
         return access?.OwnAgendaOnly == true ? Ok(PersonalView(result)) : Ok(result);
     }
 
-    private void SetVersion(int version) => Response.Headers.ETag = $"\"{version}\"";
+    private void SetVersion(int version)
+    {
+        Response.Headers.ETag = $"\"{version}\"";
+    }
 
     private int Version()
     {
@@ -295,7 +325,12 @@ public sealed class AppointmentsController(
             || !int.TryParse(value[1..^1], out var version)
             || version < 1
         )
+        {
             throw new DomainException("Envie If-Match com o ETag recebido, por exemplo \"1\".");
+        }
+
         return version;
     }
+
+    public sealed record AttendanceRequest(string State);
 }

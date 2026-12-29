@@ -14,9 +14,12 @@ namespace GabineteFlow.Infrastructure.Repositories;
 public sealed class SalesRepository(
     ApplicationDbContext db,
     TimeProvider clock,
-    FiscalPlanner? fiscalPlanner = null
+    IFiscalPlanner? fiscalPlanner = null,
+    ICallerContextAccessor? caller = null
 ) : ISalesRepository
 {
+    private readonly ClinicOrganizationScope scope = new(db, caller);
+    private Guid? SessionOrganization => scope.SessionOrganization;
     private const int MaxCatalogRows = 5000;
     private const int MaxListedSales = 1000;
     private const string StaleRecord = "O registo foi alterado. Atualize antes de guardar.";
@@ -206,7 +209,14 @@ public sealed class SalesRepository(
     {
         var id = await db
             .Sales.AsNoTracking()
-            .Where(x => x.ClinicId == clinic && x.IdempotencyKey == idempotencyKey)
+            .Where(x =>
+                x.ClinicId == clinic
+                && x.IdempotencyKey == idempotencyKey
+                && (
+                    SessionOrganization == null
+                    || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                )
+            )
             .Select(x => (Guid?)x.Id)
             .SingleOrDefaultAsync(ct);
         return id is null ? null : await GetSaleAsync(clinic, id.Value, ct);
@@ -271,7 +281,7 @@ public sealed class SalesRepository(
         var organization = await OrganizationAsync(context.ClinicId, ct);
         if (sale.PatientId is { } salePatientId)
         {
-            await AvailabilityRepository.LockPatientAsync(db, organization, salePatientId, ct);
+            await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, salePatientId, ct);
             var patientState =
                 await db
                     .Patients.AsNoTracking()
@@ -370,20 +380,24 @@ public sealed class SalesRepository(
         var movementDay = await ClinicDayAsync(context.ClinicId, at, day, ct);
         await CashDayLock.AcquireAsync(db, context.ClinicId, movementDay, ct);
         await EnsureDayOpenAsync(context.ClinicId, movementDay, ct);
+        var organization = await OrganizationAsync(context.ClinicId, ct);
         var sale =
-            await db.Sales.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
-            ?? throw new NotFoundException();
+            await db.Sales.SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == context.ClinicId
+                    && x.Id == id
+                    && (
+                        SessionOrganization == null
+                        || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                    ),
+                ct
+            ) ?? throw new NotFoundException();
         if (sale.PatientId is { } patientId)
         {
             await AvailabilityRepository.LockPatientAsync(db, context.ClinicId, patientId, ct);
             if (
                 await db.Patients.AnyAsync(
-                    x =>
-                        x.Id == patientId
-                        && x.IsAnonymized
-                        && db.ClinicOrganizations.Any(c =>
-                            c.ClinicId == context.ClinicId && c.OrganizationId == x.OrganizationId
-                        ),
+                    x => x.OrganizationId == organization && x.Id == patientId && x.IsAnonymized,
                     ct
                 )
             )
@@ -413,23 +427,32 @@ public sealed class SalesRepository(
                     )
                 );
         }
-        db.CashMovements.Add(
-            CashMovement.Create(
-                context.ClinicId,
-                CashMovementType.Expense,
-                sale.Method,
-                sale.Total,
-                $"Anulação da venda {sale.Reference}",
-                context.ActorId,
-                at,
-                patientId: sale.PatientId,
-                saleId: sale.Id,
-                cashDate: movementDay
+        // The reversal mirrors the channel of the sale's income movement so XD-billed sales net
+        // to zero on the same fiscal channel instead of leaking an unmatched expense.
+        var originalChannel = await db
+            .CashMovements.AsNoTracking()
+            .Where(x =>
+                x.ClinicId == context.ClinicId && x.SaleId == sale.Id && x.Type == CashMovementType.Income
             )
+            .Select(x => (FiscalChannel?)x.FiscalChannel)
+            .FirstOrDefaultAsync(ct);
+        var reversal = CashMovement.Create(
+            context.ClinicId,
+            CashMovementType.Expense,
+            sale.Method,
+            sale.Total,
+            $"Anulação da venda {sale.Reference}",
+            context.ActorId,
+            at,
+            patientId: sale.PatientId,
+            saleId: sale.Id,
+            cashDate: movementDay
         );
+        if (originalChannel is not null)
+            reversal.AssignFiscalChannel(originalChannel.Value);
+        db.CashMovements.Add(reversal);
         if (fiscalPlanner is not null)
         {
-            var organization = await OrganizationAsync(context.ClinicId, ct);
             await fiscalPlanner.RequestSaleVoidAsync(
                 organization,
                 context.ClinicId,
@@ -524,7 +547,16 @@ public sealed class SalesRepository(
         CancellationToken ct
     ) =>
         ProjectSalesAsync(
-            sales.Where(x => x.ClinicId == clinic).OrderByDescending(x => x.CreatedAt).Take(limit),
+            sales
+                .Where(x =>
+                    x.ClinicId == clinic
+                    && (
+                        SessionOrganization == null
+                        || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
+                    )
+                )
+                .OrderByDescending(x => x.CreatedAt)
+                .Take(limit),
             ct
         );
 
@@ -640,12 +672,8 @@ public sealed class SalesRepository(
             throw new NotFoundException();
     }
 
-    private async Task<Guid> OrganizationAsync(Guid clinic, CancellationToken ct) =>
-        await db
-            .ClinicOrganizations.Where(x => x.ClinicId == clinic)
-            .Select(x => (Guid?)x.OrganizationId)
-            .SingleOrDefaultAsync(ct)
-        ?? throw new DomainException("O gabinete não tem organização operacional definida.");
+    private Task<Guid> OrganizationAsync(Guid clinic, CancellationToken ct) =>
+        scope.RequireOrganizationIdAsync(clinic, ct);
 
     private void Audit(ClinicContext context, string action, Guid resource) =>
         db.AuditEntries.Add(new(context.ClinicId, context.ActorId, action, resource, clock.GetUtcNow()));

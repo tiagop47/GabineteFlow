@@ -25,7 +25,9 @@ internal static class AppointmentScheduleLocks
         var practitioner = await LockScheduleResourcesAsync(db, clinic, appointments, operation, ct);
         StaffMember? staff = null;
         if (operation == AppointmentScheduleOperation.ProposeOrAccept)
+        {
             staff = await StaffConcurrency.ResolveAndLockAsync(db, clinic, practitioner, ct);
+        }
 
         // Approval can replace the patient while we wait for the practitioner lock.
         // Anonymization takes the patient lock before writing appointment rows.
@@ -33,7 +35,10 @@ internal static class AppointmentScheduleLocks
         if (operation == AppointmentScheduleOperation.Update)
         {
             if (appointment.Version != expectedVersion)
+            {
                 throw new StaleVersionException();
+            }
+
             staff = await StaffConcurrency.ResolveAndLockAsync(db, appointment, ct);
         }
 
@@ -64,7 +69,9 @@ internal static class AppointmentScheduleLocks
 
         var appointment = await appointments.SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
         if (appointment.Version != expectedVersion)
+        {
             throw new StaleVersionException();
+        }
 
         var changingPractitioner =
             targetPractitionerId is Guid nextId && nextId != appointment.PractitionerId;
@@ -76,7 +83,10 @@ internal static class AppointmentScheduleLocks
 
         var currentStaff = await LoadStaffAsync(db, currentKey, ct);
         if (!changingPractitioner && currentStaff is not null && !appointment.StaffMemberId.HasValue)
+        {
             appointment.AssignStaff(currentStaff.OrganizationId, currentStaff.Id);
+        }
+
         var targetStaff = changingPractitioner ? await LoadStaffAsync(db, targetKey, ct) : null;
 
         await AvailabilityRepository.LockPatientAsync(db, clinic, appointment.PatientId, ct);
@@ -96,6 +106,7 @@ internal static class AppointmentScheduleLocks
             await AvailabilityRepository.LockAsync(db, clinic, first, ct);
             return;
         }
+
         var (low, high) = first.CompareTo(other) < 0 ? (first, other) : (other, first);
         await AvailabilityRepository.LockAsync(db, clinic, low, ct);
         await AvailabilityRepository.LockAsync(db, clinic, high, ct);
@@ -108,7 +119,10 @@ internal static class AppointmentScheduleLocks
     )
     {
         if (appointment.StaffOrganizationId is Guid org && appointment.StaffMemberId is Guid staff)
+        {
             return (org, staff);
+        }
+
         return await ResolvePractitionerStaffKeyAsync(
             db,
             appointment.ClinicId,
@@ -145,15 +159,18 @@ internal static class AppointmentScheduleLocks
                 .OrderBy(x => x.OrganizationId)
                 .ThenBy(x => x.StaffMemberId)
         )
+        {
             await StaffConcurrency.LockAsync(db, key.OrganizationId, key.StaffMemberId, ct);
+        }
     }
 
     private static Task<StaffMember?> LoadStaffAsync(
         ApplicationDbContext db,
         (Guid OrganizationId, Guid StaffMemberId)? key,
         CancellationToken ct
-    ) =>
-        key is { } target
+    )
+    {
+        return key is { } target
             ? db
                 .StaffMembers.AsNoTracking()
                 .SingleOrDefaultAsync(
@@ -161,6 +178,7 @@ internal static class AppointmentScheduleLocks
                     ct
                 )
             : Task.FromResult<StaffMember?>(null);
+    }
 
     internal static async Task<Guid> LockScheduleResourcesAsync(
         ApplicationDbContext db,
@@ -184,9 +202,15 @@ internal static class AppointmentScheduleLocks
         // Global lock order: practitioner -> service -> equipment -> staff -> patient.
         await AvailabilityRepository.LockAsync(db, clinic, resources.PractitionerId, ct);
         if (operation == AppointmentScheduleOperation.ProposeOrAccept)
+        {
             await AvailabilityRepository.LockServiceAsync(db, clinic, resources.ServiceId, ct);
+        }
+
         if (operation != AppointmentScheduleOperation.DeclineProposal)
+        {
             await AvailabilityRepository.LockEquipmentAsync(db, clinic, resources.EquipmentId, ct);
+        }
+
         return resources.PractitionerId;
     }
 }

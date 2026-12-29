@@ -2,7 +2,6 @@ using System.ComponentModel.DataAnnotations;
 using System.Security.Claims;
 using GabineteFlow.Admin.Core.Dtos;
 using GabineteFlow.Admin.Core.Services;
-using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Admin.Domain.Exceptions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -12,11 +11,6 @@ namespace GabineteFlow.Admin.Api.Pages.Integrations;
 public sealed class IndexModel(AdminReadService readService, AdminApplicationService applicationService)
     : PageModel
 {
-    public sealed record OrgWithEstablishments(
-        OrganizationView Organization,
-        IReadOnlyList<EstablishmentView> Establishments
-    );
-
     private const string MissingCompany = "Configure primeiro a empresa desta instalação.";
 
     public string? InstallationCompanyName { get; private set; }
@@ -58,7 +52,7 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
     public string? Password { get; set; }
 
     [BindProperty]
-    public int CustomerEntityType { get; set; } = 0;
+    public int CustomerEntityType { get; set; }
 
     [BindProperty]
     public bool ContactWriteEnabled { get; set; }
@@ -132,11 +126,16 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
     [BindProperty]
     public string? ResendWebhookSigningSecret { get; set; }
 
+    public string UnknownSmsConfirmation { get; set; } = "";
+
     public async Task OnGetAsync([FromQuery] string? tab, CancellationToken ct)
     {
         if (!string.IsNullOrWhiteSpace(tab))
+        {
             ActiveTab = tab.ToLowerInvariant();
-        await LoadDataAsync(ct, loadSaved: true);
+        }
+
+        await LoadDataAsync(ct, true);
     }
 
     public async Task<IActionResult> OnPostSaveAsync(CancellationToken ct)
@@ -209,6 +208,7 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
             await LoadDataAsync(ct);
             return Page();
         }
+
         // A refused installation never contacts a provider.
         if (await ResolveInstallationCompanyAsync(ct) is null)
         {
@@ -216,6 +216,7 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
             await LoadDataAsync(ct);
             return Page();
         }
+
         var req = new ConfigureXdIntegrationRequest(
             Name,
             Host,
@@ -228,9 +229,13 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
 
         var result = await applicationService.TestXdIntegrationAsync(req, ct);
         if (result.Success)
+        {
             TempData["Success"] = result.Message;
+        }
         else
+        {
             TempData["Error"] = result.Message;
+        }
 
         await LoadDataAsync(ct);
         return Page();
@@ -311,6 +316,7 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
             await LoadDataAsync(ct);
             return Page();
         }
+
         if (string.IsNullOrWhiteSpace(USenditUsername) || string.IsNullOrWhiteSpace(USenditPassword))
         {
             TempData["Error"] = "Indique o utilizador e a palavra-passe para testar as credenciais.";
@@ -332,9 +338,13 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
 
         var result = await applicationService.TestUSenditIntegrationAsync(req, ct);
         if (result.Success)
+        {
             TempData["Success"] = result.Message;
+        }
         else
+        {
             TempData["Error"] = result.Message;
+        }
 
         await LoadDataAsync(ct);
         return Page();
@@ -388,8 +398,6 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
         }
     }
 
-    public string UnknownSmsConfirmation { get; set; } = "";
-
     public async Task<IActionResult> OnPostCloseUnknownSmsAsync(
         string confirmation,
         bool confirmed,
@@ -407,7 +415,10 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
             }
 
             if (!confirmed)
+            {
                 throw new AdminConflictException("Confirme que reviu os SMS no portal uSendit.");
+            }
+
             var closed = await applicationService.CloseUnknownSmsWithoutResendAsync(
                 actorId,
                 company.Id,
@@ -453,8 +464,10 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
         return RedirectToPage(new { tab = ActiveTab });
     }
 
-    private bool HasModelStateErrors(params string[] fields) =>
-        fields.Any(field => ModelState.TryGetValue(field, out var entry) && entry.Errors.Count > 0);
+    private bool HasModelStateErrors(params string[] fields)
+    {
+        return fields.Any(field => ModelState.TryGetValue(field, out var entry) && entry.Errors.Count > 0);
+    }
 
     private string? ValidateUSenditModelState()
     {
@@ -466,10 +479,14 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
                 nameof(USenditDailyLimitPlatform)
             )
         )
+        {
             return "As tarifas uSendit têm de ser números inteiros de créditos entre 1 e 1000, e os limites diários entre 1 e 2147483647.";
+        }
 
         if (HasModelStateErrors(nameof(USenditIntegrationId)))
+        {
             return "O identificador da ligação uSendit é inválido.";
+        }
 
         return null;
     }
@@ -477,13 +494,19 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
     private string? ValidateXdModelState()
     {
         if (HasModelStateErrors(nameof(Port)))
+        {
             return "A porta do servidor XD tem de ser um número inteiro entre 1 e 65535.";
+        }
 
         if (HasModelStateErrors(nameof(CustomerEntityType)))
+        {
             return "O tipo de entidade de cliente XD tem de ser um número inteiro válido.";
+        }
 
         if (HasModelStateErrors(nameof(IntegrationId), nameof(SelectedEstablishmentIds)))
+        {
             return "Verifique os dados introduzidos na ligação XD.";
+        }
 
         return null;
     }
@@ -544,7 +567,7 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
             loadSaved,
             ct
         );
-        Organizations = [new(snapshot.Company, snapshot.Establishments)];
+        Organizations = [new OrgWithEstablishments(snapshot.Company, snapshot.Establishments)];
         OpenUnknownSmsIds = snapshot.OpenUnknownSmsIds;
         UnknownSmsConfirmation = snapshot.UnknownSmsConfirmation;
 
@@ -572,4 +595,9 @@ public sealed class IndexModel(AdminReadService readService, AdminApplicationSer
             // ApiKey and WebhookSigningSecret stay blank: a blank field preserves the stored value.
         }
     }
+
+    public sealed record OrgWithEstablishments(
+        OrganizationView Organization,
+        IReadOnlyList<EstablishmentView> Establishments
+    );
 }

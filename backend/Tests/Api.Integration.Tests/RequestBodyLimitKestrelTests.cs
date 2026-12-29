@@ -77,5 +77,8 @@ public sealed class RequestBodyLimitKestrelTests
 public sealed class BoundaryProbeController : ControllerBase
 {
     [HttpPost]
-    public IActionResult Read([FromBody] JsonElement value) => Ok();
+    public IActionResult Read([FromBody] JsonElement value)
+    {
+        return Ok();
+    }
 }

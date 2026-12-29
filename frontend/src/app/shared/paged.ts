@@ -13,7 +13,7 @@ import { Pagination } from './pagination';
 
 const COMPACT_SCREEN = '(max-width: 1023px)';
 
-export interface PagedList<T> {
+export interface PagedListView<T> {
   readonly items: Signal<readonly T[]>;
   readonly page: Signal<number>;
   readonly total: Signal<number>;
@@ -48,7 +48,7 @@ export function compactScreen(): Signal<boolean> {
  * a refresh, a filter or a resize can never leave the screen on a page that no longer exists.
  * Call from an injection context, usually as a component field.
  */
-export function paged<T>(source: () => readonly T[], options: PagedOptions = {}): PagedList<T> {
+export function paged<T>(source: () => readonly T[], options: PagedOptions = {}): PagedListView<T> {
   const compact = compactScreen();
   const requested = signal(1);
   const pageSize = computed(() => (compact() ? (options.compact ?? 5) : (options.wide ?? 10)));
@@ -89,6 +89,6 @@ export function paged<T>(source: () => readonly T[], options: PagedOptions = {})
   `,
 })
 export class ListPages {
-  readonly list = input.required<PagedList<unknown>>();
+  readonly list = input.required<PagedListView<unknown>>();
   readonly label = input('Paginação');
 }

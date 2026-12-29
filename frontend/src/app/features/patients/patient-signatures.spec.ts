@@ -468,4 +468,188 @@ describe('PatientSignatures', () => {
     expect(startBtn.disabled).toBe(false);
     fixture.destroy();
   });
+
+  describe('startSigning em voo', () => {
+    function renderWithPendingRequest() {
+      session.user.set({
+        id: 'u-rec',
+        name: 'Sofia Receção',
+        roles: ['Reception'],
+        clinicId: 'c-1',
+        clinicName: 'Clínica Sol',
+        timeZone: 'Europe/Lisbon',
+        staffMemberId: 'staff-rec-1',
+      });
+      const fixture = TestBed.createComponent(PatientSignatures);
+      fixture.componentRef.setInput('patient', patient);
+      fixture.detectChanges();
+      http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([]);
+      fixture.detectChanges();
+
+      const collectBtn = Array.from(
+        fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((b) => b.textContent?.includes('Recolher assinatura RGPD'))!;
+      collectBtn.click();
+      fixture.detectChanges();
+
+      const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+      form.dispatchEvent(new Event('submit'));
+      fixture.detectChanges();
+
+      const pending = http.expectOne('/api/documents/signing-requests');
+      expect(pending.request.method).toBe('POST');
+      return { fixture, pending };
+    }
+
+    const createdResponse = {
+      requestId: 'req-42',
+      accessSecret: 'mem-secret-42',
+      expiresAtUtc: '2026-11-25T16:00:00Z',
+    };
+
+    it('não reencaminha nem faz stage se o contexto mudar durante createSigningRequest', async () => {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const stageSpy = vi.spyOn(handoff, 'stage');
+      const { fixture, pending } = renderWithPendingRequest();
+
+      session.bumpContextEpoch();
+      pending.flush(createdResponse);
+      await fixture.whenStable();
+
+      expect(stageSpy).not.toHaveBeenCalled();
+      expect(navSpy).not.toHaveBeenCalled();
+      expect(handoff.consume()).toBeNull();
+      fixture.destroy();
+    });
+
+    it('não reencaminha nem faz stage se o paciente mudar durante createSigningRequest', async () => {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const stageSpy = vi.spyOn(handoff, 'stage');
+      const { fixture, pending } = renderWithPendingRequest();
+
+      fixture.componentRef.setInput('patient', { ...patient, id: 'pat-2' });
+      fixture.detectChanges();
+      http.expectOne('/api/documents/signing-requests?patientId=pat-2').flush([]);
+      pending.flush(createdResponse);
+      await fixture.whenStable();
+
+      expect(stageSpy).not.toHaveBeenCalled();
+      expect(navSpy).not.toHaveBeenCalled();
+      expect(handoff.consume()).toBeNull();
+      fixture.destroy();
+    });
+
+    it('não reencaminha nem faz stage se o componente for destruído durante createSigningRequest', async () => {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+      const stageSpy = vi.spyOn(handoff, 'stage');
+      const { fixture, pending } = renderWithPendingRequest();
+
+      fixture.destroy();
+      pending.flush(createdResponse);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(stageSpy).not.toHaveBeenCalled();
+      expect(navSpy).not.toHaveBeenCalled();
+      expect(handoff.consume()).toBeNull();
+    });
+
+    it('limpa o SigningHandoff e recarrega a lista quando o canDeactivate cancela a navegação', async () => {
+      const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(false);
+      const { fixture, pending } = renderWithPendingRequest();
+
+      pending.flush(createdResponse);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+
+      expect(navSpy).toHaveBeenCalledWith(['/assinar']);
+      expect(handoff.returnUrl()).toBeNull();
+      expect(handoff.consume()).toBeNull();
+      http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([]);
+      fixture.destroy();
+    });
+  });
+
+  it('ignora a cópia assinada que chega depois de trocar de paciente', async () => {
+    session.user.set({
+      id: 'u-admin',
+      name: 'Líder',
+      roles: ['Admin'],
+      organizationRole: 'Leader',
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+      timeZone: 'Europe/Lisbon',
+      staffMemberId: 'staff-admin',
+    });
+
+    const fixture = TestBed.createComponent(PatientSignatures);
+    fixture.componentRef.setInput('patient', patient);
+    fixture.detectChanges();
+    http.expectOne('/api/documents/signing-requests?patientId=pat-1').flush([
+      {
+        id: 'req-1',
+        patientId: 'pat-1',
+        kind: 'RgpdMarketingConsent',
+        status: 'Signed',
+        statusReason: null,
+        templateRevision: 1,
+        title: 'Consentimento RGPD',
+        createdAtUtc: '2026-11-25T10:00:00Z',
+        expiresAtUtc: '2026-11-25T10:15:00Z',
+        witnessStaffMemberId: 'staff-admin',
+        signedDocumentId: 'doc-1',
+        closedAtUtc: '2026-11-25T10:05:00Z',
+      },
+    ]);
+    fixture.detectChanges();
+
+    const copyBtn = Array.from(
+      fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+    ).find((b) => b.textContent?.includes('Ver cópia / PDF'))!;
+    copyBtn.click();
+    fixture.detectChanges();
+    const copyReq = http.expectOne('/api/documents/doc-1/copy');
+
+    fixture.componentRef.setInput('patient', { ...patient, id: 'pat-2' });
+    fixture.detectChanges();
+    http.expectOne('/api/documents/signing-requests?patientId=pat-2').flush([]);
+
+    copyReq.flush({
+      formatVersion: 1,
+      signedDocumentId: 'doc-1',
+      signingRequestId: 'req-1',
+      kind: 'RgpdMarketingConsent',
+      templateKey: 'rgpd-marketing',
+      templateRevision: 1,
+      rendererVersion: 1,
+      title: 'Consentimento RGPD',
+      documentText: 'Texto confidencial do paciente A.',
+      documentSha256: 'a'.repeat(64),
+      options: { promotionalSms: true, promotionalEmail: false },
+      signerName: 'Beatriz Costa',
+      strokeFormatVersion: 1,
+      strokes: [
+        [
+          [100, 100],
+          [400, 400],
+        ],
+      ],
+      signedAtUtc: '2026-11-25T10:05:00Z',
+      witnessStaffMemberId: 'staff-admin',
+      clinicId: 'c-1',
+      clinicName: 'Clínica Sol',
+    });
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const component = fixture.componentInstance as unknown as {
+      activeCopy: () => unknown;
+      copyError: () => string;
+      copyLoading: () => boolean;
+    };
+    expect(component.activeCopy()).toBeNull();
+    expect(component.copyError()).toBe('');
+    expect(component.copyLoading()).toBe(false);
+    expect(fixture.nativeElement.textContent).not.toContain('Texto confidencial do paciente A.');
+    fixture.destroy();
+  });
 });

@@ -35,7 +35,10 @@ public sealed partial class CommunicationsDispatchTests
                     -4 * Interlocked.Increment(ref retryScenario)
                 );
 
-            public override DateTimeOffset GetUtcNow() => Now;
+            public override DateTimeOffset GetUtcNow()
+            {
+                return Now;
+            }
         }
 
         [PostgresFact]
@@ -58,7 +61,7 @@ public sealed partial class CommunicationsDispatchTests
             ];
             foreach (var failure in failures)
             {
-                sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: failure));
+                sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: failure));
                 Assert.Equal(1, await originalWorker.ProcessBatchAsync(default));
                 var current = await ReadSmsAsync(factory.Services, reminder.Id);
                 Assert.Equal(OutboxMessageStatus.Pending, current.Status);
@@ -131,7 +134,9 @@ public sealed partial class CommunicationsDispatchTests
             var worker = factory.Services.GetRequiredService<OutboxProcessor>();
             for (var i = 0; i < 6; i++)
             {
-                sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+                sms.Results.Enqueue(
+                    new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+                );
                 Assert.Equal(1, await worker.ProcessBatchAsync(default));
                 var current = await ReadSmsAsync(factory.Services, reminder.Id);
                 Assert.Equal(OutboxMessageStatus.Pending, current.Status);
@@ -139,9 +144,13 @@ public sealed partial class CommunicationsDispatchTests
                 Assert.Contains("usendit_http_429", current.LastError);
                 clock.Now = current.NextAttemptAt;
             }
+
             cooldown.Mode = scenario;
             if (scenario == "at-start")
+            {
                 clock.Now = reminder.AppointmentStartsAt!.Value;
+            }
+
             if (scenario is "event" or "no-time")
             {
                 var guard = factory.Services.GetRequiredService<IRecipientCooldown>();
@@ -155,12 +164,23 @@ public sealed partial class CommunicationsDispatchTests
                 );
                 Assert.True(reserved.Acquired);
                 if (scenario == "no-time")
+                {
                     clock.Now = reminder.AppointmentStartsAt!.Value.AddSeconds(-10);
+                }
             }
+
             if (scenario == "unknown")
-                sms.Results.Enqueue(new(DeliveryOutcome.Unknown, ErrorCode: "usendit_timeout"));
+            {
+                sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.Unknown, ErrorCode: "usendit_timeout"));
+            }
+
             if (scenario == "rejected")
-                sms.Results.Enqueue(new(DeliveryOutcome.Rejected, ErrorCode: "usendit_insufficient_credits"));
+            {
+                sms.Results.Enqueue(
+                    new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "usendit_insufficient_credits")
+                );
+            }
+
             if (scenario == "stale")
             {
                 await using var scope = factory.Services.CreateAsyncScope();
@@ -203,15 +223,22 @@ public sealed partial class CommunicationsDispatchTests
                 final.AttemptCount
             );
             if (scenario == "no-time")
+            {
                 Assert.Contains("contacte o paciente", final.LastError);
+            }
+
             clock.Now = clock.Now.AddHours(1);
             Assert.Equal(0, await worker.ProcessBatchAsync(default));
             Assert.Equal(scenario is "unknown" or "rejected" ? 7 : 6, sms.Sent.Count);
             var balance = await credits.BalanceAsync(organizationId, default);
             if (scenario is "unknown" or "stale")
+            {
                 Assert.True(balance < before);
+            }
             else
+            {
                 Assert.Equal(before, balance);
+            }
         }
 
         [PostgresTheory]
@@ -229,7 +256,9 @@ public sealed partial class CommunicationsDispatchTests
             var (factory, sms, clock, _, reminder) = await ReminderDueAsync(phone);
             await using var ownedFactory = factory;
             var worker = factory.Services.GetRequiredService<OutboxProcessor>();
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_403"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_403")
+            );
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             var pending = await ReadSmsAsync(factory.Services, reminder.Id);
             Assert.Equal(OutboxMessageStatus.Pending, pending.Status);
@@ -277,6 +306,7 @@ public sealed partial class CommunicationsDispatchTests
                 );
                 Assert.True(changed.IsSuccessStatusCode, await changed.Content.ReadAsStringAsync());
             }
+
             clock.Now = pending.NextAttemptAt;
             await worker.ProcessBatchAsync(default);
             Assert.Single(sms.Sent, x => x.MessageId == reminder.Id);
@@ -331,7 +361,7 @@ public sealed partial class CommunicationsDispatchTests
             provider = factory.Services;
             var logger = new RecordingLogger();
             using var worker = NewWorker(factory.Services, clock, logger);
-            sms.Results.Enqueue(new(DeliveryOutcome.Rejected, ErrorCode: "usendit_http_400"));
+            sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "usendit_http_400"));
 
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
             Assert.Equal(OutboxMessageStatus.Failed, persistedAtRefund);
@@ -379,7 +409,10 @@ public sealed partial class CommunicationsDispatchTests
             public bool Ready { get; set; } = true;
             public bool SendingEnabled => true;
 
-            public bool ChannelReady(string channel) => Ready;
+            public bool ChannelReady(string channel)
+            {
+                return Ready;
+            }
         }
 
         private sealed class RetryCooldown : IRecipientCooldown
@@ -393,17 +426,22 @@ public sealed partial class CommunicationsDispatchTests
                 string eventKey,
                 string? clientId,
                 CancellationToken ct
-            ) =>
-                Mode == "internal"
+            )
+            {
+                return Mode == "internal"
                     ? throw new InvalidOperationException("Falha sintética")
                     : Task.FromResult(new RecipientReservation(Mode != "cooldown"));
+            }
 
             public Task ReleaseAsync(
                 Guid organizationId,
                 string channel,
                 string eventKey,
                 CancellationToken ct
-            ) => Task.CompletedTask;
+            )
+            {
+                return Task.CompletedTask;
+            }
         }
 
         private sealed class RecordingLogger : ILogger<OutboxProcessor>
@@ -411,9 +449,15 @@ public sealed partial class CommunicationsDispatchTests
             public List<string> Errors { get; } = [];
 
             public IDisposable? BeginScope<TState>(TState state)
-                where TState : notnull => null;
+                where TState : notnull
+            {
+                return null;
+            }
 
-            public bool IsEnabled(LogLevel logLevel) => true;
+            public bool IsEnabled(LogLevel logLevel)
+            {
+                return true;
+            }
 
             public void Log<TState>(
                 LogLevel logLevel,
@@ -467,6 +511,7 @@ public sealed partial class CommunicationsDispatchTests
                     .Select(x => x.ServiceId)
                     .SingleAsync();
             }
+
             var appointment = await CreatedAsync(
                 await SendAsync(
                     client,
@@ -479,7 +524,7 @@ public sealed partial class CommunicationsDispatchTests
                         practitionerId = practitioner,
                         startsAt = first.AppointmentStartsAt,
                     },
-                    key: Guid.NewGuid().ToString()
+                    Guid.NewGuid().ToString()
                 )
             );
             Guid secondId;
@@ -496,8 +541,12 @@ public sealed partial class CommunicationsDispatchTests
             var worker = factory.Services.GetRequiredService<OutboxProcessor>();
             for (var i = 0; i < 6; i++)
             {
-                sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
-                sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429"));
+                sms.Results.Enqueue(
+                    new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+                );
+                sms.Results.Enqueue(
+                    new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_http_429")
+                );
                 Assert.Equal(2, await worker.ProcessBatchAsync(default));
                 var left = await ReadSmsAsync(factory.Services, first.Id);
                 var right = await ReadSmsAsync(factory.Services, secondId);
@@ -509,6 +558,7 @@ public sealed partial class CommunicationsDispatchTests
                 Assert.Contains("usendit_http_429", right.LastError);
                 clock.Now = new[] { left.NextAttemptAt, right.NextAttemptAt }.Max();
             }
+
             Assert.Equal(12, sms.Sent.Count);
             var successful = new System.Collections.Concurrent.ConcurrentQueue<(Guid Id, long Timestamp)>();
             sms.OnSend = submission => successful.Enqueue((submission.MessageId, Stopwatch.GetTimestamp()));
@@ -637,10 +687,12 @@ public sealed partial class CommunicationsDispatchTests
             public Task<IReadOnlyDictionary<string, string?>?> LoadAsync(
                 Guid organizationId,
                 CancellationToken ct
-            ) =>
-                Failing
+            )
+            {
+                return Failing
                     ? throw new InvalidOperationException("Chave de cifra SMS indisponível")
                     : Task.FromResult<IReadOnlyDictionary<string, string?>?>(null);
+            }
         }
 
         private sealed class LostClaimCooldown(IServiceScopeFactory scopes) : IRecipientCooldown
@@ -688,19 +740,22 @@ public sealed partial class CommunicationsDispatchTests
             const string phone = "+351912000488";
             var observedPendingCommit = false;
             var reservationsVisibleAtCommit = -1;
-            Guid targetMessageId = Guid.Empty;
-            Guid targetOrganizationId = Guid.Empty;
+            var targetMessageId = Guid.Empty;
+            var targetOrganizationId = Guid.Empty;
             string? targetEventHash = null;
             NpgsqlDataSource? observerDataSource = null;
 
             var interceptor = new CommitObserverInterceptor(async ct =>
             {
                 if (targetMessageId == Guid.Empty || targetEventHash is null || observerDataSource is null)
+                {
                     return;
+                }
+
                 await using var statusCmd = observerDataSource.CreateCommand(
                     """SELECT "Status" FROM communications.outbox_messages WHERE "Id" = $1"""
                 );
-                statusCmd.Parameters.Add(new() { Value = targetMessageId });
+                statusCmd.Parameters.Add(new NpgsqlParameter { Value = targetMessageId });
                 var status = await statusCmd.ExecuteScalarAsync(ct);
                 if (status is int s && s == (int)OutboxMessageStatus.Pending)
                 {
@@ -711,8 +766,8 @@ public sealed partial class CommunicationsDispatchTests
                         WHERE "OrganizationId" = $1 AND "Channel" = 'sms' AND "EventKey" = $2
                         """
                     );
-                    countCmd.Parameters.Add(new() { Value = targetOrganizationId });
-                    countCmd.Parameters.Add(new() { Value = targetEventHash });
+                    countCmd.Parameters.Add(new NpgsqlParameter { Value = targetOrganizationId });
+                    countCmd.Parameters.Add(new NpgsqlParameter { Value = targetEventHash });
                     reservationsVisibleAtCommit = Convert.ToInt32(await countCmd.ExecuteScalarAsync(ct));
                 }
             });
@@ -740,7 +795,9 @@ public sealed partial class CommunicationsDispatchTests
             );
             observerDataSource = bookings.Ledger;
 
-            sms.Results.Enqueue(new(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_unreachable"));
+            sms.Results.Enqueue(
+                new GatewayResult(DeliveryOutcome.NotAttempted, ErrorCode: "usendit_unreachable")
+            );
             var worker = factory.Services.GetRequiredService<OutboxProcessor>();
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
 
@@ -754,18 +811,21 @@ public sealed partial class CommunicationsDispatchTests
             const string phone = "+351912000487";
             var observedFailedCommit = false;
             int? balanceVisibleAtCommit = null;
-            Guid targetMessageId = Guid.Empty;
-            Guid targetOrganizationId = Guid.Empty;
+            var targetMessageId = Guid.Empty;
+            var targetOrganizationId = Guid.Empty;
             NpgsqlDataSource? observerDataSource = null;
 
             var interceptor = new CommitObserverInterceptor(async ct =>
             {
                 if (targetMessageId == Guid.Empty || observerDataSource is null)
+                {
                     return;
+                }
+
                 await using var statusCmd = observerDataSource.CreateCommand(
                     """SELECT "Status" FROM communications.outbox_messages WHERE "Id" = $1"""
                 );
-                statusCmd.Parameters.Add(new() { Value = targetMessageId });
+                statusCmd.Parameters.Add(new NpgsqlParameter { Value = targetMessageId });
                 var status = await statusCmd.ExecuteScalarAsync(ct);
                 if (status is int s && s == (int)OutboxMessageStatus.Failed)
                 {
@@ -773,7 +833,7 @@ public sealed partial class CommunicationsDispatchTests
                     await using var balCmd = observerDataSource.CreateCommand(
                         """SELECT "Balance" FROM communications.sms_wallets WHERE "OrganizationId" = $1"""
                     );
-                    balCmd.Parameters.Add(new() { Value = targetOrganizationId });
+                    balCmd.Parameters.Add(new NpgsqlParameter { Value = targetOrganizationId });
                     balanceVisibleAtCommit = await balCmd.ExecuteScalarAsync(ct) as int?;
                 }
             });
@@ -794,7 +854,7 @@ public sealed partial class CommunicationsDispatchTests
             targetMessageId = reminder.Id;
             observerDataSource = bookings.Ledger;
 
-            sms.Results.Enqueue(new(DeliveryOutcome.Rejected, ErrorCode: "usendit_http_400"));
+            sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "usendit_http_400"));
             var worker = factory.Services.GetRequiredService<OutboxProcessor>();
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
 
@@ -820,14 +880,16 @@ public sealed partial class CommunicationsDispatchTests
             IServiceProvider services,
             TimeProvider clock,
             ILogger<OutboxProcessor>? logger = null
-        ) =>
-            new(
+        )
+        {
+            return new OutboxProcessor(
                 services.GetRequiredService<IServiceScopeFactory>(),
                 services.GetRequiredService<IDeliveryGate>(),
                 clock,
                 services.GetRequiredService<SmsAccountConfiguration>(),
                 logger ?? NullLogger<OutboxProcessor>.Instance
             );
+        }
 
         private static async Task<OutboxMessage> ReadSmsAsync(IServiceProvider services, Guid id)
         {

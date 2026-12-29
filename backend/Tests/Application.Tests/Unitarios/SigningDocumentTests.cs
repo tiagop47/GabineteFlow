@@ -13,8 +13,9 @@ public sealed class SigningDocumentTests
         new(SigningDocumentRenderer.PromotionalEmail, "Email promocional"),
     ];
 
-    private static string Render(SigningChoices choices) =>
-        SigningDocumentRenderer.Render(
+    private static string Render(SigningChoices choices)
+    {
+        return SigningDocumentRenderer.Render(
             "Gabinete Teste",
             "Cliente Ficticio",
             "Titulo",
@@ -23,18 +24,19 @@ public sealed class SigningDocumentTests
             Options,
             choices
         );
+    }
 
     [Fact]
     public void Rendering_is_deterministic_and_each_choice_changes_the_hash()
     {
-        var none = Render(new(false, false));
-        Assert.Equal(none, Render(new(false, false)));
+        var none = Render(new SigningChoices(false, false));
+        Assert.Equal(none, Render(new SigningChoices(false, false)));
         Assert.Contains("[ ] SMS promocional", none);
         Assert.DoesNotContain('\r', none);
-        var sms = Render(new(true, false));
-        var email = Render(new(false, true));
+        var sms = Render(new SigningChoices(true, false));
+        var email = Render(new SigningChoices(false, true));
         Assert.Contains("[x] SMS promocional", sms);
-        var hashes = new[] { none, sms, email, Render(new(true, true)) }
+        var hashes = new[] { none, sms, email, Render(new SigningChoices(true, true)) }
             .Select(SigningDocumentRenderer.Sha256)
             .ToHashSet();
         Assert.Equal(4, hashes.Count);
@@ -45,8 +47,10 @@ public sealed class SigningDocumentTests
     public void Choices_must_be_explicit_for_every_channel()
     {
         Assert.Throws<DomainException>(() => SigningDocumentRenderer.RequireChoices(null));
-        Assert.Throws<DomainException>(() => SigningDocumentRenderer.RequireChoices(new(true, null)));
-        Assert.NotNull(SigningDocumentRenderer.RequireChoices(new(false, false)));
+        Assert.Throws<DomainException>(() =>
+            SigningDocumentRenderer.RequireChoices(new SigningChoices(true, null))
+        );
+        Assert.NotNull(SigningDocumentRenderer.RequireChoices(new SigningChoices(false, false)));
     }
 
     [Fact]
@@ -60,7 +64,10 @@ public sealed class SigningDocumentTests
             SigningDocumentRenderer.ValidateRgpdMarketingOptions([Options[0], Options[0]])
         );
         Assert.Throws<DomainException>(() =>
-            SigningDocumentRenderer.ValidateRgpdMarketingOptions([Options[0], new("servico", "Assistência")])
+            SigningDocumentRenderer.ValidateRgpdMarketingOptions([
+                Options[0],
+                new DocumentTemplateOption("servico", "Assistência"),
+            ])
         );
     }
 
@@ -125,7 +132,10 @@ public sealed class SigningDocumentTests
                 .ToArray(),
         ];
         foreach (var strokes in invalid)
+        {
             Assert.Throws<DomainException>(() => SignatureStrokes.Validate(strokes));
+        }
+
         Assert.Throws<DomainException>(() => SignatureStrokes.Validate(null));
     }
 
@@ -150,12 +160,17 @@ public sealed class SigningDocumentTests
             ],
         ];
         var hash = new string('a', 64);
-        var first = SigningDocumentRenderer.SubmissionSha256(hash, new(true, false), "Nome", strokes);
+        var first = SigningDocumentRenderer.SubmissionSha256(
+            hash,
+            new SigningChoices(true, false),
+            "Nome",
+            strokes
+        );
         Assert.Equal(
             first,
             SigningDocumentRenderer.SubmissionSha256(
                 hash,
-                new(true, false),
+                new SigningChoices(true, false),
                 "Nome",
                 [
                     [
@@ -169,7 +184,7 @@ public sealed class SigningDocumentTests
             first,
             SigningDocumentRenderer.SubmissionSha256(
                 hash,
-                new(true, false),
+                new SigningChoices(true, false),
                 "Nome",
                 [
                     [
@@ -181,7 +196,7 @@ public sealed class SigningDocumentTests
         );
         Assert.NotEqual(
             first,
-            SigningDocumentRenderer.SubmissionSha256(hash, new(false, false), "Nome", strokes)
+            SigningDocumentRenderer.SubmissionSha256(hash, new SigningChoices(false, false), "Nome", strokes)
         );
     }
 
@@ -204,7 +219,10 @@ public sealed class SigningDocumentTests
             "witness"
         );
         for (var i = 0; i < 4; i++)
+        {
             request.RegisterUnlockFailure(now);
+        }
+
         Assert.False(request.IsUnlockLocked(now));
         request.RegisterUnlockFailure(now);
         Assert.True(request.IsUnlockLocked(now.AddMinutes(14)));

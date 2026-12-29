@@ -18,11 +18,12 @@ public sealed partial class CashAndAdminConcurrencyTests
             UniqueDay(Random.Shared.Next(2700, 2900)).ToDateTime(new TimeOnly(10, 0)),
             TimeSpan.Zero
         );
-        var appt = await SeedAppointmentAsync(at, 30m, pendingApproval: true);
+        var appt = await SeedAppointmentAsync(at, 30m, true);
         var clock = new FixedClock(at);
 
-        CashMovement Payment(Appointment a, string key) =>
-            CashMovement.Create(
+        CashMovement Payment(Appointment a, string key)
+        {
+            return CashMovement.Create(
                 fixture.ClinicId,
                 CashMovementType.Income,
                 PaymentMethod.Cash,
@@ -30,10 +31,11 @@ public sealed partial class CashAndAdminConcurrencyTests
                 "Pagamento consulta",
                 context.ActorId,
                 at,
-                appointmentId: a.Id,
-                patientId: a.PatientId,
+                a.Id,
+                a.PatientId,
                 idempotencyKey: key
             );
+        }
 
         await using var db = AppDb();
         var repo = new ClinicRepository(db, clock);
@@ -93,6 +95,7 @@ public sealed partial class CashAndAdminConcurrencyTests
             tracked.ApproveOnlineRequest();
             await approveDb.SaveChangesAsync();
         }
+
         var paid = await repo.AddCashMovementWithIdempotencyAsync(context, Payment(appt, key), default);
         Assert.False(paid.Replayed);
         var replay = await repo.AddCashMovementWithIdempotencyAsync(context, Payment(appt, key), default);
@@ -117,15 +120,17 @@ public sealed partial class CashAndAdminConcurrencyTests
         var context = new ClinicContext(fixture.ClinicId, "cash-cancelled");
         var clock = new FixedClock(new DateTimeOffset(2044, 8, 1, 10, 0, 0, TimeSpan.Zero));
         var at = clock.GetUtcNow();
-        var appointment = await SeedAppointmentAsync(at, 30m, pendingApproval: !alreadyPaid);
+        var appointment = await SeedAppointmentAsync(at, 30m, !alreadyPaid);
         await using var db = AppDb();
         var repo = new ClinicRepository(db, clock);
         if (alreadyPaid)
+        {
             await repo.AddCashMovementWithIdempotencyAsync(
                 context,
                 PaymentOf(appointment, at, context.ActorId),
                 default
             );
+        }
 
         await repo.UpdateAppointmentAsync(
             context,
@@ -167,8 +172,8 @@ public sealed partial class CashAndAdminConcurrencyTests
             UniqueDay(Random.Shared.Next(3000, 3200)).ToDateTime(new TimeOnly(10, 0)),
             TimeSpan.Zero
         );
-        var appointment = await SeedAppointmentAsync(at, 30m, pendingApproval: false);
-        var other = await SeedAppointmentAsync(at.AddHours(3), 30m, pendingApproval: false);
+        var appointment = await SeedAppointmentAsync(at, 30m, false);
+        var other = await SeedAppointmentAsync(at.AddHours(3), 30m, false);
 
         await using var approval = AppDb();
         await using var transaction = await approval.Database.BeginTransactionAsync();
@@ -196,6 +201,7 @@ public sealed partial class CashAndAdminConcurrencyTests
                 )
                 .SingleAsync();
         }
+
         Assert.True(waiting);
         await transaction.CommitAsync();
 
@@ -219,7 +225,7 @@ public sealed partial class CashAndAdminConcurrencyTests
             UniqueDay(Random.Shared.Next(3300, 3500)).ToDateTime(new TimeOnly(10, 0)),
             TimeSpan.Zero
         );
-        var appointment = await SeedAppointmentAsync(at, 30m, pendingApproval: true);
+        var appointment = await SeedAppointmentAsync(at, 30m, true);
         await using var db = AppDb();
         await db
             .Appointments.Where(x => x.Id == appointment.Id)
@@ -246,7 +252,7 @@ public sealed partial class CashAndAdminConcurrencyTests
         var beforeMidnight = new FixedClock(new DateTimeOffset(2044, 7, 1, 22, 59, 0, TimeSpan.Zero));
         var afterMidnight = new FixedClock(beforeMidnight.GetUtcNow().AddMinutes(2));
         var key = $"pay-{Guid.NewGuid():N}";
-        var appointment = await SeedAppointmentAsync(beforeMidnight.GetUtcNow(), 30m, pendingApproval: false);
+        var appointment = await SeedAppointmentAsync(beforeMidnight.GetUtcNow(), 30m, false);
         var firstRequest = PaymentOf(appointment, beforeMidnight.GetUtcNow(), context.ActorId, key);
         var retryRequest = PaymentOf(
             appointment,
@@ -315,6 +321,7 @@ public sealed partial class CashAndAdminConcurrencyTests
             Assert.True(replay.Replayed);
             Assert.Equal(created.Movement, replay.Movement);
         }
+
         Assert.Equal(
             created.Movement.Id,
             await monitor
@@ -337,8 +344,9 @@ public sealed partial class CashAndAdminConcurrencyTests
         string actor,
         string? key = null,
         string description = "Pagamento consulta"
-    ) =>
-        CashMovement.Create(
+    )
+    {
+        return CashMovement.Create(
             fixture.ClinicId,
             CashMovementType.Income,
             PaymentMethod.Cash,
@@ -346,10 +354,11 @@ public sealed partial class CashAndAdminConcurrencyTests
             description,
             actor,
             at,
-            appointmentId: appointment.Id,
-            patientId: appointment.PatientId,
+            appointment.Id,
+            appointment.PatientId,
             idempotencyKey: key ?? $"pay-{Guid.NewGuid():N}"
         );
+    }
 
     private async Task<Appointment> SeedAppointmentAsync(
         DateTimeOffset at,
@@ -376,7 +385,10 @@ public sealed partial class CashAndAdminConcurrencyTests
             null
         );
         if (pendingApproval)
+        {
             appointment.MarkOnlineRequest(at);
+        }
+
         setup.AddRange(patient, service, practitioner, appointment);
         await setup.SaveChangesAsync();
         return appointment;

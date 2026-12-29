@@ -21,11 +21,16 @@ public sealed class XdContactRulesTests
         string? phone1,
         string? phone2,
         string? expected
-    ) => Assert.Equal(expected, XdContactRules.FirstMobile(mobile1, mobile2, phone1, phone2));
+    )
+    {
+        Assert.Equal(expected, XdContactRules.FirstMobile(mobile1, mobile2, phone1, phone2));
+    }
 
     [Fact]
-    public void A_foreign_number_in_a_general_phone_field_is_not_taken_for_a_mobile() =>
+    public void A_foreign_number_in_a_general_phone_field_is_not_taken_for_a_mobile()
+    {
         Assert.Null(XdContactRules.FirstMobile(null, null, "+44 20 7946 0000", null));
+    }
 
     [Theory]
     [InlineData("a@x.pt", "b@x.pt", "a@x.pt")]
@@ -33,11 +38,10 @@ public sealed class XdContactRulesTests
     [InlineData("", "b@x.pt", "b@x.pt")]
     [InlineData("não é email", "b@x.pt", "b@x.pt")]
     [InlineData("sem-dominio@local", null, null)]
-    public void Contact_email_comes_before_the_general_one(
-        string? contact,
-        string? general,
-        string? expected
-    ) => Assert.Equal(expected, XdContactRules.FirstEmail(contact, general));
+    public void Contact_email_comes_before_the_general_one(string? contact, string? general, string? expected)
+    {
+        Assert.Equal(expected, XdContactRules.FirstEmail(contact, general));
+    }
 
     [Theory]
     [InlineData("912000001", "+351 912 000 001", true)]
@@ -46,20 +50,26 @@ public sealed class XdContactRulesTests
     [InlineData("912000001", "912000002", false)]
     [InlineData("912000001", null, false)]
     [InlineData(null, "  ", true)]
-    public void The_same_phone_in_another_format_is_not_a_change(string? left, string? right, bool same) =>
+    public void The_same_phone_in_another_format_is_not_a_change(string? left, string? right, bool same)
+    {
         Assert.Equal(same, XdContactRules.Same(XdContactField.Phone, left, right));
+    }
 
     [Fact]
-    public void An_email_differing_only_in_case_is_not_a_change() =>
+    public void An_email_differing_only_in_case_is_not_a_change()
+    {
         Assert.True(XdContactRules.Same(XdContactField.Email, "A@x.pt", "a@X.PT"));
+    }
 
     [Theory]
     [InlineData("912000001", true)]
     [InlineData("212000000", false)]
     [InlineData("+351 912 000 001 ramal", false)]
     [InlineData("+351 (912) - 000 - 001 --", false)] // longer than the XD column once kept as typed
-    public void Only_a_mobile_that_fits_the_xd_column_can_be_written(string value, bool writable) =>
+    public void Only_a_mobile_that_fits_the_xd_column_can_be_written(string value, bool writable)
+    {
         Assert.Equal(writable, XdContactRules.Writable(XdContactField.Phone, value));
+    }
 
     [Theory]
     [InlineData(XdContactField.Email, null, true)]
@@ -73,7 +83,10 @@ public sealed class XdContactRulesTests
         XdContactField field,
         string? target,
         bool overwritable
-    ) => Assert.Equal(overwritable, XdContactRules.Overwritable(field, target));
+    )
+    {
+        Assert.Equal(overwritable, XdContactRules.Overwritable(field, target));
+    }
 }
 
 public sealed class XdContactStateTests
@@ -84,7 +97,10 @@ public sealed class XdContactStateTests
     {
         var state = new XdContactState(Clinic, Guid.NewGuid(), XdContactField.Phone);
         if (synced is not null)
+        {
             state.Reconcile(synced, synced, "s0", false);
+        }
+
         return state;
     }
 
@@ -132,7 +148,10 @@ public sealed class XdContactStateTests
     public void Only_the_app_changed_goes_to_the_xd_when_writing_is_on(
         bool canWrite,
         XdContactAction expected
-    ) => Assert.Equal(expected, Phone(A).Reconcile(B, A, "s0", canWrite));
+    )
+    {
+        Assert.Equal(expected, Phone(A).Reconcile(B, A, "s0", canWrite));
+    }
 
     [Fact]
     public void Both_changed_is_never_decided_automatically()
@@ -163,8 +182,10 @@ public sealed class XdContactStateTests
     }
 
     [Fact]
-    public void A_landline_typed_in_the_app_is_not_written_to_the_mobile_field() =>
+    public void A_landline_typed_in_the_app_is_not_written_to_the_mobile_field()
+    {
         Assert.Equal(XdContactAction.None, Phone(A).Reconcile("212000000", A, "s0", true));
+    }
 
     [Fact]
     public void A_confirmed_write_becomes_the_baseline()
@@ -249,7 +270,7 @@ public sealed class XdContactStateTests
     {
         var state = Phone(A);
         state.Reconcile(B, C, "s1", true);
-        state.Resolve(useXd: false);
+        state.Resolve(false);
         Assert.Equal(C, state.Synced);
         Assert.Equal(XdContactAction.WriteToXd, state.Reconcile(B, C, "s1", true));
     }
@@ -262,7 +283,7 @@ public sealed class XdContactStateTests
         state.WriteConfirmed("s1");
         state.Reconcile(A, null, "s2", true);
         Assert.Equal(XdContactIssue.WriteLost, state.Issue);
-        Assert.Throws<DomainException>(() => state.Resolve(useXd: true));
+        Assert.Throws<DomainException>(() => state.Resolve(true));
     }
 
     [Fact]
@@ -270,8 +291,8 @@ public sealed class XdContactStateTests
     {
         var state = Phone();
         state.Reconcile(A, B, "s", true);
-        state.Resolve(useXd: true);
-        Assert.Throws<ConflictException>(() => state.Resolve(useXd: true));
+        state.Resolve(true);
+        Assert.Throws<ConflictException>(() => state.Resolve(true));
     }
 
     [Fact]

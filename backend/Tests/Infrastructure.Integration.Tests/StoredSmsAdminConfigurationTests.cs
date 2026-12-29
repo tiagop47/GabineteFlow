@@ -18,12 +18,22 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
     // One database per test: the Admin refuses an installation with more than one company, and each test seeds one.
     private readonly PostgresFixture fixture = new();
 
-    public Task InitializeAsync() => fixture.InitializeAsync();
+    public Task InitializeAsync()
+    {
+        return fixture.InitializeAsync();
+    }
 
-    public Task DisposeAsync() => fixture.DisposeAsync();
+    public Task DisposeAsync()
+    {
+        return fixture.DisposeAsync();
+    }
 
-    private AdminDbContext Database() =>
-        new(new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options);
+    private AdminDbContext Database()
+    {
+        return new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+    }
 
     private static readonly ConfigureUSenditIntegrationRequest Request = new(
         "SMS",
@@ -56,16 +66,30 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
         await db.SaveChangesAsync();
 
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var repository = new AdminRepository(admin);
         var service = new IntegrationAdminService(
-            new AdminRepository(admin),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
+
         Task<IntegrationConnectionView> ConfigureAsync(
             Guid? integrationId,
             ConfigureUSenditIntegrationRequest request
-        ) =>
-            service.ConfigureUSenditIntegrationAsync("test", organizationId, integrationId, request, default);
+        )
+        {
+            return service.ConfigureUSenditIntegrationAsync(
+                "test",
+                organizationId,
+                integrationId,
+                request,
+                default
+            );
+        }
 
         var original = await ConfigureAsync(null, Request);
         var message = OutboxMessage.Create(
@@ -79,9 +103,14 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
             original.Id.ToString()
         );
         if (processing)
+        {
             message.MarkProcessing();
+        }
         else
+        {
             message.MarkUnknown("Fixture timeout");
+        }
+
         db.Set<OutboxMessage>().Add(message);
         await db.SaveChangesAsync();
 
@@ -116,8 +145,13 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
         db.ClinicOrganizations.Add(new ClinicOrganization(clinic.Id, organizationId));
         await db.SaveChangesAsync();
         var protection = new IntegrationSecretProtection(new EphemeralDataProtectionProvider());
+        var repository = new AdminRepository(admin);
         var service = new IntegrationAdminService(
-            new AdminRepository(admin),
+            repository,
+            repository,
+            repository,
+            repository,
+            repository,
             TimeProvider.System,
             secretProtection: protection
         );
@@ -152,8 +186,10 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
         inFlight.MarkProcessing();
         db.Set<OutboxMessage>().AddRange(unknown, inFlight);
         await db.SaveChangesAsync();
-        Task<IntegrationConnectionView> Replace() =>
-            service.ConfigureUSenditIntegrationAsync(
+
+        Task<IntegrationConnectionView> Replace()
+        {
+            return service.ConfigureUSenditIntegrationAsync(
                 "test",
                 organizationId,
                 original.Id,
@@ -163,12 +199,10 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
                 },
                 default
             );
+        }
 
         await Assert.ThrowsAsync<AdminConflictException>(Replace);
-        var confirmation = GabineteFlow.Communications.SmsOperatorDisposition.Confirmation(
-            organizationId,
-            [unknown.Id]
-        );
+        var confirmation = SmsOperatorDisposition.Confirmation(organizationId, [unknown.Id]);
         var first = await service.CloseUnknownSmsWithoutResendAsync(
             "operator",
             organizationId,
@@ -218,8 +252,13 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
             var endpoint = $"https://{host}/v2/remoteusendit.asmx";
             await using (var database = Database())
             {
+                var repository = new AdminRepository(database);
                 var service = new IntegrationAdminService(
-                    new AdminRepository(database),
+                    repository,
+                    repository,
+                    repository,
+                    repository,
+                    repository,
                     TimeProvider.System,
                     secretProtection: protection
                 );
@@ -242,6 +281,7 @@ public sealed partial class StoredSmsAdminConfigurationTests : IAsyncLifetime
                 );
                 integrationId = configured.Id;
             }
+
             await using var reloaded = Database();
             var account = await new StoredSmsAccountSource(reloaded, protection).LoadAsync(
                 organizationId,

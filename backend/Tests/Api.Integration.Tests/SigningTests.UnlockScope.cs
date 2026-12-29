@@ -49,6 +49,7 @@ public sealed partial class SigningTests
             requestId = body.GetProperty("requestId").GetGuid();
             secret = body.GetProperty("accessSecret").GetString()!;
         }
+
         using var tablet = await OpenedTablet(world, requestId, secret);
 
         // A third collaborator with access and the right PIN gets the same refusal as a wrong PIN.
@@ -75,7 +76,9 @@ public sealed partial class SigningTests
                 new { actor = "issuer", pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, issuer.StatusCode);
+        }
 
         var otherPatient = await Patient(leader);
         using var createdAgain = await Send(
@@ -98,7 +101,9 @@ public sealed partial class SigningTests
                 new { staffMemberId = reception.Id, pin = "2468" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, witness.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -116,7 +121,10 @@ public sealed partial class SigningTests
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, pin.StatusCode);
+        }
+
         var patient = await Patient(leader);
         var (id, secret) = await CreateRequest(leader, patient);
         using var tablet = await OpenedTablet(world, id, secret);
@@ -129,9 +137,15 @@ public sealed partial class SigningTests
 
         // The request is cancelled with a technical reason and even the right PIN is refused meanwhile.
         using (var locked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" }))
+        {
             Assert.Equal(HttpStatusCode.Forbidden, locked.StatusCode);
+        }
+
         using (var session = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, session.StatusCode);
+        }
+
         var request = await leader.GetFromJsonAsync<JsonElement>($"/api/documents/signing-requests/{id}");
         Assert.Equal("Cancelled", request.GetProperty("status").GetString());
         Assert.Equal("PinAttemptsExceeded", request.GetProperty("statusReason").GetString());
@@ -140,7 +154,9 @@ public sealed partial class SigningTests
         using (
             var stillLocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, stillLocked.StatusCode);
+        }
 
         // …but the member's PIN is not blocked elsewhere: a new request opens and unlocks right away,
         // well inside the fifteen minutes of the first request's lock.
@@ -154,15 +170,22 @@ public sealed partial class SigningTests
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, otherUnlock.StatusCode);
+        }
 
         clock.Advance(TimeSpan.FromMinutes(16));
         using (
             var unlocked = await SendSigning(tablet, "/api/signing/session/unlock", new { pin = "135790" })
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        }
+
         using (var ended = await tablet.GetAsync("/api/signing/session"))
+        {
             Assert.Equal(HttpStatusCode.Unauthorized, ended.StatusCode);
+        }
     }
 
     [PostgresFact]
@@ -199,9 +222,15 @@ public sealed partial class SigningTests
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        }
+
         using (var me = await leader.GetAsync("/api/auth/me"))
+        {
             Assert.Equal(HttpStatusCode.OK, me.StatusCode);
+        }
+
         var (fourthId, _) = await CreateRequest(leader, await Patient(leader));
         Assert.NotEqual(Guid.Empty, fourthId);
 
@@ -213,6 +242,8 @@ public sealed partial class SigningTests
                 new { pin = "135790" }
             )
         )
+        {
             Assert.Equal(HttpStatusCode.NoContent, unlocked.StatusCode);
+        }
     }
 }

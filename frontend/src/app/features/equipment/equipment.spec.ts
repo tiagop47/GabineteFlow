@@ -49,7 +49,6 @@ function report(
 describe('Máquinas', () => {
   const photoEndpoint = '/api/online-booking/equipment/eq-1/photo';
   const pngBase64 = 'cGhvdG8=';
-  const showModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal');
   const api = {
     equipmentUtilization: vi.fn<
       (period?: EquipmentUtilizationPeriod) => Observable<EquipmentUtilizationReport>
@@ -90,8 +89,6 @@ describe('Máquinas', () => {
     TestBed.inject(HttpTestingController).verify();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
-    if (showModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', showModal);
-    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal');
   });
 
   async function render() {
@@ -115,7 +112,6 @@ describe('Máquinas', () => {
       ...user!,
       activeModules: ['Core', 'OnlineBooking'],
     }));
-    HTMLDialogElement.prototype.showModal = vi.fn();
   }
 
   it('abre o editor do equipamento, guarda uma fotografia e atualiza o cartão', async () => {

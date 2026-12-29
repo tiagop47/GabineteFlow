@@ -9,6 +9,7 @@ using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Services;
 using GabineteFlow.Scheduling.Availability;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -26,7 +27,7 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
     {
         await CreateBookablePractitionerAsync();
         var slug = "hoje-" + Guid.NewGuid().ToString("N")[..12];
-        await SetOnlineBookingAsync(slug, enabled: true);
+        await SetOnlineBookingAsync(slug, true);
 
         using var reception = await Login("reception");
         var enabled = await reception.GetFromJsonAsync<JsonElement>("/api/workspace");
@@ -49,7 +50,13 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
         );
         using var admin = await Login(
             "admin",
-            factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false })
+            factory.CreateClient(
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
+            )
         );
         var current = (await admin.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!;
         Assert.Equal(slug, current.PublicBookingSlug);
@@ -64,7 +71,7 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
         Assert.Null((await updated.Content.ReadFromJsonAsync<WorkspaceView>())!.PublicBookingSlug);
         Assert.Null((await admin.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!.PublicBookingSlug);
 
-        await SetOnlineBookingAsync(slug, enabled: false);
+        await SetOnlineBookingAsync(slug, false);
         var disabled = await reception.GetFromJsonAsync<JsonElement>("/api/workspace");
         Assert.Equal(JsonValueKind.Null, disabled.GetProperty("publicBookingSlug").ValueKind);
     }
@@ -140,8 +147,8 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
             practitioner,
             now.AddDays(-40),
             owner,
-            pendingApproval: false,
-            status: AppointmentStatus.Cancelled
+            false,
+            AppointmentStatus.Cancelled
         );
         await CreateSubmittedPreIntakeAsync(clinic, organization, appointment, patient, owner);
         await using var owned = fixture.Factory.Services.CreateAsyncScope();
@@ -185,9 +192,9 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
             service,
             practitionerId,
             submittedStart,
-            portalOwnerId: "portal-owner-1",
-            pendingApproval: false,
-            status: AppointmentStatus.Scheduled
+            "portal-owner-1",
+            false,
+            AppointmentStatus.Scheduled
         );
         var pendingId = await CreateOnlineAppointmentAsync(
             fixture.ClinicId,
@@ -196,16 +203,12 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
             service,
             practitionerId,
             pendingStart,
-            portalOwnerId: "portal-owner-2",
-            pendingApproval: false,
-            status: AppointmentStatus.Scheduled
+            "portal-owner-2",
+            false,
+            AppointmentStatus.Scheduled
         );
 
-        await SetOnlineBookingAsync(
-            "pre-" + Guid.NewGuid().ToString("N")[..10],
-            enabled: true,
-            preIntakeEnabled: true
-        );
+        await SetOnlineBookingAsync("pre-" + Guid.NewGuid().ToString("N")[..10], true, true);
         await CreateSubmittedPreIntakeAsync(fixture.ClinicId, org, submittedId, patient, "portal-owner-1");
 
         using var factory = fixture.Factory.WithWebHostBuilder(builder =>
@@ -215,7 +218,13 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
         );
         using var reception = await Login(
             "reception",
-            factory.CreateClient(new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false })
+            factory.CreateClient(
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
+            )
         );
         using var response = await reception.GetAsync("/api/today");
         response.EnsureSuccessStatusCode();
@@ -319,7 +328,10 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
             expiresAtUtc
         );
         if (remainingSessions < granted)
+        {
             pack.Adjust(remainingSessions - granted);
+        }
+
         db.AddRange(article, template, sale, pack);
         await db.SaveChangesAsync();
         return pack.Id;
@@ -351,7 +363,9 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
         var practitioner = new Practitioner(fixture.ClinicId, staff.Name);
         db.StaffMembers.Add(staff);
         db.Practitioners.Add(practitioner);
-        db.PractitionerStaffLinks.Add(new(fixture.ClinicId, practitioner.Id, organizationId, staff.Id));
+        db.PractitionerStaffLinks.Add(
+            new PractitionerStaffLink(fixture.ClinicId, practitioner.Id, organizationId, staff.Id)
+        );
         await db.SaveChangesAsync();
         return username;
     }
@@ -415,12 +429,18 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
         );
         appointment.MarkOnlineRequest(startsAt.AddMinutes(-30), portalOwnerId);
         if (!pendingApproval)
+        {
             appointment.ApproveOnlineRequest();
+        }
+
         if (
             status is AppointmentStatus.Confirmed or AppointmentStatus.Cancelled
             && !appointment.PendingApproval
         )
+        {
             appointment.Transition(status, startsAt.AddMinutes(-5));
+        }
+
         db.Appointments.Add(appointment);
         await db.SaveChangesAsync();
         return appointment.Id;
@@ -501,7 +521,10 @@ public sealed class TodayExpiringAndPreIntakeTests(PostgresFixture fixture) : IC
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
 
     private static async Task<HttpResponseMessage> Send(

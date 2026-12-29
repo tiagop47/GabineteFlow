@@ -7,6 +7,7 @@ using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling.Abstractions;
+using GabineteFlow.Scheduling.Services;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 
@@ -18,8 +19,37 @@ public sealed class OnlineBookingProposalTests
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => now;
+        public override DateTimeOffset GetUtcNow()
+        {
+            return now;
+        }
     }
+
+    private static OnlineBookingService CreateOnlineBooking(
+        IOnlineBookingRepository booking,
+        IClinicRepository store,
+        ISlotRepository slots,
+        TimeProvider clock
+    ) =>
+        new(
+            new OnlineBookingConfigurationService(booking, store),
+            new OnlineBookingRequestsService(
+                booking,
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            ),
+            new OnlineBookingPortalRequestsService(booking, clock),
+            new OnlineBookingPublicCatalogService(
+                booking,
+                booking,
+                new AppointmentApplication(store, clock),
+                slots,
+                clock
+            )
+        );
 
     [Fact]
     public async Task Proposal_slots_reuses_published_availability_and_preserves_lisbon_dst_day_boundaries()
@@ -98,12 +128,7 @@ public sealed class OnlineBookingProposalTests
                 }
             );
 
-        var sut = new OnlineBookingService(
-            booking.Object,
-            store.Object,
-            slots.Object,
-            new FixedClock(FixedNow)
-        );
+        var sut = CreateOnlineBooking(booking.Object, store.Object, slots.Object, new FixedClock(FixedNow));
 
         var result = await sut.GetProposalSlotsAsync(clinic, appointmentId, "2030-05-02", default);
 
@@ -121,7 +146,7 @@ public sealed class OnlineBookingProposalTests
         var clinic = Guid.NewGuid();
         var appointmentId = Guid.NewGuid();
         var booking = new Mock<IOnlineBookingRepository>();
-        var sut = new OnlineBookingService(
+        var sut = CreateOnlineBooking(
             booking.Object,
             Mock.Of<IClinicRepository>(),
             Mock.Of<ISlotRepository>(),
@@ -142,10 +167,10 @@ public sealed class OnlineBookingProposalTests
                     true,
                     AppointmentStatus.Scheduled,
                     "Online",
-                    HasPortalOwner: false,
-                    PatientActive: true,
-                    PatientAnonymized: false,
-                    EffectiveExpiresAt: FixedNow.AddHours(10)
+                    false,
+                    true,
+                    false,
+                    FixedNow.AddHours(10)
                 )
             );
         await Assert.ThrowsAsync<ConflictException>(() =>
@@ -162,10 +187,10 @@ public sealed class OnlineBookingProposalTests
                     true,
                     AppointmentStatus.Scheduled,
                     "Online",
-                    HasPortalOwner: true,
-                    PatientActive: true,
-                    PatientAnonymized: false,
-                    EffectiveExpiresAt: FixedNow.AddMinutes(-1)
+                    true,
+                    true,
+                    false,
+                    FixedNow.AddMinutes(-1)
                 )
             );
         await Assert.ThrowsAsync<ConflictException>(() =>
@@ -177,7 +202,7 @@ public sealed class OnlineBookingProposalTests
     public async Task Service_validates_proposal_version_and_iso_offset_before_repository()
     {
         var booking = new Mock<IOnlineBookingRepository>(MockBehavior.Strict);
-        var sut = new OnlineBookingService(
+        var sut = CreateOnlineBooking(
             booking.Object,
             Mock.Of<IClinicRepository>(),
             Mock.Of<ISlotRepository>(),

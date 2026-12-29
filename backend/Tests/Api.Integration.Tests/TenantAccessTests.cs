@@ -30,7 +30,12 @@ public sealed class TenantAccessTests
     public async Task Subscription_denial_preserves_distinct_reason_in_http_response()
     {
         using var host = new TenantFactory();
-        host.Resolve(new(EstablishmentAccessStatus.SubscriptionRestricted, Reason: "SubscriptionExpired"));
+        host.Resolve(
+            new EstablishmentAccessResult(
+                EstablishmentAccessStatus.SubscriptionRestricted,
+                Reason: "SubscriptionExpired"
+            )
+        );
         using var client = host.Client();
         using var response = await client.GetAsync("/api/patients");
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
@@ -64,7 +69,7 @@ public sealed class TenantAccessTests
     )
     {
         using var host = new TenantFactory();
-        host.Resolve(new(status));
+        host.Resolve(new EstablishmentAccessResult(status));
         using var client = host.Client();
         using var response = await client.GetAsync("/api/patients");
         Assert.Equal(code, (int)response.StatusCode);
@@ -94,7 +99,7 @@ public sealed class TenantAccessTests
         Assert.DoesNotContain("private-provider-detail", await response.Content.ReadAsStringAsync());
         host.Application.VerifyNoOtherCalls();
 
-        using var unconfigured = new TenantFactory(registerProvider: false);
+        using var unconfigured = new TenantFactory(false);
         using var otherClient = unconfigured.Client();
         using var unavailable = await otherClient.GetAsync("/api/patients");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, unavailable.StatusCode);
@@ -112,7 +117,7 @@ public sealed class TenantAccessTests
         using var client = host.Client(host.EstablishmentId.ToString());
         using var allowed = await client.GetAsync("/api/patients");
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
-        host.Resolve(new(EstablishmentAccessStatus.Forbidden));
+        host.Resolve(new EstablishmentAccessResult(EstablishmentAccessStatus.Forbidden));
         using var revoked = await client.GetAsync("/api/patients");
         Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
         host.Application.Verify(
@@ -139,7 +144,9 @@ public sealed class TenantAccessTests
     {
         using var host = new TenantFactory();
         host.Resolve(
-            suspended ? new(EstablishmentAccessStatus.SubscriptionRestricted) : host.Authorized(modules: [])
+            suspended
+                ? new EstablishmentAccessResult(EstablishmentAccessStatus.SubscriptionRestricted)
+                : host.Authorized(modules: [])
         );
         using var client = host.Client();
         using var response = await client.PostAsJsonAsync("/api/appointments", new { });
@@ -183,7 +190,7 @@ public sealed class TenantAccessTests
     {
         using var host = new TenantFactory();
         using var client = host.Client(host.EstablishmentId.ToString());
-        host.Resolve(new(EstablishmentAccessStatus.SubscriptionRestricted));
+        host.Resolve(new EstablishmentAccessResult(EstablishmentAccessStatus.SubscriptionRestricted));
         using var suspended = await client.PostAsJsonAsync("/api/appointments", new { });
         Assert.Equal(HttpStatusCode.Forbidden, suspended.StatusCode);
 
@@ -269,7 +276,9 @@ public sealed class TenantAccessTests
                 (Guid clinic, Guid id, bool enrich, CancellationToken ct) =>
                     new AppointmentDetails(
                         appointment,
-                        enrich ? new("Available", customer, start) : new("NotRequested", null, start)
+                        enrich
+                            ? new XdEnrichment("Available", customer, start)
+                            : new XdEnrichment("NotRequested", null, start)
                     )
             );
         var route = $"/api/appointments/{appointment.Id}?enrichXd=true";
@@ -330,6 +339,7 @@ public sealed class TenantAccessTests
             )
             .Returns(Task.CompletedTask);
         var route = import ? "/api/patients/import-from-xd" : $"/api/patients/{patientId}/xd-reference";
+
         async Task<HttpResponseMessage> Send()
         {
             var csrf = await client.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
@@ -374,14 +384,23 @@ public sealed class TenantAccessTests
             .ReturnsAsync(
                 new EstablishmentAccessResult(
                     EstablishmentAccessStatus.Authorized,
-                    new(Guid.NewGuid(), second, "actor", "Reception", new HashSet<string> { "Core" })
+                    new EstablishmentExecutionContext(
+                        Guid.NewGuid(),
+                        second,
+                        "actor",
+                        "Reception",
+                        new HashSet<string> { "Core" }
+                    )
                 )
             );
         foreach (var establishment in new[] { host.EstablishmentId, second })
+        {
             host.Application.Setup(x =>
                     x.SearchPatientsAsync(establishment, null, null, It.IsAny<CancellationToken>())
                 )
                 .ReturnsAsync(Array.Empty<PatientView>());
+        }
+
         using var client = host.Client();
         foreach (var establishment in new[] { host.EstablishmentId, second })
         {
@@ -467,27 +486,21 @@ public sealed class TenantAccessTests
         var repository = new Mock<IAdminRepository>(MockBehavior.Strict);
         repository
             .Setup(x => x.ListAuthorizationOrganizationsAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(() =>
-                new[] { new GabineteFlow.Admin.Core.Dtos.AuthorizationOrganization(org.Id, org.Status) }
-            );
+            .ReturnsAsync(() => new[] { new Admin.Core.Dtos.AuthorizationOrganization(org.Id, org.Status) });
         repository
             .Setup(x => x.ListAuthorizedEstablishmentsAsync("actor", org.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() =>
                 access.Active && establishment.Active
                     ? new[]
                     {
-                        new GabineteFlow.Admin.Core.Dtos.AuthorizedEstablishment(
-                            establishment.Id,
-                            access.Role,
-                            false
-                        ),
+                        new Admin.Core.Dtos.AuthorizedEstablishment(establishment.Id, access.Role, false),
                     }
                     : []
             );
         repository
             .Setup(x => x.GetAuthorizationSubscriptionAsync(org.Id, It.IsAny<CancellationToken>()))
             .ReturnsAsync(() =>
-                new GabineteFlow.Admin.Core.Dtos.AuthorizationSubscription(
+                new Admin.Core.Dtos.AuthorizationSubscription(
                     subscription.Id,
                     subscription.Status,
                     subscription.StartsAt,
@@ -513,7 +526,11 @@ public sealed class TenantAccessTests
             })
         );
         using var client = configured.CreateClient(
-            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
         );
         client.DefaultRequestHeaders.Add("X-Establishment-Id", establishment.Id.ToString());
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/patients")).StatusCode);
@@ -542,16 +559,26 @@ public sealed class TenantAccessTests
         public Mock<IClinicApplicationService> Application { get; } = new(MockBehavior.Strict);
         public Mock<IEstablishmentDirectory> Directory { get; } = new(MockBehavior.Strict);
 
-        public EstablishmentAccessResult Authorized(string role = "Admin", string[]? modules = null) =>
-            new(
+        public EstablishmentAccessResult Authorized(string role = "Admin", string[]? modules = null)
+        {
+            return new EstablishmentAccessResult(
                 EstablishmentAccessStatus.Authorized,
-                new(Guid.NewGuid(), EstablishmentId, "actor", role, new HashSet<string>(modules ?? ["Core"]))
+                new EstablishmentExecutionContext(
+                    Guid.NewGuid(),
+                    EstablishmentId,
+                    "actor",
+                    role,
+                    new HashSet<string>(modules ?? ["Core"])
+                )
             );
+        }
 
-        public void Resolve(EstablishmentAccessResult result) =>
+        public void Resolve(EstablishmentAccessResult result)
+        {
             Entitlements
                 .Setup(x => x.ResolveContextAsync("actor", It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(result);
+        }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
@@ -569,8 +596,23 @@ public sealed class TenantAccessTests
                     services.RemoveAll<IEstablishmentAccessService>();
                     services.AddSingleton(Entitlements.Object);
                 }
+
                 services.RemoveAll<IClinicApplicationService>();
                 services.AddSingleton(Application.Object);
+                services.RemoveAll<IWorkspaceCatalogApplicationService>();
+                services.AddSingleton<IWorkspaceCatalogApplicationService>(Application.Object);
+                services.RemoveAll<IPatientApplicationService>();
+                services.AddSingleton<IPatientApplicationService>(Application.Object);
+                services.RemoveAll<IXdCustomerApplicationService>();
+                services.AddSingleton<IXdCustomerApplicationService>(Application.Object);
+                services.RemoveAll<IAppointmentApplicationService>();
+                services.AddSingleton<IAppointmentApplicationService>(Application.Object);
+                services.RemoveAll<ICashRegisterApplicationService>();
+                services.AddSingleton<ICashRegisterApplicationService>(Application.Object);
+                services.RemoveAll<IClinicalRecordsApplicationService>();
+                services.AddSingleton<IClinicalRecordsApplicationService>(Application.Object);
+                services.RemoveAll<IReportsApplicationService>();
+                services.AddSingleton<IReportsApplicationService>(Application.Object);
                 services.RemoveAll<IEstablishmentDirectory>();
                 services.AddSingleton(Directory.Object);
                 services
@@ -587,10 +629,17 @@ public sealed class TenantAccessTests
         public HttpClient Client(string? establishment = null)
         {
             var client = CreateClient(
-                new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+                new WebApplicationFactoryClientOptions
+                {
+                    BaseAddress = new Uri("https://localhost"),
+                    AllowAutoRedirect = false,
+                }
             );
             if (establishment is not null)
+            {
                 client.DefaultRequestHeaders.Add("X-Establishment-Id", establishment);
+            }
+
             return client;
         }
     }
@@ -601,8 +650,9 @@ public sealed class TenantAccessTests
         UrlEncoder encoder
     ) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync() =>
-            Task.FromResult(
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+        {
+            return Task.FromResult(
                 AuthenticateResult.Success(
                     new AuthenticationTicket(
                         new ClaimsPrincipal(
@@ -619,5 +669,6 @@ public sealed class TenantAccessTests
                     )
                 )
             );
+        }
     }
 }

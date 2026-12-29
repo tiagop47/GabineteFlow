@@ -1,9 +1,6 @@
 using System.Text.RegularExpressions;
-using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
-using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
-using GabineteFlow.Scheduling.Abstractions;
 
 namespace GabineteFlow.Application.Services;
 
@@ -12,24 +9,13 @@ namespace GabineteFlow.Application.Services;
 public sealed partial class OnlineBookingService(
     OnlineBookingConfigurationService configuration,
     OnlineBookingRequestsService requests,
+    OnlineBookingPortalRequestsService portalRequests,
     OnlineBookingPublicCatalogService publicCatalog
 )
 {
     public const string Actor = "online-booking";
     public const int MaxPendingPerPhone = 2;
     public const int StepMinutes = 15;
-
-    public OnlineBookingService(
-        IOnlineBookingRepository booking,
-        IClinicRepository store,
-        ISlotRepository slots,
-        TimeProvider clock
-    )
-        : this(
-            new OnlineBookingConfigurationService(booking, store),
-            new OnlineBookingRequestsService(booking, store, slots, clock),
-            new OnlineBookingPublicCatalogService(booking, store, slots, clock)
-        ) { }
 
     public Task<OnlineBookingReadiness> GetReadinessAsync(Guid clinic, CancellationToken ct) =>
         configuration.GetReadinessAsync(clinic, ct);
@@ -60,14 +46,14 @@ public sealed partial class OnlineBookingService(
         string ownerId,
         int page,
         CancellationToken ct
-    ) => requests.ListPortalRequestsAsync(target, ownerId, page, ct);
+    ) => portalRequests.ListPortalRequestsAsync(target, ownerId, page, ct);
 
     public Task<PortalPreIntakeView?> GetPortalPreIntakeAsync(
         PublicBookingTarget target,
         string ownerId,
         Guid appointmentId,
         CancellationToken ct
-    ) => requests.GetPortalPreIntakeAsync(target, ownerId, appointmentId, ct);
+    ) => portalRequests.GetPortalPreIntakeAsync(target, ownerId, appointmentId, ct);
 
     public Task<PortalPreIntakeView> SavePortalPreIntakeAsync(
         PublicBookingTarget target,
@@ -75,7 +61,7 @@ public sealed partial class OnlineBookingService(
         Guid appointmentId,
         SavePortalPreIntakeRequest request,
         CancellationToken ct
-    ) => requests.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, ct);
+    ) => portalRequests.SavePortalPreIntakeAsync(target, ownerId, appointmentId, request, ct);
 
     public Task<PortalPreIntakeView> RevokePortalPreIntakeAsync(
         PublicBookingTarget target,
@@ -83,7 +69,7 @@ public sealed partial class OnlineBookingService(
         Guid appointmentId,
         int? version,
         CancellationToken ct
-    ) => requests.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, ct);
+    ) => portalRequests.RevokePortalPreIntakeAsync(target, ownerId, appointmentId, version, ct);
 
     public Task<IReadOnlyList<PublicSlot>> GetProposalSlotsAsync(
         Guid clinic,
@@ -107,7 +93,7 @@ public sealed partial class OnlineBookingService(
         int proposalVersion,
         Func<CancellationToken, Task<bool>> isLicensed,
         CancellationToken ct
-    ) => requests.AcceptProposalAsync(target, ownerId, appointmentId, proposalVersion, isLicensed, ct);
+    ) => portalRequests.AcceptProposalAsync(target, ownerId, appointmentId, proposalVersion, isLicensed, ct);
 
     public Task<PortalBookingRequest> DeclineProposalAsync(
         PublicBookingTarget target,
@@ -116,7 +102,7 @@ public sealed partial class OnlineBookingService(
         int proposalVersion,
         Func<CancellationToken, Task<bool>> isLicensed,
         CancellationToken ct
-    ) => requests.DeclineProposalAsync(target, ownerId, appointmentId, proposalVersion, isLicensed, ct);
+    ) => portalRequests.DeclineProposalAsync(target, ownerId, appointmentId, proposalVersion, isLicensed, ct);
 
     public Task<AppointmentView> ApproveAsync(
         ClinicContext context,
@@ -146,6 +132,12 @@ public sealed partial class OnlineBookingService(
         Guid equipmentId,
         CancellationToken ct
     ) => publicCatalog.IsPublicEquipmentPhotoVisibleAsync(target, equipmentId, ct);
+
+    public Task<byte[]?> GetVisiblePublicPhotoAsync(
+        PublicBookingTarget target,
+        Guid subjectId,
+        CancellationToken ct
+    ) => publicCatalog.GetVisiblePublicPhotoAsync(target, subjectId, ct);
 
     public Task<IReadOnlyList<PublicSlot>> GetSlotsAsync(
         PublicBookingTarget target,

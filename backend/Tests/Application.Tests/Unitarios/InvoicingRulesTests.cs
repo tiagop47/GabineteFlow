@@ -21,7 +21,10 @@ public sealed class InvoicingRulesTests
         bool ready,
         bool xd,
         FiscalChannel expected
-    ) => Assert.Equal(expected, FiscalPlanner.ChannelFor(source, total, pack, ready, xd));
+    )
+    {
+        Assert.Equal(expected, FiscalPlanner.ChannelFor(source, total, pack, ready, xd));
+    }
 
     [Theory]
     [InlineData(FiscalState.Pending, FiscalState.Cancelled)]
@@ -51,7 +54,7 @@ public sealed class InvoicingRulesTests
             FiscalDocumentType.InvoiceReceipt,
             10m,
             PaymentMethod.Card,
-            [new("Artigo", 1, 10m, 0m, "M07", 10m)]
+            [new FiscalPayloadLine("Artigo", 1, 10m, 0m, "M07", 10m)]
         );
         var document = new FiscalDocument
         {
@@ -67,7 +70,7 @@ public sealed class InvoicingRulesTests
             "GF-synthetic",
             payload,
             ProviderDocumentStatus.Draft,
-            new(2031, 5, 1)
+            new DateOnly(2031, 5, 1)
         );
         Assert.True(document.Matches(provider, provider.Reference));
         Assert.False(document.Matches(provider with { Reference = "GF-different" }, provider.Reference));
@@ -121,7 +124,7 @@ public sealed class InvoicingRulesTests
             "GF-synthetic",
             document.Payload,
             ProviderDocumentStatus.Draft,
-            new(2031, 5, 1)
+            new DateOnly(2031, 5, 1)
         );
         Assert.True(document.Matches(remote, remote.Reference));
     }
@@ -147,7 +150,7 @@ public sealed class InvoicingRulesTests
             "GF-synthetic",
             document.Payload,
             ProviderDocumentStatus.Draft,
-            new(2031, 5, 1)
+            new DateOnly(2031, 5, 1)
         );
         Assert.True(document.Matches(remote, remote.Reference));
         var tampered = new FiscalDocument
@@ -184,10 +187,10 @@ public sealed class InvoicingRulesTests
                 FiscalDocumentType.InvoiceReceipt,
                 10m,
                 PaymentMethod.Card,
-                [new("Artigo", 1, 10m, 0m, "M07", 10m)]
+                [new FiscalPayloadLine("Artigo", 1, 10m, 0m, "M07", 10m)]
             ),
             ProviderDocumentStatus.Draft,
-            new(2031, 5, 1)
+            new DateOnly(2031, 5, 1)
         );
         Assert.False(document.Matches(remote, remote.Reference));
     }
@@ -205,7 +208,7 @@ public sealed class InvoicingRulesTests
             scope,
             "GF-synthetic",
             payload,
-            new(2031, 5, 1),
+            new DateOnly(2031, 5, 1),
             default
         );
         Assert.Equal(FiscalProviderOutcome.Unknown, result.Outcome);
@@ -219,7 +222,10 @@ public sealed class InvoicingRulesTests
             FiscalDocumentType.InvoiceReceipt,
             30m,
             PaymentMethod.Card,
-            [new("Consulta", 1, 10m, 0m, "M07", 10m), new("Tratamento", 1, 20m, 0m, "M07", 20m)]
+            [
+                new FiscalPayloadLine("Consulta", 1, 10m, 0m, "M07", 10m),
+                new FiscalPayloadLine("Tratamento", 1, 20m, 0m, "M07", 20m),
+            ]
         );
         var original = new FiscalDocument
         {
@@ -296,7 +302,10 @@ public sealed class InvoicingRulesTests
             FiscalDocumentType.InvoiceReceipt,
             30m,
             PaymentMethod.Card,
-            [new("Artigo A", 1, 10m, 0m, "M07", 10m), new("Artigo B", 1, 20m, 0m, "M07", 20m)]
+            [
+                new FiscalPayloadLine("Artigo A", 1, 10m, 0m, "M07", 10m),
+                new FiscalPayloadLine("Artigo B", 1, 20m, 0m, "M07", 20m),
+            ]
         );
         var draftId = (
             await provider.InsertDraftAsync(scope, "GF-orig", originalPayload, date, default)

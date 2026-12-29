@@ -12,7 +12,10 @@ public sealed partial class ReadQueryRulesTests
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "GabineteFlow.slnx")))
+        {
             directory = directory.Parent;
+        }
+
         Assert.NotNull(directory);
         return new DirectoryInfo(Path.Combine(directory.FullName, "backend", "src"));
     }

@@ -36,6 +36,7 @@ const mount = async (items: TeamMember[]): Promise<HTMLElement> => {
             capabilities: ['Team.Manage'],
             clinicId: 'est-1',
           }),
+          contextEpoch: signal(0),
         },
       },
       {
