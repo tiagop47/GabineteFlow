@@ -1,6 +1,6 @@
 # Retoma do backend no Ubuntu Server
 
-Ponto de partida em `dev` após [0d156be](https://github.com/tiagop47/GabineteFlow/commit/0d156be9b972ab32be24039b828f457dddcd845b). Este plano regista o que ficou por verificar na mudança de máquina.
+**Arquivo de validação.** Integrado em [dev, ec68f300](https://github.com/tiagop47/GabineteFlow/commit/ec68f3008de0df9c7dffaf6735b5f44907050403) com [CI aprovado](https://github.com/tiagop47/GabineteFlow/actions/runs/52430723768). Para trabalho novo, consultar o [estado do produto](ESTADO-PRODUTO.md) e os [comandos atuais](TESTES.md).
 
 ## Validação no Ubuntu em 29 de dezembro de 2026
 
@@ -12,27 +12,10 @@ Ponto de partida em `dev` após [0d156be](https://github.com/tiagop47/GabineteFl
 
 ## 1. Confirmar a base antes de otimizar
 
-- [x] Consultar o [GitHub Actions](https://github.com/tiagop47/GabineteFlow/actions) para o commit de código e para a ponta de `dev`. Registar o SHA, as falhas e os testes ignorados.
-- [x] No Ubuntu, confirmar o SDK definido em [global.json](../backend/global.json) e usar PostgreSQL 18 e MariaDB 10.11 descartáveis. Seguir [TESTES.md](TESTES.md) e o [workflow de CI](../.github/workflows/ci.yml) para configurar `GABINETEFLOW_TEST_POSTGRES` e `GABINETEFLOW_TEST_XD_MARIADB`. Nunca usar dados ou credenciais de produção.
-- [x] Executar a partir da raiz, com os serviços de teste prontos.
+O [workflow de CI](../.github/workflows/ci.yml) e o [guia de testes](TESTES.md#execução) descrevem a configuração das seis suítes. No Windows, passaram 775 unitários e 60 testes selecionados da API. Houve falhas de transporte Npgsql em paralelo. A repetição em série com `Pooling=false` foi interrompida após 165 aprovações em comunicações. Se a falha voltar, começar pela configuração normal do CI e isolar uma variável de cada vez, mantendo os testes concorrentes.
 
-```bash
-git status -sb
-git rev-parse HEAD
-cd backend
-dotnet --version
-dotnet tool restore
-dotnet csharpier check .
-dotnet build ../GabineteFlow.slnx -c Release
-for suite in Domain.Tests Application.Tests Infrastructure.Tests Admin.Tests Infrastructure.Integration.Tests Api.Integration.Tests
-do
-  dotnet test "Tests/$suite/$suite.csproj" -c Release --no-build || exit 1
-done
-```
-
-- [x] Confirmar que os 167 casos selecionados de comunicações terminam. No Windows, a última execução em série foi interrompida com 165 aprovados. O build Release teve zero avisos e erros. Passaram os 775 unitários e os 60 casos selecionados da API. Houve falhas de transporte Npgsql em paralelo. A repetição em série usou `Pooling=false`. Reproduzir primeiro com a configuração normal do CI e isolar uma variável de cada vez se a falha voltar. Manter os testes de concorrência.
-- [x] Volume em separado com `GABINETEFLOW_VOLUME=1`. Passou em 8 min 19 s. Os 12 fluxos cumpriram o limite de 500 ms e não houve leituras sequenciais detetadas nas tabelas grandes monitorizadas.
-- [ ] Ligação XD real excluída por falta de uma instalação de testes autorizada. Os testes XD com MariaDB descartável passaram.
+- Volume com `GABINETEFLOW_VOLUME=1` em 8 min 19 s. Os 12 fluxos cumpriram o limite de 500 ms sem leituras sequenciais detetadas nas tabelas grandes monitorizadas.
+- Passaram os testes XD com MariaDB descartável. Ligação real excluída por falta de instalação de testes autorizada.
 
 ### Comunicações no Ubuntu
 
@@ -47,9 +30,7 @@ dotnet test backend/Tests/Infrastructure.Integration.Tests -c Release --no-build
 
 No Windows, o [teste de planos SQL](../backend/Tests/Api.Integration.Tests/QueryExplainTests.cs) escreveu sete relatórios HTTP e falhou antes de medir a outbox. O interceptor esperava a reserva como primeira leitura. A recuperação de mensagens interrompidas faz agora uma consulta prévia.
 
-- [x] Ajustar a captura para distinguir a leitura de recuperação da reserva. Manter as verificações de `FOR UPDATE SKIP LOCKED` e `UPDATE communications.outbox_messages`. Interromper antes de contactar qualquer fornecedor e manter o rollback da medição.
-- [x] Repetir com PostgreSQL 18 descartável em `127.0.0.1:55494`, base `postgres`, utilizador `gabineteflow`. Definir `GABINETEFLOW_TEST_POSTGRES` para essa instância e `GABINETEFLOW_QUERY_EXPLAIN` para uma pasta temporária fora do repositório. Em `backend/`, executar `dotnet test Tests/Api.Integration.Tests -c Release --filter FullyQualifiedName~QueryExplainTests`. Confirmar os sete relatórios HTTP e o ficheiro `outbox-claim.json`.
-- [x] Medir novamente no Ubuntu antes de mudar código. Comparar na mesma máquina e com os mesmos dados. Guardar planos e tempos como artefactos privados. O resumo abaixo é a referência do Windows, sem os ficheiros brutos.
+**Reprodução.** PostgreSQL 18 descartável em `127.0.0.1:55494`, base `postgres`, utilizador `gabineteflow`. Definir `GABINETEFLOW_TEST_POSTGRES` para essa instância e `GABINETEFLOW_QUERY_EXPLAIN` para uma pasta temporária fora do repositório. Em `backend/`, executar `dotnet test Tests/Api.Integration.Tests -c Release --filter FullyQualifiedName~QueryExplainTests`. Confirmar os sete relatórios HTTP e o ficheiro `outbox-claim.json`. Guardar os planos em privado.
 
 ### Referência do Ubuntu
 

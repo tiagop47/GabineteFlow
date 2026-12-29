@@ -2,6 +2,8 @@
 
 [Contratos e procedimentos](README.md). O estado do repositório não prova atualização da instalação em uso.
 
+**Resumo.** Uma empresa por instalação, vários gabinetes. A [Agenda diária](ESCALABILIDADE-UBUNTU.md#agenda-diária-após-o-agrupamento) foi medida no Ubuntu. Continuam por provar o isolamento entre clientes numa VPS, o restauro e os percursos com pessoas e dispositivos reais. Ver [aceitação](#falta-fechar-antes-de-aceitar-a-instalação) e [prioridade de retenção](#pack-vivo--onda-2-prioridade-máxima).
+
 ## Épico: plataforma multi-instância e presença pública
 
 | Bloco | Estado | Prova em falta |
@@ -42,7 +44,7 @@
 - **Erros históricos e outros chamadores.** Rever chamadores e metadados fora da sanitização do middleware e avaliar os dados antigos. Conservar reprodução, regressão antes/depois e limites.
 - **Dependências.** Auditoria de 02/12/2026: `scripts/Auditar-Dependencias.ps1` (relatório local não conservado). Vulnerabilidades transitivas de desenvolvimento de `@angular/cli` corrigidas com `npm audit fix` (`minimatch` 11.0.10, `tar` 8.1.0, `sigstore` 4.1.1); `npm audit` limpo. Fontes consultadas apenas; repetir em cada revisão a entregar. `ng version`, build de produção e suite Angular verificados.
 
-- **Dependências do backend (10/12/2026).** `dotnet package list --project GabineteFlow.slnx --vulnerable --include-transitive` consultou o NuGet.org para os 16 projetos da solução. A consulta inicial identificou `Microsoft.AspNetCore.Identity.EntityFrameworkCore` e `Microsoft.Extensions.Identity.Core` 10.0.9. Após a atualização para 10.0.16, a consulta terminou sem vulnerabilidades reportadas nas dependências diretas ou transitivas e sem falhas na fonte consultada. Os `Dockerfile` da API e do Admin passaram para `sdk:10.0.405` e `aspnet:10.0.16`; falta construir as imagens e verificar o runtime efetivo antes de fechar a correção em produção. [Aviso da Microsoft](https://github.com/dotnet/aspnetcore/security/advisories/GHSA-47j5-f64q-w7xc)
+- **Dependências do backend (10/12/2026).** `dotnet package list --project GabineteFlow.slnx --vulnerable --include-transitive` consultou o NuGet.org para os 16 projetos da solução à data da auditoria. A consulta inicial identificou `Microsoft.AspNetCore.Identity.EntityFrameworkCore` e `Microsoft.Extensions.Identity.Core` 10.0.9. Após a atualização para 10.0.16, a consulta terminou sem vulnerabilidades reportadas nas dependências diretas ou transitivas e sem falhas na fonte consultada. Os `Dockerfile` da API e do Admin passaram para `sdk:10.0.405` e `aspnet:10.0.16`; falta construir as imagens e verificar o runtime efetivo antes de fechar a correção em produção. [Aviso da Microsoft](https://github.com/dotnet/aspnetcore/security/advisories/GHSA-47j5-f64q-w7xc)
 - **Dependências do frontend (10/12/2026).** A auditoria do gate (`npm audit`, via `scripts/Auditar-Dependencias.ps1`) reportou `css-what` 7.0.0 (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff, moderadas), usado só na build por `@angular/build` 21.2.29 → `beasties` 0.4.1. Sem patch na linha 21.2; a correção oficial é o Angular 22. Resolvido na origem com a migração para o Angular 22.3 (`@angular/build` 22.3.1 → `beasties` 0.5.5 → `css-what` 8.1.0) em 11/12/2026; override temporário retirado e `npm audit` sem vulnerabilidades.
 
 ## Outras pendências

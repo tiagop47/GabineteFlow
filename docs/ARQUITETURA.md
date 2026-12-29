@@ -4,18 +4,22 @@ A solução [GabineteFlow.slnx](../GabineteFlow.slnx) lista os projetos .NET em 
 
 ## Responsabilidades
 
-- **SmartScheduling** contém o motor da Agenda Inteligente no assembly Scheduling. Ver [licença e fluxo de aprovação](MODULOS.md).
+Monólito modular em `backend/src/`. Os nomes abaixo omitem o prefixo `GabineteFlow.`. Para verificar referências diretas, use `rg 'ProjectReference' backend/src -g '*.csproj'`.
 
-- **Domain** não referencia projetos nem pacotes externos. As entidades têm setters privados, construtores validados e métodos de alteração que preservam invariantes. Construtores privados sem parâmetros permitem materialização pelo EF. `DomainException` identifica entradas inválidas; as restantes exceções permitem distinguir ausência, conflito, versão obsoleta e indisponibilidade da integração.
-- **Scheduling** referencia apenas Domain. Coordena criação, reagendamento, estados e consultas de agenda através de `IAppointmentRepository`, e contém as regras semanais de disponibilidade e ausências. Não contém infraestrutura nem integrações XD. Contratos e garantias em [SCHEDULING.md](SCHEDULING.md).
-- **Application** referencia Domain e Scheduling. `ClinicApplication` coordena os casos de uso através de `IClinicRepository` e `IXdIntegrationService`, delega a coordenação de marcações em Scheduling, recebe o relógio por injeção e devolve records imutáveis. `ClinicMappers` contém conversões explícitas. As validações que dependem apenas do pedido são executadas antes do acesso ao repositório.
-- **Infrastructure** referencia Application e Domain. `ClinicRepository` mantém transações, auditoria, idempotência, isolamento por gabinete e controlo de concorrência. Cada entidade tem uma classe `IEntityTypeConfiguration`; o contexto aplica-as pelo assembly. `AddInfrastructureServices` regista o contexto, repositório, adaptador XD, autenticação e relógio. A autenticação operacional usa Identity e a integração XD usa MySqlConnector nesta camada.
-- **Api** contém controllers que delegam nos serviços. A interpretação de cabeçalhos HTTP, ETags, localização de recursos e políticas de autorização fica nos controllers. `ExceptionMiddleware` converte exceções em Problem Details: 400, 403, 404, 409, 412, 413, 503 ou 500, sem expor detalhes internos em falhas inesperadas. `Program.cs` configura DI, segurança, arranque, health checks e pipeline.
+| Local | Responsabilidade e pontos de entrada |
+| --- | --- |
+| `Core/Domain` | Entidades, invariantes e exceções. Sem referências externas. |
+| `Core/Application` | Casos de uso, contratos em `Abstractions/`, serviços em `Services/`, projeções em `Mappers/`. Depende de Domain e Scheduling. |
+| `Modules/Scheduling` | [Marcações e disponibilidade](SCHEDULING.md), `IAppointmentRepository`, `ISlotRepository` e [Agenda Inteligente](MODULOS.md). Só referencia Domain. |
+| `Modules/Communications` | [Planeamento, outbox, entrega, reconciliação e retenção](COMUNICACOES.md). Só referencia Domain entre projetos da solução. |
+| `Modules/Invoicing` | [Faturação](FATURACAO-MOLONI.md). Depende de Domain e Persistence.Postgres. |
+| `Modules/Admin` | Admin.Domain guarda regras comerciais. Admin.Core implementa casos de uso e persistência. Referencia Admin.Domain, Application, Communications, Hosting e Persistence.Postgres. |
+| `Core/Infrastructure` | `DependencyInjection.cs`, EF, Identity, XD e `Repositories/`. Referencia Application, Domain, Admin.Core, Communications, Invoicing e Persistence.Postgres. |
+| `Core/Persistence.Postgres` | Bloqueios PostgreSQL partilhados em `PostgresLocks.cs`. |
+| `Hosts/Api` | Controllers, autorização, ETags, localização de recursos e `ExceptionMiddleware`. Compõe os adaptadores. |
+| `Hosts/Admin.Api` e `Hosts/Hosting` | Painel Razor e comandos administrativos no primeiro. Configuração e telemetria comuns no segundo. |
 
-- **Communications** contém planeamento, outbox, entrega, reconciliação e retenção de SMS/email. API e Infrastructure fornecem composição e adaptadores. Ver [Comunicações](COMUNICACOES.md).
-- **Admin.Domain** contém entidades e regras comerciais e de provisionamento. **Admin.Core** implementa casos de uso, persistência e serviços de integração do Admin. **Admin.Api** serve o painel Razor, endpoints administrativos e comandos de operação.
-
-Controllers e middleware delegam através dos contratos de aplicação. Os testes de arquitetura verificam essa fronteira. A referência da API a Infrastructure é usada na composição. Os repositórios conservam atomicidade de marcações, referências, idempotência e auditoria. Ver [consultas e projeções](API-TIPOS-E-CONSULTAS.md).
+Validar entradas antes de consultar a base. Entidades protegem alterações com métodos de domínio. Injetar o relógio nos serviços. Os controllers delegam nos contratos de aplicação. Os repositórios mantêm a atomicidade de marcações, referências, idempotência e auditoria. Consultar [contratos e projeções](API-TIPOS-E-CONSULTAS.md).
 
 ## Conservação e auditoria
 
