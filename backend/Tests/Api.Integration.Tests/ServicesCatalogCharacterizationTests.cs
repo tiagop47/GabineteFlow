@@ -367,14 +367,22 @@ public sealed class ServicesCatalogJsonContractTests
             )
             .Returns(Task.CompletedTask);
         using var client = factory.Client();
-        using var unknown = await Send(
+        // Positive control: the same body minus the rejected field is accepted and writes once.
+        using var accepted = await Send(
+            client,
+            HttpMethod.Post,
+            "/api/services",
+            new CreateService("Consulta", 30, 25)
+        );
+        Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+        using var unknown = await SendRaw(
             client,
             HttpMethod.Post,
             "/api/services",
             """{"name":"Consulta","durationMinutes":30,"price":25,"unexpected":true}"""
         );
         Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
-        using var invalid = await Send(
+        using var invalid = await SendRaw(
             client,
             HttpMethod.Post,
             "/api/services",
@@ -383,7 +391,7 @@ public sealed class ServicesCatalogJsonContractTests
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
         factory.Repository.Verify(
             x => x.AddServiceAsync(It.IsAny<Service>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Never
+            Times.Once
         );
     }
 
