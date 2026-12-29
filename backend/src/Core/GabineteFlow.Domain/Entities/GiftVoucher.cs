@@ -43,7 +43,9 @@ public sealed class GiftVoucher : ClinicEntity
             || decimal.Round(initialAmount, 2) != initialAmount
         )
         {
-            throw new DomainException("Indique um valor de vale entre 0,01 e 10 000,00, com até duas casas decimais.");
+            throw new DomainException(
+                "Indique um valor de vale entre 0,01 e 10 000,00, com até duas casas decimais."
+            );
         }
 
         if (!Enum.IsDefined(paymentMethod))

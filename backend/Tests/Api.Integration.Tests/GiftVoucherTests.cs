@@ -54,10 +54,7 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
 
         using var byCode = await client.GetAsync($"/api/gift-vouchers/by-code/{code}");
         Assert.Equal(HttpStatusCode.OK, byCode.StatusCode);
-        Assert.Equal(
-            id,
-            (await byCode.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid()
-        );
+        Assert.Equal(id, (await byCode.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid());
 
         using var lower = await client.GetAsync($"/api/gift-vouchers/by-code/{code!.ToLowerInvariant()}");
         Assert.Equal(HttpStatusCode.OK, lower.StatusCode);
@@ -65,7 +62,9 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
         using var unknown = await client.GetAsync($"/api/gift-vouchers/by-code/VALE-AAAA-AAAA");
         Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
 
-        var list = await client.GetFromJsonAsync<JsonElement[]>("/api/gift-vouchers?query=maria&status=Active");
+        var list = await client.GetFromJsonAsync<JsonElement[]>(
+            "/api/gift-vouchers?query=maria&status=Active"
+        );
         Assert.Contains(list!, x => x.GetProperty("id").GetGuid() == id);
     }
 
@@ -161,7 +160,12 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
         Assert.Equal(0m, Delta(before, after, "totalMbWayIncome"));
         Assert.Equal(0m, Delta(before, after, "totalExpense"));
 
-        using var again = await VoidVoucher(client, voucher.Id, view.GetProperty("version").GetInt32(), "Outra vez");
+        using var again = await VoidVoucher(
+            client,
+            voucher.Id,
+            view.GetProperty("version").GetInt32(),
+            "Outra vez"
+        );
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
 
         using var reception = await Login("reception");
@@ -192,9 +196,7 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
         var repository = scope.ServiceProvider.GetRequiredService<IGiftVoucherRepository>();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
-        Assert.False(
-            await db.GiftVouchers.AnyAsync(x => x.ClinicId == otherClinic && x.Id == voucher.Id)
-        );
+        Assert.False(await db.GiftVouchers.AnyAsync(x => x.ClinicId == otherClinic && x.Id == voucher.Id));
         await Assert.ThrowsAsync<NotFoundException>(() =>
             repository.GetByCodeAsync(otherClinic, voucher.Code, CancellationToken.None)
         );
@@ -248,7 +250,12 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
             client,
             HttpMethod.Post,
             "/api/gift-vouchers",
-            new { amount, paymentMethod = method, recipientName = recipient },
+            new
+            {
+                amount,
+                paymentMethod = method,
+                recipientName = recipient,
+            },
             key
         );
     }
@@ -261,13 +268,7 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
         string? key
     )
     {
-        return Send(
-            client,
-            HttpMethod.Post,
-            $"/api/gift-vouchers/{id}/redeem",
-            new { amount, version },
-            key
-        );
+        return Send(client, HttpMethod.Post, $"/api/gift-vouchers/{id}/redeem", new { amount, version }, key);
     }
 
     private static Task<HttpResponseMessage> VoidVoucher(

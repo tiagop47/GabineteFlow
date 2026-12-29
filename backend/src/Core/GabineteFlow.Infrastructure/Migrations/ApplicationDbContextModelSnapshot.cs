@@ -1108,6 +1108,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("SemDocumento");
 
+                    b.Property<Guid?>("GiftVoucherId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -1138,6 +1141,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasIndex("ClinicId", "CashDate");
 
                     b.HasIndex("ClinicId", "CreatedAt");
+
+                    b.HasIndex("ClinicId", "GiftVoucherId");
 
                     b.HasIndex("ClinicId", "IdempotencyKey")
                         .IsUnique()
@@ -1607,6 +1612,162 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("CustomerReferences");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucher", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BuyerName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<DateTimeOffset?>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<decimal>("InitialAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<DateTimeOffset>("IssuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IssuedBy")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid?>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("RecipientName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("RemainingAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("VoidedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("VoidedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId", "Code")
+                        .IsUnique();
+
+                    b.HasIndex("ClinicId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("ClinicId", "PatientId");
+
+                    b.ToTable("GiftVouchers", t =>
+                        {
+                            t.HasCheckConstraint("gift_voucher_amount", "\"InitialAmount\" > 0 AND \"InitialAmount\" <= 10000,00");
+
+                            t.HasCheckConstraint("gift_voucher_payment_method", "\"PaymentMethod\" IN ('Cash','Card','MbWay','BankTransfer','Other')");
+
+                            t.HasCheckConstraint("gift_voucher_remaining", "\"RemainingAmount\" >= 0");
+
+                            t.HasCheckConstraint("gift_voucher_remaining_within_initial", "\"RemainingAmount\" <= \"InitialAmount\"");
+                        });
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucherLedgerEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<decimal>("BalanceAfter")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Delta")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("VoucherId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ClinicId", "Id");
+
+                    b.HasIndex("ClinicId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("ClinicId", "VoucherId");
+
+                    b.ToTable("GiftVoucherLedgerEntries", t =>
+                        {
+                            t.HasCheckConstraint("gift_voucher_ledger_balance", "\"BalanceAfter\" >= 0");
+
+                            t.HasCheckConstraint("gift_voucher_ledger_delta", "\"Delta\" <> 0");
+
+                            t.HasCheckConstraint("gift_voucher_ledger_kind", "\"Kind\" IN ('Issue','Redeem','Void')");
+                        });
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.IdempotencyRecord", b =>
@@ -3746,6 +3907,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("GabineteFlow.Domain.Entities.GiftVoucher", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "GiftVoucherId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GabineteFlow.Domain.Entities.Sale", null)
                         .WithMany()
                         .HasForeignKey("ClinicId", "SaleId")
@@ -3878,6 +4045,31 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucher", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucherLedgerEntry", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.GiftVoucher", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "VoucherId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.IdempotencyRecord", b =>
