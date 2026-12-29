@@ -28,7 +28,9 @@ public sealed class GiftVoucherConfiguration : IEntityTypeConfiguration<GiftVouc
         {
             t.HasCheckConstraint(
                 "gift_voucher_amount",
-                $"\"InitialAmount\" > 0 AND \"InitialAmount\" <= {GiftVoucher.MaxAmount}"
+                FormattableString.Invariant(
+                    $"\"InitialAmount\" > 0 AND \"InitialAmount\" <= {GiftVoucher.MaxAmount}"
+                )
             );
             t.HasCheckConstraint("gift_voucher_remaining", "\"RemainingAmount\" >= 0");
             t.HasCheckConstraint(

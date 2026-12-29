@@ -44,7 +44,7 @@ namespace GabineteFlow.Infrastructure.Migrations
                 {
                     table.PrimaryKey("PK_GiftVouchers", x => x.Id);
                     table.UniqueConstraint("AK_GiftVouchers_ClinicId_Id", x => new { x.ClinicId, x.Id });
-                    table.CheckConstraint("gift_voucher_amount", "\"InitialAmount\" > 0 AND \"InitialAmount\" <= 10000,00");
+                    table.CheckConstraint("gift_voucher_amount", "\"InitialAmount\" > 0 AND \"InitialAmount\" <= 10000.00");
                     table.CheckConstraint("gift_voucher_payment_method", "\"PaymentMethod\" IN ('Cash','Card','MbWay','BankTransfer','Other')");
                     table.CheckConstraint("gift_voucher_remaining", "\"RemainingAmount\" >= 0");
                     table.CheckConstraint("gift_voucher_remaining_within_initial", "\"RemainingAmount\" <= \"InitialAmount\"");

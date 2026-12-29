@@ -1699,7 +1699,7 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.ToTable("GiftVouchers", t =>
                         {
-                            t.HasCheckConstraint("gift_voucher_amount", "\"InitialAmount\" > 0 AND \"InitialAmount\" <= 10000,00");
+                            t.HasCheckConstraint("gift_voucher_amount", "\"InitialAmount\" > 0 AND \"InitialAmount\" <= 10000.00");
 
                             t.HasCheckConstraint("gift_voucher_payment_method", "\"PaymentMethod\" IN ('Cash','Card','MbWay','BankTransfer','Other')");
 
