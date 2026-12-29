@@ -4,6 +4,8 @@ using System.Text.Json;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Infrastructure.Repositories;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -192,13 +194,77 @@ public sealed partial class BusinessRuleSecurityTests
         Assert.True(persisted.PendingApproval);
     }
 
+    [PostgresFact]
+    public async Task First_slots_apply_travel_and_machine_cleanup_independently()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var employee = await Employee(world, leader, transfer: 15);
+        using var assignment = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/team/members/{employee.Member.Id}/assignments/{world.SecondClinic}",
+            new AssignTeamMember("Practitioner")
+        );
+        Assert.Equal(HttpStatusCode.OK, assignment.StatusCode);
+        var member = (await assignment.Content.ReadFromJsonAsync<TeamMemberView>())!;
+        var other = member.Assignments.Single(x => x.EstablishmentId == world.SecondClinic).PractitionerId;
+        var start = new DateTimeOffset(2032, 4, 5, 9, 0, 0, TimeSpan.Zero);
+        await SeedTeamBooking(world.SecondClinic, other!.Value, start, member.Id);
+        var booked = await SeedTeamBooking(
+            world.Clinic,
+            null,
+            start.AddMinutes(20),
+            null,
+            machineOnly: true,
+            cleanup: 5
+        );
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var free = new Equipment(world.Clinic, "Livre");
+        var attended = new Service(world.Clinic, "Assistido", 20, 10, equipmentId: free.Id);
+        var unattended = new Service(
+            world.Clinic,
+            "Autónomo",
+            20,
+            10,
+            equipmentId: free.Id,
+            occupiesPractitioner: false
+        );
+        var cleaning = new Service(
+            world.Clinic,
+            "Limpeza",
+            20,
+            10,
+            equipmentId: booked.EquipmentId,
+            occupiesPractitioner: false
+        );
+        db.AddRange(free, attended, unattended, cleaning);
+        await db.SaveChangesAsync();
+
+        var slots = await new SlotRepository(db, new AgendaAccessContext()).FirstByServiceAsync(
+            world.Clinic,
+            [employee.Practitioner],
+            [attended.Id, unattended.Id, cleaning.Id],
+            start,
+            start.AddHours(2),
+            5,
+            default
+        );
+        Assert.Equal(start.AddMinutes(60), slots[attended.Id].StartsAt);
+        Assert.Equal(start, slots[unattended.Id].StartsAt);
+        // A 20-minute gap cannot fit 20 minutes plus cleanup. The existing session ends at 10:05.
+        Assert.Equal(start.AddMinutes(70), slots[cleaning.Id].StartsAt);
+    }
+
     private async Task<Appointment> SeedTeamBooking(
         Guid clinic,
         Guid? profileId,
         DateTimeOffset start,
         Guid? staffId,
         bool pending = false,
-        bool machineOnly = false
+        bool machineOnly = false,
+        int cleanup = 0
     )
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -212,7 +278,7 @@ public sealed partial class BusinessRuleSecurityTests
             ? await db.Practitioners.SingleAsync(x => x.ClinicId == clinic && x.Id == id)
             : db.Practitioners.Add(new Practitioner(clinic, "Available profile")).Entity;
         var equipmentId = machineOnly
-            ? db.Equipment.Add(new Equipment(clinic, "Synthetic machine")).Entity.Id
+            ? db.Equipment.Add(new Equipment(clinic, "Synthetic machine", cleanupMinutes: cleanup)).Entity.Id
             : (Guid?)null;
         var service = new Service(
             clinic,
@@ -232,6 +298,8 @@ public sealed partial class BusinessRuleSecurityTests
             null,
             null
         );
+        if (machineOnly)
+            appointment.SetEquipmentCleanup(cleanup);
         if (staffId is Guid member)
             appointment.AssignStaff(organization, member);
         if (pending)
