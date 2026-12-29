@@ -15,7 +15,7 @@ public sealed class PlatformErrorRetentionTests
     [AdminPostgresFact]
     public async Task Purge_uses_configured_age_in_batches_for_resolved_and_unresolved_errors()
     {
-        var database = "gabineteflow_test_error_retention_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_err_ret_" + Guid.NewGuid().ToString("N");
         var server = TestPostgres.ConnectionString!;
         var connection = new NpgsqlConnectionStringBuilder(server) { Database = database, Pooling = false };
         var options = new DbContextOptionsBuilder<AdminDbContext>()

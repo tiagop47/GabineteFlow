@@ -51,7 +51,7 @@ public sealed class MigrationCheckTests(PostgresFixture fixture) : IClassFixture
     [PostgresFact]
     public async Task Check_on_empty_database_returns_two_without_creating_tables()
     {
-        var name = "gabineteflow_test_migration_check_" + Guid.NewGuid().ToString("N");
+        var name = "gabineteflow_test_mig_chk_" + Guid.NewGuid().ToString("N");
         var created = false;
         await using var root = new NpgsqlConnection(fixture.Connection);
         await root.OpenAsync();

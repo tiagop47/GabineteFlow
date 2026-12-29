@@ -71,7 +71,7 @@ public sealed class BirthdayEvidenceDowngradeTests
         Func<ApplicationDbContext, Task> check
     )
     {
-        var database = "gabineteflow_test_birthday_evidence_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_bday_evid_" + Guid.NewGuid().ToString("N");
         var created = false;
         await using var server = new NpgsqlConnection(TestPostgres.ConnectionString);
         await server.OpenAsync();

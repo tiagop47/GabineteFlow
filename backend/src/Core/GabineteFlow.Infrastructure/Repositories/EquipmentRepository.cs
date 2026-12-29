@@ -507,11 +507,20 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         if (throughUtc is { } cutoff && cutoff < dayEnd)
             dayEnd = cutoff;
         var intervals = new List<(DateTimeOffset Start, DateTimeOffset End)>();
+        var segmentCache =
+            new Dictionary<
+                string,
+                IReadOnlyList<(DateTimeOffset Start, DateTimeOffset End, TimeSpan Offset)>
+            >();
         foreach (var schedule in schedules)
         {
-            foreach (
-                var (segStart, segEnd, offset) in ConstantOffsetSegments(dayStart, dayEnd, schedule.Zone)
-            )
+            if (!segmentCache.TryGetValue(schedule.Zone.Id, out var segments))
+                segmentCache[schedule.Zone.Id] = segments = ConstantOffsetSegments(
+                    dayStart,
+                    dayEnd,
+                    schedule.Zone
+                );
+            foreach (var (segStart, segEnd, offset) in segments)
             {
                 var localStart = segStart.ToOffset(offset).DateTime;
                 var localEnd = segEnd.ToOffset(offset).DateTime;
@@ -555,7 +564,8 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
 
     // Splits [start, end) into maximal UTC intervals over which zone.GetUtcOffset is constant.
     // Probes one hour at a time and, when the offset changes, binary-searches the exact tick of
-    // the transition, so repeated and skipped local hours are handled with tick precision.
+    // the transition, so repeated and skipped local hours are handled with tick precision. A
+    // normal day yields a single segment instead of one per probe.
     internal static IReadOnlyList<(
         DateTimeOffset Start,
         DateTimeOffset End,
@@ -563,19 +573,19 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
     )> ConstantOffsetSegments(DateTimeOffset start, DateTimeOffset end, TimeZoneInfo zone)
     {
         var segments = new List<(DateTimeOffset Start, DateTimeOffset End, TimeSpan Offset)>();
-        var cursor = start;
-        var offset = zone.GetUtcOffset(cursor);
-        while (cursor < end)
+        var segmentStart = start;
+        var probe = start;
+        var offset = zone.GetUtcOffset(start);
+        while (probe < end)
         {
-            var probe = cursor.AddHours(1) < end ? cursor.AddHours(1) : end;
-            if (zone.GetUtcOffset(probe) == offset)
+            var next = probe.AddHours(1) < end ? probe.AddHours(1) : end;
+            if (zone.GetUtcOffset(next) == offset)
             {
-                segments.Add((cursor, probe, offset));
-                cursor = probe;
+                probe = next;
                 continue;
             }
-            var lo = cursor;
-            var hi = probe;
+            var lo = probe;
+            var hi = next;
             while (hi - lo > TimeSpan.FromTicks(1))
             {
                 var mid = lo + (hi - lo) / 2;
@@ -584,10 +594,13 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
                 else
                     hi = mid;
             }
-            segments.Add((cursor, hi, offset));
-            cursor = hi;
-            offset = zone.GetUtcOffset(cursor);
+            segments.Add((segmentStart, hi, offset));
+            segmentStart = hi;
+            probe = hi;
+            offset = zone.GetUtcOffset(probe);
         }
+        if (segmentStart < end)
+            segments.Add((segmentStart, end, offset));
         return segments;
     }
 
