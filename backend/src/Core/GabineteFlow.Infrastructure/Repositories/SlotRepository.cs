@@ -76,21 +76,61 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         var ids = practitionerIds.Distinct().ToArray();
         if (ids.Length == 0)
             return new Dictionary<Guid, SlotSearchResult>();
-        if (scope.OwnAgendaOnly && ids.Any(id => id != scope.PractitionerId))
-            throw new NotFoundException();
-        var search = await LoadSearchAsync(
+        var searches = await LoadSearchesAsync(
             clinic,
             ids,
-            serviceId,
+            [serviceId],
             from,
             to,
             stepMinutes,
             ct,
             blocksPractitioner
         );
-        var result = new Dictionary<Guid, SlotSearchResult>();
-        foreach (var id in ids)
-            result[id] = SearchPractitioner(id, search, ct);
+        var search = searches[serviceId];
+        return ids.ToDictionary(id => id, id => SearchPractitioner(id, search, ct));
+    }
+
+    public async Task<IReadOnlyDictionary<Guid, AvailableSlot>> FirstByServiceAsync(
+        Guid clinic,
+        IReadOnlyList<Guid> practitionerIds,
+        IReadOnlyList<Guid> serviceIds,
+        DateTimeOffset from,
+        DateTimeOffset to,
+        int stepMinutes,
+        CancellationToken ct
+    )
+    {
+        EnsureValidSearch(from, to, stepMinutes);
+        var ids = practitionerIds.Distinct().Order().ToArray();
+        var result = new Dictionary<Guid, AvailableSlot>();
+        if (ids.Length == 0 || serviceIds.Count == 0)
+            return result;
+        var searches = await LoadSearchesAsync(
+            clinic,
+            ids,
+            serviceIds.Distinct().ToArray(),
+            from,
+            to,
+            stepMinutes,
+            ct,
+            null
+        );
+        foreach (var (serviceId, search) in searches)
+        {
+            AvailableSlot? earliest = null;
+            foreach (var id in ids)
+            {
+                var first = SearchPractitioner(id, search, ct, firstOnly: true).Items.FirstOrDefault();
+                if (first is null || earliest is not null && first.StartsAt >= earliest.StartsAt)
+                    continue;
+                earliest = first;
+                // IDs are ordered, so no later practitioner can win a tie at the lower bound.
+                if (first.StartsAt == search.From)
+                    break;
+            }
+            if (earliest is not null)
+                result.Add(serviceId, earliest);
+        }
         return result;
     }
 
@@ -105,10 +145,10 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             throw new DomainException("Pesquise até 7 dias, com passos de 5 a 60 minutos em múltiplos de 5.");
     }
 
-    private async Task<SlotSearchContext> LoadSearchAsync(
+    private async Task<Dictionary<Guid, SlotSearchContext>> LoadSearchesAsync(
         Guid clinic,
         Guid[] ids,
-        Guid serviceId,
+        Guid[] serviceIds,
         DateTimeOffset from,
         DateTimeOffset to,
         int stepMinutes,
@@ -116,6 +156,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         bool? blocksPractitioner
     )
     {
+        if (scope.OwnAgendaOnly && ids.Any(id => id != scope.PractitionerId))
+            throw new NotFoundException();
         var active = await db
             .Practitioners.AsNoTracking()
             .Where(x => x.ClinicId == clinic && ids.Contains(x.Id) && x.Active)
@@ -124,7 +166,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         if (active.Count != ids.Length)
             throw new NotFoundException();
         var clinicZone = await db.Clinics.Where(x => x.Id == clinic).Select(x => x.TimeZone).SingleAsync(ct);
-        var service = await LoadServiceAsync(clinic, serviceId, blocksPractitioner, ct);
+        var services = await LoadServicesAsync(clinic, serviceIds, blocksPractitioner, ct);
         var schedules = await db
             .PractitionerAvailability.AsNoTracking()
             .Where(x => x.ClinicId == clinic && ids.Contains(x.PractitionerId))
@@ -137,56 +179,64 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             ids,
             staffIds,
             organizationIds,
-            service,
+            services.Values,
             fromUtc,
             toUtc,
             maxBuffer,
             ct
         );
-        return new(
-            clinic,
-            clinicZone,
-            stepMinutes,
-            fromUtc,
-            toUtc,
-            service,
-            schedules,
-            staff,
-            busy,
-            MachineBusy(busy, clinic, service)
+        return services.ToDictionary(
+            pair => pair.Key,
+            pair => new SlotSearchContext(
+                clinic,
+                clinicZone,
+                stepMinutes,
+                fromUtc,
+                toUtc,
+                pair.Value,
+                schedules,
+                staff,
+                busy,
+                MachineBusy(busy, clinic, pair.Value)
+            )
         );
     }
 
-    private async Task<ServiceRequirements> LoadServiceAsync(
+    private async Task<Dictionary<Guid, ServiceRequirements>> LoadServicesAsync(
         Guid clinic,
-        Guid serviceId,
+        Guid[] serviceIds,
         bool? blocksPractitioner,
         CancellationToken ct
     )
     {
-        var service =
-            await db
-                .Services.Where(x => x.ClinicId == clinic && x.Id == serviceId && x.Active)
-                .Select(x => new
-                {
+        var services = await db
+            .Services.Where(x => x.ClinicId == clinic && serviceIds.Contains(x.Id) && x.Active)
+            .Select(x => new
+            {
+                x.Id,
+                x.DurationMinutes,
+                x.EquipmentId,
+                x.OccupiesPractitioner,
+                CleanupMinutes = db
+                    .Equipment.Where(e =>
+                        e.ClinicId == x.ClinicId && e.Id == x.EquipmentId && e.Active && !e.InMaintenance
+                    )
+                    .Select(e => (int?)e.CleanupMinutes)
+                    .SingleOrDefault(),
+            })
+            .ToDictionaryAsync(
+                x => x.Id,
+                x => new ServiceRequirements(
                     x.DurationMinutes,
                     x.EquipmentId,
-                    x.OccupiesPractitioner,
-                    CleanupMinutes = db
-                        .Equipment.Where(e =>
-                            e.ClinicId == x.ClinicId && e.Id == x.EquipmentId && e.Active && !e.InMaintenance
-                        )
-                        .Select(e => (int?)e.CleanupMinutes)
-                        .SingleOrDefault(),
-                })
-                .SingleOrDefaultAsync(ct)
-            ?? throw new NotFoundException();
-        return new(
-            service.DurationMinutes,
-            service.EquipmentId,
-            service.CleanupMinutes,
-            blocksPractitioner ?? service.OccupiesPractitioner
-        );
+                    x.CleanupMinutes,
+                    blocksPractitioner ?? x.OccupiesPractitioner
+                ),
+                ct
+            );
+        if (services.Count != serviceIds.Length)
+            throw new NotFoundException();
+        return services;
     }
 
     private async Task<(
@@ -218,7 +268,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         Guid[] ids,
         Guid[] staffIds,
         Guid[] organizationIds,
-        ServiceRequirements service,
+        IReadOnlyCollection<ServiceRequirements> services,
         DateTimeOffset from,
         DateTimeOffset to,
         int maxBuffer,
@@ -227,7 +277,12 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
     {
         var paddedFrom = from.AddMinutes(-maxBuffer);
         var paddedTo = to.AddMinutes(maxBuffer);
-        var machineTo = to.AddMinutes(service.CleanupMinutes ?? 0);
+        // Fetch the union once. SlotConflicts still checks the exact cleanup of each service.
+        var machineTo = to.AddMinutes(services.Max(x => x.CleanupMinutes ?? 0));
+        var equipmentIds = services
+            .Where(x => x.EquipmentId.HasValue)
+            .Select(x => x.EquipmentId!.Value)
+            .ToArray();
         var overlapping = OverlappingSearch(
             db.Appointments.AsNoTracking()
                 .Where(x =>
@@ -242,7 +297,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             ids,
             staffIds,
             organizationIds,
-            service,
+            equipmentIds,
+            services.Any(x => x.OccupiesPractitioner),
             from,
             machineTo,
             paddedFrom,
@@ -270,7 +326,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         Guid[] ids,
         Guid[] staffIds,
         Guid[] organizationIds,
-        ServiceRequirements service,
+        Guid[] equipmentIds,
+        bool occupiesPractitioner,
         DateTimeOffset from,
         DateTimeOffset machineTo,
         DateTimeOffset paddedFrom,
@@ -278,14 +335,14 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
     ) =>
         query.Where(x =>
             (
-                service.EquipmentId.HasValue
-                && x.ClinicId == clinic
-                && x.EquipmentId == service.EquipmentId
+                x.ClinicId == clinic
+                && x.EquipmentId.HasValue
+                && equipmentIds.Contains(x.EquipmentId.Value)
                 && x.StartsAt < machineTo
                 && x.EquipmentBusyUntilUtc > from
             )
             || (
-                service.OccupiesPractitioner
+                occupiesPractitioner
                 && x.BlocksPractitioner
                 && x.StartsAt < paddedTo
                 && x.EndsAt > paddedFrom
@@ -308,7 +365,12 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             ? busy.Where(x => x.ClinicId == clinic && x.EquipmentId == service.EquipmentId).ToArray()
             : [];
 
-    private SlotSearchResult SearchPractitioner(Guid id, SlotSearchContext search, CancellationToken ct)
+    private SlotSearchResult SearchPractitioner(
+        Guid id,
+        SlotSearchContext search,
+        CancellationToken ct,
+        bool firstOnly = false
+    )
     {
         search.Schedules.TryGetValue(id, out var schedule);
         search.Staff.TryGetValue(id, out var staff);
@@ -338,6 +400,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 break;
             }
             found.Add(new(id, start, end));
+            if (firstOnly)
+                break;
         }
         return new(found, zone, truncated);
     }
