@@ -1,0 +1,143 @@
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Exceptions;
+
+namespace GabineteFlow.Domain.Tests;
+
+public sealed class GiftVoucherTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 29, 10, 0, 0, TimeSpan.Zero);
+
+    private static GiftVoucher Voucher(
+        decimal amount = 100m,
+        DateTimeOffset? expiresAt = null,
+        PaymentMethod method = PaymentMethod.Card
+    ) =>
+        new(
+            Guid.NewGuid(),
+            amount,
+            method,
+            "actor-1",
+            Now,
+            $"key-{Guid.NewGuid():N}",
+            "Destinatária",
+            "Comprador",
+            "Nota",
+            expiresAtUtc: expiresAt
+        );
+
+    [Fact]
+    public void Issue_generates_an_unambiguous_code_and_starts_active()
+    {
+        var voucher = Voucher();
+
+        Assert.Matches(
+            "^VALE-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}-[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{4}$",
+            voucher.Code
+        );
+        Assert.Equal(100m, voucher.InitialAmount);
+        Assert.Equal(100m, voucher.RemainingAmount);
+        Assert.Equal(1, voucher.Version);
+        Assert.Equal("Active", voucher.StatusAt(Now));
+        Assert.Equal("Active", voucher.StatusAt(Now.AddDays(30)));
+    }
+
+    [Fact]
+    public void GenerateCode_never_uses_ambiguous_characters()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            var code = GiftVoucher.GenerateCode();
+            Assert.Equal(14, code.Length);
+            var payload = code[5..].Replace("-", "", StringComparison.Ordinal);
+            Assert.Equal(8, payload.Length);
+            Assert.All(payload, c => Assert.Contains(c, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"));
+        }
+    }
+
+    [Fact]
+    public void Partial_and_full_redemptions_decrement_the_balance_and_bump_the_version()
+    {
+        var voucher = Voucher();
+
+        voucher.Redeem(40.50m, Now);
+        Assert.Equal(59.50m, voucher.RemainingAmount);
+        Assert.Equal(2, voucher.Version);
+        Assert.Equal("Active", voucher.StatusAt(Now));
+
+        voucher.Redeem(59.50m, Now);
+        Assert.Equal(0m, voucher.RemainingAmount);
+        Assert.Equal("Redeemed", voucher.StatusAt(Now));
+    }
+
+    [Fact]
+    public void Redeem_rejects_more_than_the_remaining_balance()
+    {
+        var voucher = Voucher(50m);
+        voucher.Redeem(40m, Now);
+
+        Assert.Throws<ConflictException>(() => voucher.Redeem(10.01m, Now));
+        Assert.Equal(10m, voucher.RemainingAmount);
+    }
+
+    [Fact]
+    public void Redeem_rejects_voided_expired_and_non_positive_amounts()
+    {
+        var voided = Voucher();
+        voided.Void("actor-1", "Engano", Now);
+        Assert.Throws<ConflictException>(() => voided.Redeem(1m, Now));
+
+        var expired = Voucher(expiresAt: Now.AddDays(-1));
+        Assert.Equal("Expired", expired.StatusAt(Now));
+        Assert.Throws<ConflictException>(() => expired.Redeem(1m, Now));
+
+        var voucher = Voucher();
+        Assert.Throws<DomainException>(() => voucher.Redeem(0m, Now));
+        Assert.Throws<DomainException>(() => voucher.Redeem(-5m, Now));
+    }
+
+    [Fact]
+    public void Void_accepts_an_untouched_voucher_and_retires_the_balance()
+    {
+        var voucher = Voucher();
+
+        voucher.Void("admin-1", "  Emitido por engano  ", Now);
+
+        Assert.NotNull(voucher.VoidedAtUtc);
+        Assert.Equal("admin-1", voucher.VoidedBy);
+        Assert.Equal("Emitido por engano", voucher.VoidReason);
+        Assert.Equal(0m, voucher.RemainingAmount);
+        Assert.Equal("Voided", voucher.StatusAt(Now));
+        Assert.Equal(2, voucher.Version);
+    }
+
+    [Fact]
+    public void Void_rejects_a_partially_redeemed_or_already_voided_voucher()
+    {
+        var redeemed = Voucher();
+        redeemed.Redeem(1m, Now);
+        Assert.Throws<ConflictException>(() => redeemed.Void("admin-1", "Engano", Now));
+
+        var voided = Voucher();
+        voided.Void("admin-1", "Engano", Now);
+        Assert.Throws<ConflictException>(() => voided.Void("admin-1", "Outra vez", Now));
+    }
+
+    [Fact]
+    public void Constructor_validates_amount_and_payment_method()
+    {
+        var clinic = Guid.NewGuid();
+        Assert.Throws<DomainException>(() =>
+            new GiftVoucher(clinic, 0m, PaymentMethod.Cash, "actor", Now, "k1")
+        );
+        Assert.Throws<DomainException>(() =>
+            new GiftVoucher(clinic, GiftVoucher.MaxAmount + 0.01m, PaymentMethod.Cash, "actor", Now, "k2")
+        );
+        Assert.Throws<DomainException>(() =>
+            new GiftVoucher(clinic, 10.005m, PaymentMethod.Cash, "actor", Now, "k3")
+        );
+        Assert.Throws<DomainException>(() =>
+            new GiftVoucher(clinic, 10m, (PaymentMethod)99, "actor", Now, "k4")
+        );
+    }
+}
