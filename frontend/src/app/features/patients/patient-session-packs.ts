@@ -5,6 +5,7 @@ import {
   effect,
   inject,
   input,
+  output,
   signal,
 } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
@@ -271,6 +272,7 @@ export class PatientSessionPacks {
   readonly patientId = input<string | null>(null);
   readonly patient = input<Patient | null>(null);
   readonly id = input<string | null>(null);
+  readonly appointmentsScheduled = output<void>();
 
   private readonly http = inject(HttpClient, { optional: true });
   private readonly session = inject(Session, { optional: true });
@@ -327,7 +329,7 @@ export class PatientSessionPacks {
 
   readonly canSchedule = computed(() => {
     const s = this.session;
-    if (!s) return false;
+    if (!s || !(this.patient()?.active ?? true)) return false;
     if (typeof s.can === 'function') return s.can('Appointments.Manage');
     const user = s.user();
     if (!user) return false;
@@ -373,6 +375,7 @@ export class PatientSessionPacks {
 
   onSeriesScheduled(): void {
     this.seriesPack.set(null);
+    this.appointmentsScheduled.emit();
     this.refresh.update((v) => v + 1);
   }
 

@@ -60,4 +60,19 @@ describe('draftToIsoInstant', () => {
     expect(draftToIsoInstant({ date: 'não-é-data', time: '10:00' }, 'Europe/Lisbon')).toBeNull();
     expect(draftToIsoInstant({ date: '2026-01-05', time: '25:99' }, 'Europe/Lisbon')).toBeNull();
   });
+
+  it('devolve null para horas inexistentes na mudança para hora de verão', () => {
+    // 2026-03-29 em Lisboa: à(s) 01:00 UTC o relógio salta de 01:00 para 02:00 locais,
+    // por isso as 01:30 locais não existem; as 02:30 já são UTC+1.
+    expect(draftToIsoInstant({ date: '2026-03-29', time: '01:30' }, 'Europe/Lisbon')).toBeNull();
+    expect(draftToIsoInstant({ date: '2026-03-29', time: '02:30' }, 'Europe/Lisbon')).toBe(
+      '2026-03-29T01:30:00Z',
+    );
+  });
+
+  it('devolve null para horas ambíguas na mudança para hora de inverno', () => {
+    // 2026-10-25 em Lisboa: à(s) 01:00 UTC o relógio recua de 02:00 para 01:00 locais,
+    // por isso as 01:30 locais ocorrem duas vezes e são rejeitadas.
+    expect(draftToIsoInstant({ date: '2026-10-25', time: '01:30' }, 'Europe/Lisbon')).toBeNull();
+  });
 });

@@ -127,8 +127,14 @@
             [ngModelOptions]="{ standalone: true }"
             (ngModelChange)="updateSlot(i, 'time', $event)"
             [attr.aria-label]="slotLabel(i) + ' — hora'"
+            [attr.aria-invalid]="slotInvalidTime(i) ? 'true' : null"
           />
         </label>
+        @if (slotInvalidTime(i)) {
+        <span class="pb-1 text-xs text-danger" role="alert">
+          Data ou hora inválida nesta marcação.
+        </span>
+        }
         @if (slotStatus(i); as status) {
         <span class="flex flex-col pb-1">
           <gf-badge
@@ -150,6 +156,11 @@
             {{ dateTimeLabel(status.startsAt, timeZone()) }} – {{ dateTimeLabel(status.endsAt,
             timeZone()) }}
           </span>
+        </span>
+        }
+        @if (slotPastPackExpiry(i)) {
+        <span class="pb-1">
+          <gf-badge tone="warning">Após a validade do pack</gf-badge>
         </span>
         }
         <button
@@ -175,7 +186,7 @@
     <p class="m-0 text-sm text-muted" role="status">A verificar horários…</p>
     } @else if (previewError()) {
     <gf-alert tone="danger">{{ previewError() }}</gf-alert>
-    } @else if (preview(); as result) {
+    } @else if (currentPreview(); as result) {
     <p class="m-0 text-sm text-muted" aria-live="polite">
       Duração {{ result.durationMinutes }} min · {{ euros(result.expectedPrice) }} por marcação.
     </p>
