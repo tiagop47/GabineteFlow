@@ -467,6 +467,12 @@ export class PatientDetail {
             ? 'Cliente reativado. Pode voltar a registar marcações.'
             : 'Cliente arquivado. O histórico e as marcações existentes mantêm-se.',
         );
+      } else if (
+        !this.destroyRef.destroyed &&
+        this.id() === targetId &&
+        this.session.contextEpoch() === epoch
+      ) {
+        this.reloadPatient();
       }
     } catch (error) {
       if (this.isActivePatient(targetId, generation, epoch)) {

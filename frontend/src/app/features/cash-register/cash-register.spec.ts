@@ -817,6 +817,16 @@ describe('Cash register availability', () => {
     });
 
     session.selectEstablishment('clinic-2');
+    fixture.detectChanges();
+
+    // A troca de contexto fecha o modal do rascunho e limpa o contexto guardado.
+    expect(page['showManualModal']()).toBe(false);
+    expect(page['manualDraftContext']).toBeNull();
+
+    // Reenviar durante o voo não produz nova chamada à API.
+    await page.submitManualMovement();
+    expect(api.addCashMovement).toHaveBeenCalledOnce();
+
     inFlight.next({
       id: 'mov-1',
       type: 'Expense',
@@ -834,6 +844,12 @@ describe('Cash register availability', () => {
     expect(recovery.read('op-1', 'clinic-2')?.key).toBe(attemptKey);
     expect(page['pendingMovement']()).toBeNull();
     expect(page['notice']()).toBe('');
+    expect(page['showManualModal']()).toBe(false);
+    expect(page['movementKey']).not.toBe(attemptKey);
+
+    // O movimento concluído noutro contexto não pode ser reenviado.
+    await page['retryPendingMovement']();
+    expect(api.addCashMovement).toHaveBeenCalledOnce();
   });
 
   it('keeps one primary action in the header and the day picker labelled outside it', async () => {
