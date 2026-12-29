@@ -340,9 +340,7 @@ export class AppointmentDetailStore {
     ticket: OperationTicket,
   ): boolean {
     return (
-      ticket.current() &&
-      this.appointmentId() === targetId &&
-      this.loadGeneration === generation
+      ticket.current() && this.appointmentId() === targetId && this.loadGeneration === generation
     );
   }
 

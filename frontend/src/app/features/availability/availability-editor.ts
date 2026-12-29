@@ -264,9 +264,7 @@ export class AvailabilityEditor {
     this.onRowTimeChange(index);
   }
   private updateRow(index: number, patch: Partial<WindowRow>): void {
-    this.rows.update((rows) =>
-      rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
-    );
+    this.rows.update((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
   }
   protected onRowFieldChange(index: number, field: 'start' | 'end', value: string): void {
     this.updateRow(index, field === 'start' ? { start: value } : { end: value });

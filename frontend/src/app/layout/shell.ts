@@ -357,9 +357,7 @@ export class Shell {
   }
 
   private announceRoute(): void {
-    this.schedule(() =>
-      this.routeAnnouncement.set(document.title.replace(' · GabineteFlow', '')),
-    );
+    this.schedule(() => this.routeAnnouncement.set(document.title.replace(' · GabineteFlow', '')));
   }
 
   openNav(): void {
