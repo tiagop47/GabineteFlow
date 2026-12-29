@@ -198,23 +198,26 @@ public sealed class PatientRepository(
                 throw new DomainException(
                     "A data de nascimento é fornecida pelo XD e não pode ser editada nesta ficha."
                 );
-            DateOnly? localToday = null;
-            if (request.BirthDate.HasValue)
+            if (request.BirthDate != entity.BirthDate)
             {
-                var timeZone = await db
-                    .Clinics.AsNoTracking()
-                    .Where(x => x.Id == context.ClinicId)
-                    .Select(x => x.TimeZone)
-                    .SingleAsync(ct);
-                var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
-                localToday = DateOnly.FromDateTime(
-                    TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime
+                DateOnly? localToday = null;
+                if (request.BirthDate.HasValue)
+                {
+                    var timeZone = await db
+                        .Clinics.AsNoTracking()
+                        .Where(x => x.Id == context.ClinicId)
+                        .Select(x => x.TimeZone)
+                        .SingleAsync(ct);
+                    var zone = TimeZoneInfo.FindSystemTimeZoneById(timeZone);
+                    localToday = DateOnly.FromDateTime(
+                        TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime
+                    );
+                }
+                entity.ChangeBirthDate(
+                    request.BirthDate,
+                    localToday ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime)
                 );
             }
-            entity.ChangeBirthDate(
-                request.BirthDate,
-                localToday ?? DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime)
-            );
         }
         entity.Update(request.Name, request.Email, request.Phone, request.TaxNumber);
         ClinicRepositorySupport.Audit(db, clock, context.ClinicId, context.ActorId, "Patient.Updated", id);

@@ -133,8 +133,11 @@ export class PatientEditor implements OnInit {
     taxNumber: ['', Validators.maxLength(30)],
     birthDate: [
       '',
-      (control: AbstractControl<string>) =>
-        control.value > this.today() ? { futureDate: true } : null,
+      (control: AbstractControl<string>) => {
+        const original = this.latestPatient?.birthDate ?? '';
+        if (control.value && control.value === original) return null;
+        return control.value > this.today() ? { futureDate: true } : null;
+      },
     ],
   });
   protected selectedPlaceholder(): string {
@@ -196,7 +199,10 @@ export class PatientEditor implements OnInit {
     }
     if (this.reconcileBirthDate(initial, current)) fields.push('birthDate');
     if (fields.length) this.contactConflict.set({ patient: current, fields });
-    else this.latestPatient = current;
+    else {
+      this.latestPatient = current;
+      this.form.controls.birthDate.updateValueAndValidity({ emitEvent: false });
+    }
   }
 
   private reconcileContactField(field: ContactField, initial: Patient, current: Patient): boolean {
@@ -247,6 +253,7 @@ export class PatientEditor implements OnInit {
       for (const field of conflict.fields) this.applyContact(field, conflict.patient);
     }
     this.latestPatient = conflict.patient;
+    this.form.controls.birthDate.updateValueAndValidity({ emitEvent: false });
     this.contactConflict.set(null);
   }
 
@@ -319,14 +326,16 @@ export class PatientEditor implements OnInit {
 
   private buildPatientPayload(patient: Patient | null) {
     const v = this.form.getRawValue();
+    const originalBirthDate = patient?.birthDate ?? '';
+    const sendBirthDate =
+      !this.birthDateReadOnly() &&
+      (patient ? v.birthDate !== originalBirthDate : Boolean(v.birthDate));
     return {
       name: v.name.trim(),
       email: v.email.trim() || null,
       phone: formatInternationalPhone(v.countryCode, v.phone),
       taxNumber: v.taxNumber.trim() || null,
-      ...(!this.birthDateReadOnly() && (v.birthDate || patient)
-        ? { birthDate: v.birthDate || null }
-        : {}),
+      ...(sendBirthDate ? { birthDate: v.birthDate || null } : {}),
     };
   }
 

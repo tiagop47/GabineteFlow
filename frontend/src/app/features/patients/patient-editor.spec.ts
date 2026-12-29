@@ -164,6 +164,83 @@ describe('Data de nascimento na ficha', () => {
     expect(api.updatePatient.mock.calls[0][1]).toHaveProperty('birthDate', null);
   });
 
+  it('não bloqueia outros campos quando a data de nascimento do servidor ainda é hoje noutro fuso', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 2026-12-29T00:30Z já é 2026-12-29 em Lisboa mas ainda 2026-12-28 nos Açores (UTC-1).
+    vi.setSystemTime(new Date('2026-12-29T00:30:00Z'));
+    try {
+      const azores: User = {
+        id: 'user',
+        name: 'Utilizador',
+        roles: ['Reception'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Atlantic/Azores',
+        activeModules: ['Core'],
+        capabilities: [],
+      };
+      const { fixture, api, component } = await setup({
+        ...record,
+        birthDate: '2026-12-29',
+        birthDateReadOnly: false,
+      });
+      TestBed.inject(Session).user.set(azores);
+      fixture.detectChanges();
+      const host = fixture.nativeElement as HTMLElement;
+      const control = component['form'].controls.birthDate;
+      expect(control.hasError('futureDate')).toBe(false);
+
+      edit(host, 'phone', '912000703');
+      await component.submit();
+      expect(api.updatePatient).toHaveBeenCalledOnce();
+      const payload = api.updatePatient.mock.calls[0][1];
+      expect(payload).toMatchObject({ phone: '+351912000703' });
+      expect(payload).not.toHaveProperty('birthDate');
+
+      control.setValue('');
+      await component.submit();
+      expect(api.updatePatient).toHaveBeenCalledTimes(2);
+      expect(api.updatePatient.mock.calls[1][1]).toHaveProperty('birthDate', null);
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
+  it('continua a validar a data de nascimento quando o valor muda de facto noutro fuso', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-29T00:30:00Z'));
+    try {
+      const azores: User = {
+        id: 'user',
+        name: 'Utilizador',
+        roles: ['Reception'],
+        clinicId: 'clinic',
+        clinicName: 'Gabinete',
+        timeZone: 'Atlantic/Azores',
+        activeModules: ['Core'],
+        capabilities: [],
+      };
+      const { api, component } = await setup({
+        ...record,
+        birthDate: '2026-12-28',
+        birthDateReadOnly: false,
+      });
+      TestBed.inject(Session).user.set(azores);
+      const control = component['form'].controls.birthDate;
+
+      control.setValue('2000-01-01');
+      expect(control.hasError('futureDate')).toBe(false);
+      control.setValue('2026-12-29');
+      expect(control.hasError('futureDate')).toBe(true);
+      await component.submit();
+      expect(api.updatePatient).not.toHaveBeenCalled();
+    } finally {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    }
+  });
+
   it('bloqueia a submissão enquanto a marcação inicial carrega e envia a versão atualizada do servidor', async () => {
     const pending = new Subject<Patient>();
     const { fixture, api, component } = await setup(record, pending);
@@ -201,9 +278,10 @@ describe('Data de nascimento na ficha', () => {
         name: 'Nome que editei',
         phone: '+447700900123',
         email: 'outro@example.test',
-        birthDate: '1988-04-12',
       }),
     );
+    // A data veio do servidor e não foi alterada: não é reenviada no update.
+    expect(api.updatePatient.mock.calls[0][1]).not.toHaveProperty('birthDate');
   });
 
   it.each([
