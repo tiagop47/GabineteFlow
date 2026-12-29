@@ -248,6 +248,7 @@ export class Shell {
   private readonly navCloseButton = viewChild<ElementRef<HTMLButtonElement>>('navCloseButton');
   private navSwipe: { id: number; x: number; y: number; opening: boolean } | null = null;
   private readonly pendingTimers = new Set<ReturnType<typeof setTimeout>>();
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly compact = compactScreen();
   protected readonly modalNavOpen = computed(() => this.compact() && this.navOpen());
@@ -259,7 +260,7 @@ export class Shell {
   protected readonly currentUrl = signal(this.router.url);
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => {
+    this.destroyRef.onDestroy(() => {
       for (const timer of this.pendingTimers) clearTimeout(timer);
       this.pendingTimers.clear();
     });
@@ -279,7 +280,7 @@ export class Shell {
     this.router.events
       .pipe(
         filter((event) => event instanceof NavigationEnd),
-        takeUntilDestroyed(inject(DestroyRef)),
+        takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((event) => {
         const previousUrl = this.currentUrl();
@@ -344,6 +345,7 @@ export class Shell {
   }
 
   private schedule(callback: () => void): void {
+    if (this.destroyRef.destroyed) return;
     const timer = setTimeout(() => {
       this.pendingTimers.delete(timer);
       callback();
