@@ -218,8 +218,7 @@ export const routes: Routes = [
         runGuardsAndResolvers: 'always',
         canActivate: [permitted('Finance.Read')],
         title: 'Vales de oferta · GabineteFlow',
-        loadComponent: () =>
-          import('./features/sales/gift-vouchers').then((m) => m.GiftVouchers),
+        loadComponent: () => import('./features/sales/gift-vouchers').then((m) => m.GiftVouchers),
       },
       {
         path: 'equipamentos',
