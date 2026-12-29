@@ -55,7 +55,8 @@ public interface IOnlineBookingPublicCatalogRepository
         Guid clinic,
         CancellationToken ct
     );
-
+    Task<bool> IsPublicPractitionerPhotoVisibleAsync(Guid clinic, Guid practitionerId, CancellationToken ct);
+    Task<bool> IsPublicEquipmentPhotoVisibleAsync(Guid clinic, Guid equipmentId, CancellationToken ct);
     Task<IReadOnlyList<PublicEquipmentAvailability>> ListPublishedEquipmentStateAsync(
         Guid clinic,
         CancellationToken ct
