@@ -510,6 +510,24 @@ public sealed class PublicNewsAndPausedPageHttpTests
             ]);
         booking
             .Setup(x =>
+                x.IsPublicPractitionerPhotoVisibleAsync(
+                    root.ClinicId,
+                    practitionerId,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(true);
+        booking
+            .Setup(x =>
+                x.IsPublicEquipmentPhotoVisibleAsync(
+                    root.ClinicId,
+                    It.IsAny<Guid>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(false);
+        booking
+            .Setup(x =>
                 x.ListPortalRequestsAsync(
                     target,
                     "portal-user",

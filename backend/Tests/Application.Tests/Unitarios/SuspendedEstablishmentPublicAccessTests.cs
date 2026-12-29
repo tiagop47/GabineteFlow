@@ -98,6 +98,16 @@ public sealed class SuspendedEstablishmentPublicAccessTests
             .Setup(x => x.ListPublishedEquipmentStateAsync(Clinic, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         booking
+            .Setup(x =>
+                x.IsPublicPractitionerPhotoVisibleAsync(Clinic, Subject, It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(true);
+        booking
+            .Setup(x =>
+                x.IsPublicEquipmentPhotoVisibleAsync(Clinic, It.IsAny<Guid>(), It.IsAny<CancellationToken>())
+            )
+            .ReturnsAsync(false);
+        booking
             .Setup(x => x.GetEnabledHomeAsync(Clinic, Slug, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PublicHomeContent("Gabinete", "UTC", "Apresentação", null, [], [], []));
         booking
