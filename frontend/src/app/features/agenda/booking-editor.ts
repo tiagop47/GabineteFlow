@@ -358,24 +358,28 @@ export class BookingEditor implements OnInit {
       this.saved.emit();
     } catch (error) {
       if (!this.isActiveContext(epoch)) return;
-      const refused =
-        error instanceof HttpErrorResponse &&
-        error.status >= 400 &&
-        error.status < 500 &&
-        ![408, 429].includes(error.status);
-      // The authorized booking service checks the original reference before domain conflicts.
-      const checkedByBookingService =
-        error instanceof HttpErrorResponse &&
-        ((error.status === 409 && error.error?.code === 'BookingSlotTaken') ||
-          (error.status === 400 && error.error?.code === 'DomainRule'));
-      if (refused && (!this.pendingBooking() || checkedByBookingService)) {
-        this.pendingBooking.set(null);
-      } else {
-        this.pendingBooking.set(attempt);
-      }
-      this.error.set(errorMessage(error));
+      this.handleBookingError(attempt, error);
     } finally {
       if (this.isActiveContext(epoch)) this.busy.set(false);
     }
+  }
+
+  private handleBookingError(attempt: { key: string; body: Booking }, error: unknown): void {
+    const refused =
+      error instanceof HttpErrorResponse &&
+      error.status >= 400 &&
+      error.status < 500 &&
+      ![408, 429].includes(error.status);
+    // The authorized booking service checks the original reference before domain conflicts.
+    const checkedByBookingService =
+      error instanceof HttpErrorResponse &&
+      ((error.status === 409 && error.error?.code === 'BookingSlotTaken') ||
+        (error.status === 400 && error.error?.code === 'DomainRule'));
+    if (refused && (!this.pendingBooking() || checkedByBookingService)) {
+      this.pendingBooking.set(null);
+    } else {
+      this.pendingBooking.set(attempt);
+    }
+    this.error.set(errorMessage(error));
   }
 }
