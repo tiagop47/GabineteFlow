@@ -5,7 +5,7 @@ import { provideRouter } from '@angular/router';
 import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { Appointment, AppointmentDetails } from '../../core/models';
+import { Appointment, AppointmentDetails, Practitioner } from '../../core/models';
 import { ToastService } from '../../shared/ui/toast';
 import { AppointmentDetail } from './appointment-detail';
 
@@ -1742,6 +1742,119 @@ describe('Autorização clínica e recebimento integral', () => {
       fixture.detectChanges();
       expect(page['data']()?.appointment.version).toBe(10);
       expect(page['busy']()).toBe(false);
+    });
+
+    it('não deixa o registo de A libertar o busy da liquidação com pack pendente em B', async () => {
+      const eligiblePack = {
+        id: 'pack-1',
+        name: 'Pack Fisioterapia',
+        serviceId: 'service',
+        serviceName: 'Marcação',
+        grantedSessions: 10,
+        consumedSessions: 4,
+        remainingSessions: 6,
+        status: 'Active' as const,
+        purchasedAtUtc: '2030-01-01T10:00:00Z',
+        expiresAtUtc: '2031-01-01T10:00:00Z',
+        lowBalance: false,
+        version: 1,
+      };
+      const pendingAttendance = new Subject<Appointment>();
+      api.attendance.mockReturnValue(pendingAttendance);
+      mockSwitch();
+      const fixture = await render();
+      const page = fixture.componentInstance;
+
+      const attendance = page.recordAttendance('Arrived');
+      expect(page['busy']()).toBe(true);
+
+      fixture.componentRef.setInput('id', 'appointment-b');
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      flushSessionPacks([eligiblePack]);
+      flushPreIntake();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      flushSessionPacks([eligiblePack]);
+      flushPreIntake();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page['data']()?.appointment.id).toBe('appointment-b');
+
+      page.settleWithPack();
+      expect(page['busy']()).toBe(true);
+      const settleRequest = http.expectOne('/api/appointments/appointment-b/settle-pack');
+
+      pendingAttendance.next({ ...appointment, attendance: 'Arrived', version: 2 });
+      await attendance;
+      fixture.detectChanges();
+      expect(page['data']()?.appointment.id).toBe('appointment-b');
+      expect(page['busy']()).toBe(true);
+
+      settleRequest.flush({
+        appointmentId: 'appointment-b',
+        packId: 'pack-1',
+        packName: 'Pack Fisioterapia',
+        remainingSessions: 5,
+        grantedSessions: 10,
+        consumedSessions: 5,
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      flushSessionPacks();
+      flushPreIntake();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page['busy']()).toBe(false);
+    });
+
+    it('limpa o talão de pagamento de A ao trocar para B', async () => {
+      mockSwitch();
+      const fixture = await render();
+      const page = fixture.componentInstance;
+      page['paymentTicket'].set({
+        patientName: 'Cliente',
+        serviceName: 'Marcação',
+        amount: 35,
+        paymentMethod: 'Cash',
+        notes: '',
+        date: '01/12/2029 10:00',
+        operator: 'Admin',
+      });
+      expect(page['paymentTicket']()).not.toBeNull();
+
+      fixture.componentRef.setInput('id', 'appointment-b');
+      fixture.detectChanges();
+      expect(page['paymentTicket']()).toBeNull();
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      flushSessionPacks();
+      flushPreIntake();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(page['paymentTicket']()).toBeNull();
+    });
+
+    it('não deixa practitionersLoading preso ao trocar de marcação durante a carga', async () => {
+      const pendingPractitioners = new Subject<Practitioner[]>();
+      api.practitioners.mockReturnValue(pendingPractitioners);
+      mockSwitch();
+      const fixture = await render();
+      const page = fixture.componentInstance;
+
+      page['startReschedule']();
+      expect(page['practitionersLoading']()).toBe(true);
+
+      await switchToB(fixture);
+      pendingPractitioners.next([{ id: 'practitioner', name: 'Ana', active: true }]);
+      pendingPractitioners.complete();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(page['practitionersLoading']()).toBe(false);
+      expect(page['practitioners']()).toHaveLength(1);
     });
 
     it('não recarrega a marcação quando o pagamento resolve depois de o detalhe ser destruído', async () => {

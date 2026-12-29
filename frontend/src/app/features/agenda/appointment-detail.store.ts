@@ -247,6 +247,10 @@ export class AppointmentDetailStore {
       this.settlePackResult.set(null);
       this.settlePackAttempt = null;
       this.notice.set(null);
+      this.paymentTicket.set(null);
+      this.rescheduling.set(false);
+      this.rescheduleConflict.set(null);
+      this.confirming.set(null);
       this.busy.set(false);
       this.lastAppointmentId = id;
       this.loadGeneration += 1;
@@ -314,12 +318,10 @@ export class AppointmentDetailStore {
   private async loadPractitioners(): Promise<void> {
     if (!this.api.practitioners) return;
     const request = ++this.practitionersRequest;
-    const generation = this.loadGeneration;
     const epoch = this.session.contextEpoch();
     const isCurrent = () =>
-      request === this.practitionersRequest &&
       !this.destroyed &&
-      this.loadGeneration === generation &&
+      request === this.practitionersRequest &&
       this.session.contextEpoch() === epoch;
     this.practitionersLoading.set(true);
     this.practitionersError.set('');
@@ -333,7 +335,9 @@ export class AppointmentDetailStore {
         this.practitionersError.set(errorMessage(err));
       }
     } finally {
-      if (isCurrent()) this.practitionersLoading.set(false);
+      if (!this.destroyed && request === this.practitionersRequest) {
+        this.practitionersLoading.set(false);
+      }
     }
   }
 
@@ -515,11 +519,15 @@ export class AppointmentDetailStore {
     const targetId = appointment.id;
     const generation = this.loadGeneration;
     const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     const isCurrent = () =>
       !this.destroyed &&
       this.appointmentId() === targetId &&
       this.loadGeneration === generation &&
       this.session.contextEpoch() === epoch;
+    const releaseBusy = () => {
+      if (!this.destroyed && seq === this.mutationSeq) this.busy.set(false);
+    };
     const attemptKey = this.settlePackAttempt.key;
     this.busy.set(true);
     this.error.set('');
@@ -533,7 +541,7 @@ export class AppointmentDetailStore {
           this.settlePackResult.set(result);
           this.packs.set([]);
           this.selectedPackId.set('');
-          this.busy.set(false);
+          releaseBusy();
           this.reload();
           callbacks.onChanged();
         },
@@ -548,7 +556,7 @@ export class AppointmentDetailStore {
           }
           this.error.set(message);
           callbacks.onError(message);
-          this.busy.set(false);
+          releaseBusy();
         },
       });
   }
