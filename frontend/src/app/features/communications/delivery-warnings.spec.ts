@@ -43,9 +43,7 @@ const draft = (over: Record<string, string | number | boolean> = {}): SettingsDr
 
 describe('Avisos de entrega de modelos', () => {
   it('sem definições guardadas não há avisos', () => {
-    expect(
-      templateDeliveryWarnings(null, template(), true, true, 'email'),
-    ).toEqual([]);
+    expect(templateDeliveryWarnings(null, template(), true, true, 'email')).toEqual([]);
     expect(settingsDisableWarnings(null, draft(), [])).toEqual([]);
   });
 
@@ -57,9 +55,7 @@ describe('Avisos de entrega de modelos', () => {
   });
 
   it('modelo não usado por eventos não gera avisos', () => {
-    expect(
-      templateDeliveryWarnings(settings(), template(), true, true, 'email'),
-    ).toEqual([]);
+    expect(templateDeliveryWarnings(settings(), template(), true, true, 'email')).toEqual([]);
   });
 
   it('mudança de canal avisada quando o novo canal está ligado', () => {
@@ -81,9 +77,7 @@ describe('Avisos de entrega de modelos', () => {
 
   it('canal de origem desligado não gera aviso de mudança', () => {
     const saved = settings({ confirmationTemplateId: 't1', smsEnabled: false });
-    expect(
-      templateDeliveryWarnings(saved, template(), false, true, 'email'),
-    ).toEqual([]);
+    expect(templateDeliveryWarnings(saved, template(), false, true, 'email')).toEqual([]);
   });
 });
 
@@ -127,11 +121,10 @@ describe('Avisos de envios automáticos desligados', () => {
 
   it('trocar o modelo do evento para outro canal avisa da mudança', () => {
     const saved = settings({ reminderTemplateId: 't1' });
-    const warnings = settingsDisableWarnings(
-      saved,
-      draft({ reminderTemplateId: 't2' }),
-      [template(), template({ id: 't2', channel: 'email' })],
-    );
+    const warnings = settingsDisableWarnings(saved, draft({ reminderTemplateId: 't2' }), [
+      template(),
+      template({ id: 't2', channel: 'email' }),
+    ]);
     expect(warnings).toHaveLength(1);
     expect(warnings[0]).toContain('passa de SMS para Email');
   });

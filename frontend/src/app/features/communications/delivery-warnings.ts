@@ -1,7 +1,4 @@
-import type {
-  CommunicationSettings,
-  MessageTemplate,
-} from './communications.api';
+import type { CommunicationSettings, MessageTemplate } from './communications.api';
 
 export const AUTOMATIC_EVENTS = [
   { key: 'confirmationTemplateId', label: 'Confirmação ao marcar' },
@@ -62,10 +59,7 @@ export function settingsDisableWarnings(
   return [...channelDisableWarnings(saved, next), ...eventDisableWarnings(saved, next, templates)];
 }
 
-function channelDisableWarnings(
-  saved: CommunicationSettings,
-  next: SettingsDraft,
-): string[] {
+function channelDisableWarnings(saved: CommunicationSettings, next: SettingsDraft): string[] {
   const warnings: string[] = [];
   if (saved.birthdaySmsEnabled !== false && !next.birthdaySmsEnabled) {
     warnings.push('Os SMS de aniversário deixam de ser enviados às 12:00 do dia do aniversário.');
