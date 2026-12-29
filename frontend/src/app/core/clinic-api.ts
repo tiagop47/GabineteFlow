@@ -41,6 +41,10 @@ import {
   CreateClinicalRecord,
   UpdateClinicalRecord,
   PatientAppointmentHistoryItem,
+  PreviewAppointmentSeries,
+  ScheduleAppointmentSeries,
+  ScheduleAppointmentSeriesResponse,
+  AppointmentSeriesPreview,
   TeamAgenda,
   TodayView,
 } from './models';
@@ -278,6 +282,14 @@ export class ClinicApi {
   }
   book(booking: Booking, key: string) {
     return this.http.post<Appointment>('/api/appointments', booking, {
+      headers: { 'Idempotency-Key': key },
+    });
+  }
+  previewAppointmentSeries(body: PreviewAppointmentSeries) {
+    return this.http.post<AppointmentSeriesPreview>('/api/appointments/series/preview', body);
+  }
+  scheduleAppointmentSeries(body: ScheduleAppointmentSeries, key: string) {
+    return this.http.post<ScheduleAppointmentSeriesResponse>('/api/appointments/series', body, {
       headers: { 'Idempotency-Key': key },
     });
   }

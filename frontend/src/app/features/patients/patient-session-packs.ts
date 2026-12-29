@@ -19,6 +19,7 @@ import { LoadError } from '../../shared/load-error';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 import { dateTimeLabel } from '../../core/clinic-time';
+import { PackSeriesBookingDialog } from './pack-series-booking-dialog';
 
 interface PackLedgerEntry {
   kind: string;
@@ -47,7 +48,14 @@ interface SessionPack {
 
 @Component({
   selector: 'gf-patient-session-packs',
-  imports: [...UI_PRIMITIVES, FormsModule, Icon, LoadError, RouterLink],
+  imports: [
+    ...UI_PRIMITIVES,
+    FormsModule,
+    Icon,
+    LoadError,
+    PackSeriesBookingDialog,
+    RouterLink,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The primitive's p-6 reads as a large void inside the card; keep the empty state compact.
   styles: ['gf-empty-state{padding-block:0.5rem;padding-inline:0}'],
@@ -149,6 +157,19 @@ interface SessionPack {
                 }
               }
 
+              @if (pack.status === 'Active' && pack.remainingSessions > 0 && canSchedule()) {
+                <button
+                  gfButton
+                  variant="secondary"
+                  type="button"
+                  class="mt-3"
+                  [disabled]="seriesPack() !== null"
+                  (click)="openSeries(pack)"
+                >
+                  Marcar série
+                </button>
+              }
+
               @if (canAdjust() && (pack.status === 'Active' || pack.status === 'Exhausted')) {
                 @if (adjustingId() === pack.id) {
                   <form class="mt-3 flex flex-col gap-2" novalidate (ngSubmit)="submitAdjust(pack)">
@@ -238,6 +259,18 @@ interface SessionPack {
           }
         </div>
       }
+
+      @if (seriesPack(); as pack) {
+        @if (resolvedPatientId(); as pid) {
+          <gf-pack-series-booking-dialog
+            [open]="true"
+            [patientId]="pid"
+            [pack]="pack"
+            (closed)="seriesPack.set(null)"
+            (scheduled)="onSeriesScheduled()"
+          />
+        }
+      }
     </section>
   `,
 })
@@ -260,12 +293,14 @@ export class PatientSessionPacks {
   readonly adjustReasonError = signal('');
   readonly adjustError = signal('');
   readonly adjustSuccess = signal<{ packId: string; message: string } | null>(null);
+  readonly seriesPack = signal<SessionPack | null>(null);
   readonly skeletonCards = [1, 2, 3];
 
   hasUnsavedChanges(): boolean {
     return (
-      this.adjustingId() !== null &&
-      (this.adjustDeltaInput !== null || this.adjustReasonInput.length > 0)
+      this.seriesPack() !== null ||
+      (this.adjustingId() !== null &&
+        (this.adjustDeltaInput !== null || this.adjustReasonInput.length > 0))
     );
   }
 
@@ -297,6 +332,17 @@ export class PatientSessionPacks {
     () => this.canSell() && !!this.resolvedPatientId() && (this.patient()?.active ?? true),
   );
 
+  readonly canSchedule = computed(() => {
+    const s = this.session;
+    if (!s) return false;
+    if (typeof s.can === 'function') return s.can('Appointments.Manage');
+    const user = s.user();
+    if (!user) return false;
+    if (user.capabilities !== undefined)
+      return user.capabilities.includes('Appointments.Manage');
+    return user.roles.includes('Admin') || user.roles.includes('Reception');
+  });
+
   constructor() {
     effect((onCleanup) => {
       const pid = this.resolvedPatientId();
@@ -325,6 +371,16 @@ export class PatientSessionPacks {
   }
 
   reload(): void {
+    this.refresh.update((v) => v + 1);
+  }
+
+  openSeries(pack: SessionPack): void {
+    if (!this.canSchedule() || this.seriesPack()) return;
+    this.seriesPack.set(pack);
+  }
+
+  onSeriesScheduled(): void {
+    this.seriesPack.set(null);
     this.refresh.update((v) => v + 1);
   }
 

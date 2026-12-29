@@ -30,6 +30,7 @@ function setup(roles: string[], capabilities?: string[]) {
         ? user.capabilities.includes(capability)
         : roles.includes('Admin') || roles.includes('Reception'),
     timeZone: () => 'Europe/Lisbon',
+    contextEpoch: signal(0),
   };
   TestBed.configureTestingModule({
     imports: [PatientSessionPacks],
@@ -292,6 +293,66 @@ describe('Packs de sessões do cliente', () => {
     }
     expect(el.querySelector('header a[href="/vendas?cliente=patient-1"]')).not.toBeNull();
     expect(el.querySelector('gf-empty-state')?.textContent).toContain('Sem packs de sessões.');
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('mostra «Marcar série» só em packs ativos com sessões e abre o diálogo de série', async () => {
+    const { fixture } = setup(['Reception']);
+    const http = TestBed.inject(HttpTestingController);
+    const exhausted = {
+      ...samplePack,
+      id: 'pack-2',
+      name: 'Pack esgotado',
+      status: 'Exhausted',
+      remainingSessions: 0,
+    };
+    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack, exhausted]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const exhaustedCard = el.querySelector<HTMLElement>('article[data-pack-id="pack-2"]')!;
+    expect(exhaustedCard.textContent).not.toContain('Marcar série');
+
+    const button = Array.from(el.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Marcar série'),
+    )!;
+    button.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.componentInstance.seriesPack()?.id).toBe('pack-1');
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+    const dialog = el.querySelector('gf-pack-series-booking-dialog');
+    expect(dialog).not.toBeNull();
+
+    // O diálogo carrega os catálogos ao abrir.
+    http.expectOne('/api/services').flush([]);
+    http.expectOne('/api/practitioners').flush([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('oculta «Marcar série» sem a capacidade Appointments.Manage', async () => {
+    const { fixture } = setup(['Reception'], ['Patients.Manage']);
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne('/api/session-packs/patients/patient-1').flush([samplePack]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(
+      Array.from(el.querySelectorAll('button')).some((b) =>
+        b.textContent?.includes('Marcar série'),
+      ),
+    ).toBe(false);
     http.verify();
     fixture.destroy();
   });
