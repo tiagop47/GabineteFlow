@@ -8,9 +8,10 @@ using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling.Availability;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
@@ -362,7 +363,6 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
     public async Task Series_commit_queues_one_confirmation_and_a_reminder_per_session()
     {
         var seed = await SeedAsync();
-        const string phone = "+351912345678";
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -403,23 +403,12 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
 
         await using var host = fixture.Factory.WithWebHostBuilder(builder =>
         {
-            builder.ConfigureAppConfiguration(
-                (_, config) =>
-                    config.AddInMemoryCollection(
-                        new Dictionary<string, string?>
-                        {
-                            ["Communications:Delivery:Mode"] = "Sandbox",
-                            ["USendit:Username"] = "test",
-                            ["USendit:Password"] = "test",
-                            ["USendit:CreditsPerSegmentPortugal"] = "1",
-                            ["USendit:CreditsPerSegmentInternational"] = "1",
-                            ["Communications:Limits:SmsCreditsPerOrganizationPerDay"] = "100",
-                            ["Communications:Limits:SmsCreditsPlatformPerDay"] = "100",
-                            ["Communications:RecipientHashKey"] = new string('k', 32),
-                            ["Communications:AllowedRecipients:0"] = phone,
-                        }
-                    )
-            );
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<ISmsAccountSource>();
+                services.RemoveAll<IDeliveryGate>();
+                services.AddSingleton<IDeliveryGate>(new AlwaysReadyDeliveryGate());
+            });
         });
         using var client = host.CreateClient(
             new WebApplicationFactoryClientOptions
@@ -465,6 +454,11 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
         Assert.Equal(3, reminderMessages.Count);
         Assert.All(reminderMessages, x => Assert.Equal(OutboxMessageStatus.Pending, x.Status));
         Assert.Equal(4, messages.Count);
+    }
+
+    private sealed class AlwaysReadyDeliveryGate : IDeliveryGate
+    {
+        public bool SendingEnabled => true;
     }
 
     private sealed record Setup(
