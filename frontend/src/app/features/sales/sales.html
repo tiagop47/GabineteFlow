@@ -65,7 +65,7 @@
     <button type="button" gfButton variant="secondary" [disabled]="busy()" (click)="recover()">
       {{ recoveryAction() === 'verifying' ? 'A verificar…' : 'Verificar' }}
     </button>
-    @if (recoveryMismatch()) { @if (confirmingDiscardMismatch()) {
+    @if (recoveryMismatch() || recoveryRejectedNotFound()) { @if (confirmingDiscardMismatch()) {
     <button
       type="button"
       gfButton
