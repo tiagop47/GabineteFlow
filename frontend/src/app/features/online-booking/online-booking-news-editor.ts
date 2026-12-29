@@ -9,6 +9,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { injectClinicOperation } from '../../core/clinic-operation';
+import { dateTimeLabel } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
 import { LoadError } from '../../shared/load-error';
@@ -528,14 +529,7 @@ export class OnlineBookingNewsEditor implements OnInit {
 
   protected formatDate(iso: string): string {
     try {
-      return new Intl.DateTimeFormat('pt-PT', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: this.session.timeZone(),
-      }).format(new Date(iso));
+      return dateTimeLabel(iso, this.session.timeZone());
     } catch {
       return iso;
     }

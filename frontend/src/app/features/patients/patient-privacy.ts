@@ -13,6 +13,7 @@ import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { Subscription } from 'rxjs';
 import { Session } from '../../core/auth';
+import { downloadBlob } from '../../core/download';
 import { errorMessage } from '../../core/errors';
 import { Patient } from '../../core/models';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
@@ -324,16 +325,12 @@ export class PatientPrivacy {
             resolve();
             return;
           }
-          const url = URL.createObjectURL(blob);
           const filename = `cliente-${patientId}.json`;
+          const url = URL.createObjectURL(blob);
           this.rawExportUrl = url;
           this.exportDownloadUrl.set(this.sanitizer.bypassSecurityTrustUrl(url));
           this.exportDownloadName.set(filename);
-          const link = Object.assign(document.createElement('a'), {
-            href: url,
-            download: filename,
-          });
-          link.click();
+          downloadBlob(blob, filename);
           this.confirmingExport.set(false);
           this.exportStarted.set(true);
           resolve();

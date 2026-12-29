@@ -758,4 +758,18 @@ describe('Horário do profissional', () => {
     fixture.detectChanges();
     expect(element.textContent).toContain('Última remoção: ausência de 01/05/2030.');
   });
+
+  it('não lança RangeError ao formatar uma data de ausência impossível vinda do servidor', async () => {
+    api.get.mockReturnValueOnce(
+      of({
+        ...initial,
+        closedDates: ['2026-02-30'],
+      }),
+    );
+    const fixture = await open();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.querySelector('ul')?.textContent).toContain('2026-02-30');
+    fixture.detectChanges();
+  });
 });
