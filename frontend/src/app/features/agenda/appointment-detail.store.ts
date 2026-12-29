@@ -84,6 +84,8 @@ export class AppointmentDetailStore {
   private practitionersRequest = 0;
   private settlePackAttempt: { key: string; packId: string } | null = null;
   private lastAppointmentId = '';
+  private loadGeneration = 0;
+  private mutationSeq = 0;
   private destroyed = false;
 
   readonly hasUncertainPayment = computed(() => this.paymentAttempt() !== null);
@@ -247,6 +249,7 @@ export class AppointmentDetailStore {
       this.notice.set(null);
       this.busy.set(false);
       this.lastAppointmentId = id;
+      this.loadGeneration += 1;
     }
     const subscription = this.api.appointment(id).subscribe({
       next: (data) => {
@@ -311,24 +314,36 @@ export class AppointmentDetailStore {
   private async loadPractitioners(): Promise<void> {
     if (!this.api.practitioners) return;
     const request = ++this.practitionersRequest;
+    const generation = this.loadGeneration;
+    const epoch = this.session.contextEpoch();
+    const isCurrent = () =>
+      request === this.practitionersRequest &&
+      !this.destroyed &&
+      this.loadGeneration === generation &&
+      this.session.contextEpoch() === epoch;
     this.practitionersLoading.set(true);
     this.practitionersError.set('');
     try {
       const items = await firstValueFrom(this.api.practitioners());
-      if (request !== this.practitionersRequest) return;
+      if (!isCurrent()) return;
       this.practitioners.set(items);
       this.practitionersLoaded = true;
     } catch (err) {
-      if (request === this.practitionersRequest) {
+      if (isCurrent()) {
         this.practitionersError.set(errorMessage(err));
       }
     } finally {
-      if (request === this.practitionersRequest) this.practitionersLoading.set(false);
+      if (isCurrent()) this.practitionersLoading.set(false);
     }
   }
 
-  private isCurrentAppointment(targetId: string): boolean {
-    return !this.destroyed && this.appointmentId() === targetId;
+  private isCurrentAppointment(targetId: string, generation: number, epoch: number): boolean {
+    return (
+      !this.destroyed &&
+      this.appointmentId() === targetId &&
+      this.loadGeneration === generation &&
+      this.session.contextEpoch() === epoch
+    );
   }
 
   private isBusyOrUnauthorized(permission: 'Appointments.Manage' | 'Finance.Read'): boolean {
@@ -341,6 +356,9 @@ export class AppointmentDetailStore {
   ): Promise<{ ok: boolean; error?: string }> {
     if (this.isBusyOrUnauthorized('Appointments.Manage')) return { ok: false };
     const targetId = this.data()!.appointment.id;
+    const generation = this.loadGeneration;
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.busy.set(true);
     this.error.set('');
     this.notice.set(null);
@@ -349,17 +367,17 @@ export class AppointmentDetailStore {
       const appointment = await firstValueFrom(
         this.api.attendance(this.data()!.appointment, state),
       );
-      if (!this.isCurrentAppointment(targetId)) return { ok: true };
+      if (!this.isCurrentAppointment(targetId, generation, epoch)) return { ok: true };
       this.data.update((data) => (data ? { ...data, appointment } : data));
       onAnnounce?.(attendanceAnnouncements[state]);
       return { ok: true };
     } catch (err) {
-      if (!this.isCurrentAppointment(targetId)) return { ok: false };
+      if (!this.isCurrentAppointment(targetId, generation, epoch)) return { ok: false };
       const message = errorMessage(err);
       this.error.set(message);
       return { ok: false, error: message };
     } finally {
-      if (this.isCurrentAppointment(targetId)) this.busy.set(false);
+      if (!this.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
@@ -369,6 +387,9 @@ export class AppointmentDetailStore {
   ): Promise<{ ok: boolean; error?: string }> {
     if (this.isBusyOrUnauthorized('Appointments.Manage')) return { ok: false };
     const targetId = this.data()!.appointment.id;
+    const generation = this.loadGeneration;
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.busy.set(true);
     this.error.set('');
     this.notice.set(null);
@@ -377,7 +398,7 @@ export class AppointmentDetailStore {
       const appointment = await firstValueFrom(
         this.api.transition(this.data()!.appointment, action),
       );
-      if (!this.isCurrentAppointment(targetId)) return { ok: true };
+      if (!this.isCurrentAppointment(targetId, generation, epoch)) return { ok: true };
       this.data.update((data) => (data ? { ...data, appointment } : data));
       if (action === 'cancel') {
         this.settlePackResult.set(null);
@@ -387,12 +408,12 @@ export class AppointmentDetailStore {
       onAnnounce?.(actionAnnouncements[action]);
       return { ok: true };
     } catch (err) {
-      if (!this.isCurrentAppointment(targetId)) return { ok: false };
+      if (!this.isCurrentAppointment(targetId, generation, epoch)) return { ok: false };
       const message = errorMessage(err);
       this.error.set(message);
       return { ok: false, error: message };
     } finally {
-      if (this.isCurrentAppointment(targetId)) this.busy.set(false);
+      if (!this.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
@@ -414,6 +435,9 @@ export class AppointmentDetailStore {
     practitionerId: string,
     onAnnounce?: (message: string) => void,
   ): Promise<{ ok: boolean; changed: boolean; error?: string }> {
+    const generation = this.loadGeneration;
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.error.set('');
     this.notice.set(null);
     this.busy.set(true);
@@ -428,7 +452,7 @@ export class AppointmentDetailStore {
           : this.api.reschedule(current, start, durationMinutes),
       );
       // The detail may have switched to another appointment while the request was in flight.
-      if (!this.isCurrentAppointment(current.id)) {
+      if (!this.isCurrentAppointment(current.id, generation, epoch)) {
         return { ok: true, changed: true };
       }
       this.data.update((data) => (data ? { ...data, appointment } : data));
@@ -438,7 +462,7 @@ export class AppointmentDetailStore {
       onAnnounce?.('Marcação reagendada.');
       return { ok: true, changed: true };
     } catch (err) {
-      if (!this.isCurrentAppointment(current.id)) {
+      if (!this.isCurrentAppointment(current.id, generation, epoch)) {
         return { ok: false, changed: false };
       }
       if (err instanceof HttpErrorResponse && err.status === 412) {
@@ -450,7 +474,7 @@ export class AppointmentDetailStore {
       this.error.set(message);
       return { ok: false, changed: false, error: message };
     } finally {
-      if (this.isCurrentAppointment(current.id)) this.busy.set(false);
+      if (!this.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
@@ -461,20 +485,23 @@ export class AppointmentDetailStore {
     const appt = this.data()?.appointment;
     if (!appt || this.data()?.payment || appt.paymentRecorded) return { ok: false };
     const targetId = appt.id;
+    const generation = this.loadGeneration;
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.busy.set(true);
     this.error.set('');
     try {
       const appointment = await firstValueFrom(this.api.settleFreeAppointment(appt));
-      if (!this.isCurrentAppointment(targetId)) return { ok: true };
+      if (!this.isCurrentAppointment(targetId, generation, epoch)) return { ok: true };
       this.data.update((data) => (data ? { ...data, appointment } : data));
       return { ok: true };
     } catch (err) {
-      if (!this.isCurrentAppointment(targetId)) return { ok: false };
+      if (!this.isCurrentAppointment(targetId, generation, epoch)) return { ok: false };
       const message = errorMessage(err);
       this.error.set(message);
       return { ok: false, error: message };
     } finally {
-      if (this.isCurrentAppointment(targetId)) this.busy.set(false);
+      if (!this.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
@@ -486,6 +513,13 @@ export class AppointmentDetailStore {
       this.settlePackAttempt = { key: crypto.randomUUID(), packId };
     }
     const targetId = appointment.id;
+    const generation = this.loadGeneration;
+    const epoch = this.session.contextEpoch();
+    const isCurrent = () =>
+      !this.destroyed &&
+      this.appointmentId() === targetId &&
+      this.loadGeneration === generation &&
+      this.session.contextEpoch() === epoch;
     const attemptKey = this.settlePackAttempt.key;
     this.busy.set(true);
     this.error.set('');
@@ -494,7 +528,7 @@ export class AppointmentDetailStore {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (result) => {
-          if (this.appointmentId() !== targetId) return;
+          if (!isCurrent()) return;
           this.settlePackAttempt = null;
           this.settlePackResult.set(result);
           this.packs.set([]);
@@ -504,7 +538,7 @@ export class AppointmentDetailStore {
           callbacks.onChanged();
         },
         error: (err) => {
-          if (this.appointmentId() !== targetId) return;
+          if (!isCurrent()) return;
           const message =
             err instanceof HttpErrorResponse && err.status === 409
               ? 'A marcação já está liquidada ou não pode ser liquidada com pack.'
@@ -522,22 +556,25 @@ export class AppointmentDetailStore {
   async authorizeClinicalAccess(): Promise<{ ok: boolean; error?: string }> {
     if (this.session.ownAgendaOnly() || this.busy() || !this.data()) return { ok: false };
     const targetId = this.data()!.appointment.id;
+    const generation = this.loadGeneration;
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.busy.set(true);
     this.error.set('');
     try {
       const appointment = await firstValueFrom(
         this.api.authorizeClinicalAccess(this.data()!.appointment),
       );
-      if (!this.isCurrentAppointment(targetId)) return { ok: true };
+      if (!this.isCurrentAppointment(targetId, generation, epoch)) return { ok: true };
       this.data.update((data) => (data ? { ...data, appointment } : data));
       return { ok: true };
     } catch (err) {
-      if (!this.isCurrentAppointment(targetId)) return { ok: false };
+      if (!this.isCurrentAppointment(targetId, generation, epoch)) return { ok: false };
       const message = errorMessage(err);
       this.error.set(message);
       return { ok: false, error: message };
     } finally {
-      if (this.isCurrentAppointment(targetId)) this.busy.set(false);
+      if (!this.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
@@ -553,22 +590,31 @@ export class AppointmentDetailStore {
   ): Promise<{ changed: boolean; focusError: boolean }> {
     const appointment = this.data()!.appointment;
     const { attempt, isRetry } = this.resolvePaymentAttempt(appointment, draft);
+    const generation = this.loadGeneration;
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.mutationSeq;
     this.paymentAttempt.set(attempt);
     this.error.set('');
     this.busy.set(true);
     try {
       const payment = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
-      if (this.appointmentId() !== appointment.id) {
+      if (!this.isCurrentAppointment(appointment.id, generation, epoch)) {
         return { changed: true, focusError: false };
       }
       this.applyPaymentSuccess(payment);
-      await this.refreshAppointmentAfterPayment(appointment.id, payment);
+      await this.refreshAppointmentAfterPayment(appointment.id, payment, generation, epoch);
       return { changed: true, focusError: false };
     } catch (err) {
-      const focusError = await this.handlePaymentFailure(err, appointment.id, isRetry);
+      const focusError = await this.handlePaymentFailure(
+        err,
+        appointment.id,
+        isRetry,
+        generation,
+        epoch,
+      );
       return { changed: false, focusError };
     } finally {
-      this.busy.set(false);
+      if (!this.destroyed && seq === this.mutationSeq) this.busy.set(false);
     }
   }
 
@@ -620,12 +666,15 @@ export class AppointmentDetailStore {
   private async refreshAppointmentAfterPayment(
     appointmentId: string,
     payment: CashMovement,
+    generation: number,
+    epoch: number,
   ): Promise<void> {
+    if (!this.isCurrentAppointment(appointmentId, generation, epoch)) return;
     // Cash payment increments the appointment version on the server; refresh quietly so
     // subsequent modal actions do not fail with a stale 412 while keeping the open receipt.
     try {
       const fresh = await firstValueFrom(this.api.appointment(appointmentId));
-      if (this.appointmentId() !== appointmentId) return;
+      if (!this.isCurrentAppointment(appointmentId, generation, epoch)) return;
       this.data.set({
         ...fresh,
         appointment: { ...fresh.appointment, paymentRecorded: true },
@@ -642,8 +691,10 @@ export class AppointmentDetailStore {
     err: unknown,
     appointmentId: string,
     isRetry: boolean,
+    generation: number,
+    epoch: number,
   ): Promise<boolean> {
-    if (this.appointmentId() !== appointmentId) return false;
+    if (!this.isCurrentAppointment(appointmentId, generation, epoch)) return false;
     const refused = definitivePaymentRejection(err);
     const rejected = refused && !isRetry;
     const conflict = rejected && err instanceof HttpErrorResponse && err.status === 409;
@@ -654,18 +705,21 @@ export class AppointmentDetailStore {
         ? errorMessage(err)
         : 'O resultado do pagamento ficou por confirmar. Para verificar, use a mesma referência no registo de pagamento.',
     );
-    await this.reconcilePaymentAfterFailure(appointmentId, conflict);
+    await this.reconcilePaymentAfterFailure(appointmentId, conflict, generation, epoch);
     return Boolean(this.error());
   }
 
   private async reconcilePaymentAfterFailure(
     appointmentId: string,
     conflict: boolean,
+    generation: number,
+    epoch: number,
   ): Promise<void> {
+    if (!this.isCurrentAppointment(appointmentId, generation, epoch)) return;
     // A lost response or a competing operator may already have committed the receipt.
     try {
       const data = await firstValueFrom(this.api.appointment(appointmentId));
-      if (this.appointmentId() !== appointmentId) return;
+      if (!this.isCurrentAppointment(appointmentId, generation, epoch)) return;
       this.data.set(data);
       if (data.payment || data.appointment.paymentRecorded) {
         this.paymentAttempt.set(null);
@@ -675,7 +729,9 @@ export class AppointmentDetailStore {
         this.closeCancelledPayment();
       }
     } catch {
-      if (conflict && this.appointmentId() === appointmentId) this.data.set(null);
+      if (conflict && this.isCurrentAppointment(appointmentId, generation, epoch)) {
+        this.data.set(null);
+      }
     }
   }
 
