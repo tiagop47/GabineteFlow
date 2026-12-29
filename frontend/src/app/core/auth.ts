@@ -97,6 +97,13 @@ function needsSelection(error: unknown): boolean {
     ].includes(error.error?.code)
   );
 }
+function isSigningModeLocked(error: unknown): boolean {
+  return (
+    error instanceof HttpErrorResponse &&
+    error.status === 423 &&
+    error.error?.code === 'SigningModeActive'
+  );
+}
 export interface EstablishmentChoice {
   id: string;
   organizationId: string;
@@ -130,6 +137,17 @@ export class Session {
 
   bumpContextEpoch(): void {
     this.contextEpoch.update((v) => v + 1);
+  }
+  setSigningMode(active: boolean): void {
+    if (active) {
+      this.user.set(null);
+      this.reauthenticationRequired.set(false);
+      this.selectionRequired.set(false);
+      // The interceptor, the tablet and a sibling tab can all observe the same lock.
+      if (this.signingModeActive()) return;
+    }
+    this.signingModeActive.set(active);
+    this.sessionSync.broadcastSigningMode(active);
   }
   operatorName(actorId: string): string {
     const user = this.user();
@@ -214,7 +232,7 @@ export class Auth {
   private readonly destroyRef = inject(DestroyRef);
   private authGeneration = 0;
   private selectionRevision = 0;
-  private restoreInFlight: { epoch: number; promise: Promise<boolean> } | null = null;
+  private restoreInFlight: { generation: number; promise: Promise<boolean> } | null = null;
 
   constructor() {
     const unsubscribe = this.sessionSync.onEvent((event) => this.handleSyncEvent(event));
@@ -264,6 +282,8 @@ export class Auth {
     this.session.signingModeActive.set(active);
     if (active && !url.startsWith('/assinar') && !isPublicPageRoute(url)) {
       void this.router.navigate(['/assinar'], { replaceUrl: true });
+    } else if (!active && url.startsWith('/assinar')) {
+      void this.router.navigate(['/hoje'], { replaceUrl: true });
     }
   }
 
@@ -281,10 +301,23 @@ export class Auth {
   }
 
   private applyLogoutSync(url: string): void {
-    clearScreenLockReturn();
     const hadSession = !!this.session.user() || !!this.session.establishmentId();
+    const hadLock = !!readScreenLockReturn();
+    const hadSigning = this.session.signingModeActive();
+    clearScreenLockReturn();
     this.clearContext();
-    if (hadSession && !url.startsWith('/entrar') && !isPublicPageRoute(url)) {
+    this.session.signingModeActive.set(false);
+    const needsLogin =
+      hadSession ||
+      hadLock ||
+      hadSigning ||
+      url.startsWith('/estabelecimentos') ||
+      url.startsWith('/bloqueado');
+    // The tablet is classified as public for staff guards, but must exit on logout.
+    if (
+      url.startsWith('/assinar') ||
+      (needsLogin && !url.startsWith('/entrar') && !isPublicPageRoute(url))
+    ) {
       void this.router.navigate(['/entrar'], { replaceUrl: true });
     }
   }
@@ -327,14 +360,14 @@ export class Auth {
   async restore(): Promise<boolean> {
     if (readScreenLockReturn() || this.session.signingModeActive()) return false;
     if (this.session.user()) return true;
-    const epoch = this.session.contextEpoch();
-    if (this.restoreInFlight && this.restoreInFlight.epoch === epoch) {
+    const generation = this.authGeneration;
+    if (this.restoreInFlight?.generation === generation) {
       return this.restoreInFlight.promise;
     }
     const promise = this.performRestore().finally(() => {
       if (this.restoreInFlight?.promise === promise) this.restoreInFlight = null;
     });
-    this.restoreInFlight = { epoch, promise };
+    this.restoreInFlight = { generation, promise };
     return promise;
   }
 
@@ -351,17 +384,8 @@ export class Auth {
       return true;
     } catch (error) {
       if (gen !== this.authGeneration) return false;
-      if (
-        error instanceof HttpErrorResponse &&
-        error.status === 423 &&
-        error.error?.code === 'SigningModeActive'
-      ) {
-        this.session.user.set(null);
-        this.session.selectionRequired.set(false);
-        if (!this.session.signingModeActive()) {
-          this.session.signingModeActive.set(true);
-          this.sessionSync.broadcastSigningMode(true);
-        }
+      if (isSigningModeLocked(error)) {
+        this.session.setSigningMode(true);
         return false;
       }
       const selectionRequired = needsSelection(error);
@@ -414,7 +438,8 @@ export class Auth {
       this.ensureCurrentLogin(gen);
       this.acceptSession(user);
     } catch (error) {
-      if (gen !== this.authGeneration || !needsSelection(error)) throw error;
+      this.ensureCurrentLogin(gen);
+      if (!needsSelection(error)) throw error;
       const selected = await this.tryDefaultEstablishment(gen);
       this.ensureCurrentLogin(gen);
       if (!selected) this.session.selectionRequired.set(true);
@@ -428,14 +453,18 @@ export class Auth {
     const previous = this.session.user();
     if (!previous || !this.session.reauthenticationRequired()) return;
 
+    const gen = this.authGeneration;
     await this.postLogin(previous.name, password);
+    this.ensureCurrentLogin(gen);
     let user: User;
     try {
       user = await this.fetchUser();
     } catch (error) {
+      this.ensureCurrentLogin(gen);
       await this.endServerSession().catch(() => undefined);
       throw error;
     }
+    this.ensureCurrentLogin(gen);
     if (this.session.user() !== previous || !workspaceAccessUnchanged(previous, user)) {
       await this.endServerSession().catch(() => undefined);
       throw new HttpErrorResponse({ status: 403, error: { code: 'WorkspaceAccessChanged' } });
@@ -525,15 +554,25 @@ export class Auth {
   private postLogout(quiet: boolean): Promise<void> {
     return firstValueFrom(
       this.http.post<void>('/api/auth/logout', null, {
-        context: quiet ? new HttpContext().set(QUIET_AUTH, true) : undefined,
+        context: this.authContext().set(QUIET_AUTH, quiet),
       }),
     );
   }
   async logout(): Promise<void> {
     this.invalidateAuthRequests();
+    const gen = this.authGeneration;
+    const epoch = this.session.contextEpoch();
     try {
       await this.postLogout(true);
     } catch (error) {
+      if (isSigningModeLocked(error)) {
+        if (gen === this.authGeneration && epoch === this.session.contextEpoch()) {
+          this.session.setSigningMode(true);
+          await this.router.navigate(['/assinar'], { replaceUrl: true });
+        }
+        // Callers navigate to /entrar only after a completed logout.
+        throw error;
+      }
       if (!(error instanceof HttpErrorResponse && error.status === 401)) {
         await this.lockAfterFailedLogout();
         throw error;
@@ -577,12 +616,12 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
   const direct = new HttpClient(inject(HttpBackend));
   const csrfLoader = inject(CsrfTokenLoader);
   const session = inject(Session);
-  const sessionSync = inject(SessionSync);
   const router = inject(Router);
   const quiet = request.context.get(QUIET_AUTH);
   if (session.reauthenticationRequired() && !quiet)
     return throwError(() => new HttpErrorResponse({ status: 401 }));
   const requestUser = session.user();
+  const requestEpoch = session.contextEpoch();
   const establishment = session.establishmentId() ?? requestUser?.clinicId ?? null;
   const requestEstablishment = request.context.get(CANDIDATE_ESTABLISHMENT) ?? establishment;
   const discoveryRoute = [
@@ -635,14 +674,17 @@ export const apiInterceptor: HttpInterceptorFn = (request, next) => {
       );
   return response.pipe(
     catchError((error: unknown) => {
-      if (error instanceof HttpErrorResponse && request.context.get(AUTH_REQUEST_CURRENT)()) {
+      if (
+        error instanceof HttpErrorResponse &&
+        request.context.get(AUTH_REQUEST_CURRENT)() &&
+        requestEpoch === session.contextEpoch()
+      ) {
         reactToSessionHttpError(error, {
           requestUser,
           establishment,
           quiet,
           quietAuth: request.context.get(QUIET_AUTH),
           session,
-          sessionSync,
           router,
         });
       }
@@ -677,7 +719,6 @@ function reactToSessionHttpError(
     quiet: boolean;
     quietAuth: boolean;
     session: Session;
-    sessionSync: SessionSync;
     router: Router;
   },
 ): void {
@@ -686,19 +727,15 @@ function reactToSessionHttpError(
     ctx.session.establishmentId() ?? ctx.session.user()?.clinicId ?? null;
   const currentContext =
     ctx.requestUser === ctx.session.user() && ctx.establishment === currentEstablishment;
+  if (!currentContext) return;
   const errorCode = error.error?.code;
-  if (error.status === 401 && currentContext && !ctx.quiet) {
+  if (error.status === 401 && !ctx.quiet) {
     reactToUnauthorized(ctx.requestUser, ctx.session, ctx.router);
   }
-  if (error.status === 423 && errorCode === 'SigningModeActive') {
-    reactToSigningModeLocked(ctx.quiet, ctx.session, ctx.router, ctx.sessionSync);
+  if (isSigningModeLocked(error)) {
+    reactToSigningModeLocked(ctx.quiet, ctx.session, ctx.router);
   }
-  if (
-    currentContext &&
-    !ctx.quietAuth &&
-    !ctx.session.user() &&
-    errorCode === 'EstablishmentSelectionRequired'
-  ) {
+  if (!ctx.quietAuth && !ctx.session.user() && errorCode === 'EstablishmentSelectionRequired') {
     reactToEstablishmentSelectionRequired(ctx.session, ctx.router);
   }
 }
@@ -711,14 +748,8 @@ function reactToEstablishmentSelectionRequired(session: Session, router: Router)
   });
 }
 
-function reactToSigningModeLocked(
-  quiet: boolean,
-  session: Session,
-  router: Router,
-  sessionSync: SessionSync,
-): void {
-  session.signingModeActive.set(true);
-  sessionSync.broadcastSigningMode(true);
+function reactToSigningModeLocked(quiet: boolean, session: Session, router: Router): void {
+  session.setSigningMode(true);
   if (!quiet && !isPublicPageRoute(router.url ?? '')) {
     void router.navigate(['/assinar'], { replaceUrl: true });
   }
