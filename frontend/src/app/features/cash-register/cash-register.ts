@@ -17,6 +17,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ReloadProtection } from '../../core/app-update';
+import { injectClinicOperation, type OperationTicket } from '../../core/clinic-operation';
 import { firstValueFrom, of } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
@@ -109,19 +110,21 @@ export class CashRegister {
   private readonly toast = inject(ToastService);
   protected readonly session = inject(Session);
   protected readonly departure = new DraftDeparture();
+  private readonly openingOp = injectClinicOperation();
+  private readonly movementOp = injectClinicOperation();
+  private readonly summaryOp = injectClinicOperation();
+  private readonly reconciliationOp = injectClinicOperation();
 
   // State
   protected readonly selectedDate = signal<string>(today(this.session.timeZone()));
   protected readonly loading = signal(true);
   private loadVersion = 0;
-  private busySeq = 0;
   private readScope: CashReadScope | undefined;
   private readonly clinicId = computed(
     () => this.session.establishmentId() ?? this.session.user()?.clinicId ?? null,
   );
   protected readonly loadError = signal('');
   protected readonly reconNeedsRefresh = signal(true);
-  private destroyed = false;
   protected readonly reconLoading = signal(false);
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
@@ -226,9 +229,6 @@ export class CashRegister {
 
   constructor() {
     inject(ReloadProtection).register(() => this.hasUnsavedChanges(), this.destroyRef);
-    this.destroyRef.onDestroy(() => {
-      this.destroyed = true;
-    });
     this.restorePendingMovement();
     this.manualForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       if (!this.pendingMovement()) this.movementKey = crypto.randomUUID();
@@ -311,18 +311,17 @@ export class CashRegister {
       return;
     }
     this.openingFieldError.set('');
-    const seq = ++this.busySeq;
+    const op = this.openingOp.begin();
     this.busy.set(true);
     this.openingError.set('');
     this.openingDayNotice.set('');
     this.notice.set('');
-    const epoch = this.session.contextEpoch();
     const clinicId = this.currentClinicId();
     try {
       const opened = await firstValueFrom(this.api.openCashRegister(amount, date));
-      if (!this.isActiveContext(epoch, clinicId)) return;
+      if (!this.isActiveContext(op, clinicId)) return;
       if (date !== today(this.session.timeZone())) {
-        await this.refreshAfterOpeningDayChange(date, opened);
+        await this.refreshAfterOpeningDayChange(date, opened, op, clinicId);
         return;
       }
       this.cashState.setOpening(opened);
@@ -330,29 +329,29 @@ export class CashRegister {
       this.notice.set('Caixa aberta.');
       await this.loadData();
     } catch (err) {
-      await this.recoverFromOpeningError(date, err, epoch, clinicId);
+      await this.recoverFromOpeningError(date, err, op, clinicId);
     } finally {
-      if (!this.destroyed && seq === this.busySeq) this.busy.set(false);
+      if (op.ownsBusy()) this.busy.set(false);
     }
   }
 
   private async recoverFromOpeningError(
     date: string,
     err: unknown,
-    epoch: number,
+    op: OperationTicket,
     clinicId: string | null,
   ): Promise<void> {
-    if (!this.isActiveContext(epoch, clinicId)) return;
+    if (!this.isActiveContext(op, clinicId)) return;
     this.openingError.set(errorMessage(err));
     const refreshed = await this.readOpeningDay(date);
-    if (!this.isActiveContext(epoch, clinicId)) return;
+    if (!this.isActiveContext(op, clinicId)) return;
     const dayChanged =
       (refreshed?.currentDate ?? today(this.session.timeZone())) !== date ||
       (err instanceof HttpErrorResponse &&
         err.status === 409 &&
         err.error?.code === 'CashOpeningDateChanged');
     if (dayChanged) {
-      await this.refreshAfterOpeningDayChange(date, refreshed);
+      await this.refreshAfterOpeningDayChange(date, refreshed, op, clinicId);
       return;
     }
     if (!refreshed) return;
@@ -375,14 +374,14 @@ export class CashRegister {
   private async refreshAfterOpeningDayChange(
     date: string,
     previous: CashOpeningStatus | null,
+    op: OperationTicket,
+    clinicId: string | null,
   ): Promise<void> {
-    const epoch = this.session.contextEpoch();
-    const clinicId = this.currentClinicId();
     this.showOpening.set(false);
     this.openingAmount.set(null);
     this.openingError.set('');
     await this.loadOpening(true);
-    if (!this.isActiveContext(epoch, clinicId)) return;
+    if (!this.isActiveContext(op, clinicId)) return;
     const current = this.opening();
     if (current) this.selectedDate.set(current.date);
     if (current?.date === date && previous?.opened) {
@@ -400,9 +399,22 @@ export class CashRegister {
     );
   }
 
-  private isCurrentRead(scope: CashReadScope, version: number): boolean {
+  private isCurrentRead(
+    scope: CashReadScope,
+    version: number,
+    op: OperationTicket,
+  ): boolean {
     return (
-      !this.destroyed &&
+      op.current() &&
+      version === this.loadVersion &&
+      scope.date === this.selectedDate() &&
+      scope.clinicId === this.clinicId()
+    );
+  }
+
+  private ownsRead(scope: CashReadScope, version: number, op: OperationTicket): boolean {
+    return (
+      op.ownsBusy() &&
       version === this.loadVersion &&
       scope.date === this.selectedDate() &&
       scope.clinicId === this.clinicId()
@@ -413,16 +425,13 @@ export class CashRegister {
     return this.clinicId();
   }
 
-  private isActiveContext(epoch: number, clinicId: string | null): boolean {
-    return (
-      !this.destroyed &&
-      this.session.contextEpoch() === epoch &&
-      this.currentClinicId() === clinicId
-    );
+  private isActiveContext(op: OperationTicket, clinicId: string | null): boolean {
+    return op.current() && this.currentClinicId() === clinicId;
   }
 
   async loadData(scope = { date: this.selectedDate(), clinicId: this.clinicId() }): Promise<void> {
     const version = ++this.loadVersion;
+    const op = this.summaryOp.begin();
     this.loading.set(true);
     this.showSummaryTicket.set(false);
     if (this.readScope?.date !== scope.date || this.readScope.clinicId !== scope.clinicId) {
@@ -439,12 +448,12 @@ export class CashRegister {
 
     try {
       const result = await firstValueFrom(this.api.cashRegisterSummary(scope.date));
-      if (this.isCurrentRead(scope, version)) {
+      if (this.isCurrentRead(scope, version, op)) {
         this.summary.set(result);
         this.loadError.set('');
       }
     } catch (err) {
-      if (!this.isCurrentRead(scope, version)) return;
+      if (!this.isCurrentRead(scope, version, op)) return;
       if (noLongerAccessible(err)) {
         this.summary.set(null);
         this.reconciliation.set(null);
@@ -453,7 +462,7 @@ export class CashRegister {
       }
       this.loadError.set(errorMessage(err));
     } finally {
-      if (this.isCurrentRead(scope, version)) this.loading.set(false);
+      if (this.ownsRead(scope, version, op)) this.loading.set(false);
     }
   }
 
@@ -528,24 +537,27 @@ export class CashRegister {
       this.activeTab() !== 'reconciliation' ||
       this.reconLoading() ||
       !scope ||
-      !this.isCurrentRead(scope, version)
+      this.destroyRef.destroyed ||
+      scope.date !== this.selectedDate() ||
+      scope.clinicId !== this.clinicId()
     ) {
       return;
     }
+    const op = this.reconciliationOp.begin();
     this.reconNeedsRefresh.set(false);
     this.reconLoading.set(true);
     try {
       const result = await firstValueFrom(this.api.cashReconciliation(scope.date));
-      if (this.isCurrentRead(scope, version) && !this.reconNeedsRefresh()) {
+      if (this.isCurrentRead(scope, version, op) && !this.reconNeedsRefresh()) {
         this.reconciliation.set(result);
         this.reconError.set('');
       }
     } catch (err) {
-      if (!this.isCurrentRead(scope, version) || this.reconNeedsRefresh()) return;
+      if (!this.isCurrentRead(scope, version, op) || this.reconNeedsRefresh()) return;
       if (noLongerAccessible(err)) this.reconciliation.set(null);
       this.reconError.set(errorMessage(err));
     } finally {
-      if (this.isCurrentRead(scope, version)) this.reconLoading.set(false);
+      if (this.ownsRead(scope, version, op)) this.reconLoading.set(false);
     }
   }
 
@@ -619,17 +631,16 @@ export class CashRegister {
     const attempt = existing ?? this.prepareManualMovementAttempt();
     if (!attempt) return;
 
-    const seq = ++this.busySeq;
+    const op = this.movementOp.begin();
     this.busy.set(true);
     this.notice.set('');
     error.set('');
     this.recoveryError.set('');
-    const epoch = this.session.contextEpoch();
     const clinicId = this.currentClinicId();
     try {
       const movement = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
       this.clearPendingMovement(attempt.key);
-      if (!this.isActiveContext(epoch, clinicId)) {
+      if (!this.isActiveContext(op, clinicId)) {
         this.showManualModal.set(false);
         this.manualDraftContext = null;
         this.movementKey = crypto.randomUUID();
@@ -638,9 +649,9 @@ export class CashRegister {
       this.completeManualMovement(attempt, movement);
       await this.loadData();
     } catch (err) {
-      this.reportManualMovementFailure(attempt, retry, err, error, epoch, clinicId);
+      this.reportManualMovementFailure(attempt, retry, err, error, op, clinicId);
     } finally {
-      if (!this.destroyed && seq === this.busySeq) this.busy.set(false);
+      if (op.ownsBusy()) this.busy.set(false);
     }
   }
 
@@ -720,10 +731,10 @@ export class CashRegister {
     retry: boolean,
     err: unknown,
     error: ReturnType<typeof signal<string>>,
-    epoch: number,
+    op: OperationTicket,
     clinicId: string | null,
   ): void {
-    const active = this.isActiveContext(epoch, clinicId);
+    const active = this.isActiveContext(op, clinicId);
     if (definitelyRejectedMovement(err)) {
       if (!retry) this.clearPendingMovement(attempt.key);
       if (!active) return;
