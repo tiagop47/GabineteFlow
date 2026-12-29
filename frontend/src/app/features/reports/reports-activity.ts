@@ -42,6 +42,10 @@ export class ReportsActivity implements OnInit {
   protected readonly session = inject(Session);
   protected readonly euros = euros;
 
+  protected averagePrice(revenue: number, count: number): string {
+    return euros(count > 0 ? revenue / count : 0);
+  }
+
   private readonly initialDate = today(this.session.timeZone());
   protected readonly actFrom = signal<string>(
     Temporal.PlainDate.from(this.initialDate).with({ day: 1 }).toString(),
