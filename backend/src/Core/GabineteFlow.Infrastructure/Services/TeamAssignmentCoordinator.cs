@@ -268,11 +268,8 @@ internal sealed class TeamAssignmentCoordinator(
             )
             .ToListAsync(ct);
         foreach (var booking in future)
-        {
             booking.AssignStaff(member.OrganizationId, member.Id);
-            if (!booking.PendingApproval)
-                await StaffConcurrency.EnsureAvailableAsync(db, booking, member, ct);
-        }
+        await StaffConcurrency.EnsureAvailableBatchAsync(db, future, member, ct);
     }
 
     private EstablishmentAccess UpsertEstablishmentAccess(
