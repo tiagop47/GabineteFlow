@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -10,6 +11,7 @@ using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.Availability;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -477,6 +479,136 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
             HttpStatusCode.Forbidden,
             (await staff.GetAsync("/api/equipment/utilization")).StatusCode
         );
+    }
+
+    [PostgresFact]
+    public async Task Utilization_aggregates_in_sql_and_portal_never_queries_future_appointments()
+    {
+        var s = await Seed(published: true);
+        var idle = await Created(
+            await Send(
+                s.Client,
+                HttpMethod.Post,
+                "/api/equipment",
+                new { name = "Parada " + Guid.NewGuid().ToString("N")[..6], published = true }
+            )
+        );
+
+        // The period is yesterday (UTC): the completed booking must already have started for
+        // /complete to accept it, and the clipped booking ends just after periodEnd.
+        var yesterday = DateOnly.Parse(Yesterday());
+        var periodStart = new DateTimeOffset(yesterday.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero);
+        var periodEnd = periodStart.AddDays(1);
+        var nowUtc = periodEnd;
+
+        var completed = await Read(await Book(s, s.MachineService, $"{yesterday:yyyy-MM-dd}T10:00:00+00:00"));
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (
+                await Send(
+                    s.Client,
+                    HttpMethod.Post,
+                    $"/api/appointments/{completed.Id}/complete",
+                    null,
+                    version: completed.Version
+                )
+            ).StatusCode
+        );
+        await Book(s, s.MachineService, $"{yesterday:yyyy-MM-dd}T11:00:00+00:00");
+        // Ends 20 minutes after periodEnd: staff reports count all 30, the portal clips to 10.
+        await Book(s, s.MachineService, $"{yesterday:yyyy-MM-dd}T23:50:00+00:00");
+        var futureStart = new DateTimeOffset(DateTime.UtcNow.AddDays(1).Date.AddHours(9), TimeSpan.Zero);
+        await Book(s, s.MachineService, futureStart.ToString("O"));
+
+        var sql = new RecordingInterceptor();
+        await using var db = new ApplicationDbContext(
+            new DbContextOptionsBuilder<ApplicationDbContext>()
+                .UseNpgsql(fixture.Connection)
+                .AddInterceptors(sql)
+                .Options
+        );
+        var repository = new EquipmentRepository(db, TimeProvider.System);
+
+        var staff = await repository.GetUtilizationAsync(
+            fixture.ClinicId,
+            yesterday,
+            yesterday,
+            periodStart,
+            periodEnd,
+            nowUtc,
+            null,
+            default
+        );
+        var machine = staff.Single(x => x.Id == s.Machine);
+        Assert.Equal(3, machine.ScheduledSessions);
+        Assert.Equal(1, machine.CompletedSessions);
+        Assert.Equal(1.5, machine.BookedHours);
+        Assert.Equal(1, machine.FutureScheduledCount);
+        Assert.Equal(futureStart, machine.NextAppointmentStartsAtUtc);
+        var idleStaff = staff.Single(x => x.Id == idle);
+        Assert.Equal(0, idleStaff.ScheduledSessions);
+        Assert.Equal(0, idleStaff.CompletedSessions);
+        Assert.Equal(0.0, idleStaff.BookedHours);
+        Assert.Equal(0, idleStaff.FutureScheduledCount);
+        Assert.Null(idleStaff.NextAppointmentStartsAtUtc);
+
+        var appointmentSql = sql.AppointmentCommands.ToList();
+        Assert.Equal(2, appointmentSql.Count);
+        Assert.All(
+            appointmentSql,
+            command => Assert.Contains("group by", command, StringComparison.OrdinalIgnoreCase)
+        );
+        Assert.Single(
+            appointmentSql,
+            command => command.Contains("sum(", StringComparison.OrdinalIgnoreCase)
+        );
+        Assert.Single(
+            appointmentSql,
+            command => command.Contains("min(", StringComparison.OrdinalIgnoreCase)
+        );
+
+        sql.Commands.Clear();
+        var portal = await repository.GetUtilizationAsync(
+            fixture.ClinicId,
+            yesterday,
+            yesterday,
+            periodStart,
+            periodEnd,
+            nowUtc,
+            [s.Machine, idle],
+            default
+        );
+        var portalMachine = portal.Single(x => x.Id == s.Machine);
+        Assert.Equal(3, portalMachine.ScheduledSessions);
+        Assert.Equal(1, portalMachine.CompletedSessions);
+        Assert.Equal(1.2, portalMachine.BookedHours, 3);
+        Assert.Equal(0, portalMachine.FutureScheduledCount);
+        Assert.Null(portalMachine.NextAppointmentStartsAtUtc);
+        Assert.All(portal, x => Assert.Equal(0, x.FutureScheduledCount));
+
+        var portalSql = sql.AppointmentCommands.ToList();
+        Assert.Single(portalSql);
+        Assert.Contains("group by", portalSql[0], StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("sum(", portalSql[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed class RecordingInterceptor : DbCommandInterceptor
+    {
+        public List<string> Commands { get; } = [];
+
+        public IReadOnlyList<string> AppointmentCommands =>
+            Commands.Where(command => command.Contains("\"Appointments\"")).ToList();
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command,
+            CommandEventData eventData,
+            InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Commands.Add(command.CommandText);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private sealed record Setup(
