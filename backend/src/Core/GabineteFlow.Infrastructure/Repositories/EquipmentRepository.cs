@@ -486,53 +486,117 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
 
         var total = 0.0;
         for (var day = fromDate; day <= toDate; day = day.AddDays(1))
+            total += WindowMinutesForDay(day, clinicTz, schedules, throughUtc);
+        return total;
+    }
+
+    // Union of the clinic's enforced weekly windows for one local day. Each schedule zone is
+    // split into constant-offset UTC segments first, so a repeated fall-back hour contributes
+    // its real elapsed time twice instead of collapsing onto the earliest instant, and a
+    // spring-forward gap contributes nothing for the nonexistent local hour.
+    internal static double WindowMinutesForDay(
+        DateOnly day,
+        TimeZoneInfo clinicZone,
+        IReadOnlyList<ScheduleWindows> schedules,
+        DateTimeOffset? throughUtc
+    )
+    {
+        var midnight = day.ToDateTime(TimeOnly.MinValue);
+        var dayStart = LocalToUtc(midnight, clinicZone);
+        var dayEnd = LocalToUtc(day.AddDays(1).ToDateTime(TimeOnly.MinValue), clinicZone);
+        if (throughUtc is { } cutoff && cutoff < dayEnd)
+            dayEnd = cutoff;
+        var intervals = new List<(DateTimeOffset Start, DateTimeOffset End)>();
+        foreach (var schedule in schedules)
         {
-            var midnight = day.ToDateTime(TimeOnly.MinValue);
-            var dayStart = LocalToUtc(midnight, clinicTz);
-            var dayEnd = LocalToUtc(day.AddDays(1).ToDateTime(TimeOnly.MinValue), clinicTz);
-            if (throughUtc is { } cutoff && cutoff < dayEnd)
-                dayEnd = cutoff;
-            var intervals = new List<(DateTimeOffset Start, DateTimeOffset End)>();
-            foreach (var schedule in schedules)
+            foreach (
+                var (segStart, segEnd, offset) in ConstantOffsetSegments(dayStart, dayEnd, schedule.Zone)
+            )
             {
-                var firstLocal = DateOnly.FromDateTime(
-                    TimeZoneInfo.ConvertTime(dayStart, schedule.Zone).Date
-                );
-                for (var offset = -1; offset <= 1; offset++)
+                var localStart = segStart.ToOffset(offset).DateTime;
+                var localEnd = segEnd.ToOffset(offset).DateTime;
+                for (
+                    var localDate = DateOnly.FromDateTime(localStart);
+                    localDate <= DateOnly.FromDateTime(localEnd.AddTicks(-1));
+                    localDate = localDate.AddDays(1)
+                )
                 {
-                    var localDate = firstLocal.AddDays(offset);
                     if (schedule.Closed.Contains(localDate))
                         continue;
                     foreach (
                         var window in schedule.Windows.Where(w => w.DayOfWeek == (int)localDate.DayOfWeek)
                     )
                     {
-                        var start = LocalToUtc(
-                            localDate.ToDateTime(TimeOnly.MinValue).AddMinutes(window.StartMinute),
-                            schedule.Zone
-                        );
-                        var end = LocalToUtc(
-                            localDate.ToDateTime(TimeOnly.MinValue).AddMinutes(window.EndMinute),
-                            schedule.Zone
-                        );
-                        if (end <= start)
-                            continue;
-                        var clippedStart = start > dayStart ? start : dayStart;
-                        var clippedEnd = end < dayEnd ? end : dayEnd;
+                        var winStart = localDate.ToDateTime(TimeOnly.MinValue).AddMinutes(window.StartMinute);
+                        var winEnd = localDate.ToDateTime(TimeOnly.MinValue).AddMinutes(window.EndMinute);
+                        var clippedStart = winStart > localStart ? winStart : localStart;
+                        var clippedEnd = winEnd < localEnd ? winEnd : localEnd;
                         if (clippedEnd > clippedStart)
-                            intervals.Add((clippedStart, clippedEnd));
+                        {
+                            intervals.Add(
+                                (
+                                    new DateTimeOffset(
+                                        DateTime.SpecifyKind(clippedStart - offset, DateTimeKind.Utc),
+                                        TimeSpan.Zero
+                                    ),
+                                    new DateTimeOffset(
+                                        DateTime.SpecifyKind(clippedEnd - offset, DateTimeKind.Utc),
+                                        TimeSpan.Zero
+                                    )
+                                )
+                            );
+                        }
                     }
                 }
             }
-            total += UnionMinutes(intervals);
         }
-        return total;
+        return UnionMinutes(intervals);
     }
 
-    // A weekly window can start inside a DST gap (e.g. 01:30 on the Lisbon spring-forward
-    // Sunday): ConvertTimeToUtc throws for nonexistent local times, so step forward to the
-    // first valid minute. Ambiguous (repeated) times resolve to the earliest instant, matching
-    // Rules.LocalDayStart, instead of the standard-time reading ConvertTimeToUtc would pick.
+    // Splits [start, end) into maximal UTC intervals over which zone.GetUtcOffset is constant.
+    // Probes one hour at a time and, when the offset changes, binary-searches the exact tick of
+    // the transition, so repeated and skipped local hours are handled with tick precision.
+    internal static IReadOnlyList<(
+        DateTimeOffset Start,
+        DateTimeOffset End,
+        TimeSpan Offset
+    )> ConstantOffsetSegments(DateTimeOffset start, DateTimeOffset end, TimeZoneInfo zone)
+    {
+        var segments = new List<(DateTimeOffset Start, DateTimeOffset End, TimeSpan Offset)>();
+        var cursor = start;
+        var offset = zone.GetUtcOffset(cursor);
+        while (cursor < end)
+        {
+            var probe = cursor.AddHours(1) < end ? cursor.AddHours(1) : end;
+            if (zone.GetUtcOffset(probe) == offset)
+            {
+                segments.Add((cursor, probe, offset));
+                cursor = probe;
+                continue;
+            }
+            var lo = cursor;
+            var hi = probe;
+            while (hi - lo > TimeSpan.FromTicks(1))
+            {
+                var mid = lo + (hi - lo) / 2;
+                if (zone.GetUtcOffset(mid) == offset)
+                    lo = mid;
+                else
+                    hi = mid;
+            }
+            segments.Add((cursor, hi, offset));
+            cursor = hi;
+            offset = zone.GetUtcOffset(cursor);
+        }
+        return segments;
+    }
+
+    // Civil-day boundaries can land inside a DST gap (e.g. a midnight that does not exist on a
+    // spring-forward day): ConvertTimeToUtc throws for nonexistent local times, so step forward
+    // to the first valid minute. Ambiguous (repeated) times resolve to the earliest instant,
+    // matching Rules.LocalDayStart, instead of the standard-time reading ConvertTimeToUtc would
+    // pick. Weekly windows never go through here: WindowMinutesForDay clips them in local wall
+    // time inside each constant-offset segment instead.
     internal static DateTimeOffset LocalToUtc(DateTime local, TimeZoneInfo zone)
     {
         for (var i = 0; zone.IsInvalidTime(local) && i < 4320; i++)
@@ -543,7 +607,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
         return new DateTimeOffset(local, offset).ToUniversalTime();
     }
 
-    private sealed record ScheduleWindows(
+    internal sealed record ScheduleWindows(
         TimeZoneInfo Zone,
         IReadOnlyList<WeeklyWindow> Windows,
         HashSet<DateOnly> Closed

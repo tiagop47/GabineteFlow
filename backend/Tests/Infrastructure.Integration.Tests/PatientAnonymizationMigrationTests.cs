@@ -11,11 +11,15 @@ public sealed class PatientAnonymizationMigrationTests
     [PostgresFact]
     public async Task Upgrade_marks_legacy_anonymized_patients_and_removes_only_their_identifying_links()
     {
-        var database = "gf_anonymization_migration_" + Guid.NewGuid().ToString("N");
+        var database = "gabineteflow_test_anonymization_migration_" + Guid.NewGuid().ToString("N");
+        var created = false;
         await using var server = new NpgsqlConnection(TestPostgres.ConnectionString);
         await server.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", server))
+        {
             await create.ExecuteNonQueryAsync();
+            created = true;
+        }
         try
         {
             var connection = new NpgsqlConnectionStringBuilder(TestPostgres.ConnectionString)
@@ -57,8 +61,14 @@ public sealed class PatientAnonymizationMigrationTests
         }
         finally
         {
-            await using var drop = new NpgsqlCommand($"DROP DATABASE \"{database}\" WITH (FORCE)", server);
-            await drop.ExecuteNonQueryAsync();
+            if (created && database.StartsWith("gabineteflow_test_", StringComparison.Ordinal))
+            {
+                await using var drop = new NpgsqlCommand(
+                    $"DROP DATABASE \"{database}\" WITH (FORCE)",
+                    server
+                );
+                await drop.ExecuteNonQueryAsync();
+            }
         }
     }
 }
