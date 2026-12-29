@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { join, relative, sep } from 'node:path';
@@ -22,35 +22,37 @@ test('tsconfig files never declare path aliases', () => {
     .filter((name) => /^tsconfig(\..+)?\.json$/.test(name))
     .sort();
   assert.ok(names.length > 0, 'no tsconfig*.json found under frontend/');
+  const parseHost = {
+    ...ts.sys,
+    onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
+      throw new Error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'));
+    },
+  };
   for (const name of names) {
     const filePath = join(frontend, name);
-    const result = ts.readConfigFile(filePath, (p) => readFileSync(p, 'utf8'));
-    if (result.error) {
-      assert.fail(`${name}: ${ts.flattenDiagnosticMessageText(result.error.messageText, '\n')}`);
+    const parsed = ts.getParsedCommandLineOfConfigFile(filePath, undefined, parseHost);
+    assert.ok(parsed, `${name}: could not parse tsconfig`);
+    for (const diagnostic of parsed.errors) {
+      assert.fail(`${name}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')}`);
     }
-    const config = result.config;
-    assert.equal(config.compilerOptions?.paths, undefined, `${name} sets compilerOptions.paths`);
-    assert.equal(
-      config.compilerOptions?.baseUrl,
-      undefined,
-      `${name} sets compilerOptions.baseUrl`,
-    );
+    assert.equal(parsed.options.paths, undefined, `${name} sets compilerOptions.paths`);
+    assert.equal(parsed.options.baseUrl, undefined, `${name} sets compilerOptions.baseUrl`);
   }
 });
 
 const storagePattern = /\b(localStorage|sessionStorage|indexedDB)\b|document\.cookie/;
 
-const listSources = async (dir) => {
+const listSources = async (dir, root = dir) => {
   const entries = await readdir(dir, { withFileTypes: true });
   const files = [];
   for (const entry of entries) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...(await listSources(path)));
+    if (entry.isDirectory()) files.push(...(await listSources(path, root)));
     else if (
       entry.isFile() &&
       entry.name.endsWith('.ts') &&
       !entry.name.endsWith('.spec.ts') &&
-      entry.name !== 'test-cleanup.ts'
+      relative(root, path).split(sep).join('/') !== 'test-cleanup.ts'
     ) {
       files.push(path);
     }
