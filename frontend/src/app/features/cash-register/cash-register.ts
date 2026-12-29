@@ -399,11 +399,7 @@ export class CashRegister {
     );
   }
 
-  private isCurrentRead(
-    scope: CashReadScope,
-    version: number,
-    op: OperationTicket,
-  ): boolean {
+  private isCurrentRead(scope: CashReadScope, version: number, op: OperationTicket): boolean {
     return (
       op.current() &&
       version === this.loadVersion &&
