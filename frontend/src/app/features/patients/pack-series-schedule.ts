@@ -1,4 +1,5 @@
 import { Temporal } from '@js-temporal/polyfill';
+import { toInstant } from '../../core/clinic-time';
 
 export type SeriesCadence = 'weekly' | 'biweekly' | 'daily';
 export interface SeriesSlotDraft {
@@ -27,14 +28,12 @@ export function generateSeriesDrafts(
 /**
  * Draft as an ISO instant in the clinic zone. The wall-clock time is preserved across DST
  * transitions (e.g. Europe/Lisbon keeps 10:00 on both sides of the change); returns null when
- * the draft is not a valid local date-time.
+ * the draft is not a valid local date-time or the wall-clock time does not exist or is
+ * ambiguous (DST gap/overlap, rejected via `disambiguation: 'reject'`).
  */
 export function draftToIsoInstant(draft: SeriesSlotDraft, timeZone: string): string | null {
   try {
-    return Temporal.PlainDateTime.from(`${draft.date}T${draft.time}`)
-      .toZonedDateTime(timeZone)
-      .toInstant()
-      .toString();
+    return toInstant(`${draft.date}T${draft.time}`, timeZone);
   } catch {
     return null;
   }

@@ -24,6 +24,9 @@ const pack = {
   remainingSessions: 10,
 };
 
+/** Real-time wait so the 250 ms preview debounce can fire (zoneless TestBed). */
+const settle = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
+
 function setup() {
   const session = {
     user: signal<User | null>(user),
@@ -75,6 +78,7 @@ async function openReady(fixture: ReturnType<typeof setup>) {
   fixture.detectChanges();
   await fixture.whenStable();
   fixture.detectChanges();
+  await settle();
   return { http, el };
 }
 
@@ -152,6 +156,7 @@ describe('Marcar série de sessões do pack', () => {
 
     fixture.componentInstance['updateSlot'](2, 'date', '2030-01-07');
     fixture.detectChanges();
+    await settle();
     const second = http.expectOne('/api/appointments/series/preview');
     expect(second.request.body.startsAt[2]).not.toBe(originalStart);
     second.flush({
@@ -191,6 +196,7 @@ describe('Marcar série de sessões do pack', () => {
     const first = fixture.componentInstance.submit();
     const req1 = http.expectOne('/api/appointments/series');
     expect(req1.request.method).toBe('POST');
+    expect(req1.request.body.expectedPrice).toBeUndefined();
     const key = req1.request.headers.get('Idempotency-Key');
     expect(key).toBeTruthy();
     req1.flush(null, { status: 500, statusText: 'Server Error' });
@@ -220,6 +226,172 @@ describe('Marcar série de sessões do pack', () => {
         .toasts()
         .some((t) => t.message === '6 marcações criadas na agenda.' && t.tone === 'success'),
     ).toBe(true);
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('oculta badges e bloqueia a confirmação enquanto o preview do novo corpo não chega', async () => {
+    const fixture = setup();
+    const { http, el } = await openReady(fixture);
+    flushPreview(http);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(el.textContent).toContain('Disponível');
+    expect(confirmButton(el).disabled).toBe(false);
+
+    fixture.componentInstance['updateSlot'](0, 'date', '2030-01-07');
+    fixture.detectChanges();
+
+    expect(el.textContent).not.toContain('Disponível');
+    expect(confirmButton(el).disabled).toBe(true);
+    await fixture.componentInstance.submit();
+    http.expectNone('/api/appointments/series');
+
+    await settle();
+    flushPreview(http);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Disponível');
+    expect(confirmButton(el).disabled).toBe(false);
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('volta a pré-visualizar automaticamente após um 409 no envio', async () => {
+    const fixture = setup();
+    const { http, el } = await openReady(fixture);
+    flushPreview(http);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const submit = fixture.componentInstance.submit();
+    const req = http.expectOne('/api/appointments/series');
+    req.flush(null, { status: 409, statusText: 'Conflict' });
+    await submit;
+    fixture.detectChanges();
+
+    const repreview = http.expectOne('/api/appointments/series/preview');
+    const count = repreview.request.body.startsAt.length as number;
+    repreview.flush({
+      durationMinutes: 30,
+      expectedPrice: 25,
+      canCommit: false,
+      slots: Array.from({ length: count }, (_, index) => ({
+        index,
+        startsAt: repreview.request.body.startsAt[index],
+        endsAt: repreview.request.body.startsAt[index],
+        status: index === 0 ? 'Conflict' : 'Available',
+        reason: index === 0 ? 'Horário ocupado' : null,
+      })),
+    });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Conflito');
+    expect(el.textContent).toContain('Horário ocupado');
+    expect(confirmButton(el).disabled).toBe(true);
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('sinaliza data/hora inválida e não pede preview', async () => {
+    const fixture = setup();
+    const { http, el } = await openReady(fixture);
+    flushPreview(http);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    // 2026-03-29 às 01:30 não existe em Europe/Lisbon (salto para hora de verão).
+    fixture.componentInstance['updateSlot'](0, 'date', '2026-03-29');
+    fixture.componentInstance['updateSlot'](0, 'time', '01:30');
+    fixture.detectChanges();
+
+    expect(el.textContent).toContain('Data ou hora inválida');
+    expect(confirmButton(el).disabled).toBe(true);
+    await settle();
+    http.expectNone('/api/appointments/series/preview');
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('avisa nos slots marcados depois da validade do pack', async () => {
+    const fixture = setup();
+    fixture.componentRef.setInput('pack', {
+      ...pack,
+      expiresAtUtc: '2000-01-01T00:00:00Z',
+    });
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    flushCatalogs(http);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    const warnings = Array.from(el.querySelectorAll('gf-badge')).filter((b) =>
+      b.textContent?.includes('validade do pack'),
+    );
+    expect(warnings.length).toBe(6);
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('regenera horários com os parâmetros e só para após edição manual', async () => {
+    const fixture = setup();
+    const http = TestBed.inject(HttpTestingController);
+    flushCatalogs(http);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const cmp = fixture.componentInstance;
+    expect(cmp['slots']()).toHaveLength(6);
+
+    cmp['onSessionCountChange'](3);
+    fixture.detectChanges();
+    expect(cmp['slots']()).toHaveLength(3);
+
+    cmp['updateSlot'](0, 'time', '09:15');
+    fixture.detectChanges();
+    cmp['onSessionCountChange'](5);
+    fixture.detectChanges();
+    expect(cmp['slots']()).toHaveLength(3);
+    expect(cmp['slots']()[0].time).toBe('09:15');
+
+    cmp['regenerate']();
+    fixture.detectChanges();
+    expect(cmp['slots']()).toHaveLength(5);
+    expect(cmp['manualSlotEdits']()).toBe(false);
+
+    cmp['cadence'].set('daily');
+    fixture.detectChanges();
+    expect(cmp['slots']()).toHaveLength(5);
+    expect(cmp['slots']()[1].date > cmp['slots']()[0].date).toBe(true);
+    http.verify();
+    fixture.destroy();
+  });
+
+  it('fecha o diálogo quando o contexto da clínica muda com o diálogo aberto', async () => {
+    const fixture = setup();
+    const http = TestBed.inject(HttpTestingController);
+    flushCatalogs(http);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const closed: void[] = [];
+    fixture.componentInstance.closed.subscribe(() => closed.push(undefined));
+    TestBed.inject(Session).contextEpoch.set(1);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(closed).toHaveLength(1);
     http.verify();
     fixture.destroy();
   });
