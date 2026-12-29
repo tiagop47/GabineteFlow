@@ -64,19 +64,23 @@ public sealed class TestPostgresConfigurationTests
     }
 
     [Fact]
-    public void Repository_root_requires_the_solution_file_next_to_compose()
+    public void Repository_root_skips_candidates_with_only_compose_yaml()
     {
         var root = Path.Combine(Path.GetTempPath(), "gabineteflow-root-" + Guid.NewGuid().ToString("N"));
-        var nested = Path.Combine(root, "backend", "Tests", "bin");
-        Directory.CreateDirectory(nested);
-        // A valid repository root stops the upward search before TMPDIR ancestors are reached;
-        // the nested candidate has a solution file but no compose.yaml, so it is skipped.
+        var middle = Path.Combine(root, "middle");
+        var inner = Path.Combine(middle, "inner");
+        Directory.CreateDirectory(Path.Combine(inner, "backend"));
+        // Only the outermost directory pairs compose.yaml with the root solution file; the
+        // middle candidate has compose.yaml alone and the inner one keeps its solution file
+        // one level too deep, so the upward search must skip both.
         File.WriteAllText(Path.Combine(root, "compose.yaml"), "services: {}\n");
         File.WriteAllText(Path.Combine(root, "GabineteFlow.slnx"), "<Solution />\n");
-        File.WriteAllText(Path.Combine(root, "backend", "GabineteFlow.slnx"), "<Solution />\n");
+        File.WriteAllText(Path.Combine(middle, "compose.yaml"), "services: {}\n");
+        File.WriteAllText(Path.Combine(inner, "compose.yaml"), "services: {}\n");
+        File.WriteAllText(Path.Combine(inner, "backend", "GabineteFlow.slnx"), "<Solution />\n");
         try
         {
-            Assert.Equal(root, TestPostgres.FindRepositoryRoot(nested));
+            Assert.Equal(root, TestPostgres.FindRepositoryRoot(inner));
         }
         finally
         {
