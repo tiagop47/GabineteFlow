@@ -571,6 +571,20 @@ public sealed class TenantAccessTests
                 }
                 services.RemoveAll<IClinicApplicationService>();
                 services.AddSingleton(Application.Object);
+                services.RemoveAll<IWorkspaceCatalogApplicationService>();
+                services.AddSingleton<IWorkspaceCatalogApplicationService>(Application.Object);
+                services.RemoveAll<IPatientApplicationService>();
+                services.AddSingleton<IPatientApplicationService>(Application.Object);
+                services.RemoveAll<IXdCustomerApplicationService>();
+                services.AddSingleton<IXdCustomerApplicationService>(Application.Object);
+                services.RemoveAll<IAppointmentApplicationService>();
+                services.AddSingleton<IAppointmentApplicationService>(Application.Object);
+                services.RemoveAll<ICashRegisterApplicationService>();
+                services.AddSingleton<ICashRegisterApplicationService>(Application.Object);
+                services.RemoveAll<IClinicalRecordsApplicationService>();
+                services.AddSingleton<IClinicalRecordsApplicationService>(Application.Object);
+                services.RemoveAll<IReportsApplicationService>();
+                services.AddSingleton<IReportsApplicationService>(Application.Object);
                 services.RemoveAll<IEstablishmentDirectory>();
                 services.AddSingleton(Directory.Object);
                 services

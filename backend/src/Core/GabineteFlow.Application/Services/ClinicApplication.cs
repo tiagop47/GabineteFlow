@@ -12,7 +12,10 @@ namespace GabineteFlow.Application.Services;
 
 public sealed partial class ClinicApplication : IClinicApplicationService
 {
-    private readonly IClinicRepository store;
+    private readonly IWorkspaceCatalogRepository workspace;
+    private readonly IPatientRepository patients;
+    private readonly IAppointmentRepository appointmentStore;
+    private readonly ICashRegisterRepository cash;
     private readonly IXdCustomerLinkRepository xdLinks;
     private readonly IXdIntegrationService xd;
     private readonly TimeProvider clock;
@@ -32,6 +35,9 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     )
         : this(
             store,
+            store,
+            store,
+            store,
             xdLinks,
             xd,
             clock,
@@ -44,7 +50,10 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         ) { }
 
     public ClinicApplication(
-        IClinicRepository store,
+        IWorkspaceCatalogRepository workspace,
+        IPatientRepository patients,
+        IAppointmentRepository appointmentStore,
+        ICashRegisterRepository cash,
         IXdCustomerLinkRepository xdLinks,
         IXdIntegrationService xd,
         TimeProvider clock,
@@ -56,7 +65,10 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         ClinicCatalogApplicationService catalog
     )
     {
-        this.store = store;
+        this.workspace = workspace;
+        this.patients = patients;
+        this.appointmentStore = appointmentStore;
+        this.cash = cash;
         this.xdLinks = xdLinks;
         this.xd = xd;
         this.clock = clock;
@@ -83,7 +95,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         bool arrivalOnly,
         CancellationToken ct
     ) =>
-        store.UpdateAppointmentAsync(
+        appointmentStore.UpdateAppointmentAsync(
             context,
             id,
             version,
@@ -97,7 +109,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         Guid id,
         UpdatePatient request,
         CancellationToken ct
-    ) => (await store.UpdatePatientAsync(context, id, request, ct)).ToDto();
+    ) => (await patients.UpdatePatientAsync(context, id, request, ct)).ToDto();
 
     public async Task<PatientView> SetPatientActiveAsync(
         ClinicContext context,
@@ -109,7 +121,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         Rules.Identifier(id, "Cliente");
         if (request.Version < 1)
             throw new DomainException("Versão inválida.");
-        return (await store.SetPatientActiveAsync(context, id, request, ct)).ToDto();
+        return (await patients.SetPatientActiveAsync(context, id, request, ct)).ToDto();
     }
 
     public Task<ServiceView> UpdateServiceAsync(
@@ -173,7 +185,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     )
     {
         var cleanQuery = PageQuery(query, page, pageSize);
-        return await store.PatientsPageAsync(clinic, cleanQuery, page, pageSize, ct, archived);
+        return await patients.PatientsPageAsync(clinic, cleanQuery, page, pageSize, ct, archived);
     }
 
     public async Task<PagedResult<ServiceView>> ServicesPageAsync(
@@ -192,7 +204,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
             "inactive" => false,
             _ => throw new DomainException("Estado inválido: use active, inactive ou all."),
         };
-        return await store.ServicesPageAsync(
+        return await workspace.ServicesPageAsync(
             clinic,
             PageQuery(query, page, pageSize),
             page,
@@ -210,7 +222,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         CancellationToken ct
     )
     {
-        return await store.PractitionersPageAsync(
+        return await workspace.PractitionersPageAsync(
             clinic,
             PageQuery(query, page, pageSize),
             page,
@@ -228,7 +240,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         var clinic = new Clinic(context.ClinicId, request.Name, request.TimeZone);
         if (request.TicketWidthMm is int width)
             clinic.UpdateTicketWidth(width);
-        return store.UpdateWorkspaceAsync(
+        return workspace.UpdateWorkspaceAsync(
             context,
             request with
             {
@@ -246,7 +258,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     )
     {
         var patient = await NewPatient(context.ClinicId, request, ct);
-        await store.AddPatientAsync(patient, null, context, ct);
+        await patients.AddPatientAsync(patient, null, context, ct);
         return patient.ToDto();
     }
 
@@ -264,7 +276,12 @@ public sealed partial class ClinicApplication : IClinicApplicationService
             new(customer.Name, customer.Email, customer.Phone, customer.TaxNumber),
             ct
         );
-        await store.AddPatientAsync(patient, Reference(context.ClinicId, patient.Id, customer), context, ct);
+        await patients.AddPatientAsync(
+            patient,
+            Reference(context.ClinicId, patient.Id, customer),
+            context,
+            ct
+        );
         return patient.ToDto();
     }
 
@@ -279,7 +296,8 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         if (customerId <= 0)
             throw new DomainException("Identificador XD inválido.");
         var patient =
-            await store.GetPatientAsync(context.ClinicId, patientId, ct) ?? throw new NotFoundException();
+            await appointmentStore.GetPatientAsync(context.ClinicId, patientId, ct)
+            ?? throw new NotFoundException();
         if (!patient.Active)
             throw new DomainException("O cliente está inativo.");
         var customer = await VerifiedCustomer(context.ClinicId, customerId, ct);
@@ -296,7 +314,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
             throw new ConflictException(
                 "O NIF do cliente difere do registo XD. Reveja a identificação antes de associar."
             );
-        var current = await store.GetReferenceAsync(context.ClinicId, patientId, ct);
+        var current = await patients.GetReferenceAsync(context.ClinicId, patientId, ct);
         if (current is not null)
         {
             if (
@@ -393,7 +411,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         Rules.Email(request.Email);
         Rules.Optional(request.Phone, 30, "Telefone");
         Patient.NormalizeTaxNumber(request.TaxNumber);
-        return request.ToEntity(await store.GetOrganizationIdAsync(clinic, ct), clock.GetUtcNow());
+        return request.ToEntity(await workspace.GetOrganizationIdAsync(clinic, ct), clock.GetUtcNow());
     }
 
     public Task<PagedResult<PatientAppointmentHistoryItem>> PatientAppointmentHistoryAsync(
@@ -405,7 +423,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     )
     {
         PageQuery(null, page, pageSize);
-        return store.PatientAppointmentHistoryAsync(clinic, patient, page, pageSize, ct);
+        return patients.PatientAppointmentHistoryAsync(clinic, patient, page, pageSize, ct);
     }
 
     public static DateTimeOffset ParseInstant(string? value) => AppointmentApplication.ParseInstant(value);
@@ -424,12 +442,14 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         CancellationToken ct
     )
     {
-        var appointment = await store.GetAppointmentAsync(clinic, id, ct) ?? throw new NotFoundException();
+        var appointment =
+            await appointmentStore.GetAppointmentAsync(clinic, id, ct) ?? throw new NotFoundException();
         var patient =
-            await store.GetPatientAsync(clinic, appointment.PatientId, ct) ?? throw new NotFoundException();
+            await appointmentStore.GetPatientAsync(clinic, appointment.PatientId, ct)
+            ?? throw new NotFoundException();
         var reference = patient.IsAnonymized
             ? null
-            : await store.GetReferenceAsync(clinic, appointment.PatientId, ct);
+            : await patients.GetReferenceAsync(clinic, appointment.PatientId, ct);
         var info = new XdEnrichment(
             reference is null ? "NotLinked" : "NotRequested",
             null,
@@ -463,7 +483,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
                 }
         }
 
-        var payment = await store.GetAppointmentPaymentAsync(clinic, id, ct);
+        var payment = await cash.GetAppointmentPaymentAsync(clinic, id, ct);
         return new(appointment, info, new(patient.Phone, patient.Email), payment);
     }
 
@@ -491,7 +511,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     ) => appointments.RescheduleAsync(context, id, version, request, ct);
 
     public Task<WorkspaceView> GetWorkspaceAsync(Guid clinic, CancellationToken ct) =>
-        store.GetWorkspaceAsync(clinic, ct);
+        workspace.GetWorkspaceAsync(clinic, ct);
 
     public async Task<IReadOnlyList<PatientView>> SearchPatientsAsync(
         Guid clinic,
@@ -504,7 +524,7 @@ public sealed partial class ClinicApplication : IClinicApplicationService
             throw new DomainException("Pesquisa ou página inválida.");
 
         var cleanQuery = query?.Trim() ?? "";
-        return await store.SearchPatientsAsync(clinic, cleanQuery, page ?? 1, ct);
+        return await patients.SearchPatientsAsync(clinic, cleanQuery, page ?? 1, ct);
     }
 
     public Task<ServiceView> CreateServiceAsync(
