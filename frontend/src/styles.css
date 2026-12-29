@@ -231,6 +231,10 @@
       font-size: 26px;
     }
   }
+  gf-password-field input::-ms-reveal,
+  gf-password-field input::-ms-clear {
+    display: none;
+  }
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
