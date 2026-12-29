@@ -15,8 +15,8 @@ namespace GabineteFlow.Infrastructure.Repositories;
 /// <summary>Reception use cases. The API enforces roles; this service also verifies the current company license.</summary>
 public sealed class SmartSchedulingService(
     ApplicationDbContext db,
-    IClinicApplicationService appointments,
-    IClinicRepository repository,
+    IAppointmentApplicationService appointments,
+    IWorkspaceCatalogRepository repository,
     WaitlistMatcher matcher,
     TimeProvider clock,
     IOrganizationModules modules

@@ -74,7 +74,7 @@ public sealed class XdCustomerImportService(
         );
         if (!xd.Capabilities.CustomerRead)
             return false;
-        var store = services.GetRequiredService<IClinicRepository>();
+        var store = services.GetRequiredService<IWorkspaceCatalogRepository>();
         var links = services.GetRequiredService<IXdCustomerLinkRepository>();
         // The first import is a person's decision, after seeing the preview: until a record is linked, wait.
         if ((await links.GetLinkedCustomerIdsAsync(clinic, xd.ConnectionId, ct)).Count == 0)
