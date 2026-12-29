@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   effect,
   inject,
   input,
@@ -11,6 +12,7 @@ import {
 } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
+import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorDetails } from '../../core/errors';
 import { CatalogType } from '../../core/models';
@@ -37,6 +39,8 @@ export class SettingsCatalogTypesSection {
   private readonly api = inject(ClinicApi);
   private readonly fb = inject(FormBuilder);
   private readonly toast = inject(ToastService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly session = inject(Session);
 
   protected readonly notice = signal('');
   protected readonly actionError = signal('');
@@ -119,21 +123,26 @@ export class SettingsCatalogTypesSection {
     this.actionErrorRef.set(null);
     this.notice.set('');
     const nextActive = type.active === false;
+    const epoch = this.session.contextEpoch();
     try {
       const updated = await firstValueFrom(this.api.setCatalogTypeActive(type, nextActive));
-      if (this.editingType()?.id === type.id) {
-        if (updated?.id === type.id) this.editingType.set(updated);
-        else this.cancelType();
+      if (this.isActiveContext(epoch)) {
+        if (this.editingType()?.id === type.id) {
+          if (updated?.id === type.id) this.editingType.set(updated);
+          else this.cancelType();
+        }
+        this.reloadRequested.emit();
+        this.showSuccess(
+          nextActive ? `Tipo «${type.name}» restaurado.` : `Tipo «${type.name}» arquivado.`,
+        );
       }
-      this.reloadRequested.emit();
-      this.showSuccess(
-        nextActive ? `Tipo «${type.name}» restaurado.` : `Tipo «${type.name}» arquivado.`,
-      );
     } catch (error) {
-      this.setError(error);
+      if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      this.togglingTypeId.set(null);
-      this.savingType.set(false);
+      if (this.isActiveContext(epoch)) {
+        this.togglingTypeId.set(null);
+        this.savingType.set(false);
+      }
     }
   }
 
@@ -164,17 +173,20 @@ export class SettingsCatalogTypesSection {
     this.notice.set('');
     const editing = this.editingType();
     const kind = editing?.kind ?? this.selectedKind();
+    const epoch = this.session.contextEpoch();
     try {
       await firstValueFrom(
         this.api.saveCatalogType({ kind, name: this.typeForm.controls.name.value }, editing),
       );
-      this.cancelType();
-      this.reloadRequested.emit();
-      this.showSuccess('Tipo guardado.');
+      if (this.isActiveContext(epoch)) {
+        this.cancelType();
+        this.reloadRequested.emit();
+        this.showSuccess('Tipo guardado.');
+      }
     } catch (error) {
-      this.setError(error);
+      if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      this.savingType.set(false);
+      if (this.isActiveContext(epoch)) this.savingType.set(false);
     }
   }
 
@@ -183,15 +195,22 @@ export class SettingsCatalogTypesSection {
     this.savingType.set(true);
     this.actionError.set('');
     this.actionErrorRef.set(null);
+    const epoch = this.session.contextEpoch();
     try {
       const created = await firstValueFrom(this.api.saveCatalogType({ kind, name }, null));
-      this.typeCreated.emit(created);
-      this.showSuccess(`Tipo «${created.name}» adicionado ao catálogo.`);
+      if (this.isActiveContext(epoch)) {
+        this.typeCreated.emit(created);
+        this.showSuccess(`Tipo «${created.name}» adicionado ao catálogo.`);
+      }
     } catch (error) {
-      this.setError(error);
+      if (this.isActiveContext(epoch)) this.setError(error);
     } finally {
-      this.savingType.set(false);
+      if (this.isActiveContext(epoch)) this.savingType.set(false);
     }
+  }
+
+  private isActiveContext(epoch: number): boolean {
+    return !this.destroyRef.destroyed && this.session.contextEpoch() === epoch;
   }
 
   private showSuccess(message: string): void {

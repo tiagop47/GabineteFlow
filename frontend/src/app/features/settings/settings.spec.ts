@@ -5,8 +5,9 @@ import { NEVER, of, Subject, throwError } from 'rxjs';
 import { HttpErrorResponse, HttpHeaders } from '@angular/common/http';
 import { Settings } from './settings';
 import { SettingsCatalogTypesSection } from './settings-catalog-types-section';
+import { SettingsPractitionersSection } from './settings-practitioners-section';
 import { ClinicApi } from '../../core/clinic-api';
-import { Equipment } from '../../core/models';
+import { CatalogType, Equipment, Practitioner } from '../../core/models';
 import { Session } from '../../core/auth';
 import { ToastService } from '../../shared/ui/toast';
 
@@ -1196,5 +1197,83 @@ describe('Espaço de trabalho (separador gabinete)', () => {
     expect(component.workspaceNotice()).toBe('');
     expect(component.error()).toBe('');
     expect(component.savingWorkspace()).toBe(false);
+  });
+});
+
+describe('Mutações de configurações obsoletas após troca de contexto', () => {
+  const catalogType: CatalogType = {
+    id: 'type-1',
+    kind: 'Service',
+    name: 'Consulta',
+    active: true,
+    version: 1,
+  };
+  const emptyPage = { items: [], page: 1, pageSize: 10, totalCount: 0, totalPages: 1 };
+  let api: Record<string, ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    api = {
+      saveCatalogType: vi.fn(() => of(catalogType)),
+      createPractitioner: vi.fn(() =>
+        of({ id: 'prac-1', name: 'Dra. Ana', active: true, version: 1 } as Practitioner),
+      ),
+      practitionersPage: vi.fn(() => of(emptyPage)),
+    };
+    TestBed.configureTestingModule({
+      imports: [SettingsCatalogTypesSection, SettingsPractitionersSection],
+      providers: [provideRouter([]), { provide: ClinicApi, useValue: api }],
+    });
+  });
+
+  it('não emite nem mostra nada quando a gravação de um tipo resolve após troca de clínica', async () => {
+    const pending = new Subject<CatalogType>();
+    api['saveCatalogType'].mockReturnValueOnce(pending);
+    const fixture = TestBed.createComponent(SettingsCatalogTypesSection);
+    fixture.componentRef.setInput('types', [catalogType]);
+    fixture.detectChanges();
+    const section = fixture.componentInstance;
+    const reloadRequested = vi.fn();
+    const typeCreated = vi.fn();
+    section.reloadRequested.subscribe(reloadRequested);
+    section.typeCreated.subscribe(typeCreated);
+
+    section['newType']();
+    section['typeForm'].controls.name.setValue('Novo tipo');
+    const saving = section['saveType']();
+    TestBed.inject(Session).bumpContextEpoch();
+    pending.next({ ...catalogType, id: 'type-2', name: 'Novo tipo' });
+    pending.complete();
+    await saving;
+    await fixture.whenStable();
+
+    expect(TestBed.inject(ToastService).toasts()).toEqual([]);
+    expect(reloadRequested).not.toHaveBeenCalled();
+    expect(typeCreated).not.toHaveBeenCalled();
+    expect(section['notice']()).toBe('');
+    expect(section['actionError']()).toBe('');
+    fixture.destroy();
+  });
+
+  it('não emite toast nem erro quando a criação de profissional resolve após destruição', async () => {
+    const pending = new Subject<Practitioner>();
+    api['createPractitioner'].mockReturnValueOnce(pending);
+    const fixture = TestBed.createComponent(SettingsPractitionersSection);
+    fixture.componentRef.setInput('types', []);
+    fixture.detectChanges();
+    const section = fixture.componentInstance;
+    const catalogTypeCreated = vi.fn();
+    section.catalogTypeCreated.subscribe(catalogTypeCreated);
+
+    section['practitionerForm'].controls.name.setValue('Dra. Ana');
+    const saving = section['savePractitioner']();
+    fixture.destroy();
+    pending.next({ id: 'prac-1', name: 'Dra. Ana' } as Practitioner);
+    pending.complete();
+    await saving;
+
+    expect(TestBed.inject(ToastService).toasts()).toEqual([]);
+    expect(catalogTypeCreated).not.toHaveBeenCalled();
+    expect(section['notice']()).toBe('');
+    expect(section['practitionersError']()).toBe('');
   });
 });
