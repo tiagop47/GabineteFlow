@@ -86,8 +86,6 @@ describe('Preparar a marcação online', () => {
     equipmentPhoto.mockReturnValue(
       of({ equipmentId: 'eq-1', pngBase64: null, published: false, version: 0 }),
     );
-    HTMLDialogElement.prototype.showModal = vi.fn();
-    HTMLDialogElement.prototype.close = vi.fn();
     TestBed.configureTestingModule({
       imports: [OnlineBookingSettingsPage],
       providers: [
