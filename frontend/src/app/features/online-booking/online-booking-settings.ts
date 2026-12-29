@@ -104,6 +104,10 @@ export class OnlineBookingSettingsPage implements OnInit {
   private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabButton');
   private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
+  private equipmentLoadSeq = 0;
+  private settingsLoadSeq = 0;
+  private profileLoadSeq = 0;
+  private readinessLoadSeq = 0;
 
   protected readonly tabs = ONLINE_BOOKING_TABS;
   protected readonly activeTab = signal<OnlineBookingTab>(
@@ -402,10 +406,21 @@ export class OnlineBookingSettingsPage implements OnInit {
     ]);
   }
 
+  private isActiveContext(epoch: number): boolean {
+    return !this.destroyed && this.session.contextEpoch() === epoch;
+  }
+
+  private isCurrentLoad(seq: number, epoch: number, latestSeq: number): boolean {
+    return seq === latestSeq && this.isActiveContext(epoch);
+  }
+
   protected async loadEquipment(): Promise<void> {
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.equipmentLoadSeq;
     this.equipmentStates.set('loading');
     try {
       const list = await firstValueFrom(this.clinic.equipment());
+      if (!this.isCurrentLoad(seq, epoch, this.equipmentLoadSeq)) return;
       const published = list
         .filter((item) => item.active && item.published)
         .map((item): QualityEquipment => ({
@@ -416,6 +431,7 @@ export class OnlineBookingSettingsPage implements OnInit {
         }));
       this.equipmentStates.set(published);
     } catch {
+      if (!this.isCurrentLoad(seq, epoch, this.equipmentLoadSeq)) return;
       this.equipmentStates.set('error');
     }
   }
@@ -548,6 +564,8 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected async loadSettingsAndServices(): Promise<void> {
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.settingsLoadSeq;
     this.error.set(null);
     this.settingsStale.set(false);
     try {
@@ -555,6 +573,7 @@ export class OnlineBookingSettingsPage implements OnInit {
         firstValueFrom(this.clinic.services()),
         firstValueFrom(this.api.settings()),
       ]);
+      if (!this.isCurrentLoad(seq, epoch, this.settingsLoadSeq)) return;
       this.services.set(services.filter((s) => s.active));
       if (settings) {
         this.version = settings.version;
@@ -582,10 +601,11 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.settingsLoaded.set(true);
       this.resetCopyFeedback();
     } catch (error) {
+      if (!this.isCurrentLoad(seq, epoch, this.settingsLoadSeq)) return;
       this.settingsLoaded.set(false);
       this.error.set(errorMessage(error));
     } finally {
-      this.loading.set(false);
+      if (this.isCurrentLoad(seq, epoch, this.settingsLoadSeq)) this.loading.set(false);
     }
   }
 
@@ -594,18 +614,22 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.profileLoading.set(false);
       return;
     }
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.profileLoadSeq;
     this.profileLoading.set(true);
     this.profileError.set(null);
     this.profileStale.set(false);
     try {
       const profile = await firstValueFrom(this.api.profile());
+      if (!this.isCurrentLoad(seq, epoch, this.profileLoadSeq)) return;
       this.applyProfile(profile);
       this.profileLoaded.set(true);
     } catch (error) {
+      if (!this.isCurrentLoad(seq, epoch, this.profileLoadSeq)) return;
       this.profileLoaded.set(false);
       this.profileError.set(errorMessage(error));
     } finally {
-      this.profileLoading.set(false);
+      if (this.isCurrentLoad(seq, epoch, this.profileLoadSeq)) this.profileLoading.set(false);
     }
   }
 
@@ -678,6 +702,7 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   private async performProfileSave(): Promise<void> {
     if (!this.absorbDraftHighlight()) return;
+    const epoch = this.session.contextEpoch();
     this.profileSaving.set(true);
     this.profileError.set(null);
     this.profileNotice.set(null);
@@ -685,16 +710,18 @@ export class OnlineBookingSettingsPage implements OnInit {
     const payload = this.buildPublicProfilePayload();
     try {
       const saved = await firstValueFrom(this.api.saveProfile(payload));
+      if (!this.isActiveContext(epoch)) return;
       this.applyProfile(saved);
       this.profileLoaded.set(true);
       this.profileNotice.set('Página pública guardada.');
     } catch (error) {
+      if (!this.isActiveContext(epoch)) return;
       if (error instanceof HttpErrorResponse && error.status === 412) {
         this.profileStale.set(true);
       }
       this.profileError.set(errorMessage(error));
     } finally {
-      this.profileSaving.set(false);
+      if (this.isActiveContext(epoch)) this.profileSaving.set(false);
     }
   }
 
@@ -766,12 +793,16 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected async refreshReadiness(): Promise<void> {
+    const epoch = this.session.contextEpoch();
+    const seq = ++this.readinessLoadSeq;
     this.readinessState.set('loading');
     try {
       const result = await firstValueFrom(this.api.readiness());
+      if (!this.isCurrentLoad(seq, epoch, this.readinessLoadSeq)) return;
       this.readiness.set(result);
       this.readinessState.set('loaded');
     } catch {
+      if (!this.isCurrentLoad(seq, epoch, this.readinessLoadSeq)) return;
       this.readiness.set(null);
       this.readinessState.set('error');
     }
@@ -862,6 +893,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   private async performSettingsSave(): Promise<void> {
+    const epoch = this.session.contextEpoch();
     this.saving.set(true);
     this.error.set(null);
     this.settingsStale.set(false);
@@ -878,6 +910,7 @@ export class OnlineBookingSettingsPage implements OnInit {
           version: this.version,
         }),
       );
+      if (!this.isActiveContext(epoch)) return;
       this.version = result.version;
       this.saved.set({ slug: result.slug, enabled: result.enabled });
       this.savedIntro.set((result.intro ?? '').trim());
@@ -893,12 +926,13 @@ export class OnlineBookingSettingsPage implements OnInit {
           : 'Guardado. A marcação online está inativa.',
       );
     } catch (error) {
+      if (!this.isActiveContext(epoch)) return;
       if (error instanceof HttpErrorResponse && error.status === 412) {
         this.settingsStale.set(true);
       }
       this.error.set(errorMessage(error));
     } finally {
-      this.saving.set(false);
+      if (this.isActiveContext(epoch)) this.saving.set(false);
     }
   }
 }
