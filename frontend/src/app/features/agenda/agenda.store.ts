@@ -26,6 +26,11 @@ import {
 export type AgendaLayout = 'grid' | 'list';
 
 const OPENING_HOUR = 8;
+const normalizeSearch = (text: string) =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('pt-PT');
 const shortDate = new Intl.DateTimeFormat('pt-PT', {
   day: '2-digit',
   month: '2-digit',
@@ -136,7 +141,18 @@ export class AgendaStore {
     }),
   );
 
-  readonly matching = computed(() => this.filtered().filter((a) => this.matchesQuery(a)));
+  readonly matching = computed(() => {
+    const appointments = this.filtered();
+    const query = this.search().trim();
+    if (!query) return appointments;
+    const normalized = normalizeSearch(query);
+    const digits = query.replace(/\D/g, '');
+    return appointments.filter(
+      (a) =>
+        normalizeSearch(a.patientName).includes(normalized) ||
+        (digits.length >= 3 && (a.patientPhone ?? '').replace(/\D/g, '').includes(digits)),
+    );
+  });
 
   /** Ids of `matching`, so per-slot template lookups are O(1) instead of re-running the query per appointment. */
   readonly matchingIds = computed<ReadonlySet<string>>(
@@ -370,21 +386,6 @@ export class AgendaStore {
   matches(appointment: Appointment): boolean {
     if (!this.search().trim()) return true;
     return this.matchingIds().has(appointment.id);
-  }
-
-  private matchesQuery(appointment: Appointment): boolean {
-    const query = this.search().trim();
-    if (!query) return true;
-    const normalize = (text: string) =>
-      text
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLocaleLowerCase('pt-PT');
-    const digits = query.replace(/\D/g, '');
-    return (
-      normalize(appointment.patientName).includes(normalize(query)) ||
-      (digits.length >= 3 && (appointment.patientPhone ?? '').replace(/\D/g, '').includes(digits))
-    );
   }
 
   canManageResource(id: string): boolean {
