@@ -223,9 +223,7 @@ export class PackSeriesBookingDialog {
   protected onSessionCountChange(value: number | string | null): void {
     const parsed = Number(value);
     this.sessionCount.set(
-      Number.isFinite(parsed)
-        ? Math.min(Math.max(Math.trunc(parsed), 1), this.maxSessions())
-        : 1,
+      Number.isFinite(parsed) ? Math.min(Math.max(Math.trunc(parsed), 1), this.maxSessions()) : 1,
     );
   }
 
@@ -290,9 +288,7 @@ export class PackSeriesBookingDialog {
     this.submitting.set(true);
     const ticket = this.submitOperation.begin();
     try {
-      const result = await firstValueFrom(
-        this.api.scheduleAppointmentSeries(payload, attempt.key),
-      );
+      const result = await firstValueFrom(this.api.scheduleAppointmentSeries(payload, attempt.key));
       if (!ticket.current()) return;
       this.attempt = null;
       const count = result.appointments?.length ?? body.startsAt.length;

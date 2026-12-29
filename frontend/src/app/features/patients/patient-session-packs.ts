@@ -48,14 +48,7 @@ interface SessionPack {
 
 @Component({
   selector: 'gf-patient-session-packs',
-  imports: [
-    ...UI_PRIMITIVES,
-    FormsModule,
-    Icon,
-    LoadError,
-    PackSeriesBookingDialog,
-    RouterLink,
-  ],
+  imports: [...UI_PRIMITIVES, FormsModule, Icon, LoadError, PackSeriesBookingDialog, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   // The primitive's p-6 reads as a large void inside the card; keep the empty state compact.
   styles: ['gf-empty-state{padding-block:0.5rem;padding-inline:0}'],
@@ -338,8 +331,7 @@ export class PatientSessionPacks {
     if (typeof s.can === 'function') return s.can('Appointments.Manage');
     const user = s.user();
     if (!user) return false;
-    if (user.capabilities !== undefined)
-      return user.capabilities.includes('Appointments.Manage');
+    if (user.capabilities !== undefined) return user.capabilities.includes('Appointments.Manage');
     return user.roles.includes('Admin') || user.roles.includes('Reception');
   });
 
