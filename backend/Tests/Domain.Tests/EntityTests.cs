@@ -128,6 +128,27 @@ public sealed class EntityTests
     }
 
     [Fact]
+    public void Birth_date_is_compared_against_the_clinic_day_not_utc()
+    {
+        // Lisboa no verão (UTC+1): 2026-07-14T23:30Z já é 2026-07-15 localmente.
+        var lisbonSummer = new DateTimeOffset(2026, 7, 14, 23, 30, 0, TimeSpan.Zero);
+        var lisbonToday = new DateOnly(2026, 7, 15);
+        var patient = new Patient(clinic, "Ana", lisbonSummer, birthDate: lisbonToday, today: lisbonToday);
+        Assert.Equal(lisbonToday, patient.BirthDate);
+        patient.ChangeBirthDate(lisbonToday, lisbonToday);
+        Assert.Equal(lisbonToday, patient.BirthDate);
+
+        // Açores no inverno (UTC-1): 2026-12-29T00:30Z ainda é 2026-12-28 localmente.
+        var azoresWinter = new DateTimeOffset(2026, 12, 29, 0, 30, 0, TimeSpan.Zero);
+        var azoresToday = new DateOnly(2026, 12, 28);
+        Assert.Throws<DomainException>(() =>
+            new Patient(clinic, "Ana", azoresWinter, birthDate: new(2026, 12, 29), today: azoresToday)
+        );
+        Assert.Throws<DomainException>(() => patient.ChangeBirthDate(new(2026, 12, 29), azoresToday));
+        Assert.Equal(lisbonToday, patient.BirthDate);
+    }
+
+    [Fact]
     public void Invalid_clinic_update_leaves_previous_state_intact()
     {
         var entity = new Clinic(clinic, "Gabinete", "UTC");
