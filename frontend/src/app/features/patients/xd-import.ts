@@ -18,6 +18,7 @@ import {
   switchMap,
 } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
+import { Session } from '../../core/auth';
 import { Patient, XdCustomer } from '../../core/models';
 import { errorMessage } from '../../core/errors';
 import { Dialog } from '../../shared/dialog';
@@ -31,6 +32,8 @@ export class XdImport {
   readonly closed = output<void>();
   readonly saved = output<Patient>();
   private readonly api = inject(ClinicApi);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly session = inject(Session);
   protected readonly query = new FormControl('', { nonNullable: true });
   protected readonly customers = signal<XdCustomer[]>([]);
   protected readonly selected = signal<XdCustomer | null>(null);
@@ -60,7 +63,7 @@ export class XdImport {
             }),
           );
         }),
-        takeUntilDestroyed(inject(DestroyRef)),
+        takeUntilDestroyed(this.destroyRef),
       )
       .subscribe((customers) => {
         this.customers.set(customers);
@@ -81,17 +84,23 @@ export class XdImport {
     this.closed.emit();
   }
 
+  private isActiveContext(epoch: number): boolean {
+    return !this.destroyRef.destroyed && this.session.contextEpoch() === epoch;
+  }
+
   async import(): Promise<void> {
     const selected = this.selected();
     if (!selected || this.busy()) return;
+    const epoch = this.session.contextEpoch();
     this.busy.set(true);
     this.error.set('');
     try {
-      this.saved.emit(await firstValueFrom(this.api.importPatient(selected.id)));
+      const patient = await firstValueFrom(this.api.importPatient(selected.id));
+      if (this.isActiveContext(epoch)) this.saved.emit(patient);
     } catch (error) {
-      this.error.set(errorMessage(error));
+      if (this.isActiveContext(epoch)) this.error.set(errorMessage(error));
     } finally {
-      this.busy.set(false);
+      if (this.isActiveContext(epoch)) this.busy.set(false);
     }
   }
 }
