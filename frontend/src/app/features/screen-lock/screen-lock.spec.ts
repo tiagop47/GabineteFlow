@@ -70,6 +70,20 @@ describe('Desbloquear o ecrã', () => {
     expect(router.navigateByUrl).toHaveBeenCalledWith('/estabelecimentos');
     expect(auth.selectEstablishment).not.toHaveBeenCalled();
   });
+  it('seleciona o gabinete do bloqueio antes de regressar ao ecrã anterior', async () => {
+    vi.spyOn(lock, 'read').mockReturnValue({ ...account, establishmentId: 'clinic-b' });
+    const session = TestBed.inject(Session);
+    session.user.update((user) => user && { ...user, clinicId: 'clinic-a' });
+    const fixture = mount();
+    await fixture.componentInstance.unlock();
+    fixture.detectChanges();
+    expect(auth.selectEstablishment).toHaveBeenCalledWith('clinic-b');
+    expect(auth.selectEstablishment.mock.invocationCallOrder[0]).toBeLessThan(
+      router.navigateByUrl.mock.invocationCallOrder[0],
+    );
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/pacientes', { replaceUrl: true });
+    expect(lock.clear).toHaveBeenCalledOnce();
+  });
   it('encaminha para a escolha de gabinetes quando o gabinete guardado foi revogado', async () => {
     const session = TestBed.inject(Session);
     session.user.update((user) => user && { ...user, clinicId: 'outro-gabinete' });
