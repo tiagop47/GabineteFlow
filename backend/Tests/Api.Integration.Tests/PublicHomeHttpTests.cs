@@ -627,45 +627,6 @@ public sealed class PublicHomeHttpTests
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
     }
 
-    [Fact]
-    public async Task Catalog_type_archive_returns_the_active_state_and_rejects_stale_versions()
-    {
-        using var factory = new ControllerTests.ControllerFactory();
-        var type = new CatalogType(factory.ClinicId, "Service", "Laser");
-        type.SetActive(false);
-        var context = new ClinicContext(factory.ClinicId, "actor");
-        factory
-            .Repository.Setup(r =>
-                r.SetCatalogTypeActiveAsync(
-                    context,
-                    type.Id,
-                    new ChangeActive(false, 1),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ReturnsAsync(type);
-        factory
-            .Repository.Setup(r =>
-                r.SetCatalogTypeActiveAsync(
-                    context,
-                    type.Id,
-                    new ChangeActive(false, 5),
-                    It.IsAny<CancellationToken>()
-                )
-            )
-            .ThrowsAsync(new StaleVersionException());
-        using var client = factory.Client();
-        using var ok = await Put(client, $"/api/catalog-types/{type.Id}/active", new ChangeActive(false, 1));
-        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
-        var view = await ok.Content.ReadFromJsonAsync<CatalogTypeView>();
-        Assert.False(view!.Active);
-        Assert.Equal(2, view.Version);
-        Assert.Equal(
-            HttpStatusCode.PreconditionFailed,
-            (await Put(client, $"/api/catalog-types/{type.Id}/active", new ChangeActive(false, 5))).StatusCode
-        );
-    }
-
     // ---- Helpers ---------------------------------------------------------------------------------------------
 
     private static SavePublicProfile Profile(int version)

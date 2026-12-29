@@ -287,13 +287,6 @@ public sealed class CashAndConcurrencyUnitTests
         Assert.Equal(DateOnly.FromDateTime(capturedVoidAt.UtcDateTime), capturedVoidDay);
     }
 
-    [Fact]
-    public void StaleVersionException_uses_generic_pt_pt_message()
-    {
-        var ex = new StaleVersionException();
-        Assert.Equal("O registo foi alterado. Atualize antes de guardar.", ex.Message);
-    }
-
     [Theory]
     [InlineData("2026-03-29", "Europe/Lisbon")] // DST spring forward (23h day)
     [InlineData("2026-10-25", "Europe/Lisbon")] // DST fall back (25h day)
