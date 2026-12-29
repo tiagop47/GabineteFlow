@@ -1,0 +1,367 @@
+<section
+  gfCard
+  class="mt-6 flex flex-col gap-3 p-4"
+  aria-labelledby="communications-preferences-title"
+>
+  <h2 id="communications-preferences-title" class="m-0 text-sm font-semibold">
+    Preferências de comunicação
+  </h2>
+  <p class="m-0 text-sm text-muted">
+    Aplicam-se a todos os gabinetes desta organização. Por omissão, o cliente recebe os avisos
+    sobre marcações: desmarque se recusar. Guardar preferências não envia mensagens.
+  </p>
+  <div>
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="busy() || prefsLoadForbidden()"
+      (click)="loadPreferences()"
+    >
+      {{ busyKey() === 'load' ? 'A carregar…' : 'Consultar preferências' }}
+    </button>
+  </div>
+  @if (prefsLoadError()) {
+    <gf-alert tone="danger">{{ prefsLoadError() }}</gf-alert>
+    @if (!prefsLoadForbidden()) {
+      <div>
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          [disabled]="busy()"
+          (click)="loadPreferences()"
+        >
+          Tentar novamente
+        </button>
+      </div>
+    }
+  }
+  @if (preferences(); as prefs) {
+    <form class="flex flex-col gap-3" (ngSubmit)="savePreferences()">
+      <fieldset
+        class="flex flex-col gap-2"
+        [disabled]="busy() || !patient().active || prefsSaveForbidden()"
+      >
+        <legend class="text-sm font-semibold">Marcações, lembretes e aniversário</legend>
+        <label class="flex items-center gap-2 text-sm"
+          ><input
+            type="checkbox"
+            name="transactionalSms"
+            [ngModel]="prefs.transactionalSmsAllowed"
+            (ngModelChange)="editPreference('transactionalSmsAllowed', $event)"
+            [disabled]="hasPreferenceConflict('transactionalSmsAllowed')"
+          />
+          Permitir SMS sobre marcações</label
+        >
+        <label class="flex items-center gap-2 text-sm"
+          ><input
+            type="checkbox"
+            name="transactionalEmail"
+            [ngModel]="prefs.transactionalEmailAllowed"
+            (ngModelChange)="editPreference('transactionalEmailAllowed', $event)"
+            [disabled]="hasPreferenceConflict('transactionalEmailAllowed')"
+          />
+          Permitir email sobre marcações</label
+        >
+        <label class="flex items-center gap-2 text-sm"
+          ><input
+            type="checkbox"
+            name="birthdaySms"
+            [ngModel]="prefs.birthdaySmsAllowed"
+            (ngModelChange)="editPreference('birthdaySmsAllowed', $event)"
+            [disabled]="hasPreferenceConflict('birthdaySmsAllowed')"
+          />
+          Permitir SMS de aniversário</label
+        >
+      </fieldset>
+      <fieldset
+        class="flex flex-col gap-2"
+        [disabled]="busy() || !patient().active || prefsSaveForbidden()"
+      >
+        <legend class="text-sm font-semibold">Campanhas promocionais</legend>
+        <label class="flex items-center gap-2 text-sm"
+          ><input
+            type="checkbox"
+            name="promotionalSms"
+            [ngModel]="prefs.promotionalSmsConsent"
+            (ngModelChange)="editPreference('promotionalSmsConsent', $event)"
+            [disabled]="hasPreferenceConflict('promotionalSmsConsent')"
+          />
+          Consentimento para campanhas por SMS</label
+        >
+        <label class="flex items-center gap-2 text-sm"
+          ><input
+            type="checkbox"
+            name="promotionalEmail"
+            [ngModel]="prefs.promotionalEmailConsent"
+            (ngModelChange)="editPreference('promotionalEmailConsent', $event)"
+            [disabled]="hasPreferenceConflict('promotionalEmailConsent')"
+          />
+          Consentimento para campanhas por email</label
+        >
+      </fieldset>
+      <p class="m-0 text-sm text-muted">
+        O consentimento promocional é independente dos avisos sobre marcações e pode ser
+        retirado em qualquer altura.
+      </p>
+      @if (prefsSaveError()) {
+        <gf-alert tone="danger">{{ prefsSaveError() }}</gf-alert>
+        @if (prefsSaveConflict()) {
+          @if (serverPreferences(); as latest) {
+            <div
+              class="flex flex-col gap-2 rounded-md border border-line bg-canvas p-3 text-sm"
+              data-testid="preferences-conflict-summary"
+            >
+              <p class="m-0 font-semibold text-ink">
+                Versão atual guardada no servidor (as suas alterações continuam no formulário):
+              </p>
+              <ul class="m-0 flex flex-col gap-1 pl-5 text-muted">
+                <li>
+                  SMS sobre marcações:
+                  <strong class="text-ink">{{
+                    latest.transactionalSmsAllowed ? 'Permitido' : 'Recusado'
+                  }}</strong>
+                </li>
+                <li>
+                  Email sobre marcações:
+                  <strong class="text-ink">{{
+                    latest.transactionalEmailAllowed ? 'Permitido' : 'Recusado'
+                  }}</strong>
+                </li>
+                <li>
+                  SMS de aniversário:
+                  <strong class="text-ink">{{
+                    latest.birthdaySmsAllowed ? 'Permitido' : 'Recusado'
+                  }}</strong>
+                </li>
+                <li>
+                  Campanhas por SMS:
+                  <strong class="text-ink">{{
+                    latest.promotionalSmsConsent ? 'Com consentimento' : 'Sem consentimento'
+                  }}</strong>
+                </li>
+                <li>
+                  Campanhas por email:
+                  <strong class="text-ink">{{
+                    latest.promotionalEmailConsent ? 'Com consentimento' : 'Sem consentimento'
+                  }}</strong>
+                </li>
+              </ul>
+              @for (field of preferenceConflicts(); track field.key) {
+                <fieldset class="flex flex-col gap-2" [disabled]="busy() || !patient().active">
+                  <legend class="font-semibold">{{ field.label }} mudou dos dois lados</legend>
+                  <p class="m-0">
+                    @if (latest[field.key] === prefs[field.key]) {
+                      O valor atual coincide com a sua escolha. Confirme para continuar.
+                    } @else {
+                      Valor atual: {{ latest[field.key] ? 'Sim' : 'Não' }}. A sua escolha:
+                      {{ prefs[field.key] ? 'Sim' : 'Não' }}.
+                    }
+                  </p>
+                  <div class="flex flex-wrap gap-2">
+                    <button
+                      gfButton
+                      variant="secondary"
+                      type="button"
+                      (click)="resolvePreference(field.key, false)"
+                    >
+                      {{
+                        latest[field.key] === prefs[field.key]
+                          ? 'Confirmar valor atual'
+                          : 'Manter valor atual'
+                      }}
+                    </button>
+                    @if (latest[field.key] !== prefs[field.key]) {
+                      <button
+                        gfButton
+                        variant="secondary"
+                        type="button"
+                        (click)="resolvePreference(field.key, true)"
+                      >
+                        Aplicar a minha escolha
+                      </button>
+                    }
+                  </div>
+                </fieldset>
+              }
+              <div>
+                <button
+                  gfButton
+                  variant="secondary"
+                  type="button"
+                  [disabled]="busy()"
+                  (click)="applyServerPreferences()"
+                >
+                  Usar versão atual
+                </button>
+              </div>
+            </div>
+          } @else if (prefsConflictReloadFailed() && !prefsSaveForbidden()) {
+            <div>
+              <button
+                gfButton
+                variant="secondary"
+                type="button"
+                [disabled]="busy()"
+                (click)="reloadConflictPreferences()"
+              >
+                Carregar versão atual
+              </button>
+            </div>
+          } @else if (!prefsSaveForbidden()) {
+            <p class="m-0 text-sm text-muted" role="status">A carregar a versão atual…</p>
+          }
+        } @else if (!prefsSaveForbidden()) {
+          <div>
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              [disabled]="busy() || !patient().active"
+              (click)="savePreferences()"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        }
+      }
+      <div>
+        <button
+          gfButton
+          type="submit"
+          [disabled]="
+            busy() ||
+            !patient().active ||
+            prefsSaveForbidden() ||
+            (prefsSaveConflict() && !serverPreferences()) ||
+            preferenceConflicts().length > 0
+          "
+        >
+          {{ busyKey() === 'save' ? 'A guardar…' : 'Guardar preferências' }}
+        </button>
+      </div>
+    </form>
+  }
+  @if (preferencesSaved()) {
+    <gf-alert tone="success">Preferências guardadas.</gf-alert>
+  }
+</section>
+<section gfCard class="mt-6 flex flex-col gap-3 p-4" aria-labelledby="privacy-title">
+  <h2 id="privacy-title" class="m-0 text-sm font-semibold">Dados pessoais (RGPD)</h2>
+  <p class="m-0 text-sm text-muted">
+    Exportar reúne os dados disponíveis para o seu acesso. Anonimizar remove os dados da ficha e
+    as cópias nas mensagens. O histórico clínico e financeiro é conservado; dados pessoais
+    escritos em notas e cópias de segurança anteriores exigem revisão própria.
+  </p>
+  <div class="flex flex-wrap gap-2">
+    <button
+      gfButton
+      variant="secondary"
+      type="button"
+      [disabled]="busy()"
+      (click)="requestExport()"
+    >
+      {{ busyKey() === 'export' ? 'A exportar…' : 'Exportar dados' }}
+    </button>
+    @if (patient().active) {
+      <button
+        gfButton
+        variant="danger"
+        type="button"
+        [disabled]="busy()"
+        (click)="toggleAnonymize()"
+      >
+        {{ busyKey() === 'anonymize' ? 'A anonimizar…' : 'Anonimizar cliente' }}
+      </button>
+    }
+  </div>
+  @if (confirmingExport()) {
+    <div class="flex flex-col gap-2">
+      <p class="m-0 text-sm text-muted">
+        O ficheiro reúne todos os dados pessoais guardados sobre o cliente. Descarregar agora?
+      </p>
+      @if (exportError()) {
+        <gf-alert tone="danger">{{ exportError() }}</gf-alert>
+        @if (!exportForbidden()) {
+          <div>
+            <button
+              gfButton
+              variant="secondary"
+              type="button"
+              [disabled]="busy()"
+              (click)="export()"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        }
+      }
+      <div class="flex flex-wrap gap-2">
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          [disabled]="busy() && busyKey() !== 'export'"
+          (click)="cancelExport()"
+        >
+          Cancelar
+        </button>
+        <button
+          gfButton
+          variant="primary"
+          type="button"
+          [disabled]="busy() || exportForbidden()"
+          (click)="export()"
+        >
+          {{ busyKey() === 'export' ? 'A exportar…' : 'Descarregar' }}
+        </button>
+      </div>
+    </div>
+  }
+  @if (exportStarted()) {
+    <gf-alert tone="success">
+      Transferência iniciada.
+      @if (exportDownloadUrl(); as href) {
+        <a
+          class="ml-1 font-medium text-current underline"
+          [href]="href"
+          [attr.download]="exportDownloadName()"
+        >
+          Descarregar ficheiro
+        </a>
+      }
+    </gf-alert>
+  }
+  @if (confirming()) {
+    <div class="flex flex-col gap-2">
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Escreva «{{ patient().name }}» para confirmar. Não é reversível.
+        <input gfField #confirm autocomplete="off" />
+      </label>
+      @if (anonymizeError()) {
+        <gf-alert tone="danger">{{ anonymizeError() }}</gf-alert>
+      }
+      <div class="flex flex-wrap gap-2">
+        <button
+          gfButton
+          variant="secondary"
+          type="button"
+          [disabled]="busy()"
+          (click)="cancelAnonymize()"
+        >
+          Cancelar
+        </button>
+        <button
+          gfButton
+          variant="danger"
+          type="button"
+          [disabled]="busy()"
+          (click)="anonymize(confirm.value)"
+        >
+          {{ busyKey() === 'anonymize' ? 'A anonimizar…' : 'Confirmar anonimização' }}
+        </button>
+      </div>
+    </div>
+  }
+</section>
