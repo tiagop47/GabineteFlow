@@ -1,0 +1,108 @@
+<div class="topbar-establishment-switcher" #switcher (focusout)="onSwitcherFocusOut($event)">
+  <button
+    #switcherButton
+    type="button"
+    class="establishment-switcher-btn"
+    [class.open]="isOpen()"
+    (click)="toggleSwitcher($event)"
+    (keydown.arrowdown)="openSwitcherFromKeyboard($event)"
+    [disabled]="switching()"
+    [attr.aria-busy]="switching() ? 'true' : null"
+    aria-controls="establishment-panel"
+    [attr.aria-expanded]="isOpen()"
+  >
+    <span class="establishment-icon-badge" aria-hidden="true">
+      <gf-icon name="building" />
+    </span>
+    <span class="establishment-meta">
+      <span class="establishment-label">Gabinete</span>
+      <span
+        class="establishment-name"
+        [title]="switching() ? 'A mudar…' : session.user()?.clinicName || 'O seu gabinete'"
+        >{{ switching() ? 'A mudar…' : session.user()?.clinicName || 'O seu gabinete'
+        }}</span
+      >
+    </span>
+    <span class="establishment-chevron" [class.rotated]="isOpen()" aria-hidden="true">
+      <gf-icon name="chevronDown" />
+    </span>
+  </button>
+
+  @if (isOpen()) {
+  <div
+    id="establishment-panel"
+    class="establishment-dropdown"
+    role="group"
+    aria-labelledby="establishment-panel-title"
+    (click)="$event.stopPropagation()"
+    (keydown)="onSwitcherKeydown($event)"
+  >
+    <div class="dropdown-header">
+      <h2 id="establishment-panel-title" class="dropdown-title">Mudar de gabinete</h2>
+      <p class="dropdown-subtitle">O gabinete predefinido abre ao iniciar sessão.</p>
+    </div>
+
+    @if (error()) {
+    <gf-alert tone="danger" class="mx-3 my-2 block">{{ error() }}</gf-alert>
+    } @if (establishmentsError()) {
+    <div class="dropdown-status" role="alert">
+      <p>Não foi possível carregar os gabinetes.</p>
+      <button type="button" class="dropdown-retry" (click)="retryEstablishments()">
+        Tentar novamente
+      </button>
+    </div>
+    } @else if (loadingEstablishments() && establishments().length === 0) {
+    <p class="dropdown-status" role="status">A carregar gabinetes…</p>
+    } @else if (establishments().length === 0) {
+    <p class="dropdown-status">Não há outros gabinetes disponíveis.</p>
+    } @else {
+    <ul class="dropdown-list" [attr.aria-busy]="switching()">
+      @for (est of establishments(); track est.id) {
+      <li class="dropdown-item" [class.selected]="est.id === session.user()?.clinicId">
+        <button
+          type="button"
+          class="dropdown-item-main"
+          data-switcher-option
+          [attr.data-establishment-id]="est.id"
+          [attr.aria-current]="est.id === session.user()?.clinicId ? 'true' : null"
+          [disabled]="switching()"
+          (click)="switchEstablishment(est.id)"
+        >
+          <span class="dropdown-item-name" [title]="est.name">{{ est.name }}</span>
+          @if (switchingToId() === est.id) {
+          <span class="switching-badge">A mudar…</span>
+          } @else { @if (est.id === session.defaultEstablishmentId()) {
+          <span class="default-badge">Predefinido</span>
+          } @if (est.id === session.user()?.clinicId) {
+          <span class="current-badge"
+            ><gf-icon name="check" /><span class="sr-only">Atual</span></span
+          >
+          } }
+        </button>
+        @if (est.id !== session.defaultEstablishmentId()) {
+        <button
+          type="button"
+          class="make-default-btn"
+          [disabled]="switching()"
+          [attr.aria-label]="'Predefinir ' + est.name"
+          (click)="setDefaultEstablishment(est.id)"
+        >
+          Predefinir
+        </button>
+        }
+      </li>
+      }
+    </ul>
+    }
+    <p class="sr-only" role="status">{{ switcherStatus() }}</p>
+
+    @if (session.canManageTeam()) {
+    <div class="dropdown-footer">
+      <a routerLink="/gabinetes" (click)="close()">
+        <gf-icon name="plus" />Gerir gabinetes
+      </a>
+    </div>
+    }
+  </div>
+  }
+</div>
