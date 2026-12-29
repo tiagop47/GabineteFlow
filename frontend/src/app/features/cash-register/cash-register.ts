@@ -139,6 +139,7 @@ export class CashRegister {
   protected readonly movementRecoveryUnreadable = signal(false);
   protected readonly showDiscardConfirm = signal(false);
   private movementKey = crypto.randomUUID();
+  private pendingMovementContext: { userId: string; clinicId: string } | null = null;
 
   // Data
   protected readonly summary = signal<CashRegisterSummary | null>(null);
@@ -301,9 +302,11 @@ export class CashRegister {
     this.openingError.set('');
     this.openingDayNotice.set('');
     this.notice.set('');
+    const epoch = this.session.contextEpoch();
+    const clinicId = this.currentClinicId();
     try {
       const opened = await firstValueFrom(this.api.openCashRegister(amount, date));
-      if (this.destroyed) return;
+      if (!this.isActiveContext(epoch, clinicId)) return;
       if (date !== today(this.session.timeZone())) {
         await this.refreshAfterOpeningDayChange(date, opened);
         return;
@@ -313,17 +316,22 @@ export class CashRegister {
       this.notice.set('Caixa aberta.');
       await this.loadData();
     } catch (err) {
-      await this.recoverFromOpeningError(date, err);
+      await this.recoverFromOpeningError(date, err, epoch, clinicId);
     } finally {
-      if (!this.destroyed) this.busy.set(false);
+      if (this.isActiveContext(epoch, clinicId)) this.busy.set(false);
     }
   }
 
-  private async recoverFromOpeningError(date: string, err: unknown): Promise<void> {
-    if (this.destroyed) return;
+  private async recoverFromOpeningError(
+    date: string,
+    err: unknown,
+    epoch: number,
+    clinicId: string | null,
+  ): Promise<void> {
+    if (!this.isActiveContext(epoch, clinicId)) return;
     this.openingError.set(errorMessage(err));
     const refreshed = await this.readOpeningDay(date);
-    if (this.destroyed) return;
+    if (!this.isActiveContext(epoch, clinicId)) return;
     const dayChanged =
       (refreshed?.currentDate ?? today(this.session.timeZone())) !== date ||
       (err instanceof HttpErrorResponse &&
@@ -354,11 +362,13 @@ export class CashRegister {
     date: string,
     previous: CashOpeningStatus | null,
   ): Promise<void> {
+    const epoch = this.session.contextEpoch();
+    const clinicId = this.currentClinicId();
     this.showOpening.set(false);
     this.openingAmount.set(null);
     this.openingError.set('');
     await this.loadOpening(true);
-    if (this.destroyed) return;
+    if (!this.isActiveContext(epoch, clinicId)) return;
     const current = this.opening();
     if (current) this.selectedDate.set(current.date);
     if (current?.date === date && previous?.opened) {
@@ -382,6 +392,18 @@ export class CashRegister {
       version === this.loadVersion &&
       scope.date === this.selectedDate() &&
       scope.clinicId === this.clinicId()
+    );
+  }
+
+  private currentClinicId(): string | null {
+    return this.clinicId();
+  }
+
+  private isActiveContext(epoch: number, clinicId: string | null): boolean {
+    return (
+      !this.destroyed &&
+      this.session.contextEpoch() === epoch &&
+      this.currentClinicId() === clinicId
     );
   }
 
@@ -578,16 +600,18 @@ export class CashRegister {
     const error = this.showManualModal() ? this.movementError : this.recoveryError;
     error.set('');
     this.recoveryError.set('');
+    const epoch = this.session.contextEpoch();
+    const clinicId = this.currentClinicId();
     try {
       const movement = await firstValueFrom(this.api.addCashMovement(attempt.body, attempt.key));
       this.clearPendingMovement(attempt.key);
-      if (this.destroyed) return;
+      if (!this.isActiveContext(epoch, clinicId)) return;
       this.completeManualMovement(attempt, movement);
       await this.loadData();
     } catch (err) {
-      this.reportManualMovementFailure(attempt, retry, err, error);
+      this.reportManualMovementFailure(attempt, retry, err, error, epoch, clinicId);
     } finally {
-      if (!this.destroyed) this.busy.set(false);
+      if (this.isActiveContext(epoch, clinicId)) this.busy.set(false);
     }
   }
 
@@ -616,6 +640,7 @@ export class CashRegister {
         return null;
       }
     }
+    this.pendingMovementContext = context;
     this.pendingMovement.set(attempt);
     return attempt;
   }
@@ -651,10 +676,13 @@ export class CashRegister {
     retry: boolean,
     err: unknown,
     error: ReturnType<typeof signal<string>>,
+    epoch: number,
+    clinicId: string | null,
   ): void {
+    const active = this.isActiveContext(epoch, clinicId);
     if (definitelyRejectedMovement(err)) {
       if (!retry) this.clearPendingMovement(attempt.key);
-      if (this.destroyed) return;
+      if (!active) return;
       error.set(
         retry
           ? errorMessage(err) + ' O resultado da tentativa anterior continua por confirmar.'
@@ -662,7 +690,7 @@ export class CashRegister {
       );
       return;
     }
-    if (!this.destroyed) {
+    if (active) {
       error.set(
         'O resultado do movimento ficou por confirmar. Repita com a mesma chave para recuperar o registo sem o duplicar.',
       );
@@ -693,7 +721,7 @@ export class CashRegister {
 
   protected discardPendingMovement(): void {
     if (this.busy()) return;
-    const context = this.recoveryContext();
+    const context = this.pendingMovementContext ?? this.recoveryContext();
     if (context) {
       try {
         this.recoveryStore.discard(context.userId, context.clinicId);
@@ -702,6 +730,7 @@ export class CashRegister {
       }
     }
     this.pendingMovement.set(null);
+    this.pendingMovementContext = null;
     this.movementRecoveryUnreadable.set(false);
     this.movementError.set('');
     this.recoveryError.set('');
@@ -719,14 +748,18 @@ export class CashRegister {
     if (!context) return;
     try {
       const attempt = this.recoveryStore.read(context.userId, context.clinicId);
-      if (attempt) this.pendingMovement.set(attempt);
+      if (attempt) {
+        this.pendingMovement.set(attempt);
+        this.pendingMovementContext = context;
+      }
     } catch {
+      this.pendingMovementContext = context;
       this.movementRecoveryUnreadable.set(true);
     }
   }
 
   private clearPendingMovement(key: string): void {
-    const context = this.recoveryContext();
+    const context = this.pendingMovementContext ?? this.recoveryContext();
     if (context && key) {
       try {
         this.recoveryStore.clear(context.userId, context.clinicId, key);
@@ -734,7 +767,10 @@ export class CashRegister {
         /* Keep local clear even if browser storage fails. */
       }
     }
-    if (this.pendingMovement()?.key === key) this.pendingMovement.set(null);
+    if (this.pendingMovement()?.key === key) {
+      this.pendingMovement.set(null);
+      this.pendingMovementContext = null;
+    }
   }
 
   protected movementTone(type: CashMovementType): 'success' | 'info' | 'danger' | 'warning' {
