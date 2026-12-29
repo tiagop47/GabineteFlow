@@ -1092,6 +1092,7 @@ describe('Equipa e Gabinetes da organização', () => {
     fixture.detectChanges();
 
     expect(panel['reset']()).toBeNull();
+    expect(panel['resetting']()).toBeNull();
     expect((fixture.nativeElement as HTMLElement).textContent).not.toContain('Gf!TEMP-9999z');
   });
 
@@ -1127,6 +1128,7 @@ describe('Equipa e Gabinetes da organização', () => {
 
     expect(mockTeamApi.list.mock.calls.length).toBe(listCalls);
     expect(toastMessages()).not.toContain('Acesso revogado');
+    expect(panel['revoking']()).toBeNull();
     expect(panel['working']()).toBe(false);
   });
 
