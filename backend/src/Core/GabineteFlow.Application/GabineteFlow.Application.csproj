@@ -4,4 +4,7 @@
         <ProjectReference Include="../GabineteFlow.Domain/GabineteFlow.Domain.csproj" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.16" />
     </ItemGroup>
+    <ItemGroup>
+        <InternalsVisibleTo Include="Application.Tests" />
+    </ItemGroup>
 </Project>
