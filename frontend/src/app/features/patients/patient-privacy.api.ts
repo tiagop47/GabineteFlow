@@ -39,10 +39,7 @@ export class PatientPrivacyApi {
     return this.http.get(`/api/patients/${patientId}/export`, { responseType: 'blob' });
   }
 
-  anonymizePatient(
-    patientId: string,
-    request: AnonymizePatientRequest,
-  ): Observable<unknown> {
+  anonymizePatient(patientId: string, request: AnonymizePatientRequest): Observable<unknown> {
     return this.http.post(`/api/patients/${patientId}/anonymize`, request);
   }
 }

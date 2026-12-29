@@ -209,9 +209,7 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
               <div class="receipt-divider">================================</div>
               <div class="receipt-total-row">
                 <span>SALDO GAVETA ESPERADO:</span>
-                <span class="total-amount"
-                  >{{ euros(summary()!.expectedCashDrawer) }}</span
-                >
+                <span class="total-amount">{{ euros(summary()!.expectedCashDrawer) }}</span>
               </div>
 
               @if (reconciliation(); as rec) {

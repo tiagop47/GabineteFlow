@@ -745,10 +745,9 @@ describe('Segurança HTTP', () => {
   it('não escolhe um gabinete da lista recebida depois de limpar o contexto', async () => {
     const auth = TestBed.inject(Auth);
     const pending = auth.restore();
-    requests.expectOne('/api/auth/me').flush(
-      { code: 'EstablishmentSelectionRequired' },
-      { status: 403, statusText: 'Forbidden' },
-    );
+    requests
+      .expectOne('/api/auth/me')
+      .flush({ code: 'EstablishmentSelectionRequired' }, { status: 403, statusText: 'Forbidden' });
     const list = await vi.waitFor(() => requests.expectOne('/api/auth/establishments'));
     auth.clearContext();
     list.flush([{ id: staff.clinicId }]);
@@ -787,10 +786,12 @@ describe('Segurança HTTP', () => {
       requests.expectOne('/api/auth/login').flush(null);
       await Promise.resolve();
       if (fallback) {
-        requests.expectOne('/api/auth/me').flush(
-          { code: 'EstablishmentSelectionRequired' },
-          { status: 403, statusText: 'Forbidden' },
-        );
+        requests
+          .expectOne('/api/auth/me')
+          .flush(
+            { code: 'EstablishmentSelectionRequired' },
+            { status: 403, statusText: 'Forbidden' },
+          );
         const list = await vi.waitFor(() => requests.expectOne('/api/auth/establishments'));
         list.flush([{ id: staff.clinicId }]);
       }
@@ -843,7 +844,12 @@ describe('Segurança HTTP', () => {
       const session = TestBed.inject(Session);
       session.user.set(staff);
       session.reauthenticationRequired.set(true);
-      emitSessionEvent({ id: 'reauth', senderId: 'other-tab', type: 'reauthenticated', userId: 'u' });
+      emitSessionEvent({
+        id: 'reauth',
+        senderId: 'other-tab',
+        type: 'reauthenticated',
+        userId: 'u',
+      });
       const me = requests.expectOne('/api/auth/me');
       expect(me.request.headers.get('X-Establishment-Id')).toBe('c');
       if (reason === 'novo login') {

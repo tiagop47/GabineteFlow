@@ -570,6 +570,7 @@ describe('SigningSession', () => {
   it('CX-121: oferece «Anular» após «Limpar» apenas em memória e elimina os traços quando a sessão termina', async () => {
     const setItemLocal = vi.spyOn(Storage.prototype, 'setItem');
     const fixture = await bootstrapPendingSession();
+    setItemLocal.mockClear();
     const el = fixture.nativeElement as HTMLElement;
     const component = fixture.componentInstance as unknown as {
       updateStrokes: (s: readonly (readonly [number, number])[]) => void;
