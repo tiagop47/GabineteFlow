@@ -50,9 +50,7 @@ public sealed class GiftVoucherRepository(
         }
 
         var term = query?.Trim();
-        IQueryable<GiftVoucher> vouchers = db
-            .GiftVouchers.AsNoTracking()
-            .Where(x => x.ClinicId == clinicId);
+        IQueryable<GiftVoucher> vouchers = db.GiftVouchers.AsNoTracking().Where(x => x.ClinicId == clinicId);
         if (statusFilter is not null)
         {
             vouchers = statusFilter switch
@@ -120,16 +118,10 @@ public sealed class GiftVoucherRepository(
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             await CashDayLock.AcquireAsync(db, context.ClinicId, day, ct);
-            await db.Database.AdvisoryLockAsync(
-                $"{context.ClinicId:N}:voucher:issue:{key}",
-                ct
-            );
+            await db.Database.AdvisoryLockAsync($"{context.ClinicId:N}:voucher:issue:{key}", ct);
             var existing = await db
                 .GiftVouchers.AsNoTracking()
-                .SingleOrDefaultAsync(
-                    x => x.ClinicId == context.ClinicId && x.IdempotencyKey == key,
-                    ct
-                );
+                .SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.IdempotencyKey == key, ct);
             if (existing is not null)
             {
                 EnsureSameIssue(existing, request);
@@ -226,10 +218,8 @@ public sealed class GiftVoucherRepository(
         }
 
         var voucher =
-            await db.GiftVouchers.SingleOrDefaultAsync(
-                x => x.ClinicId == context.ClinicId && x.Id == id,
-                ct
-            ) ?? throw new NotFoundException();
+            await db.GiftVouchers.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
+            ?? throw new NotFoundException();
         if (voucher.Version != request.Version)
         {
             throw new StaleVersionException();
@@ -286,10 +276,8 @@ public sealed class GiftVoucherRepository(
         await db.Database.AdvisoryLockAsync($"{context.ClinicId:N}:voucher:{id:N}", ct);
         await EnsureDayOpenAsync(context.ClinicId, day, ct);
         var voucher =
-            await db.GiftVouchers.SingleOrDefaultAsync(
-                x => x.ClinicId == context.ClinicId && x.Id == id,
-                ct
-            ) ?? throw new NotFoundException();
+            await db.GiftVouchers.SingleOrDefaultAsync(x => x.ClinicId == context.ClinicId && x.Id == id, ct)
+            ?? throw new NotFoundException();
         if (voucher.Version != request.Version)
         {
             throw new StaleVersionException();
@@ -516,8 +504,7 @@ public sealed class GiftVoucherRepository(
                 ConstraintName: "IX_GiftVouchers_ClinicId_Code",
             };
 
-    private static string Truncate(string value) =>
-        value.Length <= 250 ? value : value[..250].TrimEnd();
+    private static string Truncate(string value) => value.Length <= 250 ? value : value[..250].TrimEnd();
 
     private static GiftVoucherView View(
         GiftVoucher voucher,
