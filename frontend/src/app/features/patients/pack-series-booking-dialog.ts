@@ -365,11 +365,7 @@ export class PackSeriesBookingDialog {
     return `Marcação ${index + 1}`;
   }
 
-  async submit(): Promise<void> {
-    const body = this.previewBody();
-    const preview = this.currentPreview();
-    if (!body || !preview?.canCommit || this.submitting() || this.previewLoading()) return;
-    this.error.set('');
+  private resolveAttempt(body: PreviewAppointmentSeries): { fingerprint: string; key: string } {
     const fingerprint = JSON.stringify({
       patientId: body.patientId,
       serviceId: body.serviceId,
@@ -377,10 +373,25 @@ export class PackSeriesBookingDialog {
       startsAt: body.startsAt,
       administrativeNotes: this.notes().trim(),
     });
-    const attempt =
-      this.attempt?.fingerprint === fingerprint
-        ? this.attempt
-        : (this.attempt = { fingerprint, key: crypto.randomUUID() });
+    if (this.attempt?.fingerprint === fingerprint) return this.attempt;
+    this.attempt = { fingerprint, key: crypto.randomUUID() };
+    return this.attempt;
+  }
+
+  private handleSubmitError(error: unknown): void {
+    this.error.set(errorMessage(error));
+    if (error instanceof HttpErrorResponse && error.status === 409) {
+      const fresh = this.previewBody();
+      if (fresh) this.fetchPreview(fresh, JSON.stringify(fresh));
+    }
+  }
+
+  async submit(): Promise<void> {
+    const body = this.previewBody();
+    const preview = this.currentPreview();
+    if (!body || !preview?.canCommit || this.submitting() || this.previewLoading()) return;
+    this.error.set('');
+    const attempt = this.resolveAttempt(body);
     const payload: ScheduleAppointmentSeries = {
       ...body,
       administrativeNotes: this.notes().trim() || null,
@@ -397,15 +408,10 @@ export class PackSeriesBookingDialog {
       });
       this.scheduled.emit(count);
       this.closed.emit();
-    } catch (e) {
-      if (!ticket.current()) return;
-      this.error.set(errorMessage(e));
-      if (e instanceof HttpErrorResponse && e.status === 409) {
-        const fresh = this.previewBody();
-        if (fresh) this.fetchPreview(fresh, JSON.stringify(fresh));
-      }
+    } catch (error) {
+      if (ticket.current()) this.handleSubmitError(error);
     } finally {
-      if (!this.destroyRef.destroyed) this.submitting.set(false);
+      if (ticket.ownsBusy()) this.submitting.set(false);
     }
   }
 }
