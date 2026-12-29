@@ -1,4 +1,5 @@
 import { AbstractControl, FormBuilder, ValidationErrors, Validators } from '@angular/forms';
+import { downloadBlob } from '../../core/download';
 import {
   DEFAULT_COUNTRY_CODE,
   formatInternationalPhone,
@@ -116,10 +117,6 @@ export function downloadBookingReceiptFile(
     'Receberá um contacto por telefone para confirmar o pedido.',
     'Este comprovativo regista o pedido e não serve como recibo de pagamento.',
   ].join('\n');
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `pedido-${receipt.reference}.txt`;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  downloadBlob(blob, `pedido-${receipt.reference}.txt`);
 }

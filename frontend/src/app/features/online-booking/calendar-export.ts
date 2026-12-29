@@ -1,3 +1,5 @@
+import { downloadBlob } from '../../core/download';
+
 export interface CalendarAppointmentInput {
   /** Stable request identifier; becomes the event UID. */
   id: string;
@@ -147,12 +149,5 @@ export function calendarEventFilename(id: string): string {
 
 export function downloadIcsFile(filename: string, content: string): void {
   const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(blob, filename);
 }

@@ -18,7 +18,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DomSanitizer } from '@angular/platform-browser';
 import { Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
-import { CommonModule } from '@angular/common';
+import { euros } from '../core/format';
 import {
   CashRegisterSummary,
   CashReconciliationReport,
@@ -58,7 +58,7 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
 
 @Component({
   selector: 'gf-thermal-ticket',
-  imports: [UiButton, CommonModule, Dialog, Icon],
+  imports: [UiButton, Dialog, Icon],
   template: `
     <gf-dialog [title]="ticketTitle()" (closed)="closed.emit()">
       <div class="ticket-actions print:hidden!">
@@ -120,7 +120,7 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
               <div class="receipt-divider">--------------------------------</div>
               <div class="receipt-total-row">
                 <span>TOTAL PAGO:</span>
-                <span class="total-amount">{{ amount() | number: '1.2-2' }} €</span>
+                <span class="total-amount">{{ euros(amount()) }}</span>
               </div>
             </div>
           } @else if (type() === 'sale' && sale(); as current) {
@@ -139,8 +139,8 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
               @for (line of current.lines; track line.articleId) {
                 <div class="receipt-notes">{{ line.name }}</div>
                 <div class="receipt-row">
-                  <span>{{ line.quantity }} x {{ line.unitPrice | number: '1.2-2' }} €</span>
-                  <span>{{ line.lineTotal | number: '1.2-2' }} €</span>
+                  <span>{{ line.quantity }} x {{ euros(line.unitPrice) }}</span>
+                  <span>{{ euros(line.lineTotal) }}</span>
                 </div>
               }
               <div class="receipt-divider">--------------------------------</div>
@@ -150,7 +150,7 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
               </div>
               <div class="receipt-total-row">
                 <span>TOTAL:</span>
-                <span class="total-amount">{{ amount() | number: '1.2-2' }} €</span>
+                <span class="total-amount">{{ euros(amount()) }}</span>
               </div>
               <div class="receipt-notes">Preços com IVA incluído.</div>
             </div>
@@ -167,50 +167,50 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
               <div class="receipt-divider">--------------------------------</div>
               <div class="receipt-row">
                 <span>Fundo de maneio:</span>
-                <span>{{ summary()!.totalFloat | number: '1.2-2' }} €</span>
+                <span>{{ euros(summary()!.totalFloat) }}</span>
               </div>
               <div class="receipt-row">
                 <span>Entradas Numerário:</span>
-                <span>{{ summary()!.totalCashIncome | number: '1.2-2' }} €</span>
+                <span>{{ euros(summary()!.totalCashIncome) }}</span>
               </div>
               <div class="receipt-row">
                 <span>Multibanco / TPA:</span>
-                <span>{{ summary()!.totalCardIncome | number: '1.2-2' }} €</span>
+                <span>{{ euros(summary()!.totalCardIncome) }}</span>
               </div>
               <div class="receipt-row">
                 <span>MB Way:</span>
-                <span>{{ summary()!.totalMbWayIncome | number: '1.2-2' }} €</span>
+                <span>{{ euros(summary()!.totalMbWayIncome) }}</span>
               </div>
               <div class="receipt-row">
                 <span>Transferência:</span>
-                <span>{{ summary()!.totalBankTransferIncome | number: '1.2-2' }} €</span>
+                <span>{{ euros(summary()!.totalBankTransferIncome) }}</span>
               </div>
               <div class="receipt-row">
                 <span>Outros Recebimentos:</span>
-                <span>{{ summary()!.totalOtherIncome | number: '1.2-2' }} €</span>
+                <span>{{ euros(summary()!.totalOtherIncome) }}</span>
               </div>
               <div class="receipt-divider">--------------------------------</div>
               <div class="receipt-row bold">
                 <span>TOTAL RECEBIDO:</span>
-                <span>{{ summary()!.totalIncome | number: '1.2-2' }} €</span>
+                <span>{{ euros(summary()!.totalIncome) }}</span>
               </div>
               @if (summary()!.totalExpense > 0) {
                 <div class="receipt-row text-danger">
                   <span>Saídas / Despesas:</span>
-                  <span>-{{ summary()!.totalExpense | number: '1.2-2' }} €</span>
+                  <span>{{ euros(-summary()!.totalExpense) }}</span>
                 </div>
               }
               @if (summary()!.totalWithdrawal > 0) {
                 <div class="receipt-row text-danger">
                   <span>Sangrias / Retiradas:</span>
-                  <span>-{{ summary()!.totalWithdrawal | number: '1.2-2' }} €</span>
+                  <span>{{ euros(-summary()!.totalWithdrawal) }}</span>
                 </div>
               }
               <div class="receipt-divider">================================</div>
               <div class="receipt-total-row">
                 <span>SALDO GAVETA ESPERADO:</span>
                 <span class="total-amount"
-                  >{{ summary()!.expectedCashDrawer | number: '1.2-2' }} €</span
+                  >{{ euros(summary()!.expectedCashDrawer) }}</span
                 >
               </div>
 
@@ -220,11 +220,11 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
                 @if (rec.xdConnected) {
                   <div class="receipt-row">
                     <span>Total Faturado XD:</span>
-                    <span>{{ rec.xdTotal | number: '1.2-2' }} €</span>
+                    <span>{{ euros(rec.xdTotal) }}</span>
                   </div>
                   <div class="receipt-row bold">
                     <span>Diferença:</span>
-                    <span>{{ rec.difference | number: '1.2-2' }} €</span>
+                    <span>{{ euros(rec.difference) }}</span>
                   </div>
                   @if (rec.difference === 0 && rec.xdConnected) {
                     <div class="receipt-notes bold text-center">[ CAIXA E XD RECONCILIADOS ]</div>
@@ -465,6 +465,7 @@ export class ThermalTicket implements OnInit {
   readonly bookingUrl = input<string | null>(null);
 
   protected readonly branding = inject(Branding);
+  protected readonly euros = euros;
   readonly closed = output<void>();
 
   // Sale tickets advertise online booking when the workspace exposes a slug for the active clinic.

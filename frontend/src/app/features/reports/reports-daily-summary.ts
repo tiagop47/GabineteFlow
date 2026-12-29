@@ -14,6 +14,7 @@ import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { today } from '../../core/clinic-time';
+import { downloadBlob } from '../../core/download';
 import { errorMessage } from '../../core/errors';
 import { euros } from '../../core/format';
 import { DailySummaryClient, DailySummaryReport } from '../../core/models';
@@ -229,16 +230,6 @@ export class ReportsDailySummary implements OnInit {
     const clinicName = this.session.user()?.clinicName || 'GabineteFlow';
     const csv = buildDailySummaryCsv(current.report, clinicName);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `resumo-dia-${current.report.date}.csv`;
-    try {
-      document.body.appendChild(link);
-      link.click();
-    } finally {
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
+    downloadBlob(blob, `resumo-dia-${current.report.date}.csv`);
   }
 }
