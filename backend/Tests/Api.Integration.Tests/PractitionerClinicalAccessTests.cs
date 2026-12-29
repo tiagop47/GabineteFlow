@@ -507,6 +507,167 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
         await AssertSingleClinicalCreation(world.Clinic, patient, recordId);
     }
 
+    [PostgresFact]
+    public async Task Clinical_record_update_rejects_another_patients_record_and_a_foreign_clinic_record()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var member = await Employee(world, leader);
+        var patientA = await Resources(world.Clinic);
+        var patientB = await Resources(world.Clinic);
+
+        var recordB = await Record(
+            leader,
+            patientB.Patient,
+            member.Practitioner,
+            "Nota do paciente B",
+            confidential: false
+        );
+        var timelineB = await leader.GetFromJsonAsync<JsonElement[]>(
+            $"/api/patients/{patientB.Patient}/clinical-records"
+        );
+        var versionB = timelineB!
+            .Single(r => r.GetProperty("id").GetGuid() == recordB)
+            .GetProperty("version")
+            .GetInt32();
+
+        // Patient A's endpoint with patient B's recordId and its exact version: rejected, B untouched.
+        using var wrongPatient = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/patients/{patientA.Patient}/clinical-records/{recordB}",
+            new
+            {
+                type = "Evolution",
+                title = "Sequestro",
+                notes = "Não pode escrever",
+                version = versionB,
+                isConfidential = false,
+            }
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, wrongPatient.StatusCode);
+
+        var after = await leader.GetFromJsonAsync<JsonElement[]>(
+            $"/api/patients/{patientB.Patient}/clinical-records"
+        );
+        var stored = after!.Single(r => r.GetProperty("id").GetGuid() == recordB);
+        Assert.Equal("Nota do paciente B", stored.GetProperty("title").GetString());
+        Assert.Equal(versionB, stored.GetProperty("version").GetInt32());
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Assert.Equal(
+                0,
+                await db.AuditEntries.CountAsync(x =>
+                    x.ClinicId == world.Clinic
+                    && x.ResourceId == recordB
+                    && x.Action == "ClinicalRecord.Updated"
+                )
+            );
+        }
+
+        // A record that only exists in another clinic is invisible: 404, not 403 or 400.
+        var foreignRecord = await SeedForeignRecordAsync(world);
+        using var foreign = await Send(
+            leader,
+            HttpMethod.Put,
+            $"/api/patients/{patientA.Patient}/clinical-records/{foreignRecord}",
+            new
+            {
+                type = "Evolution",
+                title = "Sequestro externo",
+                notes = "x",
+                version = 1,
+                isConfidential = false,
+            }
+        );
+        Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Clinical_timeline_orders_by_recorded_at_then_created_at()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        var member = await Employee(world, leader);
+        var patient = (await Resources(world.Clinic)).Patient;
+
+        var t = new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var seeds = new[]
+        {
+            // RecordedAt wins over CreatedAt: the newest-created record is still last.
+            ("latest-created-earliest-recorded", t.AddDays(1), t.AddDays(10)),
+            ("tie-newer-created", t.AddDays(3), t.AddDays(2)),
+            ("tie-older-created", t.AddDays(3), t.AddDays(1)),
+            ("middle", t.AddDays(2), t.AddDays(3)),
+        };
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            foreach (var (title, recordedAt, createdAt) in seeds)
+            {
+                db.ClinicalRecords.Add(
+                    ClinicalRecord.Create(
+                        world.Clinic,
+                        patient,
+                        member.Practitioner,
+                        "Dr. Ordem",
+                        GabineteFlow.Domain.Enums.ClinicalRecordType.Evolution,
+                        title,
+                        "Notas " + title,
+                        null,
+                        null,
+                        false,
+                        recordedAt,
+                        createdAt,
+                        "seed"
+                    )
+                );
+            }
+            await db.SaveChangesAsync();
+        }
+
+        var timeline = await leader.GetFromJsonAsync<JsonElement[]>(
+            $"/api/patients/{patient}/clinical-records"
+        );
+        Assert.Equal(
+            new[] { "tie-newer-created", "tie-older-created", "middle", "latest-created-earliest-recorded" },
+            timeline!.Select(x => x.GetProperty("title").GetString()).ToArray()
+        );
+    }
+
+    private async Task<Guid> SeedForeignRecordAsync(World world)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var foreignOrg = await db
+            .ClinicOrganizations.Where(x => x.ClinicId == world.ForeignClinic)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+        var patient = new Patient(foreignOrg, "Foreign patient", DateTimeOffset.UtcNow);
+        var practitioner = new Practitioner(world.ForeignClinic, "Foreign practitioner");
+        db.AddRange(patient, practitioner);
+        await db.SaveChangesAsync();
+        var record = ClinicalRecord.Create(
+            world.ForeignClinic,
+            patient.Id,
+            practitioner.Id,
+            "Foreign practitioner",
+            GabineteFlow.Domain.Enums.ClinicalRecordType.Evolution,
+            "Registo externo",
+            "Notas",
+            null,
+            null,
+            false,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow,
+            "seed"
+        );
+        db.ClinicalRecords.Add(record);
+        await db.SaveChangesAsync();
+        return record.Id;
+    }
+
     private async Task AssertSingleClinicalCreation(Guid clinicId, Guid patientId, Guid recordId)
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
