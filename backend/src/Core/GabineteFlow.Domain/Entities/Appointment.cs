@@ -151,7 +151,7 @@ public sealed class Appointment : ClinicEntity
             throw new DomainException("O intervalo proposto é inválido.");
         if (utcStart <= utcNow)
             throw new ConflictException("O horário proposto já passou.");
-        if (EffectiveRequestExpiresAt <= utcNow)
+        if (EffectiveRequestExpiresAt is not { } expiresAt || expiresAt <= utcNow)
             throw new ConflictException(
                 "Este pedido expirou. Contacte o cliente para combinar outro horário."
             );

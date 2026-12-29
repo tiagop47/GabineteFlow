@@ -163,14 +163,13 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
         );
     }
 
-    [PostgresFact]
-    public async Task Changing_service_duration_keeps_the_proposal_pending_when_the_owner_tries_to_accept()
+    private async Task<PendingOnlineRequest> QueueRequestAsync(
+        Setup s,
+        PublicBookingTarget target,
+        string owner,
+        string phone
+    )
     {
-        var s = await ConfigureAsync();
-        using var staff = s.Staff;
-        const string owner = "portal-duration-owner";
-        const string phone = "918100031";
-        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
         await WithPortalAsync(portal =>
             portal.RequestAsync(
                 target,
@@ -188,10 +187,55 @@ public sealed class OnlineBookingProposalPostgresTests(PostgresFixture fixture)
                 default
             )
         );
-        var queued = Assert.Single(
-            (await staff.GetFromJsonAsync<PendingOnlineRequest[]>("/api/online-booking/requests", ApiJson))!,
+        return Assert.Single(
+            (
+                await s.Staff.GetFromJsonAsync<PendingOnlineRequest[]>(
+                    "/api/online-booking/requests",
+                    ApiJson
+                )
+            )!,
             x => x.PatientPhone == phone
         );
+    }
+
+    [PostgresFact]
+    public async Task Missing_request_deadline_blocks_both_proposal_slots_and_proposing()
+    {
+        var s = await ConfigureAsync();
+        using var staff = s.Staff;
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        var queued = await QueueRequestAsync(s, target, "portal-no-deadline-owner", "918100032");
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var request = db.Appointments.Where(x => x.ClinicId == target.ClinicId && x.Id == queued.Id);
+        await request.ExecuteUpdateAsync(setters =>
+            setters.SetProperty(x => x.OnlineRequestExpiresAt, (DateTimeOffset?)null)
+        );
+
+        using var slots = await staff.GetAsync(
+            $"/api/online-booking/requests/{queued.Id}/proposal-slots?date={s.Day:yyyy-MM-dd}"
+        );
+        Assert.Equal(HttpStatusCode.Conflict, slots.StatusCode);
+        using var proposal = await OnlineBookingTests.Send(
+            staff,
+            HttpMethod.Post,
+            $"/api/online-booking/requests/{queued.Id}/propose",
+            new ProposeOnlineRequest(s.Slots[1].ToString("O")),
+            version: queued.Version
+        );
+        Assert.Equal(HttpStatusCode.Conflict, proposal.StatusCode);
+        Assert.Equal(queued.Version, await request.Select(x => x.Version).SingleAsync());
+    }
+
+    [PostgresFact]
+    public async Task Changing_service_duration_keeps_the_proposal_pending_when_the_owner_tries_to_accept()
+    {
+        var s = await ConfigureAsync();
+        using var staff = s.Staff;
+        const string owner = "portal-duration-owner";
+        const string phone = "918100031";
+        var target = await WithPortalAsync(portal => portal.ResolveAsync(s.Slug, default));
+        var queued = await QueueRequestAsync(s, target, owner, phone);
         var proposed = await ProposeAsync(staff, queued.Id, queued.Version, s.Slots[1]);
         using var changedService = await OnlineBookingTests.Send(
             staff,
