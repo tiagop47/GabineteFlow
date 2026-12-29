@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { Auth, Session } from '../../core/auth';
+import { readScreenLockReturn, saveScreenLockReturn } from '../../core/screen-lock-storage';
 import { Establishments } from './establishments';
 
 describe('Escolha de gabinete', () => {
@@ -30,6 +31,25 @@ describe('Escolha de gabinete', () => {
         { provide: ActivatedRoute, useValue: route },
       ],
     });
+  });
+
+  it('volta ao bloqueio sem consultar nem selecionar gabinetes após uma saída falhada', () => {
+    saveScreenLockReturn('operador', '/agenda', 'a', 'Sem ligação');
+    TestBed.createComponent(Establishments);
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/bloqueado', { replaceUrl: true });
+    expect(auth.establishments).not.toHaveBeenCalled();
+    expect(auth.selectEstablishment).not.toHaveBeenCalled();
+    expect(readScreenLockReturn()?.notice).toBe('Sem ligação');
+  });
+
+  it('não abre automaticamente o gabinete se o ecrã bloquear durante a leitura', async () => {
+    auth.establishments.mockResolvedValue([{ id: 'a', name: 'Sede' }]);
+    const fixture = TestBed.createComponent(Establishments);
+    saveScreenLockReturn('operador', '/agenda', 'a');
+    await fixture.whenStable();
+    expect(auth.establishments).toHaveBeenCalledOnce();
+    expect(auth.selectEstablishment).not.toHaveBeenCalled();
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/bloqueado', { replaceUrl: true });
   });
 
   it('valida automaticamente o único gabinete autorizado antes de abrir a agenda', async () => {
