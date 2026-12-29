@@ -65,10 +65,11 @@ Guias: [UI/componentes](../docs/UI-GUIDELINES.md), [modelo de funcionários](../
 npm run format:check
 npm run lint
 npm run lint:ui
+npm run lint:contrast
 npm run build
 npm test
 ```
 
-O build também gera o CSS local do Admin. Não há CI GitHub Actions; a validação é local. E2E usa Playwright/Edge e uma API/base de testes preparadas; nunca apontar a produção. Antes de usar os auxiliares antigos de preparação E2E, confirmar que suportam o provisionamento Admin atual e não dependem de `--bootstrap`.
+O build também gera o CSS local do Admin. A validação completa corre também automaticamente no GitHub Actions (`.github/workflows/ci.yml`) em cada push ou PR para `main` ou `dev`. E2E usa Playwright/Edge e uma API/base de testes preparadas; nunca apontar a produção. Antes de usar os auxiliares antigos de preparação E2E, confirmar que suportam o provisionamento Admin atual e não dependem de `--bootstrap`.
 
 `GF_E2E_URL`, `GF_E2E_USER` e `GF_E2E_PASSWORD` permitem apontar os E2E a um ambiente de testes existente. Introduzir a password só no processo e removê-la ao terminar. Traces/screenshots podem conter dados: não publicar artefactos de pacientes reais. Requisitos em [TESTES.md](../docs/TESTES.md); limitações de browser/telemóvel em [ESTADO-PRODUTO.md](../docs/ESTADO-PRODUTO.md).

@@ -42,7 +42,7 @@ A autorização projeta empresa, acessos ativos, estado operacional da subscriç
 
 Histórico das medições no Git. Ensaio sequencial sintético com buffers em cache não prova capacidade de 20 instalações concorrentes numa VPS. O índice parcial `IX_Appointments_EquipmentBoardOccupancy` restringe por `ClinicId`/`EquipmentBusyUntilUtc`; `appointment_equipment_occupancy` garante o fim de ocupação em marcações com máquina. Resposta JSON do quadro preservada.
 
-Por medir: capacidade concorrente da VPS, seis comandos por máquina elegível para próxima vaga (N+1), filtro residual na pesquisa paginada de pacientes. Ver [pendências](ESTADO-PRODUTO.md#outras-pendências).
+O N+1 da próxima vaga por máquina em `equipment-availability` foi eliminado com consultas em lote via `FirstByServiceAsync`. Por medir: capacidade concorrente da VPS e filtro residual na pesquisa paginada de pacientes. Ver [pendências](ESTADO-PRODUTO.md#outras-pendências).
 
 ### Repetir localmente
 
