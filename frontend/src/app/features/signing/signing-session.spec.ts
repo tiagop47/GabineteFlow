@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Auth, Session } from '../../core/auth';
+import { SessionSync } from '../../core/session-sync';
 import { SigningHandoff } from './signing-handoff';
 import { SigningSession } from './signing-session';
 
@@ -95,6 +96,24 @@ describe('SigningSession', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('isola os outros separadores ao abrir, mesmo que a leitura do documento falhe', async () => {
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
+    handoff.stage({ requestId: 'req-1', accessSecret: 'test', returnUrl: '/agenda' });
+    const fixture = TestBed.createComponent(SigningSession);
+    fixture.detectChanges();
+    http.expectOne('/api/auth/csrf').flush({ token: 't' });
+    const open = http.expectOne('/api/signing/session/open');
+    expect(mode).not.toHaveBeenCalled();
+    open.flush(null);
+    await Promise.resolve();
+    expect(TestBed.inject(Session).signingModeActive()).toBe(true);
+    expect(mode).toHaveBeenCalledWith(true);
+    http.expectOne('/api/signing/session').flush({}, { status: 503, statusText: 'Unavailable' });
+    await fixture.whenStable();
+    expect(mode).toHaveBeenCalledOnce();
+    expect(TestBed.inject(Session).signingModeActive()).toBe(true);
+  });
 
   it('mantém as opções por escolher, anuncia o que falta só ao confirmar e envia quando completo', async () => {
     const fixture = await bootstrapPendingSession();
@@ -239,6 +258,7 @@ describe('SigningSession', () => {
   });
 
   it('transitions to expired state on 410 and cancelled state on 409', async () => {
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
     const expiredFixture = TestBed.createComponent(SigningSession);
     expiredFixture.detectChanges();
     http
@@ -260,9 +280,14 @@ describe('SigningSession', () => {
     await cancelledFixture.whenStable();
     cancelledFixture.detectChanges();
     expect(cancelledFixture.nativeElement.textContent).toContain('cancelado');
+    expect(mode).not.toHaveBeenCalled();
+    expect(TestBed.inject(Session).signingModeActive()).toBe(false);
   });
 
   it('unlocks with PIN and returns to login when staff session is no longer valid', async () => {
+    const session = TestBed.inject(Session);
+    session.signingModeActive.set(true);
+    const mode = vi.spyOn(TestBed.inject(SessionSync), 'broadcastSigningMode');
     const restoreSpy = vi.spyOn(auth, 'restore').mockResolvedValue(false);
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
@@ -300,6 +325,9 @@ describe('SigningSession', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(restoreSpy).toHaveBeenCalled();
+    expect(session.signingModeActive()).toBe(false);
+    expect(mode).toHaveBeenCalledWith(false);
+    expect(mode).toHaveBeenCalledBefore(restoreSpy);
     expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
     fixture.destroy();
   });
@@ -473,6 +501,11 @@ describe('SigningSession', () => {
   });
 
   it('offers issuer vs witness after reload when hasDistinctIssuer is true and supports abandon to /entrar', async () => {
+    const session = TestBed.inject(Session);
+    const sync = TestBed.inject(SessionSync);
+    const mode = vi.spyOn(sync, 'broadcastSigningMode');
+    const logout = vi.spyOn(sync, 'broadcastLogout');
+    session.selectEstablishment('clinic');
     const navSpy = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     const fixture = TestBed.createComponent(SigningSession);
     fixture.detectChanges();
@@ -497,6 +530,8 @@ describe('SigningSession', () => {
     });
     await fixture.whenStable();
     fixture.detectChanges();
+    expect(session.signingModeActive()).toBe(true);
+    expect(mode).toHaveBeenCalledWith(true);
 
     (fixture.componentInstance as unknown as { openUnlockDialog: () => void }).openUnlockDialog();
     fixture.detectChanges();
@@ -519,10 +554,15 @@ describe('SigningSession', () => {
 
     const abandonReq = http.expectOne('/api/signing/session/abandon');
     expect(abandonReq.request.headers.get('X-CSRF-TOKEN')).toBe('csrf-pending');
+    expect(logout).not.toHaveBeenCalled();
     abandonReq.flush(null);
 
     await fixture.whenStable();
     await Promise.resolve();
+    expect(session.signingModeActive()).toBe(false);
+    expect(mode.mock.calls).toEqual([[true], [false]]);
+    expect(session.establishmentId()).toBeNull();
+    expect(logout).toHaveBeenCalledOnce();
     expect(navSpy).toHaveBeenCalledWith(['/entrar'], { replaceUrl: true });
     fixture.destroy();
   });

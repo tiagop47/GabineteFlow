@@ -1,7 +1,9 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { Auth, Session } from '../core/auth';
+import { readScreenLockReturn, saveScreenLockReturn } from '../core/screen-lock-storage';
+import { SessionSync } from '../core/session-sync';
 import { Reauthentication } from './reauthentication';
 
 describe('Reauthentication', () => {
@@ -42,6 +44,20 @@ describe('Reauthentication', () => {
     fixture.detectChanges();
     return fixture;
   }
+
+  it('limpa o bloqueio e avisa os outros separadores mesmo se a saída no servidor falhar', async () => {
+    auth.endServerSession.mockRejectedValueOnce(new HttpErrorResponse({ status: 401 }));
+    saveScreenLockReturn('operador', '/agenda', 'clinic-a');
+    const logout = vi.spyOn(TestBed.inject(SessionSync), 'broadcastLogout');
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const fixture = TestBed.createComponent(Reauthentication);
+    await fixture.componentInstance.signOut();
+    expect(auth.endServerSession).toHaveBeenCalledOnce();
+    expect(auth.clearContext).toHaveBeenCalledOnce();
+    expect(readScreenLockReturn()).toBeNull();
+    expect(logout).toHaveBeenCalledOnce();
+    expect(navigate).toHaveBeenCalledWith(['/entrar']);
+  });
 
   it('mostra erro PT-PT associado ao campo quando a palavra-passe está vazia', () => {
     const fixture = mount();
