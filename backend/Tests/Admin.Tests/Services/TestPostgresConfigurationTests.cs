@@ -44,4 +44,40 @@ public sealed class TestPostgresConfigurationTests
     {
         Assert.Null(TestPostgres.Resolve(null, null));
     }
+
+    [Fact]
+    public void Repository_root_is_discovered_from_a_nested_working_directory()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "gabineteflow-root-" + Guid.NewGuid().ToString("N"));
+        var nested = Path.Combine(root, "backend", "Tests", "bin");
+        Directory.CreateDirectory(nested);
+        File.WriteAllText(Path.Combine(root, "compose.yaml"), "services: {}\n");
+        File.WriteAllText(Path.Combine(root, "GabineteFlow.slnx"), "<Solution />\n");
+        try
+        {
+            Assert.Equal(root, TestPostgres.FindRepositoryRoot(nested));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Repository_root_requires_the_solution_file_next_to_compose()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "gabineteflow-root-" + Guid.NewGuid().ToString("N"));
+        var nested = Path.Combine(root, "backend", "Tests", "bin");
+        Directory.CreateDirectory(nested);
+        File.WriteAllText(Path.Combine(root, "compose.yaml"), "services: {}\n");
+        File.WriteAllText(Path.Combine(root, "backend", "GabineteFlow.slnx"), "<Solution />\n");
+        try
+        {
+            Assert.Null(TestPostgres.FindRepositoryRoot(nested));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

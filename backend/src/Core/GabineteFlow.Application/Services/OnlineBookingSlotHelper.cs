@@ -11,10 +11,10 @@ internal static class OnlineBookingSlotHelper
     ) => (now.AddHours(settings.MinNoticeHours), now.AddDays(settings.MaxDaysAhead));
 
     // Slots are offered on the quarter hour, so the first one after the notice window is not at an odd minute.
+    // Next whole step at or after the instant, preserving the original offset.
     public static DateTimeOffset Align(DateTimeOffset value, int stepMinutes)
     {
-        var minutes = (stepMinutes - value.Minute % stepMinutes) % stepMinutes;
-        return new DateTimeOffset(
+        var floor = new DateTimeOffset(
             value.Year,
             value.Month,
             value.Day,
@@ -22,7 +22,11 @@ internal static class OnlineBookingSlotHelper
             value.Minute,
             0,
             value.Offset
-        ).AddMinutes(minutes);
+        );
+        var minutes = (stepMinutes - floor.Minute % stepMinutes) % stepMinutes;
+        if (minutes == 0 && floor < value)
+            minutes = stepMinutes;
+        return floor.AddMinutes(minutes);
     }
 
     public static (DateTimeOffset Start, DateTimeOffset End) DayBounds(DateOnly day, TimeZoneInfo tz) =>

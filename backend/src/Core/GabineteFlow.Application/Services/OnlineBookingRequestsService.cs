@@ -99,12 +99,18 @@ public sealed class OnlineBookingRequestsService(
         var service = (await booking.ListServicesAsync(clinic, [request.ServiceId], ct)).SingleOrDefault();
         if (service is null || service.EquipmentId != request.EquipmentId)
             return [];
+        var alignedFrom = OnlineBookingSlotHelper
+            .Align(from, OnlineBookingService.StepMinutes)
+            .ToUniversalTime();
+        var toUtc = to.ToUniversalTime();
+        if (toUtc <= alignedFrom)
+            return [];
         var found = await slots.SearchManyAsync(
             clinic,
             [practitioner.Id],
             request.ServiceId,
-            OnlineBookingSlotHelper.Align(from, OnlineBookingService.StepMinutes).ToUniversalTime(),
-            to.ToUniversalTime(),
+            alignedFrom,
+            toUtc,
             OnlineBookingService.StepMinutes,
             ct
         );
