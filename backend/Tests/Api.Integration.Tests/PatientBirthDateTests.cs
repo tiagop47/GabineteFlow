@@ -1,8 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using GabineteFlow.Admin.Core.Persistence;
+using GabineteFlow.Admin.Domain.Entities;
+using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Infrastructure;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -92,6 +100,135 @@ public sealed class PatientBirthDateTests(PostgresFixture fixture) : IClassFixtu
             new { name = "Paciente Véspera", birthDate = "2026-12-28" }
         );
         Assert.Equal(HttpStatusCode.Created, accepted.StatusCode);
+    }
+
+    [PostgresFact]
+    public async Task Update_accepts_an_unchanged_birth_date_shared_across_clinic_time_zones()
+    {
+        // 2026-12-29T00:30Z já é 2026-12-29 em Lisboa mas ainda 2026-12-28 nos Açores: um doente
+        // criado em Lisboa pode ser aberto nos Açores sem que a data inalterada falhe a validação.
+        var fixedNow = new DateTimeOffset(2026, 12, 29, 0, 30, 0, TimeSpan.Zero);
+        var world = await CreateSharedWorld();
+        await using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("Setup:InitializeOnStart", "false");
+            builder.UseSetting("ConnectionStrings:Clinic", fixture.Connection);
+            builder.UseSetting("ConnectionStrings:Admin", fixture.Connection);
+            builder.UseSetting("ConnectionStrings:Entitlements", fixture.Connection);
+            builder.UseSetting(
+                "DataProtection:Path",
+                Path.Combine(Path.GetTempPath(), "gabineteflow-test-keys")
+            );
+            builder.ConfigureTestServices(services =>
+                services.AddSingleton<TimeProvider>(new FixedClock(fixedNow))
+            );
+        });
+        using var lisbon = await LoginClinic(host, world.Lisbon);
+        using var azores = await LoginClinic(host, world.Azores);
+
+        var created = await Send(
+            lisbon,
+            HttpMethod.Post,
+            "/api/patients",
+            new { name = "Paciente partilhado", birthDate = "2026-12-29" }
+        );
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var patient = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = patient.GetProperty("id").GetGuid();
+        Assert.Equal("2026-12-29", patient.GetProperty("birthDate").GetString());
+
+        // Mesma data explicitamente reenviada a partir dos Açores, com uma correção de telefone.
+        var unchanged = await Send(
+            azores,
+            HttpMethod.Put,
+            $"/api/patients/{id}",
+            new
+            {
+                name = "Paciente partilhado",
+                version = 1,
+                phone = "+351912000000",
+                birthDate = "2026-12-29",
+            }
+        );
+        Assert.True(unchanged.StatusCode == HttpStatusCode.OK, await unchanged.Content.ReadAsStringAsync());
+
+        // Uma data realmente diferente continua a ser validada contra o dia local dos Açores.
+        var current = await azores.GetFromJsonAsync<JsonElement>($"/api/patients/{id}");
+        var version = current.GetProperty("version").GetInt32();
+        var future = await Send(
+            azores,
+            HttpMethod.Put,
+            $"/api/patients/{id}",
+            new
+            {
+                name = "Paciente partilhado",
+                version,
+                birthDate = "2026-12-30",
+            }
+        );
+        Assert.Equal(HttpStatusCode.BadRequest, future.StatusCode);
+    }
+
+    private async Task<(Guid Lisbon, Guid Azores)> CreateSharedWorld()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var organization = new Organization(Guid.NewGuid(), "Shared organization", null, null, now);
+        var lisbon = Guid.NewGuid();
+        var azores = Guid.NewGuid();
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var adminId = await db.Users.Where(x => x.UserName == "admin").Select(x => x.Id).SingleAsync();
+            db.Clinics.AddRange(
+                new Clinic(lisbon, "Lisboa", "Europe/Lisbon"),
+                new Clinic(azores, "Açores", "Atlantic/Azores")
+            );
+            db.ClinicOrganizations.AddRange(
+                new ClinicOrganization(lisbon, organization.Id),
+                new ClinicOrganization(azores, organization.Id)
+            );
+            await db.SaveChangesAsync();
+            await using var admin = new AdminDbContext(
+                new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+            );
+            await admin.Database.MigrateAsync();
+            var subscription = new Subscription(
+                Guid.NewGuid(),
+                organization.Id,
+                SubscriptionStatus.Active,
+                now.AddDays(-1),
+                now.AddDays(30),
+                10
+            );
+            admin.AddRange(
+                organization,
+                new Establishment(lisbon, organization.Id, "Lisboa", "Europe/Lisbon", now),
+                new Establishment(azores, organization.Id, "Açores", "Atlantic/Azores", now),
+                subscription,
+                new SubscriptionModule(
+                    Guid.NewGuid(),
+                    subscription.Id,
+                    "Core",
+                    ModuleScope.Organization,
+                    null,
+                    now
+                ),
+                new OrganizationLeader(organization.Id, adminId)
+            );
+            await admin.SaveChangesAsync();
+        }
+        return (lisbon, azores);
+    }
+
+    private async Task<HttpClient> LoginClinic(WebApplicationFactory<Program> host, Guid clinic)
+    {
+        var client = host.CreateClient(
+            new() { BaseAddress = new("https://localhost"), AllowAutoRedirect = false }
+        );
+        client.DefaultRequestHeaders.Add("X-Establishment-Id", clinic.ToString());
+        await Login(client, "admin");
+        return client;
     }
 
     private HttpClient ClockClient(DateTimeOffset now) =>
