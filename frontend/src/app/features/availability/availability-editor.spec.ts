@@ -474,7 +474,7 @@ describe('Horário do profissional', () => {
       const d = new Date(Date.UTC(2030, 0, 1 + i));
       return d.toISOString().slice(0, 10);
     });
-    fixture.componentInstance['closedDates'] = fourHundred;
+    fixture.componentInstance['closedDates'].set(fourHundred);
     dateInput.value = '2035-01-01';
     dateInput.dispatchEvent(new Event('input'));
     fixture.detectChanges();
