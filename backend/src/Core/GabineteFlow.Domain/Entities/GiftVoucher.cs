@@ -156,9 +156,12 @@ public sealed class GiftVoucher : ClinicEntity
             throw new ConflictException("Não é possível anular um vale expirado.");
         }
 
+        var voidedBy = Rules.Text(actor, 450, "Utilizador");
+        var voidReason = Rules.Text(reason, MaxVoidReasonLength, "Motivo");
+
         VoidedAtUtc = at;
-        VoidedBy = Rules.Text(actor, 450, "Utilizador");
-        VoidReason = Rules.Text(reason, MaxVoidReasonLength, "Motivo");
+        VoidedBy = voidedBy;
+        VoidReason = voidReason;
         RemainingAmount = 0;
         Version++;
     }
