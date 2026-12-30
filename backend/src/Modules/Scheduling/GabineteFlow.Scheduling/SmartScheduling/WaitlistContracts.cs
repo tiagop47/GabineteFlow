@@ -45,8 +45,48 @@ public sealed record WaitlistSuggestion(
     DateTimeOffset EndsAt,
     Guid ServiceId,
     Guid PractitionerId,
-    Guid? EquipmentId
+    Guid? EquipmentId,
+    string? PatientEmail = null,
+    WaitlistOfferSummaryView? ActiveOffer = null
 );
+
+public sealed record WaitlistOfferSummaryView(
+    Guid Id,
+    Guid WaitlistEntryId,
+    Guid? VacancyId,
+    Guid ServiceId,
+    string ServiceName,
+    Guid PractitionerId,
+    string PractitionerName,
+    Guid? EquipmentId,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt,
+    string Status,
+    DateTimeOffset CreatedAtUtc,
+    DateTimeOffset ExpiresAtUtc,
+    DateTimeOffset? ClaimedAtUtc,
+    DateTimeOffset? DeclinedAtUtc,
+    Guid? AppointmentId,
+    string EmailDeliveryStatus,
+    DateTimeOffset? EmailSentAtUtc,
+    string? PublicToken
+);
+
+public sealed record CreateWaitlistOfferRequest(
+    Guid VacancyId,
+    int Version,
+    [property: JsonRequired] DateTimeOffset StartsAt,
+    [property: JsonRequired] DateTimeOffset EndsAt,
+    [property: JsonRequired] Guid ServiceId,
+    [property: JsonRequired] Guid PractitionerId,
+    [property: JsonRequired] Guid? EquipmentId,
+    bool SendEmail = true,
+    int? ExpiresInMinutes = null
+)
+{
+    public ApproveWaitlistSuggestion Selection() =>
+        new(VacancyId, Version, StartsAt, EndsAt, ServiceId, PractitionerId, EquipmentId);
+}
 
 public sealed record ApproveWaitlistSuggestion(
     Guid VacancyId,

@@ -1,6 +1,7 @@
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Domain.Security;
 using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.Services;
 using GabineteFlow.Scheduling.SmartScheduling;
@@ -15,9 +16,13 @@ public sealed class SmartSchedulingService(
     IWorkspaceCatalogRepository catalog,
     WaitlistMatcher matcher,
     TimeProvider clock,
-    IOrganizationModules modules
+    IOrganizationModules modules,
+    AppointmentConfirmationOptions signing,
+    IWaitlistOfferNotificationSender notifications
 ) : ISmartSchedulingService
 {
+    private readonly byte[] offerKey = WaitlistOfferToken.DeriveKey(signing.SigningKey);
+
     public async Task<PagedResult<WaitlistEntryView>> ListAsync(Guid clinic, int page, CancellationToken ct)
     {
         await LicensedOrganizationAsync(clinic, ct);
@@ -84,7 +89,166 @@ public sealed class SmartSchedulingService(
     {
         await LicensedOrganizationAsync(clinic, ct);
         var vacancy = await VacancyAsync(clinic, vacancyId, ct);
-        return await MatchAsync(vacancy, ct);
+        var suggestions = await MatchAsync(vacancy, ct);
+        if (suggestions.Count == 0)
+            return suggestions;
+
+        var pending = await repository.ListOffersAsync(clinic, vacancyId, ct, pendingOnly: true);
+        var now = clock.GetUtcNow();
+        var active = pending.Where(x => !x.Offer.HasElapsed(now)).ToLookup(x => x.Offer.WaitlistEntryId);
+        return suggestions
+            .Select(s =>
+            {
+                var current = active[s.EntryId]
+                    .FirstOrDefault(x =>
+                        x.Offer.PractitionerId == s.PractitionerId && x.Offer.StartsAt == s.StartsAt
+                    );
+                return s with { ActiveOffer = current is null ? null : Summary(current, now) };
+            })
+            .ToList();
+    }
+
+    public async Task<IReadOnlyList<WaitlistOfferSummaryView>> ListOffersAsync(
+        Guid clinic,
+        Guid? vacancyId,
+        CancellationToken ct
+    )
+    {
+        await LicensedOrganizationAsync(clinic, ct);
+        var offers = await repository.ListOffersAsync(clinic, vacancyId, ct);
+        var now = clock.GetUtcNow();
+        return offers.Select(x => Summary(x, now)).ToList();
+    }
+
+    public async Task<WaitlistOfferSummaryView> CreateOfferAsync(
+        ClinicContext context,
+        Guid entryId,
+        CreateWaitlistOfferRequest request,
+        CancellationToken ct
+    )
+    {
+        var organization = await LicensedOrganizationAsync(context.ClinicId, ct);
+        var minutes = request.ExpiresInMinutes ?? 120;
+        if (minutes is < 15 or > 1440)
+            throw new DomainException("Indique um prazo entre 15 e 1440 minutos.");
+
+        string? recipient = null;
+        var details = await repository.CreateOfferAsync(
+            context,
+            entryId,
+            request.Version,
+            async (entry, token) =>
+            {
+                var suggestion = await ValidateSuggestionAsync(entry, request.Selection(), token);
+                recipient = suggestion.PatientEmail;
+                var now = clock.GetUtcNow();
+                var deadline = now.AddMinutes(minutes);
+                var expiry = deadline < suggestion.StartsAt ? deadline : suggestion.StartsAt;
+                if (expiry <= now)
+                    throw new ConflictException("Esta oferta de vaga expirou.");
+                return new WaitlistOffer(
+                    context.ClinicId,
+                    organization,
+                    entry.Id,
+                    request.VacancyId,
+                    suggestion.ServiceId,
+                    suggestion.PractitionerId,
+                    suggestion.EquipmentId,
+                    suggestion.StartsAt,
+                    suggestion.EndsAt,
+                    now,
+                    expiry
+                );
+            },
+            ct
+        );
+
+        // The creation transaction has committed. A provider call must never hold a scheduling lock.
+        var summary = Summary(details, clock.GetUtcNow());
+        if (!request.SendEmail || summary.PublicToken is null)
+            return summary;
+
+        Action<WaitlistOffer> record;
+        if (string.IsNullOrWhiteSpace(recipient))
+            record = offer => offer.MarkNoEmail();
+        else
+        {
+            var sent = await SendAsync(
+                new WaitlistOfferEmailNotification(
+                    organization,
+                    context.ClinicId,
+                    details.ClinicName,
+                    recipient,
+                    details.ServiceName,
+                    details.PractitionerName,
+                    summary.StartsAt,
+                    summary.EndsAt,
+                    details.TimeZone,
+                    summary.ExpiresAtUtc,
+                    summary.PublicToken
+                ),
+                ct
+            );
+            var sentAt = clock.GetUtcNow();
+            record = sent ? offer => offer.MarkEmailSent(sentAt) : offer => offer.MarkEmailFailed();
+        }
+
+        var updated = await repository.RecordDeliveryAsync(context.ClinicId, summary.Id, record, ct);
+        return Summary(details with { Offer = updated }, clock.GetUtcNow());
+    }
+
+    public async Task CancelOfferAsync(ClinicContext context, Guid offerId, CancellationToken ct)
+    {
+        await LicensedOrganizationAsync(context.ClinicId, ct);
+        await repository.CancelOfferAsync(context, offerId, ct);
+    }
+
+    private async Task<bool> SendAsync(WaitlistOfferEmailNotification message, CancellationToken ct)
+    {
+        try
+        {
+            return await notifications.SendOfferEmailAsync(message, ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            // Provider exceptions may contain the recipient or bearer URL. Only store the outcome.
+            return false;
+        }
+    }
+
+    private WaitlistOfferSummaryView Summary(WaitlistOfferDetails details, DateTimeOffset now)
+    {
+        var offer = details.Offer;
+        var status = offer.EffectiveStatus(now);
+        return new(
+            offer.Id,
+            offer.WaitlistEntryId,
+            offer.VacancyId,
+            offer.ServiceId,
+            details.ServiceName,
+            offer.PractitionerId,
+            details.PractitionerName,
+            offer.EquipmentId,
+            offer.StartsAt,
+            offer.EndsAt,
+            status,
+            offer.CreatedAtUtc,
+            offer.ExpiresAtUtc,
+            offer.ClaimedAtUtc,
+            offer.DeclinedAtUtc,
+            offer.AppointmentId,
+            offer.EmailDeliveryStatus,
+            offer.EmailSentAtUtc,
+            status == "Pending"
+                ? WaitlistOfferToken.Create(
+                    offer.ClinicId,
+                    offer.Id,
+                    offer.StartsAt,
+                    offer.ExpiresAtUtc,
+                    offerKey
+                )
+                : null
+        );
     }
 
     public async Task<CreatedAppointment> ApproveAsync(
@@ -117,17 +281,7 @@ public sealed class SmartSchedulingService(
         CancellationToken ct
     )
     {
-        var vacancy = await VacancyAsync(context.ClinicId, request.VacancyId, ct);
-        var suggestion =
-            (await MatchAsync(vacancy, ct)).SingleOrDefault(s => s.EntryId == entry.Id)
-            ?? throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
-        request.EnsureMatches(
-            suggestion.StartsAt,
-            suggestion.EndsAt,
-            suggestion.ServiceId,
-            suggestion.PractitionerId,
-            suggestion.EquipmentId
-        );
+        var suggestion = await ValidateSuggestionAsync(entry, request, ct);
         CreatedAppointment result;
         try
         {
@@ -136,7 +290,7 @@ public sealed class SmartSchedulingService(
                 new ScheduleAppointment(
                     entry.PatientId,
                     entry.ServiceId,
-                    vacancy.PractitionerId,
+                    suggestion.PractitionerId,
                     suggestion.StartsAt.ToString("O")
                 ),
                 $"waitlist:{entry.Id}",
@@ -159,6 +313,26 @@ public sealed class SmartSchedulingService(
             equipmentId
         );
         return result;
+    }
+
+    private async Task<WaitlistSuggestion> ValidateSuggestionAsync(
+        WaitlistEntry entry,
+        ApproveWaitlistSuggestion request,
+        CancellationToken ct
+    )
+    {
+        var vacancy = await VacancyAsync(entry.ClinicId, request.VacancyId, ct);
+        var suggestion =
+            (await MatchAsync(vacancy, ct)).SingleOrDefault(s => s.EntryId == entry.Id)
+            ?? throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
+        request.EnsureMatches(
+            suggestion.StartsAt,
+            suggestion.EndsAt,
+            suggestion.ServiceId,
+            suggestion.PractitionerId,
+            suggestion.EquipmentId
+        );
+        return suggestion;
     }
 
     private async Task<Guid[]> ActivePractitionersAsync(Guid clinic, CancellationToken ct)
@@ -215,7 +389,8 @@ public sealed class SmartSchedulingService(
                     match.EndsAt,
                     vacancy.ServiceId,
                     vacancy.PractitionerId,
-                    candidate.EquipmentId
+                    candidate.EquipmentId,
+                    candidate.Email
                 )
             );
         }
