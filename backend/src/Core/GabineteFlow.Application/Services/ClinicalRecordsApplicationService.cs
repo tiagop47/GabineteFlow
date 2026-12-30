@@ -18,9 +18,6 @@ public sealed class ClinicalRecordsApplicationService(
     TimeProvider clock
 )
 {
-    public ClinicalRecordsApplicationService(IClinicRepository store, TimeProvider clock)
-        : this(store, store, store, clock) { }
-
     public Task<AppointmentView> AuthorizeClinicalAccessAsync(
         ClinicContext context,
         Guid id,

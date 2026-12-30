@@ -41,19 +41,8 @@ public sealed class ApiArchitectureTests
     }
 
     [Fact]
-    public void Migrated_online_booking_services_do_not_inject_composite_repositories()
+    public void Application_services_do_not_inject_composite_repositories()
     {
-        // Every public service in GabineteFlow.Application.Services must depend on segregated
-        // contracts only. ClinicApplication, CashRegisterApplicationService and
-        // ClinicalRecordsApplicationService still expose a compatibility constructor taking the
-        // composite IClinicRepository; that is the exact allowlist — IOnlineBookingRepository has
-        // no allowlist left.
-        var clinicRepositoryAllowlist = new[]
-        {
-            typeof(GabineteFlow.Application.Services.ClinicApplication),
-            typeof(GabineteFlow.Application.Services.CashRegisterApplicationService),
-            typeof(GabineteFlow.Application.Services.ClinicalRecordsApplicationService),
-        };
         var services = typeof(GabineteFlow.Application.Services.OnlineBookingService)
             .Assembly.GetTypes()
             .Where(t =>
@@ -66,8 +55,10 @@ public sealed class ApiArchitectureTests
                 parameter.ParameterType == typeof(IOnlineBookingRepository),
                 $"{service.Name}: {parameter.ParameterType.Name}"
             );
-            if (parameter.ParameterType == typeof(IClinicRepository))
-                Assert.Contains(service, clinicRepositoryAllowlist);
+            Assert.False(
+                parameter.ParameterType == typeof(IClinicRepository),
+                $"{service.Name}: {parameter.ParameterType.Name}"
+            );
         }
     }
 
