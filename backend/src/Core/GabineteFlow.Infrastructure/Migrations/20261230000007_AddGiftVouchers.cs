@@ -11,6 +11,13 @@ namespace GabineteFlow.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<bool>(
+                name: "AnySubmissionStarted",
+                schema: "communications",
+                table: "outbox_messages",
+                type: "boolean",
+                nullable: true);
+
             migrationBuilder.AddColumn<Guid>(
                 name: "GiftVoucherId",
                 table: "CashMovements",
@@ -38,6 +45,7 @@ namespace GabineteFlow.Infrastructure.Migrations
                     VoidReason = table.Column<string>(type: "character varying(300)", maxLength: 300, nullable: true),
                     IdempotencyKey = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
                     Version = table.Column<int>(type: "integer", nullable: false),
+                    OrganizationId = table.Column<Guid>(type: "uuid", nullable: false),
                     ClinicId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
                 constraints: table =>
@@ -49,10 +57,22 @@ namespace GabineteFlow.Infrastructure.Migrations
                     table.CheckConstraint("gift_voucher_remaining", "\"RemainingAmount\" >= 0");
                     table.CheckConstraint("gift_voucher_remaining_within_initial", "\"RemainingAmount\" <= \"InitialAmount\"");
                     table.ForeignKey(
+                        name: "FK_GiftVouchers_ClinicOrganizations_OrganizationId_ClinicId",
+                        columns: x => new { x.OrganizationId, x.ClinicId },
+                        principalTable: "ClinicOrganizations",
+                        principalColumns: new[] { "OrganizationId", "ClinicId" },
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
                         name: "FK_GiftVouchers_Clinics_ClinicId",
                         column: x => x.ClinicId,
                         principalTable: "Clinics",
                         principalColumn: "Id",
+                        onDelete: ReferentialAction.Restrict);
+                    table.ForeignKey(
+                        name: "FK_GiftVouchers_Patients_OrganizationId_PatientId",
+                        columns: x => new { x.OrganizationId, x.PatientId },
+                        principalTable: "Patients",
+                        principalColumns: new[] { "OrganizationId", "Id" },
                         onDelete: ReferentialAction.Restrict);
                 });
 
@@ -65,10 +85,11 @@ namespace GabineteFlow.Infrastructure.Migrations
                     Kind = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                     Delta = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false),
                     BalanceAfter = table.Column<decimal>(type: "numeric(10,2)", precision: 10, scale: 2, nullable: false),
-                    IdempotencyKey = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    IdempotencyKey = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
                     Reference = table.Column<string>(type: "character varying(120)", maxLength: 120, nullable: true),
                     ActorId = table.Column<string>(type: "character varying(450)", maxLength: 450, nullable: false),
                     OccurredAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    OrganizationId = table.Column<Guid>(type: "uuid", nullable: false),
                     ClinicId = table.Column<Guid>(type: "uuid", nullable: false)
                 },
                 constraints: table =>
@@ -78,6 +99,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                     table.CheckConstraint("gift_voucher_ledger_balance", "\"BalanceAfter\" >= 0");
                     table.CheckConstraint("gift_voucher_ledger_delta", "\"Delta\" <> 0");
                     table.CheckConstraint("gift_voucher_ledger_kind", "\"Kind\" IN ('Issue','Redeem','Void')");
+                    table.ForeignKey(
+                        name: "FK_GiftVoucherLedgerEntries_ClinicOrganizations_OrganizationId~",
+                        columns: x => new { x.OrganizationId, x.ClinicId },
+                        principalTable: "ClinicOrganizations",
+                        principalColumns: new[] { "OrganizationId", "ClinicId" },
+                        onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_GiftVoucherLedgerEntries_Clinics_ClinicId",
                         column: x => x.ClinicId,
@@ -101,12 +128,25 @@ namespace GabineteFlow.Infrastructure.Migrations
                 name: "IX_GiftVoucherLedgerEntries_ClinicId_IdempotencyKey",
                 table: "GiftVoucherLedgerEntries",
                 columns: new[] { "ClinicId", "IdempotencyKey" },
-                unique: true);
+                unique: true,
+                filter: "\"IdempotencyKey\" IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "IX_GiftVoucherLedgerEntries_ClinicId_VoucherId",
                 table: "GiftVoucherLedgerEntries",
                 columns: new[] { "ClinicId", "VoucherId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_GiftVoucherLedgerEntries_OrganizationId_ClinicId",
+                table: "GiftVoucherLedgerEntries",
+                columns: new[] { "OrganizationId", "ClinicId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_GiftVoucherLedgerEntries_VoidVoucher",
+                table: "GiftVoucherLedgerEntries",
+                columns: new[] { "ClinicId", "VoucherId" },
+                unique: true,
+                filter: "\"Kind\" = 'Void'");
 
             migrationBuilder.CreateIndex(
                 name: "IX_GiftVouchers_ClinicId_Code",
@@ -124,6 +164,16 @@ namespace GabineteFlow.Infrastructure.Migrations
                 name: "IX_GiftVouchers_ClinicId_PatientId",
                 table: "GiftVouchers",
                 columns: new[] { "ClinicId", "PatientId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_GiftVouchers_OrganizationId_ClinicId",
+                table: "GiftVouchers",
+                columns: new[] { "OrganizationId", "ClinicId" });
+
+            migrationBuilder.CreateIndex(
+                name: "IX_GiftVouchers_OrganizationId_PatientId",
+                table: "GiftVouchers",
+                columns: new[] { "OrganizationId", "PatientId" });
 
             migrationBuilder.AddForeignKey(
                 name: "FK_CashMovements_GiftVouchers_ClinicId_GiftVoucherId",
@@ -150,6 +200,11 @@ namespace GabineteFlow.Infrastructure.Migrations
             migrationBuilder.DropIndex(
                 name: "IX_CashMovements_ClinicId_GiftVoucherId",
                 table: "CashMovements");
+
+            migrationBuilder.DropColumn(
+                name: "AnySubmissionStarted",
+                schema: "communications",
+                table: "outbox_messages");
 
             migrationBuilder.DropColumn(
                 name: "GiftVoucherId",

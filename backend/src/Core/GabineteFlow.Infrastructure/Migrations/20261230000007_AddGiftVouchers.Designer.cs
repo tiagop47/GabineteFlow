@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace GabineteFlow.Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261229234725_AddGiftVouchers")]
+    [Migration("20261230000007_AddGiftVouchers")]
     partial class AddGiftVouchers
     {
         /// <inheritdoc />
@@ -1659,6 +1659,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("PatientId")
                         .HasColumnType("uuid");
 
@@ -1700,6 +1703,10 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.HasIndex("ClinicId", "PatientId");
 
+                    b.HasIndex("OrganizationId", "ClinicId");
+
+                    b.HasIndex("OrganizationId", "PatientId");
+
                     b.ToTable("GiftVouchers", t =>
                         {
                             t.HasCheckConstraint("gift_voucher_amount", "\"InitialAmount\" > 0 AND \"InitialAmount\" <= 10000.00");
@@ -1735,7 +1742,6 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasColumnType("numeric(10,2)");
 
                     b.Property<string>("IdempotencyKey")
-                        .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
@@ -1746,6 +1752,9 @@ namespace GabineteFlow.Infrastructure.Migrations
 
                     b.Property<DateTimeOffset>("OccurredAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("Reference")
                         .HasMaxLength(120)
@@ -1759,9 +1768,16 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasAlternateKey("ClinicId", "Id");
 
                     b.HasIndex("ClinicId", "IdempotencyKey")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
 
                     b.HasIndex("ClinicId", "VoucherId");
+
+                    b.HasIndex("OrganizationId", "ClinicId");
+
+                    b.HasIndex(new[] { "ClinicId", "VoucherId" }, "IX_GiftVoucherLedgerEntries_VoidVoucher")
+                        .IsUnique()
+                        .HasFilter("\"Kind\" = 'Void'");
 
                     b.ToTable("GiftVoucherLedgerEntries", t =>
                         {
@@ -4057,6 +4073,19 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasForeignKey("ClinicId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.ClinicOrganization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ClinicId")
+                        .HasPrincipalKey("OrganizationId", "ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "PatientId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucherLedgerEntry", b =>
@@ -4071,6 +4100,13 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("ClinicId", "VoucherId")
                         .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.ClinicOrganization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ClinicId")
+                        .HasPrincipalKey("OrganizationId", "ClinicId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
