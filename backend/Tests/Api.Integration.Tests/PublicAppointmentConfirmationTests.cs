@@ -13,7 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
-public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
+public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture)
+    : IClassFixture<PostgresFixture>
 {
     private const string Root = "/api/public/appointments/confirm/";
     private const string Confirm = "/confirm";
@@ -36,8 +37,17 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
         Assert.Equal(
             new[]
             {
-                "clinicName", "serviceName", "startsAt", "endsAt", "timeZone", "status", "canConfirm",
-                "canRequestReschedule", "rescheduleRequested", "rescheduleRequestedAt", "rescheduleRequestNote",
+                "clinicName",
+                "serviceName",
+                "startsAt",
+                "endsAt",
+                "timeZone",
+                "status",
+                "canConfirm",
+                "canRequestReschedule",
+                "rescheduleRequested",
+                "rescheduleRequestedAt",
+                "rescheduleRequestNote",
             }.Order(),
             json.EnumerateObject().Select(x => x.Name).Order()
         );
@@ -67,13 +77,15 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
         var token = Sign(appointment);
         var tampered = token[..^1] + (token[^1] == 'A' ? "B" : "A");
         using var visitor = fixture.Client();
-        foreach (var invalid in new[]
-        {
-            "invalid",
-            tampered,
-            Sign(appointment, clinicId: Guid.NewGuid()),
-            Sign(appointment, appointmentId: Guid.NewGuid()),
-        })
+        foreach (
+            var invalid in new[]
+            {
+                "invalid",
+                tampered,
+                Sign(appointment, clinicId: Guid.NewGuid()),
+                Sign(appointment, appointmentId: Guid.NewGuid()),
+            }
+        )
         {
             using var response = await visitor.GetAsync(Root + invalid);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
@@ -90,8 +102,8 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
         await using (var scope = fixture.Factory.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var current = await db.Appointments.SingleAsync(
-                a => a.ClinicId == fixture.ClinicId && a.Id == appointment.Id
+            var current = await db.Appointments.SingleAsync(a =>
+                a.ClinicId == fixture.ClinicId && a.Id == appointment.Id
             );
             current.Reschedule(current.StartsAt.AddDays(1), 30);
             await db.SaveChangesAsync();
@@ -220,7 +232,10 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
         Assert.Equal("Scheduled", details.GetProperty("status").GetString());
         Assert.Equal(2, details.GetProperty("version").GetInt32());
         Assert.Equal(note, details.GetProperty("rescheduleRequestNote").GetString());
-        Assert.Equal(same.RescheduleRequestedAt, details.GetProperty("rescheduleRequestedAt").GetDateTimeOffset());
+        Assert.Equal(
+            same.RescheduleRequestedAt,
+            details.GetProperty("rescheduleRequestedAt").GetDateTimeOffset()
+        );
         await AssertAuditsAsync(appointment.Id, "Appointment.RescheduleRequestedByClient");
 
         using var update = await PostAsync(visitor, token, Request, body: new { note = "Mais tarde" });
@@ -246,7 +261,12 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
         var appointment = await SeedAsync(AppointmentStatus.Confirmed);
         var token = Sign(appointment);
         using var visitor = fixture.Client();
-        using var tooLong = await PostAsync(visitor, token, Request, body: new { note = new string('x', 301) });
+        using var tooLong = await PostAsync(
+            visitor,
+            token,
+            Request,
+            body: new { note = new string('x', 301) }
+        );
         Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
         using var empty = await PostAsync(visitor, token, Request);
         var requested = await ReadActionAsync(empty, false);
@@ -300,8 +320,8 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var clinic = fixture.ClinicId;
-        var organization = await db.ClinicOrganizations
-            .Where(c => c.ClinicId == clinic)
+        var organization = await db
+            .ClinicOrganizations.Where(c => c.ClinicId == clinic)
             .Select(c => c.OrganizationId)
             .SingleAsync();
         var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
@@ -352,8 +372,7 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
         string action,
         string? key = null,
         object? body = null
-    ) =>
-        OnlineBookingTests.Send(client, HttpMethod.Post, Root + token + action, body, key);
+    ) => OnlineBookingTests.Send(client, HttpMethod.Post, Root + token + action, body, key);
 
     private static async Task<PublicAppointmentConfirmationView> ReadActionAsync(
         HttpResponseMessage response,
@@ -361,7 +380,10 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
     )
     {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal(replayed ? "true" : "false", Assert.Single(response.Headers.GetValues("Idempotency-Replayed")));
+        Assert.Equal(
+            replayed ? "true" : "false",
+            Assert.Single(response.Headers.GetValues("Idempotency-Replayed"))
+        );
         var result = await response.Content.ReadFromJsonAsync<PublicAppointmentConfirmationActionResponse>();
         Assert.Equal(replayed, result!.AlreadyApplied);
         return result.Appointment;
@@ -371,9 +393,12 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture) 
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        var actions = await db.AuditEntries.AsNoTracking()
+        var actions = await db
+            .AuditEntries.AsNoTracking()
             .Where(a =>
-                a.ClinicId == fixture.ClinicId && a.ResourceId == appointmentId && a.ActorId == "public-client"
+                a.ClinicId == fixture.ClinicId
+                && a.ResourceId == appointmentId
+                && a.ActorId == "public-client"
             )
             .Select(a => a.Action)
             .ToListAsync();

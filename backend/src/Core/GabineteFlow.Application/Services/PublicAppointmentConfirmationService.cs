@@ -122,11 +122,17 @@ public sealed class PublicAppointmentConfirmationService(
     {
         if (appointment.ClinicId != payload.ClinicId || appointment.Id != payload.AppointmentId)
             throw new NotFoundException();
-        if (now > payload.ExpiresAt || appointment.StartsAt.ToUnixTimeSeconds() != payload.StartsAtUnixSeconds)
+        if (
+            now > payload.ExpiresAt
+            || appointment.StartsAt.ToUnixTimeSeconds() != payload.StartsAtUnixSeconds
+        )
             throw new GoneException("A ligação de confirmação expirou ou o horário foi alterado.");
     }
 
-    private static PublicAppointmentConfirmationView View(AppointmentConfirmationTarget target, DateTimeOffset now)
+    private static PublicAppointmentConfirmationView View(
+        AppointmentConfirmationTarget target,
+        DateTimeOffset now
+    )
     {
         var appointment = target.Appointment;
         var zone = TimeZoneInfo.FindSystemTimeZoneById(target.TimeZone);

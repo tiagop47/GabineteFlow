@@ -61,8 +61,16 @@ public sealed class AppointmentConfirmationTokenTests
     public void Malformed_wrong_key_and_tampered_tokens_fail_closed()
     {
         var key = RandomNumberGenerator.GetBytes(32);
-        var token = AppointmentConfirmationToken.Create(Guid.NewGuid(), Guid.NewGuid(), Now, Now.AddHours(2), key);
-        Assert.False(AppointmentConfirmationToken.TryValidate(token, RandomNumberGenerator.GetBytes(32), out _));
+        var token = AppointmentConfirmationToken.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Now,
+            Now.AddHours(2),
+            key
+        );
+        Assert.False(
+            AppointmentConfirmationToken.TryValidate(token, RandomNumberGenerator.GetBytes(32), out _)
+        );
         Assert.False(AppointmentConfirmationToken.TryValidate(token, [], out _));
         foreach (var malformed in new[] { "", token[..^1], token + "=", new string('!', token.Length) })
             Assert.False(AppointmentConfirmationToken.TryValidate(malformed, key, out _));
@@ -71,7 +79,9 @@ public sealed class AppointmentConfirmationTokenTests
         {
             var bytes = Base64Url.DecodeFromChars(token);
             bytes[offset] ^= 1;
-            Assert.False(AppointmentConfirmationToken.TryValidate(Base64Url.EncodeToString(bytes), key, out _));
+            Assert.False(
+                AppointmentConfirmationToken.TryValidate(Base64Url.EncodeToString(bytes), key, out _)
+            );
         }
     }
 

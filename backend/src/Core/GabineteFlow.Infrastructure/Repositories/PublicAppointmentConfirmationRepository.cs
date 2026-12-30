@@ -34,13 +34,16 @@ public sealed class PublicAppointmentConfirmationRepository(ApplicationDbContext
         var target = await LoadAsync(clinicId, appointmentId, forUpdate: true, ct);
         var previous = request is null
             ? null
-            : await db.IdempotencyRecords.AsNoTracking().SingleOrDefaultAsync(
-                x => x.ClinicId == clinicId
-                    && x.AppointmentId == appointmentId
-                    && x.ActorId == request.ActorId
-                    && x.Key == request.Key,
-                ct
-            );
+            : await db
+                .IdempotencyRecords.AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x =>
+                        x.ClinicId == clinicId
+                        && x.AppointmentId == appointmentId
+                        && x.ActorId == request.ActorId
+                        && x.Key == request.Key,
+                    ct
+                );
 
         var audit = apply(target.Appointment, previous);
         if (audit is not null)
@@ -65,12 +68,16 @@ public sealed class PublicAppointmentConfirmationRepository(ApplicationDbContext
         await AdminEstablishmentStatusReader.RequireActiveAsync(db, clinicId, ct);
         var query = db.Appointments.Where(a => a.ClinicId == clinicId && a.Id == appointmentId);
         // Serialize public retries before looking up the key or inspecting the current status.
-        var appointment = await (forUpdate ? query.ForUpdate() : query.AsNoTracking()).SingleOrDefaultAsync(ct)
+        var appointment =
+            await (forUpdate ? query.ForUpdate() : query.AsNoTracking()).SingleOrDefaultAsync(ct)
             ?? throw new NotFoundException();
-        var clinic = await db.Clinics.AsNoTracking()
-            .Where(c => c.Id == clinicId)
-            .Select(c => new { c.Name, c.TimeZone })
-            .SingleOrDefaultAsync(ct) ?? throw new NotFoundException();
+        var clinic =
+            await db
+                .Clinics.AsNoTracking()
+                .Where(c => c.Id == clinicId)
+                .Select(c => new { c.Name, c.TimeZone })
+                .SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException();
         return new(appointment, clinic.Name, clinic.TimeZone);
     }
 }
