@@ -156,7 +156,7 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture)
     }
 
     [PostgresFact]
-    public async Task Confirmation_commits_one_audit_and_replays_with_or_without_a_key()
+    public async Task Confirmation_commits_one_audit_and_only_stored_replays_set_the_header_to_true()
     {
         var appointment = await SeedAsync();
         using var visitor = fixture.Client();
@@ -169,9 +169,14 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture)
         Assert.True(confirmed.CanRequestReschedule);
 
         using var replayed = await PostAsync(visitor, token, Confirm, key);
-        Assert.Equal(confirmed, await ReadActionAsync(replayed, true));
+        Assert.Equal(confirmed, await ReadActionAsync(replayed, true, replayed: true));
         using var repeated = await PostAsync(visitor, token, Confirm);
         Assert.Equal(confirmed, await ReadActionAsync(repeated, true));
+        var newKey = Guid.NewGuid().ToString();
+        using var firstNoOp = await PostAsync(visitor, token, Confirm, newKey);
+        Assert.Equal(confirmed, await ReadActionAsync(firstNoOp, true));
+        using var replayedNoOp = await PostAsync(visitor, token, Confirm, newKey);
+        Assert.Equal(confirmed, await ReadActionAsync(replayedNoOp, true, replayed: true));
         await AssertAuditsAsync(appointment.Id, "Appointment.ConfirmedByClient");
         using var staff = await LoginAsync();
         var details = await StaffViewAsync(staff, appointment.Id);
@@ -241,7 +246,7 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture)
         using var update = await PostAsync(visitor, token, Request, body: new { note = "Mais tarde" });
         await ReadActionAsync(update, false);
         using var replay = await PostAsync(visitor, token, Request, key, new { note });
-        await ReadActionAsync(replay, true);
+        await ReadActionAsync(replay, true, replayed: true);
         var current = await StaffViewAsync(staff, appointment.Id);
         Assert.Equal("Mais tarde", current.GetProperty("rescheduleRequestNote").GetString());
         Assert.Equal(3, current.GetProperty("version").GetInt32());
@@ -376,7 +381,8 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture)
 
     private static async Task<PublicAppointmentConfirmationView> ReadActionAsync(
         HttpResponseMessage response,
-        bool replayed
+        bool alreadyApplied,
+        bool replayed = false
     )
     {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
@@ -385,7 +391,7 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture)
             Assert.Single(response.Headers.GetValues("Idempotency-Replayed"))
         );
         var result = await response.Content.ReadFromJsonAsync<PublicAppointmentConfirmationActionResponse>();
-        Assert.Equal(replayed, result!.AlreadyApplied);
+        Assert.Equal(alreadyApplied, result!.AlreadyApplied);
         return result.Appointment;
     }
 
