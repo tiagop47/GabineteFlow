@@ -137,10 +137,7 @@ public sealed partial class CommunicationsDispatchTests
         Assert.Single(sms.Sent);
         var ledger = await inner.LedgerAsync(organization, 500, default);
         var messageId = sms.Sent[0].MessageId;
-        var settle = Assert.Single(
-            ledger,
-            x => x.Kind == SmsLedgerKind.Settle && x.MessageId == messageId
-        );
+        var settle = Assert.Single(ledger, x => x.Kind == SmsLedgerKind.Settle && x.MessageId == messageId);
         Assert.Equal(2, settle.Amount);
 
         // A further reconciliation is a no-op: the settlement is idempotent.
@@ -148,8 +145,9 @@ public sealed partial class CommunicationsDispatchTests
         Assert.Equal(before - 1, await inner.BalanceAsync(organization, default));
         Assert.Equal(
             1,
-            (await inner.LedgerAsync(organization, 500, default))
-                .Count(x => x.Kind == SmsLedgerKind.Settle && x.MessageId == messageId)
+            (await inner.LedgerAsync(organization, 500, default)).Count(x =>
+                x.Kind == SmsLedgerKind.Settle && x.MessageId == messageId
+            )
         );
     }
 
@@ -187,18 +185,14 @@ public sealed partial class CommunicationsDispatchTests
             return inner.ListPendingRefundsAsync(db, batchSize, ct);
         }
 
-        public Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>>
-            ListPendingSettlementsAsync(DbContext db, int batchSize, CancellationToken ct)
+        public Task<
+            IReadOnlyList<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>
+        > ListPendingSettlementsAsync(DbContext db, int batchSize, CancellationToken ct)
         {
             return inner.ListPendingSettlementsAsync(db, batchSize, ct);
         }
 
-        public Task SettleAsync(
-            Guid organizationId,
-            Guid messageId,
-            int? creditsSpent,
-            CancellationToken ct
-        )
+        public Task SettleAsync(Guid organizationId, Guid messageId, int? creditsSpent, CancellationToken ct)
         {
             if (remaining-- > 0)
             {
