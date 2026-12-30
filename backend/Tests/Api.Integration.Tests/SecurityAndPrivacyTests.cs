@@ -354,6 +354,14 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
                 Guid.NewGuid().ToString()
             )
         );
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var appointment = await db.Appointments.SingleAsync(x => x.Id == appointmentId);
+            Assert.True(appointment.RequestRescheduleByClient("Outro dia", appointment.StartsAt.AddDays(-1)));
+            await db.SaveChangesAsync();
+        }
+
         var before = await client.GetFromJsonAsync<JsonElement>(
             $"/api/appointments/{appointmentId}?enrichXd=true"
         );
@@ -387,6 +395,9 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         await using var verification = fixture.Factory.Services.CreateAsyncScope();
         var stored = verification.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.True((await stored.Patients.AsNoTracking().SingleAsync(x => x.Id == patientId)).IsAnonymized);
+        var erasedAppointment = await stored.Appointments.AsNoTracking().SingleAsync(x => x.Id == appointmentId);
+        Assert.Null(erasedAppointment.RescheduleRequestNote);
+        Assert.Null(erasedAppointment.RescheduleRequestedAtUtc);
         Assert.Equal(0, await stored.CustomerReferences.CountAsync(x => x.PatientId == patientId));
         Assert.Equal(1, await stored.CustomerReferences.CountAsync(x => x.PatientId == otherPatient));
 

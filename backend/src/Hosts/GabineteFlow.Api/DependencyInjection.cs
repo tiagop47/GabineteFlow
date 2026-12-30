@@ -84,6 +84,7 @@ public static class DependencyInjection
                     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                     .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Fatal)
                     .Enrich.FromLogContext()
+                    .Enrich.With(new ConfirmationPathRedactor())
                     .WriteTo.Console(new JsonFormatter())
         );
     }
@@ -689,7 +690,13 @@ public static class DependencyInjection
         );
         // Public child routes and isolated tablet signing share the frontend public-route boundary.
         foreach (
-            var pattern in new[] { "/assinar/{**path}", "/g/{slug}/{**path}", "/marcar/{slug}/{**path}" }
+            var pattern in new[]
+            {
+                "/assinar/{**path}",
+                "/g/{slug}/{**path}",
+                "/marcar/{slug}/{**path}",
+                "/confirmar/{**path}",
+            }
         )
         {
             app.MapMethods(

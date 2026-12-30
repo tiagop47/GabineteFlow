@@ -1,7 +1,9 @@
 using System.Data;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Domain;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Domain.Security;
 using GabineteFlow.Persistence.Postgres;
 using GabineteFlow.Scheduling;
 using GabineteFlow.Scheduling.Abstractions;
@@ -9,8 +11,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAccessor? caller = null)
-    : ITeamAgendaReader
+public sealed class TeamAgendaReader(
+    ApplicationDbContext db,
+    ICallerContextAccessor? caller = null,
+    AppointmentConfirmationOptions? confirmation = null,
+    TimeProvider? clock = null
+) : ITeamAgendaReader
 {
     public async Task<TeamAgenda> ReadAsync(
         Guid clinic,
@@ -62,6 +68,8 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
                 appointment.Attendance,
                 appointment.Origin,
                 appointment.PendingApproval,
+                appointment.RescheduleRequestedAtUtc,
+                appointment.RescheduleRequestNote,
             })
             .Take(5001)
             .ToListAsync(ct);
@@ -88,6 +96,7 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
                 })
                 .ToDictionaryAsync(x => (x.OrganizationId, x.Id), ct);
 
+            var now = (clock ?? TimeProvider.System).GetUtcNow();
             foreach (var appointment in appointments)
             {
                 if (
@@ -99,6 +108,20 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
                 {
                     continue;
                 }
+
+                var token =
+                    confirmation is not null
+                    && !appointment.PendingApproval
+                    && appointment.Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed
+                    && appointment.StartsAt > now
+                        ? AppointmentConfirmationToken.Create(
+                            clinic,
+                            appointment.Id,
+                            appointment.StartsAt,
+                            AppointmentConfirmationToken.DefaultExpiry(appointment.StartsAt, appointment.EndsAt),
+                            confirmation.SigningKey
+                        )
+                        : null;
 
                 items.Add(
                     new TeamAgendaItem(
@@ -116,7 +139,10 @@ public sealed class TeamAgendaReader(ApplicationDbContext db, ICallerContextAcce
                         appointment.Version,
                         appointment.Attendance,
                         appointment.Origin,
-                        appointment.PendingApproval
+                        appointment.PendingApproval,
+                        appointment.RescheduleRequestedAtUtc,
+                        appointment.RescheduleRequestNote,
+                        token
                     )
                 );
             }
