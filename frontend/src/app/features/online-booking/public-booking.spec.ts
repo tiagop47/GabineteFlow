@@ -1496,6 +1496,77 @@ describe('Marcação online para o cliente', () => {
     expect(document.activeElement).toBe(heading);
   });
 
+  it('mantém o cliente no passo do horário quando a vaga retomada já não é oferecida', async () => {
+    const day = addDays(today('UTC'), 2);
+    const startsAt = `${day}T09:00:00Z`;
+    const resumeSlot: PublicSlot = {
+      practitionerId: 'ana',
+      practitionerName: 'Ana',
+      startsAt,
+      endsAt: `${day}T09:30:00Z`,
+    };
+    api.page.mockReturnValue(
+      of({
+        clinicName: 'Gabinete',
+        timeZone: 'UTC',
+        intro: null,
+        privacyNotice: null,
+        minNoticeHours: 0,
+        maxDaysAhead: 3650,
+        services: [{ id: 'service', name: 'Avaliação', durationMinutes: 30 }],
+        practitioners: [{ id: 'ana', name: 'Ana' }],
+      }),
+    );
+    api.slots.mockReturnValue(
+      of([{ ...resumeSlot, startsAt: `${day}T10:00:00Z`, endsAt: `${day}T10:30:00Z` }]),
+    );
+    const resume = encodeBookingResume({
+      serviceId: 'service',
+      practitionerId: 'ana',
+      visitDate: day,
+      selectedStartInstant: startsAt,
+    })!;
+    fixture.destroy();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('retomar', resume);
+    fixture.detectChanges();
+    await settle();
+    TestBed.inject(HttpTestingController)
+      .expectOne('/api/patient-portal/session/gabinete')
+      .flush({ token: 'portal-csrf' });
+    await settle();
+
+    expect(api.slots).toHaveBeenCalledWith('gabinete', 'service', day, 'ana');
+    expect(fixture.componentInstance['step']()).toBe(1);
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Horário');
+    expect(text()).toContain('O horário que tinha escolhido já não está disponível');
+    expect(fixture.componentInstance['chosen']()).toBeNull();
+  });
+
+  it('descarta um ?retomar= que aponta para um serviço que já não existe', async () => {
+    const day = addDays(today('UTC'), 2);
+    const resume = encodeBookingResume({
+      serviceId: 'servico-que-saiu',
+      practitionerId: 'ana',
+      visitDate: day,
+      selectedStartInstant: `${day}T09:00:00Z`,
+    })!;
+    fixture.destroy();
+    fixture = TestBed.createComponent(PublicBooking);
+    fixture.componentRef.setInput('slug', 'gabinete');
+    fixture.componentRef.setInput('retomar', resume);
+    fixture.detectChanges();
+    await settle();
+
+    const http = TestBed.inject(HttpTestingController);
+    http.expectNone('/api/patient-portal/session/gabinete');
+    expect(api.slots).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('#step-title')?.textContent).toContain('Serviço');
+    expect(text()).toContain('O pedido anterior já não está disponível');
+    expect(sessionStorage.getItem('gabineteflow.booking-draft.gabinete')).toBeNull();
+  });
+
   it('renders seven equal-column day chips across at most two mobile rows and one desktop row without stretching the last chip', async () => {
     api.slots.mockReturnValue(of([]));
     click('Avaliação');
