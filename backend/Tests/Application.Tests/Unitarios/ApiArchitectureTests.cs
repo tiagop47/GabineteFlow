@@ -38,9 +38,7 @@ public sealed class ApiArchitectureTests
                 .Concat(
                     controller
                         .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                        .Where(property =>
-                            property.IsDefined(typeof(FromServicesAttribute), inherit: true)
-                        )
+                        .Where(property => property.IsDefined(typeof(FromServicesAttribute), inherit: true))
                         .Select(property => property.PropertyType)
                 );
             foreach (var declaredType in declaredTypes)
@@ -63,10 +61,7 @@ public sealed class ApiArchitectureTests
                     type == typeof(GabineteFlow.Application.Services.ClinicApplication),
                     $"{controller.Name}: {type.Name}"
                 );
-                Assert.False(
-                    type == typeof(IClinicApplicationService),
-                    $"{controller.Name}: {type.Name}"
-                );
+                Assert.False(type == typeof(IClinicApplicationService), $"{controller.Name}: {type.Name}");
                 Assert.False(type == typeof(IClinicRepository), $"{controller.Name}: {type.Name}");
             }
         }
@@ -314,12 +309,10 @@ public sealed class ApiArchitectureTests
         yield return type;
         var elementType = type.IsArray
             ? type.GetElementType()
-            : type
-                .GetInterfaces()
+            : type.GetInterfaces()
                 .Prepend(type)
                 .Where(candidate =>
-                    candidate.IsGenericType
-                    && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+                    candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>)
                 )
                 .Select(candidate => candidate.GetGenericArguments()[0])
                 .FirstOrDefault();
