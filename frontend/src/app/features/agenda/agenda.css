@@ -167,10 +167,10 @@ gf-agenda .agenda-list-card[data-status='NoShow'] {
   border-left-color: var(--color-danger);
 }
 @media (hover: none) {
-  gf-agenda .slot-button:not(:focus-visible) {
+  gf-agenda .day-rows .slot-button:not(:focus-visible):not(:active) {
     color: transparent;
   }
-  gf-agenda .slot-button:active {
+  gf-agenda .day-rows .slot-button:active {
     color: var(--color-brand-700);
   }
 }

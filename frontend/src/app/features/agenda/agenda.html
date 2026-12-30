@@ -344,23 +344,32 @@
   } @else if (layout() === 'list') {
   <div class="agenda-pane" role="region" aria-label="Lista de marcações" tabindex="0">
     @if (receptionPages.total()) {
-    <ng-template #receptionStatus let-appointment>
-      <gf-status [status]="appointment.status" />
+    <ng-template #attendanceBadge let-appointment>
       @if (appointment.status === 'Scheduled' || appointment.status === 'Confirmed') { @switch
       (appointment.attendance) { @case ('Arrived') {
-      <gf-badge tone="info">Na receção · Chegou</gf-badge> } @case ('InService') {
-      <gf-badge tone="success">Em atendimento</gf-badge> } @default {
-      <gf-badge tone="neutral">Por chegar</gf-badge> } } }
+      <gf-badge tone="info" class="shrink-0">Na receção · Chegou</gf-badge>
+      } @case ('InService') {
+      <gf-badge tone="success" class="shrink-0">Em atendimento</gf-badge>
+      } @default {
+      <gf-badge tone="neutral" class="shrink-0">Por chegar</gf-badge>
+      } } }
+    </ng-template>
+    <ng-template #receptionStatus let-appointment>
+      <gf-status [status]="appointment.status" />
+      <ng-container
+        [ngTemplateOutlet]="attendanceBadge"
+        [ngTemplateOutletContext]="{ $implicit: appointment }"
+      />
     </ng-template>
     @if (narrow()) {
-    <ul class="m-0 flex list-none flex-col gap-2.5 bg-canvas p-3">
+    <ul class="m-0 flex list-none flex-col gap-1.5 bg-canvas p-2">
       @for (appointment of receptionPages.items(); track appointment.id) {
       <li>
         <button
           gfButton
           variant="quiet"
           layout="stack"
-          class="agenda-list-card w-full items-stretch! gap-1.5! rounded-lg! border! border-l-4! bg-surface! p-3.5! text-left! text-ink! shadow-card! hover:shadow-card-hover! focus-visible:-outline-offset-2!"
+          class="agenda-list-card w-full items-stretch! gap-1! rounded-lg! border! border-l-4! bg-surface! p-2.5! text-left! text-ink! shadow-card! hover:shadow-card-hover! focus-visible:-outline-offset-2!"
           [class]="statusEdge(appointment.status)"
           [attr.data-status]="appointment.status"
           (click)="selectAppointment(appointment)"
@@ -374,18 +383,16 @@
           <strong class="block w-full truncate text-sm font-semibold text-ink"
             >{{ appointment.patientName }}</strong
           >
-          <span class="block w-full truncate text-xs font-normal text-muted">
-            {{ appointment.serviceName }}@if (canReadBoard()) { · {{ appointment.practitionerName }}
-            }
+          <span class="flex w-full min-w-0 items-center justify-between gap-2">
+            <span class="min-w-0 truncate text-xs font-normal text-muted">
+              {{ appointment.serviceName }}@if (canReadBoard()) { · {{ appointment.practitionerName
+              }} }
+            </span>
+            <ng-container
+              [ngTemplateOutlet]="attendanceBadge"
+              [ngTemplateOutletContext]="{ $implicit: appointment }"
+            />
           </span>
-          @if (appointment.status === 'Scheduled' || appointment.status === 'Confirmed') {
-          <span class="mt-0.5 flex flex-wrap gap-1">
-            @switch (appointment.attendance) { @case ('Arrived') {
-            <gf-badge tone="info">Na receção · Chegou</gf-badge> } @case ('InService') {
-            <gf-badge tone="success">Em atendimento</gf-badge> } @default {
-            <gf-badge tone="neutral">Por chegar</gf-badge> } }
-          </span>
-          }
         </button>
       </li>
       }
@@ -551,7 +558,7 @@
       group) {
       <button
         type="button"
-        class="appointment resource-appointment relative z-1 mx-1 flex min-h-11 flex-col gap-0.5 overflow-hidden rounded-md border border-line-strong bg-subtle p-2 text-left text-xs text-ink shadow-card focus-visible:outline-2 focus-visible:outline-brand-700"
+        class="appointment resource-appointment relative z-1 mx-1 flex min-h-11 flex-col overflow-hidden rounded-md border border-line-strong bg-subtle p-2 text-left text-xs text-ink shadow-card focus-visible:outline-2 focus-visible:outline-brand-700"
         data-cancelled-group
         [attr.aria-label]="group.length + ' marcações canceladas · ' + entry.appointment.practitionerName + '. Ver lista'"
         [class.ring-2]="search().trim() && groupMatches(group)"
@@ -567,7 +574,7 @@
       </button>
       } @else {
       <button
-        class="appointment resource-appointment status-card relative z-1 mx-1 flex min-h-11 flex-col items-start justify-start gap-0.5 overflow-hidden rounded-md border border-l-4 border-line p-2 text-left text-xs shadow-card transition-shadow duration-150 hover:shadow-card-hover focus-visible:outline-2 focus-visible:outline-brand-700"
+        class="appointment resource-appointment status-card relative z-1 mx-1 flex min-h-11 flex-col items-start justify-start overflow-hidden rounded-md border border-l-4 border-line p-2 text-left text-xs shadow-card transition-shadow duration-150 hover:shadow-card-hover focus-visible:outline-2 focus-visible:outline-brand-700"
         [class]="statusEdge(entry.appointment.status) + ' ' + statusTone(entry.appointment.status)"
         [attr.data-status]="entry.appointment.status"
         [attr.data-id]="entry.appointment.id"
