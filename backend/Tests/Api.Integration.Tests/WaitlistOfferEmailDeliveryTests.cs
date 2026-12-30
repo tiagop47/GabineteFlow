@@ -1,28 +1,85 @@
 using GabineteFlow.Communications;
+using GabineteFlow.Domain.Entities;
+using GabineteFlow.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
-public sealed class WaitlistOfferEmailDeliveryTests
+public sealed class WaitlistOfferEmailDeliveryTests(PostgresFixture fixture) : IClassFixture<PostgresFixture>
 {
-    [Theory]
+    [PostgresTheory]
     [InlineData("accepted", true)]
     [InlineData("rejected", false)]
     [InlineData("disabled", false)]
     [InlineData("recipient", false)]
     [InlineData("blocked", false)]
     [InlineData("quota", false)]
+    [InlineData("unlicensed", false)]
+    [InlineData("email-disabled", false)]
+    [InlineData("transactional-opt-out", false)]
+    [InlineData("withdrawn-all", false)]
     public async Task Operational_email_obeys_channel_guards_and_formats_the_local_slot(
         string scenario,
         bool sent
     )
     {
-        var organization = Guid.NewGuid();
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var clinic = fixture.ClinicId;
+        var organization = await db
+            .ClinicOrganizations.Where(x => x.ClinicId == clinic)
+            .Select(x => x.OrganizationId)
+            .SingleAsync();
+        var now = DateTimeOffset.UtcNow;
+        var patient = new Patient(organization, "Cliente", now, "cliente@example.test");
+        var settings = await db.Set<CommunicationSettings>().SingleOrDefaultAsync(x => x.ClinicId == clinic);
+        if (settings is null)
+        {
+            settings = new CommunicationSettings(clinic, now);
+            db.Add(settings);
+        }
+        settings.Change(
+            false,
+            scenario != "email-disabled",
+            null,
+            null,
+            null,
+            24,
+            null,
+            null,
+            null,
+            null,
+            now
+        );
+        var preferences = new CommunicationPreferences(organization, patient.Id);
+        if (scenario == "withdrawn-all")
+            preferences.WithdrawAll(now, "staff");
+        else
+            preferences.Change(
+                true,
+                scenario != "transactional-opt-out",
+                false,
+                false,
+                true,
+                true,
+                now,
+                "staff"
+            );
+        db.AddRange(patient, preferences);
+        await db.SaveChangesAsync();
+
+        var licensing = new Mock<ICommunicationsLicensing>();
+        licensing
+            .Setup(x => x.IsChannelLicensedAsync(organization, "email", default))
+            .ReturnsAsync(scenario != "unlicensed");
         var start = new DateTimeOffset(2031, 7, 1, 9, 0, 0, TimeSpan.Zero);
         var request = new WaitlistOfferEmailRequest(
             organization,
-            Guid.NewGuid(),
+            clinic,
+            patient.Id,
             "Centro <A>\r\n",
             "cliente@example.test",
             "Consulta & exame",
@@ -56,7 +113,9 @@ public sealed class WaitlistOfferEmailDeliveryTests
             gate.Object,
             guards.Object,
             gateway.Object,
-            new ConfigurationBuilder().Build()
+            new ConfigurationBuilder().Build(),
+            licensing: licensing.Object,
+            scopeFactory: fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>()
         );
         Assert.Equal(sent, await delivery.SendAsync(request, default));
         if (scenario is not ("accepted" or "rejected"))

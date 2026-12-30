@@ -274,6 +274,7 @@ public sealed class SmartSchedulingService(
         return await repository.ApproveAtomicallyAsync(
             context,
             id,
+            request.VacancyId,
             request.Version,
             (entry, token) => ScheduleSuggestionAsync(context, entry, request, token),
             ct

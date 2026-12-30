@@ -73,7 +73,9 @@ public sealed class PublicWaitlistOfferRepository(ApplicationDbContext db, TimeP
 
             var alreadyApplied =
                 previous is not null || offer.Status == (schedule is null ? "Declined" : "Claimed");
-            if (!alreadyApplied)
+            if (previous is null && schedule is null && offer.Status == "Declined" && removeFromWaitlist)
+                alreadyApplied = !await RemoveEntryAsync(offer, clock.GetUtcNow(), ct);
+            else if (!alreadyApplied)
             {
                 var now = clock.GetUtcNow();
                 if (offer.HasElapsed(now))
@@ -81,10 +83,7 @@ public sealed class PublicWaitlistOfferRepository(ApplicationDbContext db, TimeP
                 if (offer.Status == "Expired")
                 {
                     // A losing claimant sees a conflict while the advertised deadline is still open.
-                    if (
-                        schedule is not null
-                        && await Competitors(offer).AnyAsync(o => o.Status == "Claimed", ct)
-                    )
+                    if (schedule is not null && await HasClaimedCompetitorAsync(offer, ct))
                         throw new ConflictException(Unavailable);
                     throw new GoneException("Esta oferta de vaga expirou.");
                 }
@@ -175,51 +174,85 @@ public sealed class PublicWaitlistOfferRepository(ApplicationDbContext db, TimeP
             throw new ConflictException(Unavailable);
         }
 
-        var others = await Competitors(offer)
-            .Where(o => o.Status == "Pending")
-            .OrderBy(o => o.Id)
-            .ForUpdate()
-            .ToListAsync(ct);
         var now = clock.GetUtcNow();
         offer.Claim(appointment.Id, now);
         appointment.ConfirmByClient(now);
         entry.Book(appointment.Id);
-        foreach (var other in others)
-            other.Expire(now);
+        await WaitlistOfferQueries.ExpirePendingAsync(
+            db,
+            clinic,
+            entry.Id,
+            offer.Id,
+            appointment,
+            offer.VacancyId,
+            now,
+            ct
+        );
         Audit(clinic, "WaitlistOffer.Claimed", offer.Id, now);
         Audit(clinic, "Waitlist.Booked", entry.Id, now);
     }
 
-    private IQueryable<WaitlistOffer> Competitors(WaitlistOffer offer) =>
-        db.WaitlistOffers.Where(o =>
-            o.ClinicId == offer.ClinicId
-            && o.Id != offer.Id
-            && (
-                (o.VacancyId != null && o.VacancyId == offer.VacancyId)
-                || (
-                    o.StartsAt < offer.EndsAt
-                    && o.EndsAt > offer.StartsAt
-                    && (
-                        o.PractitionerId == offer.PractitionerId
-                        || (offer.EquipmentId != null && o.EquipmentId == offer.EquipmentId)
-                    )
-                )
-            )
+    private async Task<bool> HasClaimedCompetitorAsync(WaitlistOffer offer, CancellationToken ct)
+    {
+        var clinic = offer.ClinicId;
+        var cleanup = await WaitlistOfferQueries.CleanupMinutesAsync(db, clinic, offer.EquipmentId, ct);
+        var equipmentEnd = offer.EndsAt.AddMinutes(cleanup);
+        var occupiesPractitioner = await db.Services.AnyAsync(
+            s => s.ClinicId == clinic && s.Id == offer.ServiceId && s.OccupiesPractitioner,
+            ct
         );
+        var bookings = SmartSchedulingRepository.CapacityBookings(db);
+        return await db.WaitlistOffers.AnyAsync(
+            o =>
+                o.ClinicId == clinic
+                && o.Id != offer.Id
+                && o.Status == "Claimed"
+                && (
+                    (o.VacancyId != null && o.VacancyId == offer.VacancyId)
+                    || bookings.Any(a =>
+                        a.ClinicId == clinic
+                        && a.Id == o.AppointmentId
+                        && (
+                            (
+                                occupiesPractitioner
+                                && a.BlocksPractitioner
+                                && a.PractitionerId == offer.PractitionerId
+                                && a.StartsAt < offer.EndsAt
+                                && a.EndsAt > offer.StartsAt
+                            )
+                            || (
+                                offer.EquipmentId != null
+                                && a.EquipmentId == offer.EquipmentId
+                                && a.StartsAt < equipmentEnd
+                                && a.EquipmentBusyUntilUtc > offer.StartsAt
+                            )
+                        )
+                    )
+                ),
+            ct
+        );
+    }
 
     private async Task DeclineAsync(WaitlistOffer offer, bool removeFromWaitlist, CancellationToken ct)
     {
-        var entry = removeFromWaitlist
-            ? await WaitlistOfferQueries.LockEntryAsync(db, offer.ClinicId, offer.WaitlistEntryId, ct)
-            : null;
         var now = clock.GetUtcNow();
         offer.Decline(now);
-        if (entry is { Status: "Waiting" })
-        {
-            entry.Cancel();
-            Audit(offer.ClinicId, "Waitlist.Cancelled", entry.Id, now);
-        }
+        if (removeFromWaitlist)
+            await RemoveEntryAsync(offer, now, ct);
         Audit(offer.ClinicId, "WaitlistOffer.Declined", offer.Id, now);
+    }
+
+    private async Task<bool> RemoveEntryAsync(WaitlistOffer offer, DateTimeOffset now, CancellationToken ct)
+    {
+        var clinic = offer.ClinicId;
+        var entry = await WaitlistOfferQueries.LockEntryAsync(db, clinic, offer.WaitlistEntryId, ct);
+        if (entry.Status != "Waiting")
+            return false;
+
+        entry.Cancel();
+        await WaitlistOfferQueries.ExpirePendingAsync(db, clinic, entry.Id, offer.Id, null, null, now, ct);
+        Audit(clinic, "Waitlist.Cancelled", entry.Id, now);
+        return true;
     }
 
     private void Audit(Guid clinic, string action, Guid resource, DateTimeOffset now) =>
@@ -252,7 +285,14 @@ public sealed class PublicWaitlistOfferRepository(ApplicationDbContext db, TimeP
                 .WaitlistEntries.AsNoTracking()
                 .SingleOrDefaultAsync(e => e.ClinicId == clinic && e.Id == offer.WaitlistEntryId, ct)
             ?? throw new NotFoundException();
-        return new(details, entry.Status, await AvailableAsync(offer, entry, ct));
+        var appointment = offer.AppointmentId is Guid appointmentId
+            ? await db
+                .Appointments.AsNoTracking()
+                .Where(a => a.ClinicId == clinic && a.Id == appointmentId)
+                .Select(a => new WaitlistOfferAppointmentSnapshot(a.Status, a.StartsAt, a.EndsAt))
+                .SingleOrDefaultAsync(ct)
+            : null;
+        return new(details, entry.Status, await AvailableAsync(offer, entry, ct), appointment);
     }
 
     private async Task<bool> AvailableAsync(WaitlistOffer offer, WaitlistEntry entry, CancellationToken ct)

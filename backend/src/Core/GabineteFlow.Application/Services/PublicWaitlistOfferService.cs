@@ -4,6 +4,7 @@ using System.Text;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Domain.Security;
 using GabineteFlow.Scheduling.Abstractions;
@@ -113,6 +114,14 @@ public sealed class PublicWaitlistOfferService(
         var offer = details.Offer;
         var zone = TimeZoneInfo.FindSystemTimeZoneById(details.TimeZone);
         var status = offer.EffectiveStatus(clock.GetUtcNow());
+        if (status == "Claimed" && target.Appointment is { } appointment)
+        {
+            if (appointment.Status == AppointmentStatus.Cancelled)
+                status = "Cancelled";
+            else if (appointment.StartsAt != offer.StartsAt || appointment.EndsAt != offer.EndsAt)
+                status = "Expired";
+        }
+
         var actionable = status == "Pending" && target.EntryStatus == "Waiting";
         return new(
             details.ClinicName,

@@ -1,4 +1,5 @@
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Security;
 using GabineteFlow.Scheduling.SmartScheduling;
 
@@ -7,7 +8,14 @@ namespace GabineteFlow.Application.Abstractions;
 public sealed record PublicWaitlistOfferTarget(
     WaitlistOfferDetails Details,
     string EntryStatus,
-    bool SlotAvailable
+    bool SlotAvailable,
+    WaitlistOfferAppointmentSnapshot? Appointment
+);
+
+public sealed record WaitlistOfferAppointmentSnapshot(
+    AppointmentStatus Status,
+    DateTimeOffset StartsAt,
+    DateTimeOffset EndsAt
 );
 
 public sealed record WaitlistOfferRequestKey(string ActorId, string Key, string RequestHash);
