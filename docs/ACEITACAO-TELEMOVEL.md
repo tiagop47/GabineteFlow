@@ -1,6 +1,6 @@
 # Aceitação em telemóvel — Android e iPhone
 
-Checklist para **um Android e um iPhone reais**, sobre a mesma [instalação de demonstração](../README.md#dados-de-demonstração) (HTTPS, dados sintéticos). Cada item é executado nos dois aparelhos e assinalado **Passa/Falha** com nota de captura. A instalação da PWA é aceitação aparte ([estado](ESTADO-PRODUTO.md)). [Índice](README.md) · [Guia de UI](UI-GUIDELINES.md).
+Checklist para **um Android e um iPhone reais**, sobre a mesma [instalação de demonstração](../scripts/Popular-Demo.ps1) (HTTPS, dados sintéticos). Cada item é executado nos dois aparelhos e assinalado **Passa/Falha** com nota de captura. A instalação da PWA é aceitação aparte ([estado](ESTADO-PRODUTO.md)). [Índice](README.md) · [Guia de UI](UI-GUIDELINES.md).
 
 **Regras:** só dados sintéticos; **nunca SMS reais**; capturas apenas com dados fictícios; uma falha fica registada com captura e não se corrige durante a verificação.
 

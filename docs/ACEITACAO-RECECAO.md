@@ -11,7 +11,7 @@ Sessão prática com **duas rececionistas** numa **instalação de demonstraçã
 
 ## Preparação (antes, fora dos 30 min)
 
-- [ ] Instalação de demonstração por HTTPS, sem dados reais, com [dados de demonstração](../README.md#dados-de-demonstração) (`scripts/Popular-Demo.ps1`): catálogo, artigos, «Pack 10 sessões», clientes «(demo)» e marcações.
+- [ ] Instalação de demonstração por HTTPS, sem dados reais, com [dados de demonstração](../scripts/Popular-Demo.ps1): catálogo, artigos, «Pack 10 sessões», clientes «(demo)» e marcações.
 - [ ] Contas prontas: uma de líder (provisionada no [Admin](AUTENTICACAO-ADMIN.md)) e **duas com papel Receção** criadas pelo líder em *Funcionários* ([papéis de gabinete](EQUIPA-E-AGENDA-API.md)); palavra-passe substituída no primeiro acesso ([reposição de conta](RECUPERACAO-CONTA.md)).
 - [ ] Caixa do dia aberta: menu **Caixa** → «Abrir caixa».
 - [ ] Existe uma marcação de hoje de **«Sessão de tratamento facial»** para **«Maria (demo)»** (o Popular-Demo cria marcações; se não existir esta combinação, criá-la aqui — é a que a tarefa 6 usa).
