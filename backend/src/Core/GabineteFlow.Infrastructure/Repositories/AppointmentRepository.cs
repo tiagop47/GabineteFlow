@@ -6,6 +6,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Domain.Security;
 using GabineteFlow.Persistence.Postgres;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
@@ -17,7 +18,8 @@ public sealed partial class AppointmentRepository(
     ApplicationDbContext db,
     TimeProvider clock,
     AgendaAccessContext? access = null,
-    ICallerContextAccessor? caller = null
+    ICallerContextAccessor? caller = null,
+    AppointmentConfirmationOptions? confirmation = null
 ) : IAppointmentRepository
 {
     private readonly ClinicOrganizationScope scope = new(db, caller);
@@ -274,23 +276,28 @@ public sealed partial class AppointmentRepository(
         Audit(context.ClinicId, context.ActorId, "Appointment.Created", appointment.Id);
     }
 
-    private IQueryable<AppointmentView> Views(IQueryable<Appointment> appointments) =>
-        from appointment in appointments.AsNoTracking()
-        where SessionOrganization == null || appointment.OrganizationId == SessionOrganization
-        join patient in db.Patients.AsNoTracking()
-            on new { appointment.OrganizationId, Id = appointment.PatientId } equals new
-            {
-                patient.OrganizationId,
-                patient.Id,
-            }
-        join practitioner in db.Practitioners.AsNoTracking()
-            on new { appointment.ClinicId, Id = appointment.PractitionerId } equals new
-            {
-                practitioner.ClinicId,
-                practitioner.Id,
-            }
-        orderby appointment.StartsAt, appointment.Id
-        select appointment.ToDto(patient.Name, practitioner.Name);
+    private IQueryable<AppointmentView> Views(IQueryable<Appointment> appointments)
+    {
+        var now = clock.GetUtcNow();
+        var signing = confirmation;
+        return
+            from appointment in appointments.AsNoTracking()
+            where SessionOrganization == null || appointment.OrganizationId == SessionOrganization
+            join patient in db.Patients.AsNoTracking()
+                on new { appointment.OrganizationId, Id = appointment.PatientId } equals new
+                {
+                    patient.OrganizationId,
+                    patient.Id,
+                }
+            join practitioner in db.Practitioners.AsNoTracking()
+                on new { appointment.ClinicId, Id = appointment.PractitionerId } equals new
+                {
+                    practitioner.ClinicId,
+                    practitioner.Id,
+                }
+            orderby appointment.StartsAt, appointment.Id
+            select appointment.ToDto(patient.Name, practitioner.Name, signing, now);
+    }
 
     public Task<AppointmentView?> GetAppointmentAsync(Guid clinic, Guid id, CancellationToken ct) =>
         Views(

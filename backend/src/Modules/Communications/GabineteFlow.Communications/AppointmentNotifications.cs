@@ -50,7 +50,8 @@ internal sealed record AppointmentNotificationContext(
     bool SendingEnabled,
     bool CommunicationsLicensed,
     bool SmsLicensed = false,
-    bool EmailLicensed = false
+    bool EmailLicensed = false,
+    string? ConfirmationLink = null
 );
 
 internal sealed record PlannedMessage(
@@ -215,9 +216,12 @@ internal static class AppointmentNotificationPlanner
             ["profissional"] = Data(context.PractitionerName),
             ["servico"] = Data(context.Appointment.ServiceName),
             ["nome_gabinete"] = Data(context.ClinicName),
+            ["link_confirmacao"] = Data(context.ConfirmationLink ?? ""),
         };
         var content = TemplateRenderer.Render(template.Body, values);
         var subject = email ? TemplateRenderer.Render(template.Subject ?? "", values) : null;
+        if (string.IsNullOrWhiteSpace(content) || (email && string.IsNullOrWhiteSpace(subject)))
+            throw new DomainException("A mensagem não tem conteúdo após substituir as variáveis.");
         var segments = email ? 0 : SmsSegmentEstimator.Estimate(content).Segments;
         // The appointment version makes every change a distinct event: moving A→B→A never collides.
         var key = $"appointment:{context.Appointment.AppointmentId:N}:v{context.Appointment.Version}:{type}";

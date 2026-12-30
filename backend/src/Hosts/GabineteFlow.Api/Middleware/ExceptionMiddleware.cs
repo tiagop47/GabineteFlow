@@ -67,6 +67,7 @@ public sealed class ExceptionMiddleware(
             // The server cut a body above the limit while it was being read (chunked requests).
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => 413,
             NotFoundException or AdminNotFoundException => 404,
+            GoneException => 410,
             SigningSessionException signing => signing.Status,
             // Deadlocks, serialization failures and lost connections are transient: never report them as a
             // scheduling conflict. 503 + Retry-After lets the client retry and keeps them visible in logs.
@@ -178,6 +179,7 @@ public sealed class ExceptionMiddleware(
                 signing.Code
             ),
             ConflictException { Code: { } conflictCode } => (ex.Message, conflictCode),
+            GoneException => (ex.Message, "LinkExpired"),
             DomainException or ConflictException or AdminDomainException => (
                 string.IsNullOrWhiteSpace(ex.Message) ? HttpProblems.Title(status) : ex.Message,
                 "DomainRule"
