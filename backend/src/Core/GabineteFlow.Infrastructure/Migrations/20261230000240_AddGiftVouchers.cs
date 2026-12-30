@@ -11,13 +11,6 @@ namespace GabineteFlow.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<bool>(
-                name: "AnySubmissionStarted",
-                schema: "communications",
-                table: "outbox_messages",
-                type: "boolean",
-                nullable: true);
-
             migrationBuilder.AddColumn<Guid>(
                 name: "GiftVoucherId",
                 table: "CashMovements",
@@ -200,11 +193,6 @@ namespace GabineteFlow.Infrastructure.Migrations
             migrationBuilder.DropIndex(
                 name: "IX_CashMovements_ClinicId_GiftVoucherId",
                 table: "CashMovements");
-
-            migrationBuilder.DropColumn(
-                name: "AnySubmissionStarted",
-                schema: "communications",
-                table: "outbox_messages");
 
             migrationBuilder.DropColumn(
                 name: "GiftVoucherId",
