@@ -2,7 +2,7 @@ name: SonarQube Analysis
 
 on:
   push:
-    branches: [main, dev]
+    branches: [main]
   pull_request:
     branches: [main, dev]
   workflow_dispatch:
@@ -25,16 +25,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # SonarQube Cloud (EU) only, opt-in via repo var SONAR_ENABLED=true
-    # (default off). Pushes on dev/main, dispatch on dev/main, and PRs from
-    # the same repository against main/dev (never forks/Dependabot, so
-    # secrets.SONAR_TOKEN is never exposed to untrusted code).
+    # (default off). Pushes and dispatch on main, and PRs from the same
+    # repository against main/dev (never forks/Dependabot, so
+    # secrets.SONAR_TOKEN is never exposed to untrusted code). The free
+    # plan only exposes data for the main branch, so dev pushes are not
+    # scanned — dev changes are covered by PR analysis and the next
+    # main merge.
     if: >-
       vars.SONAR_ENABLED == 'true' &&
-      ((github.event_name == 'push' && contains(fromJSON('["dev","main"]'), github.ref_name)) ||
+      ((github.event_name == 'push' && github.ref_name == 'main') ||
        (github.event_name == 'pull_request' &&
         github.event.pull_request.head.repo.fork == false &&
         github.event.pull_request.user.login != 'dependabot[bot]') ||
-       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["dev","main"]'), github.ref_name)))
+       (github.event_name == 'workflow_dispatch' && github.ref_name == 'main'))
     steps:
       - uses: actions/checkout@v4
         with:
