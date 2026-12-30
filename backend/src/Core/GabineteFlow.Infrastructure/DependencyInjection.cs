@@ -43,6 +43,7 @@ public static class DependencyInjection
         services.AddHttpContextAccessor();
         services.TryAddScoped<ICallerContextAccessor, NullCallerContextAccessor>();
         services.AddScoped<ISmartSchedulingRepository, SmartSchedulingRepository>();
+        services.AddScoped<IPublicWaitlistOfferRepository, PublicWaitlistOfferRepository>();
         services.AddScoped<IOrganizationEstablishmentService, OrganizationEstablishmentService>();
         services.AddScoped<ITeamMemberService, TeamMemberService>();
         services.AddScoped<ITeamAdministrationService, TeamAdministrationService>();
