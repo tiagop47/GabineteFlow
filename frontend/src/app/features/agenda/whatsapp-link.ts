@@ -7,6 +7,7 @@ export interface WhatsAppConfirmationInput {
   startsAt?: string | null;
   timeZone?: string | null;
   clinicName?: string | null;
+  confirmationUrl?: string | null;
   kind: 'pending-request' | 'proposal' | 'appointment';
 }
 
@@ -77,6 +78,23 @@ function extractFirstName(raw: unknown): string {
   return tokens[0] ?? '';
 }
 
+export function appointmentConfirmationUrl(doc: Document, token?: string | null): string | null {
+  const origin = doc.location?.origin;
+  return token && origin ? `${origin}/confirmar/${encodeURIComponent(token)}` : null;
+}
+
+function safeConfirmationUrl(value?: string | null): string | null {
+  if (!value || /[\p{Cc}\p{Cf}]/u.test(value)) return null;
+  const url = value.trim();
+  if (!/^https?:\/\/[^/]/i.test(url) || /[\s\\]/.test(url)) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.username || parsed.password ? null : parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 export function buildWhatsAppConfirmationUrl(input: WhatsAppConfirmationInput): string | null {
   const digits = normalizeWhatsAppPhone(input.phone);
   if (!digits) return null;
@@ -101,7 +119,9 @@ export function buildWhatsAppConfirmationUrl(input: WhatsAppConfirmationInput): 
 
   let message: string;
   if (input.kind === 'appointment') {
-    message = `${greeting} confirmamos a sua marcação para ${dateText} às ${timeText} ${where}. Até breve!`;
+    const url = safeConfirmationUrl(input.confirmationUrl);
+    const closing = url ? `Pode confirmar ou pedir remarcação aqui: ${url}` : 'Até breve!';
+    message = `${greeting} confirmamos a sua marcação para ${dateText} às ${timeText} ${where}. ${closing}`;
   } else if (input.kind === 'proposal') {
     message = `${greeting} propusemos um novo horário para a sua marcação para ${dateText} às ${timeText} ${where}. Pode confirmar na sua Área de cliente?`;
   } else {

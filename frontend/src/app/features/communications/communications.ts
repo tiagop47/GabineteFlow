@@ -68,6 +68,7 @@ export const PLACEHOLDERS = [
   { key: 'nome_paciente', label: 'Nome do cliente' },
   { key: 'data_consulta', label: 'Data da marcação' },
   { key: 'hora_consulta', label: 'Hora' },
+  { key: 'link_confirmacao', label: 'Link de confirmação' },
   { key: 'profissional', label: 'Profissional' },
   { key: 'servico', label: 'Serviço' },
   { key: 'nome_gabinete', label: 'Gabinete' },

@@ -46,6 +46,14 @@ export const routes: Routes = [
     loadComponent: () => import('./features/online-booking/public-home').then((m) => m.PublicHome),
   },
   {
+    path: 'confirmar/:token',
+    title: 'Confirmar consulta · GabineteFlow',
+    loadComponent: () =>
+      import('./features/public-confirmation/public-appointment-confirmation').then(
+        (m) => m.PublicAppointmentConfirmation,
+      ),
+  },
+  {
     // Public booking page: anonymous, outside the authenticated shell.
     path: 'marcar/:slug',
     canDeactivate: [confirmFormDeparture],
