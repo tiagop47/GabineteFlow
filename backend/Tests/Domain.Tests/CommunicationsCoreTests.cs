@@ -5,6 +5,16 @@ namespace Domain.Tests;
 
 public sealed class CommunicationsCoreTests
 {
+    [Fact]
+    public void Portal_budget_halves_both_email_limits_and_preserves_other_limits()
+    {
+        var limits = new SendLimits(17, 9, 37, 100, 5, TimeSpan.FromMinutes(15));
+
+        var portal = limits.ForPortalEmail();
+
+        Assert.Equal(limits with { EmailsPerOrganizationPerDay = 4, EmailsPlatformPerDay = 50 }, portal);
+    }
+
     [Theory]
     [InlineData((int)AppointmentEvent.Booked, "https://example.test/confirmar/azAZ_-09")]
     [InlineData((int)AppointmentEvent.ReminderMissing, "https://example.test/confirmar/azAZ_-09")]
