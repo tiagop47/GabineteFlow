@@ -68,6 +68,16 @@ internal sealed record SendLimits(
         );
     }
 
+    public SendLimits ForPortalEmail()
+    {
+        // The portal charges the same atomic counters as the outbox, with a lower admission ceiling.
+        return this with
+        {
+            EmailsPerOrganizationPerDay = EmailsPerOrganizationPerDay / 2,
+            EmailsPlatformPerDay = EmailsPlatformPerDay / 2,
+        };
+    }
+
     public (int Organization, int Platform) For(string channel)
     {
         return channel == "sms"
@@ -79,14 +89,22 @@ internal sealed record SendLimits(
 internal sealed class SendSafeguards(
     NpgsqlDataSource dataSource,
     IConfiguration configuration,
-    TimeProvider clock
+    TimeProvider clock,
+    bool usePortalEmailBudget = false
 ) : ISendSafeguards
 {
     private const string Quotas = "communications.send_quotas";
     private const string Usage = "communications.send_quota_usage";
     private const string Health = "communications.provider_health";
 
-    private SendLimits limits => SendLimits.From(configuration);
+    private SendLimits limits
+    {
+        get
+        {
+            var configuredLimits = SendLimits.From(configuration);
+            return usePortalEmailBudget ? configuredLimits.ForPortalEmail() : configuredLimits;
+        }
+    }
 
     // Restricted unless explicitly opened: a first launch or the sandbox only reaches listed recipients.
     private readonly bool restricted = !string.Equals(
