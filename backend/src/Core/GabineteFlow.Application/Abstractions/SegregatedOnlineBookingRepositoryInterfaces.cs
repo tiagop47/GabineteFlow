@@ -82,7 +82,6 @@ public interface IOnlineBookingPublicCatalogRepository
         CancellationToken ct
     );
 
-    Task DeactivatePatientAsync(Guid patient, CancellationToken ct);
     Task<int> CountPendingByPhoneAsync(Guid clinic, string phone, DateTimeOffset now, CancellationToken ct);
 }
 

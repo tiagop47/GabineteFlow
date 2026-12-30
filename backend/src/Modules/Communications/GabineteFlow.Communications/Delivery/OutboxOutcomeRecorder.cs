@@ -23,26 +23,17 @@ internal sealed class OutboxOutcomeRecorder(
     public async Task ApplyOutcomeAsync(
         OutboxProcessor.DispatchAttempt attempt,
         DispatchContext context,
-        GatewayResult result,
-        bool sms,
-        int reserved
+        GatewayResult result
     )
     {
         var message = attempt.Message;
         switch (result.Outcome)
         {
             case DeliveryOutcome.Accepted:
-                message.MarkAccepted(result.MessageId, clock.GetUtcNow());
-                if (sms && configuration is not SmsAccountConfiguration { ProviderBalance: true })
-                {
-                    await attempt.Credits.SettleAsync(
-                        message.OrganizationId,
-                        message.Id,
-                        result.CreditsSpent ?? reserved,
-                        CancellationToken.None
-                    );
-                }
-
+                // The reported charge is persisted with the acceptance; the wallet settles it after the
+                // commit and the reconciler retries a lost settlement — a settlement error never turns an
+                // accepted send Unknown.
+                message.MarkAccepted(result.MessageId, clock.GetUtcNow(), result.CreditsSpent);
                 break;
             case DeliveryOutcome.Unknown:
                 message.MarkUnknown(
@@ -165,6 +156,7 @@ internal sealed class OutboxOutcomeRecorder(
         }
 
         await ApplyFencedCompensationAsync(attempt, compensation);
+        await TrySettleAcceptedAsync(item, attempt);
         logger.LogInformation(
             "Outbox: mensagem {Id} ({Channel}) → {Status}.",
             message.Id,
@@ -393,6 +385,24 @@ internal sealed class OutboxOutcomeRecorder(
         {
             message.MarkRejected(RetryDeadlinePassed, now);
         }
+    }
+
+    private Task TrySettleAcceptedAsync(
+        OutboxProcessor.Claimed item,
+        OutboxProcessor.DispatchAttempt attempt
+    )
+    {
+        var message = attempt.Message;
+        return item.Channel == "sms"
+            && message.Status == OutboxMessageStatus.Accepted
+            && configuration is not SmsAccountConfiguration { ProviderBalance: true }
+            ? walletRefunds.TrySettleWalletAsync(
+                attempt.Credits,
+                message.OrganizationId,
+                message.Id,
+                message.CreditsSpent
+            )
+            : Task.CompletedTask;
     }
 
     public Task TryRefundAsync(ISmsCredits credits, OutboxMessage message, string reason)

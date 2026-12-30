@@ -233,4 +233,108 @@ public sealed class AdminApplicationServiceTests
         Assert.Contains(audits, a => a.Action == "Subscription.Suspended");
         Assert.Contains(audits, a => a.Action == "Subscription.Reactivated");
     }
+
+    [Fact]
+    public async Task AssociateUser_Reactivation_WritesPreciseAuditEntries()
+    {
+        var repo = new InMemoryAdminRepository();
+        var service = new AdminApplicationService(repo, _clock);
+
+        var org = new Organization(Guid.NewGuid(), "Clinica Gamma Lda", null, null, _now);
+        var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Gamma", "Europe/Lisbon", _now);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-5),
+            _now.AddDays(25),
+            2
+        );
+
+        repo.Organizations.Add(org);
+        repo.Establishments.Add(est);
+        repo.Subscriptions.Add(sub);
+
+        var created = await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est.Id,
+            new AssociateUserRequest("user-1", EstablishmentRole.Admin),
+            CancellationToken.None
+        );
+        await service.RevokeUserAccessAsync("admin-root", org.Id, est.Id, "user-1", CancellationToken.None);
+
+        var reactivated = await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est.Id,
+            new AssociateUserRequest("user-1", EstablishmentRole.Practitioner),
+            CancellationToken.None
+        );
+        Assert.Equal(created.Id, reactivated.Id);
+        Assert.True(reactivated.Active);
+        Assert.Equal(EstablishmentRole.Practitioner, reactivated.Role);
+
+        var audits = await repo.ListAuditEntriesAsync(created.Id, 10, CancellationToken.None);
+        var reactivation = Assert.Single(audits, a => a.Action == "UserAccess.Reactivated");
+        Assert.Equal("admin-root", reactivation.ActorId);
+        Assert.Equal("EstablishmentAccess", reactivation.TargetType);
+        Assert.Equal(created.Id, reactivation.TargetId);
+        Assert.Equal("UserId=user-1,Role=Practitioner", reactivation.Details);
+
+        var roleChange = Assert.Single(audits, a => a.Action == "UserAccess.RoleChanged");
+        Assert.Equal("admin-root", roleChange.ActorId);
+        Assert.Equal("EstablishmentAccess", roleChange.TargetType);
+        Assert.Equal(created.Id, roleChange.TargetId);
+        Assert.Equal("UserId=user-1,OldRole=Admin,NewRole=Practitioner", roleChange.Details);
+    }
+
+    [Fact]
+    public async Task AssociateUser_ActiveRoleChange_WritesRoleChangeAuditOnly()
+    {
+        var repo = new InMemoryAdminRepository();
+        var service = new AdminApplicationService(repo, _clock);
+
+        var org = new Organization(Guid.NewGuid(), "Clinica Delta Lda", null, null, _now);
+        var est = new Establishment(Guid.NewGuid(), org.Id, "Sede Delta", "Europe/Lisbon", _now);
+        var sub = new Subscription(
+            Guid.NewGuid(),
+            org.Id,
+            SubscriptionStatus.Active,
+            _now.AddDays(-5),
+            _now.AddDays(25),
+            2
+        );
+
+        repo.Organizations.Add(org);
+        repo.Establishments.Add(est);
+        repo.Subscriptions.Add(sub);
+
+        var created = await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est.Id,
+            new AssociateUserRequest("user-1", EstablishmentRole.Admin),
+            CancellationToken.None
+        );
+
+        var updated = await service.AssociateUserAsync(
+            "admin-root",
+            org.Id,
+            est.Id,
+            new AssociateUserRequest("user-1", EstablishmentRole.Reception),
+            CancellationToken.None
+        );
+        Assert.Equal(created.Id, updated.Id);
+        Assert.True(updated.Active);
+        Assert.Equal(EstablishmentRole.Reception, updated.Role);
+
+        var audits = await repo.ListAuditEntriesAsync(created.Id, 10, CancellationToken.None);
+        var roleChange = Assert.Single(audits, a => a.Action == "UserAccess.RoleChanged");
+        Assert.Equal("admin-root", roleChange.ActorId);
+        Assert.Equal("EstablishmentAccess", roleChange.TargetType);
+        Assert.Equal(created.Id, roleChange.TargetId);
+        Assert.Equal("UserId=user-1,OldRole=Admin,NewRole=Reception", roleChange.Details);
+        Assert.DoesNotContain(audits, a => a.Action == "UserAccess.Reactivated");
+    }
 }

@@ -252,8 +252,43 @@ public sealed class AdminApplicationService(
                 var now = clock.GetUtcNow();
                 if (current is not null)
                 {
+                    var wasActive = current.Active;
+                    var previousRole = current.Role;
                     current.Restore(request.Role);
                     await repository.UpdateUserAccessAsync(current, ct);
+
+                    if (!wasActive)
+                    {
+                        await repository.AddAuditEntryAsync(
+                            new CommercialAuditEntry(
+                                Guid.NewGuid(),
+                                actorId,
+                                "UserAccess.Reactivated",
+                                "EstablishmentAccess",
+                                current.Id,
+                                $"UserId={current.UserId},Role={current.Role}",
+                                now
+                            ),
+                            ct
+                        );
+                    }
+
+                    if (previousRole != current.Role)
+                    {
+                        await repository.AddAuditEntryAsync(
+                            new CommercialAuditEntry(
+                                Guid.NewGuid(),
+                                actorId,
+                                "UserAccess.RoleChanged",
+                                "EstablishmentAccess",
+                                current.Id,
+                                $"UserId={current.UserId},OldRole={previousRole},NewRole={current.Role}",
+                                now
+                            ),
+                            ct
+                        );
+                    }
+
                     return new UserAccessView(
                         current.Id,
                         current.OrganizationId,

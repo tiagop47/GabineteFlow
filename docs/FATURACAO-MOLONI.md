@@ -113,7 +113,7 @@ Pending ──▶ Drafting ──▶ Drafted ──verifica──▶ Closing ─
 6. **Fechar.** `invoiceReceipts/update` para o `AuthorizedDraftId`, com o **payload completo verificado**, a data de emissão e `status=1`. Antes, uma transição atómica `Drafted → Closing` falha se `VoidRequested` estiver marcado. Sucesso: `getOne` lê número, ATCUD e `document_product_id`; grava `Issued`. Incerto: `CloseUnknown`.
 7. **Serializar com a anulação.** A anulação e cada transição do processador bloqueiam a mesma linha `FiscalDocument` (`FOR UPDATE`). Sempre que uma transição deixa a linha `Issued` com `VoidRequested`, cria na mesma transação a intenção `Credit` (única pelo índice). Regressão: anulação concorrente com o fecho termina sempre com nota de crédito.
 8. **Gravar com cerca.** Cada resultado grava-se só se o estado e a concessão lidos ainda forem os mesmos (`ExecuteUpdate ... WHERE`), como em `OutboxProcessor`.
-9. **Concessões expiradas.** Uma tentativa em `Drafting` ou `Closing` com concessão expirada passa a `DraftUnknown` ou `CloseUnknown`. Não há varrimento ao arranque; vários processos podem coexistir durante uma atualização.
+9. **Concessões expiradas.** Em `Closing`, a concessão expirada passa a `CloseUnknown`. Em `Drafting`, o `SendStartedAt` da tentativa ativa decide: sem o selo nada foi enviado, e o documento volta a `Pending` (ou `Cancelled`, se `VoidRequested`); com o selo passa a `DraftUnknown`; se a tentativa ativa não existir, passa a `Review` para verificação manual, sem reenvio. `DraftUnknown` gravados antes desta distinção são ambíguos (não se sabe se houve envio): reconciliam-se por pesquisa como antes e uma nova tentativa só nas condições da reconciliação, com ação manual do líder. Não há varrimento ao arranque; vários processos podem coexistir durante uma atualização.
 
 ### Reconciliação
 
@@ -136,7 +136,7 @@ A anulação de uma venda grava `VoidRequested` na mesma transação, com o reem
 | --- | --- |
 | `Pending`, `Blocked`, `Failed` | `Cancelled`, sem chamada. |
 | `Drafted` | Apaga o rascunho na Moloni e passa a `Cancelled`. |
-| `Drafting`, `DraftUnknown` | Aguarda a reconciliação. Rascunho encontrado: apaga-o, `Cancelled`. Nunca fecha. |
+| `Drafting`, `DraftUnknown` | `Drafting` com concessão expirada e sem `SendStartedAt` cancela sem chamada. Caso contrário aguarda a reconciliação. Rascunho encontrado: apaga-o, `Cancelled`. `Drafting` sem tentativa ativa: `Review` manual. Nunca fecha. |
 | `Closing`, `CloseUnknown` | Aguarda, sem novo fecho. Se acabar `Issued`, cria a nota de crédito. |
 | `Review` | Fica para resolução manual, com a anulação indicada; nunca fecha. Se o documento for um rascunho sem `CloseUncertain`, a ação «Apagar rascunho» apaga-o e passa a `Cancelled`. |
 | `Issued` | Cria logo a intenção `Credit`. |

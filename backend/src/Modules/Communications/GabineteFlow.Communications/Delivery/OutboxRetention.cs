@@ -127,8 +127,11 @@ internal sealed class OutboxRetention(
     {
         var total = 0;
         var pendingRefunds = SmsCreditService.PendingRefunds(db);
-        // Kept as evidence (wallet refund, operator decision), but under the usual privacy deadline.
+        var pendingSettlements = SmsCreditService.PendingSettlements(db);
+        // Kept as evidence (wallet refund, settlement, operator decision), but personal data still
+        // follows the privacy deadline; settlement needs only the ledger and the persisted charge.
         await RedactExpiredAsync(pendingRefunds, cutoff, birthdayCutoff, ct);
+        await RedactExpiredAsync(pendingSettlements, cutoff, birthdayCutoff, ct);
         var operatorClosed = db.Set<OutboxMessage>().Where(m => m.OperatorClosedAt != null);
         await RedactExpiredAsync(operatorClosed, cutoff, birthdayCutoff, ct);
         int removed;
@@ -147,6 +150,9 @@ internal sealed class OutboxRetention(
                     && (m.MessageType != BirthdaySchedule.MessageType || m.CreatedAt < birthdayCutoff)
                     && !pendingRefunds.Any(refund =>
                         refund.Id == m.Id && refund.OrganizationId == m.OrganizationId
+                    )
+                    && !pendingSettlements.Any(settlement =>
+                        settlement.Id == m.Id && settlement.OrganizationId == m.OrganizationId
                     )
                 )
                 .OrderBy(m => m.CreatedAt)
