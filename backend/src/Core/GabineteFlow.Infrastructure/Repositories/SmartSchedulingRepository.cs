@@ -72,6 +72,20 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
             ?? throw new NotFoundException();
     }
 
+    public Task<string?> GetActivePatientEmailAsync(
+        Guid clinic,
+        Guid organization,
+        Guid patientId,
+        CancellationToken ct
+    )
+    {
+        return db
+            .Patients.AsNoTracking()
+            .Where(p => p.OrganizationId == organization && p.Id == patientId && p.Active && !p.IsAnonymized)
+            .Select(p => p.Email)
+            .SingleOrDefaultAsync(ct);
+    }
+
     public async Task AddAsync(ClinicContext context, WaitlistEntry entry, CancellationToken ct)
     {
         db.WaitlistEntries.Add(entry);

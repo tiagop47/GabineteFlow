@@ -16,6 +16,13 @@ public interface ISmartSchedulingRepository
         CancellationToken ct
     );
 
+    Task<string?> GetActivePatientEmailAsync(
+        Guid clinic,
+        Guid organization,
+        Guid patientId,
+        CancellationToken ct
+    );
+
     Task AddAsync(ClinicContext context, WaitlistEntry entry, CancellationToken ct);
 
     Task<IReadOnlyList<VacancyView>> ListVacanciesAsync(
