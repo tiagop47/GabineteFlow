@@ -395,7 +395,9 @@ public sealed class SecurityAndPrivacyTests(PostgresFixture fixture) : IClassFix
         await using var verification = fixture.Factory.Services.CreateAsyncScope();
         var stored = verification.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Assert.True((await stored.Patients.AsNoTracking().SingleAsync(x => x.Id == patientId)).IsAnonymized);
-        var erasedAppointment = await stored.Appointments.AsNoTracking().SingleAsync(x => x.Id == appointmentId);
+        var erasedAppointment = await stored
+            .Appointments.AsNoTracking()
+            .SingleAsync(x => x.Id == appointmentId);
         Assert.Null(erasedAppointment.RescheduleRequestNote);
         Assert.Null(erasedAppointment.RescheduleRequestedAtUtc);
         Assert.Equal(0, await stored.CustomerReferences.CountAsync(x => x.PatientId == patientId));
