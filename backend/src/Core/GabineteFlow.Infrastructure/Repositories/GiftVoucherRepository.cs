@@ -296,8 +296,7 @@ public sealed class GiftVoucherRepository(
                         || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
                     ),
                 ct
-            )
-            ?? throw new NotFoundException();
+            ) ?? throw new NotFoundException();
         if (voucher.Version != request.Version)
         {
             throw new StaleVersionException();
@@ -362,8 +361,7 @@ public sealed class GiftVoucherRepository(
                         || EF.Property<Guid>(x, "OrganizationId") == SessionOrganization
                     ),
                 ct
-            )
-            ?? throw new NotFoundException();
+            ) ?? throw new NotFoundException();
         if (voucher.Version != request.Version)
         {
             throw new StaleVersionException();
@@ -372,13 +370,7 @@ public sealed class GiftVoucherRepository(
         var remaining = voucher.RemainingAmount;
         voucher.Void(context.ActorId, request.Reason, now);
         db.GiftVoucherLedgerEntries.Add(
-            GiftVoucherLedgerEntry.Void(
-                context.ClinicId,
-                voucher.Id,
-                remaining,
-                context.ActorId,
-                now
-            )
+            GiftVoucherLedgerEntry.Void(context.ClinicId, voucher.Id, remaining, context.ActorId, now)
         );
         // The refund mirrors the issue income so the voucher nets to zero in the register.
         var refund = CashMovement.Create(
