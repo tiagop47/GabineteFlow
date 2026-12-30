@@ -37,7 +37,7 @@ function errorMessage(status: number, operation: Operation): string {
       return 'Esta oferta de vaga já expirou.';
     case 409:
       return operation === 'claim'
-        ? 'Esta vaga acabou de ser preenchida por outro cliente.'
+        ? 'A disponibilidade da vaga pode ter mudado. Consulte o estado atualizado abaixo.'
         : 'A oferta foi alterada. Verifique o estado atual antes de continuar.';
     case 429:
       return 'Demasiadas tentativas. Aguarde alguns minutos antes de tentar novamente.';
@@ -90,7 +90,7 @@ export class PublicWaitlistOffer {
     // Re-read the server's decision if the offer expires while this page is open.
     effect((onCleanup) => {
       const item = this.offer();
-      if (item?.status !== 'Pending' || !item.slotAvailable) return;
+      if (item?.status !== 'Pending') return;
       const delay = Date.parse(item.expiresAt) - Date.now();
       if (!(delay > 0 && delay <= 2_147_483_647)) return;
       const timer = setTimeout(() => {
@@ -141,7 +141,7 @@ export class PublicWaitlistOffer {
 
   protected submit(action: Action): void {
     const item = this.offer();
-    if (this.busy() || item?.status !== 'Pending' || !item.slotAvailable) return;
+    if (this.busy() || !item) return;
     if (action === 'claim' ? !item.canClaim : !item.canDecline) return;
 
     // A lost response can follow a committed write. Each distinct payload keeps its own key.
