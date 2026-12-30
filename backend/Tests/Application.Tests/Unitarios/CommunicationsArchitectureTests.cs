@@ -50,6 +50,8 @@ public sealed class CommunicationsArchitectureTests
         // The Admin refuses swapping the uSendit account while SMS are unresolved.
         nameof(SmsAccountChangeGuard),
         nameof(IPatientPortalLinkDelivery),
+        nameof(IWaitlistOfferEmailDelivery),
+        nameof(WaitlistOfferEmailRequest),
         nameof(IRecipientPreferencesService),
         nameof(ISmsAccountSource),
         nameof(ISmsCreditAdministration),

@@ -161,7 +161,7 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
         DateTimeOffset now
     )
     {
-        var bookings = CapacityBookings().Where(a => a.ClinicId == clinic);
+        var bookings = CapacityBookings(db).Where(a => a.ClinicId == clinic);
         return from vacancy in db.Appointments.AsNoTracking()
             join practitioner in db.Practitioners
                 on new { vacancy.ClinicId, Id = vacancy.PractitionerId } equals new
@@ -213,7 +213,7 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
     )
     {
         var clinic = vacancy.ClinicId;
-        var bookings = CapacityBookings();
+        var bookings = CapacityBookings(db);
         return await (
             from entry in db.WaitlistEntries.AsNoTracking()
             join service in db.Services
@@ -267,7 +267,8 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
                 service.DurationMinutes,
                 service.EquipmentId,
                 patient.Name,
-                patient.Phone
+                patient.Phone,
+                patient.Email
             )
         )
             .Take(200)
@@ -275,7 +276,7 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
     }
 
     // Patients occupy time across the organization. Practitioner and equipment checks are clinic-scoped.
-    private IQueryable<Appointment> CapacityBookings()
+    internal static IQueryable<Appointment> CapacityBookings(ApplicationDbContext db)
     {
         return db.Appointments.Where(a =>
             !a.PendingApproval
@@ -341,22 +342,7 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
 
     private async Task<WaitlistEntry> LockedEntry(Guid clinic, Guid id, int version, CancellationToken ct)
     {
-        // Bound lock waits even when a client keeps a competing transaction open.
-        await db.Database.LockTimeoutAsync(TimeSpan.FromSeconds(3), ct);
-        try
-        {
-            await db.Database.AdvisoryLockAsync($"waitlist:{clinic}:{id}", ct);
-        }
-        catch (PostgresException ex) when (ex.SqlState == "55P03")
-        {
-            throw new ConflictException(
-                "A entrada está a ser tratada por outra pessoa. Atualize e tente novamente."
-            );
-        }
-
-        var entry =
-            await db.WaitlistEntries.SingleOrDefaultAsync(e => e.ClinicId == clinic && e.Id == id, ct)
-            ?? throw new NotFoundException();
+        var entry = await WaitlistOfferQueries.LockEntryAsync(db, clinic, id, ct);
         if (entry.Version != version)
         {
             throw new StaleVersionException();
@@ -368,6 +354,105 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
         }
 
         return entry;
+    }
+
+    public async Task<IReadOnlyList<WaitlistOfferDetails>> ListOffersAsync(
+        Guid clinic,
+        Guid? vacancyId,
+        CancellationToken ct,
+        bool pendingOnly = false
+    )
+    {
+        var query = db.WaitlistOffers.Where(x => x.ClinicId == clinic);
+        if (vacancyId.HasValue)
+            query = query.Where(x => x.VacancyId == vacancyId);
+        if (pendingOnly)
+            query = query.Where(x => x.Status == "Pending");
+        return await WaitlistOfferQueries.Details(db, clinic, query).ToListAsync(ct);
+    }
+
+    public async Task<WaitlistOfferDetails> CreateOfferAsync(
+        ClinicContext context,
+        Guid entryId,
+        int version,
+        Func<WaitlistEntry, CancellationToken, Task<WaitlistOffer>> create,
+        CancellationToken ct
+    )
+    {
+        var clinic = context.ClinicId;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await WaitlistOfferQueries.LockOffersAsync(db, clinic, ct);
+        var entry = await LockedEntry(clinic, entryId, version, ct);
+        await AvailabilityRepository.LockClinicAsync(db, clinic, ct);
+        var offer = await create(entry, ct);
+        var previous = await db
+            .WaitlistOffers.ForUpdate()
+            .SingleOrDefaultAsync(
+                x =>
+                    x.ClinicId == clinic
+                    && x.WaitlistEntryId == entryId
+                    && x.PractitionerId == offer.PractitionerId
+                    && x.StartsAt == offer.StartsAt
+                    && x.Status == "Pending",
+                ct
+            );
+        if (previous is not null)
+        {
+            var now = clock.GetUtcNow();
+            if (!previous.HasElapsed(now))
+                throw new ConflictException("Já existe uma oferta pendente para esta vaga e este cliente.");
+            previous.Expire(now);
+            // Free the partial unique index before inserting the replacement in the same transaction.
+            await db.SaveChangesAsync(ct);
+        }
+
+        db.WaitlistOffers.Add(offer);
+        Audit(context, "WaitlistOffer.Created", offer.Id);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: "23505" })
+        {
+            throw new ConflictException("Já existe uma oferta pendente para esta vaga e este cliente.");
+        }
+
+        var details = await WaitlistOfferQueries
+            .Details(db, clinic, db.WaitlistOffers.Where(o => o.Id == offer.Id))
+            .SingleAsync(ct);
+        await transaction.CommitAsync(ct);
+        // Delivery takes place outside this transaction. It must observe any intervening action.
+        db.Entry(offer).State = EntityState.Detached;
+        return details;
+    }
+
+    public async Task<WaitlistOffer> RecordDeliveryAsync(
+        Guid clinic,
+        Guid offerId,
+        Action<WaitlistOffer> record,
+        CancellationToken ct
+    )
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var offer = await WaitlistOfferQueries.LockOfferAsync(db, clinic, offerId, ct);
+        record(offer);
+        await db.SaveChangesAsync(ct);
+        // Keep the response consistent with the precision PostgreSQL stored for EmailSentAtUtc.
+        await db.Entry(offer).ReloadAsync(ct);
+        await transaction.CommitAsync(ct);
+        return offer;
+    }
+
+    public async Task CancelOfferAsync(ClinicContext context, Guid offerId, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var offer = await WaitlistOfferQueries.LockOfferAsync(db, context.ClinicId, offerId, ct);
+        if (offer.EffectiveStatus(clock.GetUtcNow()) == "Expired")
+            throw new ConflictException("Esta oferta de vaga expirou.");
+        offer.Cancel();
+        Audit(context, "WaitlistOffer.Cancelled", offerId);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     private void Audit(ClinicContext context, string action, Guid id)
