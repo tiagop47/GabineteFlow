@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -16,7 +17,7 @@ import { dayRange, localDate } from '../../core/clinic-time';
 import { errorMessage } from '../../core/errors';
 import { Icon } from '../../shared/icon';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
-import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
+import { appointmentConfirmationUrl, buildWhatsAppConfirmationUrl } from './whatsapp-link';
 
 /** A colleague may receive a client without gaining access to clinical or financial management. */
 @Component({
@@ -77,6 +78,7 @@ import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
 export class ReceptionActions {
   readonly appointment = input.required<Appointment>();
   readonly changed = output<Appointment>();
+  private readonly document = inject(DOCUMENT);
   private readonly api = inject(ClinicApi);
   private readonly session = inject(Session);
   private readonly destroyRef = inject(DestroyRef);
@@ -103,6 +105,7 @@ export class ReceptionActions {
       startsAt: appointment.startsAt,
       timeZone: this.session.timeZone(),
       clinicName: this.session.user()?.clinicName,
+      confirmationUrl: appointmentConfirmationUrl(this.document, appointment.confirmationToken),
       kind: 'appointment',
     });
   }

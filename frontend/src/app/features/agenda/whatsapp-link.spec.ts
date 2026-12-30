@@ -88,6 +88,34 @@ describe('buildWhatsAppConfirmationUrl', () => {
     expect(message).toContain('confirmamos a sua marcação');
     expect(message).toContain('em Clínica Saúde');
     expect(message).not.toContain('no Clínica');
+    expect(message.endsWith('Até breve!')).toBe(true);
+  });
+
+  it.each(['https', 'http'])('inclui um link %s apenas nas marcações', (scheme) => {
+    const confirmationUrl = `${scheme}://gabinete.example/confirmar/a%2Fb`;
+    const input = { ...base, confirmationUrl };
+    const message = messageOf(buildWhatsAppConfirmationUrl({ ...input, kind: 'appointment' }));
+    expect(message).toContain(`Pode confirmar ou pedir remarcação aqui: ${confirmationUrl}`);
+    expect(messageOf(buildWhatsAppConfirmationUrl(input))).not.toContain(confirmationUrl);
+    expect(messageOf(buildWhatsAppConfirmationUrl({ ...input, kind: 'proposal' }))).not.toContain(
+      confirmationUrl,
+    );
+  });
+
+  it.each([
+    'javascript:alert(1)',
+    '//gabinete.example/confirmar/abc',
+    'https://',
+    'https://gabinete.example/abc\ntexto',
+    'https://gabinete.example/abc\u0000',
+    'https://gabinete.example/abc\u202E',
+    'https://gabinete.example/abc texto',
+    'https://gabinete.example@outro.example/',
+  ])('mantém a mensagem original se o link for inválido (%#)', (confirmationUrl) => {
+    const input = { ...base, kind: 'appointment' as const };
+    expect(buildWhatsAppConfirmationUrl({ ...input, confirmationUrl })).toBe(
+      buildWhatsAppConfirmationUrl(input),
+    );
   });
 
   it('omite o nome quando vazio', () => {
