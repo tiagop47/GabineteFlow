@@ -135,6 +135,14 @@ describe('Receção de cliente de um colega', () => {
   const whatsappLink = (root: HTMLElement) =>
     Array.from(root.querySelectorAll('a')).find((a) => a.getAttribute('href')?.includes('wa.me'));
 
+  it('inclui no WhatsApp da receção o link do gabinete com o token codificado', () => {
+    const fixture = create({ ...appointment, confirmationToken: 'exemplo/?a+b' });
+    const link = whatsappLink(fixture.nativeElement)!;
+    expect(new URL(link.href).searchParams.get('text')).toContain(
+      `${document.location.origin}/confirmar/exemplo%2F%3Fa%2Bb`,
+    );
+  });
+
   it('mostra link WhatsApp em marcação futura agendada ou confirmada', () => {
     for (const status of ['Scheduled', 'Confirmed'] as const) {
       const fixture = create({
@@ -152,6 +160,7 @@ describe('Receção de cliente de um colega', () => {
       expect(href).toContain('https://wa.me/351912345678?text=');
       const message = decodeURIComponent(href.split('text=')[1]);
       expect(message).toContain('confirmamos a sua marcação');
+      expect(message).not.toContain('/confirmar/');
       expect(message).not.toContain('Serviço Sigiloso');
       expect(message).not.toContain('NOTA-CLINICA-SECRETA');
     }

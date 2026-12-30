@@ -192,6 +192,9 @@ export interface Appointment {
   status: Status;
   version: number;
   administrativeNotes?: string | null;
+  confirmationToken?: string | null;
+  rescheduleRequestedAt?: string | null;
+  rescheduleRequestNote?: string | null;
   attendance?: 'Expected' | 'Arrived' | 'InService';
   patientPhone?: string | null;
   /** 'Online' when it came from the public booking page. */

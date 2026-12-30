@@ -1,0 +1,164 @@
+<main
+  id="main"
+  class="mx-auto my-auto w-full max-w-xl px-4 py-8 sm:px-6"
+  aria-labelledby="page-title"
+>
+  <article gfCard class="flex flex-col gap-5 p-5 sm:gap-6 sm:p-8">
+    <header class="flex items-center gap-3">
+      <span
+        class="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-100 text-xl text-brand-700"
+      >
+        <gf-icon name="calendar" />
+      </span>
+      <div class="min-w-0">
+        @if (appointment(); as item) {
+        <p class="m-0 mb-1 text-sm font-medium wrap-anywhere text-brand-700">
+          {{ item.clinicName }}
+        </p>
+        }
+        <h1 #heading id="page-title" tabindex="-1" class="m-0 text-public-headline font-semibold">
+          A sua marcação
+        </h1>
+      </div>
+    </header>
+
+    <p role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+      @switch (busy()) { @case ('load') { A carregar a marcação… } @case ('confirm') { A confirmar a
+      presença… } @case ('reschedule') { A enviar o pedido de remarcação… } }
+    </p>
+
+    @let failure = error(); @if (failure !== null) {
+    <gf-alert tone="danger">{{ errorMessage(failure) }}</gf-alert>
+    @if (!appointment() && !busy() && failure !== 404 && failure !== 410) {
+    <button gfButton variant="primary" (click)="load()">Tentar novamente</button>
+    } } @if (busy() === 'load') {
+    <gf-skeleton shape="block" />
+    <gf-skeleton width="three-quarters" />
+    <gf-skeleton width="half" />
+    } @else if (appointment(); as item) {
+    <section aria-labelledby="service-title" class="flex flex-col gap-3 rounded-xl bg-subtle p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="service-title" class="m-0 text-lg font-semibold wrap-anywhere">
+          {{ item.serviceName }}
+        </h2>
+        <gf-status [status]="item.status" />
+      </div>
+      @if (schedule(); as slot) {
+      <div class="flex items-start gap-2">
+        <gf-icon name="clock" class="mt-1 text-brand-700" />
+        <div class="flex min-w-0 flex-col gap-1">
+          <time [attr.datetime]="item.startsAt" class="font-medium">{{ slot.date }}</time>
+          <p class="m-0 tabular-nums">
+            Das {{ slot.start }} às {{ slot.end }} @if (slot.endDate) { ({{ slot.endDate }}) }
+          </p>
+          <p class="m-0 text-sm text-muted">{{ timeZoneLabel(item.timeZone) }}</p>
+        </div>
+      </div>
+      }
+    </section>
+
+    @if (item.status === 'Scheduled' || item.status === 'Confirmed') { @if
+    (item.rescheduleRequested) {
+    <gf-alert tone="success">
+      <strong
+        >{{ applied() === 'reschedule' ? 'Pedido de remarcação enviado.' : 'Já recebemos o seu
+        pedido de remarcação.' }}</strong
+      >
+      <p class="mt-1 mb-0">
+        O gabinete vai entrar em contacto consigo. A marcação atual mantém-se.
+      </p>
+      @if (item.rescheduleRequestedAt; as requestedAt) {
+      <time class="mt-2 block" [attr.datetime]="requestedAt"
+        >{{ dateTimeLabel(requestedAt, item.timeZone) }}</time
+      >
+      } @if (item.rescheduleRequestNote; as note) {
+      <p class="mt-1 mb-0 wrap-anywhere whitespace-pre-wrap">{{ note }}</p>
+      }
+    </gf-alert>
+    } @if (item.status === 'Confirmed' && (!item.rescheduleRequested || applied() === 'confirm')) {
+    <gf-alert tone="success">
+      {{ applied() === 'confirm' ? 'Presença confirmada. Até breve!' : 'A sua presença já está
+      confirmada.' }}
+    </gf-alert>
+    } @else if (!item.rescheduleRequested && !item.canConfirm && !item.canRequestReschedule) {
+    <gf-alert tone="info">Já não pode alterar esta marcação online. Contacte o gabinete.</gf-alert>
+    } @if (editing()) {
+    <form
+      class="flex flex-col gap-3"
+      aria-labelledby="request-title"
+      (submit)="$event.preventDefault(); submit('reschedule')"
+    >
+      <h2 id="request-title" class="m-0 text-lg font-semibold">Pedir remarcação</h2>
+      <p id="request-help" class="m-0 text-sm text-muted">
+        Este pedido não cancela a marcação. O gabinete vai entrar em contacto consigo para combinar
+        outro horário.
+      </p>
+      <div class="flex flex-col gap-1">
+        <label for="request-note" class="text-sm font-medium"
+          >Nota para o gabinete (opcional)</label
+        >
+        <textarea
+          #noteField
+          gfField
+          id="request-note"
+          rows="3"
+          [attr.maxlength]="noteLimit"
+          [value]="note()"
+          [disabled]="!!busy()"
+          [attr.aria-invalid]="tooLong() || null"
+          [attr.aria-describedby]="tooLong() ? 'request-help note-count note-error' : 'request-help note-count'"
+          (input)="note.set(noteField.value)"
+        ></textarea>
+        <span id="note-count" class="text-sm text-muted"
+          >{{ note().length }} de {{ noteLimit }} caracteres</span
+        >
+        @if (tooLong()) {
+        <span id="note-error" role="alert" class="text-sm text-danger"
+          >Reduza a nota para {{ noteLimit }} caracteres.</span
+        >
+        }
+      </div>
+      <div class="flex flex-col gap-3 sm:flex-row">
+        <button
+          gfButton
+          variant="primary"
+          type="submit"
+          [disabled]="!!busy() || tooLong()"
+          [attr.aria-busy]="busy() === 'reschedule'"
+        >
+          {{ busy() ? 'A enviar…' : failure !== null ? 'Tentar novamente' : 'Enviar pedido de
+          remarcação' }}
+        </button>
+        <button gfButton [disabled]="!!busy()" (click)="edit(false)">Cancelar</button>
+      </div>
+    </form>
+    } @else if (item.canConfirm || item.canRequestReschedule) {
+    <div class="flex flex-col gap-3 sm:flex-row">
+      @if (item.canConfirm) {
+      <button
+        gfButton
+        variant="primary"
+        class="flex-1"
+        [disabled]="!!busy()"
+        [attr.aria-busy]="busy() === 'confirm'"
+        (click)="submit('confirm')"
+      >
+        <gf-icon name="check" />
+        {{ busy() ? 'A confirmar…' : failure !== null && failure !== 409 ? 'Tentar novamente' :
+        'Confirmar presença' }}
+      </button>
+      } @if (item.canRequestReschedule) {
+      <button #requestButton gfButton class="flex-1" [disabled]="!!busy()" (click)="edit(true)">
+        Pedir remarcação
+      </button>
+      }
+    </div>
+    } } @else {
+    <gf-alert tone="info">
+      @switch (item.status) { @case ('Cancelled') { Esta marcação foi cancelada. } @case
+      ('Completed') { Esta marcação já foi concluída. } @case ('NoShow') { Foi registada uma falta
+      nesta marcação. } } Se precisar de ajuda, contacte o gabinete.
+    </gf-alert>
+    } }
+  </article>
+</main>
