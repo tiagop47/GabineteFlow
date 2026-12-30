@@ -189,14 +189,15 @@ import { Icon } from './icon';
       dialog.drawer {
         inset: auto 0 0 0;
         width: 100%;
+        max-width: none;
         height: auto;
-        max-height: 92dvh;
+        max-height: min(92dvh, calc(var(--gf-vv-height, 100dvh) - 16px));
         margin: 0;
         border-left: 0;
         border-right: 0;
         border-bottom: 0;
         border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
-        transform: translateY(var(--gf-vv-shift, 0px));
+        transform: none;
       }
       dialog.drawer[open] {
         animation: gf-sheet-in var(--duration-panel) var(--ease-motion);
