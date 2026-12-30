@@ -214,8 +214,9 @@ public static class CommunicationsModule
             sp.GetRequiredService<IDeliveryGate>(),
             new SendSafeguards(
                 sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
-                new PortalEmailBudget(sp.GetRequiredService<SmsAccountConfiguration>()),
-                sp.GetRequiredService<TimeProvider>()
+                sp.GetRequiredService<SmsAccountConfiguration>(),
+                sp.GetRequiredService<TimeProvider>(),
+                usePortalEmailBudget: true
             ),
             sp.GetRequiredService<IEmailGateway>(),
             configuration,
