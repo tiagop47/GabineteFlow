@@ -266,7 +266,11 @@ public sealed partial class AppointmentRepository(
     private void StageNewAppointment(ClinicContext context, Appointment appointment, string key, string hash)
     {
         // One transaction for appointment, request identity and audit. Constraints arbitrate concurrent requests.
-        if (!appointment.PendingApproval && CanAuthorizeClinicalAccess)
+        if (
+            !appointment.PendingApproval
+            && CanAuthorizeClinicalAccess
+            && !string.Equals(context.ActorId, "public-client", StringComparison.Ordinal)
+        )
         {
             appointment.AuthorizeClinicalAccess(initial: true);
             Audit(context.ClinicId, context.ActorId, "Appointment.ClinicalAccessAuthorized", appointment.Id);

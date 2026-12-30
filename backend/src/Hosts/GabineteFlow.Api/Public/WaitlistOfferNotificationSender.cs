@@ -18,6 +18,7 @@ internal sealed class WaitlistOfferNotificationSender(
             new WaitlistOfferEmailRequest(
                 notification.OrganizationId,
                 notification.ClinicId,
+                notification.PatientId,
                 notification.ClinicName,
                 notification.RecipientEmail,
                 notification.ServiceName,

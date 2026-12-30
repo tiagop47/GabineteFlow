@@ -217,7 +217,10 @@ public static class CommunicationsModule
             configuration,
             sp.GetService<SmsAccountConfiguration>(),
             sp.GetService<IEmailAccountSource>(),
-            sp.GetService<Microsoft.Extensions.Logging.ILogger<WaitlistOfferEmailDelivery>>()
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<WaitlistOfferEmailDelivery>>(),
+            // ICommunicationsLicensing is scoped and resolved inside the delivery scope.
+            licensing: null,
+            scopeFactory: sp.GetRequiredService<IServiceScopeFactory>()
         ));
         services.AddSingleton<IPatientPortalLinkDelivery>(sp => new PatientPortalLinkDelivery(
             sp.GetRequiredService<IDeliveryGate>(),

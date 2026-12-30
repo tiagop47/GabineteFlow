@@ -14,14 +14,23 @@ namespace GabineteFlow.Application.Services;
 public sealed class PublicWaitlistOfferService(
     IPublicWaitlistOfferRepository repository,
     IAppointmentApplication appointments,
+    IOrganizationModules modules,
     AppointmentConfirmationOptions signing,
     TimeProvider clock
 ) : IPublicWaitlistOfferService
 {
     private readonly byte[] offerKey = WaitlistOfferToken.DeriveKey(signing.SigningKey);
 
-    public async Task<PublicWaitlistOfferView> GetAsync(string token, CancellationToken ct) =>
-        View(await repository.GetAsync(Authenticate(token), ct));
+    public async Task<PublicWaitlistOfferView> GetAsync(string token, CancellationToken ct)
+    {
+        var target = await repository.GetAsync(Authenticate(token), ct);
+        var licensed = await modules.HasModuleAsync(
+            target.Details.Offer.OrganizationId,
+            SmartSchedulingModule.Code,
+            ct
+        );
+        return View(target, canClaim: licensed);
+    }
 
     public async Task<PublicWaitlistOfferActionResult> ClaimAsync(
         string token,
@@ -46,12 +55,21 @@ public sealed class PublicWaitlistOfferService(
         return Result(await repository.DeclineAsync(payload, removeFromWaitlist, key, ct));
     }
 
-    private Task<CreatedAppointment> ScheduleAsync(
+    private async Task<CreatedAppointment> ScheduleAsync(
         WaitlistOffer offer,
         WaitlistEntry entry,
         CancellationToken ct
-    ) =>
-        appointments.ScheduleAsync(
+    )
+    {
+        if (!await modules.HasModuleAsync(offer.OrganizationId, SmartSchedulingModule.Code, ct))
+        {
+            throw new ConflictException(
+                "A lista de espera inteligente não está ativa para este gabinete.",
+                "SmartSchedulingNotLicensed"
+            );
+        }
+
+        return await appointments.ScheduleAsync(
             new ClinicContext(offer.ClinicId, "public-client"),
             new ScheduleAppointment(
                 entry.PatientId,
@@ -62,6 +80,7 @@ public sealed class PublicWaitlistOfferService(
             $"waitlist-offer:{offer.Id:N}",
             ct
         );
+    }
 
     private WaitlistOfferTokenPayload Authenticate(string token) =>
         WaitlistOfferToken.TryValidate(token, offerKey, out var payload)
@@ -86,9 +105,9 @@ public sealed class PublicWaitlistOfferService(
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private PublicWaitlistOfferActionResult Result(WaitlistOfferDecision result) =>
-        new(new(View(result.Target), result.AlreadyApplied), result.IdempotencyReplayed);
+        new(new(View(result.Target, canClaim: true), result.AlreadyApplied), result.IdempotencyReplayed);
 
-    private PublicWaitlistOfferView View(PublicWaitlistOfferTarget target)
+    private PublicWaitlistOfferView View(PublicWaitlistOfferTarget target, bool canClaim)
     {
         var details = target.Details;
         var offer = details.Offer;
@@ -105,7 +124,7 @@ public sealed class PublicWaitlistOfferService(
             status,
             TimeZoneInfo.ConvertTime(offer.ExpiresAtUtc, zone),
             target.SlotAvailable,
-            actionable && target.SlotAvailable,
+            canClaim && actionable && target.SlotAvailable,
             actionable,
             target.EntryStatus == "Cancelled"
         );

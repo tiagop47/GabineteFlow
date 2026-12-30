@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Communications;
@@ -13,6 +15,7 @@ public interface IWaitlistOfferEmailDelivery
 public sealed record WaitlistOfferEmailRequest(
     Guid OrganizationId,
     Guid ClinicId,
+    Guid PatientId,
     string ClinicName,
     string RecipientEmail,
     string ServiceName,
@@ -31,13 +34,18 @@ internal sealed class WaitlistOfferEmailDelivery(
     IConfiguration configuration,
     SmsAccountConfiguration? accountConfiguration = null,
     IEmailAccountSource? accountSource = null,
-    ILogger<WaitlistOfferEmailDelivery>? logger = null
+    ILogger<WaitlistOfferEmailDelivery>? logger = null,
+    ICommunicationsLicensing? licensing = null,
+    IServiceScopeFactory? scopeFactory = null
 ) : IWaitlistOfferEmailDelivery
 {
     public async Task<bool> SendAsync(WaitlistOfferEmailRequest request, CancellationToken ct)
     {
         const string channel = "email";
         var organization = request.OrganizationId;
+        if (!await EligibleAsync(request, ct))
+            return false;
+
         EmailAccount? account = null;
         if (accountSource is not null)
         {
@@ -75,6 +83,59 @@ internal sealed class WaitlistOfferEmailDelivery(
 
         await safeguards.RecordOutcomeAsync(channel, result.Outcome, ct);
         return result.Outcome == DeliveryOutcome.Accepted;
+    }
+
+    private async Task<bool> EligibleAsync(WaitlistOfferEmailRequest request, CancellationToken ct)
+    {
+        if (licensing is null || scopeFactory is null)
+            return false;
+
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var channelLicensing = licensing ?? scope.ServiceProvider.GetService<ICommunicationsLicensing>();
+            if (
+                channelLicensing is null
+                || !await channelLicensing.IsChannelLicensedAsync(request.OrganizationId, "email", ct)
+            )
+                return false;
+
+            var db = scope.ServiceProvider.GetRequiredService<ICommunicationsDatabase>().Context;
+            var settings = await db.Set<CommunicationSettings>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(x => x.ClinicId == request.ClinicId, ct);
+            if (settings is null || !settings.EmailEnabled)
+                return false;
+
+            var stored = await db.Set<CommunicationPreferences>()
+                .AsNoTracking()
+                .SingleOrDefaultAsync(
+                    x => x.OrganizationId == request.OrganizationId && x.PatientId == request.PatientId,
+                    ct
+                );
+            var preferences = new RecipientPreferences(
+                false,
+                new ChannelPreferences(false, false),
+                new ChannelPreferences(
+                    stored?.TransactionalEmailAllowed ?? true,
+                    stored?.PromotionalEmailConsent ?? false
+                )
+            );
+            return CommunicationPolicy.EvaluatePreferences(
+                CommunicationChannel.Email,
+                CommunicationPurpose.Transactional,
+                preferences
+            )
+                is null;
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            logger?.LogWarning(
+                "Waitlist email eligibility unavailable for organization {OrganizationId}",
+                request.OrganizationId
+            );
+            return false;
+        }
     }
 
     private static EmailSubmission BuildEmail(WaitlistOfferEmailRequest request)

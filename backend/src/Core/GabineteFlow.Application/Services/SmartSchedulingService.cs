@@ -132,7 +132,7 @@ public sealed class SmartSchedulingService(
         if (minutes is < 15 or > 1440)
             throw new DomainException("Indique um prazo entre 15 e 1440 minutos.");
 
-        string? recipient = null;
+        Guid? patientId = null;
         var details = await repository.CreateOfferAsync(
             context,
             entryId,
@@ -140,7 +140,7 @@ public sealed class SmartSchedulingService(
             async (entry, token) =>
             {
                 var suggestion = await ValidateSuggestionAsync(entry, request.Selection(), token);
-                recipient = suggestion.PatientEmail;
+                patientId = entry.PatientId;
                 var now = clock.GetUtcNow();
                 var deadline = now.AddMinutes(minutes);
                 var expiry = deadline < suggestion.StartsAt ? deadline : suggestion.StartsAt;
@@ -169,28 +169,40 @@ public sealed class SmartSchedulingService(
             return summary;
 
         Action<WaitlistOffer> record;
-        if (string.IsNullOrWhiteSpace(recipient))
+        if (patientId is not Guid activePatient)
             record = offer => offer.MarkNoEmail();
         else
         {
-            var sent = await SendAsync(
-                new WaitlistOfferEmailNotification(
-                    organization,
-                    context.ClinicId,
-                    details.ClinicName,
-                    recipient,
-                    details.ServiceName,
-                    details.PractitionerName,
-                    summary.StartsAt,
-                    summary.EndsAt,
-                    details.TimeZone,
-                    summary.ExpiresAtUtc,
-                    summary.PublicToken
-                ),
+            var recipient = await repository.GetActivePatientEmailAsync(
+                context.ClinicId,
+                organization,
+                activePatient,
                 ct
             );
-            var sentAt = clock.GetUtcNow();
-            record = sent ? offer => offer.MarkEmailSent(sentAt) : offer => offer.MarkEmailFailed();
+            if (string.IsNullOrWhiteSpace(recipient))
+                record = offer => offer.MarkNoEmail();
+            else
+            {
+                var sent = await SendAsync(
+                    new WaitlistOfferEmailNotification(
+                        organization,
+                        context.ClinicId,
+                        activePatient,
+                        details.ClinicName,
+                        recipient,
+                        details.ServiceName,
+                        details.PractitionerName,
+                        summary.StartsAt,
+                        summary.EndsAt,
+                        details.TimeZone,
+                        summary.ExpiresAtUtc,
+                        summary.PublicToken
+                    ),
+                    ct
+                );
+                var sentAt = clock.GetUtcNow();
+                record = sent ? offer => offer.MarkEmailSent(sentAt) : offer => offer.MarkEmailFailed();
+            }
         }
 
         var updated = await repository.RecordDeliveryAsync(context.ClinicId, summary.Id, record, ct);

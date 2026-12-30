@@ -8,6 +8,7 @@ public interface IWaitlistOfferNotificationSender
 public sealed record WaitlistOfferEmailNotification(
     Guid OrganizationId,
     Guid ClinicId,
+    Guid PatientId,
     string ClinicName,
     string RecipientEmail,
     string ServiceName,

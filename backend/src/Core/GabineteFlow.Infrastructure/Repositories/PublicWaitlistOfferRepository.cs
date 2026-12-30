@@ -52,6 +52,8 @@ public sealed class PublicWaitlistOfferRepository(ApplicationDbContext db, TimeP
     {
         var clinic = payload.ClinicId;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (schedule is not null)
+            await AvailabilityRepository.LockClinicAsync(db, clinic, ct);
         await AdminEstablishmentStatusReader.RequireActiveAsync(db, clinic, ct);
         try
         {
@@ -167,7 +169,8 @@ public sealed class PublicWaitlistOfferRepository(ApplicationDbContext db, TimeP
             )
                 throw new ConflictException(Unavailable);
         }
-        catch (Exception ex) when (ex is NotFoundException or DomainException or ConflictException)
+        catch (Exception ex)
+            when (ex is NotFoundException or DomainException || ex is ConflictException { Code: null })
         {
             throw new ConflictException(Unavailable);
         }
