@@ -313,6 +313,7 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
     public async Task<CreatedAppointment> ApproveAtomicallyAsync(
         ClinicContext context,
         Guid entryId,
+        Guid vacancyId,
         int version,
         Func<WaitlistEntry, CancellationToken, Task<CreatedAppointment>> schedule,
         CancellationToken ct
@@ -321,7 +322,10 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
         // AppointmentRepository joins the current transaction on this scoped ApplicationDbContext.
         // Disposal rolls back even if scheduling saved changes before a later check failed.
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var entry = await LockedEntry(context.ClinicId, entryId, version, ct);
+        var clinic = context.ClinicId;
+        await AvailabilityRepository.LockClinicAsync(db, clinic, ct);
+        await WaitlistOfferQueries.LockOffersAsync(db, clinic, ct);
+        var entry = await LockedEntry(clinic, entryId, version, ct);
         CreatedAppointment result;
         try
         {
@@ -337,7 +341,20 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
             );
         }
 
-        entry.Book(result.Appointment.Id);
+        var booked = await db
+            .Appointments.AsNoTracking()
+            .SingleAsync(a => a.ClinicId == clinic && a.Id == result.Appointment.Id, ct);
+        entry.Book(booked.Id);
+        await WaitlistOfferQueries.ExpirePendingAsync(
+            db,
+            clinic,
+            entry.Id,
+            null,
+            booked,
+            vacancyId,
+            clock.GetUtcNow(),
+            ct
+        );
         Audit(context, "Waitlist.Booked", entry.Id);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -347,8 +364,20 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
     public async Task CancelAsync(ClinicContext context, Guid id, int version, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var entry = await LockedEntry(context.ClinicId, id, version, ct);
+        var clinic = context.ClinicId;
+        await WaitlistOfferQueries.LockOffersAsync(db, clinic, ct);
+        var entry = await LockedEntry(clinic, id, version, ct);
         entry.Cancel();
+        await WaitlistOfferQueries.ExpirePendingAsync(
+            db,
+            clinic,
+            id,
+            null,
+            null,
+            null,
+            clock.GetUtcNow(),
+            ct
+        );
         Audit(context, "Waitlist.Cancelled", id);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -381,7 +410,10 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
         if (vacancyId.HasValue)
             query = query.Where(x => x.VacancyId == vacancyId);
         if (pendingOnly)
-            query = query.Where(x => x.Status == "Pending");
+        {
+            var now = clock.GetUtcNow();
+            query = query.Where(x => x.Status == "Pending" && x.ExpiresAtUtc > now);
+        }
         return await WaitlistOfferQueries.Details(db, clinic, query).ToListAsync(ct);
     }
 
@@ -395,9 +427,9 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
     {
         var clinic = context.ClinicId;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await AvailabilityRepository.LockClinicAsync(db, clinic, ct);
         await WaitlistOfferQueries.LockOffersAsync(db, clinic, ct);
         var entry = await LockedEntry(clinic, entryId, version, ct);
-        await AvailabilityRepository.LockClinicAsync(db, clinic, ct);
         var offer = await create(entry, ct);
         var previous = await db
             .WaitlistOffers.ForUpdate()
