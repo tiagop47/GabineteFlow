@@ -287,7 +287,9 @@
       </label>
     </div>
     @if (redeemError()) {
-    <gf-alert id="gv-redeem-error" [tone]="redeemErrorTone()" class="mt-4">{{ redeemError() }}</gf-alert>
+    <gf-alert id="gv-redeem-error" [tone]="redeemErrorTone()" class="mt-4"
+      >{{ redeemError() }}</gf-alert
+    >
     }
     <div
       class="form-actions mt-6 flex justify-end gap-2.5 border-t border-line pt-5 print:hidden! compact:flex-wrap compact:[&_button]:flex-1"
