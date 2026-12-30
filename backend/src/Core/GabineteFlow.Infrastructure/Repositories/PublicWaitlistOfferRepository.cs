@@ -74,7 +74,12 @@ public sealed class PublicWaitlistOfferRepository(ApplicationDbContext db, TimeP
             var alreadyApplied =
                 previous is not null || offer.Status == (schedule is null ? "Declined" : "Claimed");
             if (previous is null && schedule is null && offer.Status == "Declined" && removeFromWaitlist)
-                alreadyApplied = !await RemoveEntryAsync(offer, clock.GetUtcNow(), ct);
+            {
+                var now = clock.GetUtcNow();
+                if (offer.HasElapsed(now))
+                    throw new GoneException("Esta oferta de vaga expirou.");
+                alreadyApplied = !await RemoveEntryAsync(offer, now, ct);
+            }
             else if (!alreadyApplied)
             {
                 var now = clock.GetUtcNow();
@@ -289,7 +294,12 @@ public sealed class PublicWaitlistOfferRepository(ApplicationDbContext db, TimeP
             ? await db
                 .Appointments.AsNoTracking()
                 .Where(a => a.ClinicId == clinic && a.Id == appointmentId)
-                .Select(a => new WaitlistOfferAppointmentSnapshot(a.Status, a.StartsAt, a.EndsAt))
+                .Select(a => new WaitlistOfferAppointmentSnapshot(
+                    a.Status,
+                    a.StartsAt,
+                    a.EndsAt,
+                    a.PractitionerId
+                ))
                 .SingleOrDefaultAsync(ct)
             : null;
         return new(details, entry.Status, await AvailableAsync(offer, entry, ct), appointment);

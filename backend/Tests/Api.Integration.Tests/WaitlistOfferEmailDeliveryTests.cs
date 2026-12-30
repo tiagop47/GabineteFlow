@@ -21,6 +21,10 @@ public sealed class WaitlistOfferEmailDeliveryTests(PostgresFixture fixture) : I
     [InlineData("email-disabled", false)]
     [InlineData("transactional-opt-out", false)]
     [InlineData("withdrawn-all", false)]
+    [InlineData("inactive", false)]
+    [InlineData("email-changed-during-send", false)]
+    [InlineData("anonymized-during-send", false)]
+    [InlineData("withdrawn-during-send", false)]
     public async Task Operational_email_obeys_channel_guards_and_formats_the_local_slot(
         string scenario,
         bool sent
@@ -68,6 +72,8 @@ public sealed class WaitlistOfferEmailDeliveryTests(PostgresFixture fixture) : I
                 now,
                 "staff"
             );
+        if (scenario == "inactive")
+            patient.Deactivate();
         db.AddRange(patient, preferences);
         await db.SaveChangesAsync();
 
@@ -109,18 +115,47 @@ public sealed class WaitlistOfferEmailDeliveryTests(PostgresFixture fixture) : I
             .Setup(x => x.SendAsync(It.IsAny<EmailSubmission>(), default))
             .Callback<EmailSubmission, CancellationToken>((submission, _) => message = submission)
             .ReturnsAsync(new GatewayResult(outcome));
+        var accountSource = new Mock<IEmailAccountSource>();
+        var recipientChanged = scenario.EndsWith("-during-send", StringComparison.Ordinal);
+        accountSource
+            .Setup(x => x.LoadAsync(organization, default))
+            .Returns(async () =>
+            {
+                if (scenario == "email-changed-during-send")
+                    patient.Update(patient.Name, "novo@example.test", patient.Phone, patient.TaxNumber);
+                else if (scenario == "anonymized-during-send")
+                    patient.Anonymize("Paciente anonimizado");
+                else if (scenario == "withdrawn-during-send")
+                    preferences.WithdrawAll(now, "staff");
+
+                if (recipientChanged)
+                    await db.SaveChangesAsync();
+
+                return (EmailAccount?)null;
+            });
+        await using var services = new ServiceCollection()
+            .AddScoped<ICommunicationsLicensing>(_ => licensing.Object)
+            .AddScoped<ICommunicationsDatabase>(_ =>
+                scope.ServiceProvider.GetRequiredService<ICommunicationsDatabase>()
+            )
+            .BuildServiceProvider();
         var delivery = new WaitlistOfferEmailDelivery(
             gate.Object,
             guards.Object,
             gateway.Object,
             new ConfigurationBuilder().Build(),
-            licensing: licensing.Object,
-            scopeFactory: fixture.Factory.Services.GetRequiredService<IServiceScopeFactory>()
+            accountSource: accountSource.Object,
+            licensing: null,
+            scopeFactory: services.GetRequiredService<IServiceScopeFactory>()
         );
         Assert.Equal(sent, await delivery.SendAsync(request, default));
         if (scenario is not ("accepted" or "rejected"))
         {
             gateway.VerifyNoOtherCalls();
+            guards.Verify(
+                x => x.ReleaseAsync(organization, It.IsAny<Guid>(), "email", default),
+                recipientChanged ? Times.Once() : Times.Never()
+            );
             return;
         }
 

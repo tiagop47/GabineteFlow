@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using GabineteFlow.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -77,6 +78,12 @@ internal sealed class WaitlistOfferEmailDelivery(
         if (!await safeguards.TryConsumeQuotaAsync(organization, message.MessageId, channel, 1, ct))
             return false;
 
+        if (!await ConfirmRecipientAsync(request, ct))
+        {
+            await safeguards.ReleaseAsync(organization, message.MessageId, channel, ct);
+            return false;
+        }
+
         var result = await gateway.SendAsync(message, ct);
         if (result.Outcome is DeliveryOutcome.Rejected or DeliveryOutcome.NotAttempted)
             await safeguards.ReleaseAsync(organization, message.MessageId, channel, ct);
@@ -87,16 +94,17 @@ internal sealed class WaitlistOfferEmailDelivery(
 
     private async Task<bool> EligibleAsync(WaitlistOfferEmailRequest request, CancellationToken ct)
     {
-        if (licensing is null || scopeFactory is null)
+        if (scopeFactory is null)
             return false;
 
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
-            var channelLicensing = licensing ?? scope.ServiceProvider.GetService<ICommunicationsLicensing>();
+            var effectiveLicensing =
+                licensing ?? scope.ServiceProvider.GetService<ICommunicationsLicensing>();
             if (
-                channelLicensing is null
-                || !await channelLicensing.IsChannelLicensedAsync(request.OrganizationId, "email", ct)
+                effectiveLicensing is null
+                || !await effectiveLicensing.IsChannelLicensedAsync(request.OrganizationId, "email", ct)
             )
                 return false;
 
@@ -104,29 +112,7 @@ internal sealed class WaitlistOfferEmailDelivery(
             var settings = await db.Set<CommunicationSettings>()
                 .AsNoTracking()
                 .SingleOrDefaultAsync(x => x.ClinicId == request.ClinicId, ct);
-            if (settings is null || !settings.EmailEnabled)
-                return false;
-
-            var stored = await db.Set<CommunicationPreferences>()
-                .AsNoTracking()
-                .SingleOrDefaultAsync(
-                    x => x.OrganizationId == request.OrganizationId && x.PatientId == request.PatientId,
-                    ct
-                );
-            var preferences = new RecipientPreferences(
-                false,
-                new ChannelPreferences(false, false),
-                new ChannelPreferences(
-                    stored?.TransactionalEmailAllowed ?? true,
-                    stored?.PromotionalEmailConsent ?? false
-                )
-            );
-            return CommunicationPolicy.EvaluatePreferences(
-                CommunicationChannel.Email,
-                CommunicationPurpose.Transactional,
-                preferences
-            )
-                is null;
+            return settings is { EmailEnabled: true } && await RecipientEligibleAsync(db, request, ct);
         }
         catch (Exception) when (!ct.IsCancellationRequested)
         {
@@ -136,6 +122,95 @@ internal sealed class WaitlistOfferEmailDelivery(
             );
             return false;
         }
+    }
+
+    private async Task<bool> ConfirmRecipientAsync(WaitlistOfferEmailRequest request, CancellationToken ct)
+    {
+        if (scopeFactory is null)
+            return false;
+
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ICommunicationsDatabase>().Context;
+            return await RecipientEligibleAsync(db, request, ct);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            logger?.LogWarning(
+                "Waitlist email recipient verification unavailable for organization {OrganizationId}",
+                request.OrganizationId
+            );
+            return false;
+        }
+    }
+
+    private static async Task<bool> RecipientEligibleAsync(
+        DbContext db,
+        WaitlistOfferEmailRequest request,
+        CancellationToken ct
+    )
+    {
+        var recipient = await (
+            from patient in db.Set<Patient>().AsNoTracking()
+            where patient.OrganizationId == request.OrganizationId && patient.Id == request.PatientId
+            join preference in db.Set<CommunicationPreferences>().AsNoTracking()
+                on new { patient.OrganizationId, PatientId = patient.Id } equals new
+                {
+                    preference.OrganizationId,
+                    preference.PatientId,
+                }
+                into matchingPreferences
+            from preferenceRow in matchingPreferences.DefaultIfEmpty()
+            select new
+            {
+                patient.Active,
+                patient.IsAnonymized,
+                patient.Email,
+                Stored = preferenceRow,
+            }
+        ).SingleOrDefaultAsync(ct);
+
+        if (
+            recipient is null
+            || string.IsNullOrWhiteSpace(recipient.Email)
+            || !string.Equals(
+                recipient.Email.Trim(),
+                request.RecipientEmail.Trim(),
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            return false;
+
+        var stored = recipient.Stored;
+        var blockedAll =
+            !recipient.Active
+            || recipient.IsAnonymized
+            || stored
+                is {
+                    TransactionalSmsAllowed: false,
+                    TransactionalEmailAllowed: false,
+                    PromotionalSmsConsent: false,
+                    PromotionalEmailConsent: false,
+                    BirthdaySmsAllowed: false
+                };
+        var preferences = new RecipientPreferences(
+            blockedAll,
+            new ChannelPreferences(
+                stored?.TransactionalSmsAllowed ?? true,
+                stored?.PromotionalSmsConsent ?? false
+            ),
+            new ChannelPreferences(
+                stored?.TransactionalEmailAllowed ?? true,
+                stored?.PromotionalEmailConsent ?? false
+            )
+        );
+        return CommunicationPolicy.EvaluatePreferences(
+            CommunicationChannel.Email,
+            CommunicationPurpose.Transactional,
+            preferences
+        )
+            is null;
     }
 
     private static EmailSubmission BuildEmail(WaitlistOfferEmailRequest request)
