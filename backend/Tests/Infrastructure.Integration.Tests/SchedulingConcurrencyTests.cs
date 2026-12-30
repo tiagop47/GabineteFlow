@@ -671,11 +671,22 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
                 default
             );
 
+            var xdLinks = new XdCustomerLinkRepository(setup, TimeProvider.System);
+            var xd = new NoOpXd();
             var clinicApp = new ClinicApplication(
                 repo,
-                new XdCustomerLinkRepository(setup, TimeProvider.System),
-                new NoOpXd(),
-                TimeProvider.System
+                repo,
+                repo,
+                repo,
+                xdLinks,
+                xd,
+                TimeProvider.System,
+                modules: null,
+                new AppointmentApplication(repo, TimeProvider.System),
+                new CashRegisterApplicationService(repo, repo, repo, xd, TimeProvider.System),
+                new ClinicalRecordsApplicationService(repo, repo, repo, TimeProvider.System),
+                new XdCustomerSyncApplicationService(repo, xdLinks, xd, TimeProvider.System),
+                new ClinicCatalogApplicationService(repo)
             );
             var modules = new AssertOutsideTransactionModules(setup);
             var smart = new SmartSchedulingService(
@@ -703,11 +714,28 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
 
         await using var approveDb = Database();
         var approveRepo = new ClinicRepository(approveDb, TimeProvider.System);
+        var approveXdLinks = new XdCustomerLinkRepository(approveDb, TimeProvider.System);
+        var approveXd = new NoOpXd();
         var approveClinic = new ClinicApplication(
             approveRepo,
-            new XdCustomerLinkRepository(approveDb, TimeProvider.System),
-            new NoOpXd(),
-            TimeProvider.System
+            approveRepo,
+            approveRepo,
+            approveRepo,
+            approveXdLinks,
+            approveXd,
+            TimeProvider.System,
+            modules: null,
+            new AppointmentApplication(approveRepo, TimeProvider.System),
+            new CashRegisterApplicationService(
+                approveRepo,
+                approveRepo,
+                approveRepo,
+                approveXd,
+                TimeProvider.System
+            ),
+            new ClinicalRecordsApplicationService(approveRepo, approveRepo, approveRepo, TimeProvider.System),
+            new XdCustomerSyncApplicationService(approveRepo, approveXdLinks, approveXd, TimeProvider.System),
+            new ClinicCatalogApplicationService(approveRepo)
         );
         var guardModules = new AssertOutsideTransactionModules(approveDb);
         var approveSmart = new SmartSchedulingService(

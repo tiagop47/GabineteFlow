@@ -227,11 +227,12 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             revoked.GetDailyTotalsAsync(new DateOnly(2026, 10, 22), default)
         );
 
-        var store = new Mock<IClinicRepository>();
-        store
+        var workspace = new Mock<IWorkspaceCatalogRepository>();
+        workspace
             .Setup(x => x.GetWorkspaceAsync(establishment.Id, default))
             .ReturnsAsync(new WorkspaceView(establishment.Id, "XD licence test", "Europe/Lisbon"));
-        store
+        var cash = new Mock<ICashRegisterRepository>();
+        cash
             .Setup(x =>
                 x.ListCashMovementsAsync(
                     establishment.Id,
@@ -257,7 +258,9 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             ]);
 
         var reconciliation = await new CashRegisterApplicationService(
-            store.Object,
+            cash.Object,
+            workspace.Object,
+            Mock.Of<IReportsRepository>(),
             revoked,
             TimeProvider.System
         ).GetCashReconciliationAsync(establishment.Id, "2026-10-22", default);
