@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace GabineteFlow.Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261230000007_AddGiftVouchers")]
+    [Migration("20261230000240_AddGiftVouchers")]
     partial class AddGiftVouchers
     {
         /// <inheritdoc />
