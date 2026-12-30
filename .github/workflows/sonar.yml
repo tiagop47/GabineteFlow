@@ -1,0 +1,92 @@
+name: SonarQube Analysis
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sonar-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: '1'
+
+jobs:
+  sonar:
+    name: SonarQube Analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # SonarQube Cloud (EU) only, opt-in via repo var SONAR_ENABLED=true
+    # (default off). Pushes on dev/main, dispatch on dev/main, and PRs from
+    # the same repository against main/dev (never forks/Dependabot, so
+    # secrets.SONAR_TOKEN is never exposed to untrusted code).
+    if: >-
+      vars.SONAR_ENABLED == 'true' &&
+      ((github.event_name == 'push' && contains(fromJSON('["dev","main"]'), github.ref_name)) ||
+       (github.event_name == 'pull_request' &&
+        github.event.pull_request.head.repo.fork == false &&
+        github.event.pull_request.user.login != 'dependabot[bot]') ||
+       (github.event_name == 'workflow_dispatch' && contains(fromJSON('["dev","main"]'), github.ref_name)))
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Run frontend coverage (lcov)
+        working-directory: frontend
+        run: npm run test:coverage
+
+      - name: Start ephemeral PostgreSQL 18 on tmpfs
+        run: |
+          docker run -d --name sonar-pg -p 127.0.0.1:5432:5432 \
+            --tmpfs /var/lib/postgresql:rw \
+            -e POSTGRES_PASSWORD='CiDisposablePassword123!' \
+            postgres:18 \
+            -c max_connections=400 \
+            -c fsync=off \
+            -c synchronous_commit=off \
+            -c full_page_writes=off
+
+      - name: Wait for PostgreSQL readiness
+        run: |
+          for _ in $(seq 1 60); do
+            docker exec sonar-pg pg_isready -U postgres >/dev/null 2>&1 && break
+            sleep 1
+          done
+          docker exec sonar-pg pg_isready -U postgres
+
+      - name: Run SonarQube Cloud scan (tests, restore & wait)
+        env:
+          SONAR_HOST_URL: https://sonarcloud.io
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_ORGANIZATION: tiagop47
+          SONAR_PROJECT_KEY: tiagop47_GabineteFlow
+          SONAR_WAIT: 'true'
+          GABINETEFLOW_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=CiDisposablePassword123!;Include Error Detail=false
+        run: bash scripts/sonar-scan.sh
+
+      - name: Teardown ephemeral container
+        if: always()
+        run: docker rm -fv sonar-pg >/dev/null 2>&1 || true
