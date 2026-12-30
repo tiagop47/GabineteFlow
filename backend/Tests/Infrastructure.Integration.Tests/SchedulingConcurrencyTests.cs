@@ -616,6 +616,154 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
         );
     }
 
+    [PostgresFact]
+    public async Task Smart_scheduling_approve_rejects_waitlist_key_replayed_onto_cancelled_appointment()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "reception");
+        var (entryId, approval) = await SeedWaitlistApprovalAsync(context, "f4-replay");
+        Guid patientId;
+        await using (var lookup = Database())
+        {
+            patientId = await lookup
+                .WaitlistEntries.Where(e => e.ClinicId == context.ClinicId && e.Id == entryId)
+                .Select(e => e.PatientId)
+                .SingleAsync();
+        }
+
+        await using (var setup = Database())
+        {
+            var app = new AppointmentApplication(
+                new AppointmentRepository(setup, TimeProvider.System),
+                TimeProvider.System
+            );
+            // A previous approval committed the booking under the deterministic key but the
+            // entry stayed Waiting; the appointment was then cancelled before this approval.
+            var manual = await app.ScheduleAsync(
+                context,
+                new ScheduleAppointment(
+                    patientId,
+                    approval.ServiceId,
+                    approval.PractitionerId,
+                    approval.StartsAt.ToString("O")
+                ),
+                $"waitlist:{entryId}",
+                default
+            );
+            await app.TransitionAsync(
+                context,
+                manual.Appointment.Id,
+                manual.Appointment.Version,
+                AppointmentStatus.Cancelled,
+                default
+            );
+        }
+
+        await using var approveDb = Database();
+        var smart = CreateSmartSchedulingService(approveDb, new AssertOutsideTransactionModules(approveDb));
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            smart.ApproveAsync(context, entryId, approval, default)
+        );
+
+        await using var check = Database();
+        var entry = await check.WaitlistEntries.SingleAsync(e =>
+            e.ClinicId == context.ClinicId && e.Id == entryId
+        );
+        Assert.Equal("Waiting", entry.Status);
+        Assert.Equal(approval.Version, entry.Version);
+        Assert.Null(entry.AppointmentId);
+        Assert.False(
+            await check.AuditEntries.AnyAsync(a =>
+                a.ClinicId == context.ClinicId && a.ResourceId == entryId && a.Action == "Waitlist.Booked"
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Smart_scheduling_approve_rejects_replay_when_tracked_booking_was_cancelled()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "reception");
+        var (entryId, approval) = await SeedWaitlistApprovalAsync(context, "f4-stale");
+        Guid patientId;
+        await using (var lookup = Database())
+        {
+            patientId = await lookup
+                .WaitlistEntries.Where(e => e.ClinicId == context.ClinicId && e.Id == entryId)
+                .Select(e => e.PatientId)
+                .SingleAsync();
+        }
+
+        Guid appointmentId;
+        int bookedVersion;
+        await using (var setup = Database())
+        {
+            var app = new AppointmentApplication(
+                new AppointmentRepository(setup, TimeProvider.System),
+                TimeProvider.System
+            );
+            // A previous approval committed the booking under the deterministic key but the
+            // entry stayed Waiting. It is cancelled only after approveDb tracks it below.
+            var manual = await app.ScheduleAsync(
+                context,
+                new ScheduleAppointment(
+                    patientId,
+                    approval.ServiceId,
+                    approval.PractitionerId,
+                    approval.StartsAt.ToString("O")
+                ),
+                $"waitlist:{entryId}",
+                default
+            );
+            appointmentId = manual.Appointment.Id;
+            bookedVersion = manual.Appointment.Version;
+        }
+
+        await using (var approveDb = Database())
+        {
+            // Track the booking while it is still Scheduled; identity resolution must not let
+            // this stale snapshot hide the cancellation committed before the approval runs.
+            var tracked = await approveDb.Appointments.SingleAsync(a =>
+                a.ClinicId == context.ClinicId && a.Id == appointmentId
+            );
+            Assert.Equal(AppointmentStatus.Scheduled, tracked.Status);
+
+            await using (var cancelDb = Database())
+            {
+                var app = new AppointmentApplication(
+                    new AppointmentRepository(cancelDb, TimeProvider.System),
+                    TimeProvider.System
+                );
+                await app.TransitionAsync(
+                    context,
+                    appointmentId,
+                    bookedVersion,
+                    AppointmentStatus.Cancelled,
+                    default
+                );
+            }
+
+            var smart = CreateSmartSchedulingService(
+                approveDb,
+                new AssertOutsideTransactionModules(approveDb)
+            );
+            await Assert.ThrowsAsync<ConflictException>(() =>
+                smart.ApproveAsync(context, entryId, approval, default)
+            );
+        }
+
+        await using var check = Database();
+        var entry = await check.WaitlistEntries.SingleAsync(e =>
+            e.ClinicId == context.ClinicId && e.Id == entryId
+        );
+        Assert.Equal("Waiting", entry.Status);
+        Assert.Null(entry.AppointmentId);
+        Assert.False(
+            await check.AuditEntries.AnyAsync(a =>
+                a.ClinicId == context.ClinicId && a.ResourceId == entryId && a.Action == "Waitlist.Booked"
+            )
+        );
+    }
+
     private static SmartSchedulingService CreateSmartSchedulingService(
         ApplicationDbContext db,
         IOrganizationModules modules

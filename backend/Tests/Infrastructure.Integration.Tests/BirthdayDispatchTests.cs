@@ -189,6 +189,17 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                 )
             )
             .ReturnsAsync(Array.Empty<(Guid OrganizationId, Guid MessageId)>());
+        credits
+            .Setup(x =>
+                x.ListPendingSettlementsAsync(
+                    It.IsAny<DbContext>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(
+                Array.Empty<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>()
+            );
         var cooldown = new Mock<IRecipientCooldown>();
         cooldown
             .Setup(x =>

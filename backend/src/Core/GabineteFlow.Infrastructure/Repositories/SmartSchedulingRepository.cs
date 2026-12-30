@@ -341,9 +341,26 @@ public sealed class SmartSchedulingRepository(ApplicationDbContext db, TimeProvi
             );
         }
 
+        // A replayed waitlist:{entryId} key may resolve to a booking cancelled after the fact.
+        // AsNoTracking forces fresh values under the row lock even if a stale entity is tracked.
         var booked = await db
             .Appointments.AsNoTracking()
-            .SingleAsync(a => a.ClinicId == clinic && a.Id == result.Appointment.Id, ct);
+            .Where(a => a.ClinicId == clinic && a.Id == result.Appointment.Id)
+            .ForUpdate()
+            .SingleAsync(ct);
+        if (
+            booked.PendingApproval
+            || booked.Status
+                is not (
+                    AppointmentStatus.Scheduled
+                    or AppointmentStatus.Confirmed
+                    or AppointmentStatus.Completed
+                )
+        )
+        {
+            throw new ConflictException("A sugestão deixou de estar disponível. Atualize as vagas.");
+        }
+
         entry.Book(booked.Id);
         await WaitlistOfferQueries.ExpirePendingAsync(
             db,

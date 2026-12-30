@@ -41,19 +41,6 @@ internal sealed class OnlineBookingPortalStore(
         return patient.Id;
     }
 
-    public async Task DeactivatePatientAsync(Guid patient, CancellationToken ct)
-    {
-        db.ChangeTracker.Clear();
-        var entity = await db.Patients.SingleOrDefaultAsync(x => x.Id == patient, ct);
-        if (entity is null || !entity.Active)
-        {
-            return;
-        }
-
-        entity.Deactivate();
-        await db.SaveChangesAsync(ct);
-    }
-
     private static Expression<Func<Appointment, PortalBookingRequest>> AsPortalBookingRequest(
         DateTimeOffset now
     )

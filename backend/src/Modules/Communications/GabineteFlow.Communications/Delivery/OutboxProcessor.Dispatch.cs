@@ -67,7 +67,7 @@ internal sealed partial class OutboxProcessor
                 acceptedSms.Add(message.OrganizationId);
             }
 
-            await ApplyOutcomeAsync(attempt, context, result, sms, reserved.Value);
+            await ApplyOutcomeAsync(attempt, context, result);
         }
         catch (Exception ex) when (!attempted)
         {

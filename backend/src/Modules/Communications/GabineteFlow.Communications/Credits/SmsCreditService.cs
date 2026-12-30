@@ -147,6 +147,45 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             );
     }
 
+    public async Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>>
+        ListPendingSettlementsAsync(DbContext db, int batchSize, CancellationToken ct)
+    {
+        return (
+            await PendingSettlements(db)
+                .OrderBy(x => x.AcceptedAt ?? x.CreatedAt)
+                .ThenBy(x => x.Id)
+                .Select(x => new { x.OrganizationId, x.Id, x.CreditsSpent })
+                .Take(batchSize)
+                .ToListAsync(ct)
+        )
+            .Select(x => (x.OrganizationId, x.Id, x.CreditsSpent))
+            .ToArray();
+    }
+
+    internal static IQueryable<OutboxMessage> PendingSettlements(DbContext db)
+    {
+        var ledger = db.Set<SmsLedgerEntry>();
+        // Accepted SMS whose reservation was never settled: the durable work item of a lost settlement.
+        return db.Set<OutboxMessage>()
+            .Where(message =>
+                message.Channel == "sms"
+                && (
+                    message.Status == OutboxMessageStatus.Accepted
+                    || message.Status == OutboxMessageStatus.Delivered
+                )
+                && ledger.Any(entry =>
+                    entry.OrganizationId == message.OrganizationId
+                    && entry.MessageId == message.Id
+                    && entry.Kind == SmsLedgerKind.Reserve
+                )
+                && !ledger.Any(entry =>
+                    entry.OrganizationId == message.OrganizationId
+                    && entry.MessageId == message.Id
+                    && (entry.Kind == SmsLedgerKind.Refund || entry.Kind == SmsLedgerKind.Settle)
+                )
+            );
+    }
+
     public Task RefundAsync(Guid organizationId, Guid messageId, string reason, CancellationToken ct)
     {
         return InTransactionAsync(
