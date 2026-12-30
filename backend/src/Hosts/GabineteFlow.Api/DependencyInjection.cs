@@ -24,7 +24,6 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Hosting;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Integrations;
-using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Infrastructure.Security;
 using GabineteFlow.Infrastructure.Services;
 using GabineteFlow.Invoicing;
@@ -465,7 +464,7 @@ public static class DependencyInjection
         builder.Services.AddSingleton<DataRetentionService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DataRetentionService>());
         builder.Services.AddScoped<WaitlistMatcher>();
-        builder.Services.AddScoped<SmartSchedulingService>();
+        builder.Services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
         builder.Services.AddScoped<IAvailabilityApplicationService, AvailabilityApplicationService>();
         builder.Services.AddScoped<ISlotApplicationService, SlotApplicationService>();
         builder.Services.AddScoped(sp =>

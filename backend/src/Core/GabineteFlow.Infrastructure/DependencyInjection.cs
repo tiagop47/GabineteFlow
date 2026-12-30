@@ -42,7 +42,7 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
         services.TryAddScoped<ICallerContextAccessor, NullCallerContextAccessor>();
-        services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
+        services.AddScoped<ISmartSchedulingRepository, SmartSchedulingRepository>();
         services.AddScoped<IOrganizationEstablishmentService, OrganizationEstablishmentService>();
         services.AddScoped<ITeamMemberService, TeamMemberService>();
         services.AddScoped<ITeamAdministrationService, TeamAdministrationService>();
