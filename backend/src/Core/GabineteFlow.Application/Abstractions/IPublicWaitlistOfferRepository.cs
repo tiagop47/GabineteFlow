@@ -15,7 +15,8 @@ public sealed record PublicWaitlistOfferTarget(
 public sealed record WaitlistOfferAppointmentSnapshot(
     AppointmentStatus Status,
     DateTimeOffset StartsAt,
-    DateTimeOffset EndsAt
+    DateTimeOffset EndsAt,
+    Guid PractitionerId
 );
 
 public sealed record WaitlistOfferRequestKey(string ActorId, string Key, string RequestHash);

@@ -118,7 +118,11 @@ public sealed class PublicWaitlistOfferService(
         {
             if (appointment.Status == AppointmentStatus.Cancelled)
                 status = "Cancelled";
-            else if (appointment.StartsAt != offer.StartsAt || appointment.EndsAt != offer.EndsAt)
+            else if (
+                appointment.StartsAt != offer.StartsAt
+                || appointment.EndsAt != offer.EndsAt
+                || appointment.PractitionerId != offer.PractitionerId
+            )
                 status = "Expired";
         }
 

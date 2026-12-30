@@ -450,10 +450,54 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
         );
     }
 
+    [PostgresFact]
+    public async Task An_expired_declined_offer_cannot_remove_a_waiting_entry()
+    {
+        var seed = await SeedAsync();
+        var now = DateTimeOffset.UtcNow;
+        var vacancy = seed.Vacancy;
+        var offer = new WaitlistOffer(
+            fixture.ClinicId,
+            vacancy.OrganizationId,
+            seed.Entries[0].Id,
+            vacancy.Id,
+            vacancy.ServiceId,
+            vacancy.PractitionerId,
+            null,
+            vacancy.StartsAt,
+            vacancy.EndsAt,
+            now.AddHours(-2),
+            now.AddMinutes(-5)
+        );
+        offer.Decline(now.AddHours(-1));
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        db.WaitlistOffers.Add(offer);
+        await db.SaveChangesAsync();
+
+        using var visitor = fixture.Client();
+        using var response = await Send(
+            visitor,
+            HttpMethod.Post,
+            Root + Sign(offer) + "/decline",
+            new DeclineWaitlistOfferRequest(true),
+            "expired-remove"
+        );
+        Assert.Equal(HttpStatusCode.Gone, response.StatusCode);
+        var status = await db
+            .WaitlistEntries.AsNoTracking()
+            .Where(e => e.ClinicId == fixture.ClinicId && e.Id == offer.WaitlistEntryId)
+            .Select(e => e.Status)
+            .SingleAsync();
+        Assert.Equal("Waiting", status);
+    }
+
     [PostgresTheory]
-    [InlineData(true, "Cancelled")]
-    [InlineData(false, "Expired")]
-    public async Task A_changed_appointment_invalidates_the_public_confirmation(bool cancel, string status)
+    [InlineData("cancelled", "Cancelled")]
+    [InlineData("rescheduled", "Expired")]
+    [InlineData("reassigned", "Expired")]
+    public async Task A_changed_appointment_invalidates_the_public_confirmation(string change, string status)
     {
         var seed = await SeedAsync();
         using var staff = fixture.Client();
@@ -471,8 +515,18 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
         var booking = await db.Appointments.SingleAsync(a =>
             a.ClinicId == fixture.ClinicId && a.PatientId == seed.Patients[0].Id
         );
-        if (cancel)
+        if (change == "cancelled")
             booking.Transition(AppointmentStatus.Cancelled, DateTimeOffset.UtcNow);
+        else if (change == "reassigned")
+        {
+            var replacement = new Practitioner(fixture.ClinicId, "Profissional substituto");
+            db.Practitioners.Add(replacement);
+            booking.Reschedule(
+                booking.StartsAt,
+                (int)(booking.EndsAt - booking.StartsAt).TotalMinutes,
+                replacement
+            );
+        }
         else
             booking.Reschedule(booking.StartsAt.AddHours(1), 30);
         await db.SaveChangesAsync();
