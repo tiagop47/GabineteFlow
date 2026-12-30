@@ -183,7 +183,7 @@ public sealed class WaitlistOfferEmailDeliveryTests(PostgresFixture fixture) : I
                     ),
                 };
             });
-        using var http = new HttpClient(handler.Object);
+        using var http = new HttpClient(handler.Object, disposeHandler: false);
         var httpClients = new Mock<IHttpClientFactory>();
         httpClients.Setup(x => x.CreateClient(ResendEmailGateway.HttpClientName)).Returns(http);
         var configuration = new ConfigurationBuilder().Build();
