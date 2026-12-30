@@ -78,13 +78,13 @@ internal sealed class WaitlistOfferEmailDelivery(
         if (!await safeguards.TryConsumeQuotaAsync(organization, message.MessageId, channel, 1, ct))
             return false;
 
-        if (!await ConfirmRecipientAsync(request, ct))
+        var result = await SendToCurrentRecipientAsync(request, message, account, ct);
+        if (result is null)
         {
             await safeguards.ReleaseAsync(organization, message.MessageId, channel, ct);
             return false;
         }
 
-        var result = await gateway.SendAsync(message, ct);
         if (result.Outcome is DeliveryOutcome.Rejected or DeliveryOutcome.NotAttempted)
             await safeguards.ReleaseAsync(organization, message.MessageId, channel, ct);
 
@@ -124,24 +124,46 @@ internal sealed class WaitlistOfferEmailDelivery(
         }
     }
 
-    private async Task<bool> ConfirmRecipientAsync(WaitlistOfferEmailRequest request, CancellationToken ct)
+    private async Task<GatewayResult?> SendToCurrentRecipientAsync(
+        WaitlistOfferEmailRequest request,
+        EmailSubmission message,
+        EmailAccount? account,
+        CancellationToken ct
+    )
     {
         if (scopeFactory is null)
-            return false;
+            return null;
 
+        var recipientConfirmed = false;
         try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetRequiredService<ICommunicationsDatabase>().Context;
-            return await RecipientEligibleAsync(db, request, ct);
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            await db.LockPatientMessagesAsync(request.OrganizationId, request.PatientId, ct);
+            // Contact edits can bypass the advisory lock. Hold the patient row through submission.
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                SELECT 1 FROM "Patients" WHERE "Id" = {request.PatientId}
+                AND "OrganizationId" = {request.OrganizationId} FOR SHARE
+                """,
+                ct
+            );
+            recipientConfirmed = await RecipientEligibleAsync(db, request, ct);
+            if (!recipientConfirmed)
+                return null;
+
+            return gateway is ResendEmailGateway resend
+                ? await resend.SendWithAccountAsync(message, account, ct)
+                : await gateway.SendAsync(message, ct);
         }
-        catch (Exception) when (!ct.IsCancellationRequested)
+        catch (Exception) when (!recipientConfirmed && !ct.IsCancellationRequested)
         {
             logger?.LogWarning(
                 "Waitlist email recipient verification unavailable for organization {OrganizationId}",
                 request.OrganizationId
             );
-            return false;
+            return null;
         }
     }
 
