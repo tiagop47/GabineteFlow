@@ -84,7 +84,9 @@ internal sealed partial class OutboxProcessor(
             try
             {
                 await ReconcileWalletRefundsAsync(stoppingToken);
-                var processed = await ProcessBatchAsync(stoppingToken) + await ReconcileAsync(stoppingToken);
+                var processed =
+                    await ProcessBatchAsync(stoppingToken)
+                    + await ReconcileAsync(stoppingToken, reconcileWallet: false);
                 if (processed > 0)
                 {
                     continue;
@@ -222,7 +224,7 @@ internal sealed partial class OutboxProcessor(
         }
     }
 
-    public async Task<int> ReconcileAsync(CancellationToken ct)
+    public async Task<int> ReconcileAsync(CancellationToken ct, bool reconcileWallet = true)
     {
         if (DeliveryConfiguration.DeliveryPaused(configuration))
         {
@@ -238,7 +240,11 @@ internal sealed partial class OutboxProcessor(
         var services = scope.ServiceProvider;
         var db = services.GetRequiredService<ICommunicationsDatabase>().Context;
         var now = clock.GetUtcNow();
-        await walletRefunds.ReconcileAsync(services, db, ct);
+        // The dispatch loop already ran ReconcileWalletRefundsAsync this tick; standalone callers still get it.
+        if (reconcileWallet)
+        {
+            await walletRefunds.ReconcileAsync(services, db, ct);
+        }
         // Claim atomically: bump NextAttemptAt under FOR UPDATE SKIP LOCKED so concurrent instances do not
         // query GetPartnerEvents or race Refund/Accepted on the same Unknown message.
         var due = await db
@@ -347,7 +353,7 @@ internal sealed partial class OutboxProcessor(
         switch (result.Outcome)
         {
             case DeliveryOutcome.Accepted:
-                message.MarkAccepted(result.MessageId, now);
+                message.MarkAccepted(result.MessageId, now, result.CreditsSpent);
                 break;
             case DeliveryOutcome.Rejected:
                 message.MarkRejected("O fornecedor não tem registo do envio.", now);
@@ -365,11 +371,12 @@ internal sealed partial class OutboxProcessor(
             && configuration is not SmsAccountConfiguration { ProviderBalance: true }
         )
         {
-            await credits.SettleAsync(
+            // Best-effort: a lost settlement is retried by the wallet reconciler with the persisted charge.
+            await walletRefunds.TrySettleWalletAsync(
+                credits,
                 message.OrganizationId,
                 message.Id,
-                result.CreditsSpent,
-                CancellationToken.None
+                result.CreditsSpent ?? message.CreditsSpent
             );
         }
         else if (result.Outcome == DeliveryOutcome.Rejected)
@@ -462,6 +469,7 @@ internal sealed partial class OutboxProcessor(
                     .SetProperty(x => x.MaxAttempts, message.MaxAttempts)
                     .SetProperty(x => x.NextAttemptAt, message.NextAttemptAt)
                     .SetProperty(x => x.AcceptedAt, message.AcceptedAt)
+                    .SetProperty(x => x.CreditsSpent, message.CreditsSpent)
                     .SetProperty(x => x.DeliveredAt, message.DeliveredAt)
                     .SetProperty(x => x.FailedAt, message.FailedAt)
                     .SetProperty(x => x.ExternalMessageId, message.ExternalMessageId)

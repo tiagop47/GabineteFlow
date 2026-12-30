@@ -13,12 +13,10 @@ internal sealed partial class OutboxProcessor
     private Task ApplyOutcomeAsync(
         DispatchAttempt attempt,
         DispatchContext context,
-        GatewayResult result,
-        bool sms,
-        int reserved
+        GatewayResult result
     )
     {
-        return OutcomeRecorder.ApplyOutcomeAsync(attempt, context, result, sms, reserved);
+        return OutcomeRecorder.ApplyOutcomeAsync(attempt, context, result);
     }
 
     private void HandleBeforeSendFailure(DispatchAttempt attempt, Exception ex, CancellationToken ct)

@@ -163,6 +163,30 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         );
     }
 
+    private async Task ForceExpiredDraftingAsync(Guid source)
+    {
+        await using var db = AppDb();
+        var doc = await db.Set<FiscalDocument>()
+            .SingleAsync(x =>
+                x.ClinicId == fixture.ClinicId && x.SourceId == source && x.Action == FiscalAction.Issue
+            );
+        var claimedAt = clock.GetUtcNow().AddMinutes(-20);
+        doc.State = FiscalState.Drafting;
+        doc.ActiveAttemptNumber = 1;
+        doc.LeaseId = Guid.NewGuid();
+        doc.LeaseUntil = clock.GetUtcNow().AddMinutes(-1);
+        db.Add(
+            new FiscalDocumentAttempt
+            {
+                FiscalDocumentId = doc.Id,
+                AttemptNumber = 1,
+                ClaimedAt = claimedAt,
+                LeaseUntil = doc.LeaseUntil,
+            }
+        );
+        await db.SaveChangesAsync();
+    }
+
     [PostgresFact]
     public async Task Two_processors_share_one_attempt_and_one_close()
     {
@@ -486,6 +510,74 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         Assert.Equal(FiscalState.Drafted, recovered.State);
         Assert.Equal(Assert.Single(provider.Documents).Id, recovered.AuthorizedDraftId);
         Assert.Equal(1, provider.Count(FiscalProviderOperation.Insert));
+    }
+
+    [PostgresFact]
+    public async Task Expired_draft_claim_before_dispatch_retries_without_a_duplicate()
+    {
+        var (_, source) = await SeedAsync();
+        await ForceExpiredDraftingAsync(source);
+        Assert.True(await TickAsync());
+        var drafted = await ReadAsync(source);
+        Assert.Equal(FiscalState.Drafted, drafted.State);
+        Assert.Equal(1, provider.Count(FiscalProviderOperation.Insert));
+        Assert.Single(provider.Documents);
+        Assert.True(await TickAsync());
+        Assert.Equal(FiscalState.Issued, (await ReadAsync(source)).State);
+        Assert.Equal(1, provider.Count(FiscalProviderOperation.Close));
+
+        await using var db = AppDb();
+        var attempts = await db.Set<FiscalDocumentAttempt>()
+            .Where(x => x.FiscalDocumentId == drafted.Id)
+            .OrderBy(x => x.AttemptNumber)
+            .ToListAsync();
+        Assert.Equal(2, attempts.Count);
+        Assert.Null(attempts[0].SendStartedAt);
+        Assert.Equal(FiscalProviderOutcome.NotAttempted, attempts[0].Result);
+        Assert.NotNull(attempts[1].SendStartedAt);
+    }
+
+    [PostgresFact]
+    public async Task Expired_draft_claim_before_dispatch_cancels_a_voided_document()
+    {
+        var (_, source) = await SeedAsync();
+        await ForceExpiredDraftingAsync(source);
+        await VoidAsync(source);
+        Assert.True(await TickAsync());
+        var doc = await ReadAsync(source);
+        Assert.Equal(FiscalState.Cancelled, doc.State);
+        Assert.True(doc.VoidRequested);
+        Assert.Equal(0, provider.Count(FiscalProviderOperation.Insert));
+        Assert.Empty(provider.Documents);
+
+        await using var db = AppDb();
+        var attempt = await db.Set<FiscalDocumentAttempt>()
+            .SingleAsync(x => x.FiscalDocumentId == doc.Id);
+        Assert.Null(attempt.SendStartedAt);
+        Assert.Equal(FiscalProviderOutcome.NotAttempted, attempt.Result);
+    }
+
+    [PostgresFact]
+    public async Task Expired_draft_claim_without_an_attempt_fails_closed_to_review()
+    {
+        var (_, source) = await SeedAsync();
+        await ForceExpiredDraftingAsync(source);
+        await using (var db = AppDb())
+        {
+            var doc = await db.Set<FiscalDocument>()
+                .SingleAsync(x =>
+                    x.ClinicId == fixture.ClinicId && x.SourceId == source && x.Action == FiscalAction.Issue
+                );
+            doc.ActiveAttemptNumber = 2;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.False(await TickAsync());
+        var review = await ReadAsync(source);
+        Assert.Equal(FiscalState.Review, review.State);
+        Assert.Equal(0, provider.Count(FiscalProviderOperation.Insert));
+        Assert.Empty(provider.Documents);
+        Assert.False(await TickAsync());
     }
 
     [PostgresFact]

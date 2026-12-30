@@ -25,6 +25,19 @@ internal interface ISmsCredits
     {
         return Task.FromResult<IReadOnlyList<(Guid OrganizationId, Guid MessageId)>>([]);
     }
+
+    /// <summary>Accepted SMS messages whose wallet reservation still awaits settlement at the reported charge.</summary>
+    Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>>
+        ListPendingSettlementsAsync(
+            Microsoft.EntityFrameworkCore.DbContext db,
+            int batchSize,
+            CancellationToken ct
+        )
+    {
+        return Task.FromResult<
+            IReadOnlyList<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>
+        >([]);
+    }
 }
 
 internal readonly record struct RecipientReservation(bool Acquired, TimeSpan? IntervalRemaining = null);

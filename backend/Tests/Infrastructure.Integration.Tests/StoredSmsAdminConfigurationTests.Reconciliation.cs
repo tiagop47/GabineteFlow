@@ -198,7 +198,7 @@ public sealed partial class StoredSmsAdminConfigurationTests
             db.GetService<IMigrator>().MigrateAsync(before)
         );
         Assert.Contains("Cannot downgrade", error.MessageText);
-        Assert.NotNull((await db.Set<OutboxMessage>().SingleAsync(x => x.Id == message.Id)).OperatorClosedAt);
+        Assert.True(await OperatorClosedAsync(db, message.Id));
     }
 
     private async Task<(Guid Organization, OutboxMessage Message, Guid Integration)> SeedUnknownAsync(
