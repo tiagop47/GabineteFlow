@@ -7,6 +7,7 @@ using System.Text.Json;
 using GabineteFlow.Admin.Core.Persistence;
 using GabineteFlow.Admin.Domain.Entities;
 using GabineteFlow.Api.Controllers;
+using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
@@ -15,10 +16,13 @@ using GabineteFlow.Domain.Security;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Scheduling.SmartScheduling;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Moq;
 using static GabineteFlow.Api.Integration.Tests.OnlineBookingTests;
 
 namespace GabineteFlow.Api.Integration.Tests;
@@ -293,6 +297,189 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
             Assert.Single(audit, action => action == "WaitlistOffer.Declined");
             Assert.Equal(remove, audit.Contains("Waitlist.Cancelled"));
         }
+    }
+
+    [PostgresFact]
+    public async Task Revoking_smart_scheduling_disables_claim_without_creating_a_booking()
+    {
+        var seed = await SeedAsync();
+        using var staff = fixture.Client();
+        await LoginAsync(staff);
+        var offer = await IssueAsync(staff, seed);
+        var licensed = true;
+        var modules = new Mock<IOrganizationModules>(MockBehavior.Strict);
+        modules
+            .Setup(x =>
+                x.HasModuleAsync(
+                    seed.Vacancy.OrganizationId,
+                    SmartSchedulingModule.Code,
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(() => licensed);
+        using var host = fixture.Factory.WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IOrganizationModules>();
+                services.AddSingleton(modules.Object);
+            })
+        );
+        using var visitor = host.CreateClient(
+            new WebApplicationFactoryClientOptions
+            {
+                BaseAddress = new Uri("https://localhost"),
+                AllowAutoRedirect = false,
+            }
+        );
+        var path = Root + offer.PublicToken;
+        var available = await visitor.GetFromJsonAsync<PublicWaitlistOfferView>(path);
+        Assert.True(available!.CanClaim);
+
+        licensed = false;
+        var revoked = await visitor.GetFromJsonAsync<PublicWaitlistOfferView>(path);
+        Assert.False(revoked!.CanClaim);
+        Assert.True(revoked.SlotAvailable);
+        using var claim = await Send(visitor, HttpMethod.Post, path + "/claim", null, "revoked");
+        Assert.Equal(HttpStatusCode.Conflict, claim.StatusCode);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.False(
+            await db.Appointments.AnyAsync(a =>
+                a.ClinicId == fixture.ClinicId && a.PatientId == seed.Patients[0].Id
+            )
+        );
+    }
+
+    [PostgresTheory]
+    [InlineData("admin")]
+    [InlineData("reception")]
+    [InlineData("practitioner")]
+    public async Task Authenticated_staff_can_use_the_public_link_without_authorizing_clinical_access(
+        string username
+    )
+    {
+        var seed = await SeedAsync(practitionerLogin: username == "practitioner" ? username : null);
+        using var issuer = fixture.Client();
+        await LoginAsync(issuer);
+        var offer = await IssueAsync(issuer, seed);
+        using var visitor = fixture.Client();
+        await LoginAsync(visitor, username);
+        var path = Root + offer.PublicToken;
+        var view = await visitor.GetFromJsonAsync<PublicWaitlistOfferView>(path);
+        Assert.True(view!.CanClaim);
+
+        using var claim = await Send(visitor, HttpMethod.Post, path + "/claim", null, "staff-cookie");
+        var claimed = await ActionAsync(claim, already: false, replay: false);
+        Assert.Equal("Claimed", claimed.Status);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var booking = await db.Appointments.SingleAsync(a =>
+            a.ClinicId == fixture.ClinicId && a.PatientId == seed.Patients[0].Id
+        );
+        Assert.False(booking.ClinicalAccessAuthorized);
+    }
+
+    [PostgresTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Reception_closes_pending_offers_when_an_entry_is_cancelled_or_approved(bool approve)
+    {
+        var seed = await SeedAsync(count: 2);
+        using var staff = fixture.Client();
+        await LoginAsync(staff);
+        var offer = await IssueAsync(staff, seed);
+        var competitor = await IssueAsync(staff, seed, index: 1);
+        var entry = seed.Entries[0];
+        var path = $"{Staff}/waitlist/{entry.Id}";
+        using var result = approve
+            ? await Send(staff, HttpMethod.Post, path + "/approve", RequestFor(seed, 0, false).Selection())
+            : await Send(staff, HttpMethod.Post, path + "/cancel", new { entry.Version });
+        Assert.Equal(approve ? HttpStatusCode.Created : HttpStatusCode.NoContent, result.StatusCode);
+
+        using var visitor = fixture.Client();
+        var closed = await visitor.GetFromJsonAsync<PublicWaitlistOfferView>(Root + offer.PublicToken);
+        Assert.Equal("Expired", closed!.Status);
+        Assert.False(closed.CanClaim || closed.CanDecline);
+        var other = await visitor.GetFromJsonAsync<PublicWaitlistOfferView>(Root + competitor.PublicToken);
+        Assert.Equal(approve ? "Expired" : "Pending", other!.Status);
+    }
+
+    [PostgresFact]
+    public async Task A_new_decline_request_can_remove_the_entry_after_an_offer_only_decline()
+    {
+        var seed = await SeedAsync();
+        using var staff = fixture.Client();
+        await LoginAsync(staff);
+        var offer = await IssueAsync(staff, seed);
+        using var visitor = fixture.Client();
+        var path = Root + offer.PublicToken + "/decline";
+        using var first = await Send(
+            visitor,
+            HttpMethod.Post,
+            path,
+            new DeclineWaitlistOfferRequest(false),
+            "skip"
+        );
+        var declined = await ActionAsync(first, already: false, replay: false);
+        Assert.Equal("Declined", declined.Status);
+        Assert.False(declined.WaitlistEntryRemoved);
+
+        var sibling = await IssueAsync(staff, seed);
+        var remove = new DeclineWaitlistOfferRequest(true);
+        using var second = await Send(visitor, HttpMethod.Post, path, remove, "remove");
+        var removed = await ActionAsync(second, already: false, replay: false);
+        Assert.True(removed.WaitlistEntryRemoved);
+        var closed = await visitor.GetFromJsonAsync<PublicWaitlistOfferView>(Root + sibling.PublicToken);
+        Assert.Equal("Expired", closed!.Status);
+        using var retry = await Send(visitor, HttpMethod.Post, path, remove, "remove");
+        await ActionAsync(retry, already: true, replay: true);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var entry = await db.WaitlistEntries.SingleAsync(e =>
+            e.ClinicId == fixture.ClinicId && e.Id == offer.WaitlistEntryId
+        );
+        Assert.Equal("Cancelled", entry.Status);
+        Assert.Equal(
+            1,
+            await db.AuditEntries.CountAsync(a =>
+                a.ClinicId == fixture.ClinicId && a.ResourceId == entry.Id && a.Action == "Waitlist.Cancelled"
+            )
+        );
+    }
+
+    [PostgresTheory]
+    [InlineData(true, "Cancelled")]
+    [InlineData(false, "Expired")]
+    public async Task A_changed_appointment_invalidates_the_public_confirmation(bool cancel, string status)
+    {
+        var seed = await SeedAsync();
+        using var staff = fixture.Client();
+        await LoginAsync(staff);
+        var offer = await IssueAsync(staff, seed);
+        using var visitor = fixture.Client();
+        var path = Root + offer.PublicToken;
+        using var claim = await Send(visitor, HttpMethod.Post, path + "/claim", null, "claim");
+        await ActionAsync(claim, already: false, replay: false);
+        var confirmed = await visitor.GetFromJsonAsync<PublicWaitlistOfferView>(path);
+        Assert.Equal("Claimed", confirmed!.Status);
+
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var booking = await db.Appointments.SingleAsync(a =>
+            a.ClinicId == fixture.ClinicId && a.PatientId == seed.Patients[0].Id
+        );
+        if (cancel)
+            booking.Transition(AppointmentStatus.Cancelled, DateTimeOffset.UtcNow);
+        else
+            booking.Reschedule(booking.StartsAt.AddHours(1), 30);
+        await db.SaveChangesAsync();
+
+        var changed = await visitor.GetFromJsonAsync<PublicWaitlistOfferView>(path);
+        Assert.Equal(status, changed!.Status);
+        Assert.False(changed.CanClaim || changed.CanDecline);
     }
 
     [PostgresFact]
@@ -607,7 +794,8 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
         int count = 1,
         bool started = false,
         bool noEmail = false,
-        int startsInMinutes = 7 * 24 * 60
+        int startsInMinutes = 7 * 24 * 60,
+        string? practitionerLogin = null
     )
     {
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
@@ -619,7 +807,19 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
             .SingleAsync();
         var now = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
         var start = started ? now.AddMinutes(-10) : now.AddMinutes(startsInMinutes);
-        var user = new AppUser { ClinicId = clinic, UserName = "waitlist-" + Guid.NewGuid().ToString("N") };
+        var user = new AppUser
+        {
+            ClinicId = clinic,
+            UserName = practitionerLogin ?? "waitlist-" + Guid.NewGuid().ToString("N"),
+        };
+        if (practitionerLogin is null)
+            db.Add(user);
+        else
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            Assert.True((await users.CreateAsync(user, fixture.Password)).Succeeded);
+            Assert.True((await users.AddToRoleAsync(user, "Practitioner")).Succeeded);
+        }
         var staff = new StaffMember(organization, user.Id, "Profissional");
         var practitioner = new Practitioner(clinic, staff.Name);
         var service = new Service(clinic, "Consulta", 30, 25);
@@ -627,7 +827,6 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
         var vacancy = Appointment.Schedule(clinic, previous, service, practitioner, start, null, null, null);
         vacancy.Transition(AppointmentStatus.Cancelled, now);
         db.AddRange(
-            user,
             staff,
             practitioner,
             new PractitionerStaffLink(clinic, practitioner.Id, organization, staff.Id),
@@ -713,13 +912,13 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
         return result.Offer;
     }
 
-    private async Task LoginAsync(HttpClient client)
+    private async Task LoginAsync(HttpClient client, string username = "admin")
     {
         using var login = await Send(
             client,
             HttpMethod.Post,
             "/api/auth/login",
-            new { username = "admin", password = fixture.Password }
+            new { username, password = fixture.Password }
         );
         Assert.Equal(HttpStatusCode.NoContent, login.StatusCode);
     }

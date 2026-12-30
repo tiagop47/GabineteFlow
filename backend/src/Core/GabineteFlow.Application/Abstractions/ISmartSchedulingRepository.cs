@@ -77,6 +77,7 @@ public interface ISmartSchedulingRepository
     Task<CreatedAppointment> ApproveAtomicallyAsync(
         ClinicContext context,
         Guid entryId,
+        Guid vacancyId,
         int version,
         Func<WaitlistEntry, CancellationToken, Task<CreatedAppointment>> schedule,
         CancellationToken ct

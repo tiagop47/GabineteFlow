@@ -1,4 +1,5 @@
 using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Persistence.Postgres;
 using GabineteFlow.Scheduling.SmartScheduling;
@@ -33,6 +34,70 @@ internal static class WaitlistOfferQueries
             service.Name,
             practitioner.Name
         );
+
+    internal static async Task<int> CleanupMinutesAsync(
+        ApplicationDbContext db,
+        Guid clinic,
+        Guid? equipmentId,
+        CancellationToken ct
+    ) =>
+        equipmentId is null
+            ? 0
+            : await db
+                .Equipment.Where(e => e.ClinicId == clinic && e.Id == equipmentId)
+                .Select(e => (int?)e.CleanupMinutes)
+                .SingleOrDefaultAsync(ct)
+                ?? 0;
+
+    internal static async Task ExpirePendingAsync(
+        ApplicationDbContext db,
+        Guid clinic,
+        Guid entryId,
+        Guid? exceptOfferId,
+        Appointment? booked,
+        Guid? vacancyId,
+        DateTimeOffset now,
+        CancellationToken ct
+    )
+    {
+        var pending = db.WaitlistOffers.Where(o =>
+            o.ClinicId == clinic && o.Id != exceptOfferId && o.Status == "Pending"
+        );
+        if (booked is null)
+            pending = pending.Where(o => o.WaitlistEntryId == entryId);
+        else
+        {
+            var cleanup = await CleanupMinutesAsync(db, clinic, booked.EquipmentId, ct);
+            var startsAt = booked.StartsAt;
+            var endsAt = booked.EndsAt;
+            var practitionerId = booked.PractitionerId;
+            var blocksPractitioner = booked.BlocksPractitioner;
+            var equipmentId = booked.EquipmentId;
+            var equipmentBusyUntil = booked.EquipmentBusyUntilUtc;
+            pending = pending.Where(o =>
+                o.WaitlistEntryId == entryId
+                || (vacancyId != null && o.VacancyId == vacancyId)
+                || (
+                    blocksPractitioner
+                    && o.PractitionerId == practitionerId
+                    && o.StartsAt < endsAt
+                    && o.EndsAt > startsAt
+                    && db.Services.Any(s =>
+                        s.ClinicId == clinic && s.Id == o.ServiceId && s.OccupiesPractitioner
+                    )
+                )
+                || (
+                    equipmentId != null
+                    && o.EquipmentId == equipmentId
+                    && o.StartsAt < equipmentBusyUntil
+                    && o.EndsAt.AddMinutes(cleanup) > startsAt
+                )
+            );
+        }
+
+        foreach (var offer in await pending.OrderBy(o => o.Id).ForUpdate().ToListAsync(ct))
+            offer.Expire(now);
+    }
 
     // Serialize creation and public decisions before taking individual row locks. Otherwise two
     // winners can each hold their own offer while waiting for the other's row or the schedule lock.
