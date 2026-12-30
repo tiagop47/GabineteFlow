@@ -149,13 +149,31 @@ describe('Oferta pública de vaga', () => {
   it.each([
     { status: 'Claimed', label: 'Vaga confirmada!' },
     { status: 'Expired', label: 'Esta vaga já foi preenchida ou expirou.' },
-    { status: 'Pending', label: 'Esta vaga já foi preenchida ou expirou.' },
+    { status: 'Pending', label: 'Esta vaga está indisponível neste momento.' },
     { status: 'Cancelled', label: 'Esta oferta foi cancelada pelo gabinete.' },
     { status: 'Declined', label: 'Continua na lista de espera.' },
   ] as const)('explica $status sem permitir ações numa vaga indisponível', ({ status, label }) => {
-    load({ ...pending, status, slotAvailable: false });
+    load({ ...claimed, status });
     expect(text('gf-alert')).toContain(label);
     expect(page.querySelector('button, input')).toBeNull();
+  });
+
+  it('permite recusar e sair da lista quando a vaga está indisponível', () => {
+    load({ ...pending, slotAvailable: false, canClaim: false });
+    expect(text('gf-alert')).toContain('Esta vaga está indisponível neste momento.');
+    expect(button('Aceitar vaga')).toBeUndefined();
+    expect(button('Recusar vaga').disabled).toBe(false);
+    expect(checkbox().disabled).toBe(false);
+    checkbox().click();
+    click('Recusar vaga');
+    const request = post('decline');
+    expect(request.request.body).toEqual({ removeFromWaitlist: true });
+    request.flush({
+      offer: { ...claimed, status: 'Declined', waitlistEntryRemoved: true },
+      alreadyApplied: false,
+    });
+    fixture.detectChanges();
+    expect(text('gf-alert')).toContain('Saiu da lista de espera.');
   });
 
   it('respeita permissões individuais e assinala o dia de fim se passar da meia-noite', () => {
@@ -196,7 +214,7 @@ describe('Oferta pública de vaga', () => {
       vi.setSystemTime(new Date('2030-01-06T00:09:55Z'));
       load();
       vi.advanceTimersByTime(6000);
-      load({ ...pending, status: 'Expired' });
+      load({ ...claimed, status: 'Expired' });
       expect(text('gf-alert')).toContain('Esta vaga já foi preenchida ou expirou.');
       expect(page.querySelector('button, input')).toBeNull();
     } finally {
@@ -209,11 +227,14 @@ describe('Oferta pública de vaga', () => {
     click('Aceitar vaga');
     post('claim').flush(null, { status: 409, statusText: 'Conflict' });
     fixture.detectChanges();
-    expect(text('[role="alert"]')).toBe('Esta vaga acabou de ser preenchida por outro cliente.');
+    expect(text('[role="alert"]')).toBe(
+      'A disponibilidade da vaga pode ter mudado. Consulte o estado atualizado abaixo.',
+    );
     expect(page.querySelector('button')).toBeNull();
-    load({ ...pending, slotAvailable: false });
-    expect(text()).toContain('Esta vaga já foi preenchida ou expirou.');
+    load({ ...claimed, status: 'Cancelled' });
+    expect(text()).toContain('Esta oferta foi cancelada pelo gabinete.');
     expect(page.querySelector('button')).toBeNull();
+    http.expectNone({ method: 'POST', url: `${endpoint}/claim` });
   });
 
   it('recupera de falhas de rede e limites de pedidos sem repetir automaticamente', () => {

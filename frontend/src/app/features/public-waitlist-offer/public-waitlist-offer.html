@@ -44,8 +44,10 @@
     </gf-alert>
     } @else if (item.status === 'Cancelled') {
     <gf-alert tone="info">Esta oferta foi cancelada pelo gabinete.</gf-alert>
-    } @else if (item.status === 'Expired' || !item.slotAvailable) {
+    } @else if (item.status === 'Expired') {
     <gf-alert tone="warning">Esta vaga já foi preenchida ou expirou.</gf-alert>
+    } @else if (item.status === 'Pending' && !item.slotAvailable) {
+    <gf-alert tone="warning">Esta vaga está indisponível neste momento.</gf-alert>
     }
 
     <section aria-labelledby="service-title" class="flex flex-col gap-3 rounded-xl bg-subtle p-4">
@@ -64,7 +66,7 @@
           <p class="m-0 text-sm text-muted">{{ slot.zone }}</p>
         </div>
       </div>
-      @if (item.status === 'Pending' && item.slotAvailable) {
+      @if (item.status === 'Pending' && (item.slotAvailable || item.canDecline)) {
       <p class="m-0 text-sm">
         Responda até
         <time [attr.datetime]="item.expiresAt" class="font-semibold">{{ slot.expiry }}</time>.
@@ -72,7 +74,7 @@
       } }
     </section>
 
-    @if (item.status === 'Pending' && item.slotAvailable) { @if (item.canClaim) {
+    @if (item.canClaim) {
     <p class="m-0 text-sm">A vaga só fica reservada quando receber a confirmação.</p>
     <button
       gfButton
@@ -107,8 +109,8 @@
         {{ busy() === 'decline' ? 'A recusar…' : 'Recusar vaga' }}
       </button>
     </div>
-    } @else if (!item.canClaim) {
+    } @else if (item.status === 'Pending' && item.slotAvailable && !item.canClaim) {
     <gf-alert tone="info">Já não pode responder online. Contacte o gabinete.</gf-alert>
-    } } }
+    } }
   </article>
 </main>
