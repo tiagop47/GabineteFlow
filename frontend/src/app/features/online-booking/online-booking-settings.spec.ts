@@ -342,6 +342,50 @@ describe('Preparar a marcação online', () => {
     fixture.destroy();
   });
 
+  it('navega entre separadores com setas, Home e End, movendo a seleção e o foco', async () => {
+    readiness.mockReturnValue(
+      of({ bookablePractitioners: [{ id: 'ana', name: 'Ana' }], unavailablePractitioners: [] }),
+    );
+    const fixture = TestBed.createComponent(OnlineBookingSettingsPage);
+    fixture.detectChanges();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture.detectChanges();
+
+    const root = fixture.nativeElement as HTMLElement;
+    const tab = (id: string) =>
+      root.querySelector<HTMLButtonElement>(`#online-booking-tab-${id}`)!;
+    const activeTabId = () => {
+      const selected = root.querySelector('[role="tab"][aria-selected="true"]');
+      return selected?.id.replace('online-booking-tab-', '');
+    };
+    const press = async (id: string, keyName: string) => {
+      tab(id).dispatchEvent(new KeyboardEvent('keydown', { key: keyName, bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      fixture.detectChanges();
+    };
+
+    await press('marcacao', 'ArrowRight');
+    expect(activeTabId()).toBe('servicos-equipa');
+    expect(document.activeElement).toBe(tab('servicos-equipa'));
+
+    await press('servicos-equipa', 'End');
+    expect(activeTabId()).toBe('novidades');
+    expect(document.activeElement).toBe(tab('novidades'));
+
+    await press('novidades', 'ArrowRight');
+    expect(activeTabId()).toBe('marcacao');
+    expect(document.activeElement).toBe(tab('marcacao'));
+
+    await press('marcacao', 'ArrowLeft');
+    expect(activeTabId()).toBe('novidades');
+    expect(document.activeElement).toBe(tab('novidades'));
+
+    await press('novidades', 'Home');
+    expect(activeTabId()).toBe('marcacao');
+    expect(document.activeElement).toBe(tab('marcacao'));
+    fixture.destroy();
+  });
+
   it('mantém a gravação ativa ao carregar a equipa e oferece nova tentativa quando falha', async () => {
     const pending = new Subject<never>();
     readiness.mockReturnValueOnce(pending).mockReturnValue(

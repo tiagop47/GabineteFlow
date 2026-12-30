@@ -28,6 +28,7 @@ import { DraftDeparture } from '../../core/pos-draft.guard';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
+import { nextRovingTabIndex } from '../../shared/tab-keyboard';
 import {
   OnlineBookingApi,
   OnlineBookingReadiness,
@@ -500,24 +501,8 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected onTabKeydown(event: KeyboardEvent, currentIndex: number): void {
-    let nextIndex: number;
-    switch (event.key) {
-      case 'ArrowRight':
-        nextIndex = (currentIndex + 1) % this.tabs.length;
-        break;
-      case 'ArrowLeft':
-        nextIndex = (currentIndex - 1 + this.tabs.length) % this.tabs.length;
-        break;
-      case 'Home':
-        nextIndex = 0;
-        break;
-      case 'End':
-        nextIndex = this.tabs.length - 1;
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
+    const nextIndex = nextRovingTabIndex(event, this.tabs.length, currentIndex);
+    if (nextIndex === null) return;
     const nextTab = this.tabs[nextIndex]?.id ?? DEFAULT_ONLINE_BOOKING_TAB;
     this.selectTab(nextTab, true);
   }
