@@ -2,7 +2,11 @@ using GabineteFlow.Domain.Entities;
 
 namespace GabineteFlow.Application.Abstractions;
 
-public sealed record AppointmentConfirmationTarget(Appointment Appointment, string ClinicName, string TimeZone);
+public sealed record AppointmentConfirmationTarget(
+    Appointment Appointment,
+    string ClinicName,
+    string TimeZone
+);
 
 public interface IPublicAppointmentConfirmationRepository
 {

@@ -13,11 +13,7 @@ public static class AppointmentConfirmationConfiguration
         string defaultKeyDirectory
     )
     {
-        var secret = FirstConfigured(
-            "AppointmentConfirmation:SigningKey",
-            "Jwt:Key",
-            "Auth:SigningKey"
-        );
+        var secret = FirstConfigured("AppointmentConfirmation:SigningKey", "Jwt:Key", "Auth:SigningKey");
         var key = secret is not null
             ? AppointmentConfirmationToken.DeriveKey(secret)
             : LoadOrCreateKey(protection, FirstConfigured("DataProtection:Path") ?? defaultKeyDirectory);
@@ -25,7 +21,10 @@ public static class AppointmentConfirmationConfiguration
         var address = FirstConfigured("AppointmentConfirmation:PublicOrigin", "PatientPortal:PublicOrigin");
         if (
             !Uri.TryCreate(address, UriKind.Absolute, out var origin)
-            || (origin.Scheme != Uri.UriSchemeHttps && !(origin.IsLoopback && origin.Scheme == Uri.UriSchemeHttp))
+            || (
+                origin.Scheme != Uri.UriSchemeHttps
+                && !(origin.IsLoopback && origin.Scheme == Uri.UriSchemeHttp)
+            )
             || origin.PathAndQuery != "/"
             || origin.UserInfo.Length != 0
             || origin.Fragment.Length != 0
@@ -34,7 +33,9 @@ public static class AppointmentConfirmationConfiguration
         return new(key, origin);
 
         string? FirstConfigured(params string[] names) =>
-            names.Select(name => configuration[name]).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            names
+                .Select(name => configuration[name])
+                .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
     }
 
     // Cookie-only installations have no JWT secret. Keep a separate protected key in the shared key ring

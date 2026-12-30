@@ -673,6 +673,13 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<DateTimeOffset?>("ProposedStartsAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<string>("RescheduleRequestNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("RescheduleRequestedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<Guid>("ServiceId")
                         .HasColumnType("uuid");
 

@@ -280,8 +280,7 @@ public sealed partial class AppointmentRepository(
     {
         var now = clock.GetUtcNow();
         var signing = confirmation;
-        return
-            from appointment in appointments.AsNoTracking()
+        return from appointment in appointments.AsNoTracking()
             where SessionOrganization == null || appointment.OrganizationId == SessionOrganization
             join patient in db.Patients.AsNoTracking()
                 on new { appointment.OrganizationId, Id = appointment.PatientId } equals new
