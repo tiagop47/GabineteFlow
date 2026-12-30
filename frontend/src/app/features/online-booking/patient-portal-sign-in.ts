@@ -14,7 +14,7 @@ import {
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { firstValueFrom, map, takeWhile, timer } from 'rxjs';
+import { firstValueFrom, map, Subscription, takeWhile, timer } from 'rxjs';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { BookingPrivacy } from './booking-privacy';
@@ -38,6 +38,7 @@ export class PortalAccessState {
   readonly resendSeconds = signal(0);
   linkToken: string | null = null;
   readonly pendingResume = signal<string | null>(null);
+  private resendTimer: Subscription | null = null;
   readonly resumingBooking = computed(() => decodeBookingResume(this.pendingResume()));
   readonly resumingSummary = computed(() => {
     const resume = this.resumingBooking();
@@ -70,7 +71,15 @@ export class PortalAccessState {
     private readonly ctx: PortalContext,
     private readonly hooks: PortalAccessHooks,
   ) {
-    ctx.onClear(() => this.requestedEmail.set(null));
+    ctx.onClear(() => this.resetAccess());
+  }
+
+  private resetAccess(): void {
+    this.requestedEmail.set(null);
+    this.resendSeconds.set(0);
+    this.resendTimer?.unsubscribe();
+    this.resendTimer = null;
+    this.email.reset('');
   }
 
   /** Reads the one-time link and booking resume from the URL fragment, then removes them. */
@@ -131,7 +140,8 @@ export class PortalAccessState {
       this.requestedEmail.set(email);
       this.resendSeconds.set(60);
       const resendAt = Date.now() + 60_000;
-      timer(1000, 1000)
+      this.resendTimer?.unsubscribe();
+      this.resendTimer = timer(1000, 1000)
         .pipe(
           map(() => Math.max(0, Math.ceil((resendAt - Date.now()) / 1000))),
           takeWhile((seconds) => seconds > 0, true),
