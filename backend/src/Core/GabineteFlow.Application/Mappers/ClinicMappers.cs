@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
+using GabineteFlow.Domain.Security;
 
 namespace GabineteFlow.Application.Mappers;
 
@@ -152,7 +153,13 @@ public static class ClinicMappers
         return new WorkspaceView(entity.Id, entity.Name, entity.TimeZone, entity.TicketWidthMm);
     }
 
-    public static AppointmentView ToDto(this Appointment entity, string patientName, string practitionerName)
+    public static AppointmentView ToDto(
+        this Appointment entity,
+        string patientName,
+        string practitionerName,
+        AppointmentConfirmationOptions? confirmation = null,
+        DateTimeOffset now = default
+    )
     {
         return new AppointmentView(
             entity.Id,
@@ -172,7 +179,10 @@ public static class ClinicMappers
             entity.Origin,
             entity.PendingApproval,
             entity.ClinicalAccessAuthorized,
-            entity.PaymentRecorded
+            entity.PaymentRecorded,
+            RescheduleRequestedAt: entity.RescheduleRequestedAtUtc,
+            RescheduleRequestNote: entity.RescheduleRequestNote,
+            ConfirmationToken: confirmation?.TokenFor(entity, now)
         );
     }
 

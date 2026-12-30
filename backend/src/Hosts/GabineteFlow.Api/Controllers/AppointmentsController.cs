@@ -182,7 +182,9 @@ public sealed class AppointmentsController(
             item.Attendance,
             item.ClinicalAccessAuthorized,
             item.PaymentRecorded,
-            item.Notice
+            item.Notice,
+            item.RescheduleRequestedAt,
+            item.RescheduleRequestNote
         );
     }
 

@@ -1,5 +1,6 @@
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -241,7 +242,8 @@ internal sealed class AppointmentNotificationInterceptor(
                 readiness.AnyReady,
                 await LicensedAsync(appointment.OrganizationId, ct),
                 await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
-                await ChannelLicensedAsync(appointment.OrganizationId, "email", ct)
+                await ChannelLicensedAsync(appointment.OrganizationId, "email", ct),
+                ConfirmationLink(appointment, now)
             )
         );
 
@@ -434,6 +436,14 @@ internal sealed class AppointmentNotificationInterceptor(
             new AppointmentPlanningData(settings, templates, patient, preferences, clinic, practitioner),
             null
         );
+    }
+
+    private string ConfirmationLink(Appointment appointment, DateTimeOffset now)
+    {
+        var options = services.GetService<AppointmentConfirmationOptions>();
+        if (options?.PublicOrigin is not { } origin || options.TokenFor(appointment, now) is not { } token)
+            return "";
+        return new Uri(origin, $"/confirmar/{token}").AbsoluteUri;
     }
 
     private void EnqueuePlannedMessages(

@@ -14,6 +14,8 @@ public sealed class AppointmentConfiguration : IEntityTypeConfiguration<Appointm
         builder.Property(x => x.ExpectedPrice).HasPrecision(8, 2);
         builder.Property(x => x.ServiceName).HasMaxLength(100);
         builder.Property(x => x.AdministrativeNotes).HasMaxLength(1000);
+        builder.Property(x => x.RescheduleRequestedAtUtc).HasColumnType("timestamp with time zone");
+        builder.Property(x => x.RescheduleRequestNote).HasMaxLength(300);
         builder.Property(x => x.Version).IsConcurrencyToken();
         builder.Property(x => x.PaymentRecorded).HasDefaultValue(false);
         builder.Property(x => x.ClinicalAccessAuthorized).HasDefaultValue(false);
