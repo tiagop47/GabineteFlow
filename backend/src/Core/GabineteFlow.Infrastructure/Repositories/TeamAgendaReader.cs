@@ -118,7 +118,10 @@ public sealed class TeamAgendaReader(
                             clinic,
                             appointment.Id,
                             appointment.StartsAt,
-                            AppointmentConfirmationToken.DefaultExpiry(appointment.StartsAt, appointment.EndsAt),
+                            AppointmentConfirmationToken.DefaultExpiry(
+                                appointment.StartsAt,
+                                appointment.EndsAt
+                            ),
                             confirmation.SigningKey
                         )
                         : null;

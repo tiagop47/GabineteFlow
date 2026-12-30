@@ -21,8 +21,10 @@ internal sealed partial class ConfirmationPathRedactor : ILogEventEnricher
 
         void RedactProperty(string name)
         {
-            if (logEvent.Properties.TryGetValue(name, out var property)
-                && property is ScalarValue { Value: string path })
+            if (
+                logEvent.Properties.TryGetValue(name, out var property)
+                && property is ScalarValue { Value: string path }
+            )
             {
                 var redacted = Redact(path);
                 if (redacted != path)
