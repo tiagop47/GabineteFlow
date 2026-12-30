@@ -352,8 +352,7 @@ describe('Preparar a marcação online', () => {
     fixture.detectChanges();
 
     const root = fixture.nativeElement as HTMLElement;
-    const tab = (id: string) =>
-      root.querySelector<HTMLButtonElement>(`#online-booking-tab-${id}`)!;
+    const tab = (id: string) => root.querySelector<HTMLButtonElement>(`#online-booking-tab-${id}`)!;
     const activeTabId = () => {
       const selected = root.querySelector('[role="tab"][aria-selected="true"]');
       return selected?.id.replace('online-booking-tab-', '');
