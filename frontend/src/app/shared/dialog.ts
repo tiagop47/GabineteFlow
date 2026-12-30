@@ -68,8 +68,8 @@ import { Icon } from './icon';
       color: var(--color-ink);
     }
     dialog::backdrop {
-      background: color-mix(in srgb, var(--color-brand-900) 40%, transparent);
-      backdrop-filter: blur(3px);
+      background: color-mix(in srgb, var(--color-ink) 22%, transparent);
+      backdrop-filter: blur(4px);
       animation: gf-backdrop-in var(--duration-panel) var(--ease-motion);
     }
     @keyframes gf-backdrop-in {
@@ -133,40 +133,50 @@ import { Icon } from './icon';
         transform: translateX(0);
       }
     }
-    @media (prefers-reduced-motion: reduce) {
-      dialog[open],
-      dialog.drawer[open],
-      dialog::backdrop {
-        animation: none;
+    @keyframes gf-sheet-in {
+      from {
+        opacity: 0;
+        transform: translateY(24px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
       }
     }
     .dialog-header {
       flex: none;
       display: flex;
       justify-content: space-between;
-      gap: 20px;
+      gap: 16px;
       align-items: center;
-      padding: var(--dialog-padding) var(--dialog-padding) 0;
-      margin-bottom: 20px;
+      padding: 22px var(--dialog-padding) 18px;
+      border-bottom: 1px solid var(--color-line);
     }
     .dialog-surface {
       flex: 1 1 auto;
       min-height: 0;
-      padding: 0 var(--dialog-padding) max(var(--dialog-padding), env(safe-area-inset-bottom, 0px));
+      padding: 20px var(--dialog-padding)
+        max(var(--dialog-padding), env(safe-area-inset-bottom, 0px));
       overflow-y: auto;
       overscroll-behavior: contain;
     }
     h2 {
       min-width: 0;
       margin: 0;
-      font-size: 1.5rem;
-      line-height: 1.25;
+      font-size: 1.25rem;
+      line-height: 1.3;
+      font-weight: 600;
+      letter-spacing: -0.01em;
       overflow-wrap: anywhere;
     }
     @media (max-width: 640px) {
       dialog {
         --dialog-padding: 16px;
-        border-radius: var(--radius-xl);
+        width: min(
+          580px,
+          calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+        );
+        border-radius: var(--radius-2xl);
         /* visualViewport shrinks when the keyboard opens (iOS); keep the sheet above it and
            inside the notch/home-indicator area. */
         max-height: min(
@@ -177,18 +187,34 @@ import { Icon } from './icon';
         transform: translateY(var(--gf-vv-shift, 0px));
       }
       dialog.drawer {
+        inset: auto 0 0 0;
         width: 100%;
-        height: 100dvh;
-        max-height: none;
+        height: auto;
+        max-height: 92dvh;
+        margin: 0;
         border-left: 0;
-        border-radius: 0;
-        transform: none;
+        border-right: 0;
+        border-bottom: 0;
+        border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+        transform: translateY(var(--gf-vv-shift, 0px));
+      }
+      dialog.drawer[open] {
+        animation: gf-sheet-in var(--duration-panel) var(--ease-motion);
       }
       .dialog-header {
-        margin-bottom: 16px;
+        padding-top: 18px;
+        padding-bottom: 14px;
       }
       .dialog-surface {
+        padding-top: 16px;
         scroll-padding-block: 16px 96px;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      dialog[open],
+      dialog.drawer[open],
+      dialog::backdrop {
+        animation: none;
       }
     }
     @media print {

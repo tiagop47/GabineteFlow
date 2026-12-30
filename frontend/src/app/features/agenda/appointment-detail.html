@@ -1,4 +1,4 @@
-<gf-dialog title="Detalhes da marcação" variant="drawer" [busy]="busy()" (closed)="requestClose()">
+<gf-dialog title="Detalhes da marcação" [busy]="busy()" (closed)="requestClose()">
   @if (error(); as message) {
   <gf-alert tone="danger" class="mb-4">
     <p #errorMessageElement tabindex="-1" class="m-0 wrap-anywhere">{{ message }}</p>
