@@ -175,27 +175,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
             HttpStatusCode.Forbidden,
             (await leader.GetAsync("/api/smart-scheduling/waitlist")).StatusCode
         );
-        await using (
-            var admin = new AdminDbContext(
-                new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
-            )
-        )
-        {
-            var subscription = await admin.Subscriptions.SingleAsync(s =>
-                s.OrganizationId == world.Organization
-            );
-            admin.SubscriptionModules.Add(
-                new SubscriptionModule(
-                    Guid.NewGuid(),
-                    subscription.Id,
-                    "SmartScheduling",
-                    ModuleScope.Organization,
-                    null,
-                    DateTimeOffset.UtcNow
-                )
-            );
-            await admin.SaveChangesAsync();
-        }
+        await EnableSmartScheduling(world);
 
         var person = await Employee(world, leader);
         var original = await Resources(world.Clinic);
@@ -372,25 +352,7 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
     {
         await using var world = await CreateWorld();
         using var leader = await Login(world);
-        await using (
-            var admin = new AdminDbContext(
-                new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
-            )
-        )
-        {
-            var sub = await admin.Subscriptions.SingleAsync(s => s.OrganizationId == world.Organization);
-            admin.SubscriptionModules.Add(
-                new SubscriptionModule(
-                    Guid.NewGuid(),
-                    sub.Id,
-                    "SmartScheduling",
-                    ModuleScope.Organization,
-                    null,
-                    DateTimeOffset.UtcNow
-                )
-            );
-            await admin.SaveChangesAsync();
-        }
+        await EnableSmartScheduling(world);
 
         var person = await Employee(world, leader);
         var original = await Resources(world.Clinic);
@@ -457,6 +419,108 @@ public sealed partial class TeamAndOwnAgendaTests : IAsyncLifetime
         var rows = await db.WaitlistEntries.Where(e => ids.Contains(e.Id)).ToListAsync();
         Assert.Single(rows, e => e.Status == "Booked" && e.AppointmentId != null);
         Assert.Single(rows, e => e.Status == "Waiting" && e.AppointmentId == null && e.Version == 1);
+    }
+
+    [PostgresFact]
+    public async Task Smart_waitlist_can_list_and_approve_a_vacancy_overlapping_a_pending_online_request()
+    {
+        await using var world = await CreateWorld();
+        using var leader = await Login(world);
+        await EnableSmartScheduling(world);
+        var person = await Employee(world, leader);
+        var now = DateTimeOffset.UtcNow;
+        var start = now.AddDays(3);
+        var waiting = new Patient(world.Organization, "Waiting patient", now);
+        var equipment = new Equipment(world.Clinic, "Waitlist machine");
+        var service = new Service(world.Clinic, "Waitlist service", 45, 35, equipmentId: equipment.Id);
+        Guid vacancy;
+        Guid requestId;
+        await using (var scope = fixture.Factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var practitioner = await db.Practitioners.SingleAsync(p =>
+                p.ClinicId == world.Clinic && p.Id == person.Practitioner
+            );
+            Appointment SlotFor(Patient patient) =>
+                Appointment.Schedule(world.Clinic, patient, service, practitioner, start, null, null, null);
+
+            var original = new Patient(world.Organization, "Cancelled patient", now);
+            var cancelled = SlotFor(original);
+            cancelled.Transition(Domain.Enums.AppointmentStatus.Cancelled, now);
+            var pending = SlotFor(waiting);
+            pending.MarkOnlineRequest(now);
+            db.AddRange(equipment, service, original, waiting, cancelled, pending);
+            await db.SaveChangesAsync();
+            vacancy = cancelled.Id;
+            requestId = pending.Id;
+        }
+
+        using var added = await Send(
+            leader,
+            HttpMethod.Post,
+            "/api/smart-scheduling/waitlist",
+            new AddWaitlistEntry(
+                waiting.Id,
+                service.Id,
+                person.Practitioner,
+                start.ToString("O"),
+                start.AddHours(1).ToString("O")
+            )
+        );
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        var entry = (await added.Content.ReadFromJsonAsync<CreatedResourceView>())!;
+
+        const string vacancies = "/api/smart-scheduling/vacancies";
+        Assert.Contains((await leader.GetFromJsonAsync<VacancyView[]>(vacancies))!, v => v.Id == vacancy);
+        var suggestion = Assert.Single(await Suggestions(leader, vacancy));
+        Assert.Equal(entry.Id, suggestion.EntryId);
+        Assert.Equal(equipment.Id, suggestion.EquipmentId);
+        using var approved = await Send(
+            leader,
+            HttpMethod.Post,
+            $"/api/smart-scheduling/waitlist/{entry.Id}/approve",
+            Approval(vacancy, suggestion)
+        );
+        Assert.Equal(HttpStatusCode.Created, approved.StatusCode);
+        var booked = await approved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(waiting.Id, booked.GetProperty("patientId").GetGuid());
+        Assert.False(booked.GetProperty("pendingApproval").GetBoolean());
+        Assert.DoesNotContain(
+            (await leader.GetFromJsonAsync<VacancyView[]>(vacancies))!,
+            v => v.Id == vacancy
+        );
+
+        await using var check = fixture.Factory.Services.CreateAsyncScope();
+        var store = check.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Assert.True(
+            await store.Appointments.AnyAsync(a =>
+                a.ClinicId == world.Clinic && a.Id == requestId && a.PendingApproval
+            )
+        );
+        var row = await store.WaitlistEntries.SingleAsync(e =>
+            e.ClinicId == world.Clinic && e.Id == entry.Id
+        );
+        Assert.Equal("Booked", row.Status);
+        Assert.Equal(booked.GetProperty("id").GetGuid(), row.AppointmentId);
+    }
+
+    private async Task EnableSmartScheduling(World world)
+    {
+        await using var admin = new AdminDbContext(
+            new DbContextOptionsBuilder<AdminDbContext>().UseNpgsql(fixture.Connection).Options
+        );
+        var subscription = await admin.Subscriptions.SingleAsync(s => s.OrganizationId == world.Organization);
+        admin.SubscriptionModules.Add(
+            new SubscriptionModule(
+                Guid.NewGuid(),
+                subscription.Id,
+                SmartSchedulingModule.Code,
+                ModuleScope.Organization,
+                null,
+                DateTimeOffset.UtcNow
+            )
+        );
+        await admin.SaveChangesAsync();
     }
 
     private static async Task<WaitlistSuggestion[]> Suggestions(HttpClient client, Guid vacancy)
