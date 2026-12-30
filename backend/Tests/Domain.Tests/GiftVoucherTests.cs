@@ -123,6 +123,23 @@ public sealed class GiftVoucherTests
         Assert.Throws<ConflictException>(() => voided.Void("admin-1", "Outra vez", Now));
     }
 
+    [Theory]
+    [InlineData("  ", "Engano")]
+    [InlineData("admin-1", "  ")]
+    public void Void_rejects_invalid_actor_or_reason_without_mutating_the_voucher(string actor, string reason)
+    {
+        var voucher = Voucher();
+
+        Assert.Throws<DomainException>(() => voucher.Void(actor, reason, Now));
+
+        Assert.Equal("Active", voucher.StatusAt(Now));
+        Assert.Null(voucher.VoidedAtUtc);
+        Assert.Null(voucher.VoidedBy);
+        Assert.Null(voucher.VoidReason);
+        Assert.Equal(100m, voucher.RemainingAmount);
+        Assert.Equal(1, voucher.Version);
+    }
+
     [Fact]
     public void StatusAt_keeps_a_fully_redeemed_voucher_as_redeemed_after_expiry()
     {
