@@ -1,51 +1,27 @@
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { EMPTY, Subject, catchError, firstValueFrom, switchMap, timer } from 'rxjs';
+import { firstValueFrom } from 'rxjs';
 import { Session } from '../../core/auth';
 import { CashState } from '../../core/cash-state';
 import { ClinicApi } from '../../core/clinic-api';
 import { errorMessage } from '../../core/errors';
-import {
-  DEFAULT_COUNTRY_CODE,
-  formatInternationalPhone,
-  isValidNationalPhone,
-  splitPhone,
-} from '../../core/phone';
-import {
-  Article,
-  ArticleFamily,
-  ArticleKind,
-  CreateSale,
-  Patient,
-  PaymentMethod,
-  Sale,
-} from '../../core/models';
-import { compactScreen } from '../../shared/paged';
+import { Article, ArticleKind, CreateSale, Patient, PaymentMethod, Sale } from '../../core/models';
+import { CartLine } from './sales-catalog';
 import { SaleAttempt, SaleRecoveryStore } from './sale-recovery';
 import { SessionPackTemplate, SessionPacksApi } from './session-packs-api';
-import {
-  CartLine,
-  NO_FAMILY_ID,
-  buildChildrenByParent,
-  buildDescendantsByFamily,
-  buildFamiliesWithStock,
-  buildSelectedFamilyBranch,
-  filterSalesArticles,
-  hasMultipleArticleKinds,
-  resolveSubfamilyFilter,
-} from './sales-catalog';
+import { SalesCatalogStore } from './sales-catalog.store';
+import { SalesPatientsStore } from './sales-patients.store';
 
 export type RecoveryContext = { userId: string; clinicId: string };
 
 const MAX_QUANTITY = 999;
-// Few enough on a phone to stay within a screen or two, above the basket.
-const TILES_PER_PAGE_COMPACT = 8;
-const TILES_PER_PAGE_WIDE = 24;
 
 /**
  * Local feature store for the POS / Sales screen (scoped to the Sales component).
- * Owns catalog loading, cart mutations, patient search/creation, and crash-safe payment recovery.
+ * Owns catalog loading, cart mutations, patient selection and crash-safe payment recovery.
+ * Catalog browsing lives in {@link SalesCatalogStore}; the patient picker in
+ * {@link SalesPatientsStore}. Sale key rotation, clinic isolation, the cart and
+ * the financial recovery flow stay here.
  */
 @Injectable()
 export class SalesStore {
@@ -55,29 +31,14 @@ export class SalesStore {
   private readonly recoveryStore = inject(SaleRecoveryStore);
   private readonly session = inject(Session);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly catalog = inject(SalesCatalogStore);
+  private readonly patients = inject(SalesPatientsStore);
 
   readonly loading = signal(true);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly paymentError = signal('');
-  readonly families = signal<ArticleFamily[]>([]);
-  readonly articles = signal<Article[]>([]);
-  readonly search = signal('');
-  // null shows everything; the noFamilyId sentinel groups articles without a family.
-  readonly selectedFamilyId = signal<string | null>(null);
-  readonly selectedKind = signal<'all' | ArticleKind>('all');
-  readonly noFamilyId = NO_FAMILY_ID;
   readonly cart = signal<CartLine[]>([]);
-  readonly patient = signal<Patient | null>(null);
-  readonly choosingPatient = signal(false);
-  readonly confirmPatientDiscard = signal(false);
-  private readonly patientSearch = new Subject<string>();
-  readonly searchingPatients = signal(false);
-  readonly patientResults = signal<Patient[]>([]);
-  readonly patientQuery = signal('');
-  readonly patientError = signal('');
-  readonly creatingPatient = signal(false);
-  readonly newPatient = signal({ name: '', phone: '', taxNumber: '' });
   readonly paying = signal(false);
   readonly method = signal<PaymentMethod>('Cash');
   readonly ticket = signal<Sale | null>(null);
@@ -100,8 +61,39 @@ export class SalesStore {
   readonly packTemplatesLoading = signal(true);
   readonly packTemplatesFailed = signal(false);
 
-  private readonly compact = compactScreen();
-  private readonly requestedPage = signal(1);
+  // Catalog browsing state, owned by SalesCatalogStore.
+  readonly articles = this.catalog.articles;
+  readonly families = this.catalog.families;
+  readonly search = this.catalog.search;
+  readonly selectedFamilyId = this.catalog.selectedFamilyId;
+  readonly selectedKind = this.catalog.selectedKind;
+  readonly noFamilyId = this.catalog.noFamilyId;
+  readonly hasActiveFilters = this.catalog.hasActiveFilters;
+  readonly rootFamilies = this.catalog.rootFamilies;
+  readonly hasUnassignedArticles = this.catalog.hasUnassignedArticles;
+  readonly showFamilyChips = this.catalog.showFamilyChips;
+  readonly hasMultipleKinds = this.catalog.hasMultipleKinds;
+  readonly selectedRootFamilyId = this.catalog.selectedRootFamilyId;
+  readonly subfamilyFilter = this.catalog.subfamilyFilter;
+  readonly filteredArticles = this.catalog.filteredArticles;
+  readonly tiles = this.catalog.tiles;
+  readonly pageSize = this.catalog.pageSize;
+  readonly tileCount = this.catalog.tileCount;
+  readonly page = this.catalog.page;
+  readonly pageTiles = this.catalog.pageTiles;
+
+  // Patient picker state, owned by SalesPatientsStore.
+  readonly patient = this.patients.patient;
+  readonly choosingPatient = this.patients.choosingPatient;
+  readonly confirmPatientDiscard = this.patients.confirmPatientDiscard;
+  readonly searchingPatients = this.patients.searchingPatients;
+  readonly patientResults = this.patients.patientResults;
+  readonly patientQuery = this.patients.patientQuery;
+  readonly patientError = this.patients.patientError;
+  readonly creatingPatient = this.patients.creatingPatient;
+  readonly newPatient = this.patients.newPatient;
+  readonly invalidNewPatientPhone = this.patients.invalidNewPatientPhone;
+
   private preselectRequestId = 0;
   private loadVersion = 0;
   private destroyed = false;
@@ -121,9 +113,6 @@ export class SalesStore {
     }
     return map;
   });
-  readonly hasActiveFilters = computed(
-    () => this.selectedKind() !== 'all' || this.selectedFamilyId() !== null,
-  );
   readonly isAdmin = computed(() => this.session.can('Clinical.Manage'));
 
   // Only active templates turn an article into a pack; a failed read never blocks the POS.
@@ -142,103 +131,15 @@ export class SalesStore {
     return this.cart().some((line) => this.packSessionsByArticle().has(line.article.id));
   });
 
-  readonly invalidNewPatientPhone = computed(() => {
-    const phone = this.newPatient().phone.trim();
-    if (!phone) return false;
-    const { code, number } = splitPhone(formatInternationalPhone(DEFAULT_COUNTRY_CODE, phone));
-    return !isValidNationalPhone(code, number);
-  });
-
-  private readonly familyById = computed(
-    () => new Map(this.families().map((family) => [family.id, family])),
-  );
-
-  private readonly familiesWithStock = computed(() =>
-    buildFamiliesWithStock(this.articles(), this.familyById()),
-  );
-
-  private readonly childrenByParent = computed(() =>
-    buildChildrenByParent(this.families(), this.familiesWithStock()),
-  );
-
-  private readonly descendantsByFamily = computed(() =>
-    buildDescendantsByFamily(this.families(), this.familiesWithStock(), this.childrenByParent()),
-  );
-
-  readonly rootFamilies = computed(() => this.childrenByParent().get(null) ?? []);
-
-  readonly hasUnassignedArticles = computed(() =>
-    this.articles().some((article) => !article.familyId),
-  );
-
-  readonly showFamilyChips = computed(() => this.rootFamilies().length > 0);
-
-  readonly hasMultipleKinds = computed(() => hasMultipleArticleKinds(this.articles()));
-
-  private readonly selectedFamilyBranch = computed(() =>
-    buildSelectedFamilyBranch(this.selectedFamilyId(), this.familyById()),
-  );
-
-  readonly selectedRootFamilyId = computed(() => this.selectedFamilyBranch()[0]?.id ?? null);
-
-  readonly subfamilyFilter = computed(() =>
-    resolveSubfamilyFilter(this.selectedFamilyBranch(), this.childrenByParent()),
-  );
-
-  readonly filteredArticles = computed(() =>
-    filterSalesArticles(
-      this.articles(),
-      this.search(),
-      this.selectedKind(),
-      this.selectedFamilyId(),
-      this.descendantsByFamily(),
-    ),
-  );
-
-  readonly tiles = computed(() => ({
-    articles: this.filteredArticles(),
-  }));
-
-  readonly pageSize = computed(() =>
-    this.compact() ? TILES_PER_PAGE_COMPACT : TILES_PER_PAGE_WIDE,
-  );
-  readonly tileCount = computed(() => this.filteredArticles().length);
-  // Clamped: resizing the window or a smaller catalog must never leave an empty page.
-  readonly page = computed(() =>
-    Math.min(this.requestedPage(), Math.max(1, Math.ceil(this.tileCount() / this.pageSize()))),
-  );
-  readonly pageTiles = computed(() => {
-    const articles = this.filteredArticles();
-    const start = (this.page() - 1) * this.pageSize();
-    return {
-      articles: articles.slice(start, start + this.pageSize()),
-    };
-  });
-
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
     });
-    this.patientSearch
-      .pipe(
-        switchMap((query) =>
-          query.length < 2
-            ? EMPTY
-            : timer(250).pipe(
-                switchMap(() => this.api.patients(query)),
-                catchError((error) => {
-                  this.patientError.set(errorMessage(error));
-                  this.searchingPatients.set(false);
-                  return EMPTY;
-                }),
-              ),
-        ),
-        takeUntilDestroyed(this.destroyRef),
-      )
-      .subscribe((found) => {
-        this.patientResults.set(found.filter((patient) => patient.active));
-        this.searchingPatients.set(false);
-      });
+    this.patients.attach({
+      busy: this.busy,
+      frozen: this.frozen,
+      choose: (patient) => this.choosePatient(patient),
+    });
   }
 
   get isDestroyed(): boolean {
@@ -260,35 +161,27 @@ export class SalesStore {
   }
 
   familyName(familyId?: string | null): string | null {
-    if (!familyId) return null;
-    return this.familyById().get(familyId)?.name ?? null;
+    return this.catalog.familyName(familyId);
   }
 
   goToPage(page: number): void {
-    this.requestedPage.set(page);
+    this.catalog.goToPage(page);
   }
 
   changeSearch(text: string): void {
-    this.search.set(text);
-    this.requestedPage.set(1);
+    this.catalog.changeSearch(text);
   }
 
   selectFamily(familyId: string | null): string | null {
-    const next = familyId !== null && this.selectedFamilyId() === familyId ? null : familyId;
-    this.selectedFamilyId.set(next);
-    this.requestedPage.set(1);
-    return next;
+    return this.catalog.selectFamily(familyId);
   }
 
   selectKind(kind: 'all' | ArticleKind): void {
-    this.selectedKind.set(kind);
-    this.requestedPage.set(1);
+    this.catalog.selectKind(kind);
   }
 
   clearFilters(): void {
-    this.selectedKind.set('all');
-    this.selectedFamilyId.set(null);
-    this.requestedPage.set(1);
+    this.catalog.clearFilters();
   }
 
   clearCart(): void {
@@ -370,98 +263,54 @@ export class SalesStore {
   }
 
   searchPatients(query: string): void {
-    this.patientQuery.set(query);
-    this.patientResults.set([]);
-    this.patientError.set('');
-    this.searchingPatients.set(query.trim().length >= 2);
-    this.patientSearch.next(query.trim());
+    this.patients.searchPatients(query);
   }
 
   chooseSearchResult(patient: Patient): void {
-    if (this.choosingPatient() && this.patientResults().includes(patient)) {
-      this.choosePatient(patient);
-    }
+    this.patients.chooseSearchResult(patient);
   }
 
   backToPatientSearch(): void {
-    this.creatingPatient.set(false);
-    this.searchPatients(this.patientQuery());
+    this.patients.backToPatientSearch();
   }
 
   startNewPatient(): void {
-    const typed = this.patientQuery().trim();
-    this.newPatient.set({ name: /\p{L}/u.test(typed) ? typed : '', phone: '', taxNumber: '' });
-    this.searchPatients('');
-    this.patientQuery.set(typed);
-    this.creatingPatient.set(true);
+    this.patients.startNewPatient();
   }
 
   changeNewPatient(field: 'name' | 'phone' | 'taxNumber', value: string): void {
-    this.newPatient.update((current) => ({ ...current, [field]: value }));
+    this.patients.changeNewPatient(field, value);
   }
 
-  async createPatient(): Promise<void> {
-    const { name, phone, taxNumber } = this.newPatient();
-    if (this.busy() || !name.trim()) return;
-    this.busy.set(true);
-    this.patientError.set('');
-    try {
-      this.choosePatient(
-        await firstValueFrom(
-          this.api.createPatient({
-            name: name.trim(),
-            email: null,
-            phone: formatInternationalPhone(DEFAULT_COUNTRY_CODE, phone),
-            taxNumber: taxNumber.trim() || null,
-            birthDate: null,
-          }),
-        ),
-      );
-    } catch (error) {
-      this.patientError.set(errorMessage(error));
-    } finally {
-      this.busy.set(false);
-    }
+  createPatient(): Promise<void> {
+    return this.patients.createPatient();
   }
 
   openPatientDialog(): void {
-    if (this.frozen() || this.busy()) return;
-    this.patientError.set('');
-    this.confirmPatientDiscard.set(false);
-    this.choosingPatient.set(true);
+    this.patients.openPatientDialog();
   }
 
   hasPatientDialogDraft(): boolean {
-    return this.creatingPatient()
-      ? Object.values(this.newPatient()).some((value) => value.trim().length > 0)
-      : false;
+    return this.patients.hasPatientDialogDraft();
   }
 
   requestClosePatientDialog(): void {
-    if (this.busy()) return;
-    if (this.hasPatientDialogDraft()) {
-      this.confirmPatientDiscard.set(true);
-      return;
-    }
-    this.closePatientDialog();
+    this.patients.requestClosePatientDialog();
   }
 
   discardPatientDialog(): void {
-    this.confirmPatientDiscard.set(false);
-    this.closePatientDialog();
+    this.patients.discardPatientDialog();
   }
 
   closePatientDialog(): void {
-    if (this.busy()) return;
-    this.resetPatientDialog();
+    this.patients.closePatientDialog();
   }
 
   choosePatient(patient: Patient | null): void {
     if (this.frozen()) return;
     this.preselectRequestId++;
     this.preselectNotice.set('');
-    this.patient.set(patient);
-    this.resetPatientDialog();
+    this.patients.select(patient);
     this.saleKey = crypto.randomUUID();
   }
 
@@ -578,19 +427,12 @@ export class SalesStore {
         return;
       }
       this.preselectNotice.set('');
-      this.patient.set(loaded);
+      this.patients.patient.set(loaded);
       this.saleKey = crypto.randomUUID();
     } catch {
       if (this.destroyed || requestId !== this.preselectRequestId) return;
       this.preselectNotice.set('Não foi possível pré-selecionar o cliente indicado.');
     }
-  }
-
-  private resetPatientDialog(): void {
-    this.confirmPatientDiscard.set(false);
-    this.choosingPatient.set(false);
-    this.creatingPatient.set(false);
-    this.searchPatients('');
   }
 
   private missingPackPatientError(attempt: SaleAttempt, fromRecovery: boolean): string | null {
