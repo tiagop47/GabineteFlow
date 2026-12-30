@@ -540,7 +540,11 @@ public sealed class AppointmentNoticeAndRescheduleTests
             nameof(AppointmentsController.Reschedule),
             BindingFlags.Public | BindingFlags.Instance
         )!;
-        var descriptor = new ControllerActionDescriptor { MethodInfo = method };
+        var descriptor = new ControllerActionDescriptor
+        {
+            ControllerTypeInfo = typeof(AppointmentsController).GetTypeInfo(),
+            MethodInfo = method,
+        };
         var scope = new AgendaAccessContext();
         var filter = new EmployeeAccessFilter(resolver.Object, new ClinicContext(clinicId, "user-1"), scope);
 

@@ -3,6 +3,7 @@ using GabineteFlow.Communications;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Http;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -26,6 +27,17 @@ public sealed class CommunicationsConcurrencyUnitTests
 
         var shutdownTimeout = provider.GetRequiredService<IOptions<HostOptions>>().Value.ShutdownTimeout;
         Assert.True(shutdownTimeout >= TimeSpan.FromSeconds(35));
+        var namedClients = provider.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>();
+        foreach (
+            var name in new[] { UsenditSmsGateway.HttpClientName, ResendEmailGateway.HttpClientName }
+        )
+        {
+            var client = new HttpClient();
+            foreach (var action in namedClients.Get(name).HttpClientActions)
+                action(client);
+            Assert.Equal(TimeSpan.FromSeconds(30), client.Timeout);
+            Assert.True(client.Timeout < shutdownTimeout);
+        }
     }
 
     [Fact]
@@ -63,6 +75,10 @@ public sealed class CommunicationsConcurrencyUnitTests
             CancellationToken.None
         );
 
+        Assert.Equal(
+            [UsenditSmsGateway.HttpClientName, ResendEmailGateway.HttpClientName],
+            factory.ClientNames
+        );
         Assert.Equal(DeliveryOutcome.Unknown, smsResult.Outcome);
         Assert.Equal("usendit_timeout", smsResult.ErrorCode);
         Assert.Equal(DeliveryOutcome.Unknown, emailResult.Outcome);
@@ -233,8 +249,11 @@ public sealed class CommunicationsConcurrencyUnitTests
 
     private sealed class StubFactory(HttpMessageHandler handler) : IHttpClientFactory
     {
+        public List<string> ClientNames { get; } = [];
+
         public HttpClient CreateClient(string name)
         {
+            ClientNames.Add(name);
             return new HttpClient(handler, false);
         }
     }
