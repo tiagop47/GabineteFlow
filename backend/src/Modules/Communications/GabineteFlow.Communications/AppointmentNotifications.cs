@@ -86,6 +86,8 @@ internal static class AppointmentNotificationPlanner
     public const string Reschedule = "appointment.reschedule";
     public const string Cancellation = "appointment.cancellation";
 
+    private const string EmptyMessage = "A mensagem não tem conteúdo após substituir as variáveis.";
+
     public static NotificationPlan Plan(AppointmentNotificationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -106,7 +108,15 @@ internal static class AppointmentNotificationPlanner
             var channel = context.Templates.TryGetValue(id, out var known) ? known.Channel : null;
             try
             {
-                messages.Add(Build(context, id, type, notBefore));
+                if (Build(context, id, type, notBefore) is { } message)
+                {
+                    messages.Add(message);
+                }
+                else
+                {
+                    skipped.Add($"{type}: {EmptyMessage}");
+                    skippedDetails.Add(new SkippedNotification(type, channel, EmptyMessage));
+                }
             }
             catch (DomainException ex)
             {
@@ -155,7 +165,7 @@ internal static class AppointmentNotificationPlanner
         }
     }
 
-    private static PlannedMessage Build(
+    private static PlannedMessage? Build(
         AppointmentNotificationContext context,
         Guid templateId,
         string type,
@@ -221,7 +231,7 @@ internal static class AppointmentNotificationPlanner
         var content = TemplateRenderer.Render(template.Body, values);
         var subject = email ? TemplateRenderer.Render(template.Subject ?? "", values) : null;
         if (string.IsNullOrWhiteSpace(content) || (email && string.IsNullOrWhiteSpace(subject)))
-            throw new DomainException("A mensagem não tem conteúdo após substituir as variáveis.");
+            return null;
         var segments = email ? 0 : SmsSegmentEstimator.Estimate(content).Segments;
         // The appointment version makes every change a distinct event: moving A→B→A never collides.
         var key = $"appointment:{context.Appointment.AppointmentId:N}:v{context.Appointment.Version}:{type}";

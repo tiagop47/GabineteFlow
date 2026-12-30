@@ -6,13 +6,13 @@ public interface IPublicAppointmentConfirmationService
 {
     Task<PublicAppointmentConfirmationView> GetAsync(string token, CancellationToken ct);
 
-    Task<PublicAppointmentConfirmationActionResponse> ConfirmAsync(
+    Task<PublicAppointmentConfirmationActionResult> ConfirmAsync(
         string token,
         string? idempotencyKey,
         CancellationToken ct
     );
 
-    Task<PublicAppointmentConfirmationActionResponse> RequestRescheduleAsync(
+    Task<PublicAppointmentConfirmationActionResult> RequestRescheduleAsync(
         string token,
         string? note,
         string? idempotencyKey,

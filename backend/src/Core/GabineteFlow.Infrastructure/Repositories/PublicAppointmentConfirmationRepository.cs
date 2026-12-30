@@ -22,7 +22,11 @@ public sealed class PublicAppointmentConfirmationRepository(ApplicationDbContext
         return target;
     }
 
-    public async Task<(AppointmentConfirmationTarget Target, bool AlreadyApplied)> ApplyAsync(
+    public async Task<(
+        AppointmentConfirmationTarget Target,
+        bool AlreadyApplied,
+        bool IdempotencyReplayed
+    )> ApplyAsync(
         Guid clinicId,
         Guid appointmentId,
         IdempotencyRecord? request,
@@ -55,7 +59,7 @@ public sealed class PublicAppointmentConfirmationRepository(ApplicationDbContext
             await db.SaveChangesAsync(ct);
 
         await transaction.CommitAsync(ct);
-        return (target, audit is null);
+        return (target, audit is null, previous is not null);
     }
 
     private async Task<AppointmentConfirmationTarget> LoadAsync(

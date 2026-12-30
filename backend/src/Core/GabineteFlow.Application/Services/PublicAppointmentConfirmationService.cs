@@ -27,7 +27,7 @@ public sealed class PublicAppointmentConfirmationService(
         return View(target, now);
     }
 
-    public Task<PublicAppointmentConfirmationActionResponse> ConfirmAsync(
+    public Task<PublicAppointmentConfirmationActionResult> ConfirmAsync(
         string token,
         string? idempotencyKey,
         CancellationToken ct
@@ -41,7 +41,7 @@ public sealed class PublicAppointmentConfirmationService(
             ct
         );
 
-    public Task<PublicAppointmentConfirmationActionResponse> RequestRescheduleAsync(
+    public Task<PublicAppointmentConfirmationActionResult> RequestRescheduleAsync(
         string token,
         string? note,
         string? idempotencyKey,
@@ -56,7 +56,7 @@ public sealed class PublicAppointmentConfirmationService(
             ct
         );
 
-    private async Task<PublicAppointmentConfirmationActionResponse> ApplyAsync(
+    private async Task<PublicAppointmentConfirmationActionResult> ApplyAsync(
         string token,
         string? idempotencyKey,
         string action,
@@ -76,7 +76,7 @@ public sealed class PublicAppointmentConfirmationService(
                 payload.AppointmentId
             );
 
-        var (target, alreadyApplied) = await repository.ApplyAsync(
+        var (target, alreadyApplied, idempotencyReplayed) = await repository.ApplyAsync(
             payload.ClinicId,
             payload.AppointmentId,
             request,
@@ -103,7 +103,7 @@ public sealed class PublicAppointmentConfirmationService(
             ct
         );
 
-        return new(View(target, clock.GetUtcNow()), alreadyApplied);
+        return new(new(View(target, clock.GetUtcNow()), alreadyApplied), idempotencyReplayed);
     }
 
     private static string Hash(string value) =>

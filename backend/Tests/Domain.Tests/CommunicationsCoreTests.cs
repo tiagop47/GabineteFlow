@@ -11,6 +11,22 @@ public sealed class CommunicationsCoreTests
     [InlineData((int)AppointmentEvent.Booked, null)]
     public void Reminder_renders_the_optional_confirmation_link_unchanged(int eventValue, string? link)
     {
+        var plan = PlanReminder((AppointmentEvent)eventValue, "Confirmar {{link_confirmacao}}", link);
+        var message = Assert.Single(plan.Messages);
+        Assert.Equal($"Confirmar {link}", message.Content);
+        Assert.Equal(SmsEncoding.Gsm7, SmsSegmentEstimator.Estimate(message.Content).Encoding);
+    }
+
+    [Fact]
+    public void Booking_skips_a_link_only_template_without_a_public_confirmation_link()
+    {
+        var plan = PlanReminder(AppointmentEvent.Booked, "{{link_confirmacao}}", link: null);
+        Assert.Empty(plan.Messages);
+        Assert.Single(plan.Skipped);
+    }
+
+    private static NotificationPlan PlanReminder(AppointmentEvent appointmentEvent, string body, string? link)
+    {
         var now = new DateTimeOffset(2031, 7, 1, 9, 0, 0, TimeSpan.Zero);
         var clinic = Guid.NewGuid();
         var reminder = Guid.NewGuid();
@@ -18,10 +34,10 @@ public sealed class CommunicationsCoreTests
         settings.Change(true, false, "Gabinete", null, reminder, 24, null, null, null, null, now);
         var templates = new Dictionary<Guid, TemplateFacts>
         {
-            [reminder] = new(reminder, "sms", null, "Confirmar {{link_confirmacao}}", true),
+            [reminder] = new(reminder, "sms", null, body, true),
         };
         var context = new AppointmentNotificationContext(
-            (AppointmentEvent)eventValue,
+            appointmentEvent,
             new AppointmentFacts(
                 Guid.NewGuid(),
                 clinic,
@@ -43,9 +59,7 @@ public sealed class CommunicationsCoreTests
             SmsLicensed: true,
             ConfirmationLink: link
         );
-        var message = Assert.Single(AppointmentNotificationPlanner.Plan(context).Messages);
-        Assert.Equal($"Confirmar {link}", message.Content);
-        Assert.Equal(SmsEncoding.Gsm7, SmsSegmentEstimator.Estimate(message.Content).Encoding);
+        return AppointmentNotificationPlanner.Plan(context);
     }
 
     [Fact]
