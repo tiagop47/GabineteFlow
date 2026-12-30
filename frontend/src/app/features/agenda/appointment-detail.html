@@ -52,7 +52,17 @@
       <gf-badge tone="success">Em atendimento</gf-badge> } } }
     </div>
   </div>
-  @if (notice(); as notification) {
+  @if (details.appointment.rescheduleRequestedAt; as requestedAt) {
+  <gf-alert tone="warning" class="my-3">
+    <strong>Pedido de remarcação pelo cliente</strong>
+    <time class="block" [attr.datetime]="requestedAt">
+      {{ dateTimeLabel(requestedAt, session.timeZone()) }}
+    </time>
+    @if (details.appointment.rescheduleRequestNote; as note) {
+    <p class="mt-1 mb-0 wrap-anywhere whitespace-pre-wrap">{{ note }}</p>
+    }
+  </gf-alert>
+  } @if (notice(); as notification) {
   <gf-alert tone="info" class="my-3" data-appointment-notice>
     <p class="m-0">{{ noticeText() }}</p>
     @if (notification.status === 'none') { @let links = noticeLinks(); @if (links.telHref ||

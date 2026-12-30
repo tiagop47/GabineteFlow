@@ -754,6 +754,35 @@ describe('Autorização clínica e recebimento integral', () => {
     ).find((a) => a.textContent?.includes('Confirmar por WhatsApp'));
   }
 
+  it('destaca o pedido no fuso do gabinete e envia só o link no WhatsApp', async () => {
+    TestBed.inject(Session).user.update((user) => ({ ...user!, timeZone: 'Atlantic/Azores' }));
+    api.appointment.mockReturnValue(
+      of({
+        ...details,
+        contact: { phone: '912 345 678', email: null },
+        appointment: {
+          ...appointment,
+          confirmationToken: 'exemplo/a+b',
+          rescheduleRequestedAt: '2030-01-05T00:15:00Z',
+          rescheduleRequestNote: 'Prefiro sexta-feira.',
+        },
+      }),
+    );
+    const fixture = await render();
+    const page = fixture.nativeElement as HTMLElement;
+    const notice = page
+      .querySelector('time[datetime="2030-01-05T00:15:00Z"]')!
+      .closest('[role="status"]')!;
+    expect(notice.textContent).toContain('Pedido de remarcação pelo cliente');
+    expect(notice.textContent).toContain('04/01/2030');
+    expect(notice.textContent).toContain('23:15');
+    expect(notice.textContent).toContain('Prefiro sexta-feira.');
+    expect(page.querySelector('gf-status')?.textContent).toContain('Agendada');
+    const message = new URL(whatsappLink(fixture)!.href).searchParams.get('text');
+    expect(message).toContain(`${document.location.origin}/confirmar/exemplo%2Fa%2Bb`);
+    expect(message).not.toContain('Prefiro sexta-feira.');
+  });
+
   it('oferece «Confirmar por WhatsApp» com link wa.me para uma marcação futura', async () => {
     api.appointment.mockReturnValue(
       of({
@@ -776,6 +805,8 @@ describe('Autorização clínica e recebimento integral', () => {
     expect(link.getAttribute('rel')).toContain('noreferrer');
     const message = decodeURIComponent(href.split('text=')[1]);
     expect(message).toContain('Cliente');
+    expect(message).not.toContain('/confirmar/');
+    expect(fixture.nativeElement.textContent).not.toContain('Pedido de remarcação pelo cliente');
     expect(message).not.toContain('Serviço Sigiloso X');
     expect(message).not.toContain('Nota clínica confidencial');
     // O botão de confirmação substitui o atalho genérico: nunca dois WhatsApp lado a lado.
