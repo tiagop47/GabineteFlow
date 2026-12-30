@@ -4,7 +4,7 @@ Análise de qualidade de código (backend .NET + frontend Angular) é **opcional
 e controlada por variáveis do repositório no GitHub Actions
 (`.github/workflows/sonar.yml` → `scripts/sonar-scan.sh`). O destino é sempre o
 **SonarQube Cloud** (`https://sonarcloud.io`, região EU) — não há modo servidor
-self-hosted.
+self-hosted nem execução local do scan.
 
 Projeto fixo: organização `tiagop47`, projeto `tiagop47_GabineteFlow`, host
 `https://sonarcloud.io`. A chave do projeto e a organização **não são segredos** —
@@ -29,7 +29,7 @@ como defaults do `scripts/sonar-scan.sh`.
 
 Em CI o scanner recebe `SONAR_ORGANIZATION` e `SONAR_PROJECT_KEY` via ambiente;
 não são passadas flags de branch nem parâmetros de PR — a deteção do GitHub é
-automática. Localmente, o script deteta o branch atual a partir do git.
+automática.
 
 ## Configuração
 
@@ -52,36 +52,23 @@ comprar nada nem criar conexão/pagamento**.
   Quality Gate no SonarQube Cloud e só depois configurar o gate como required
   check.
 
-## Segredos e `.env`
+## Segredos
 
 - O CI **não carrega nem envia** nenhum ficheiro `.env` — o token chega apenas
   via `secrets.SONAR_TOKEN`.
 - Nunca imprimir, copiar ou commitar o token; não logar PII nem credenciais.
-- Em execução local, o `.env` na raiz é gitignored (`.env*` no `.gitignore`) e
-  o script lê **apenas `SONAR_TOKEN`** dele com `--env-file` — nenhum outro
-  valor é consumido.
+- O scanner exclui `**/.env*` das inclusions — ficheiros `.env` nunca são
+  analisados nem enviados.
 
-## Execução local (cloud)
+## Execução
 
-Requisitos: **Node 24** (mesma versão do CI) e `SONAR_TOKEN` disponível. Evitar
-correr o scan localmente dentro do CI — a deteção de branch/PR é automática lá.
+O script só corre dentro do GitHub Actions:
 
 ```bash
-# 1. Cobertura do frontend (lcov) — a partir de frontend/
-cd frontend
-npm ci
-npm run test:coverage
-cd ..
-
-# 2. Scan a partir da raiz. O script deteta o branch atual via git e usa os
-#    defaults fixos (sonarcloud.io EU, tiagop47 / tiagop47_GabineteFlow).
-#    SONAR_QUICK=true corre só as suites unitárias do backend; sem SONAR_QUICK
-#    corre a solução inteira, incluindo testes de integração que precisam de
-#    GABINETEFLOW_TEST_POSTGRES apontando para uma base de testes descartável
-#    (prefixo gabineteflow_test_, nunca produção).
-SONAR_QUICK=true SONAR_WAIT=true bash scripts/sonar-scan.sh --env-file
+# Disparo manual de um branch dev/main:
+gh workflow run sonar.yml --ref dev
 ```
 
-O script também aceita `SONAR_TOKEN` exportado no shell de forma segura
-(`export SONAR_TOKEN=...`, nunca inline em comandos partilhados). Não colar
-segredos em ficheiros versionados.
+`SONAR_QUICK=true` (variável de ambiente do job) corre só as suites unitárias do
+backend; sem ela corre a solução inteira, incluindo testes de integração que
+precisam do PostgreSQL efémero que o workflow sobe.
