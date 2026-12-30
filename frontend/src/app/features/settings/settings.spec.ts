@@ -121,6 +121,43 @@ describe('Configuração de contas da organização', () => {
     expect(page.querySelector('a[href="/funcionarios"]')).toBeNull();
     expect(page.textContent).toContain('pertencem ao líder da organização');
   });
+  it('navega entre secções com setas, Home e End, movendo a seleção e o foco', async () => {
+    const fixture = TestBed.createComponent(Settings);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const tab = (id: string) => page.querySelector<HTMLButtonElement>(`#settings-tab-${id}`)!;
+    const activeTabId = () => {
+      const selected = page.querySelector('[role="tab"][aria-selected="true"]');
+      return selected?.id.replace('settings-tab-', '');
+    };
+    const press = async (id: string, keyName: string) => {
+      tab(id).dispatchEvent(new KeyboardEvent('keydown', { key: keyName, bubbles: true }));
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    await press('servicos', 'ArrowRight');
+    expect(activeTabId()).toBe('maquinas');
+    expect(document.activeElement).toBe(tab('maquinas'));
+
+    await press('maquinas', 'End');
+    expect(activeTabId()).toBe('gabinete');
+    expect(document.activeElement).toBe(tab('gabinete'));
+
+    await press('gabinete', 'ArrowLeft');
+    expect(activeTabId()).toBe('equipa');
+    expect(document.activeElement).toBe(tab('equipa'));
+
+    await press('equipa', 'Home');
+    expect(activeTabId()).toBe('servicos');
+    expect(document.activeElement).toBe(tab('servicos'));
+
+    await press('servicos', 'ArrowLeft');
+    expect(activeTabId()).toBe('gabinete');
+    expect(document.activeElement).toBe(tab('gabinete'));
+  });
 });
 
 describe('Máquinas na configuração', () => {

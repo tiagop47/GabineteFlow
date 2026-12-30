@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Infrastructure;
@@ -16,27 +17,58 @@ public sealed class ApiArchitectureTests
             .Assembly.GetTypes()
             .Where(t => !t.IsAbstract && typeof(ControllerBase).IsAssignableFrom(t));
         foreach (var controller in controllers)
-        foreach (var parameter in controller.GetConstructors().SelectMany(x => x.GetParameters()))
         {
-            var type = parameter.ParameterType;
-            Assert.False(
-                type.Name.Contains("Repository", StringComparison.Ordinal),
-                $"{controller.Name}: {type.Name}"
-            );
-            Assert.False(
-                type.Namespace?.StartsWith("GabineteFlow.Infrastructure", StringComparison.Ordinal) == true,
-                $"{controller.Name}: {type.Name}"
-            );
-            Assert.False(
-                type.Name.EndsWith("DbContext", StringComparison.Ordinal),
-                $"{controller.Name}: {type.Name}"
-            );
-            Assert.False(
-                type == typeof(GabineteFlow.Application.Services.ClinicApplication),
-                $"{controller.Name}: {type.Name}"
-            );
-            Assert.False(type == typeof(IClinicApplicationService), $"{controller.Name}: {type.Name}");
-            Assert.False(type == typeof(IClinicRepository), $"{controller.Name}: {type.Name}");
+            // MVC can infer service binding even when an action parameter has no [FromServices].
+            var declaredTypes = controller
+                .GetConstructors()
+                .SelectMany(x => x.GetParameters())
+                .Select(x => x.ParameterType)
+                .Concat(
+                    controller
+                        .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                        .Where(method =>
+                            !method.IsSpecialName
+                            && !method.IsGenericMethod
+                            && method.GetBaseDefinition().DeclaringType != typeof(object)
+                            && !method.IsDefined(typeof(NonActionAttribute), inherit: true)
+                        )
+                        .SelectMany(method => method.GetParameters())
+                        .Select(x => x.ParameterType)
+                )
+                .Concat(
+                    controller
+                        .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                        .Where(property =>
+                            property.IsDefined(typeof(FromServicesAttribute), inherit: true)
+                        )
+                        .Select(property => property.PropertyType)
+                );
+            foreach (var declaredType in declaredTypes)
+            foreach (var type in ServiceAndElementTypes(declaredType))
+            {
+                Assert.False(
+                    type.Name.Contains("Repository", StringComparison.Ordinal),
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(
+                    type.Namespace?.StartsWith("GabineteFlow.Infrastructure", StringComparison.Ordinal)
+                        == true,
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(
+                    type.Name.EndsWith("DbContext", StringComparison.Ordinal),
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(
+                    type == typeof(GabineteFlow.Application.Services.ClinicApplication),
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(
+                    type == typeof(IClinicApplicationService),
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(type == typeof(IClinicRepository), $"{controller.Name}: {type.Name}");
+            }
         }
     }
 
@@ -275,6 +307,24 @@ public sealed class ApiArchitectureTests
             StringComparison.Ordinal
         );
         Assert.DoesNotContain("IDocumentSigningService", signingLockCode, StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<Type> ServiceAndElementTypes(Type type)
+    {
+        yield return type;
+        var elementType = type.IsArray
+            ? type.GetElementType()
+            : type
+                .GetInterfaces()
+                .Prepend(type)
+                .Where(candidate =>
+                    candidate.IsGenericType
+                    && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+                )
+                .Select(candidate => candidate.GetGenericArguments()[0])
+                .FirstOrDefault();
+        if (elementType is not null)
+            yield return elementType;
     }
 
     private static void AssertNoForbiddenFrameworkReferences(string[] references) =>

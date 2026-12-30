@@ -125,6 +125,100 @@ describe('Avisos temporários', () => {
     expect(service.toasts()).toEqual([]);
   });
 
+  it('mantém o aviso com o rato sobre ele quando o foco sai primeiro', () => {
+    vi.useFakeTimers();
+    const service = TestBed.inject(ToastService);
+    const fixture = TestBed.createComponent(ToastOutlet);
+    service.show('Aviso com ação.', { duration: 8000 });
+    fixture.detectChanges();
+    const item = fixture.nativeElement.querySelector('gf-toast-item') as HTMLElement;
+
+    vi.advanceTimersByTime(3000);
+    item.dispatchEvent(new Event('focusin'));
+    item.dispatchEvent(new Event('mouseenter'));
+    item.dispatchEvent(new Event('focusout'));
+    vi.advanceTimersByTime(30000);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    item.dispatchEvent(new Event('mouseleave'));
+    vi.advanceTimersByTime(4999);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(service.toasts()).toEqual([]);
+  });
+
+  it('mantém o aviso com foco quando o rato sai primeiro', () => {
+    vi.useFakeTimers();
+    const service = TestBed.inject(ToastService);
+    const fixture = TestBed.createComponent(ToastOutlet);
+    service.show('Aviso com ação.', { duration: 8000 });
+    fixture.detectChanges();
+    const item = fixture.nativeElement.querySelector('gf-toast-item') as HTMLElement;
+
+    vi.advanceTimersByTime(3000);
+    item.dispatchEvent(new Event('mouseenter'));
+    item.dispatchEvent(new Event('focusin'));
+    item.dispatchEvent(new Event('mouseleave'));
+    vi.advanceTimersByTime(30000);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    item.dispatchEvent(new Event('focusout'));
+    vi.advanceTimersByTime(4999);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    vi.advanceTimersByTime(1);
+    fixture.detectChanges();
+    expect(service.toasts()).toEqual([]);
+  });
+
+  it('ignora libertações duplicadas e não agenda um segundo temporizador', () => {
+    vi.useFakeTimers();
+    const service = TestBed.inject(ToastService);
+    const fixture = TestBed.createComponent(ToastOutlet);
+    service.show('Aviso com ação.', { duration: 8000 });
+    fixture.detectChanges();
+    const item = fixture.nativeElement.querySelector('gf-toast-item') as HTMLElement;
+
+    item.dispatchEvent(new Event('focusin'));
+    item.dispatchEvent(new Event('focusout'));
+    item.dispatchEvent(new Event('focusout'));
+
+    item.dispatchEvent(new Event('focusin'));
+    vi.advanceTimersByTime(8000);
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+  });
+
+  it('fecha ao libertar o foco quando o prazo expirou durante a espera', () => {
+    vi.useFakeTimers();
+    const service = TestBed.inject(ToastService);
+    const fixture = TestBed.createComponent(ToastOutlet);
+    service.show('Guardado.', { duration: 5000, actionLabel: 'Anular', action: vi.fn() });
+    fixture.detectChanges();
+    const item = fixture.nativeElement.querySelector('gf-toast-item') as HTMLElement;
+
+    vi.advanceTimersByTime(4999);
+    vi.setSystemTime(Date.now() + 10000);
+    item.dispatchEvent(new Event('focusin'));
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    const closeButton = item.querySelector('button[aria-label="Fechar aviso"]') as HTMLElement;
+    item.dispatchEvent(new FocusEvent('focusout', { relatedTarget: closeButton }));
+    fixture.detectChanges();
+    expect(service.toasts()).toHaveLength(1);
+
+    item.dispatchEvent(new FocusEvent('focusout'));
+    fixture.detectChanges();
+    expect(service.toasts()).toEqual([]);
+  });
+
   it('mostra ícones distintos do botão de fechar para cada tom e garante alvo de 44px no fecho', () => {
     const tones = ['success', 'info', 'warning', 'danger'] as const;
     const paths = new Set<string>();
