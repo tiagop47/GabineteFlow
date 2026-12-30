@@ -28,19 +28,15 @@ import { DraftDeparture } from '../../core/pos-draft.guard';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { Dialog } from '../../shared/dialog';
-import { nextRovingTabIndex } from '../../shared/tab-keyboard';
-import {
-  OnlineBookingApi,
-  OnlineBookingReadiness,
-  PublicProfile,
-  SavePublicProfile,
-} from './online-booking-api';
+import { OnlineBookingApi, OnlineBookingReadiness } from './online-booking-api';
 import { OnlineBookingNewsEditor } from './online-booking-news-editor';
 import { OnlineBookingPhotoEditor } from './online-booking-photo-editor';
+import { OnlineBookingProfileEditor } from './online-booking-profile-editor';
 import { OnlineBookingPublicProfileTab } from './online-booking-public-profile-tab';
 import { OnlineBookingQualityCard } from './online-booking-quality-card';
 import { OnlineBookingRulesTab } from './online-booking-rules-tab';
 import { OnlineBookingServicesTeamTab } from './online-booking-services-team-tab';
+import { OnlineBookingTabNavigation } from './online-booking-tab-navigation';
 import {
   computePageQuality,
   PageQualityInput,
@@ -49,31 +45,19 @@ import {
   QualityRetryTarget,
 } from './page-quality';
 import {
-  DEFAULT_ONLINE_BOOKING_TAB,
   HeaderStatusBadge,
+  NEWER_EDITS_NOTICE,
   ONLINE_BOOKING_TABS,
   OnlineBookingSettingsForm,
   OnlineBookingTab,
-  PagePublishedMode,
   parseOnlineBookingTab,
-  PublicProfileForm,
   QuickPublicLink,
 } from './online-booking-settings-types';
-
-const NEWER_EDITS_NOTICE = 'Guardado. Há alterações mais recentes por guardar.';
 
 function sameStringSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false;
   for (const item of a) {
     if (!b.has(item)) return false;
-  }
-  return true;
-}
-
-function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i] !== b[i]) return false;
   }
   return true;
 }
@@ -110,15 +94,25 @@ export class OnlineBookingSettingsPage implements OnInit {
   private copyResetTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly equipmentLoadOp = injectClinicOperation();
   private readonly settingsLoadOp = injectClinicOperation();
-  private readonly profileLoadOp = injectClinicOperation();
   private readonly readinessLoadOp = injectClinicOperation();
-  private readonly profileSaveOp = injectClinicOperation();
   private readonly settingsSaveOp = injectClinicOperation();
 
   protected readonly tabs = ONLINE_BOOKING_TABS;
   protected readonly activeTab = signal<OnlineBookingTab>(
     parseOnlineBookingTab(this.route.snapshot.queryParamMap.get('tab')),
   );
+
+  private readonly tabNav = new OnlineBookingTabNavigation(
+    ONLINE_BOOKING_TABS,
+    this.activeTab,
+    this.tabButtons,
+    this.tabScroller,
+  );
+  private readonly profileEditor = new OnlineBookingProfileEditor({
+    needsPublishConfirm: () => this.needsPublishConfirm('profile'),
+    requestPublishConfirm: () => this.qualityConfirm.set('profile'),
+    resetCopyFeedback: () => this.resetCopyFeedback(),
+  });
 
   protected readonly clinicName = computed(
     () => this.session.user()?.clinicName || 'Nome do gabinete',
@@ -136,37 +130,20 @@ export class OnlineBookingSettingsPage implements OnInit {
   });
   protected readonly savedIntro = signal('');
 
-  protected readonly profileForm: PublicProfileForm = this.fb.nonNullable.group({
-    tagline: ['', [Validators.maxLength(120)]],
-    about: ['', [Validators.maxLength(2000)]],
-    addressLine: ['', [Validators.maxLength(200)]],
-    postalCode: ['', [Validators.maxLength(20)]],
-    city: ['', [Validators.maxLength(100)]],
-    phone: [
-      '',
-      [Validators.maxLength(30), Validators.pattern(/^(?:\s*|\s*(?=.*\d)[0-9+\s()-]+)$/)],
-    ],
-    email: ['', [Validators.email, Validators.maxLength(200)]],
-    openingHours: ['', [Validators.maxLength(500)]],
-    showServices: [true],
-    showTeam: [true],
-    showEquipment: [false],
-    showContacts: [true],
-    showPrices: [false],
-    pagePublishedMode: ['auto' as PagePublishedMode],
-  });
-  protected readonly savedPagePublished = signal<boolean | null>(null);
-  protected readonly highlights = signal<string[]>([]);
-  private readonly savedHighlights = signal<string[]>([]);
-  protected readonly newHighlight = signal('');
-  protected readonly highlightError = signal<string | null>(null);
-  protected readonly profileLoading = signal(true);
-  protected readonly profileLoaded = signal(false);
-  protected readonly profileSaving = signal(false);
-  protected readonly profileError = signal<string | null>(null);
-  protected readonly profileNotice = signal<string | null>(null);
-  protected readonly profileStale = signal(false);
-  private profileVersion = 0;
+  protected readonly profileForm = this.profileEditor.form;
+  protected readonly savedPagePublished = this.profileEditor.savedPagePublished;
+  protected readonly highlights = this.profileEditor.highlights;
+  protected readonly newHighlight = this.profileEditor.newHighlight;
+  protected readonly highlightError = this.profileEditor.highlightError;
+  protected readonly profileLoading = this.profileEditor.profileLoading;
+  protected readonly profileLoaded = this.profileEditor.profileLoaded;
+  protected readonly profileSaving = this.profileEditor.profileSaving;
+  protected readonly profileError = this.profileEditor.profileError;
+  protected readonly profileNotice = this.profileEditor.profileNotice;
+  protected readonly profileStale = this.profileEditor.profileStale;
+  protected get profileVersion(): number {
+    return this.profileEditor.profileVersion;
+  }
 
   protected readonly services = signal<Service[]>([]);
   protected readonly selected = signal(new Set<string>());
@@ -184,7 +161,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   protected readonly photoPerson = signal<{ id: string; name: string } | null>(null);
 
   // Public page quality checklist assets (lightweight flags from profile, equipment and readiness).
-  protected readonly coverPresent = signal<boolean | null>(null);
+  protected readonly coverPresent = this.profileEditor.coverPresent;
   protected readonly equipmentStates = signal<QualityEquipment[] | 'loading' | 'error'>('loading');
   protected readonly readinessState = signal<'loading' | 'loaded' | 'error'>('loading');
   protected readonly qualityConfirm = signal<'settings' | 'profile' | null>(null);
@@ -192,9 +169,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   private version = 0;
 
   private readonly formTick = signal(0);
-  private readonly profileFormTick = signal(0);
   private rulesDraftRev = 0;
-  private profileDraftRev = 0;
 
   protected readonly settingsFormInvalid = computed(() => {
     this.formTick();
@@ -230,21 +205,9 @@ export class OnlineBookingSettingsPage implements OnInit {
       this.activationBlocked(),
   );
 
-  protected readonly profileFormInvalid = computed(() => {
-    this.profileFormTick();
-    return this.profileForm.invalid;
-  });
-  protected readonly profileDirty = computed(() => {
-    this.profileFormTick();
-    return (
-      this.profileForm.dirty ||
-      !sameStringArray(this.highlights(), this.savedHighlights()) ||
-      this.newHighlight().trim().length > 0
-    );
-  });
-  protected readonly profileSaveDisabled = computed(
-    () => this.profileFormInvalid() || this.profileSaving(),
-  );
+  protected readonly profileFormInvalid = this.profileEditor.invalid;
+  protected readonly profileDirty = this.profileEditor.dirty;
+  protected readonly profileSaveDisabled = this.profileEditor.saveDisabled;
 
   protected readonly publicUrl = computed(() => {
     if (!this.settingsLoaded()) return null;
@@ -303,7 +266,7 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   protected readonly quality = computed(() => {
     this.formTick();
-    this.profileFormTick();
+    this.profileEditor.formTick();
     const profile = this.profileForm.controls;
     const settings = this.form.controls;
     const teamState = this.readinessState();
@@ -374,10 +337,6 @@ export class OnlineBookingSettingsPage implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.syncPreIntakeAvailability());
     this.syncPreIntakeAvailability();
-    this.profileForm.events.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((event) => {
-      if (event instanceof ValueChangeEvent) this.profileDraftRev++;
-      this.profileFormTick.update((n) => n + 1);
-    });
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const current = this.activeTab();
       const target = parseOnlineBookingTab(params.get('tab'));
@@ -388,18 +347,11 @@ export class OnlineBookingSettingsPage implements OnInit {
         (focused?.id === `online-booking-tab-${current}` ||
           focused?.closest(`#online-booking-panel-${current}`))
       ) {
-        this.focusTabButton(target);
+        this.tabNav.focusButton(target);
       }
     });
     afterRenderEffect(() => {
-      const tab = this.activeTab();
-      const scroller = this.tabScroller()?.nativeElement;
-      const buttons = this.tabButtons();
-      if (!scroller || !buttons.length) return;
-      const index = this.tabs.findIndex((item) => item.id === tab);
-      const button = buttons[index]?.nativeElement;
-      if (!button) return;
-      this.revealTabInScroller(scroller, button);
+      this.tabNav.revealActiveTab();
     });
     this.destroyRef.onDestroy(() => this.clearCopyResetTimer());
   }
@@ -472,7 +424,7 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected async selectTab(tab: OnlineBookingTab, focusButton = false): Promise<void> {
-    if (focusButton) this.focusTabButton(tab);
+    if (focusButton) this.tabNav.focusButton(tab);
     if (tab === this.activeTab()) return;
     // Drafts persist across tabs (same component), so switching never drops work.
     await this.navigateToTab(tab);
@@ -501,28 +453,9 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected onTabKeydown(event: KeyboardEvent, currentIndex: number): void {
-    const nextIndex = nextRovingTabIndex(event, this.tabs.length, currentIndex);
-    if (nextIndex === null) return;
-    const nextTab = this.tabs[nextIndex]?.id ?? DEFAULT_ONLINE_BOOKING_TAB;
+    const nextTab = this.tabNav.nextTab(event, currentIndex);
+    if (nextTab === null) return;
     this.selectTab(nextTab, true);
-  }
-
-  private focusTabButton(tab: OnlineBookingTab): void {
-    const index = this.tabs.findIndex((item) => item.id === tab);
-    if (index < 0) return;
-    this.tabButtons()[index]?.nativeElement.focus();
-  }
-
-  private revealTabInScroller(scroller: HTMLElement, button: HTMLButtonElement): void {
-    const scrollerRect = scroller.getBoundingClientRect();
-    const buttonRect = button.getBoundingClientRect();
-    if (buttonRect.width === 0 || scrollerRect.width === 0) return;
-
-    if (buttonRect.left < scrollerRect.left) {
-      scroller.scrollLeft += buttonRect.left - scrollerRect.left;
-    } else if (buttonRect.right > scrollerRect.right) {
-      scroller.scrollLeft += buttonRect.right - scrollerRect.right;
-    }
   }
 
   private clearCopyResetTimer(): void {
@@ -586,176 +519,27 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   protected async loadProfile(): Promise<void> {
-    if (!this.api.profile) {
-      this.profileLoading.set(false);
-      return;
-    }
-    this.profileSaveOp.invalidate();
-    this.profileSaving.set(false);
-    const op = this.profileLoadOp.begin();
-    this.profileLoading.set(true);
-    this.profileError.set(null);
-    this.profileStale.set(false);
-    try {
-      const profile = await firstValueFrom(this.api.profile());
-      if (!op.current()) return;
-      this.updateSavedProfile(profile);
-      this.resetProfileDraft(profile);
-    } catch (error) {
-      if (!op.current()) return;
-      this.profileLoaded.set(false);
-      this.profileError.set(errorMessage(error));
-    } finally {
-      if (op.ownsBusy()) this.profileLoading.set(false);
-    }
-  }
-
-  private updateSavedProfile(profile: PublicProfile): void {
-    this.profileVersion = profile.version;
-    this.savedPagePublished.set(profile.pagePublished ?? null);
-    this.savedHighlights.set([...(profile.highlights ?? [])]);
-    this.coverPresent.set(profile.hasCoverPhoto === true);
-    this.profileLoaded.set(true);
-    this.resetCopyFeedback();
-  }
-
-  private resetProfileDraft(profile: PublicProfile): void {
-    const published = profile.pagePublished;
-    const pagePublishedMode: PagePublishedMode =
-      published === true ? 'published' : published === false ? 'hidden' : 'auto';
-    this.profileForm.reset({
-      tagline: profile.tagline ?? '',
-      about: profile.about ?? '',
-      addressLine: profile.addressLine ?? '',
-      postalCode: profile.postalCode ?? '',
-      city: profile.city ?? '',
-      phone: profile.phone ?? '',
-      email: profile.email ?? '',
-      openingHours: profile.openingHours ?? '',
-      showServices: profile.showServices,
-      showTeam: profile.showTeam,
-      showEquipment: profile.showEquipment,
-      showContacts: profile.showContacts,
-      showPrices: profile.showPrices === true,
-      pagePublishedMode,
-    });
-    this.highlights.set([...this.savedHighlights()]);
-    this.newHighlight.set('');
-    this.highlightError.set(null);
+    await this.profileEditor.load();
   }
 
   protected onHighlightInput(value: string): void {
-    this.profileDraftRev++;
-    this.newHighlight.set(value);
-    this.highlightError.set(null);
+    this.profileEditor.onHighlightInput(value);
   }
 
   protected addHighlight(): void {
-    const text = this.newHighlight().trim();
-    if (!text) return;
-    if (text.length > 80) {
-      this.highlightError.set('Cada destaque pode ter no máximo 80 caracteres.');
-      return;
-    }
-    if (this.highlights().length >= 6) {
-      this.highlightError.set('Já atingiu o limite de 6 destaques.');
-      return;
-    }
-    this.profileDraftRev++;
-    this.highlights.update((current) => [...current, text]);
-    this.newHighlight.set('');
-    this.highlightError.set(null);
+    this.profileEditor.addHighlight();
   }
 
   protected removeHighlight(index: number): void {
-    this.profileDraftRev++;
-    this.highlights.update((current) => current.filter((_, i) => i !== index));
-    this.highlightError.set(null);
+    this.profileEditor.removeHighlight(index);
   }
 
   protected saveProfile(): void {
-    this.profileForm.markAllAsTouched();
-    if (this.profileForm.invalid || this.profileSaving()) return;
-    if (this.needsPublishConfirm('profile')) {
-      this.qualityConfirm.set('profile');
-      return;
-    }
-    void this.performProfileSave();
+    this.profileEditor.save();
   }
 
-  private async performProfileSave(): Promise<void> {
-    if (!this.absorbDraftHighlight()) return;
-    const op = this.profileSaveOp.begin();
-    this.profileSaving.set(true);
-    this.profileError.set(null);
-    this.profileNotice.set(null);
-    this.profileStale.set(false);
-    const draftRev = this.profileDraftRev;
-    const payload = this.buildPublicProfilePayload();
-    try {
-      const saved = await firstValueFrom(this.api.saveProfile(payload));
-      if (!op.current()) return;
-      this.updateSavedProfile(saved);
-      if (this.profileDraftRev !== draftRev) {
-        this.profileForm.markAsDirty();
-        this.profileNotice.set(NEWER_EDITS_NOTICE);
-        return;
-      }
-      this.resetProfileDraft(saved);
-      this.profileNotice.set('Página pública guardada.');
-    } catch (error) {
-      if (!op.current()) return;
-      if (error instanceof HttpErrorResponse && error.status === 412) {
-        this.profileStale.set(true);
-      }
-      this.profileError.set(errorMessage(error));
-    } finally {
-      if (op.ownsBusy()) this.profileSaving.set(false);
-    }
-  }
-
-  private absorbDraftHighlight(): boolean {
-    const draft = this.newHighlight().trim();
-    if (!draft) return true;
-    if (draft.length > 80) {
-      this.highlightError.set('O destaque por adicionar excede 80 caracteres.');
-      return false;
-    }
-    if (this.highlights().length >= 6) {
-      this.highlightError.set(
-        'Já atingiu o limite de 6 destaques. Remova um destaque ou limpe o texto por adicionar antes de guardar.',
-      );
-      return false;
-    }
-    this.highlights.update((current) => [...current, draft]);
-    this.newHighlight.set('');
-    this.highlightError.set(null);
-    return true;
-  }
-
-  private buildPublicProfilePayload(): SavePublicProfile {
-    const v = this.profileForm.getRawValue();
-    const trimOrNull = (value: string) => value.trim() || null;
-    const payload: SavePublicProfile = {
-      tagline: trimOrNull(v.tagline),
-      about: trimOrNull(v.about),
-      addressLine: trimOrNull(v.addressLine),
-      postalCode: trimOrNull(v.postalCode),
-      city: trimOrNull(v.city),
-      phone: trimOrNull(v.phone),
-      email: trimOrNull(v.email),
-      openingHours: trimOrNull(v.openingHours),
-      highlights: this.highlights(),
-      showServices: v.showServices,
-      showTeam: v.showTeam,
-      showEquipment: v.showEquipment,
-      showContacts: v.showContacts,
-      showPrices: v.showPrices,
-      version: this.profileVersion,
-    };
-    if (v.pagePublishedMode === 'published') payload.pagePublished = true;
-    else if (v.pagePublishedMode === 'hidden') payload.pagePublished = false;
-    return payload;
+  private performProfileSave(): Promise<void> {
+    return this.profileEditor.performSave();
   }
 
   // Mirrors the backend invariant: pre-intake needs a privacy notice in the same save.
