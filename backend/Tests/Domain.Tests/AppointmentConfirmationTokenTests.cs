@@ -145,6 +145,20 @@ public sealed class AppointmentConfirmationTokenTests
         Assert.Equal(1, started.Version);
     }
 
+    [Fact]
+    public void Reschedule_request_rejects_an_embedded_nul()
+    {
+        var appointment = Book();
+
+        var error = Assert.Throws<DomainException>(() =>
+            appointment.RequestRescheduleByClient("Outro\0dia", Now)
+        );
+
+        Assert.Equal("Nota de remarcação inválida.", error.Message);
+        Assert.Null(appointment.RescheduleRequestedAtUtc);
+        Assert.Null(appointment.RescheduleRequestNote);
+    }
+
     [Theory]
     [InlineData(AppointmentStatus.Scheduled)]
     [InlineData(AppointmentStatus.Confirmed)]

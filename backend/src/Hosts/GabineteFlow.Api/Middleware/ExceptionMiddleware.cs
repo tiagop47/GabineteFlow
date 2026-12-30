@@ -33,6 +33,12 @@ public sealed class ExceptionMiddleware(
             var persistence = failures.Classify(ex);
             var status = StatusFor(ex, persistence);
 
+            var path = ctx.Request.Path.Value ?? "";
+            var redactedPath = ConfirmationPathRedactor.Redact(path);
+            using var logScope =
+                redactedPath == path
+                    ? null
+                    : logger.BeginScope(new Dictionary<string, object> { ["RequestPath"] = redactedPath });
             await LogFailureAsync(ctx, ex, status);
             PlatformTelemetry.RecordHttpError(
                 status,

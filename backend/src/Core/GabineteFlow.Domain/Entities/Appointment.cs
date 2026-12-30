@@ -437,6 +437,8 @@ public sealed class Appointment : ClinicEntity
             throw new ConflictException("Esta marcação já passou.");
 
         var normalizedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (normalizedNote?.Contains('\0') == true)
+            throw new DomainException("Nota de remarcação inválida.");
         if (normalizedNote?.Length > 300)
             throw new DomainException("Nota de remarcação: máximo 300 caracteres.");
         if (
