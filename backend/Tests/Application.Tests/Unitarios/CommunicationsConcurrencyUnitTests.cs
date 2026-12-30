@@ -28,9 +28,7 @@ public sealed class CommunicationsConcurrencyUnitTests
         var shutdownTimeout = provider.GetRequiredService<IOptions<HostOptions>>().Value.ShutdownTimeout;
         Assert.True(shutdownTimeout >= TimeSpan.FromSeconds(35));
         var namedClients = provider.GetRequiredService<IOptionsMonitor<HttpClientFactoryOptions>>();
-        foreach (
-            var name in new[] { UsenditSmsGateway.HttpClientName, ResendEmailGateway.HttpClientName }
-        )
+        foreach (var name in new[] { UsenditSmsGateway.HttpClientName, ResendEmailGateway.HttpClientName })
         {
             var client = new HttpClient();
             foreach (var action in namedClients.Get(name).HttpClientActions)
