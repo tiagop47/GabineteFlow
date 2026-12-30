@@ -10,11 +10,7 @@ internal sealed partial class OutboxProcessor
     private OutboxOutcomeRecorder OutcomeRecorder =>
         outcomeRecorder ??= new OutboxOutcomeRecorder(clock, configuration, walletRefunds, logger);
 
-    private Task ApplyOutcomeAsync(
-        DispatchAttempt attempt,
-        DispatchContext context,
-        GatewayResult result
-    )
+    private Task ApplyOutcomeAsync(DispatchAttempt attempt, DispatchContext context, GatewayResult result)
     {
         return OutcomeRecorder.ApplyOutcomeAsync(attempt, context, result);
     }

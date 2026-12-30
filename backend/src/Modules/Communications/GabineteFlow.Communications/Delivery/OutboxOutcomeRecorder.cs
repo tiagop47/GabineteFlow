@@ -387,13 +387,11 @@ internal sealed class OutboxOutcomeRecorder(
         }
     }
 
-    private Task TrySettleAcceptedAsync(
-        OutboxProcessor.Claimed item,
-        OutboxProcessor.DispatchAttempt attempt
-    )
+    private Task TrySettleAcceptedAsync(OutboxProcessor.Claimed item, OutboxProcessor.DispatchAttempt attempt)
     {
         var message = attempt.Message;
-        return item.Channel == "sms"
+        return
+            item.Channel == "sms"
             && message.Status == OutboxMessageStatus.Accepted
             && configuration is not SmsAccountConfiguration { ProviderBalance: true }
             ? walletRefunds.TrySettleWalletAsync(

@@ -185,9 +185,7 @@ internal sealed partial class FiscalProcessor(
             // A missing attempt row proves nothing either way: fail closed to Review for a manual check.
             expired = await Db.Set<FiscalDocumentAttempt>()
                 .SingleOrDefaultAsync(
-                    x =>
-                        x.FiscalDocumentId == document.Id
-                        && x.AttemptNumber == document.ActiveAttemptNumber,
+                    x => x.FiscalDocumentId == document.Id && x.AttemptNumber == document.ActiveAttemptNumber,
                     ct
                 );
             if (expired is null)
@@ -199,7 +197,9 @@ internal sealed partial class FiscalProcessor(
             {
                 undispatched = expired.SendStartedAt is null;
                 state = undispatched
-                    ? document.VoidRequested ? FiscalState.Cancelled : FiscalState.Pending
+                    ? document.VoidRequested
+                        ? FiscalState.Cancelled
+                        : FiscalState.Pending
                     : FiscalState.DraftUnknown;
             }
         }
