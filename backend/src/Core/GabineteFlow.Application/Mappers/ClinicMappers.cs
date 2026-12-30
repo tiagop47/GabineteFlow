@@ -182,7 +182,7 @@ public static class ClinicMappers
             entity.PaymentRecorded,
             RescheduleRequestedAt: entity.RescheduleRequestedAtUtc,
             RescheduleRequestNote: entity.RescheduleRequestNote,
-            ConfirmationToken: confirmation?.TokenFor(entity, now)
+            ConfirmationToken: now == default ? null : confirmation?.TokenFor(entity, now)
         );
     }
 

@@ -19,4 +19,9 @@ public sealed record PublicAppointmentConfirmationActionResponse(
     bool AlreadyApplied
 );
 
+public sealed record PublicAppointmentConfirmationActionResult(
+    PublicAppointmentConfirmationActionResponse Response,
+    bool IdempotencyReplayed
+);
+
 public sealed record RequestAppointmentRescheduleRequest(string? Note = null);

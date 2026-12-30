@@ -14,7 +14,7 @@ public interface IPublicAppointmentConfirmationRepository
 
     /// <summary>Validates and applies the action under the establishment and appointment locks.
     /// A null audit entry indicates an idempotent no-op.</summary>
-    Task<(AppointmentConfirmationTarget Target, bool AlreadyApplied)> ApplyAsync(
+    Task<(AppointmentConfirmationTarget Target, bool AlreadyApplied, bool IdempotencyReplayed)> ApplyAsync(
         Guid clinicId,
         Guid appointmentId,
         IdempotencyRecord? request,

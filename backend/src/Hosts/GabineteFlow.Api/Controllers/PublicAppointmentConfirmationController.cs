@@ -47,9 +47,9 @@ public sealed class PublicAppointmentConfirmationController(IPublicAppointmentCo
         );
     }
 
-    private OkObjectResult Result(PublicAppointmentConfirmationActionResponse response)
+    private OkObjectResult Result(PublicAppointmentConfirmationActionResult result)
     {
-        Response.Headers["Idempotency-Replayed"] = response.AlreadyApplied ? "true" : "false";
-        return Ok(response);
+        Response.Headers["Idempotency-Replayed"] = result.IdempotencyReplayed ? "true" : "false";
+        return Ok(result.Response);
     }
 }
