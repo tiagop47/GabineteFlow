@@ -51,6 +51,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
     internal DbSet<PatientPortalLink> PatientPortalLinks => Set<PatientPortalLink>();
 
     public DbSet<WaitlistEntry> WaitlistEntries => Set<WaitlistEntry>();
+    public DbSet<WaitlistOffer> WaitlistOffers => Set<WaitlistOffer>();
 
     public DbSet<SessionPackTemplate> SessionPackTemplates => Set<SessionPackTemplate>();
     public DbSet<PatientSessionPack> PatientSessionPacks => Set<PatientSessionPack>();
@@ -230,6 +231,7 @@ public sealed class ApplicationDbContext(DbContextOptions<ApplicationDbContext> 
         model.ApplyConfiguration(new OnlineBookingCoverPhotoConfiguration());
         model.ApplyConfiguration(new PublicBookingSubmissionConfiguration());
         model.ApplyConfiguration(new WaitlistEntryConfiguration());
+        model.ApplyConfiguration(new WaitlistOfferConfiguration());
         model.ApplyConfiguration(new SessionPackTemplateConfiguration());
         model.ApplyConfiguration(new PatientSessionPackConfiguration());
         model.ApplyConfiguration(new SessionPackLedgerEntryConfiguration());

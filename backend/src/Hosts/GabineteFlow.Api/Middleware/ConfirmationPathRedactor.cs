@@ -7,7 +7,7 @@ namespace GabineteFlow.Api.Middleware;
 internal sealed partial class ConfirmationPathRedactor : ILogEventEnricher
 {
     [GeneratedRegex(
-        @"\A(/(?:api/public/appointments/confirm|confirmar)/)[^/?#]+",
+        @"\A(/(?:api/public/appointments/confirm|api/public/waitlist-offers|vaga|confirmar)/)[^/?#]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
     )]
     private static partial Regex TokenPath();
