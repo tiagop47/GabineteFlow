@@ -279,6 +279,7 @@ public static class DependencyInjection
             // Public booking page: browsing slots, and the much rarer request submission.
             o.AddFixedWindowPolicy("public-booking", 60, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("public-appointment-confirmation", 30, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("public-waitlist-offer", 30, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("public-booking-request", 5, TimeSpan.FromMinutes(10), UserOrAddress);
             o.AddFixedWindowPolicy("login", 10, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("patient-portal-link", 5, TimeSpan.FromMinutes(1));
@@ -465,6 +466,8 @@ public static class DependencyInjection
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DataRetentionService>());
         builder.Services.AddScoped<WaitlistMatcher>();
         builder.Services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
+        builder.Services.AddScoped<IPublicWaitlistOfferService, PublicWaitlistOfferService>();
+        builder.Services.AddScoped<IWaitlistOfferNotificationSender, WaitlistOfferNotificationSender>();
         builder.Services.AddScoped<IAvailabilityApplicationService, AvailabilityApplicationService>();
         builder.Services.AddScoped<ISlotApplicationService, SlotApplicationService>();
         builder.Services.AddScoped(sp =>
@@ -695,6 +698,7 @@ public static class DependencyInjection
                 "/g/{slug}/{**path}",
                 "/marcar/{slug}/{**path}",
                 "/confirmar/{**path}",
+                "/vaga/{**path}",
             }
         )
         {

@@ -210,6 +210,15 @@ public static class CommunicationsModule
             sp.GetService<IEmailAccountSource>(),
             sp.GetService<Microsoft.Extensions.Logging.ILogger<ResendEmailGateway>>()
         ));
+        services.AddSingleton<IWaitlistOfferEmailDelivery>(sp => new WaitlistOfferEmailDelivery(
+            sp.GetRequiredService<IDeliveryGate>(),
+            sp.GetRequiredService<ISendSafeguards>(),
+            sp.GetRequiredService<IEmailGateway>(),
+            configuration,
+            sp.GetService<SmsAccountConfiguration>(),
+            sp.GetService<IEmailAccountSource>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<WaitlistOfferEmailDelivery>>()
+        ));
         services.AddSingleton<IPatientPortalLinkDelivery>(sp => new PatientPortalLinkDelivery(
             sp.GetRequiredService<IDeliveryGate>(),
             new SendSafeguards(

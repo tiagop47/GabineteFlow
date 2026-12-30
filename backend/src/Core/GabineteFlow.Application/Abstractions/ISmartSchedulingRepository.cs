@@ -36,6 +36,30 @@ public interface ISmartSchedulingRepository
         CancellationToken ct
     );
 
+    Task<IReadOnlyList<WaitlistOfferDetails>> ListOffersAsync(
+        Guid clinic,
+        Guid? vacancyId,
+        CancellationToken ct,
+        bool pendingOnly = false
+    );
+
+    Task<WaitlistOfferDetails> CreateOfferAsync(
+        ClinicContext context,
+        Guid entryId,
+        int version,
+        Func<WaitlistEntry, CancellationToken, Task<WaitlistOffer>> create,
+        CancellationToken ct
+    );
+
+    Task<WaitlistOffer> RecordDeliveryAsync(
+        Guid clinic,
+        Guid offerId,
+        Action<WaitlistOffer> record,
+        CancellationToken ct
+    );
+
+    Task CancelOfferAsync(ClinicContext context, Guid offerId, CancellationToken ct);
+
     Task<Guid?> GetAppointmentEquipmentAsync(Guid clinic, Guid appointmentId, CancellationToken ct);
 
     /// <summary>
@@ -59,5 +83,14 @@ public sealed record WaitlistCandidateDetails(
     int DurationMinutes,
     Guid? EquipmentId,
     string Name,
-    string? Phone
+    string? Phone,
+    string? Email = null
+);
+
+public sealed record WaitlistOfferDetails(
+    WaitlistOffer Offer,
+    string ClinicName,
+    string TimeZone,
+    string ServiceName,
+    string PractitionerName
 );

@@ -5,6 +5,7 @@ using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Domain.Security;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.Availability;
@@ -629,8 +630,18 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
             new WorkspaceCatalogRepository(db, TimeProvider.System),
             new WaitlistMatcher(),
             TimeProvider.System,
-            modules
+            modules,
+            new AppointmentConfirmationOptions(new byte[32], null),
+            new UnexpectedOfferSender()
         );
+    }
+
+    private sealed class UnexpectedOfferSender : IWaitlistOfferNotificationSender
+    {
+        public Task<bool> SendOfferEmailAsync(
+            WaitlistOfferEmailNotification notification,
+            CancellationToken ct
+        ) => throw new InvalidOperationException();
     }
 
     private async Task<(Guid EntryId, ApproveWaitlistSuggestion Approval)> SeedWaitlistApprovalAsync(
