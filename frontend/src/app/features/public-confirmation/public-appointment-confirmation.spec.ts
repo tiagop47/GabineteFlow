@@ -29,7 +29,6 @@ describe('Confirmação pública de marcação', () => {
     canRequestReschedule: false,
     rescheduleRequested: true,
     rescheduleRequestedAt: '2030-01-04T00:10:00Z',
-    rescheduleRequestNote: 'Prefiro de manhã.',
   };
   let fixture: ComponentFixture<PublicAppointmentConfirmation>;
   let http: HttpTestingController;
@@ -161,13 +160,14 @@ describe('Confirmação pública de marcação', () => {
     expect(page.querySelector('textarea')!.value).toBe('');
   });
 
-  it('envia a nota e apresenta a data local sem cancelar a marcação', () => {
+  it('envia a nota e apresenta a data local sem repetir a nota nem cancelar a marcação', () => {
+    const note = 'Prefiro de manhã.';
     load();
     click('Pedir remarcação');
-    fill('  Prefiro de manhã.  ');
+    fill(`  ${note}  `);
     click('Enviar pedido de remarcação');
     const request = post('request-reschedule');
-    expect(request.request.body).toEqual({ note: requested.rescheduleRequestNote });
+    expect(request.request.body).toEqual({ note });
     expect(page.querySelector('textarea')!.disabled).toBe(true);
     expect(button('Cancelar').disabled).toBe(true);
     expect(button('A enviar…').getAttribute('aria-busy')).toBe('true');
@@ -179,7 +179,7 @@ describe('Confirmação pública de marcação', () => {
     expect(text('gf-alert')).toContain('A marcação atual mantém-se');
     expect(text('gf-alert time')).toContain('03/01/2030');
     expect(text('gf-alert time')).toContain('23:10');
-    expect(text('gf-alert')).toContain(requested.rescheduleRequestNote);
+    expect(text('main')).not.toContain(note);
     expect(page.querySelector('form, button')).toBeNull();
   });
 
@@ -191,7 +191,7 @@ describe('Confirmação pública de marcação', () => {
     const request = post('request-reschedule');
     expect(request.request.body).toEqual({ note: null });
     request.flush({
-      appointment: { ...requested, rescheduleRequestNote: null },
+      appointment: requested,
       alreadyApplied: true,
     });
     fixture.detectChanges();
