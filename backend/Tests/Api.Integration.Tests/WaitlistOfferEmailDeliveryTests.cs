@@ -1,3 +1,4 @@
+using System.Net;
 using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
@@ -5,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
+using Moq.Protected;
 
 namespace GabineteFlow.Api.Integration.Tests;
 
@@ -22,6 +24,7 @@ public sealed class WaitlistOfferEmailDeliveryTests(PostgresFixture fixture) : I
     [InlineData("transactional-opt-out", false)]
     [InlineData("withdrawn-all", false)]
     [InlineData("inactive", false)]
+    [InlineData("resend-accepted", true)]
     [InlineData("email-changed-during-send", false)]
     [InlineData("anonymized-during-send", false)]
     [InlineData("withdrawn-during-send", false)]
@@ -117,22 +120,73 @@ public sealed class WaitlistOfferEmailDeliveryTests(PostgresFixture fixture) : I
             .ReturnsAsync(new GatewayResult(outcome));
         var accountSource = new Mock<IEmailAccountSource>();
         var recipientChanged = scenario.EndsWith("-during-send", StringComparison.Ordinal);
+        var useResend = recipientChanged || scenario == "resend-accepted";
+        var account = new EmailAccount(
+            "re_test",
+            "sender@example.test",
+            null,
+            null,
+            "https://api.resend.com",
+            null
+        );
         accountSource
             .Setup(x => x.LoadAsync(organization, default))
             .Returns(async () =>
             {
+                if (!recipientChanged)
+                    return account;
+
+                await using var editScope = fixture.Factory.Services.CreateAsyncScope();
+                var editDb = editScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var current = await editDb.Set<Patient>().SingleAsync(x => x.Id == patient.Id);
                 if (scenario == "email-changed-during-send")
-                    patient.Update(patient.Name, "novo@example.test", patient.Phone, patient.TaxNumber);
+                    current.Update(current.Name, "novo@example.test", current.Phone, current.TaxNumber);
                 else if (scenario == "anonymized-during-send")
-                    patient.Anonymize("Paciente anonimizado");
-                else if (scenario == "withdrawn-during-send")
-                    preferences.WithdrawAll(now, "staff");
+                    current.Anonymize("Paciente anonimizado");
+                else
+                {
+                    var currentPreferences = await editDb
+                        .Set<CommunicationPreferences>()
+                        .SingleAsync(x => x.OrganizationId == organization && x.PatientId == patient.Id);
+                    currentPreferences.Change(true, false, false, false, true, true, now, "staff");
+                }
 
-                if (recipientChanged)
-                    await db.SaveChangesAsync();
-
-                return (EmailAccount?)null;
+                await editDb.SaveChangesAsync();
+                return account;
             });
+        var handler = new Mock<HttpMessageHandler>(MockBehavior.Strict);
+        handler
+            .Protected()
+            .Setup<Task<HttpResponseMessage>>(
+                "SendAsync",
+                ItExpr.IsAny<HttpRequestMessage>(),
+                ItExpr.IsAny<CancellationToken>()
+            )
+            .Returns(async () =>
+            {
+                await using var probeScope = fixture.Factory.Services.CreateAsyncScope();
+                var probeDb = probeScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var lockKey = $"message-privacy:{organization:N}:{patient.Id:N}";
+                var lockAvailable = await probeDb
+                    .Database.SqlQuery<bool>(
+                        $"SELECT pg_try_advisory_xact_lock(hashtextextended({lockKey}, 0)) AS \"Value\""
+                    )
+                    .ToListAsync();
+                Assert.False(Assert.Single(lockAvailable));
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        $$"""{"id":"{{Guid.NewGuid()}}"}""",
+                        null,
+                        "application/json"
+                    ),
+                };
+            });
+        using var http = new HttpClient(handler.Object);
+        var httpClients = new Mock<IHttpClientFactory>();
+        httpClients.Setup(x => x.CreateClient(ResendEmailGateway.HttpClientName)).Returns(http);
+        var configuration = new ConfigurationBuilder().Build();
         await using var services = new ServiceCollection()
             .AddScoped<ICommunicationsLicensing>(_ => licensing.Object)
             .AddScoped<ICommunicationsDatabase>(_ =>
@@ -142,19 +196,39 @@ public sealed class WaitlistOfferEmailDeliveryTests(PostgresFixture fixture) : I
         var delivery = new WaitlistOfferEmailDelivery(
             gate.Object,
             guards.Object,
-            gateway.Object,
-            new ConfigurationBuilder().Build(),
+            useResend
+                ? new ResendEmailGateway(httpClients.Object, configuration, accountSource.Object)
+                : gateway.Object,
+            configuration,
             accountSource: accountSource.Object,
             licensing: null,
             scopeFactory: services.GetRequiredService<IServiceScopeFactory>()
         );
         Assert.Equal(sent, await delivery.SendAsync(request, default));
+        if (useResend)
+        {
+            accountSource.Verify(x => x.LoadAsync(organization, default), Times.Once);
+            handler
+                .Protected()
+                .Verify(
+                    "SendAsync",
+                    sent ? Times.Once() : Times.Never(),
+                    ItExpr.IsAny<HttpRequestMessage>(),
+                    ItExpr.IsAny<CancellationToken>()
+                );
+            guards.Verify(
+                x => x.ReleaseAsync(organization, It.IsAny<Guid>(), "email", default),
+                sent ? Times.Never() : Times.Once()
+            );
+            return;
+        }
+
         if (scenario is not ("accepted" or "rejected"))
         {
             gateway.VerifyNoOtherCalls();
             guards.Verify(
                 x => x.ReleaseAsync(organization, It.IsAny<Guid>(), "email", default),
-                recipientChanged ? Times.Once() : Times.Never()
+                Times.Never()
             );
             return;
         }
