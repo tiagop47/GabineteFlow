@@ -4,6 +4,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Services;
 using Moq;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
@@ -16,11 +17,22 @@ public sealed class ReviewRegressionTests
 
     private ClinicApplication Service(DateTimeOffset now)
     {
+        var xdRepository = Mock.Of<IXdCustomerLinkRepository>();
+        var clock = new Clock(now);
         return new ClinicApplication(
             store.Object,
-            Mock.Of<IXdCustomerLinkRepository>(),
+            store.Object,
+            store.Object,
+            store.Object,
+            xdRepository,
             xd.Object,
-            new Clock(now)
+            clock,
+            modules: null,
+            new AppointmentApplication(store.Object, clock),
+            new CashRegisterApplicationService(store.Object, store.Object, store.Object, xd.Object, clock),
+            new ClinicalRecordsApplicationService(store.Object, store.Object, store.Object, clock),
+            new XdCustomerSyncApplicationService(store.Object, xdRepository, xd.Object, clock),
+            new ClinicCatalogApplicationService(store.Object)
         );
     }
 

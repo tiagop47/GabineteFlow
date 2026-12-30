@@ -9,6 +9,7 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
+using GabineteFlow.Scheduling.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
@@ -41,7 +42,33 @@ public sealed class ClinicApplicationTests
         repository
             .Setup(r => r.GetOrganizationIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(context.ClinicId);
-        service = new ClinicApplication(repository.Object, xdLinks.Object, xd.Object, new FixedClock());
+        var clock = new FixedClock();
+        service = new ClinicApplication(
+            repository.Object,
+            repository.Object,
+            repository.Object,
+            repository.Object,
+            xdLinks.Object,
+            xd.Object,
+            clock,
+            modules: null,
+            new AppointmentApplication(repository.Object, clock),
+            new CashRegisterApplicationService(
+                repository.Object,
+                repository.Object,
+                repository.Object,
+                xd.Object,
+                clock
+            ),
+            new ClinicalRecordsApplicationService(
+                repository.Object,
+                repository.Object,
+                repository.Object,
+                clock
+            ),
+            new XdCustomerSyncApplicationService(repository.Object, xdLinks.Object, xd.Object, clock),
+            new ClinicCatalogApplicationService(repository.Object)
+        );
     }
 
     private void NoXdWrites()
