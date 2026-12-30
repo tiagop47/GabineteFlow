@@ -4,6 +4,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  DOCUMENT,
   effect,
   ElementRef,
   inject,
@@ -20,17 +21,20 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   Subject,
   catchError,
+  combineLatest,
   distinctUntilChanged,
   firstValueFrom,
+  map,
   of,
   switchMap,
+  takeUntil,
   timer,
 } from 'rxjs';
 import { Session } from '../../core/auth';
 import { ClinicApi } from '../../core/clinic-api';
 import { Patient, Practitioner, Service } from '../../core/models';
 import { errorDetails } from '../../core/errors';
-import { localDate, toInstant } from '../../core/clinic-time';
+import { dateTimeLabel, localDate, toInstant } from '../../core/clinic-time';
 import { ListPages, paged } from '../../shared/paged';
 import { LoadError } from '../../shared/load-error';
 import { Dialog } from '../../shared/dialog';
@@ -38,7 +42,14 @@ import { ErrorReference } from '../../shared/error-reference';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { PageHeader } from '../../shared/ui/page-header';
 import { WhatsappContact } from '../../shared/whatsapp-contact';
-import { SmartSchedulingApi, Suggestion, Vacancy, WaitlistEntry } from './smart-scheduling-api';
+import {
+  SmartSchedulingApi,
+  Suggestion,
+  Vacancy,
+  WaitlistEntry,
+  WaitlistOfferSummary,
+} from './smart-scheduling-api';
+import { emailBadges, offerBadges, offerWhatsAppUrl, withOffers } from './smart-scheduling-offers';
 
 interface WaitlistFormErrors {
   patientId?: string;
@@ -79,12 +90,15 @@ export class SmartScheduling {
   }
 
   protected readonly session = inject(Session);
+  private readonly document = inject(DOCUMENT);
+  private selectionEpoch = this.session.contextEpoch();
   private readonly api = inject(SmartSchedulingApi);
   private readonly clinic = inject(ClinicApi);
   private readonly destroy = inject(DestroyRef);
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
   private readonly injector = inject(Injector);
   private readonly patientSearch = viewChild<ElementRef<HTMLInputElement>>('patientSearch');
+  private readonly vacancyHeading = viewChild<ElementRef<HTMLElement>>('vacancyHeading');
   private readonly confirmation = viewChild<ElementRef<HTMLElement>>('confirmation');
   private readonly approveButton = viewChild<ElementRef<HTMLButtonElement>>('approveButton');
   private readonly keepCancelBtn = viewChild<ElementRef<HTMLButtonElement>>('keepCancelBtn');
@@ -103,7 +117,7 @@ export class SmartScheduling {
     };
   });
   protected readonly entries = signal<WaitlistEntry[]>([]);
-  // Bumped when a waitlist deadline passes, so expiry is not left to incidental change detection.
+  // Bumped when a waitlist or offer deadline passes, even if the page is idle.
   private readonly clock = signal(0);
   // Created in the injection context, so the timer dies with the component.
   private readonly expiryTimer = effect((onCleanup) => {
@@ -115,6 +129,11 @@ export class SmartScheduling {
       const end = Date.parse(entry.latestEnd);
       if (end >= now) next = Math.min(next, end);
     }
+    for (const { activeOffer } of this.suggestions()) {
+      if (activeOffer?.status !== 'Pending') continue;
+      const end = Date.parse(activeOffer.expiresAtUtc);
+      if (end > now) next = Math.min(next, end);
+    }
     if (!Number.isFinite(next)) return;
     const handle = setTimeout(
       () => this.clock.update((tick) => tick + 1),
@@ -124,6 +143,16 @@ export class SmartScheduling {
   });
   protected readonly vacancies = signal<Vacancy[]>([]);
   protected readonly suggestions = signal<Suggestion[]>([]);
+  protected readonly offerBadges = offerBadges;
+  protected readonly emailBadges = emailBadges;
+  protected readonly offerWhatsAppUrl = offerWhatsAppUrl;
+  protected readonly dateTimeLabel = dateTimeLabel;
+  protected readonly canCopy = typeof navigator.clipboard?.writeText === 'function';
+  protected readonly offersUnavailable = signal(false);
+  protected readonly offerNotice = signal('');
+  protected readonly offerError = signal('');
+  protected readonly offerErrorRef = signal<string | null>(null);
+  protected readonly savingOffer = signal<string | null>(null);
   protected readonly vacancyPages = paged(() => this.vacancies());
   protected readonly suggestionPages = paged(() => this.suggestions(), {
     resetWhen: () => this.selectedVacancy()?.id,
@@ -171,6 +200,7 @@ export class SmartScheduling {
   protected readonly totalPages = signal(1);
   protected readonly bookedDate = signal<string | null>(null);
   private readonly query = new Subject<string>();
+  private readonly selectionChanged = new Subject<void>();
   protected patientId = '';
   protected serviceId = '';
   protected practitionerId = '';
@@ -211,6 +241,16 @@ export class SmartScheduling {
           : 'Em espera';
   }
   constructor() {
+    effect(() => {
+      const epoch = this.session.contextEpoch();
+      if (this.selectionEpoch === epoch) return;
+      this.selectionEpoch = epoch;
+      this.clearSelection();
+      if (this.savingOffer()) {
+        this.savingOffer.set(null);
+        this.busy.set(false);
+      }
+    });
     this.query
       .pipe(
         distinctUntilChanged(),
@@ -448,6 +488,9 @@ export class SmartScheduling {
   }
   protected async chooseVacancy(vacancy: Vacancy, heading?: HTMLElement): Promise<void> {
     const generation = ++this.generation;
+    this.selectionChanged.next();
+    this.clearOfferFeedback();
+    this.offersUnavailable.set(false);
     this.selectedVacancy.set(vacancy);
     this.selectedSuggestion.set(null);
     this.suggestions.set([]);
@@ -456,13 +499,134 @@ export class SmartScheduling {
     this.suggestionErrorRef.set(null);
     heading?.focus();
     try {
-      const rows = await firstValueFrom(this.api.suggestions(vacancy.id));
-      if (generation === this.generation) this.suggestions.set(rows);
+      const { rows, offers } = await firstValueFrom(
+        combineLatest({
+          rows: this.api.suggestions(vacancy.id),
+          offers: this.api.listOffers(vacancy.id).pipe(catchError(() => of(null))),
+        }).pipe(takeUntil(this.selectionChanged), takeUntilDestroyed(this.destroy)),
+      );
+      if (!this.currentSelection(generation)) return;
+      this.offersUnavailable.set(offers === null);
+      this.suggestions.set(withOffers(rows, offers ?? [], vacancy.id));
     } catch (e) {
-      if (generation === this.generation)
+      if (this.currentSelection(generation))
         this.setErrorState(this.suggestionError, this.suggestionErrorRef, e);
     } finally {
-      if (generation === this.generation) this.loadingSuggestions.set(false);
+      if (this.currentSelection(generation)) this.loadingSuggestions.set(false);
+    }
+  }
+  private currentSelection(generation: number): boolean {
+    return (
+      !this.destroy.destroyed &&
+      this.selectionEpoch === this.session.contextEpoch() &&
+      generation === this.generation
+    );
+  }
+  private clearOfferFeedback(): void {
+    this.offerNotice.set('');
+    this.offerError.set('');
+    this.offerErrorRef.set(null);
+  }
+  protected offerStatus(
+    offer?: WaitlistOfferSummary | null,
+  ): WaitlistOfferSummary['status'] | undefined {
+    this.clock();
+    if (offer?.status === 'Pending' && Date.parse(offer.expiresAtUtc) <= Date.now()) {
+      return 'Expired';
+    }
+    return offer?.status;
+  }
+  protected offerLink(offer: WaitlistOfferSummary): string | null {
+    const token = offer.publicToken;
+    if (!token || token === '.' || token === '..' || this.offerStatus(offer) !== 'Pending')
+      return null;
+    return `${this.document.location.origin}/vaga/${encodeURIComponent(token)}`;
+  }
+  protected async copyOffer(offer: WaitlistOfferSummary): Promise<void> {
+    const generation = this.generation;
+    const link = this.offerLink(offer);
+    if (!link || this.busy() || !this.currentSelection(generation)) return;
+    if (!this.suggestions().some((row) => row.activeOffer === offer)) return;
+    this.clearOfferFeedback();
+    try {
+      await navigator.clipboard.writeText(link);
+      if (this.currentSelection(generation)) this.offerNotice.set('Ligação copiada.');
+    } catch {
+      if (this.currentSelection(generation))
+        this.offerError.set('Não foi possível copiar a ligação.');
+    }
+  }
+  protected async changeOffer(
+    suggestion: Suggestion,
+    action: 'send' | 'cancel',
+    heading: HTMLElement,
+  ): Promise<void> {
+    const generation = this.generation;
+    const epoch = this.session.contextEpoch();
+    const vacancy = this.selectedVacancy();
+    if (!vacancy || this.busy() || !this.currentSelection(generation)) return;
+    if (!this.suggestions().includes(suggestion)) return;
+    const request = this.offerRequest(suggestion, vacancy.id, action);
+    if (!request) return;
+    this.clearOfferFeedback();
+    this.approvalError.set('');
+    this.busy.set(true);
+    this.savingOffer.set(suggestion.entryId);
+    try {
+      const updated = await firstValueFrom(
+        request.pipe(takeUntil(this.selectionChanged), takeUntilDestroyed(this.destroy)),
+      );
+      if (!this.currentSelection(generation)) return;
+      if (updated.vacancyId !== vacancy.id || updated.waitlistEntryId !== suggestion.entryId) {
+        this.offerError.set(
+          'Não foi possível verificar a oferta. Atualize as vagas antes de continuar.',
+        );
+        return;
+      }
+      this.suggestions.update((rows) =>
+        rows.map((row) => (row === suggestion ? { ...row, activeOffer: updated } : row)),
+      );
+      this.offerNotice.set(action === 'cancel' ? 'Oferta cancelada.' : 'Oferta criada.');
+      heading.focus();
+    } catch (e) {
+      if (!this.currentSelection(generation)) return;
+      await this.handleOfferError(e, vacancy);
+    } finally {
+      if (!this.destroy.destroyed && epoch === this.session.contextEpoch()) {
+        this.savingOffer.set(null);
+        this.busy.set(false);
+      }
+    }
+  }
+  private offerRequest(suggestion: Suggestion, vacancyId: string, action: 'send' | 'cancel') {
+    const offer = suggestion.activeOffer;
+    const status = this.offerStatus(offer);
+    if (action === 'cancel') {
+      if (!offer || status !== 'Pending') return null;
+      return this.api
+        .cancelOffer(offer.id)
+        .pipe(
+          map(
+            (result): WaitlistOfferSummary =>
+              result ?? { ...offer, status: 'Cancelled', publicToken: null },
+          ),
+        );
+    }
+    if (this.offersUnavailable() || status === 'Pending' || status === 'Claimed') return null;
+    return this.api.sendOffer(suggestion, vacancyId, {
+      sendEmail: !!suggestion.patientEmail?.trim(),
+    });
+  }
+  private async handleOfferError(error: unknown, vacancy: Vacancy): Promise<void> {
+    if (error instanceof HttpErrorResponse && [409, 412].includes(error.status)) {
+      this.approvalErrorRef.set(null);
+      this.approvalError.set(
+        'A vaga ou a oferta mudou. Reveja as sugestões atualizadas antes de continuar.',
+      );
+      this.vacancyHeading()?.nativeElement.focus();
+      await this.reloadSelection(this.page(), vacancy);
+    } else {
+      this.setErrorState(this.offerError, this.offerErrorRef, error);
     }
   }
   protected openVacancy(vacancy: Vacancy, heading: HTMLElement): void {
@@ -480,6 +644,9 @@ export class SmartScheduling {
   }
   private clearSelection(): void {
     this.generation++;
+    this.selectionChanged.next();
+    this.clearOfferFeedback();
+    this.offersUnavailable.set(false);
     this.selectedVacancy.set(null);
     this.selectedSuggestion.set(null);
     this.suggestions.set([]);
@@ -491,8 +658,9 @@ export class SmartScheduling {
     vacancy = this.selectedVacancy(),
   ): Promise<void> {
     this.clearSelection();
+    const generation = this.generation;
     const [, vacanciesOk] = await Promise.all([this.loadWaitlist(page), this.loadVacancies()]);
-    if (vacanciesOk) {
+    if (vacanciesOk && this.currentSelection(generation)) {
       const current = this.vacancies().find((row) => row.id === vacancy?.id);
       if (current) await this.chooseVacancy(current);
     }
