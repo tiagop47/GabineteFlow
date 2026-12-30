@@ -147,19 +147,23 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
             );
     }
 
-    public async Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>>
-        ListPendingSettlementsAsync(DbContext db, int batchSize, CancellationToken ct)
+    public async Task<
+        IReadOnlyList<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>
+    > ListPendingSettlementsAsync(DbContext db, int batchSize, CancellationToken ct)
     {
         return (
             await PendingSettlements(db)
                 .OrderBy(x => x.AcceptedAt ?? x.CreatedAt)
                 .ThenBy(x => x.Id)
-                .Select(x => new { x.OrganizationId, x.Id, x.CreditsSpent })
+                .Select(x => new
+                {
+                    x.OrganizationId,
+                    x.Id,
+                    x.CreditsSpent,
+                })
                 .Take(batchSize)
                 .ToListAsync(ct)
-        )
-            .Select(x => (x.OrganizationId, x.Id, x.CreditsSpent))
-            .ToArray();
+        ).Select(x => (x.OrganizationId, x.Id, x.CreditsSpent)).ToArray();
     }
 
     internal static IQueryable<OutboxMessage> PendingSettlements(DbContext db)

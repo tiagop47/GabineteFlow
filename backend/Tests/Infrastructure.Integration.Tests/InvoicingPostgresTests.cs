@@ -551,8 +551,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         Assert.Empty(provider.Documents);
 
         await using var db = AppDb();
-        var attempt = await db.Set<FiscalDocumentAttempt>()
-            .SingleAsync(x => x.FiscalDocumentId == doc.Id);
+        var attempt = await db.Set<FiscalDocumentAttempt>().SingleAsync(x => x.FiscalDocumentId == doc.Id);
         Assert.Null(attempt.SendStartedAt);
         Assert.Equal(FiscalProviderOutcome.NotAttempted, attempt.Result);
     }
