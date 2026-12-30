@@ -232,6 +232,15 @@ internal static class AppointmentNotificationPlanner
         var subject = email ? TemplateRenderer.Render(template.Subject ?? "", values) : null;
         if (string.IsNullOrWhiteSpace(content) || (email && string.IsNullOrWhiteSpace(subject)))
             return null;
+        const int maxSubjectLength = 300;
+        if (subject is { Length: > maxSubjectLength })
+        {
+            var end = char.IsHighSurrogate(subject[maxSubjectLength - 1])
+                ? maxSubjectLength - 1
+                : maxSubjectLength;
+            subject = subject[..end];
+        }
+
         var segments = email ? 0 : SmsSegmentEstimator.Estimate(content).Segments;
         // The appointment version makes every change a distinct event: moving A→B→A never collides.
         var key = $"appointment:{context.Appointment.AppointmentId:N}:v{context.Appointment.Version}:{type}";
