@@ -6,6 +6,7 @@ export function isPublicPageRoute(path: string): boolean {
     path.startsWith('/g/') ||
     path.startsWith('/marcar/') ||
     path.startsWith('/confirmar/') ||
+    path.startsWith('/vaga/') ||
     path === '/assinar' ||
     path.startsWith('/assinar/')
   );

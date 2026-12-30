@@ -54,6 +54,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'vaga/:token',
+    title: 'Oferta de vaga · GabineteFlow',
+    loadComponent: () =>
+      import('./features/public-waitlist-offer/public-waitlist-offer').then(
+        (m) => m.PublicWaitlistOffer,
+      ),
+  },
+  {
     // Public booking page: anonymous, outside the authenticated shell.
     path: 'marcar/:slug',
     canDeactivate: [confirmFormDeparture],
