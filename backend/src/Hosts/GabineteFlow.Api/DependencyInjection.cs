@@ -356,12 +356,17 @@ public static class DependencyInjection
             Path.Combine(builder.Environment.ContentRootPath, "keys")
         ));
         builder.Services.AddScoped<IAppointmentApplication, AppointmentApplication>();
-        builder.Services.AddSingleton(sp => AppointmentConfirmationConfiguration.Load(
-            sp.GetRequiredService<IConfiguration>(),
-            sp.GetRequiredService<IDataProtectionProvider>(),
-            Path.Combine(builder.Environment.ContentRootPath, "keys")
-        ));
-        builder.Services.AddScoped<IPublicAppointmentConfirmationService, PublicAppointmentConfirmationService>();
+        builder.Services.AddSingleton(sp =>
+            AppointmentConfirmationConfiguration.Load(
+                sp.GetRequiredService<IConfiguration>(),
+                sp.GetRequiredService<IDataProtectionProvider>(),
+                Path.Combine(builder.Environment.ContentRootPath, "keys")
+            )
+        );
+        builder.Services.AddScoped<
+            IPublicAppointmentConfirmationService,
+            PublicAppointmentConfirmationService
+        >();
         builder.Services.AddScoped<XdCustomerSyncApplicationService>();
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(

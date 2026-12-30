@@ -22,7 +22,15 @@ public sealed class CommunicationsCoreTests
         };
         var context = new AppointmentNotificationContext(
             (AppointmentEvent)eventValue,
-            new AppointmentFacts(Guid.NewGuid(), clinic, Guid.NewGuid(), Guid.NewGuid(), now.AddDays(2), 1, "Consulta"),
+            new AppointmentFacts(
+                Guid.NewGuid(),
+                clinic,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                now.AddDays(2),
+                1,
+                "Consulta"
+            ),
             settings,
             templates,
             new NotificationRecipient("Cliente", "+351912345678", null, true, true, false),
