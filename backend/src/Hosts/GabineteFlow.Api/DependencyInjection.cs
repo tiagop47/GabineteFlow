@@ -278,6 +278,7 @@ public static class DependencyInjection
             o.AddFixedWindowPolicy("communications", 30, TimeSpan.FromMinutes(1), UserOrAddress);
             // Public booking page: browsing slots, and the much rarer request submission.
             o.AddFixedWindowPolicy("public-booking", 60, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("public-appointment-confirmation", 30, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("public-booking-request", 5, TimeSpan.FromMinutes(10), UserOrAddress);
             o.AddFixedWindowPolicy("login", 10, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("patient-portal-link", 5, TimeSpan.FromMinutes(1));
@@ -355,6 +356,12 @@ public static class DependencyInjection
             Path.Combine(builder.Environment.ContentRootPath, "keys")
         ));
         builder.Services.AddScoped<IAppointmentApplication, AppointmentApplication>();
+        builder.Services.AddSingleton(sp => AppointmentConfirmationConfiguration.Load(
+            sp.GetRequiredService<IConfiguration>(),
+            sp.GetRequiredService<IDataProtectionProvider>(),
+            Path.Combine(builder.Environment.ContentRootPath, "keys")
+        ));
+        builder.Services.AddScoped<IPublicAppointmentConfirmationService, PublicAppointmentConfirmationService>();
         builder.Services.AddScoped<XdCustomerSyncApplicationService>();
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(

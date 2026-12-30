@@ -20,5 +20,7 @@ public sealed record PersonalAppointmentView(
     string Attendance,
     bool ClinicalAccessAuthorized,
     bool PaymentRecorded,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppointmentNotice? Notice = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppointmentNotice? Notice = null,
+    DateTimeOffset? RescheduleRequestedAt = null,
+    string? RescheduleRequestNote = null
 ) : AppointmentResponse;

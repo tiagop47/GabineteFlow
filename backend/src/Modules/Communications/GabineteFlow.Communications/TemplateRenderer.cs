@@ -15,6 +15,7 @@ internal static class TemplateRenderer
             "profissional",
             "servico",
             "nome_gabinete",
+            "link_confirmacao",
         ]);
 
     public static void Validate(string template)
@@ -74,7 +75,10 @@ internal static class TemplateRenderer
 
             if (values is not null)
             {
-                if (!values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value))
+                if (
+                    !values.TryGetValue(key, out var value)
+                    || (key != "link_confirmacao" && string.IsNullOrWhiteSpace(value))
+                )
                 {
                     throw new DomainException($"Falta um valor para a variável {key}.");
                 }

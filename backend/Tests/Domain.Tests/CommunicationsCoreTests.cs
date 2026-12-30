@@ -5,6 +5,41 @@ namespace Domain.Tests;
 
 public sealed class CommunicationsCoreTests
 {
+    [Theory]
+    [InlineData((int)AppointmentEvent.Booked, "https://example.test/confirmar/azAZ_-09")]
+    [InlineData((int)AppointmentEvent.ReminderMissing, "https://example.test/confirmar/azAZ_-09")]
+    [InlineData((int)AppointmentEvent.Booked, null)]
+    public void Reminder_renders_the_optional_confirmation_link_unchanged(int eventValue, string? link)
+    {
+        var now = new DateTimeOffset(2031, 7, 1, 9, 0, 0, TimeSpan.Zero);
+        var clinic = Guid.NewGuid();
+        var reminder = Guid.NewGuid();
+        var settings = new CommunicationSettings(clinic, now);
+        settings.Change(true, false, "Gabinete", null, reminder, 24, null, null, null, null, now);
+        var templates = new Dictionary<Guid, TemplateFacts>
+        {
+            [reminder] = new(reminder, "sms", null, "Confirmar {{link_confirmacao}}", true),
+        };
+        var context = new AppointmentNotificationContext(
+            (AppointmentEvent)eventValue,
+            new AppointmentFacts(Guid.NewGuid(), clinic, Guid.NewGuid(), Guid.NewGuid(), now.AddDays(2), 1, "Consulta"),
+            settings,
+            templates,
+            new NotificationRecipient("Cliente", "+351912345678", null, true, true, false),
+            "Gabinete",
+            "Profissional",
+            TimeZoneInfo.Utc,
+            now,
+            SendingEnabled: true,
+            CommunicationsLicensed: true,
+            SmsLicensed: true,
+            ConfirmationLink: link
+        );
+        var message = Assert.Single(AppointmentNotificationPlanner.Plan(context).Messages);
+        Assert.Equal($"Confirmar {link}", message.Content);
+        Assert.Equal(SmsEncoding.Gsm7, SmsSegmentEstimator.Estimate(message.Content).Encoding);
+    }
+
     [Fact]
     public void Template_resolves_existing_variables_without_recursively_interpreting_values()
     {
