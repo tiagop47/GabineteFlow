@@ -56,8 +56,7 @@ import {
 } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
 import { CashMovementAttempt, CashMovementRecoveryStore } from './cash-movement-recovery';
-
-const MAX_OPENING_AMOUNT = 999_999.99;
+import { CashOpeningFlow } from './cash-opening';
 
 type CashReadScope = { date: string; clinicId: string | null };
 
@@ -126,10 +125,8 @@ export class CashRegister {
   protected readonly reconLoading = signal(false);
   protected readonly reconError = signal('');
   protected readonly busy = signal(false);
-  protected readonly openingError = signal('');
   protected readonly openingReadFailed = this.cashState.openingReadFailed;
   protected readonly openingLoading = this.cashState.openingLoading;
-  protected readonly openingDayNotice = signal('');
   protected readonly recoveryError = signal('');
   protected readonly movementError = signal('');
   protected readonly notice = signal('');
@@ -151,12 +148,23 @@ export class CashRegister {
     resetWhen: () => this.selectedDate(),
   });
   protected readonly opening = this.cashState.opening;
-  protected readonly showOpening = signal(false);
-  protected readonly confirmOpeningDiscard = signal(false);
-  protected readonly openingAmount = signal<number | null>(null);
-  private readonly openingBaseline = signal<number | null>(null);
-  private readonly openingDirty = computed(() => this.openingAmount() !== this.openingBaseline());
-  protected readonly openingFieldError = signal('');
+  protected readonly openingFlow = new CashOpeningFlow({
+    api: this.api,
+    cashState: this.cashState,
+    busy: this.busy,
+    notice: this.notice,
+    selectedDate: this.selectedDate,
+    clinicId: () => this.clinicId(),
+    timeZone: () => this.session.timeZone(),
+    reload: () => this.loadData(),
+    op: this.mutationOp,
+  });
+  protected readonly showOpening = this.openingFlow.showOpening;
+  protected readonly confirmOpeningDiscard = this.openingFlow.confirmOpeningDiscard;
+  protected readonly openingAmount = this.openingFlow.openingAmount;
+  protected readonly openingFieldError = this.openingFlow.openingFieldError;
+  protected readonly openingError = this.openingFlow.openingError;
+  protected readonly openingDayNotice = this.openingFlow.openingDayNotice;
   protected readonly ticketReconciliation = computed(() => {
     if (this.reconNeedsRefresh() || this.reconLoading() || this.reconError()) return null;
     const summary = this.summary();
@@ -213,7 +221,7 @@ export class CashRegister {
       !!this.pendingMovement() ||
       this.movementRecoveryUnreadable() ||
       (this.showManualModal() && this.manualForm.dirty) ||
-      (this.showOpening() && this.openingDirty())
+      (this.showOpening() && this.openingFlow.openingDirty())
     );
   }
 
@@ -258,145 +266,27 @@ export class CashRegister {
   }
 
   protected startOpening(status: CashOpeningStatus): void {
-    this.openingAmount.set(status.suggestedAmount || null);
-    this.openingBaseline.set(this.openingAmount());
-    this.confirmOpeningDiscard.set(false);
-    this.openingFieldError.set('');
-    this.openingError.set('');
-    this.showOpening.set(true);
+    this.openingFlow.startOpening(status);
   }
 
   protected requestCloseOpening(): void {
-    if (this.busy()) return;
-    if (this.openingDirty()) {
-      this.confirmOpeningDiscard.set(true);
-      return;
-    }
-    this.closeOpening();
+    this.openingFlow.requestCloseOpening();
   }
 
   protected discardOpening(): void {
-    if (this.busy()) return;
-    this.confirmOpeningDiscard.set(false);
-    this.closeOpening();
-  }
-
-  protected closeOpening(): void {
-    if (this.busy()) return;
-    this.showOpening.set(false);
-    this.openingError.set('');
+    this.openingFlow.discardOpening();
   }
 
   protected updateOpeningAmount(input: HTMLInputElement): void {
-    this.openingAmount.set(Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null);
-    this.openingFieldError.set('');
+    this.openingFlow.updateOpeningAmount(input);
   }
 
   protected openingDifference(status: CashOpeningStatus): number {
-    const amount = this.openingAmount();
-    return status.suggestedAmount == null || amount == null
-      ? 0
-      : Math.round((amount - status.suggestedAmount) * 100) / 100;
+    return this.openingFlow.openingDifference(status);
   }
 
-  protected async confirmOpening(): Promise<void> {
-    const status = this.opening();
-    if (this.busy() || !this.showOpening() || !status || status.opened) return;
-    const { date } = status;
-    const amount = this.openingAmount();
-    if (!isValidOpeningAmount(amount)) {
-      this.openingFieldError.set(
-        'Indique um valor entre 0 e 999 999,99 €, com até duas casas decimais.',
-      );
-      return;
-    }
-    this.openingFieldError.set('');
-    const op = this.mutationOp.begin();
-    this.busy.set(true);
-    this.openingError.set('');
-    this.openingDayNotice.set('');
-    this.notice.set('');
-    const clinicId = this.currentClinicId();
-    try {
-      const opened = await firstValueFrom(this.api.openCashRegister(amount, date));
-      if (!this.isActiveContext(op, clinicId)) return;
-      if (date !== today(this.session.timeZone())) {
-        await this.refreshAfterOpeningDayChange(date, opened, op, clinicId);
-        return;
-      }
-      this.cashState.setOpening(opened);
-      this.showOpening.set(false);
-      this.notice.set('Caixa aberta.');
-      await this.loadData();
-    } catch (err) {
-      await this.recoverFromOpeningError(date, err, op, clinicId);
-    } finally {
-      if (op.ownsBusy()) this.busy.set(false);
-    }
-  }
-
-  private async recoverFromOpeningError(
-    date: string,
-    err: unknown,
-    op: OperationTicket,
-    clinicId: string | null,
-  ): Promise<void> {
-    if (!this.isActiveContext(op, clinicId)) return;
-    this.openingError.set(errorMessage(err));
-    const refreshed = await this.readOpeningDay(date);
-    if (!this.isActiveContext(op, clinicId)) return;
-    const dayChanged =
-      (refreshed?.currentDate ?? today(this.session.timeZone())) !== date ||
-      (err instanceof HttpErrorResponse &&
-        err.status === 409 &&
-        err.error?.code === 'CashOpeningDateChanged');
-    if (dayChanged) {
-      await this.refreshAfterOpeningDayChange(date, refreshed, op, clinicId);
-      return;
-    }
-    if (!refreshed) return;
-    this.cashState.setOpening(refreshed);
-    if (refreshed.opened) {
-      this.openingError.set('');
-      await this.loadData();
-    }
-  }
-
-  private async readOpeningDay(date: string): Promise<CashOpeningStatus | null> {
-    try {
-      const status = await firstValueFrom(this.api.cashOpening(date));
-      return status.date === date ? status : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private async refreshAfterOpeningDayChange(
-    date: string,
-    previous: CashOpeningStatus | null,
-    op: OperationTicket,
-    clinicId: string | null,
-  ): Promise<void> {
-    this.showOpening.set(false);
-    this.openingAmount.set(null);
-    this.openingError.set('');
-    await this.loadOpening(true);
-    if (!this.isActiveContext(op, clinicId)) return;
-    const current = this.opening();
-    if (current) this.selectedDate.set(current.date);
-    if (current?.date === date && previous?.opened) {
-      this.notice.set('Caixa aberta.');
-      await this.loadData();
-      return;
-    }
-    const previousStatus = previous?.opened
-      ? `A caixa de ${dateLabel(date)} está aberta. `
-      : previous
-        ? `A caixa de ${dateLabel(date)} não tem abertura registada. `
-        : `Não foi possível verificar a abertura de ${dateLabel(date)}. `;
-    this.openingDayNotice.set(
-      previousStatus + 'O dia da caixa mudou. Conte a gaveta e confirme a abertura do novo dia.',
-    );
+  protected confirmOpening(): Promise<void> {
+    return this.openingFlow.confirmOpening();
   }
 
   private isCurrentRead(scope: CashReadScope, op: OperationTicket): boolean {
@@ -854,14 +744,4 @@ export class CashRegister {
   closeSummaryTicket(): void {
     this.showSummaryTicket.set(false);
   }
-}
-
-function isValidOpeningAmount(amount: number | null): amount is number {
-  return (
-    amount != null &&
-    Number.isFinite(amount) &&
-    amount >= 0 &&
-    amount <= MAX_OPENING_AMOUNT &&
-    Math.round(amount * 100) / 100 === amount
-  );
 }
