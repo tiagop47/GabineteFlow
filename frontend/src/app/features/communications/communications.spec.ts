@@ -946,6 +946,24 @@ describe('Comunicações: estados completos e confirmações', () => {
     http.verify();
   });
 
+  it('insere o link de confirmação no lembrete e mantém a variável na pré-visualização', async () => {
+    const { fixture, http } = setup();
+    await load(http, [template], null);
+    fixture.detectChanges();
+    const ui = screen(fixture);
+    const area = ui.field('body') as HTMLTextAreaElement;
+    ui.fill({ body: 'Confirme aqui ' });
+    area.setSelectionRange(area.value.length, area.value.length);
+    ui.button('Link de confirmação').click();
+    fixture.detectChanges();
+
+    expect(area.value).toBe('Confirme aqui {{link_confirmacao}}');
+    expect(fixture.nativeElement.querySelector('p.whitespace-pre-wrap').textContent).toContain(
+      area.value,
+    );
+    http.verify();
+  });
+
   it('«Inserir variável» escreve na posição do cursor', async () => {
     const { fixture, http } = setup();
     await load(http, [template], null);

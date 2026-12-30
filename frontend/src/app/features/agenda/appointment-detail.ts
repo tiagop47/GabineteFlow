@@ -21,7 +21,7 @@ import { DraftDeparture } from '../../core/pos-draft.guard';
 import { ToastService } from '../../shared/ui/toast';
 import { Session } from '../../core/auth';
 import { PaymentMethod, PAYMENT_METHOD_OPTIONS } from '../../core/models';
-import { dateLabel, localDate, localInput, timeLabel } from '../../core/clinic-time';
+import { dateLabel, dateTimeLabel, localDate, localInput, timeLabel } from '../../core/clinic-time';
 import { euros } from '../../core/format';
 import { Dialog } from '../../shared/dialog';
 import { StatusBadge } from '../../shared/status-badge';
@@ -126,6 +126,7 @@ export class AppointmentDetail {
   protected readonly paymentMethodOptions = PAYMENT_METHOD_OPTIONS;
   protected readonly euros = euros;
   protected readonly dateLabel = dateLabel;
+  protected readonly dateTimeLabel = dateTimeLabel;
   protected readonly localDate = localDate;
   protected readonly timeLabel = timeLabel;
   protected readonly actionNames: Record<Action, string> = {
