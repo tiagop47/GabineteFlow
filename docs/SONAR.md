@@ -22,10 +22,13 @@ como defaults do `scripts/sonar-scan.sh`.
 
 ## Triggers
 
-- Push em `main` e `dev`.
-- `workflow_dispatch` em `dev`/`main`.
+- Push em `main` e `workflow_dispatch` em `main`.
 - PRs do **mesmo repositório** contra `main`/`dev`. PRs de forks e do Dependabot
   são excluídos — o `SONAR_TOKEN` nunca é exposto a código não confiável.
+
+**Nota**: o plano free da organização só expõe dados do branch `main` — pushes
+diretos para `dev` não são analisados. As alterações de `dev` ficam cobertas
+pela análise de PRs (contra `dev` ou `main`) e pelo próximo merge para `main`.
 
 Em CI o scanner recebe `SONAR_ORGANIZATION` e `SONAR_PROJECT_KEY` via ambiente;
 não são passadas flags de branch nem parâmetros de PR — a deteção do GitHub é
@@ -65,8 +68,8 @@ comprar nada nem criar conexão/pagamento**.
 O script só corre dentro do GitHub Actions:
 
 ```bash
-# Disparo manual de um branch dev/main:
-gh workflow run sonar.yml --ref dev
+# Disparo manual (só main):
+gh workflow run sonar.yml --ref main
 ```
 
 `SONAR_QUICK=true` (variável de ambiente do job) corre só as suites unitárias do
