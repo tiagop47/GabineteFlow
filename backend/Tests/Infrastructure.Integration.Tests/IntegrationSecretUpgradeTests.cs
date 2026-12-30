@@ -232,8 +232,7 @@ public sealed class IntegrationSecretUpgradeTests(PostgresFixture fixture) : ICl
             .Setup(x => x.GetWorkspaceAsync(establishment.Id, default))
             .ReturnsAsync(new WorkspaceView(establishment.Id, "XD licence test", "Europe/Lisbon"));
         var cash = new Mock<ICashRegisterRepository>();
-        cash
-            .Setup(x =>
+        cash.Setup(x =>
                 x.ListCashMovementsAsync(
                     establishment.Id,
                     new DateOnly(2026, 10, 22),
