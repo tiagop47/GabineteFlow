@@ -24,27 +24,22 @@ public sealed class PublicAppointmentConfirmationController(IPublicAppointmentCo
     [HttpPost("confirm")]
     public async Task<ActionResult<PublicAppointmentConfirmationActionResponse>> Confirm(
         string token,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        return Result(await service.ConfirmAsync(token, Request.Headers["Idempotency-Key"].ToString(), ct));
+        return Result(await service.ConfirmAsync(token, key, ct));
     }
 
     [HttpPost("request-reschedule")]
     public async Task<ActionResult<PublicAppointmentConfirmationActionResponse>> RequestReschedule(
         string token,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RequestAppointmentRescheduleRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        return Result(
-            await service.RequestRescheduleAsync(
-                token,
-                request?.Note,
-                Request.Headers["Idempotency-Key"].ToString(),
-                ct
-            )
-        );
+        return Result(await service.RequestRescheduleAsync(token, request?.Note, key, ct));
     }
 
     private OkObjectResult Result(PublicAppointmentConfirmationActionResult result)

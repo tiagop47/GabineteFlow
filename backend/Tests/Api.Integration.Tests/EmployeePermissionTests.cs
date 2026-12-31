@@ -43,7 +43,7 @@ public sealed class EmployeePermissionTests
             ActionName = "NewSensitiveExport",
             MethodInfo = typeof(EmployeePermissionTests).GetMethod(
                 nameof(NewSensitiveExport),
-                BindingFlags.NonPublic | BindingFlags.Instance
+                BindingFlags.NonPublic | BindingFlags.Static
             )!,
         };
         var context = new ActionExecutingContext(
@@ -65,7 +65,7 @@ public sealed class EmployeePermissionTests
         Assert.IsType<ForbidResult>(context.Result);
     }
 
-    private void NewSensitiveExport() { }
+    private static void NewSensitiveExport() { }
 
     [Theory]
     [InlineData("Production", false)]

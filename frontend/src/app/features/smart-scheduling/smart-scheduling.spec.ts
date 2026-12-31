@@ -372,6 +372,8 @@ describe('Agenda Inteligente com aprovação humana', () => {
       vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
       vi.setSystemTime(new Date('2030-01-07T09:29:55Z'));
       const fixture = TestBed.createComponent(SmartScheduling);
+      fixture.detectChanges();
+      await fixture.whenStable();
       api.suggestions.mockReturnValue(of([{ ...candidate, activeOffer: offer }]));
       await fixture.componentInstance['chooseVacancy'](vacancy);
       fixture.detectChanges();
@@ -509,6 +511,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
     api.vacancies.mockReturnValueOnce(oldVacancies).mockReturnValueOnce(of([freshVacancy]));
 
     const fixture = TestBed.createComponent(SmartScheduling);
+    fixture.detectChanges();
     const newer = await fixture.componentInstance['reload'](2);
     expect(newer).toBe(true);
     expect(fixture.componentInstance['vacancies']()).toEqual([freshVacancy]);

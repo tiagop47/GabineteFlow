@@ -35,6 +35,7 @@ import { TeamAgendaSetup } from './team-agenda-setup';
 
 /** 412 means the record changed since it was loaded: reload the fresh copy before offering retry. */
 const isConflict = (e: unknown) => e instanceof HttpErrorResponse && e.status === 412;
+const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 export const ESTABLISHMENT_ROLE_LABELS: Readonly<Record<string, string>> = {
   Admin: 'Responsável do gabinete',
@@ -291,7 +292,9 @@ export class TeamMemberPanel {
     this.permissionError.set('');
     this.working.set(true);
     try {
-      const updated = await firstValueFrom(this.api.setPermissions(member, [...next].sort()));
+      const updated = await firstValueFrom(
+        this.api.setPermissions(member, [...next].sort(compareStrings)),
+      );
       if (!this.isActiveTarget(op, member.id)) return;
       this.memberRefreshed.emit(updated);
       this.toast.show(`Permissões de ${member.name} atualizadas.`, { tone: 'success' });

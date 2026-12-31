@@ -517,7 +517,7 @@ public sealed class GiftVoucherRepository(
 
     private async Task<Dictionary<Guid, List<GiftVoucherLedgerEntry>>> EntriesAsync(
         Guid clinic,
-        IReadOnlyCollection<Guid> voucherIds,
+        List<Guid> voucherIds,
         CancellationToken ct
     )
     {

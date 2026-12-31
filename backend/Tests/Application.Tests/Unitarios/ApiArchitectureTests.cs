@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
 
-public sealed class ApiArchitectureTests
+public sealed partial class ApiArchitectureTests
 {
     [Fact]
     public void Controllers_do_not_inject_repositories_database_contexts_or_infrastructure_implementations()
@@ -50,7 +50,7 @@ public sealed class ApiArchitectureTests
                 );
                 Assert.False(
                     type.Namespace?.StartsWith("GabineteFlow.Infrastructure", StringComparison.Ordinal)
-                        == true,
+                        ?? false,
                     $"{controller.Name}: {type.Name}"
                 );
                 Assert.False(
@@ -242,14 +242,6 @@ public sealed class ApiArchitectureTests
         var apiDir = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api");
         var apiClinicAppUsers = new List<string>();
         var apiClinicAppImplUsers = new List<string>();
-        var clinicAppServiceLocator = new Regex(
-            @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?IClinicApplicationService\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?IClinicApplicationService\s*\)",
-            RegexOptions.Compiled
-        );
-        var clinicAppImplLocator = new Regex(
-            @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?ClinicApplication\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?ClinicApplication\s*\)",
-            RegexOptions.Compiled
-        );
         foreach (
             var path in Directory
                 .EnumerateFiles(apiDir, "*.cs", SearchOption.AllDirectories)
@@ -262,9 +254,9 @@ public sealed class ApiArchitectureTests
             var code = File.ReadAllText(path);
             var relative = Path.GetRelativePath(apiDir, path).Replace('\\', '/');
             Assert.DoesNotContain("IClinicRepository", code, StringComparison.Ordinal);
-            Assert.DoesNotMatch(clinicAppServiceLocator, code);
+            Assert.DoesNotMatch(ClinicApplicationServiceLocator(), code);
             if (relative != "DependencyInjection.cs")
-                Assert.DoesNotMatch(clinicAppImplLocator, code);
+                Assert.DoesNotMatch(ClinicApplicationLocator(), code);
             if (code.Contains("IClinicApplicationService", StringComparison.Ordinal))
                 apiClinicAppUsers.Add(relative);
             if (code.Contains("ClinicApplication", StringComparison.Ordinal))
@@ -329,6 +321,16 @@ public sealed class ApiArchitectureTests
                 || name.StartsWith("Npgsql", StringComparison.Ordinal)
                 || name == "Resend"
         );
+
+    [GeneratedRegex(
+        @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?IClinicApplicationService\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?IClinicApplicationService\s*\)"
+    )]
+    private static partial Regex ClinicApplicationServiceLocator();
+
+    [GeneratedRegex(
+        @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?ClinicApplication\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?ClinicApplication\s*\)"
+    )]
+    private static partial Regex ClinicApplicationLocator();
 
     private static string FindRoot()
     {

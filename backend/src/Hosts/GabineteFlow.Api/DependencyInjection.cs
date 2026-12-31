@@ -219,9 +219,9 @@ public static class DependencyInjection
             );
         }
 
-        builder.Services.AddAuthorization(o =>
-        {
-            o.AddPolicy(
+        builder
+            .Services.AddAuthorizationBuilder()
+            .AddPolicy(
                 "Clinic",
                 p =>
                     p.RequireAuthenticatedUser()
@@ -230,8 +230,8 @@ public static class DependencyInjection
                             && h.Features.Get<EstablishmentExecutionContext>() is not null
                         )
                         .RequireRole("Admin", "Reception", "Practitioner")
-            );
-            o.AddPolicy(
+            )
+            .AddPolicy(
                 "Admin",
                 p =>
                     p.RequireAuthenticatedUser()
@@ -241,7 +241,6 @@ public static class DependencyInjection
                         )
                         .RequireRole("Admin")
             );
-        });
 
         builder.Services.AddAntiforgery(o =>
         {
@@ -659,7 +658,7 @@ public static class DependencyInjection
 
         app.MapControllers();
         MvcValidationWarmup.Run(app.Services);
-        app.Map("/api/{**path}", () => Results.NotFound()).RequireAuthorization("Clinic");
+        app.Map("/api/{**path}", (string? path) => Results.NotFound()).RequireAuthorization("Clinic");
         // Crawlers do not execute Angular: the two public routes need server-rendered tags and a real 404.
         string[] publicPageMethods = [HttpMethods.Get, HttpMethods.Head];
         app.MapMethods(
@@ -677,7 +676,7 @@ public static class DependencyInjection
         app.MapMethods(
             "/marcar/{slug}/conta",
             publicPageMethods,
-            (HttpContext ctx, PublicPageMetadata pages) => pages.RenderAccountShell(ctx)
+            (HttpContext ctx, string slug, PublicPageMetadata pages) => pages.RenderAccountShell(ctx)
         );
         app.MapMethods(
             "/lojas",

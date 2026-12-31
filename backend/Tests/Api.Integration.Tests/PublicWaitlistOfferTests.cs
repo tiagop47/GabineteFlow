@@ -32,6 +32,24 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
     private const string Root = "/api/public/waitlist-offers/";
     private const string Staff = "/api/smart-scheduling";
 
+    private static readonly string[] OfferViewProperties =
+    [
+        "clinicName",
+        "serviceName",
+        "practitionerName",
+        "startsAt",
+        "endsAt",
+        "timeZone",
+        "status",
+        "expiresAt",
+        "slotAvailable",
+        "canClaim",
+        "canDecline",
+        "waitlistEntryRemoved",
+    ];
+
+    private static readonly string[] OfferAuditActions = ["Waitlist.Booked", "WaitlistOffer.Claimed"];
+
     [PostgresFact]
     public async Task Reception_sends_a_committed_offer_and_claim_confirms_once_without_disclosing_patient_data()
     {
@@ -77,24 +95,7 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
         Assert.Equal(HttpStatusCode.OK, get.StatusCode);
         Assert.True(get.Headers.CacheControl?.NoStore);
         var json = await get.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(
-            new[]
-            {
-                "clinicName",
-                "serviceName",
-                "practitionerName",
-                "startsAt",
-                "endsAt",
-                "timeZone",
-                "status",
-                "expiresAt",
-                "slotAvailable",
-                "canClaim",
-                "canDecline",
-                "waitlistEntryRemoved",
-            }.Order(),
-            json.EnumerateObject().Select(x => x.Name).Order()
-        );
+        Assert.Equal(OfferViewProperties.Order(), json.EnumerateObject().Select(x => x.Name).Order());
         var view = json.Deserialize<PublicWaitlistOfferView>(JsonSerializerOptions.Web)!;
         Assert.Equal("Pending", view.Status);
         Assert.True(view.SlotAvailable && view.CanClaim && view.CanDecline);
@@ -144,7 +145,7 @@ public sealed class PublicWaitlistOfferTests(PostgresFixture fixture) : IClassFi
             )
             .Select(a => a.Action)
             .ToListAsync();
-        Assert.Equal(new[] { "Waitlist.Booked", "WaitlistOffer.Claimed" }.Order(), audit.Order());
+        Assert.Equal(OfferAuditActions.Order(), audit.Order());
         Assert.True(
             await db.AuditEntries.AnyAsync(a =>
                 a.ClinicId == clinic && a.ResourceId == offer.Id && a.Action == "WaitlistOffer.Created"

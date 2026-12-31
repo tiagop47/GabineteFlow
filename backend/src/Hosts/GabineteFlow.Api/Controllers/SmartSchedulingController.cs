@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
@@ -99,5 +100,5 @@ public sealed class SmartSchedulingController(ISmartSchedulingService service, C
         return NoContent();
     }
 
-    public sealed record CancelWaitlistEntry(int Version);
+    public sealed record CancelWaitlistEntry([property: JsonRequired] int Version);
 }

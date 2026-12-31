@@ -318,7 +318,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         return new Scenario(factory, patient.Id, organization, source, clock, sms, gate, credits);
     }
 
-    private async Task<List<OutboxMessage>> MessagesAsync(Scenario scenario)
+    private static async Task<List<OutboxMessage>> MessagesAsync(Scenario scenario)
     {
         await using var scope = scenario.Factory.Services.CreateAsyncScope();
         return await scope

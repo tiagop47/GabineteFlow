@@ -20,6 +20,18 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
     private const string Series = "/api/appointments/series";
     private const string ClosedDay = "2030-01-14T10:00:00Z";
 
+    private static readonly string[] ExpectedSlotStatuses =
+    [
+        "Available",
+        "Warning",
+        "Warning",
+        "Conflict",
+        "Conflict",
+        "Conflict",
+        "Conflict",
+        "Conflict",
+    ];
+
     private static string At(string time) => $"2030-01-07T{time}:00Z";
 
     [PostgresFact]
@@ -54,20 +66,7 @@ public sealed class AppointmentSeriesTests(PostgresFixture fixture) : IClassFixt
         Assert.Equal(30, preview.DurationMinutes);
         Assert.Equal(40m, preview.ExpectedPrice);
         Assert.Equal(Enumerable.Range(0, 8), preview.Slots.Select(x => x.Index));
-        Assert.Equal(
-            new[]
-            {
-                "Available",
-                "Warning",
-                "Warning",
-                "Conflict",
-                "Conflict",
-                "Conflict",
-                "Conflict",
-                "Conflict",
-            },
-            preview.Slots.Select(x => x.Status)
-        );
+        Assert.Equal(ExpectedSlotStatuses, preview.Slots.Select(x => x.Status));
         Assert.Null(preview.Slots[0].Reason);
         Assert.All(preview.Slots.Skip(1), slot => Assert.False(string.IsNullOrWhiteSpace(slot.Reason)));
         Assert.All(preview.Slots, slot => Assert.Equal(slot.StartsAt.AddMinutes(30), slot.EndsAt));

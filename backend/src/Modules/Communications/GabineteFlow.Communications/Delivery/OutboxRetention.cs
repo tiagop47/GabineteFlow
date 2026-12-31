@@ -48,7 +48,7 @@ internal sealed class OutboxRetention(
                 try
                 {
                     var removed = await RunOnceAsync(stoppingToken);
-                    if (removed > 0)
+                    if (removed > 0 && logger.IsEnabled(LogLevel.Information))
                     {
                         logger.LogInformation("Retenção: {Outbox} mensagens antigas removidas.", removed);
                     }

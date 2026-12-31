@@ -342,7 +342,7 @@
     }
   </div>
   } @else if (layout() === 'list') {
-  <div class="agenda-pane" role="region" aria-label="Lista de marcações" tabindex="0">
+  <div class="agenda-pane" role="region" aria-label="Lista de marcações" [attr.tabindex]="0">
     @if (receptionPages.total()) {
     <ng-template #attendanceBadge let-appointment>
       @if (appointment.status === 'Scheduled' || appointment.status === 'Confirmed') { @switch
@@ -469,7 +469,7 @@
   <div
     #resourceScroll
     class="agenda-pane resource-scroll bg-surface"
-    tabindex="0"
+    [attr.tabindex]="0"
     role="region"
     aria-label="Agenda diária de toda a equipa, 24 horas"
   >

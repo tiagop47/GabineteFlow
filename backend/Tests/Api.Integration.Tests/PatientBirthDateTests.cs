@@ -252,7 +252,7 @@ public sealed class PatientBirthDateTests(PostgresFixture fixture) : IClassFixtu
             );
     }
 
-    private async Task SetTimeZone(HttpClient client, string timeZone)
+    private static async Task SetTimeZone(HttpClient client, string timeZone)
     {
         var current = (await client.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!;
         var response = await Send(

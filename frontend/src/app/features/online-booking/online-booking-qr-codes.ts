@@ -7,9 +7,13 @@ import {
   input,
   signal,
 } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { downloadBlob } from '../../core/download';
-import { encodeQrMatrix, renderQrSvg } from '../../shared/qr/qr-svg';
+import {
+  encodeQrMatrix,
+  qrSvgGeometry,
+  renderQrSvg,
+  type QrSvgGeometry,
+} from '../../shared/qr/qr-svg';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 
 type QrKind = 'pagina' | 'marcar' | 'conta';
@@ -21,7 +25,8 @@ interface QrCard {
   readonly url: string;
   readonly fileSlug: string;
   readonly svg: string;
-  readonly safeSvg: SafeHtml;
+  readonly geometry: QrSvgGeometry;
+  readonly label: string;
 }
 
 interface QrFeedback {
@@ -47,6 +52,20 @@ function defaultOrigin(): string {
   return typeof window === 'undefined' ? '' : window.location.origin;
 }
 
+function safeHttpOrigin(raw: string): string {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : '';
+  } catch {
+    return '';
+  }
+}
+
+function configuredOrigin(input: string | null | undefined): string {
+  const value = input?.trim();
+  return safeHttpOrigin(value || defaultOrigin());
+}
+
 /** QR codes for the public clinic page, booking and client area (counter/waiting room). */
 @Component({
   selector: 'gf-online-booking-qr-codes',
@@ -55,7 +74,6 @@ function defaultOrigin(): string {
   templateUrl: './online-booking-qr-codes.html',
 })
 export class OnlineBookingQrCodes {
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly slug = input<string | null>(null);
@@ -70,7 +88,8 @@ export class OnlineBookingQrCodes {
   protected readonly cards = computed<QrCard[]>(() => {
     const slug = this.slug()?.trim();
     if (!slug) return [];
-    const base = this.origin()?.trim() || defaultOrigin();
+    const base = configuredOrigin(this.origin());
+    if (!base) return [];
     const encoded = encodeURIComponent(slug);
     const clinic = this.clinicName().trim();
     const items: ReadonlyArray<{
@@ -100,18 +119,16 @@ export class OnlineBookingQrCodes {
     ];
     return items.flatMap((item) => {
       const url = `${base}${item.path}`;
+      const label = clinic ? `${item.title} — ${clinic}` : item.title;
       try {
-        const svg = renderQrSvg(url, {
-          size: QR_PREVIEW_SIZE,
-          label: clinic ? `${item.title} — ${clinic}` : item.title,
-        });
         return [
           {
             ...item,
             url,
             fileSlug: slug,
-            svg,
-            safeSvg: this.sanitizer.bypassSecurityTrustHtml(svg),
+            svg: renderQrSvg(url, { size: QR_PREVIEW_SIZE, label }),
+            geometry: qrSvgGeometry(url),
+            label,
           },
         ];
       } catch {
