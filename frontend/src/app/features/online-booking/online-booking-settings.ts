@@ -356,8 +356,8 @@ export class OnlineBookingSettingsPage implements OnInit {
     this.destroyRef.onDestroy(() => this.clearCopyResetTimer());
   }
 
-  async ngOnInit(): Promise<void> {
-    await Promise.all([
+  ngOnInit(): void {
+    void Promise.all([
       this.refreshReadiness(),
       this.loadSettingsAndServices(),
       this.loadProfile(),

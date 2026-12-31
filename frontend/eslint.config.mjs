@@ -8,6 +8,7 @@ export default tseslint.config(
       '.angular/**',
       'playwright-report/**',
       'test-results/**',
+      'coverage/**',
     ],
   },
   {

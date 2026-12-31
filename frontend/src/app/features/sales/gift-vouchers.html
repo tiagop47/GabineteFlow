@@ -389,7 +389,20 @@
       }
     </dl>
     @if (printQr(); as qr) {
-    <div class="mt-4 flex justify-center" [innerHTML]="qr"></div>
+    <div class="mt-4 flex justify-center">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        [attr.viewBox]="'0 0 ' + qr.dimension + ' ' + qr.dimension"
+        width="140"
+        height="140"
+        shape-rendering="crispEdges"
+        role="img"
+        [attr.aria-label]="qr.label"
+      >
+        <rect [attr.width]="qr.dimension" [attr.height]="qr.dimension" fill="white" />
+        <path [attr.d]="qr.path" fill="black" />
+      </svg>
+    </div>
     } @if (voucher.voidedAtUtc) {
     <p class="sales-voided mt-3 text-sm">
       Anulado em {{ dateTime(voucher.voidedAtUtc) }}: {{ voucher.voidReason }}

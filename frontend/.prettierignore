@@ -3,4 +3,5 @@ dist/
 .angular/
 test-results/
 playwright-report/
+coverage/
 package-lock.json
