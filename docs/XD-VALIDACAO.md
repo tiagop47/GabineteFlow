@@ -12,6 +12,13 @@ Uma ligação arquivada deixa de disponibilizar capacidades, leituras e escritas
 
 Uma VPS não acede ao `localhost` do computador da clínica. Usar ligação privada/túnel e nunca publicar MariaDB na Internet. A leitura usa conta dedicada; escrita, quando autorizada, exige a conta limitada descrita abaixo, nunca root.
 
+Quem instancia `XdReadAdapter` fora da aplicação deve configurar em `XdOptions.ConnectionId`
+o GUID que o adaptador usava antes da atualização, incluindo quando era derivado da ligação.
+Antes de atualizar, confirme que as ligações XD e os respetivos registos associados
+(referências, registos de eliminação e leases de sincronização) não têm GUIDs vazios.
+Mantenha o mesmo GUID ao alterar os dados da ligação; gerar outro mudaria a identidade usada
+pelos registos existentes. As ligações criadas no painel Admin já recebem um GUID explícito.
+
 ## Primeira ligação e leitura de contactos
 
 - «Sincronizar XD» pré-visualiza o resultado e as fichas que só existem na aplicação. NIF correspondente liga a ficha; sem NIF, coincidência de telemóvel sugere revisão humana. Não fundir/apagar automaticamente nem criar clientes no XD.

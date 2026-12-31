@@ -1,3 +1,4 @@
+import { CSP_NONCE } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { ThermalTicket } from './thermal-ticket';
@@ -9,7 +10,12 @@ describe('Talão com formato do gabinete', () => {
   beforeEach(() => {
     api.workspace.mockReturnValue(of({ ticketWidthMm: 80 }));
     vi.spyOn(window, 'print').mockImplementation(() => {});
-    TestBed.configureTestingModule({ providers: [{ provide: ClinicApi, useValue: api }] });
+    TestBed.configureTestingModule({
+      providers: [
+        { provide: ClinicApi, useValue: api },
+        { provide: CSP_NONCE, useValue: 'test-style-nonce' },
+      ],
+    });
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -39,7 +45,7 @@ describe('Talão com formato do gabinete', () => {
       const pageStyle = Array.from(document.head.querySelectorAll('style')).find((style) =>
         style.textContent?.includes(`size: ${width}mm 53mm`),
       );
-      expect(pageStyle).toBeDefined();
+      expect(pageStyle?.nonce).toBe('test-style-nonce');
       fixture.destroy();
       expect(pageStyle!.isConnected).toBe(false);
     },

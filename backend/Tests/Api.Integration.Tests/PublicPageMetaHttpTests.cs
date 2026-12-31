@@ -65,7 +65,7 @@ public sealed class PublicPageMetaHttpTests
         using var response = await client.GetAsync($"{prefix}{Slug}");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("text/html; charset=utf-8", response.Content.Headers.ContentType?.ToString());
-        Assert.Contains("max-age=", response.Headers.CacheControl?.ToString());
+        Assert.True(response.Headers.CacheControl!.NoStore);
         var html = await response.Content.ReadAsStringAsync();
 
         // /g/ composes "name · tagline" like the SPA; /marcar/ keeps the clinic name only.
@@ -119,7 +119,7 @@ public sealed class PublicPageMetaHttpTests
 
         var html = await client.GetStringAsync($"/g/{Slug}");
 
-        Assert.Contains("<gf-root></gf-root>", html);
+        Assert.Contains("<gf-root ngCspNonce=", html);
         Assert.DoesNotContain("<title>GabineteFlow</title>", html);
         Assert.Contains("<title>", html);
         Assert.True(
@@ -146,8 +146,8 @@ public sealed class PublicPageMetaHttpTests
 
         var html = await client.GetStringAsync(path);
 
-        Assert.Contains("<gf-root></gf-root>", html);
-        Assert.Contains("<script src=\"main.js\"></script>", html);
+        Assert.Contains("<gf-root ngCspNonce=", html);
+        Assert.Contains("<script src=\"main.js\" nonce=", html);
         Assert.Contains("<link rel=\"icon\" href=\"favicon.svg\">", html);
         Assert.DoesNotContain("manifest.webmanifest", html);
         Assert.DoesNotContain("apple-touch-icon", html);
@@ -160,6 +160,45 @@ public sealed class PublicPageMetaHttpTests
         Assert.Contains("content=\"width=device-width, initial-scale=1\"", html);
         Assert.Contains("content=\"#244f46\"", html);
         Assert.DoesNotContain("#fffefa", html);
+    }
+
+    [Theory]
+    [InlineData("\"")]
+    [InlineData("'")]
+    [InlineData("")]
+    public async Task Public_shell_matches_metadata_values_with_supported_quotes_and_boundaries(string quote)
+    {
+        var validLink = $"""<LINK href="remove.webmanifest" REL = {quote}MANIFEST{quote}/>""";
+        var validMeta = $"""<META content="remove" NAME = {quote}APPLICATION-NAME{quote}>""";
+        var validViewport = $"""<META content="remove" NAME = {quote}VIEWPORT{quote}>""";
+        string[] retained =
+        [
+            """<link rel="manifest' href="mismatched.webmanifest">""",
+            """<link rel=manifest-extra href="other.webmanifest">""",
+            """<link data-rel=manifest href="different-attribute.webmanifest">""",
+            """<meta name='application-name" content="mismatched-staff">""",
+            """<meta name=application-name-extra content="longer-staff">""",
+            """<meta name="viewport' content="mismatched-viewport">""",
+            """<meta name=viewport-extra content="longer-viewport">""",
+            """<meta name="viewport"extra content="missing-boundary">""",
+        ];
+        var template = new InlineTemplate(
+            $"""<html><head>{validLink}{validMeta}{validViewport}{string.Concat(retained)}</head><body><gf-root ngCspNonce="__GF_SPA_STYLE_NONCE__"></gf-root></body></html>"""
+        );
+        using var root = new ControllerTests.ControllerFactory();
+        using var factory = Public(root, Repository(root.ClinicId, null, []), template: template);
+        using var client = Client(factory);
+
+        var html = await client.GetStringAsync("/lojas");
+
+        Assert.DoesNotContain(validLink, html);
+        Assert.DoesNotContain(validMeta, html);
+        Assert.DoesNotContain(validViewport, html);
+        Assert.Contains("""<meta name="viewport" content="width=device-width, initial-scale=1" />""", html);
+        foreach (var tag in retained)
+        {
+            Assert.Contains(tag, html);
+        }
     }
 
     [Fact]
@@ -175,7 +214,7 @@ public sealed class PublicPageMetaHttpTests
         Assert.Contains("<title>Estabelecimentos &#183; GabineteFlow</title>", html);
         Assert.Contains("<link rel=\"canonical\" href=\"https://localhost/lojas\" />", html);
         Assert.DoesNotContain("<title>GabineteFlow</title>", html);
-        Assert.Contains("<gf-root></gf-root>", html);
+        Assert.Contains("<gf-root ngCspNonce=", html);
         // The root is also the staff entry point: install metadata must survive.
         Assert.Contains("manifest.webmanifest", html);
         Assert.Contains("apple-touch-icon", html);
@@ -199,28 +238,99 @@ public sealed class PublicPageMetaHttpTests
             var rootHtml = await client.GetStringAsync("/");
             Assert.Contains("<title>Estabelecimentos &#183; GabineteFlow</title>", rootHtml);
             Assert.Contains("<link rel=\"canonical\"", rootHtml);
-            Assert.Contains("<gf-root></gf-root>", rootHtml);
+            Assert.Contains("<gf-root ngCspNonce=", rootHtml);
 
             using var headRequest = new HttpRequestMessage(HttpMethod.Head, "/");
             using var head = await client.SendAsync(headRequest);
             Assert.Equal(HttpStatusCode.OK, head.StatusCode);
             Assert.Empty(await head.Content.ReadAsByteArrayAsync());
 
-            // The published file and SPA assets stay served directly, and internal routes still
-            // receive the raw index.html through the fallback.
-            var indexHtml = await client.GetStringAsync("/index.html");
-            Assert.Contains("<title>GabineteFlow</title>", indexHtml);
-            Assert.DoesNotContain("og:title", indexHtml);
             Assert.Equal("console.log('spa');", await client.GetStringAsync("/main.js"));
+            var nonces = new HashSet<string>();
+            foreach (var path in new[] { "/", "/", "/index.html", "/entrar" })
+            {
+                using var response = await client.GetAsync(path);
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var html = await response.Content.ReadAsStringAsync();
+                var nonce = AssertStylePolicy(response);
+                Assert.True(nonces.Add(nonce));
+                Assert.Contains($"""<gf-root ngCspNonce="{nonce}"></gf-root>""", html);
+                Assert.Contains($"""<link rel="stylesheet" href="styles.css" nonce="{nonce}">""", html);
+                Assert.Contains($"""<script src="main.js" nonce="{nonce}"></script>""", html);
+                Assert.DoesNotContain("__GF_SPA_STYLE_NONCE__", html);
+                if (path != "/")
+                {
+                    Assert.Contains("<title>GabineteFlow</title>", html);
+                    Assert.DoesNotContain("og:title", html);
+                }
+            }
 
-            var spaHtml = await client.GetStringAsync("/entrar");
-            Assert.Contains("<title>GabineteFlow</title>", spaHtml);
-            Assert.DoesNotContain("og:title", spaHtml);
+            Assert.True(nonces.Add(AssertStylePolicy(head)));
+
+            foreach (var path in new[] { "/index.html", "/entrar" })
+            {
+                using var staffHeadRequest = new HttpRequestMessage(HttpMethod.Head, path);
+                using var staffHead = await client.SendAsync(staffHeadRequest);
+                Assert.Equal(HttpStatusCode.OK, staffHead.StatusCode);
+                Assert.True(nonces.Add(AssertStylePolicy(staffHead)));
+                Assert.Equal("text/html", staffHead.Content.Headers.ContentType?.MediaType);
+                Assert.Empty(await staffHead.Content.ReadAsByteArrayAsync());
+            }
+
+            var alias = new Uri(client.BaseAddress!.GetLeftPart(UriPartial.Authority) + "//index.html");
+            using var aliasResponse = await client.GetAsync(alias);
+            Assert.Equal(HttpStatusCode.NotFound, aliasResponse.StatusCode);
+            Assert.DoesNotContain("__GF_SPA_STYLE_NONCE__", await aliasResponse.Content.ReadAsStringAsync());
+
+            using var post = await client.PostAsync("/index.html", null);
+            Assert.Equal(HttpStatusCode.MethodNotAllowed, post.StatusCode);
         }
         finally
         {
             Directory.Delete(webRoot.FullName, true);
         }
+    }
+
+    [Theory]
+    [InlineData("<gf-root></gf-root>")]
+    [InlineData(
+        """
+            <gf-root ngCspNonce="__GF_SPA_STYLE_NONCE__"></gf-root>
+            <gf-root ngCspNonce="__GF_SPA_STYLE_NONCE__"></gf-root>
+            """
+    )]
+    public async Task Invalid_shell_marker_returns_a_styled_uncacheable_error(string template)
+    {
+        using var root = new ControllerTests.ControllerFactory();
+        using var factory = Public(
+            root,
+            Repository(root.ClinicId, null, []),
+            template: new InlineTemplate(template)
+        );
+        using var client = Client(factory);
+
+        using var response = await client.GetAsync("/assinar");
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        var nonce = AssertStylePolicy(response);
+        Assert.Contains($"""<style nonce="{nonce}">""", await response.Content.ReadAsStringAsync());
+    }
+
+    private static string AssertStylePolicy(HttpResponseMessage response)
+    {
+        Assert.True(response.Headers.CacheControl!.NoStore);
+        var csp = response.Headers.GetValues("Content-Security-Policy").Single();
+        Assert.Contains("script-src 'self';", csp);
+        Assert.Contains("frame-src https://www.google.com;", csp);
+        Assert.Contains("style-src-attr 'none';", csp);
+        Assert.DoesNotContain("'unsafe-inline'", csp);
+        const string prefix = "style-src 'self' 'nonce-";
+        var directive = Assert.Single(
+            csp.Split(';'),
+            part => part.TrimStart().StartsWith(prefix, StringComparison.Ordinal)
+        );
+        var nonce = directive.Trim()[prefix.Length..^1];
+        Assert.Equal(32, Convert.FromBase64String(nonce).Length);
+        return nonce;
     }
 
     [Fact]
@@ -325,6 +435,7 @@ public sealed class PublicPageMetaHttpTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.True(response.Headers.CacheControl!.NoStore);
         var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains($"""<style nonce="{AssertStylePolicy(response)}">""", html);
         Assert.Contains("Página não encontrada", html);
         Assert.Contains("O endereço que indicou não existe ou já não está disponível.", html);
         Assert.Contains(">Voltar ao início</a>", html);
@@ -365,9 +476,14 @@ public sealed class PublicPageMetaHttpTests
             Assert.Equal(expectedStatus, get.StatusCode);
             Assert.Equal(expectedStatus, head.StatusCode);
             Assert.Equal(get.Content.Headers.ContentType, head.Content.Headers.ContentType);
-            Assert.Equal(get.Headers.CacheControl?.ToString(), head.Headers.CacheControl?.ToString());
+            var getNonce = AssertStylePolicy(get);
+            Assert.NotEqual(getNonce, AssertStylePolicy(head));
             Assert.Empty(await head.Content.ReadAsByteArrayAsync());
             var html = await get.Content.ReadAsStringAsync();
+            Assert.Contains(
+                available ? $"ngCspNonce=\"{getNonce}\"" : $"""<style nonce="{getNonce}">""",
+                html
+            );
             if (available)
             {
                 Assert.Contains("<title>Clinica &lt;Sao&gt; &amp; &quot;Filha&quot;</title>", html);
@@ -835,6 +951,11 @@ public sealed class PublicPageMetaHttpTests
         "apple-touch-startup-image",
     ];
 
+    private sealed record InlineTemplate(string Html) : IPublicPageTemplate
+    {
+        public string Read() => Html;
+    }
+
     private sealed class FixedTemplate : IPublicPageTemplate
     {
         public string Read()
@@ -854,7 +975,8 @@ public sealed class PublicPageMetaHttpTests
                 <link href="manifest.webmanifest" rel="manifest">
                 <link rel='apple-touch-icon' href="icons/apple-touch-icon.png">
                 <meta name=apple-mobile-web-app-title content="GabineteFlow">
-                </head><body><gf-root></gf-root><script src="main.js"></script></body></html>
+                <link rel="stylesheet" href="styles.css" nonce="__GF_SPA_STYLE_NONCE__">
+                </head><body><gf-root ngcspnonce="__GF_SPA_STYLE_NONCE__"></gf-root><script src="main.js" nonce="__GF_SPA_STYLE_NONCE__"></script></body></html>
                 """;
         }
     }

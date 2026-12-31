@@ -2,6 +2,7 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  CSP_NONCE,
   DestroyRef,
   inject,
   input,
@@ -75,6 +76,7 @@ function configuredOrigin(input: string | null | undefined): string {
 })
 export class OnlineBookingQrCodes {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly styleNonce = inject(CSP_NONCE);
 
   readonly slug = input<string | null>(null);
   readonly clinicName = input<string>('');
@@ -221,12 +223,13 @@ export class OnlineBookingQrCodes {
     const title = escapeHtml(card.title);
     const description = escapeHtml(card.description);
     const url = escapeHtml(card.url);
+    const nonceAttribute = this.styleNonce ? ` nonce="${escapeHtml(this.styleNonce)}"` : '';
     const html = `<!doctype html>
 <html lang="pt">
 <head>
 <meta charset="utf-8">
 <title>${title} — ${clinic}</title>
-<style>
+<style${nonceAttribute}>
   body { font-family: sans-serif; color: black; background: white; margin: 0; }
   .poster { max-width: 90mm; margin: 24px auto; border: 2px solid black; padding: 16px; text-align: center; page-break-inside: avoid; }
   .poster svg { width: 80mm; height: 80mm; display: block; margin: 0 auto 12px; }
