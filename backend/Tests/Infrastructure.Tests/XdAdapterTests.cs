@@ -47,16 +47,10 @@ public sealed class XdAdapterTests
     }
 
     [Fact]
-    public void Legacy_fallback_id_can_be_pinned_as_an_explicit_connection_id()
+    public void An_explicit_legacy_id_is_preserved_when_connection_settings_change()
     {
-        var legacy = new XdReadAdapter(
-            Options.Create(new XdOptions { ConnectionString = "Server=localhost;Database=xd" }),
-            NullLogger<XdReadAdapter>.Instance
-        );
         var expected = new Guid("68673da5-48c5-16eb-c68f-93d625127857");
-        Assert.Equal(expected, legacy.ConnectionId);
-
-        var pinned = new XdReadAdapter(
+        var adapter = new XdReadAdapter(
             Options.Create(
                 new XdOptions
                 {
@@ -66,10 +60,37 @@ public sealed class XdAdapterTests
             ),
             NullLogger<XdReadAdapter>.Instance
         );
-        Assert.Equal(expected, pinned.ConnectionId);
+        Assert.Equal(expected, adapter.ConnectionId);
+        Assert.True(adapter.Capabilities.CustomerRead);
     }
 
-    private sealed class RecordingLogger(bool enabled) : ILogger
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("invalid-identity", true)]
+    [InlineData("00000000-0000-0000-0000-000000000000", false)]
+    public void Configured_adapter_requires_a_nonempty_guid_without_logging_configuration(
+        string? id,
+        bool useHost
+    )
+    {
+        var logger = new RecordingLogger(enabled: true);
+        var options = new XdOptions
+        {
+            ConnectionId = id,
+            ConnectionString = useHost ? "" : "Server=localhost;Database=private-test-value",
+            Host = useHost ? "private-test-value" : null,
+            User = useHost ? "synthetic-user" : null,
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() =>
+            new XdReadAdapter(Options.Create(options), logger)
+        );
+
+        Assert.Equal("Configured XD adapters require a non-empty ConnectionId GUID.", error.Message);
+        Assert.Empty(logger.Events);
+    }
+
+    private sealed class RecordingLogger(bool enabled) : ILogger<XdReadAdapter>
     {
         public List<Dictionary<string, object?>> Events { get; } = [];
 
@@ -97,6 +118,7 @@ public sealed class XdAdapterTests
     public async Task Unconfigured_adapter_exposes_no_capabilities_and_does_not_fake_empty_results()
     {
         var adapter = new XdReadAdapter(Options.Create(new XdOptions()), NullLogger<XdReadAdapter>.Instance);
+        Assert.Equal(Guid.Empty, adapter.ConnectionId);
         Assert.False(adapter.Capabilities.CustomerRead);
         Assert.False(adapter.Capabilities.Documents);
         await Assert.ThrowsAsync<XdNotConfiguredException>(() => adapter.GetArticleCatalogAsync(default));

@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
@@ -70,8 +68,7 @@ public sealed class XdOptions
 ///     Todas as consultas operam estritamente em transações READ ONLY com colunas nomeadas e mapeamento tipado.
 ///     A única escrita está em XdReadAdapter.ContactWrite.cs.
 /// </summary>
-public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAdapter> logger)
-    : IXdIntegrationService
+public sealed partial class XdReadAdapter : IXdIntegrationService
 {
     private const string CustomerColumns =
         "Id, KeyId, COALESCE(NULLIF(Name, ''), BusinessName, KeyId) AS CustomerName, Vat, ContactEmail, Email1, MobilePhone1, MobilePhone2, Phone1, Phone2, Inactive, CAST(SyncStamp AS CHAR) AS SyncStampValue";
@@ -88,7 +85,28 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
               AND d.EntityKeyId IN ({0})
             GROUP BY d.EntityKeyId, DATE(d.CreationDate)";
 
-    private readonly XdOptions settings = options.Value;
+    private readonly XdOptions settings;
+    private readonly ILogger<XdReadAdapter> logger;
+
+    public XdReadAdapter(IOptions<XdOptions> options, ILogger<XdReadAdapter> logger)
+    {
+        settings = options.Value;
+        this.logger = logger;
+
+        if (Guid.TryParse(settings.ConnectionId, out var id) && id != Guid.Empty)
+        {
+            ConnectionId = id;
+        }
+        else if (Configured)
+        {
+            throw new InvalidOperationException(
+                "Configured XD adapters require a non-empty ConnectionId GUID."
+            );
+        }
+    }
+
+    public Guid ConnectionId { get; }
+
     private string EffectiveConnectionString => settings.BuildConnectionString();
 
     private int EffectiveCustomerEntityType =>
@@ -97,11 +115,6 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
     private bool Configured =>
         !string.IsNullOrWhiteSpace(settings.ConnectionString)
         || (!string.IsNullOrWhiteSpace(settings.Host) && !string.IsNullOrWhiteSpace(settings.User));
-
-    public Guid ConnectionId =>
-        Guid.TryParse(settings.ConnectionId, out var id) && id != Guid.Empty ? id
-        : Configured ? DeterministicGuid(EffectiveConnectionString)
-        : Guid.Empty;
 
     public XdCapabilities Capabilities =>
         new(Configured, Configured, Configured && settings.ContactWriteEnabled, Configured);
@@ -330,12 +343,6 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
         }
 
         return result;
-    }
-
-    private static Guid DeterministicGuid(string input)
-    {
-        var hash = MD5.HashData(Encoding.UTF8.GetBytes(input));
-        return new Guid(hash);
     }
 
     internal static DateOnly? ParseBirthDate(string? value, DateOnly today)

@@ -24,6 +24,7 @@ public sealed class DisposableMariaDbFactAttribute : FactAttribute
 public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
 {
     private const string Key = "K1";
+    private readonly Guid connectionId = Guid.NewGuid();
 
     private readonly string database = "gabineteflow_test_xd_" + Guid.NewGuid().ToString("N");
 
@@ -124,6 +125,7 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
             Options.Create(
                 new XdOptions
                 {
+                    ConnectionId = connectionId.ToString(),
                     ConnectionString = new MySqlConnectionStringBuilder
                     {
                         Server = server.Server,
