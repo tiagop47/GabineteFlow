@@ -34,6 +34,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Serilog;
 using Serilog.Events;
@@ -598,10 +599,11 @@ public static class DependencyInjection
 
         app.UseHttpsRedirection();
         app.UseSecurityHeaders();
-        // No UseDefaultFiles: it would rewrite "/" to "/index.html" and the static file would win
-        // over the MapMethods("/") endpoint that injects the public store tags. SPA navigations are
-        // covered by MapFallbackToFile and direct file hits by UseStaticFiles.
-        app.UseStaticFiles();
+        // Keep the SPA shell out of static file resolution, including alternate path spellings.
+        var staticFiles = app.Services.GetRequiredService<IOptions<StaticFileOptions>>().Value;
+        var webFiles = staticFiles.FileProvider ?? app.Environment.WebRootFileProvider;
+        staticFiles.FileProvider = new SpaStaticFileProvider(webFiles);
+        app.UseStaticFiles(staticFiles);
         app.UseRouting();
         app.UseAuthentication();
         app.UseMiddleware<SigningModeLockMiddleware>();
@@ -706,7 +708,22 @@ public static class DependencyInjection
             );
         }
 
-        app.MapFallbackToFile("index.html");
+        async Task<IResult> StaffShell(HttpContext http)
+        {
+            var index = webFiles.GetFileInfo("index.html");
+            if (!index.Exists)
+            {
+                return Results.NotFound();
+            }
+
+            using var reader = new StreamReader(index.CreateReadStream());
+            var html = await reader.ReadToEndAsync(http.RequestAborted);
+            return PublicPageMetadata.HtmlResponse(http, html, StatusCodes.Status200OK);
+        }
+
+        Func<HttpContext, Task<IResult>> staffShell = StaffShell;
+        app.MapMethods("/index.html", publicPageMethods, staffShell);
+        app.MapFallback(staffShell).WithMetadata(new HttpMethodMetadata(publicPageMethods));
 
         return app;
     }

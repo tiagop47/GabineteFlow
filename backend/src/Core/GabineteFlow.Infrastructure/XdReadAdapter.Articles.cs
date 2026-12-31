@@ -94,8 +94,8 @@ public sealed partial class XdReadAdapter
 
             var result = XdArticleCatalogMapper.Map(connectionId, families, articles);
             await transaction.CommitAsync(ct);
-            logger.LogInformation(
-                "XD GetArticleCatalog succeeded families={Families} articles={Articles} skipped={Skipped} connection={ConnectionId} durationMs={DurationMs}",
+            LogArticleCatalogSucceeded(
+                logger,
                 result.Families.Count,
                 result.Articles.Count,
                 result.Skipped,
@@ -115,4 +115,17 @@ public sealed partial class XdReadAdapter
             throw new XdUnavailableException();
         }
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "XD GetArticleCatalog succeeded families={Families} articles={Articles} skipped={Skipped} connection={ConnectionId} durationMs={DurationMs}"
+    )]
+    internal static partial void LogArticleCatalogSucceeded(
+        ILogger logger,
+        int families,
+        int articles,
+        int skipped,
+        Guid connectionId,
+        long durationMs
+    );
 }

@@ -117,6 +117,33 @@ public sealed class BackgroundWorkerTests
         );
     }
 
+    [Fact]
+    public async Task Reminder_recovery_keeps_retrying_when_error_logging_is_disabled()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var clock = new ManualClock();
+        var logs = new List<LogEntry>();
+        var scopes = new Mock<IServiceScopeFactory>();
+        scopes.Setup(x => x.CreateScope()).Throws<InvalidOperationException>();
+        using var worker = new ReminderRecovery(
+            scopes.Object,
+            Mock.Of<IDeliveryGate>(x => x.SendingEnabled),
+            new ConfigurationBuilder().Build(),
+            clock,
+            new Capture<ReminderRecovery>(logs, errorEnabled: false)
+        );
+
+        await worker.StartAsync(deadline.Token);
+        await clock.AdvanceAsync(60, periodic: false, deadline.Token);
+        await clock.AdvanceAsync(900, periodic: false, deadline.Token);
+        // Wait for the second cycle to schedule its next retry before stopping the worker.
+        await clock.AdvanceAsync(900, periodic: false, deadline.Token);
+        await worker.StopAsync(deadline.Token);
+
+        scopes.Verify(x => x.CreateScope(), Times.AtLeast(2));
+        Assert.Empty(logs);
+    }
+
     private static BackgroundService CreateWorker(
         string name,
         IServiceScopeFactory scopes,
@@ -202,7 +229,7 @@ public sealed class BackgroundWorkerTests
         IReadOnlyList<KeyValuePair<string, object?>> Fields
     );
 
-    private sealed class Capture<T>(List<LogEntry> entries) : ILogger<T>
+    private sealed class Capture<T>(List<LogEntry> entries, bool errorEnabled = true) : ILogger<T>
     {
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull
@@ -212,7 +239,7 @@ public sealed class BackgroundWorkerTests
 
         public bool IsEnabled(LogLevel logLevel)
         {
-            return true;
+            return logLevel != LogLevel.Error || errorEnabled;
         }
 
         public void Log<TState>(

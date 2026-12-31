@@ -1,3 +1,4 @@
+import { CSP_NONCE } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { encodeQrMatrix } from '../../shared/qr/qr-svg';
 import { OnlineBookingQrCodes } from './online-booking-qr-codes';
@@ -238,6 +239,9 @@ describe('Códigos QR da marcação online', () => {
   });
 
   it('escreve o cartaz sem scripts e imprime a partir da janela principal', () => {
+    TestBed.configureTestingModule({
+      providers: [{ provide: CSP_NONCE, useValue: 'test-style-nonce' }],
+    });
     const write = vi.fn();
     const close = vi.fn();
     const focus = vi.fn();
@@ -257,6 +261,7 @@ describe('Códigos QR da marcação online', () => {
 
       expect(write).toHaveBeenCalledOnce();
       const html = write.mock.calls[0][0] as string;
+      expect(html).toContain('<style nonce="test-style-nonce">');
       expect(html).toContain('<svg');
       expect(html).toContain('Clínica &lt;b&gt;Exemplo&lt;/b&gt;');
       expect(html).toContain('Página do gabinete');

@@ -428,16 +428,33 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
         );
         Assert.Equal(HttpStatusCode.Conflict, otherPatientConflict.StatusCode);
 
-        using var emptyKey = await Send(employee, HttpMethod.Post, endpoint, body, "   ");
-        Assert.Equal(HttpStatusCode.BadRequest, emptyKey.StatusCode);
+        using var blankKey = await Send(employee, HttpMethod.Post, endpoint, body, "   ");
+        Assert.Equal(HttpStatusCode.BadRequest, blankKey.StatusCode);
+        var blankProblem = await blankKey.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "Idempotency-Key: indique entre 1 e 100 caracteres.",
+            blankProblem.GetProperty("title").GetString()
+        );
 
+        var csrf = await employee.GetFromJsonAsync<JsonElement>("/api/auth/csrf");
         using var duplicateHeaderRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
         {
             Content = JsonContent.Create(body),
         };
-        duplicateHeaderRequest.Headers.TryAddWithoutValidation("Idempotency-Key", DuplicateIdempotencyKeys);
+        duplicateHeaderRequest.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
+        Assert.True(
+            duplicateHeaderRequest.Headers.TryAddWithoutValidation(
+                "Idempotency-Key",
+                DuplicateIdempotencyKeys
+            )
+        );
         using var duplicateHeader = await employee.SendAsync(duplicateHeaderRequest);
         Assert.Equal(HttpStatusCode.BadRequest, duplicateHeader.StatusCode);
+        var duplicateProblem = await duplicateHeader.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(
+            "Idempotency-Key: envie apenas um cabeçalho.",
+            duplicateProblem.GetProperty("title").GetString()
+        );
 
         using var differentActor = await Send(leader, HttpMethod.Post, endpoint, body, key);
         Assert.Equal(HttpStatusCode.Created, differentActor.StatusCode);
