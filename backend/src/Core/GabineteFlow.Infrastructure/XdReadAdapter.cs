@@ -401,13 +401,7 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
             await reader.DisposeAsync();
             await transaction.CommitAsync(ct);
 
-            logger.LogInformation(
-                "XD {Operation} succeeded count={Count} connection={ConnectionId} durationMs={DurationMs}",
-                operationName,
-                list.Count,
-                ConnectionId,
-                timer.ElapsedMilliseconds
-            );
+            LogReadSucceeded(logger, operationName, list.Count, ConnectionId, timer.ElapsedMilliseconds);
 
             return list;
         }
@@ -484,4 +478,16 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
 
         return new XdEmployee(id, salesKeyId, name, inactive);
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "XD {Operation} succeeded count={Count} connection={ConnectionId} durationMs={DurationMs}"
+    )]
+    internal static partial void LogReadSucceeded(
+        ILogger logger,
+        string operation,
+        int count,
+        Guid connectionId,
+        long durationMs
+    );
 }

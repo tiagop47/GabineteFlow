@@ -25,7 +25,7 @@ public sealed class XdContactWriteMariaDbTests : IAsyncLifetime
 {
     private const string Key = "K1";
 
-    private readonly string database = "xd_" + Guid.NewGuid().ToString("N");
+    private readonly string database = "gabineteflow_test_xd_" + Guid.NewGuid().ToString("N");
 
     private readonly string account = "gf_" + Guid.NewGuid().ToString("N")[..12];
 

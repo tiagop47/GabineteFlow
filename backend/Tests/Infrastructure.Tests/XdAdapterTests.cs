@@ -1,5 +1,7 @@
+using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -7,6 +9,90 @@ namespace GabineteFlow.Infrastructure.Tests;
 
 public sealed class XdAdapterTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Successful_operations_log_only_when_information_is_enabled(bool enabled)
+    {
+        var logger = new RecordingLogger(enabled);
+        var connection = Guid.NewGuid();
+
+        XdReadAdapter.LogReadSucceeded(logger, "GetCustomer", 1, connection, 11);
+        XdReadAdapter.LogArticleCatalogSucceeded(logger, 2, 3, 4, connection, 12);
+        XdReadAdapter.LogContactWriteSucceeded(logger, XdContactField.Email, connection, 13);
+
+        if (!enabled)
+        {
+            Assert.Empty(logger.Events);
+            return;
+        }
+
+        Assert.Collection(
+            logger.Events,
+            read =>
+            {
+                Assert.Equal("GetCustomer", read["Operation"]);
+                Assert.Equal(1, read["Count"]);
+            },
+            catalog =>
+            {
+                Assert.Equal(2, catalog["Families"]);
+                Assert.Equal(3, catalog["Articles"]);
+                Assert.Equal(4, catalog["Skipped"]);
+            },
+            write => Assert.Equal(XdContactField.Email, write["Field"])
+        );
+        Assert.All(logger.Events, fields => Assert.Equal(connection, fields["ConnectionId"]));
+        Assert.Equal(new long[] { 11, 12, 13 }, logger.Events.Select(fields => (long)fields["DurationMs"]!));
+    }
+
+    [Fact]
+    public void Legacy_fallback_id_can_be_pinned_as_an_explicit_connection_id()
+    {
+        var legacy = new XdReadAdapter(
+            Options.Create(new XdOptions { ConnectionString = "Server=localhost;Database=xd" }),
+            NullLogger<XdReadAdapter>.Instance
+        );
+        var expected = new Guid("68673da5-48c5-16eb-c68f-93d625127857");
+        Assert.Equal(expected, legacy.ConnectionId);
+
+        var pinned = new XdReadAdapter(
+            Options.Create(
+                new XdOptions
+                {
+                    ConnectionId = expected.ToString(),
+                    ConnectionString = "Server=localhost;Database=xd_relocated",
+                }
+            ),
+            NullLogger<XdReadAdapter>.Instance
+        );
+        Assert.Equal(expected, pinned.ConnectionId);
+    }
+
+    private sealed class RecordingLogger(bool enabled) : ILogger
+    {
+        public List<Dictionary<string, object?>> Events { get; } = [];
+
+        public bool IsEnabled(LogLevel logLevel) => enabled && logLevel == LogLevel.Information;
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter
+        )
+        {
+            Assert.Equal(LogLevel.Information, logLevel);
+            Assert.Null(exception);
+            var fields = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(state);
+            Events.Add(fields.ToDictionary());
+        }
+    }
+
     [Fact]
     public async Task Unconfigured_adapter_exposes_no_capabilities_and_does_not_fake_empty_results()
     {

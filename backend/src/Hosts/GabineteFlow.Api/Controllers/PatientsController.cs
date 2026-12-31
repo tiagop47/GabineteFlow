@@ -4,7 +4,6 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Commercial;
-using GabineteFlow.Domain.Exceptions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -148,26 +147,16 @@ public sealed class PatientsController(
     public async Task<ActionResult<ClinicalRecordView>> AddClinicalRecord(
         Guid id,
         [FromBody] CreateClinicalRecord request,
+        [ModelBinder(typeof(IdempotencyKeyModelBinder))] string? idempotencyKey,
         CancellationToken ct
     )
     {
-        string? key = null;
-        if (Request.Headers.TryGetValue("Idempotency-Key", out var value))
-        {
-            if (value.Count > 1)
-            {
-                throw new DomainException("Idempotency-Key: envie apenas um cabeçalho.");
-            }
-
-            key = value.Count == 1 ? value[0] ?? string.Empty : string.Empty;
-        }
-
         var record = await privacy.AddClinicalRecordAsync(
             context,
             id,
             request,
             User.IsInRole("Admin"),
-            key,
+            idempotencyKey,
             ct
         );
         return Created($"/api/patients/{id}/clinical-records/{record.Id}", record);

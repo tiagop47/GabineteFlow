@@ -125,12 +125,7 @@ public sealed partial class XdReadAdapter
 
             await transaction.CommitAsync(ct);
 
-            logger.LogInformation(
-                "XD contact write succeeded field={Field} connection={ConnectionId} durationMs={DurationMs}",
-                field,
-                ConnectionId,
-                timer.ElapsedMilliseconds
-            );
+            LogContactWriteSucceeded(logger, field, ConnectionId, timer.ElapsedMilliseconds);
             return new XdContactWriteResult(XdContactWriteOutcome.Written, stamp);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -145,4 +140,15 @@ public sealed partial class XdReadAdapter
             throw new XdUnavailableException();
         }
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "XD contact write succeeded field={Field} connection={ConnectionId} durationMs={DurationMs}"
+    )]
+    internal static partial void LogContactWriteSucceeded(
+        ILogger logger,
+        XdContactField field,
+        Guid connectionId,
+        long durationMs
+    );
 }

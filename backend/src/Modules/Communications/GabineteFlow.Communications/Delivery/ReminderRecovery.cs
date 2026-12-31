@@ -58,12 +58,15 @@ internal sealed class ReminderRecovery(
                     when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     // Type and code only: planner and database errors may quote patient contacts.
-                    var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
-                    logger.LogError(
-                        "Recuperação de lembretes falhou ({ErrorType}, {ErrorCode}); nova tentativa no próximo ciclo.",
-                        errorType,
-                        errorCode
-                    );
+                    if (logger.IsEnabled(LogLevel.Error))
+                    {
+                        var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
+                        logger.LogError(
+                            "Recuperação de lembretes falhou ({ErrorType}, {ErrorCode}); nova tentativa no próximo ciclo.",
+                            errorType,
+                            errorCode
+                        );
+                    }
                 }
 
                 await Task.Delay(interval, clock, stoppingToken);
@@ -158,63 +161,74 @@ internal sealed class ReminderRecovery(
     {
         // Push the ReminderHoursBefore window and channel-specific refusal into SQL so un-planable
         // appointments never re-enter the lock/decrypt loop every recovery cycle.
-        return query.Where(appointment =>
-            db.Set<CommunicationSettings>()
-                .Any(settings =>
-                    settings.ClinicId == appointment.ClinicId
-                    && settings.ReminderTemplateId != null
-                    && appointment.StartsAt > now.AddHours(settings.ReminderHoursBefore)
-                    && db.Set<MessageTemplate>()
-                        .Any(template =>
-                            template.ClinicId == settings.ClinicId
-                            && template.Id == settings.ReminderTemplateId.Value
-                            && template.Active
-                            && (
-                                (template.Channel == "sms" && settings.SmsEnabled)
-                                || (template.Channel == "email" && settings.EmailEnabled)
-                            )
-                            && !db.Set<OutboxMessage>()
-                                .Any(m =>
-                                    m.AppointmentId == appointment.Id
-                                    && m.MessageType == AppointmentNotificationPlanner.Reminder
-                                    && m.Channel == template.Channel
-                                    && m.Status != OutboxMessageStatus.Cancelled
-                                    && (
-                                        m.AppointmentStartsAt == null
-                                        || m.AppointmentStartsAt == appointment.StartsAt
-                                    )
-                                )
-                            && !db.Set<CommunicationPreferences>()
-                                .Any(p =>
-                                    p.OrganizationId == appointment.OrganizationId
-                                    && p.PatientId == appointment.PatientId
-                                    && (
-                                        (template.Channel == "sms" && !p.TransactionalSmsAllowed)
-                                        || (template.Channel == "email" && !p.TransactionalEmailAllowed)
-                                    )
-                                )
-                            && db.Set<Patient>()
-                                .Any(patient =>
-                                    patient.OrganizationId == appointment.OrganizationId
-                                    && patient.Id == appointment.PatientId
-                                    && patient.Active
-                                    && !patient.IsAnonymized
-                                    && (
-                                        (
-                                            template.Channel == "sms"
-                                            && patient.Phone != null
-                                            && patient.Phone != ""
-                                        )
-                                        || (
-                                            template.Channel == "email"
-                                            && patient.Email != null
-                                            && patient.Email != ""
-                                        )
-                                    )
-                                )
-                        )
+        var reminders = db.Set<OutboxMessage>()
+            .Where(m =>
+                m.MessageType == AppointmentNotificationPlanner.Reminder
+                && m.Status != OutboxMessageStatus.Cancelled
+            );
+        var preferences = db.Set<CommunicationPreferences>();
+        var patients = db.Set<Patient>().Where(patient => patient.Active && !patient.IsAnonymized);
+
+        return from appointment in query
+            join template in ActiveReminderTemplates(db) on appointment.ClinicId equals template.ClinicId
+            where appointment.StartsAt > now.AddHours(template.HoursBefore)
+            where
+                !reminders.Any(m =>
+                    m.AppointmentId == appointment.Id
+                    && m.Channel == template.Channel
+                    && (m.AppointmentStartsAt == null || m.AppointmentStartsAt == appointment.StartsAt)
                 )
-        );
+            where
+                !preferences.Any(p =>
+                    p.OrganizationId == appointment.OrganizationId
+                    && p.PatientId == appointment.PatientId
+                    && (
+                        (template.Channel == "sms" && !p.TransactionalSmsAllowed)
+                        || (template.Channel == "email" && !p.TransactionalEmailAllowed)
+                    )
+                )
+            where
+                patients.Any(patient =>
+                    patient.OrganizationId == appointment.OrganizationId
+                    && patient.Id == appointment.PatientId
+                    && (
+                        (template.Channel == "sms" && patient.Phone != null && patient.Phone != "")
+                        || (template.Channel == "email" && patient.Email != null && patient.Email != "")
+                    )
+                )
+            select appointment;
+    }
+
+    private sealed class ReminderTemplate
+    {
+        public Guid ClinicId { get; init; }
+        public required string Channel { get; init; }
+        public int HoursBefore { get; init; }
+    }
+
+    // Settings are unique per clinic and the template join matches its configured ID within that clinic.
+    private static IQueryable<ReminderTemplate> ActiveReminderTemplates(DbContext db)
+    {
+        return from settings in db.Set<CommunicationSettings>().AsNoTracking()
+            where settings.ReminderTemplateId != null
+            join template in db.Set<MessageTemplate>().AsNoTracking()
+                on new { settings.ClinicId, Id = settings.ReminderTemplateId!.Value } equals new
+                {
+                    template.ClinicId,
+                    template.Id,
+                }
+            where
+                template.Active
+                && (
+                    (template.Channel == "sms" && settings.SmsEnabled)
+                    || (template.Channel == "email" && settings.EmailEnabled)
+                )
+            select new ReminderTemplate
+            {
+                ClinicId = settings.ClinicId,
+                Channel = template.Channel,
+                HoursBefore = settings.ReminderHoursBefore,
+            };
     }
 
     private async Task<bool> PlanAsync(Candidate candidate, CancellationToken ct)
@@ -281,23 +295,10 @@ internal sealed class ReminderRecovery(
         CancellationToken ct
     )
     {
-        return (
-            from settings in db.Set<CommunicationSettings>().AsNoTracking()
-            where settings.ClinicId == clinicId && settings.ReminderTemplateId != null
-            join template in db.Set<MessageTemplate>().AsNoTracking()
-                on new { settings.ClinicId, Id = settings.ReminderTemplateId!.Value } equals new
-                {
-                    template.ClinicId,
-                    template.Id,
-                }
-            where
-                template.Active
-                && (
-                    (template.Channel == "sms" && settings.SmsEnabled)
-                    || (template.Channel == "email" && settings.EmailEnabled)
-                )
-            select template.Channel
-        ).SingleOrDefaultAsync(ct);
+        return ActiveReminderTemplates(db)
+            .Where(x => x.ClinicId == clinicId)
+            .Select(x => x.Channel)
+            .SingleOrDefaultAsync(ct);
     }
 
     private static Task<bool> HasExistingReminderAsync(

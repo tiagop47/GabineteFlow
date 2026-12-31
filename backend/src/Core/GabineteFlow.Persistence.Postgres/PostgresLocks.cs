@@ -15,6 +15,12 @@ public static class PostgresLocks
     private const string SkipLockedTag = "gf:for-update-skip-locked";
     private const string ForShareTag = "gf:for-share";
 
+    private const string ForUpdateTagLine = "-- " + ForUpdateTag;
+
+    private const string SkipLockedTagLine = "-- " + SkipLockedTag;
+
+    private const string ForShareTagLine = "-- " + ForShareTag;
+
     /// <summary>Serialises work on <paramref name="key" /> across API instances until the transaction ends.</summary>
     public static Task AdvisoryLockAsync(this DatabaseFacade database, string key, CancellationToken ct)
     {
@@ -98,22 +104,52 @@ public static class PostgresLocks
             return ValueTask.FromResult(result);
         }
 
-        // EF writes tags as leading "-- tag" lines; the lock clause goes after LIMIT, as PostgreSQL requires.
+        private enum RowLockKind
+        {
+            None,
+            Update,
+            UpdateSkipLocked,
+            Share,
+        }
+
+        private static RowLockKind ReadLockTag(string sql)
+        {
+            // EF writes each query tag as a leading "-- tag" line.
+            var newline = sql.IndexOf('\n');
+            if (newline < 0)
+            {
+                return RowLockKind.None;
+            }
+
+            var lineEnd = newline > 0 && sql[newline - 1] == '\r' ? newline - 1 : newline;
+            return sql.AsSpan(0, lineEnd) switch
+            {
+                ForUpdateTagLine => RowLockKind.Update,
+                SkipLockedTagLine => RowLockKind.UpdateSkipLocked,
+                ForShareTagLine => RowLockKind.Share,
+                _ => RowLockKind.None,
+            };
+        }
+
         private static void Apply(DbCommand command)
         {
             var text = command.CommandText;
-            if (text.StartsWith($"-- {SkipLockedTag}", StringComparison.Ordinal))
+            var kind = ReadLockTag(text);
+            if (kind == RowLockKind.None)
             {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR UPDATE SKIP LOCKED";
+                return;
             }
-            else if (text.StartsWith($"-- {ForShareTag}", StringComparison.Ordinal))
+
+            var clause = kind switch
             {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR SHARE";
-            }
-            else if (text.StartsWith($"-- {ForUpdateTag}", StringComparison.Ordinal))
-            {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR UPDATE";
-            }
+                RowLockKind.Update => "FOR UPDATE",
+                RowLockKind.UpdateSkipLocked => "FOR UPDATE SKIP LOCKED",
+                RowLockKind.Share => "FOR SHARE",
+                _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+            };
+
+            // PostgreSQL requires the lock after LIMIT. Only the fixed grammar above is appended.
+            command.CommandText = text.TrimEnd().TrimEnd(';') + "\n" + clause;
         }
     }
 }

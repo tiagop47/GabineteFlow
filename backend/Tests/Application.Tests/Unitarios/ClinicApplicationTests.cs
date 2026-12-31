@@ -12,7 +12,6 @@ using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.Services;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Primitives;
 using Moq;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
@@ -874,46 +873,6 @@ public sealed class ClinicApplicationTests
     }
 
     [Fact]
-    public async Task PatientsController_rejects_duplicated_idempotency_key_header_with_domain_error()
-    {
-        var clinicService = new Mock<IClinicApplicationService>();
-        var privacy = new PatientPrivacyService(
-            clinicService.Object,
-            new Mock<IPatientPrivacyRepository>().Object,
-            new Mock<IPatientContactPreferencesPort>().Object,
-            new FixedClock(),
-            new AgendaAccessContext(),
-            new Mock<ISalesRepository>().Object,
-            new Mock<ISessionPacksRepository>().Object
-        );
-        var controller = new PatientsController(clinicService.Object, clinicService.Object, privacy, context)
-        {
-            ControllerContext = new ControllerContext
-            {
-                HttpContext = new DefaultHttpContext
-                {
-                    User = new ClaimsPrincipal(
-                        new ClaimsIdentity([new Claim(ClaimTypes.Role, "Admin")], "test")
-                    ),
-                },
-            },
-        };
-        controller.Request.Headers["Idempotency-Key"] = new StringValues(["first-key", "second-key"]);
-        var request = new CreateClinicalRecord(
-            null,
-            Guid.NewGuid(),
-            ClinicalRecordType.Evolution,
-            "Título",
-            "Notas"
-        );
-
-        var ex = await Assert.ThrowsAsync<DomainException>(() =>
-            controller.AddClinicalRecord(Guid.NewGuid(), request, default)
-        );
-        Assert.Contains("Idempotency-Key", ex.Message);
-    }
-
-    [Fact]
     public async Task PatientsController_passes_single_idempotency_key_header_and_rejects_whitespace()
     {
         var patientId = Guid.NewGuid();
@@ -971,13 +930,11 @@ public sealed class ClinicApplicationTests
             },
         };
 
-        controller.Request.Headers["Idempotency-Key"] = "single-key";
-        var created = await controller.AddClinicalRecord(patientId, request, default);
+        var created = await controller.AddClinicalRecord(patientId, request, "single-key", default);
         Assert.IsType<CreatedResult>(created.Result);
 
-        controller.Request.Headers["Idempotency-Key"] = "   ";
         await Assert.ThrowsAsync<DomainException>(() =>
-            controller.AddClinicalRecord(patientId, request, default)
+            controller.AddClinicalRecord(patientId, request, "   ", default)
         );
     }
 
