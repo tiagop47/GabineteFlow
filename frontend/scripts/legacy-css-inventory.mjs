@@ -15,7 +15,31 @@ import ts from 'typescript';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const args = process.argv.slice(2);
 const revision = args.find((arg) => !arg.startsWith('--'));
-const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+const fixedPathDirs =
+  process.platform === 'win32'
+    ? [
+        'C:\\Program Files\\Git\\cmd',
+        'C:\\Program Files (x86)\\Git\\cmd',
+        ...(process.env['LOCALAPPDATA']
+          ? [`${process.env['LOCALAPPDATA']}\\Programs\\Git\\cmd`]
+          : []),
+        'C:\\ProgramData\\chocolatey\\bin',
+        'C:\\Windows\\System32',
+      ]
+    : [
+        '/usr/local/bin',
+        '/usr/bin',
+        '/bin',
+        '/opt/homebrew/bin',
+        '/usr/local/sbin',
+        '/usr/sbin',
+        '/sbin',
+      ];
+const gitEnv = {
+  ...process.env,
+  PATH: fixedPathDirs.join(process.platform === 'win32' ? ';' : ':'),
+};
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', env: gitEnv });
 const read = (file) =>
   revision
     ? git('show', `${revision}:${file}`)

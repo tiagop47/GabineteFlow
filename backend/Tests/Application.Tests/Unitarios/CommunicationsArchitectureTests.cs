@@ -12,7 +12,7 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 
 // The communications module (email, SMS, marketing) is one bounded context: it depends only on the shared domain,
 // exposes a small public surface and nothing about sending lives anywhere else.
-public sealed class CommunicationsArchitectureTests
+public sealed partial class CommunicationsArchitectureTests
 {
     private static readonly Assembly Module = typeof(CommunicationsModule).Assembly;
 
@@ -69,12 +69,13 @@ public sealed class CommunicationsArchitectureTests
         nameof(UpdatePatientCommunicationPreferences),
     ];
 
-    private static readonly Regex CommunicationsConcepts = new(
+    [GeneratedRegex(
         "Usendit|Resend|Outbox|SmsCredit|SmsWallet|SmsLedger|MessageTemplate|CommunicationSettings|"
             + "CommunicationReservation|RecipientGuard|RecipientCooldown|DeliveryGate|CommunicationPreferences|"
             + "ExternalCommunicationSafety|ExternalHttpSafety|NotificationInterceptor",
         RegexOptions.IgnoreCase
-    );
+    )]
+    private static partial Regex CommunicationsConcepts();
 
     private static IEnumerable<Assembly> ApplicationAssemblies()
     {
@@ -136,7 +137,7 @@ public sealed class CommunicationsArchitectureTests
                 !type.Assembly.GetName().Name!.StartsWith("GabineteFlow.Admin", StringComparison.Ordinal)
             )
             .Where(type =>
-                type.Namespace == "GabineteFlow.Communications" || CommunicationsConcepts.IsMatch(type.Name)
+                type.Namespace == "GabineteFlow.Communications" || CommunicationsConcepts().IsMatch(type.Name)
             )
             .Select(type => $"{type.Assembly.GetName().Name}: {type.FullName}")
             .ToArray();

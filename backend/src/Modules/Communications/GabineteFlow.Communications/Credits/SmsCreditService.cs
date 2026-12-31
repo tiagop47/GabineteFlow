@@ -23,10 +23,7 @@ internal sealed class SmsCreditService(NpgsqlDataSource dataSource, TimeProvider
         CancellationToken ct
     )
     {
-        if (credits <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(credits));
-        }
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(credits);
 
         return await InTransactionAsync(
             async (connection, tx) =>

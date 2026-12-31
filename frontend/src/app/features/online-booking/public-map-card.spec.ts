@@ -78,4 +78,16 @@ describe('PublicMapCard', () => {
     fixture.detectChanges();
     expect(el.querySelector('iframe')).toBeNull();
   });
+
+  it('omite a ligação de direções quando mapUrl não é uma origem http(s) válida', () => {
+    const fixture = TestBed.createComponent(PublicMapCard);
+    fixture.componentRef.setInput('clinicName', 'Espaço Central');
+    fixture.componentRef.setInput('address', 'Avenida Principal, 10');
+    fixture.componentRef.setInput('mapUrl', 'javascript:alert(1)');
+    fixture.detectChanges();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('a[target="_blank"]')).toBeNull();
+    expect(el.textContent).toContain('Avenida Principal, 10');
+  });
 });

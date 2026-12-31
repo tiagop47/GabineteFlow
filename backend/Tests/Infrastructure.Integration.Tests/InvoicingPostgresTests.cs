@@ -144,7 +144,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             .SingleAsync(x => x.ClinicId == fixture.ClinicId && x.SourceId == source && x.Action == action);
     }
 
-    private async Task<bool> TickAsync(CancellationToken ct = default, string? connection = null)
+    private async Task<bool> TickAsync(string? connection = null, CancellationToken ct = default)
     {
         await using var db = AppDb(connection);
         return await Processor(db).ProcessOneAsync(ct);
@@ -208,7 +208,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         {
             await entered.Task.WaitAsync(BarrierTimeout);
             using var timeout = new CancellationTokenSource(BarrierTimeout);
-            Assert.False(await TickAsync(timeout.Token));
+            Assert.False(await TickAsync(ct: timeout.Token));
         }
         finally
         {
@@ -256,7 +256,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
 
             return null;
         };
-        var first = TickAsync(abandoned.Token);
+        var first = TickAsync(ct: abandoned.Token);
         try
         {
             await entered.Task.WaitAsync(BarrierTimeout);

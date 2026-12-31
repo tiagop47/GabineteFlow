@@ -3,11 +3,20 @@ import { ErrorHandler, Injectable, inject, signal } from '@angular/core';
 import { isPublicPageRoute } from './public-route';
 import { isTechnicalId } from './technical-ids';
 
+let errorIdCounter = 0;
+
 function createErrorId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
-  return `err-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(8);
+    crypto.getRandomValues(bytes);
+    const suffix = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    return `err-${Date.now().toString(36)}-${suffix}`;
+  }
+  errorIdCounter += 1;
+  return `err-${Date.now().toString(36)}-${errorIdCounter.toString(36)}`;
 }
 
 function extractTechnicalMetadata(error: unknown): { status?: number; traceId?: string } {

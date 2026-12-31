@@ -23,27 +23,22 @@ public sealed class PublicWaitlistOfferController(IPublicWaitlistOfferService se
     [HttpPost("claim")]
     public async Task<ActionResult<PublicWaitlistOfferActionResponse>> Claim(
         string token,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        return Result(await service.ClaimAsync(token, Request.Headers["Idempotency-Key"].ToString(), ct));
+        return Result(await service.ClaimAsync(token, key, ct));
     }
 
     [HttpPost("decline")]
     public async Task<ActionResult<PublicWaitlistOfferActionResponse>> Decline(
         string token,
         [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] DeclineWaitlistOfferRequest? request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        return Result(
-            await service.DeclineAsync(
-                token,
-                request?.RemoveFromWaitlist ?? false,
-                Request.Headers["Idempotency-Key"].ToString(),
-                ct
-            )
-        );
+        return Result(await service.DeclineAsync(token, request?.RemoveFromWaitlist ?? false, key, ct));
     }
 
     private OkObjectResult Result(PublicWaitlistOfferActionResult result)

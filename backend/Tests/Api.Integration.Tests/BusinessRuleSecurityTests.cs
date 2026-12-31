@@ -25,6 +25,8 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
 
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
+
     public Task InitializeAsync()
     {
         return fixture.InitializeAsync();
@@ -232,10 +234,7 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
         using var before = await employee.GetAsync($"/api/patients/{resources.Patient}/clinical-records");
         Assert.Equal(HttpStatusCode.Forbidden, before.StatusCode);
         var forgedRequest = JsonSerializer
-            .SerializeToNode(
-                Booking(resources, first.Practitioner),
-                new JsonSerializerOptions(JsonSerializerDefaults.Web)
-            )!
+            .SerializeToNode(Booking(resources, first.Practitioner), WebJsonOptions)!
             .AsObject();
         forgedRequest["clinicalAccessAuthorized"] = true;
         using var forged = await Send(

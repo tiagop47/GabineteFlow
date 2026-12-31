@@ -289,7 +289,7 @@ public sealed partial class AppointmentRepository
     // team membership is shared, staff availability is checked in one batched candidate load.
     private async Task ValidateSeriesAsync(
         ClinicContext context,
-        IReadOnlyList<Appointment> appointments,
+        Appointment[] appointments,
         StaffMember? staff,
         CancellationToken ct
     )

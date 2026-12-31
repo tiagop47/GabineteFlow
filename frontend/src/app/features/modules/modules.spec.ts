@@ -190,8 +190,9 @@ describe('Módulos da organização', () => {
   it('cancela o pedido ao destruir a página', async () => {
     const fixture = TestBed.createComponent(Modules);
     fixture.detectChanges();
-    TestBed.inject(HttpTestingController).expectOne('/api/modules');
+    const pending = TestBed.inject(HttpTestingController).expectOne('/api/modules');
     fixture.destroy();
+    expect(pending.cancelled).toBe(true);
     TestBed.inject(HttpTestingController).expectNone('/api/modules');
   });
 

@@ -182,9 +182,14 @@ internal sealed class OnlineBookingPortalStore(
                 && appointment.Patient.Active
                 && !appointment.Patient.IsAnonymized
                 && appointment.Patient.Email != null
-                && appointment.Patient.Email.Trim().ToLower() == verifiedEmail
             )
-            .Select(appointment => appointment.PatientId)
+            .Select(appointment => new
+            {
+                appointment.PatientId,
+                NormalizedEmail = appointment.Patient.Email!.Trim().ToLower(),
+            })
+            .Where(candidate => candidate.NormalizedEmail == verifiedEmail)
+            .Select(candidate => candidate.PatientId)
             .Distinct()
             .ToListAsync(ct);
         if (patientIds.Count == 0)

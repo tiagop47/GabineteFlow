@@ -132,6 +132,13 @@ function New-DisposableCertificate([string]$PfxPath, [string]$Password) {
     }
 }
 
+function New-E2EPassword([string]$Prefix) {
+    $bytes = New-Object byte[] 18
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    return "$Prefix-$([BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant())-Aa9"
+}
+
 function Wait-HttpLive([string]$Url, [System.Diagnostics.Process]$Process, [string]$Name, [string]$OutLog, [string]$ErrLog) {
     for ($attempt = 0; $attempt -lt 60; $attempt++) {
         $Process.Refresh()
@@ -266,7 +273,7 @@ try {
 
     Write-Host '4/6 A provisionar empresa e lider pelo caminho oficial do Admin...'
     $adminUser = 'e2e-admin'
-    $adminPassword = 'GfAdmin!' + [Guid]::NewGuid().ToString('N').Substring(0, 12) + '357A'
+    $adminPassword = New-E2EPassword 'GfAdmin'
     $hashLines = $adminPassword | & dotnet $adminDll --hash-admin-password
     if ($LASTEXITCODE -ne 0) {
         throw 'Falhou a geracao de hash da password do administrador.'
@@ -305,7 +312,7 @@ try {
     Wait-HttpLive -Url $apiUrl -Process $apiProcess -Name 'GabineteFlow.Api' -OutLog $apiOut -ErrLog $apiErr
 
     $leaderUser = 'lider.e2e'
-    $leaderPassword = 'GfLeader!' + [Guid]::NewGuid().ToString('N').Substring(0, 12) + '482A'
+    $leaderPassword = New-E2EPassword 'GfLeader'
     $env:GF_E2E_ADMIN_URL = $adminUrl
     $env:GF_E2E_ADMIN_USER = $adminUser
     $env:GF_E2E_ADMIN_PASSWORD = $adminPassword

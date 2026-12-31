@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
 const fs = require("node:fs");
 const { chromium } = require("../../../frontend/node_modules/playwright");
 
@@ -40,6 +41,10 @@ function expectStatus(response, status, label) {
   );
   console.log(`OK    ${label}`);
   return response;
+}
+
+function disposablePassword(label) {
+  return `${label}${randomBytes(12).toString("hex")}A9`;
 }
 
 async function login(page, username, password) {
@@ -86,7 +91,7 @@ async function login(page, username, password) {
       );
       console.log("OK    painel nao responde pelo dominio publico");
       expectStatus(
-        await login(page, "admin", "DisposableAdmin123!"),
+        await login(page, "admin", disposablePassword("Inexistente")),
         401,
         "nao existe conta admin de gabinete unico",
       );
@@ -111,7 +116,7 @@ async function login(page, username, password) {
       assert.equal(blocked.json?.code, "password_change_required");
       console.log("OK    lider obrigado a mudar a password");
 
-      const leaderPassword = "LiderNovoPassword123";
+      const leaderPassword = disposablePassword("Lider");
       expectStatus(
         await api(page, "POST", "/api/auth/change-password", {
           currentPassword: temporary,
@@ -144,6 +149,7 @@ async function login(page, username, password) {
       ).json;
       assert.equal(me.clinicId, sede);
 
+      const memberPassword = disposablePassword("Funcionario");
       const member = expectStatus(
         await api(
           page,
@@ -152,7 +158,7 @@ async function login(page, username, password) {
           {
             name: "Funcionaria Ensaio",
             username: "funcionaria.ensaio",
-            password: "FuncionariaInicial123",
+            password: memberPassword,
             establishmentId: sede,
             transferBufferMinutes: 0,
           },
@@ -219,23 +225,24 @@ async function login(page, username, password) {
 
       const staff = await session();
       expectStatus(
-        await login(staff.page, "funcionaria.ensaio", "FuncionariaInicial123"),
+        await login(staff.page, "funcionaria.ensaio", memberPassword),
         204,
         "funcionario entra",
       );
+      const memberNewPassword = disposablePassword("FuncionarioAlterada");
       const changed = await api(
         staff.page,
         "POST",
         "/api/auth/change-password",
         {
-          currentPassword: "FuncionariaInicial123",
-          newPassword: "FuncionariaAlterada456",
+          currentPassword: memberPassword,
+          newPassword: memberNewPassword,
         },
       );
       expectStatus(changed, 204, "funcionario muda a password");
       await api(staff.page, "POST", "/api/auth/logout");
       expectStatus(
-        await login(staff.page, "funcionaria.ensaio", "FuncionariaAlterada456"),
+        await login(staff.page, "funcionaria.ensaio", memberNewPassword),
         204,
         "funcionario entra com a nova password",
       );

@@ -1001,6 +1001,7 @@ describe('Equipa e Gabinetes da organização', () => {
 
   it('distingue equipa vazia de pesquisa sem resultados', async () => {
     const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
     const instance = fixture.componentInstance;
     await instance['load']();
     fixture.detectChanges();
@@ -1304,6 +1305,7 @@ describe('Equipa e Gabinetes da organização', () => {
 
   it('oferece ação no estado vazio de funcionários', async () => {
     const fixture = TestBed.createComponent(Team);
+    fixture.detectChanges();
     const instance = fixture.componentInstance;
     await instance['load']();
     fixture.detectChanges();

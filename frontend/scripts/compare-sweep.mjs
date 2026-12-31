@@ -38,5 +38,5 @@ for (const file of readdirSync(join(root, before)).filter((f) => f.endsWith('.pn
     height: `${a.height} → ${b.height}`,
   });
 }
-rows.sort((x, y) => parseFloat(y.changed) - parseFloat(x.changed));
+rows.sort((x, y) => Number.parseFloat(y.changed) - Number.parseFloat(x.changed));
 for (const r of rows) console.log(`${r.changed.padStart(8)}  ${r.height.padEnd(14)}  ${r.file}`);

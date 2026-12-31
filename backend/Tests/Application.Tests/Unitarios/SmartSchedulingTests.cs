@@ -19,6 +19,8 @@ public sealed class SmartSchedulingTests
     private readonly Guid practitioner = Guid.NewGuid();
     private readonly DateTimeOffset now = new(2026, 10, 18, 8, 0, 0, TimeSpan.Zero);
 
+    private static readonly string[] ExpectedOfferStatuses = ["Pending", "Cancelled", "Expired"];
+
     [Fact]
     public void Missing_license_blocks_matching_before_reading_candidates()
     {
@@ -281,7 +283,7 @@ public sealed class SmartSchedulingTests
             .Setup(x => x.ListOffersAsync(clinic, null, default, false))
             .ReturnsAsync(new[] { current, cancelled, elapsed });
         var offers = await app.ListOffersAsync(clinic, null, default);
-        Assert.Equal(new[] { "Pending", "Cancelled", "Expired" }, offers.Select(o => o.Status));
+        Assert.Equal(ExpectedOfferStatuses, offers.Select(o => o.Status));
         var token = Assert.IsType<string>(offers[0].PublicToken);
         Assert.True(
             WaitlistOfferToken.TryValidate(token, WaitlistOfferToken.DeriveKey(new byte[32]), out var payload)

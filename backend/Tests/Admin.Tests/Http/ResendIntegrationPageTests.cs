@@ -49,7 +49,10 @@ public sealed class ResendIntegrationPageTests(AdminApiFixture factory) : IClass
         fields["ResendBaseUrl"] = "https://example.invalid/api/webhooks/resend";
         var invalid = await SaveAsync(client, csrf, fields, "SaveResend");
         Assert.Contains("Não foi possível guardar a conta Resend.", invalid);
-        Assert.Contains("role=\"alert\" tabindex=\"-1\" autofocus=\"autofocus\"", invalid);
+        Assert.Contains("role=\"alert\" tabindex=\"-1\"", invalid);
+        Assert.Contains("data-focus-page-error=\"true\"", invalid);
+        Assert.Contains("pageError.focus()", invalid);
+        Assert.DoesNotContain("autofocus", invalid);
         Assert.Contains(warning, invalid);
         Assert.DoesNotContain(secret, invalid);
 

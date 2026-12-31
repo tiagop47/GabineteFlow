@@ -5,6 +5,7 @@ import {
   computed,
   effect,
   inject,
+  OnInit,
   signal,
   untracked,
   viewChild,
@@ -57,7 +58,7 @@ function accessDenied(error: unknown): boolean {
   styleUrls: ['./reports.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class Reports {
+export class Reports implements OnInit {
   private readonly api = inject(ClinicApi);
   private readonly cashState = inject(CashState);
   private readonly destroyRef = inject(DestroyRef);
@@ -131,6 +132,9 @@ export class Reports {
         });
       }
     });
+  }
+
+  ngOnInit(): void {
     void this.loadCashClosure();
   }
 

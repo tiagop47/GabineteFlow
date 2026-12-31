@@ -456,6 +456,7 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
     const post = http.expectOne('/api/communications/templates');
     post.flush({ ...template, id: 't-new', name: 'Novo', body: 'Olá', version: 1 });
     await Promise.all([firstSave, secondSave]);
+    expect(http.match({ method: 'POST', url: '/api/communications/templates' })).toHaveLength(0);
 
     ui.fill({ smsEnabled: true, smsSender: 'ClinicaSol' }, true);
     const firstSettings = ui.save(true);
@@ -463,6 +464,7 @@ describe('Comunicações: proteção contra submissão dupla e recuperação de 
     const put = http.expectOne('/api/communications/settings');
     put.flush({ ...settings, saved: true, smsEnabled: true, smsSender: 'ClinicaSol', version: 1 });
     await Promise.all([firstSettings, secondSettings]);
+    expect(http.match({ method: 'PUT', url: '/api/communications/settings' })).toHaveLength(0);
     http.verify();
   });
 
