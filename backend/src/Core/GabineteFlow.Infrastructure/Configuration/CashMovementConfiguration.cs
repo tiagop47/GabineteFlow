@@ -35,6 +35,13 @@ public sealed class CashMovementConfiguration : IEntityTypeConfiguration<CashMov
             .HasForeignKey(x => new { x.ClinicId, x.SaleId })
             .HasPrincipalKey(x => new { x.ClinicId, x.Id })
             .OnDelete(DeleteBehavior.Restrict);
+        builder
+            .HasOne<GiftVoucher>()
+            .WithMany()
+            .HasForeignKey(x => new { x.ClinicId, x.GiftVoucherId })
+            .HasPrincipalKey(x => new { x.ClinicId, x.Id })
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(x => new { x.ClinicId, x.GiftVoucherId });
         builder.ToTable(t =>
         {
             t.HasCheckConstraint(

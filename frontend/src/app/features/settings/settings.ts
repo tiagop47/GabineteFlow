@@ -22,6 +22,7 @@ import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { UI_PRIMITIVES } from '../../shared/ui/primitives';
 import { ToastService } from '../../shared/ui/toast';
+import { nextRovingTabIndex } from '../../shared/tab-keyboard';
 import { SettingsServicesSection } from './settings-services-section';
 import { SettingsCatalogTypesSection } from './settings-catalog-types-section';
 import { SettingsPractitionersSection } from './settings-practitioners-section';
@@ -263,24 +264,8 @@ export class Settings {
 
   protected onTabKeydown(event: KeyboardEvent, currentIndex: number): void {
     const tabs = this.settingsTabs();
-    let nextIndex: number;
-    switch (event.key) {
-      case 'ArrowRight':
-        nextIndex = (currentIndex + 1) % tabs.length;
-        break;
-      case 'ArrowLeft':
-        nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
-        break;
-      case 'Home':
-        nextIndex = 0;
-        break;
-      case 'End':
-        nextIndex = tabs.length - 1;
-        break;
-      default:
-        return;
-    }
-    event.preventDefault();
+    const nextIndex = nextRovingTabIndex(event, tabs.length, currentIndex);
+    if (nextIndex === null) return;
     const nextTab = tabs[nextIndex]?.id ?? DEFAULT_SETTINGS_TAB;
     this.selectTab(nextTab, true);
   }
@@ -322,7 +307,7 @@ export class Settings {
   private revealTab(tab: SettingsTab): void {
     document
       .getElementById(`settings-tab-${tab}`)
-      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }
 
   private setSectionError(

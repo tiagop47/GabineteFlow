@@ -19,13 +19,6 @@ public sealed class CashRegisterApplicationService(
     private const string CashClosureAlreadyClosed =
         "O fecho deste dia já foi registado. Para o corrigir, um administrador tem de o reabrir.";
 
-    public CashRegisterApplicationService(
-        IClinicRepository store,
-        IXdIntegrationService xd,
-        TimeProvider clock
-    )
-        : this(store, store, store, xd, clock) { }
-
     public async Task<CashMovementView> AddCashMovementAsync(
         ClinicContext context,
         CreateCashMovement request,
@@ -141,7 +134,7 @@ public sealed class CashRegisterApplicationService(
                 - summary
                     .Movements.Where(x =>
                         x.Type == CashMovementType.Expense
-                        && x.SaleId is not null
+                        && (x.SaleId is not null || x.GiftVoucherId is not null)
                         && x.FiscalChannel == FiscalChannel.Xd
                     )
                     .Sum(x => x.Amount)

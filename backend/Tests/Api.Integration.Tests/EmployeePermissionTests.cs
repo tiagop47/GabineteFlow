@@ -1,5 +1,7 @@
+using System.Reflection;
 using System.Security.Claims;
 using GabineteFlow.Api;
+using GabineteFlow.Api.Controllers;
 using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Scheduling.Abstractions;
@@ -37,10 +39,11 @@ public sealed class EmployeePermissionTests
         var descriptor = new ControllerActionDescriptor
         {
             ControllerName = "Appointments",
+            ControllerTypeInfo = typeof(AppointmentsController).GetTypeInfo(),
             ActionName = "NewSensitiveExport",
             MethodInfo = typeof(EmployeePermissionTests).GetMethod(
                 nameof(NewSensitiveExport),
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance
+                BindingFlags.NonPublic | BindingFlags.Static
             )!,
         };
         var context = new ActionExecutingContext(
@@ -62,7 +65,7 @@ public sealed class EmployeePermissionTests
         Assert.IsType<ForbidResult>(context.Result);
     }
 
-    private void NewSensitiveExport() { }
+    private static void NewSensitiveExport() { }
 
     [Theory]
     [InlineData("Production", false)]

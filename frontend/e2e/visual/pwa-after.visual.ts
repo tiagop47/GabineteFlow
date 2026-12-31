@@ -50,7 +50,10 @@ test('captura depois', async () => {
       '--disable-sync',
       `--app=${BASE}/hoje`,
     ],
-    { stdio: 'ignore' },
+    {
+      stdio: 'ignore',
+      env: { ...process.env, PATH: `${process.env['SystemRoot'] ?? 'C:\\Windows'}\\System32` },
+    },
   );
   let browser: Browser | undefined;
   try {

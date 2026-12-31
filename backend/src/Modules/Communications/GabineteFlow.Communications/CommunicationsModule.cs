@@ -210,12 +210,25 @@ public static class CommunicationsModule
             sp.GetService<IEmailAccountSource>(),
             sp.GetService<Microsoft.Extensions.Logging.ILogger<ResendEmailGateway>>()
         ));
+        services.AddSingleton<IWaitlistOfferEmailDelivery>(sp => new WaitlistOfferEmailDelivery(
+            sp.GetRequiredService<IDeliveryGate>(),
+            sp.GetRequiredService<ISendSafeguards>(),
+            sp.GetRequiredService<IEmailGateway>(),
+            configuration,
+            sp.GetService<SmsAccountConfiguration>(),
+            sp.GetService<IEmailAccountSource>(),
+            sp.GetService<Microsoft.Extensions.Logging.ILogger<WaitlistOfferEmailDelivery>>(),
+            // ICommunicationsLicensing is scoped and resolved inside the delivery scope.
+            licensing: null,
+            scopeFactory: sp.GetRequiredService<IServiceScopeFactory>()
+        ));
         services.AddSingleton<IPatientPortalLinkDelivery>(sp => new PatientPortalLinkDelivery(
             sp.GetRequiredService<IDeliveryGate>(),
             new SendSafeguards(
                 sp.GetRequiredKeyedService<NpgsqlDataSource>(LedgerConnection),
-                new PortalEmailBudget(sp.GetRequiredService<SmsAccountConfiguration>()),
-                sp.GetRequiredService<TimeProvider>()
+                sp.GetRequiredService<SmsAccountConfiguration>(),
+                sp.GetRequiredService<TimeProvider>(),
+                usePortalEmailBudget: true
             ),
             sp.GetRequiredService<IEmailGateway>(),
             configuration,

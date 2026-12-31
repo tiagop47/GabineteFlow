@@ -113,7 +113,8 @@
         <p class="text-sm text-zinc-600">Autorize esta chave em cada destino (ficheiro
           <code>~/.ssh/authorized_keys</code> do utilizador indicado). É gerada na VPS e a parte privada nunca sai de
           lá.</p>
-        <textarea readonly rows="3" class="@input font-mono text-xs bg-zinc-50">@agentKey</textarea>
+        <textarea readonly rows="3" aria-label="Chave pública SSH do servidor de backup"
+                  class="@input font-mono text-xs bg-zinc-50">@agentKey</textarea>
         <div class="flex justify-end">
           <button type="button" data-copy="@agentKey" aria-label="Copiar chave SSH do servidor de backup"
                   class="px-2 py-1 rounded border border-zinc-300 bg-white text-xs font-mono text-zinc-700 hover:bg-zinc-100">

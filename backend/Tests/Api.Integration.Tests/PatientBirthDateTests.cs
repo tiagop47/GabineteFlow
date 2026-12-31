@@ -108,7 +108,7 @@ public sealed class PatientBirthDateTests(PostgresFixture fixture) : IClassFixtu
         // 2026-12-29T00:30Z já é 2026-12-29 em Lisboa mas ainda 2026-12-28 nos Açores: um doente
         // criado em Lisboa pode ser aberto nos Açores sem que a data inalterada falhe a validação.
         var fixedNow = new DateTimeOffset(2026, 12, 29, 0, 30, 0, TimeSpan.Zero);
-        var world = await CreateSharedWorld();
+        var world = await CreateSharedWorld(fixedNow);
         await using var host = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Development");
@@ -170,9 +170,8 @@ public sealed class PatientBirthDateTests(PostgresFixture fixture) : IClassFixtu
         Assert.Equal(HttpStatusCode.BadRequest, future.StatusCode);
     }
 
-    private async Task<(Guid Lisbon, Guid Azores)> CreateSharedWorld()
+    private async Task<(Guid Lisbon, Guid Azores)> CreateSharedWorld(DateTimeOffset now)
     {
-        var now = DateTimeOffset.UtcNow;
         var organization = new Organization(Guid.NewGuid(), "Shared organization", null, null, now);
         var lisbon = Guid.NewGuid();
         var azores = Guid.NewGuid();
@@ -253,7 +252,7 @@ public sealed class PatientBirthDateTests(PostgresFixture fixture) : IClassFixtu
             );
     }
 
-    private async Task SetTimeZone(HttpClient client, string timeZone)
+    private static async Task SetTimeZone(HttpClient client, string timeZone)
     {
         var current = (await client.GetFromJsonAsync<WorkspaceView>("/api/workspace"))!;
         var response = await Send(

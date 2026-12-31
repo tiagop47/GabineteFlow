@@ -43,6 +43,7 @@ id_rsa*
 **/.angular/
 frontend/dist/
 frontend/test-results/
+frontend/coverage/
 frontend/playwright-report/
 backend/src/Hosts/GabineteFlow.Api/wwwroot/
 .e2e-config.json
@@ -64,6 +65,7 @@ venv/
 .work/
 **/.work/
 .local/
+**/.sonarqube/
 .releases/
 .publish.lock
 **/.local/
@@ -86,6 +88,7 @@ deploy/vps/.install.lock
 !.vscode/settings.json
 !.vscode/tasks.json
 !.vscode/launch.json
+!.vscode/extensions.json
 .idea/
 .claude/
 *.sln.DotSettings.user

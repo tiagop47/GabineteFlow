@@ -11,6 +11,7 @@ credentials_hint() {
     [[ -f $panel_credentials ]] || return 0
     printf 'Para consultar a conta inicial do painel Admin: sudo cat %s\n' "$panel_credentials" >&2
 }
+new_panel_password() { printf 'Gf!%sA9' "$(openssl rand -hex 20)"; }
 trap 'printf "A instalacao falhou na linha %s. Corrija o erro e execute novamente; os dados foram conservados.\n" "$LINENO" >&2; credentials_hint' ERR
 
 test_mode=false
@@ -120,7 +121,7 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; t
     apt-get update
     apt-get install -y ca-certificates curl openssl cron
     install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
+    curl -fsSL --proto '=https' --proto-redir '=https' "https://download.docker.com/linux/$ID/gpg" -o /etc/apt/keyrings/docker.asc
     chmod a+r /etc/apt/keyrings/docker.asc
     cat > /etc/apt/sources.list.d/docker.sources <<EOF
 Types: deb
@@ -172,7 +173,7 @@ mkdir -p secrets .local/backups
 chmod 700 secrets .local .local/backups
 # The .env, which goes into backups, only ever holds the hash. This file keeps the password findable after a failure.
 if [[ -z ${PLATFORM_ADMIN_PASSWORD_HASH:-} && ! -f $panel_credentials ]]; then
-    [[ -n ${admin_password:-} ]] || admin_password="Gf!$(openssl rand -hex 20)A9"
+    [[ -n ${admin_password:-} ]] || admin_password=$(new_panel_password)
     printf 'Utilizador: %s\nPassword: %s\n' "$PLATFORM_ADMIN_USERNAME" "$admin_password" > "$panel_credentials"
 fi
 if [[ ! -f secrets/data-protection.pfx ]]; then

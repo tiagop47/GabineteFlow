@@ -4,6 +4,7 @@ import {
   computed,
   ElementRef,
   inject,
+  OnInit,
   signal,
   viewChild,
 } from '@angular/core';
@@ -21,7 +22,7 @@ import { UiAlert, UiBadge, UiButton, UiEmptyState, UiSkeleton } from '../../shar
   styleUrl: './establishments.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class Establishments {
+export class Establishments implements OnInit {
   private readonly auth = inject(Auth);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
@@ -36,6 +37,7 @@ export class Establishments {
   protected readonly error = signal('');
   /** Re-runs exactly the operation that failed, never a different one. */
   private recovery: (() => Promise<void>) | null = null;
+  private skipInitialLoad = false;
   protected readonly supportEmail = signal('suporte@gabineteflow.pt');
   protected readonly defaultEstablishmentId = computed(() => this.session.defaultEstablishmentId());
   protected readonly heading = viewChild<ElementRef<HTMLHeadingElement>>('heading');
@@ -45,11 +47,18 @@ export class Establishments {
   });
 
   constructor() {
-    if (this.redirectIfLocked()) return;
+    if (this.redirectIfLocked()) {
+      this.skipInitialLoad = true;
+      return;
+    }
     // This page is outside the operational shell: switching destroys the previous views.
     this.auth.clearContext();
-    void this.load();
   }
+
+  ngOnInit(): void {
+    if (!this.skipInitialLoad) void this.load();
+  }
+
   private redirectIfLocked(): boolean {
     if (!readScreenLockReturn()) return false;
     void this.router.navigateByUrl('/bloqueado', { replaceUrl: true });

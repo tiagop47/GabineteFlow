@@ -41,19 +41,6 @@ internal sealed class OnlineBookingPortalStore(
         return patient.Id;
     }
 
-    public async Task DeactivatePatientAsync(Guid patient, CancellationToken ct)
-    {
-        db.ChangeTracker.Clear();
-        var entity = await db.Patients.SingleOrDefaultAsync(x => x.Id == patient, ct);
-        if (entity is null || !entity.Active)
-        {
-            return;
-        }
-
-        entity.Deactivate();
-        await db.SaveChangesAsync(ct);
-    }
-
     private static Expression<Func<Appointment, PortalBookingRequest>> AsPortalBookingRequest(
         DateTimeOffset now
     )
@@ -195,9 +182,14 @@ internal sealed class OnlineBookingPortalStore(
                 && appointment.Patient.Active
                 && !appointment.Patient.IsAnonymized
                 && appointment.Patient.Email != null
-                && appointment.Patient.Email.Trim().ToLower() == verifiedEmail
             )
-            .Select(appointment => appointment.PatientId)
+            .Select(appointment => new
+            {
+                appointment.PatientId,
+                NormalizedEmail = appointment.Patient.Email!.Trim().ToLower(),
+            })
+            .Where(candidate => candidate.NormalizedEmail == verifiedEmail)
+            .Select(candidate => candidate.PatientId)
             .Distinct()
             .ToListAsync(ct);
         if (patientIds.Count == 0)

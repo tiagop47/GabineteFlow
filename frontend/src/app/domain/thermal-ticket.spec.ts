@@ -103,6 +103,9 @@ describe('Talão com formato do gabinete', () => {
     expect(svg).not.toBeNull();
     expect(svg?.getAttribute('shape-rendering')).toBe('crispEdges');
     expect(svg?.getAttribute('aria-label')).toBe('QR Code para marcação online');
+    expect(svg?.getAttribute('viewBox')).toMatch(/^0 0 \d+ \d+$/);
+    expect(svg?.querySelector('rect')).not.toBeNull();
+    expect(svg?.querySelector('path')?.getAttribute('d')).toBeTruthy();
     expect(ticket.textContent).toContain('Faça a sua próxima marcação');
     expect(ticket.textContent).toContain('https://exemplo.pt/marcar/gabinete');
     expect(ticket.innerHTML).not.toContain('<script');

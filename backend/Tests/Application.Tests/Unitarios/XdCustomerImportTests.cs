@@ -4,6 +4,7 @@ using GabineteFlow.Application.Mappers;
 using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Services;
 using Moq;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
@@ -137,7 +138,37 @@ public sealed class XdCustomerImportTests
                 (references, _, _) => linked.AddRange(references)
             )
             .Returns(Task.CompletedTask);
-        service = new ClinicApplication(store.Object, xdLinks.Object, xd.Object, TimeProvider.System);
+        service = new ClinicApplication(
+            store.Object,
+            store.Object,
+            store.Object,
+            store.Object,
+            xdLinks.Object,
+            xd.Object,
+            TimeProvider.System,
+            modules: null,
+            new AppointmentApplication(store.Object, TimeProvider.System),
+            new CashRegisterApplicationService(
+                store.Object,
+                store.Object,
+                store.Object,
+                xd.Object,
+                TimeProvider.System
+            ),
+            new ClinicalRecordsApplicationService(
+                store.Object,
+                store.Object,
+                store.Object,
+                TimeProvider.System
+            ),
+            new XdCustomerSyncApplicationService(
+                store.Object,
+                xdLinks.Object,
+                xd.Object,
+                TimeProvider.System
+            ),
+            new ClinicCatalogApplicationService(store.Object)
+        );
     }
 
     private static XdCustomer Customer(int id, string? tax = null, string? phone = null)

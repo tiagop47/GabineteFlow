@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, effect, signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { firstValueFrom } from 'rxjs';
 import {
@@ -15,7 +15,7 @@ import {
   appointmentRange,
   groupPortalRequests,
   isActionableProposal,
-  isProposalActiveAt,
+  proposalClock,
   rebookableStatuses,
   statusBadge,
   uniqueIdByName,
@@ -37,9 +37,6 @@ export interface PortalRequestView {
   actionable: boolean;
   badge: ReturnType<typeof statusBadge>;
 }
-
-// setTimeout overflows above 2^31-1 ms; longer waits re-arm on each tick.
-const maxTimerDelay = 2_147_483_647;
 
 export interface PortalRequestsHooks {
   focusHeading(): void;
@@ -64,17 +61,16 @@ export class PortalRequestsState {
   readonly refreshingRequests = computed(
     () => this.loadingRequests() && this.currentPageRequests() !== null,
   );
+  // Bumped when a proposal deadline passes, so expiry is not left to incidental change detection.
+  private readonly clock = proposalClock(this.currentPageRequests);
   readonly groupedRequests = computed(() => {
     const result = this.currentPageRequests();
     if (!result) return { upcoming: [], past: [] };
-    return groupPortalRequests(result.items);
+    return groupPortalRequests(result.items, this.clock());
   });
-  // Bumped when a proposal deadline passes, so expiry is not left to incidental change detection.
-  private readonly clock = signal(0);
   /** Per-request actions and badge, recomputed when the list changes or a deadline passes. */
   readonly requestViews = computed<ReadonlyMap<string, PortalRequestView>>(() => {
-    this.clock();
-    const now = Date.now();
+    const now = this.clock();
     const views = new Map<string, PortalRequestView>();
     for (const item of this.currentPageRequests()?.items ?? []) {
       views.set(item.id, {
@@ -87,24 +83,6 @@ export class PortalRequestsState {
   readonly hasActionableProposal = computed(() => {
     const views = this.requestViews();
     return this.groupedRequests().upcoming.some((item) => views.get(item.id)?.actionable);
-  });
-  // Created in the container's injection context, so the timer dies with the component.
-  private readonly expiryTimer = effect((onCleanup) => {
-    this.clock();
-    const now = Date.now();
-    let next = Infinity;
-    for (const item of this.currentPageRequests()?.items ?? []) {
-      if (item.status !== 'Proposed' || !isProposalActiveAt(item, now)) continue;
-      // Inactive once the deadline is reached or the proposed start is in the past.
-      const expiresAt = item.proposalExpiresAt ? Date.parse(item.proposalExpiresAt) : Infinity;
-      next = Math.min(next, expiresAt, Date.parse(item.proposedStartsAt!) + 1);
-    }
-    if (!Number.isFinite(next)) return;
-    const handle = setTimeout(
-      () => this.clock.update((tick) => tick + 1),
-      Math.min(Math.max(0, next - now), maxTimerDelay),
-    );
-    onCleanup(() => clearTimeout(handle));
   });
   readonly calendarActionsById = computed<ReadonlyMap<string, CalendarActionMeta>>(() => {
     const result = this.currentPageRequests();

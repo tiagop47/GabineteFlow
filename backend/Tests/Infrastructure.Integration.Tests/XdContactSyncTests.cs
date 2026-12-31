@@ -4,6 +4,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
@@ -39,16 +40,33 @@ public sealed class XdContactSyncTests(PostgresFixture fixture) : IClassFixture<
         var xd = new Mock<IXdIntegrationService>();
         xd.SetupGet(x => x.ConnectionId).Returns(connection);
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(true, true, writing));
+        var workspace = services.GetRequiredService<IWorkspaceCatalogRepository>();
+        var xdLinks = services.GetRequiredService<IXdCustomerLinkRepository>();
         var world = new World
         {
             Scope = scope,
             Context = new ClinicContext(fixture.ClinicId, "xd-contact-test"),
             Xd = xd,
             App = new ClinicApplication(
-                services.GetRequiredService<IClinicRepository>(),
-                services.GetRequiredService<IXdCustomerLinkRepository>(),
+                workspace,
+                services.GetRequiredService<IPatientRepository>(),
+                services.GetRequiredService<IAppointmentRepository>(),
+                services.GetRequiredService<ICashRegisterRepository>(),
+                xdLinks,
                 xd.Object,
-                TimeProvider.System
+                TimeProvider.System,
+                modules: null,
+                services.GetRequiredService<IAppointmentApplication>(),
+                new CashRegisterApplicationService(
+                    services.GetRequiredService<ICashRegisterRepository>(),
+                    workspace,
+                    services.GetRequiredService<IReportsRepository>(),
+                    xd.Object,
+                    TimeProvider.System
+                ),
+                services.GetRequiredService<ClinicalRecordsApplicationService>(),
+                new XdCustomerSyncApplicationService(workspace, xdLinks, xd.Object, TimeProvider.System),
+                services.GetRequiredService<ClinicCatalogApplicationService>()
             ),
             Db = services.GetRequiredService<ApplicationDbContext>(),
             Connection = connection,

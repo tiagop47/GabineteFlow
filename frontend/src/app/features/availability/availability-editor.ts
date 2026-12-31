@@ -39,6 +39,8 @@ type PendingUndo =
   | { kind: 'window'; index: number; row: WindowRow; message: string }
   | { kind: 'closedDate'; date: string; message: string };
 
+const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 @Component({
   selector: 'gf-availability-editor',
   imports: [FormsModule, Dialog, ErrorReference, UiAlert, UiButton, UiField, UiSkeleton],
@@ -155,9 +157,9 @@ export class AvailabilityEditor {
       .padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}`;
   }
   private minutes(value: string): number {
-    if (!/^\d{2}:\d{2}$/.test(value)) return NaN;
+    if (!/^\d{2}:\d{2}$/.test(value)) return Number.NaN;
     const [hours, minutes] = value.split(':').map(Number);
-    if (hours > 24 || minutes > 59 || (hours === 24 && minutes !== 0)) return NaN;
+    if (hours > 24 || minutes > 59 || (hours === 24 && minutes !== 0)) return Number.NaN;
     return hours * 60 + minutes;
   }
   private validateRow(row: WindowRow): RowError {
@@ -357,7 +359,7 @@ export class AvailabilityEditor {
     }
     this.pendingUndo.set(null);
     this.closedDateError.set('');
-    this.closedDates.update((dates) => [...dates, date].sort());
+    this.closedDates.update((dates) => [...dates, date].sort(compareStrings));
     this.newClosedDate.set('');
     return true;
   }
@@ -382,7 +384,7 @@ export class AvailabilityEditor {
       this.rows.set(restored);
       this.rowErrors.set({});
     } else if (!this.closedDates().includes(undo.date)) {
-      this.closedDates.update((dates) => [...dates, undo.date].sort());
+      this.closedDates.update((dates) => [...dates, undo.date].sort(compareStrings));
     }
   }
 
@@ -414,13 +416,16 @@ export class AvailabilityEditor {
     if (this.newClosedDate().trim()) return true;
     const current = this.rows()
       .map((w) => `${w.dayOfWeek}|${w.start}|${w.end}`)
-      .sort();
+      .sort(compareStrings);
     const saved = value.windows
       .map((w) => `${w.dayOfWeek}|${this.time(w.startMinute)}|${this.time(w.endMinute)}`)
-      .sort();
+      .sort(compareStrings);
     if (current.length !== saved.length) return true;
     if (current.some((row, index) => row !== saved[index])) return true;
-    return [...this.closedDates()].sort().join(',') !== [...value.closedDates].sort().join(',');
+    return (
+      [...this.closedDates()].sort(compareStrings).join(',') !==
+      [...value.closedDates].sort(compareStrings).join(',')
+    );
   }
 
   protected reload(): void {
@@ -449,7 +454,7 @@ export class AvailabilityEditor {
 
     this.pendingUndo.set(null);
     if (pendingDate) {
-      this.closedDates.update((dates) => [...dates, pendingDate].sort());
+      this.closedDates.update((dates) => [...dates, pendingDate].sort(compareStrings));
       this.newClosedDate.set('');
     }
 

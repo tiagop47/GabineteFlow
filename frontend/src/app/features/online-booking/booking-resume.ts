@@ -42,7 +42,10 @@ function isValidInstant(value: unknown): value is string {
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const encoded = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_');
+  let end = encoded.length;
+  while (end > 0 && encoded[end - 1] === '=') end--;
+  return encoded.slice(0, end);
 }
 
 function fromBase64Url(value: string): Uint8Array | null {

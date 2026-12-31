@@ -15,6 +15,7 @@ public sealed class CashMovement : ClinicEntity
     public Guid? AppointmentId { get; private set; }
     public Guid? PatientId { get; private set; }
     public Guid? SaleId { get; private set; }
+    public Guid? GiftVoucherId { get; private set; }
     public CashMovementType Type { get; private set; }
     public FiscalChannel FiscalChannel { get; private set; }
     public PaymentMethod Method { get; private set; }
@@ -36,6 +37,7 @@ public sealed class CashMovement : ClinicEntity
         Guid? appointmentId = null,
         Guid? patientId = null,
         Guid? saleId = null,
+        Guid? giftVoucherId = null,
         string? idempotencyKey = null,
         DateOnly? cashDate = null
     )
@@ -71,6 +73,7 @@ public sealed class CashMovement : ClinicEntity
             AppointmentId = appointmentId,
             PatientId = patientId,
             SaleId = saleId,
+            GiftVoucherId = giftVoucherId,
             IdempotencyKey = key,
         };
     }

@@ -42,7 +42,8 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
         services.AddHttpContextAccessor();
         services.TryAddScoped<ICallerContextAccessor, NullCallerContextAccessor>();
-        services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
+        services.AddScoped<ISmartSchedulingRepository, SmartSchedulingRepository>();
+        services.AddScoped<IPublicWaitlistOfferRepository, PublicWaitlistOfferRepository>();
         services.AddScoped<IOrganizationEstablishmentService, OrganizationEstablishmentService>();
         services.AddScoped<ITeamMemberService, TeamMemberService>();
         services.AddScoped<ITeamAdministrationService, TeamAdministrationService>();
@@ -56,6 +57,10 @@ public static class DependencyInjection
         services.AddScoped<IWorkspaceCatalogRepository, WorkspaceCatalogRepository>();
         services.AddScoped<IPatientRepository, PatientRepository>();
         services.AddScoped<IAppointmentRepository, AppointmentRepository>();
+        services.AddScoped<
+            IPublicAppointmentConfirmationRepository,
+            PublicAppointmentConfirmationRepository
+        >();
         services.AddScoped<ICashRegisterRepository, CashRegisterRepository>();
         services.AddScoped<IClinicalRecordsRepository, ClinicalRecordsRepository>();
         services.AddScoped<IReportsRepository, ReportsRepository>();
@@ -73,6 +78,7 @@ public static class DependencyInjection
         services.AddSingleton<IPersistenceFailureClassifier, PersistenceFailureClassifier>();
         services.AddScoped<ISalesRepository, SalesRepository>();
         services.AddScoped<ISessionPacksRepository, SessionPacksRepository>();
+        services.AddScoped<IGiftVoucherRepository, GiftVoucherRepository>();
         services.AddScoped<IInstallationBranding, InstallationBranding>();
         services.AddScoped<IInstallationSupportContact, InstallationSupportContact>();
         services.AddScoped<ICashOpeningRepository, CashOpeningRepository>();

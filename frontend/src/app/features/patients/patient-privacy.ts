@@ -10,7 +10,6 @@ import {
 } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
-import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 import { Subscription } from 'rxjs';
 import { Session } from '../../core/auth';
 import { downloadBlob } from '../../core/download';
@@ -35,7 +34,6 @@ import {
 })
 export class PatientPrivacy {
   private readonly api = inject(PatientPrivacyApi);
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly session = inject(Session, { optional: true });
   private readonly destroyRef = inject(DestroyRef);
 
@@ -61,7 +59,7 @@ export class PatientPrivacy {
 
   protected readonly confirmingExport = signal(false);
   protected readonly exportStarted = signal(false);
-  protected readonly exportDownloadUrl = signal<SafeUrl | null>(null);
+  protected readonly exportBlob = signal<Blob | null>(null);
   protected readonly exportDownloadName = signal('');
   protected readonly exportError = signal<string | null>(null);
   protected readonly exportForbidden = signal(false);
@@ -73,7 +71,6 @@ export class PatientPrivacy {
   private sawAuthenticatedSession = false;
   private contextGeneration = 0;
   private lastPatientId: string | null = null;
-  private rawExportUrl: string | null = null;
   private prefsSub: Subscription | null = null;
   private exportSub: Subscription | null = null;
   private anonymizeSub: Subscription | null = null;
@@ -82,7 +79,7 @@ export class PatientPrivacy {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
       this.cancelInFlightRequests();
-      this.revokeExportUrl();
+      this.clearExportDownload();
     });
 
     effect(() => {
@@ -103,7 +100,7 @@ export class PatientPrivacy {
     this.exportError.set(null);
     this.exportForbidden.set(false);
     this.exportStarted.set(false);
-    this.revokeExportUrl();
+    this.clearExportDownload();
   }
 
   protected cancelExport(): void {
@@ -189,7 +186,7 @@ export class PatientPrivacy {
 
   protected reloadConflictPreferences(): void {
     if (this.busy()) return;
-    this.fetchConflictServerPreferences(this.patient().id, this.contextGeneration);
+    void this.fetchConflictServerPreferences(this.patient().id, this.contextGeneration);
   }
 
   protected loadPreferences(): Promise<void> {
@@ -291,7 +288,10 @@ export class PatientPrivacy {
             this.serverPreferences.set(null);
             this.prefsConflictReloadFailed.set(false);
             this.prefsSaveError.set(errorMessage(error));
-            this.fetchConflictServerPreferences(patientId, generation).then(resolve);
+            void this.fetchConflictServerPreferences(patientId, generation).then(
+              () => resolve(),
+              () => resolve(),
+            );
             return;
           }
           this.prefsSaveConflict.set(false);
@@ -314,7 +314,7 @@ export class PatientPrivacy {
     this.exportError.set(null);
     this.exportForbidden.set(false);
     this.exportStarted.set(false);
-    this.revokeExportUrl();
+    this.clearExportDownload();
     this.exportSub?.unsubscribe();
 
     return new Promise<void>((resolve) => {
@@ -326,9 +326,7 @@ export class PatientPrivacy {
             return;
           }
           const filename = `cliente-${patientId}.json`;
-          const url = URL.createObjectURL(blob);
-          this.rawExportUrl = url;
-          this.exportDownloadUrl.set(this.sanitizer.bypassSecurityTrustUrl(url));
+          this.exportBlob.set(blob);
           this.exportDownloadName.set(filename);
           downloadBlob(blob, filename);
           this.confirmingExport.set(false);
@@ -347,6 +345,12 @@ export class PatientPrivacy {
         },
       });
     });
+  }
+
+  protected downloadExport(): void {
+    const blob = this.exportBlob();
+    const filename = this.exportDownloadName();
+    if (blob && filename) downloadBlob(blob, filename);
   }
 
   protected anonymize(confirmName: string): Promise<void> {
@@ -458,19 +462,15 @@ export class PatientPrivacy {
     this.anonymizeSub = null;
   }
 
-  private revokeExportUrl(): void {
-    if (this.rawExportUrl) {
-      URL.revokeObjectURL(this.rawExportUrl);
-      this.rawExportUrl = null;
-    }
-    this.exportDownloadUrl.set(null);
+  private clearExportDownload(): void {
+    this.exportBlob.set(null);
     this.exportDownloadName.set('');
   }
 
   private resetContext(): void {
     this.contextGeneration++;
     this.cancelInFlightRequests();
-    this.revokeExportUrl();
+    this.clearExportDownload();
     this.busy.set(false);
     this.busyKey.set('');
     this.resetPreferenceDraft(null);

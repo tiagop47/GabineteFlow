@@ -9,6 +9,7 @@ using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace GabineteFlow.Api.Controllers;
 
@@ -70,20 +71,45 @@ public sealed class AppointmentsController(
     [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
     public async Task<ActionResult<AppointmentResponse>> Schedule(
         ScheduleAppointment request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        var created = await appointments.ScheduleAsync(
-            context,
-            request,
-            Request.Headers["Idempotency-Key"].ToString(),
-            ct
-        );
+        var created = await appointments.ScheduleAsync(context, request, key ?? string.Empty, ct);
         SetVersion(created.Appointment.Version);
         Response.Headers["Idempotency-Replayed"] = created.Replayed.ToString().ToLowerInvariant();
         AppointmentResponse view =
             access?.OwnAgendaOnly == true ? PersonalView(created.Appointment) : created.Appointment;
         return created.Replayed ? Ok(view) : Created($"/api/appointments/{created.Appointment.Id}", view);
+    }
+
+    [HttpPost("series/preview")]
+    [EnableRateLimiting("appointment-series-preview")]
+    [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
+    public async Task<ActionResult<AppointmentSeriesPreviewResponse>> PreviewSeries(
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    )
+    {
+        return Ok(await appointments.PreviewSeriesAsync(context, request, ct));
+    }
+
+    [HttpPost("series")]
+    [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
+    public async Task<ActionResult<ScheduleAppointmentSeriesResponse>> ScheduleSeries(
+        ScheduleAppointmentSeriesRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
+        CancellationToken ct
+    )
+    {
+        var created = await appointments.ScheduleSeriesAsync(context, request, key ?? string.Empty, ct);
+        Response.Headers["Idempotency-Replayed"] = created.Replayed.ToString().ToLowerInvariant();
+        IReadOnlyList<AppointmentResponse> views =
+            access?.OwnAgendaOnly == true
+                ? created.Appointments.Select(PersonalView).ToArray()
+                : created.Appointments;
+        var response = new ScheduleAppointmentSeriesResponse(views, created.Replayed);
+        return created.Replayed ? Ok(response) : Created("/api/appointments", response);
     }
 
     [HttpGet("{id:guid}")]
@@ -148,7 +174,9 @@ public sealed class AppointmentsController(
             item.Attendance,
             item.ClinicalAccessAuthorized,
             item.PaymentRecorded,
-            item.Notice
+            item.Notice,
+            item.RescheduleRequestedAt,
+            item.RescheduleRequestNote
         );
     }
 
@@ -192,18 +220,11 @@ public sealed class AppointmentsController(
     public async Task<ActionResult<SettleWithPackResponse>> SettlePack(
         Guid id,
         SettleAppointmentWithPackRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        return Ok(
-            await packs.SettleAppointmentWithPackAsync(
-                context,
-                id,
-                request.PackId,
-                Request.Headers["Idempotency-Key"].ToString(),
-                ct
-            )
-        );
+        return Ok(await packs.SettleAppointmentWithPackAsync(context, id, request.PackId, key, ct));
     }
 
     [HttpPost("{id:guid}/attendance")]

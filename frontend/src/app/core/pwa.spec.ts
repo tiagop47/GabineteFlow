@@ -52,7 +52,7 @@ describe('registerServiceWorker', () => {
     await Promise.resolve();
   });
 
-  it.each(['/g/gabinete', '/marcar/gabinete'])(
+  it.each(['/g/gabinete', '/marcar/gabinete', '/confirmar/exemplo', '/vaga/exemplo'])(
     'does not register the worker on the public page %s',
     (path) => {
       const { register, target, load, host } = setup();
@@ -154,7 +154,7 @@ describe('InstallPrompt', () => {
   });
 
   it('never listens for install events or shows the offer on public pages', () => {
-    for (const path of ['/g/gabinete', '/marcar/gabinete']) {
+    for (const path of ['/g/gabinete', '/marcar/gabinete', '/confirmar/exemplo', '/vaga/exemplo']) {
       const { env, fire, listeners } = environment({
         publicPage: isPublicPageRoute(path),
         ios: true,

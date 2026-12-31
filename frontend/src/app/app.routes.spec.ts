@@ -8,6 +8,8 @@ import { ACCESS_DENIED_NOTIFIER, administrator, Session } from './core/auth';
 import { ToastService } from './shared/ui/toast';
 import { routes } from './app.routes';
 import { PublicHome } from './features/online-booking/public-home';
+import { PublicAppointmentConfirmation } from './features/public-confirmation/public-appointment-confirmation';
+import { PublicWaitlistOffer } from './features/public-waitlist-offer/public-waitlist-offer';
 import { EquipmentPage } from './features/equipment/equipment';
 
 @Component({ template: 'Página com rascunho', changeDetection: ChangeDetectionStrategy.OnPush })
@@ -31,6 +33,26 @@ class DraftTestPage {
 class DestinationTestPage {}
 
 describe('Rotas públicas da aplicação', () => {
+  it('carrega vaga/:token sem autenticação e antes do shell', async () => {
+    const route = routes.find((r) => r.path === 'vaga/:token')!;
+    const shell = routes.find((r) => r.path === '' && r.loadComponent)!;
+    expect(routes.indexOf(route)).toBeLessThan(routes.indexOf(shell));
+    expect(route.canActivate).toBeUndefined();
+    expect(route.canMatch).toBeUndefined();
+    expect(route.title).toBe('Oferta de vaga · GabineteFlow');
+    expect(await route.loadComponent!()).toBe(PublicWaitlistOffer);
+  });
+
+  it('carrega confirmar/:token sem autenticação e antes do shell', async () => {
+    const route = routes.find((r) => r.path === 'confirmar/:token')!;
+    const shell = routes.find((r) => r.path === '' && r.loadComponent)!;
+    expect(routes.indexOf(route)).toBeLessThan(routes.indexOf(shell));
+    expect(route.canActivate).toBeUndefined();
+    expect(route.canMatch).toBeUndefined();
+    expect(route.title).toBe('Confirmar consulta · GabineteFlow');
+    expect(await route.loadComponent!()).toBe(PublicAppointmentConfirmation);
+  });
+
   it('expõe g/:slug de forma anónima, fora do shell autenticado e com carregamento lazy', async () => {
     const route = routes.find((r) => r.path === 'g/:slug');
     expect(route).toBeDefined();

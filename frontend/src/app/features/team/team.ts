@@ -6,6 +6,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  OnInit,
   signal,
   viewChild,
 } from '@angular/core';
@@ -57,7 +58,7 @@ const strongPassword = (control: AbstractControl) => {
   styleUrl: './team.css',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class Team {
+export class Team implements OnInit {
   protected readonly skeletonRows = [1, 2, 3];
   private readonly api = inject(TeamApi);
   protected readonly session = inject(Session);
@@ -143,8 +144,6 @@ export class Team {
   };
 
   constructor() {
-    if (this.mode !== 'establishments') void this.load();
-    void this.loadEstablishments();
     // Filter as the name is typed, like Clientes; load() drops answers to older queries.
     this.query.valueChanges
       .pipe(debounceTime(300), distinctUntilChanged(), takeUntilDestroyed())
@@ -152,6 +151,11 @@ export class Team {
     this.createForm.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => {
       if (this.createError()) this.createError.set('');
     });
+  }
+
+  ngOnInit(): void {
+    if (this.mode !== 'establishments') void this.load();
+    void this.loadEstablishments();
   }
 
   protected async loadEstablishments(): Promise<void> {

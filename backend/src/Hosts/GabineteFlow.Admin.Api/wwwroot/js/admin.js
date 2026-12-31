@@ -47,8 +47,8 @@
     }
   });
 
-  listen("[data-toggle-password]", "click", (button) => {
-    const input = document.getElementById(button.dataset.togglePassword);
+  listen("[data-reveal]", "click", (button) => {
+    const input = document.getElementById(button.dataset.reveal);
     if (!input) return;
     input.type = input.type === "password" ? "text" : "password";
     button.setAttribute("aria-pressed", String(input.type === "text"));

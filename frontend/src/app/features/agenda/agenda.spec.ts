@@ -354,7 +354,7 @@ describe('Agenda partilhada por funcionário', () => {
     ).toBe(id);
   });
 
-  it('aplica a cor do botão de vaga em dispositivos sem hover', async () => {
+  it('oculta o + das vagas em dispositivos sem hover até ao foco ou toque', async () => {
     const fixture = await mount();
     const slot = (fixture.nativeElement as HTMLElement).querySelector('.slot-button')!;
     expect(slot?.textContent?.trim()).toBe('+');
@@ -368,7 +368,7 @@ describe('Agenda partilhada por funcionário', () => {
         .filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule)
         .find((rule) => slot.matches(rule.selectorText.replace(/^gf-agenda /, '')))
         ?.style.getPropertyValue('color'),
-    ).toBe('var(--color-muted)');
+    ).toBe('transparent');
   });
   function chooseLayout(html: HTMLElement, label: 'Grelha' | 'Lista') {
     Array.from(html.querySelectorAll<HTMLButtonElement>('[aria-label="Formato da agenda"] button'))
