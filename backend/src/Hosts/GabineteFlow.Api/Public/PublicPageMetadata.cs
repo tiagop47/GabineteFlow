@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using GabineteFlow.Api.Middleware;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Application.Services;
@@ -29,7 +30,7 @@ public sealed class WwwrootPublicPageTemplate(IWebHostEnvironment environment) :
         <!doctype html>
         <html lang="pt-PT">
           <head><meta charset="utf-8" /><base href="/" /></head>
-          <body><gf-root></gf-root></body>
+          <body><gf-root ngCspNonce="__GF_SPA_STYLE_NONCE__"></gf-root></body>
         </html>
         """;
 
@@ -73,15 +74,19 @@ public sealed partial class PublicPageMetadata(
     )]
     private static partial Regex TitleTagRegex();
 
+    private const string StaffLinkRel = "(?:manifest|apple-touch-icon|apple-touch-startup-image)";
+    private const string StaffMetaName =
+        "(?:apple-mobile-web-app-title|apple-mobile-web-app-capable|mobile-web-app-capable|apple-mobile-web-app-status-bar-style|application-name|theme-color|color-scheme)";
+
     [GeneratedRegex(
-        """<(?:link\b[^>]*?\srel\s*=\s*(?<quote>["']?)(?:manifest|apple-touch-icon|apple-touch-startup-image)\k<quote>|meta\b[^>]*?\sname\s*=\s*(?<quote>["']?)(?:apple-mobile-web-app-title|apple-mobile-web-app-capable|mobile-web-app-capable|apple-mobile-web-app-status-bar-style|application-name|theme-color|color-scheme)\k<quote>)(?=[\s/>])[^>]*>""",
+        $$"""<(?:link\b[^>]*?\srel\s*=\s*(?:"{{StaffLinkRel}}"|'{{StaffLinkRel}}'|{{StaffLinkRel}})|meta\b[^>]*?\sname\s*=\s*(?:"{{StaffMetaName}}"|'{{StaffMetaName}}'|{{StaffMetaName}}))(?=[\s/>])[^>]*>""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         RegexTimeoutMs
     )]
     private static partial Regex StaffInstallTagRegex();
 
     [GeneratedRegex(
-        """<meta\b[^>]*?\sname\s*=\s*(["']?)viewport\1(?=[\s/>])[^>]*>""",
+        """<meta\b[^>]*?\sname\s*=\s*(?:"viewport"|'viewport'|viewport)(?=[\s/>])[^>]*>""",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
         RegexTimeoutMs
     )]
@@ -146,7 +151,7 @@ public sealed partial class PublicPageMetadata(
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <meta name="robots" content="noindex" />
                 <title>{{title}} · GabineteFlow</title>
-                <style>
+                <style nonce="__GF_STATUS_STYLE_NONCE__">
                   :root {
                     color-scheme: light;
                     --canvas: #f6f7f1;
@@ -417,7 +422,6 @@ public sealed partial class PublicPageMetadata(
 
     private static IResult Respond(HttpContext http, CachedPage page)
     {
-        http.Response.Headers.CacheControl = page.NotFound ? "no-store" : $"public,max-age={CacheSeconds}";
         return HtmlResponse(
             http,
             page.Html,
@@ -427,6 +431,15 @@ public sealed partial class PublicPageMetadata(
 
     internal static IResult HtmlResponse(HttpContext http, string html, int statusCode)
     {
+        var nonce = SecurityHeaders.SetHtmlStyleNonce(http.Response);
+        html =
+            statusCode == StatusCodes.Status200OK
+                ? ApplySpaStyleNonce(html, nonce)
+                : html.Replace(
+                    """<style nonce="__GF_STATUS_STYLE_NONCE__">""",
+                    $"""<style nonce="{nonce}">""",
+                    StringComparison.Ordinal
+                );
         const string contentType = "text/html; charset=utf-8";
         if (!HttpMethods.IsHead(http.Request.Method))
         {
@@ -436,6 +449,21 @@ public sealed partial class PublicPageMetadata(
         http.Response.ContentType = contentType;
         http.Response.ContentLength = Encoding.UTF8.GetByteCount(html);
         return Results.StatusCode(statusCode);
+    }
+
+    private static string ApplySpaStyleNonce(string html, string nonce)
+    {
+        const string rootAttribute = " ngCspNonce=\"__GF_SPA_STYLE_NONCE__\"";
+        const string assetAttribute = " nonce=\"__GF_SPA_STYLE_NONCE__\"";
+        // Angular lowercases the root attribute and also copies the marker to generated assets.
+        var index = html.IndexOf(rootAttribute, StringComparison.OrdinalIgnoreCase);
+        if (index < 0 || html.LastIndexOf(rootAttribute, StringComparison.OrdinalIgnoreCase) != index)
+        {
+            throw new InvalidOperationException("The SPA index must contain exactly one ngCspNonce marker.");
+        }
+
+        return html.Replace(rootAttribute, $" ngCspNonce=\"{nonce}\"", StringComparison.OrdinalIgnoreCase)
+            .Replace(assetAttribute, $" nonce=\"{nonce}\"", StringComparison.Ordinal);
     }
 
     private string BuildHtml(
