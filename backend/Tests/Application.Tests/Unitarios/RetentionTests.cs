@@ -7,31 +7,35 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 
 public sealed class RetentionTests
 {
-    public static IEnumerable<object[]> Records()
+    [Theory]
+    [InlineData(nameof(Clinic))]
+    [InlineData(nameof(Patient))]
+    [InlineData(nameof(StaffMember))]
+    [InlineData(nameof(AppUser))]
+    [InlineData(nameof(AuditEntry))]
+    public async Task Physical_deletion_is_blocked_in_all_save_overloads(string recordType)
     {
         var organization = Guid.NewGuid();
-        yield return [new Clinic(Guid.NewGuid(), "Clinic")];
-        yield return [new Patient(organization, "Patient", DateTimeOffset.UtcNow)];
-        yield return [new StaffMember(organization, "employee", "Employee")];
-        yield return
-        [
-            new AppUser
+        object record = recordType switch
+        {
+            nameof(Clinic) => new Clinic(Guid.NewGuid(), "Clinic"),
+            nameof(Patient) => new Patient(organization, "Patient", DateTimeOffset.UtcNow),
+            nameof(StaffMember) => new StaffMember(organization, "employee", "Employee"),
+            nameof(AppUser) => new AppUser
             {
                 Id = "employee",
                 UserName = "employee",
                 ClinicId = Guid.NewGuid(),
             },
-        ];
-        yield return
-        [
-            new AuditEntry(Guid.NewGuid(), "operator", "Created", Guid.NewGuid(), DateTimeOffset.UtcNow),
-        ];
-    }
-
-    [Theory]
-    [MemberData(nameof(Records))]
-    public async Task Physical_deletion_is_blocked_in_all_save_overloads(object record)
-    {
+            nameof(AuditEntry) => new AuditEntry(
+                Guid.NewGuid(),
+                "operator",
+                "Created",
+                Guid.NewGuid(),
+                DateTimeOffset.UtcNow
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(recordType)),
+        };
         await using var db = new ApplicationDbContext(
             new DbContextOptionsBuilder<ApplicationDbContext>()
                 .UseNpgsql("Host=unused;Database=unused;Username=unused")

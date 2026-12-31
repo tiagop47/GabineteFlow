@@ -15,6 +15,12 @@ public static class PostgresLocks
     private const string SkipLockedTag = "gf:for-update-skip-locked";
     private const string ForShareTag = "gf:for-share";
 
+    private const string ForUpdateTagLine = "-- " + ForUpdateTag;
+
+    private const string SkipLockedTagLine = "-- " + SkipLockedTag;
+
+    private const string ForShareTagLine = "-- " + ForShareTag;
+
     /// <summary>Serialises work on <paramref name="key" /> across API instances until the transaction ends.</summary>
     public static Task AdvisoryLockAsync(this DatabaseFacade database, string key, CancellationToken ct)
     {
@@ -98,22 +104,82 @@ public static class PostgresLocks
             return ValueTask.FromResult(result);
         }
 
-        // EF writes tags as leading "-- tag" lines; the lock clause goes after LIMIT, as PostgreSQL requires.
+        private enum RowLockKind
+        {
+            None,
+            Update,
+            UpdateSkipLocked,
+            Share,
+        }
+
+        private static RowLockKind ReadLockTag(string sql)
+        {
+            // EF writes each query tag as a leading "-- tag" line.
+            var newline = sql.IndexOf('\n');
+            var lineEnd = newline < 0 ? sql.Length : newline;
+            if (newline > 0 && sql[newline - 1] == '\r')
+            {
+                lineEnd--;
+            }
+
+            return sql.AsSpan(0, lineEnd) switch
+            {
+                ForUpdateTagLine => RowLockKind.Update,
+                SkipLockedTagLine => RowLockKind.UpdateSkipLocked,
+                ForShareTagLine => RowLockKind.Share,
+                _ => RowLockKind.None,
+            };
+        }
+
         private static void Apply(DbCommand command)
         {
             var text = command.CommandText;
-            if (text.StartsWith($"-- {SkipLockedTag}", StringComparison.Ordinal))
+            var kind = ReadLockTag(text);
+            if (kind == RowLockKind.None)
             {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR UPDATE SKIP LOCKED";
+                return;
             }
-            else if (text.StartsWith($"-- {ForShareTag}", StringComparison.Ordinal))
+
+            command.CommandText = RenderLockedSelect(text, kind);
+        }
+
+        private static string RenderLockedSelect(string providerSql, RowLockKind kind)
+        {
+            var statement = providerSql.AsSpan().TrimEnd();
+            if (statement.EndsWith(";", StringComparison.Ordinal))
             {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR SHARE";
+                statement = statement[..^1].TrimEnd();
             }
-            else if (text.StartsWith($"-- {ForUpdateTag}", StringComparison.Ordinal))
+
+            // EF emits one line comment per tag, followed by a SELECT statement.
+            var body = statement;
+            while (body.StartsWith("--", StringComparison.Ordinal))
             {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR UPDATE";
+                var newline = body.IndexOf('\n');
+                body = newline < 0 ? ReadOnlySpan<char>.Empty : body[(newline + 1)..].TrimStart();
             }
+
+            const string select = "SELECT";
+            // Current callers use LINQ SELECTs with bound values. Reject any interior semicolon
+            // rather than parsing quoted literals or allowing multiple statements.
+            if (
+                !body.StartsWith(select, StringComparison.OrdinalIgnoreCase)
+                || body.Length == select.Length
+                || !char.IsWhiteSpace(body[select.Length])
+                || body.Contains(';')
+            )
+            {
+                throw new InvalidOperationException("Row locking requires a single EF SELECT statement.");
+            }
+
+            // PostgreSQL requires the lock after LIMIT. No command text supplies the lock clause.
+            return kind switch
+            {
+                RowLockKind.Update => string.Concat(statement, "\nFOR UPDATE"),
+                RowLockKind.UpdateSkipLocked => string.Concat(statement, "\nFOR UPDATE SKIP LOCKED"),
+                RowLockKind.Share => string.Concat(statement, "\nFOR SHARE"),
+                _ => throw new InvalidOperationException("Unexpected row lock kind."),
+            };
         }
     }
 }

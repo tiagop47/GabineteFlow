@@ -1,7 +1,7 @@
 // Static-only service worker. Patient data never enters the cache: API, webhooks and health
 // pass straight to the network, as do public navigations. Staff navigations can show the
 // offline page when the network fails. Only content-hashed build files are cached at runtime.
-const CACHE = 'gabineteflow-static-v1';
+const CACHE = 'gabineteflow-static-v2';
 const OFFLINE_URL = '/offline.html';
 const PRECACHE = [OFFLINE_URL, '/favicon.svg', '/icons/icon-192.png'];
 const MAX_ENTRIES = 200;

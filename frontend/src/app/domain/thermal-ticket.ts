@@ -3,6 +3,7 @@ import { Branding } from '../core/branding';
 import {
   ChangeDetectionStrategy,
   Component,
+  CSP_NONCE,
   DestroyRef,
   ElementRef,
   HostListener,
@@ -396,6 +397,7 @@ export class ThermalTicket implements OnInit {
   private readonly session = inject(Session);
   private readonly element = inject(ElementRef<HTMLElement>);
   private readonly document = inject(DOCUMENT);
+  private readonly styleNonce = inject(CSP_NONCE);
   private readonly destroyRef = inject(DestroyRef);
   protected readonly paperWidthMm = signal<number | null>(null);
   private readonly workspaceData = signal<Workspace | null>(null);
@@ -446,6 +448,7 @@ export class ThermalTicket implements OnInit {
       ) + 2,
     );
     this.pageStyle ??= this.document.createElement('style');
+    if (this.styleNonce) this.pageStyle.nonce = this.styleNonce;
     this.pageStyle.textContent = `@page thermal-ticket { size: ${width}mm ${height}mm; margin: 0; }
       @media print { gf-thermal-ticket dialog[open] { width: ${width}mm !important; max-width: none !important; } }`;
     if (!this.pageStyle.isConnected) this.document.head.append(this.pageStyle);
