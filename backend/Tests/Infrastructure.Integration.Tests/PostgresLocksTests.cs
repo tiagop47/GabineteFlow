@@ -56,6 +56,7 @@ public sealed class PostgresLocksTests(PostgresFixture fixture) : IClassFixture<
             Assert.Equal($"-- {tag}", sql.ReadLine());
         }
 
+        Assert.Contains("LIMIT ", capture.Sql);
         Assert.DoesNotContain(actor, capture.Sql);
         Assert.Contains(
             capture.Parameters,
@@ -185,7 +186,7 @@ public sealed class PostgresLockCommandTests
     [Theory]
     [InlineData("-- gf:for-update\n", "", "FOR UPDATE")]
     [InlineData("-- gf:for-update-skip-locked\r\n", ";  \r\n", "FOR UPDATE SKIP LOCKED")]
-    [InlineData("-- gf:for-share\n-- diagnostic tag\n", ";", "FOR SHARE")]
+    [InlineData("-- gf:for-share\n-- diagnostic tag; details\n", "  ; \t", "FOR SHARE")]
     [InlineData("-- gf:for-update-preview\n", ";  \n", null)]
     [InlineData("-- gf:for-update-skip-locked-preview\r\n", ";", null)]
     [InlineData("-- gf:for-share-preview\n", ";", null)]
@@ -201,7 +202,7 @@ public sealed class PostgresLockCommandTests
     {
         var options = new DbContextOptionsBuilder().AddRowLocking().Options;
         var interceptors = options.FindExtension<CoreOptionsExtension>()!.Interceptors!;
-        var interceptor = Assert.IsAssignableFrom<DbCommandInterceptor>(Assert.Single(interceptors));
+        var interceptor = Assert.IsType<DbCommandInterceptor>(Assert.Single(interceptors), exactMatch: false);
         using var command = new NpgsqlCommand();
         const string select = "SELECT @value LIMIT 1";
         var original = tags + select + ending;
@@ -213,5 +214,28 @@ public sealed class PostgresLockCommandTests
         Assert.Equal(clause is null ? original : tags + select + "\n" + clause, command.CommandText);
         Assert.Same(parameter, Assert.Single(command.Parameters.Cast<DbParameter>()));
         Assert.Equal("O'Brien", parameter.Value);
+    }
+
+    [Theory]
+    [InlineData("-- gf:for-update")]
+    [InlineData("-- gf:for-update\r\n")]
+    [InlineData("-- gf:for-update\nUPDATE items SET value = @value")]
+    [InlineData("-- gf:for-update\nSELECTED @value")]
+    [InlineData("-- gf:for-update\nSELECT")]
+    [InlineData("-- gf:for-update\nSELECT @value; SELECT @value")]
+    [InlineData("-- gf:for-update\nSELECT @value;;")]
+    [InlineData("-- gf:for-update\nWITH items AS (SELECT @value) SELECT * FROM items")]
+    public void Exact_lock_tag_rejects_statements_outside_supported_select_shape(string original)
+    {
+        var options = new DbContextOptionsBuilder().AddRowLocking().Options;
+        var interceptors = options.FindExtension<CoreOptionsExtension>()!.Interceptors!;
+        var interceptor = Assert.IsType<DbCommandInterceptor>(Assert.Single(interceptors), exactMatch: false);
+        using var command = new NpgsqlCommand(original);
+        var parameter = command.Parameters.AddWithValue("value", "O'Brien");
+
+        Assert.Throws<InvalidOperationException>(() => interceptor.ReaderExecuting(command, null!, default));
+
+        Assert.Equal(original, command.CommandText);
+        Assert.Same(parameter, Assert.Single(command.Parameters.Cast<DbParameter>()));
     }
 }

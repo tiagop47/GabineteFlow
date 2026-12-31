@@ -116,12 +116,12 @@ public static class PostgresLocks
         {
             // EF writes each query tag as a leading "-- tag" line.
             var newline = sql.IndexOf('\n');
-            if (newline < 0)
+            var lineEnd = newline < 0 ? sql.Length : newline;
+            if (newline > 0 && sql[newline - 1] == '\r')
             {
-                return RowLockKind.None;
+                lineEnd--;
             }
 
-            var lineEnd = newline > 0 && sql[newline - 1] == '\r' ? newline - 1 : newline;
             return sql.AsSpan(0, lineEnd) switch
             {
                 ForUpdateTagLine => RowLockKind.Update,
@@ -140,16 +140,46 @@ public static class PostgresLocks
                 return;
             }
 
-            var clause = kind switch
-            {
-                RowLockKind.Update => "FOR UPDATE",
-                RowLockKind.UpdateSkipLocked => "FOR UPDATE SKIP LOCKED",
-                RowLockKind.Share => "FOR SHARE",
-                _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-            };
+            command.CommandText = RenderLockedSelect(text, kind);
+        }
 
-            // PostgreSQL requires the lock after LIMIT. Only the fixed grammar above is appended.
-            command.CommandText = text.TrimEnd().TrimEnd(';') + "\n" + clause;
+        private static string RenderLockedSelect(string providerSql, RowLockKind kind)
+        {
+            var statement = providerSql.AsSpan().TrimEnd();
+            if (statement.EndsWith(";", StringComparison.Ordinal))
+            {
+                statement = statement[..^1].TrimEnd();
+            }
+
+            // EF emits one line comment per tag, followed by a SELECT statement.
+            var body = statement;
+            while (body.StartsWith("--", StringComparison.Ordinal))
+            {
+                var newline = body.IndexOf('\n');
+                body = newline < 0 ? ReadOnlySpan<char>.Empty : body[(newline + 1)..].TrimStart();
+            }
+
+            const string select = "SELECT";
+            // Current callers use LINQ SELECTs with bound values. Reject any interior semicolon
+            // rather than parsing quoted literals or allowing multiple statements.
+            if (
+                !body.StartsWith(select, StringComparison.OrdinalIgnoreCase)
+                || body.Length == select.Length
+                || !char.IsWhiteSpace(body[select.Length])
+                || body.Contains(';')
+            )
+            {
+                throw new InvalidOperationException("Row locking requires a single EF SELECT statement.");
+            }
+
+            // PostgreSQL requires the lock after LIMIT. No command text supplies the lock clause.
+            return kind switch
+            {
+                RowLockKind.Update => string.Concat(statement, "\nFOR UPDATE"),
+                RowLockKind.UpdateSkipLocked => string.Concat(statement, "\nFOR UPDATE SKIP LOCKED"),
+                RowLockKind.Share => string.Concat(statement, "\nFOR SHARE"),
+                _ => throw new InvalidOperationException("Unexpected row lock kind."),
+            };
         }
     }
 }

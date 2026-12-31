@@ -88,7 +88,7 @@ public sealed class XdAdapterTests
         {
             Assert.Equal(LogLevel.Information, logLevel);
             Assert.Null(exception);
-            var fields = Assert.IsAssignableFrom<IEnumerable<KeyValuePair<string, object?>>>(state);
+            var fields = Assert.IsType<IEnumerable<KeyValuePair<string, object?>>>(state, exactMatch: false);
             Events.Add(fields.ToDictionary());
         }
     }
