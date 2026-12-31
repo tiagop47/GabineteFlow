@@ -7,7 +7,7 @@ const port = Number(process.env['GF_VISUAL_PORT'] ?? 4317);
 
 export default defineConfig({
   testDir: './e2e/visual',
-  testMatch: /.*\.visual\.ts$/,
+  testMatch: /\.visual\.ts$/,
   snapshotPathTemplate: '{testDir}/__screenshots__/{arg}-{projectName}-{platform}{ext}',
   outputDir: '../.local/ui-v1/test-results',
   fullyParallel: true,

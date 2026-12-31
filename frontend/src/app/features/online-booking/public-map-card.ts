@@ -1,7 +1,35 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  ElementRef,
+  afterRenderEffect,
+  computed,
+  input,
+  signal,
+  viewChild,
+} from '@angular/core';
 import { Icon } from '../../shared/icon';
 import { UiButton } from '../../shared/ui/primitives';
+
+const GOOGLE_MAPS_ORIGIN = 'https://www.google.com';
+
+function googleMapsEmbedUrl(address: string): string | null {
+  try {
+    const url = new URL(`${GOOGLE_MAPS_ORIGIN}/maps?q=${encodeURIComponent(address)}&output=embed`);
+    return url.origin === GOOGLE_MAPS_ORIGIN && url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeHttpUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Privacy-first map card for public pages: neutral static preview until click, then Google Maps embed. */
 @Component({
@@ -14,10 +42,10 @@ import { UiButton } from '../../shared/ui/primitives';
   },
   template: `
     <div class="relative min-h-64 flex-1 overflow-hidden border-b border-line bg-subtle">
-      @if (embedUrl(); as src) {
+      @if (embedUrl()) {
         <iframe
+          #mapFrame
           class="block h-full min-h-64 w-full border-0"
-          [src]="src"
           [title]="'Mapa de localização de ' + clinicName()"
           loading="lazy"
           referrerpolicy="no-referrer-when-downgrade"
@@ -64,24 +92,26 @@ import { UiButton } from '../../shared/ui/primitives';
           {{ address() }}
         </p>
       </div>
-      <a
-        gfButton
-        variant="secondary"
-        class="min-h-11 shrink-0 rounded-full! border-brand-200 bg-brand-50 px-5 text-brand-700 hover:bg-brand-100"
-        [href]="mapUrl()"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        <gf-icon name="mapPin" />
-        <span>Abrir direções</span>
-        <span class="sr-only"> (abre no Google Maps)</span>
-        <gf-icon name="externalLink" />
-      </a>
+      @if (directionsUrl(); as href) {
+        <a
+          gfButton
+          variant="secondary"
+          class="min-h-11 shrink-0 rounded-full! border-brand-200 bg-brand-50 px-5 text-brand-700 hover:bg-brand-100"
+          [href]="href"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <gf-icon name="mapPin" />
+          <span>Abrir direções</span>
+          <span class="sr-only"> (abre no Google Maps)</span>
+          <gf-icon name="externalLink" />
+        </a>
+      }
     </div>
   `,
 })
 export class PublicMapCard {
-  private readonly sanitizer = inject(DomSanitizer);
+  private readonly mapFrame = viewChild<ElementRef<HTMLIFrameElement>>('mapFrame');
 
   readonly clinicName = input.required<string>();
   readonly address = input.required<string>();
@@ -91,12 +121,22 @@ export class PublicMapCard {
   /** Tracks which address was explicitly opened so changing clinic/address resets the embed. */
   private readonly loadedAddress = signal<string | null>(null);
 
-  protected readonly embedUrl = computed<SafeResourceUrl | null>(() => {
+  protected readonly directionsUrl = computed(() => safeHttpUrl(this.mapUrl()));
+
+  protected readonly embedUrl = computed(() => {
     const addr = this.address().trim();
     if (!addr || this.loadedAddress() !== addr) return null;
-    const raw = `https://www.google.com/maps?q=${encodeURIComponent(addr)}&output=embed`;
-    return this.sanitizer.bypassSecurityTrustResourceUrl(raw);
+    return googleMapsEmbedUrl(addr);
   });
+
+  constructor() {
+    afterRenderEffect(() => {
+      const frame = this.mapFrame()?.nativeElement;
+      const url = this.embedUrl();
+      if (!frame || !url || frame.getAttribute('src') === url) return;
+      frame.src = url;
+    });
+  }
 
   protected openMap(): void {
     const addr = this.address().trim();

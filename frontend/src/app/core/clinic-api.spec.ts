@@ -218,11 +218,15 @@ describe('ClinicApi', () => {
     const api = TestBed.inject(ClinicApi);
     const http = TestBed.inject(HttpTestingController);
 
-    api.saleByKey('key/with space+plus').subscribe();
+    let sale: unknown;
+    api.saleByKey('key/with space+plus').subscribe((result) => {
+      sale = result;
+    });
     const req = http.expectOne(
       (r) => r.method === 'GET' && r.url === '/api/sales/by-key/key%2Fwith%20space%2Bplus',
     );
     req.flush({ id: 'sale-1' });
+    expect(sale).toEqual({ id: 'sale-1' });
     http.verify();
   });
 

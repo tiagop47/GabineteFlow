@@ -105,7 +105,7 @@ export async function auditResponsiveLayout(page: Page): Promise<ResponsiveFindi
     );
     for (const element of Array.from(fields)) {
       if (!visible(element) || element.closest('.sidebar')) continue;
-      const size = parseFloat(getComputedStyle(element).fontSize);
+      const size = Number.parseFloat(getComputedStyle(element).fontSize);
       if (size < 16) {
         findings.push({ kind: 'zooming-field', element: describe(element), size: `${size}px` });
       }

@@ -15,7 +15,6 @@ import {
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { DomSanitizer } from '@angular/platform-browser';
 import { Session } from '../core/auth';
 import { ClinicApi } from '../core/clinic-api';
 import { euros } from '../core/format';
@@ -29,10 +28,14 @@ import {
 } from '../core/models';
 import { Dialog } from '../shared/dialog';
 import { Icon } from '../shared/icon';
-import { renderQrSvg } from '../shared/qr/qr-svg';
+import { qrSvgGeometry, type QrSvgGeometry } from '../shared/qr/qr-svg';
+
+const BOOKING_QR_MARGIN = 2;
 
 /** Builds the QR footer for the ticket, or null when the URL is unusable or too long for a QR. */
-function bookingQrSvg(raw: string | null | undefined): { svg: string; url: string } | null {
+function bookingQrGeometry(
+  raw: string | null | undefined,
+): (QrSvgGeometry & { url: string }) | null {
   const value = raw?.trim() ?? '';
   if (!value) return null;
   let parsed: URL;
@@ -43,14 +46,7 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
   try {
-    return {
-      svg: renderQrSvg(parsed.href, {
-        margin: 2,
-        size: 120,
-        label: 'QR Code para marcação online',
-      }),
-      url: parsed.href,
-    };
+    return { ...qrSvgGeometry(parsed.href, BOOKING_QR_MARGIN), url: parsed.href };
   } catch {
     return null;
   }
@@ -247,7 +243,20 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
             @if (bookingQr(); as qr) {
               <div class="receipt-divider">--------------------------------</div>
               <div class="receipt-qr-heading">Faça a sua próxima marcação</div>
-              <div class="receipt-qr" [innerHTML]="qr.safeSvg"></div>
+              <div class="receipt-qr">
+                <svg
+                  xmlns="http://www.w3.org/2000/svg"
+                  [attr.viewBox]="'0 0 ' + qr.dimension + ' ' + qr.dimension"
+                  width="120"
+                  height="120"
+                  shape-rendering="crispEdges"
+                  role="img"
+                  aria-label="QR Code para marcação online"
+                >
+                  <rect [attr.width]="qr.dimension" [attr.height]="qr.dimension" fill="white" />
+                  <path [attr.d]="qr.path" fill="black" />
+                </svg>
+              </div>
               <div class="receipt-qr-url">{{ qr.url }}</div>
             }
           </div>
@@ -384,7 +393,6 @@ function bookingQrSvg(raw: string | null | undefined): { svg: string; url: strin
 })
 export class ThermalTicket implements OnInit {
   private readonly api = inject(ClinicApi);
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly session = inject(Session);
   private readonly element = inject(ElementRef<HTMLElement>);
   private readonly document = inject(DOCUMENT);
@@ -476,11 +484,9 @@ export class ThermalTicket implements OnInit {
     return `${window.location.origin}/marcar/${encodeURIComponent(slug)}`;
   });
 
-  // The SVG is generated locally from a validated URL, so bypassing sanitization is safe.
-  protected readonly bookingQr = computed(() => {
-    const qr = bookingQrSvg(this.bookingUrl() ?? this.autoBookingUrl());
-    return qr ? { url: qr.url, safeSvg: this.sanitizer.bypassSecurityTrustHtml(qr.svg) } : null;
-  });
+  protected readonly bookingQr = computed(() =>
+    bookingQrGeometry(this.bookingUrl() ?? this.autoBookingUrl()),
+  );
 
   ticketTitle() {
     if (this.type() === 'cash-summary') return 'Resumo de caixa';

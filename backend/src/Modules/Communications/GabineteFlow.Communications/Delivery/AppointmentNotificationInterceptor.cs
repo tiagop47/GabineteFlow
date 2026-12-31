@@ -453,22 +453,25 @@ internal sealed class AppointmentNotificationInterceptor(
         ChannelReadiness readiness
     )
     {
-        foreach (var reason in plan.Skipped)
+        if (logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation(
-                "Notificação da consulta {Appointment} não planeada: {Reason}",
-                appointment.Id,
-                reason
-            );
-        }
+            foreach (var reason in plan.Skipped)
+            {
+                logger.LogInformation(
+                    "Notificação da consulta {Appointment} não planeada: {Reason}",
+                    appointment.Id,
+                    reason
+                );
+            }
 
-        foreach (var message in plan.Messages.Where(m => !readiness.IsReady(m.Channel)))
-        {
-            logger.LogInformation(
-                "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
-                appointment.Id,
-                message.Channel
-            );
+            foreach (var message in plan.Messages.Where(m => !readiness.IsReady(m.Channel)))
+            {
+                logger.LogInformation(
+                    "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
+                    appointment.Id,
+                    message.Channel
+                );
+            }
         }
 
         // Only channels that can actually send get queued: nothing piles up behind a missing credential.
@@ -483,11 +486,15 @@ internal sealed class AppointmentNotificationInterceptor(
                 )
             )
             {
-                logger.LogInformation(
-                    "Notificação da consulta {Appointment} não planeada: {Reason}",
-                    appointment.Id,
-                    RestoredSmsPlanning.Reason
-                );
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    logger.LogInformation(
+                        "Notificação da consulta {Appointment} não planeada: {Reason}",
+                        appointment.Id,
+                        RestoredSmsPlanning.Reason
+                    );
+                }
+
                 continue;
             }
 

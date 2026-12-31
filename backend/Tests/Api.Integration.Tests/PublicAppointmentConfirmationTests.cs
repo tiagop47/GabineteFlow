@@ -20,6 +20,21 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture)
     private const string Confirm = "/confirm";
     private const string Request = "/request-reschedule";
 
+    private static readonly string[] ConfirmationViewProperties =
+    [
+        "clinicName",
+        "serviceName",
+        "startsAt",
+        "endsAt",
+        "timeZone",
+        "status",
+        "canConfirm",
+        "canRequestReschedule",
+        "rescheduleRequested",
+        "rescheduleRequestedAt",
+        "rescheduleRequestNote",
+    ];
+
     [PostgresFact]
     public async Task Staff_token_opens_only_the_safe_local_summary_anonymously()
     {
@@ -34,23 +49,7 @@ public sealed class PublicAppointmentConfirmationTests(PostgresFixture fixture)
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(response.Headers.CacheControl?.NoStore);
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal(
-            new[]
-            {
-                "clinicName",
-                "serviceName",
-                "startsAt",
-                "endsAt",
-                "timeZone",
-                "status",
-                "canConfirm",
-                "canRequestReschedule",
-                "rescheduleRequested",
-                "rescheduleRequestedAt",
-                "rescheduleRequestNote",
-            }.Order(),
-            json.EnumerateObject().Select(x => x.Name).Order()
-        );
+        Assert.Equal(ConfirmationViewProperties.Order(), json.EnumerateObject().Select(x => x.Name).Order());
 
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();

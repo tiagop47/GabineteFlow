@@ -122,7 +122,7 @@ public sealed partial class CommunicationsDispatchTests
                     && x.MessageType == AppointmentNotificationPlanner.Confirmation
                 );
             Assert.Equal(OutboxMessageStatus.Accepted, message.Status);
-            Assert.True(message.CreditsSpent == 1);
+            Assert.Equal(1, message.CreditsSpent);
         }
 
         Assert.Single(sms.Sent);

@@ -83,6 +83,16 @@ const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>([
   'Expired',
 ]);
 
+function stripTrailingTitleMarks(value: string): string {
+  let end = value.length;
+  while (end > 0) {
+    const char = value[end - 1];
+    if (char !== '.' && char !== '\u00aa' && char !== '\u00ba') break;
+    end--;
+  }
+  return value.slice(0, end);
+}
+
 /** Public establishment homepage (/g/:slug): anonymous, token-based, renders only populated sections. */
 @Component({
   selector: 'gf-public-home',
@@ -394,7 +404,7 @@ export class PublicHome {
     ]);
     const parts = fullName.trim().split(/\s+/).filter(Boolean);
     for (const part of parts) {
-      const normalized = part.replace(/[.\u00aa\u00ba]+$/g, '').toLocaleLowerCase('pt-PT');
+      const normalized = stripTrailingTitleMarks(part).toLocaleLowerCase('pt-PT');
       if (!titles.has(normalized)) return part;
     }
     return parts[0] ?? fullName;

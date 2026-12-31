@@ -157,12 +157,15 @@ internal sealed class OutboxOutcomeRecorder(
 
         await ApplyFencedCompensationAsync(attempt, compensation);
         await TrySettleAcceptedAsync(item, attempt);
-        logger.LogInformation(
-            "Outbox: mensagem {Id} ({Channel}) → {Status}.",
-            message.Id,
-            message.Channel,
-            message.Status
-        );
+        if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
+                "Outbox: mensagem {Id} ({Channel}) → {Status}.",
+                message.Id,
+                message.Channel,
+                message.Status
+            );
+        }
     }
 
     private sealed record DispatchCompensation(bool ReleaseQuota, bool ReleaseCooldown, string? WalletRefund)

@@ -71,15 +71,11 @@ public sealed class AppointmentsController(
     [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
     public async Task<ActionResult<AppointmentResponse>> Schedule(
         ScheduleAppointment request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        var created = await appointments.ScheduleAsync(
-            context,
-            request,
-            Request.Headers["Idempotency-Key"].ToString(),
-            ct
-        );
+        var created = await appointments.ScheduleAsync(context, request, key ?? string.Empty, ct);
         SetVersion(created.Appointment.Version);
         Response.Headers["Idempotency-Replayed"] = created.Replayed.ToString().ToLowerInvariant();
         AppointmentResponse view =
@@ -102,15 +98,11 @@ public sealed class AppointmentsController(
     [EmployeeAccess(EmployeeOperation.ScheduleOwn)]
     public async Task<ActionResult<ScheduleAppointmentSeriesResponse>> ScheduleSeries(
         ScheduleAppointmentSeriesRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        var created = await appointments.ScheduleSeriesAsync(
-            context,
-            request,
-            Request.Headers["Idempotency-Key"].ToString(),
-            ct
-        );
+        var created = await appointments.ScheduleSeriesAsync(context, request, key ?? string.Empty, ct);
         Response.Headers["Idempotency-Replayed"] = created.Replayed.ToString().ToLowerInvariant();
         IReadOnlyList<AppointmentResponse> views =
             access?.OwnAgendaOnly == true
@@ -228,18 +220,11 @@ public sealed class AppointmentsController(
     public async Task<ActionResult<SettleWithPackResponse>> SettlePack(
         Guid id,
         SettleAppointmentWithPackRequest request,
+        [FromHeader(Name = "Idempotency-Key")] string? key,
         CancellationToken ct
     )
     {
-        return Ok(
-            await packs.SettleAppointmentWithPackAsync(
-                context,
-                id,
-                request.PackId,
-                Request.Headers["Idempotency-Key"].ToString(),
-                ct
-            )
-        );
+        return Ok(await packs.SettleAppointmentWithPackAsync(context, id, request.PackId, key, ct));
     }
 
     [HttpPost("{id:guid}/attendance")]

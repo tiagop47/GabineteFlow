@@ -7,6 +7,7 @@ import {
   DestroyRef,
   effect,
   inject,
+  OnInit,
   signal,
   untracked,
   viewChild,
@@ -101,7 +102,7 @@ function definitelyRejectedMovement(error: unknown): boolean {
   styleUrls: ['./cash-register.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class CashRegister {
+export class CashRegister implements OnInit {
   private readonly api = inject(ClinicApi);
   private readonly cashState = inject(CashState);
   private readonly recoveryStore = inject(CashMovementRecoveryStore);
@@ -257,6 +258,9 @@ export class CashRegister {
         void this.loadData();
       });
     });
+  }
+
+  ngOnInit(): void {
     void this.loadOpening();
   }
 
@@ -303,11 +307,15 @@ export class CashRegister {
     return this.clinicId();
   }
 
+  private currentReadScope(): CashReadScope {
+    return { date: this.selectedDate(), clinicId: this.clinicId() };
+  }
+
   private isActiveContext(op: OperationTicket, clinicId: string | null): boolean {
     return op.current() && this.currentClinicId() === clinicId;
   }
 
-  async loadData(scope = { date: this.selectedDate(), clinicId: this.clinicId() }): Promise<void> {
+  async loadData(scope = this.currentReadScope()): Promise<void> {
     const op = this.summaryOp.begin();
     this.loading.set(true);
     this.showSummaryTicket.set(false);

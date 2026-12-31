@@ -513,7 +513,10 @@ public sealed class AdminApplicationService(
             var usage =
                 activity.GetValueOrDefault(org.Id) ?? new OrganizationActivityView(0, 0, 0, 0, 0, null);
             var lastActivity =
-                Latest(usage.LastActivityAt, recentAudits.FirstOrDefault()?.CreatedAt) ?? org.CreatedAt;
+                Latest(
+                    usage.LastActivityAt,
+                    recentAudits.Count > 0 ? recentAudits[0].CreatedAt : (DateTimeOffset?)null
+                ) ?? org.CreatedAt;
             var daysInactive = (now - lastActivity).TotalDays;
 
             string health;

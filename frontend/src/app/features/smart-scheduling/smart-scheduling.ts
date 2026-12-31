@@ -9,6 +9,7 @@ import {
   ElementRef,
   inject,
   Injector,
+  OnInit,
   signal,
   viewChild,
 } from '@angular/core';
@@ -75,7 +76,7 @@ interface WaitlistFormErrors {
   templateUrl: './smart-scheduling.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class SmartScheduling {
+export class SmartScheduling implements OnInit {
   protected readonly departure = new DraftDeparture();
 
   hasUnsavedChanges(): boolean {
@@ -292,8 +293,12 @@ export class SmartScheduling {
         next: (rows) => this.practitioners.set(rows.filter((p) => p.active)),
         error: (e) => this.setErrorState(this.error, this.errorRef, e),
       });
+  }
+
+  ngOnInit(): void {
     void this.reload();
   }
+
   protected loadServices(): void {
     const generation = ++this.servicesGeneration;
     this.servicesStatus.set('loading');

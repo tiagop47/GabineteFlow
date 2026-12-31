@@ -285,7 +285,7 @@ export class Agenda {
   private scrollDayGridToTarget(grid: HTMLElement, minute: number, match?: Appointment): void {
     // Keep the offset in the same units as the quarter-hour rows.
     const rootSize =
-      parseFloat(getComputedStyle(grid.ownerDocument.documentElement).fontSize) || 16;
+      Number.parseFloat(getComputedStyle(grid.ownerDocument.documentElement).fontSize) || 16;
     const firstQuarter = match ? Math.floor(minute / 15) : Math.floor(minute / 60) * 4;
     grid.scrollTop = firstQuarter * QUARTER_ROW_REM * rootSize;
     if (!match) return;
@@ -396,7 +396,7 @@ export class Agenda {
 
   protected initials(name: string): string {
     const words = name
-      .replace(/\(.*?\)/g, '')
+      .replace(/\([^)\r\n\u2028\u2029]*\)/g, '')
       .split(/\s+/)
       .filter((w) => /^\p{L}/u.test(w) && !/^(dr|dra|de|da|do|dos|das|e)\.?$/i.test(w));
     return (

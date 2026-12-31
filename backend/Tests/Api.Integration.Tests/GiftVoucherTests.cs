@@ -326,7 +326,7 @@ public sealed class GiftVoucherTests(PostgresFixture fixture) : IClassFixture<Po
 
     private sealed record IssuedVoucher(Guid Id, string Code, int Version);
 
-    private async Task<IssuedVoucher> IssueVoucher(
+    private static async Task<IssuedVoucher> IssueVoucher(
         HttpClient client,
         decimal amount,
         string method,

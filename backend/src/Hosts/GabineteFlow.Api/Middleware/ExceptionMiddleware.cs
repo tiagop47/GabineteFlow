@@ -20,7 +20,7 @@ public sealed class ExceptionMiddleware(
     {
         ctx.Response.Headers.CacheControl = "no-cache, no-store";
         ctx.Response.Headers.Pragma = "no-cache";
-        ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        ctx.Response.Headers.XContentTypeOptions = "nosniff";
         try
         {
             await next(ctx);
@@ -116,7 +116,7 @@ public sealed class ExceptionMiddleware(
                 ctx.TraceIdentifier
             );
         }
-        else
+        else if (logger.IsEnabled(LogLevel.Information))
         {
             logger.LogInformation(
                 "Request {StatusCode} type={ErrorType} traceId={TraceId}",
