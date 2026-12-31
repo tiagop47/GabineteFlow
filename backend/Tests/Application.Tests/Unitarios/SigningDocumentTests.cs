@@ -13,6 +13,12 @@ public sealed class SigningDocumentTests
         new(SigningDocumentRenderer.PromotionalEmail, "Email promocional"),
     ];
 
+    private static readonly int[][] TwoPointStroke =
+    [
+        [1, 1],
+        [2, 2],
+    ];
+
     private static string Render(SigningChoices choices)
     {
         return SigningDocumentRenderer.Render(
@@ -124,7 +130,7 @@ public sealed class SigningDocumentTests
             [
                 [],
             ],
-            Enumerable.Range(0, 7).Select(_ => new[] { new[] { 1, 1 }, new[] { 2, 2 } }).ToArray(),
+            Enumerable.Range(0, 7).Select(_ => TwoPointStroke).ToArray(),
             [Enumerable.Range(0, 251).Select(i => new[] { i, i }).ToArray()],
             Enumerable
                 .Range(0, 6)

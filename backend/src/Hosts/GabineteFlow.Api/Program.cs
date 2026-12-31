@@ -29,6 +29,4 @@ if (await app.ExecuteCliCommandsAsync(args))
 }
 
 app.UseApiPipeline();
-app.Run();
-
-public partial class Program { }
+await app.RunAsync();

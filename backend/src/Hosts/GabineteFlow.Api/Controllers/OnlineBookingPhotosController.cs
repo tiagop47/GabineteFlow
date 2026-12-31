@@ -43,7 +43,7 @@ public sealed class PublicBookingPhotosController(PublicBookingApplicationServic
     public async Task<IActionResult> Get(string slug, Guid practitionerId, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
-        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers.XContentTypeOptions = "nosniff";
         return File(await booking.GetPhotoAsync(slug, practitionerId, ct), "image/png");
     }
 }

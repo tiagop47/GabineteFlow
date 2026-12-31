@@ -54,7 +54,7 @@ public sealed class WwwrootPublicPageTemplate(IWebHostEnvironment environment) :
 ///     Crawlers do not run JavaScript, so the tags must exist in the server response. Each route reads
 ///     its own public DTO and follows the same access rules as its public API.
 /// </summary>
-public sealed class PublicPageMetadata(
+public sealed partial class PublicPageMetadata(
     PublicBookingApplicationService booking,
     IPublicPageTemplate template,
     IMemoryCache cache,
@@ -63,22 +63,32 @@ public sealed class PublicPageMetadata(
 )
 {
     private const int CacheSeconds = 30;
+    private const int RegexTimeoutMs = 250;
     private static readonly TimeSpan Lifetime = TimeSpan.FromSeconds(CacheSeconds);
 
-    private static readonly Regex TitleTag = new(
+    [GeneratedRegex(
         "<title\\b[^>]*>.*?</title>",
-        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant
-    );
+        RegexOptions.IgnoreCase | RegexOptions.Singleline | RegexOptions.CultureInvariant,
+        RegexTimeoutMs
+    )]
+    private static partial Regex TitleTagRegex();
 
-    private static readonly Regex StaffInstallTag = new(
+    [GeneratedRegex(
         """<(?:link\b[^>]*?\srel\s*=\s*(?<quote>["']?)(?:manifest|apple-touch-icon|apple-touch-startup-image)\k<quote>|meta\b[^>]*?\sname\s*=\s*(?<quote>["']?)(?:apple-mobile-web-app-title|apple-mobile-web-app-capable|mobile-web-app-capable|apple-mobile-web-app-status-bar-style|application-name|theme-color|color-scheme)\k<quote>)(?=[\s/>])[^>]*>""",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-    );
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        RegexTimeoutMs
+    )]
+    private static partial Regex StaffInstallTagRegex();
 
-    private static readonly Regex ViewportTag = new(
+    [GeneratedRegex(
         """<meta\b[^>]*?\sname\s*=\s*(["']?)viewport\1(?=[\s/>])[^>]*>""",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-    );
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        RegexTimeoutMs
+    )]
+    private static partial Regex ViewportTagRegex();
+
+    [GeneratedRegex(@"\s+", RegexOptions.None, RegexTimeoutMs)]
+    private static partial Regex WhitespaceRegex();
 
     private static readonly JsonSerializerOptions JsonLdOptions = new()
     {
@@ -586,17 +596,18 @@ public sealed class PublicPageMetadata(
     /// </summary>
     internal static string Inject(string html, string tags, bool keepStaffInstall = false)
     {
-        var cleaned = keepStaffInstall ? html : StaffInstallTag.Replace(html, string.Empty);
+        var cleaned = keepStaffInstall ? html : StaffInstallTagRegex().Replace(html, string.Empty);
         if (!keepStaffInstall)
         {
-            cleaned = ViewportTag.Replace(
-                cleaned,
-                """<meta name="viewport" content="width=device-width, initial-scale=1" />"""
-            );
+            cleaned = ViewportTagRegex()
+                .Replace(
+                    cleaned,
+                    """<meta name="viewport" content="width=device-width, initial-scale=1" />"""
+                );
             tags += """<meta name="theme-color" content="#244f46" />""";
         }
 
-        var withoutTitle = TitleTag.Replace(cleaned, string.Empty);
+        var withoutTitle = TitleTagRegex().Replace(cleaned, string.Empty);
         var index = withoutTitle.LastIndexOf("</head>", StringComparison.OrdinalIgnoreCase);
         return index < 0 ? withoutTitle + tags : withoutTitle.Insert(index, tags);
     }
@@ -623,7 +634,7 @@ public sealed class PublicPageMetadata(
         about = about?.Trim();
         if (!string.IsNullOrEmpty(about))
         {
-            var flat = Regex.Replace(about, "\\s+", " ").Trim();
+            var flat = WhitespaceRegex().Replace(about, " ").Trim();
             return flat.Length <= 160 ? flat : flat[..160];
         }
 

@@ -504,7 +504,7 @@ internal sealed class ResendDeliveryReports(
         return (int?)await find.ExecuteScalarAsync(ct);
     }
 
-    private async Task MarkDeliveredAsync(
+    private static async Task MarkDeliveredAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         DeliveryEvent delivery,
@@ -541,7 +541,7 @@ internal sealed class ResendDeliveryReports(
         await update.ExecuteNonQueryAsync(ct);
     }
 
-    private async Task NoteTerminalFailureAsync(
+    private static async Task NoteTerminalFailureAsync(
         NpgsqlConnection connection,
         NpgsqlTransaction transaction,
         DeliveryEvent delivery,

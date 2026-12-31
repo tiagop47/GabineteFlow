@@ -85,7 +85,7 @@ public sealed partial class SigningSessionService
         return (new SigningReceipt(document.Id, hash, document.SignedAtUtc), true);
     }
 
-    private SignInput ValidateSignInput(SignDocumentRequest request)
+    private static SignInput ValidateSignInput(SignDocumentRequest request)
     {
         var choices = SigningDocumentRenderer.RequireChoices(request.Options);
         var signerName = SigningDocumentRenderer.SignerName(request.SignerName);

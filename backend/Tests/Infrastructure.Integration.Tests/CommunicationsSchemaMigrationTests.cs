@@ -28,6 +28,11 @@ public sealed class CommunicationsSchemaMigrationTests
     {
         var server = TestPostgres.ConnectionString!;
         var database = "gabineteflow_test_comms_mig_" + Guid.NewGuid().ToString("N");
+        if (!database.StartsWith("gabineteflow_test_comms_mig_", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException();
+        }
+
         await using var connection = new NpgsqlConnection(server);
         await connection.OpenAsync();
         await using (var create = new NpgsqlCommand($"CREATE DATABASE \"{database}\"", connection))
@@ -162,11 +167,6 @@ public sealed class CommunicationsSchemaMigrationTests
         }
         finally
         {
-            if (!database.StartsWith("gabineteflow_test_comms_mig_", StringComparison.Ordinal))
-            {
-                throw new InvalidOperationException();
-            }
-
             await using var drop = new NpgsqlCommand(
                 $"DROP DATABASE \"{database}\" WITH (FORCE)",
                 connection

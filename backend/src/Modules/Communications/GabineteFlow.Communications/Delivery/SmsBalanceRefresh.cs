@@ -213,7 +213,7 @@ internal sealed class SmsBalanceRefresh(
             ) == 1;
     }
 
-    private static Task StoreAsync(
+    private static Task<int> StoreAsync(
         IQueryable<SmsBalanceReading> attempt,
         int? credits,
         string? failure,

@@ -18,7 +18,7 @@ public sealed class XdCustomerLinkRepositoryScopeTests(PostgresFixture fixture)
         );
     }
 
-    private static ICallerContextAccessor SessionOf(Guid organization)
+    private static FixedCallerContext SessionOf(Guid organization)
     {
         return new FixedCallerContext(
             new EstablishmentExecutionContext(

@@ -155,11 +155,15 @@ public sealed class DockerTelemetryService(
             }
             catch (Exception ex)
             {
-                logger.LogDebug(
-                    ex,
-                    "Não foi possível consultar a API do Docker em {Source}",
-                    connectionSource
-                );
+                if (logger.IsEnabled(LogLevel.Debug))
+                {
+                    logger.LogDebug(
+                        ex,
+                        "Não foi possível consultar a API do Docker em {Source}",
+                        connectionSource
+                    );
+                }
+
                 dockerConnected = false;
             }
             finally
@@ -189,7 +193,7 @@ public sealed class DockerTelemetryService(
         );
     }
 
-    private async Task<(
+    private static async Task<(
         double CpuPct,
         long MemBytes,
         long MemLimit,

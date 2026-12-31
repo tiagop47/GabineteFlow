@@ -20,7 +20,7 @@ namespace GabineteFlow.Admin.Tests.Http;
 
 // The metrics and infrastructure pages render only recorded figures: no synthesized series,
 // latency/uptime constants or "expected" containers when Docker cannot be reached.
-public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<AdminApiFixture>
+public sealed partial class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<AdminApiFixture>
 {
     [Fact]
     public async Task Metrics_and_infrastructure_show_real_figures_only()
@@ -134,9 +134,9 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         Assert.DoesNotContain("script-src 'self' 'unsafe-inline'", policy);
         Assert.Contains("script-src-attr 'none'", policy);
         Assert.Contains("/css/admin.css", html);
-        var nonce = Regex.Match(policy, "'nonce-([^']+)'").Groups[1].Value;
+        var nonce = NonceRegex().Match(policy).Groups[1].Value;
         Assert.NotEmpty(nonce);
-        foreach (Match script in Regex.Matches(html, "<script([^>]*)>"))
+        foreach (Match script in ScriptTagRegex().Matches(html))
         {
             var attributes = WebUtility.HtmlDecode(script.Groups[1].Value);
             if (!attributes.Contains("src="))
@@ -211,6 +211,12 @@ public sealed class MetricsPagesTests(AdminApiFixture factory) : IClassFixture<A
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
         return client;
     }
+
+    [GeneratedRegex("'nonce-([^']+)'")]
+    private static partial Regex NonceRegex();
+
+    [GeneratedRegex("<script([^>]*)>")]
+    private static partial Regex ScriptTagRegex();
 }
 
 public sealed class AnalyticsPageModelTests

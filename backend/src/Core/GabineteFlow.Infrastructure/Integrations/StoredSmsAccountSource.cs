@@ -60,7 +60,7 @@ public sealed class StoredSmsAccountSource(
         return BuildSettings(account, revision);
     }
 
-    private static IReadOnlyDictionary<string, string?>? BuildSettings(
+    private static Dictionary<string, string?>? BuildSettings(
         USenditConnectionConfig account,
         string revision
     )

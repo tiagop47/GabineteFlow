@@ -776,7 +776,6 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
                 TimeProvider.System
             ),
             new WorkspaceCatalogRepository(db, TimeProvider.System),
-            new WaitlistMatcher(),
             TimeProvider.System,
             modules,
             new AppointmentConfirmationOptions(new byte[32], null),

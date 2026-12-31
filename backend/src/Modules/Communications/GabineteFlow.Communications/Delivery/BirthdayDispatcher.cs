@@ -603,7 +603,7 @@ internal sealed partial class BirthdayDispatcher(
         }
     }
 
-    private static Task ReportClinicResultAsync(
+    private static Task<int> ReportClinicResultAsync(
         DbContext db,
         Guid clinicId,
         DateTimeOffset now,

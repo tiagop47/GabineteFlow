@@ -171,7 +171,8 @@ public sealed class BackupRulesTests
     }
 }
 
-public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassFixture<AdminApiFixture>
+public sealed partial class BackupAdministrationTests(AdminApiFixture factory)
+    : IClassFixture<AdminApiFixture>
 {
     private const string Recipient = "age1c3dduq6qdzj39ewjg9se303nw2uuf9n0k9y5tvpzqkgjlvxsxpmq732347";
 
@@ -337,10 +338,7 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
         await Login(client);
         var page = await client.GetStringAsync("/admin/backups");
         Assert.Contains("Novo destino SFTP", page);
-        var token = Regex
-            .Match(page, "name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")
-            .Groups[1]
-            .Value;
+        var token = AntiforgeryTokenRegex().Match(page).Groups[1].Value;
         Assert.NotEmpty(token);
         using var post = await client.PostAsync(
             "/admin/backups?handler=Destination",
@@ -359,10 +357,7 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
         );
         Assert.Equal(HttpStatusCode.Redirect, post.StatusCode);
         var after = await client.GetStringAsync("/admin/backups");
-        Assert.True(
-            after.Contains("198.51.100.7"),
-            Regex.Match(after, @"<span>([^<]*)</span>\s*</div>").Groups[1].Value
-        );
+        Assert.True(after.Contains("198.51.100.7"), FirstSpanRegex().Match(after).Groups[1].Value);
 
         using var forged = await client.PostAsync(
             "/admin/backups?handler=Run",
@@ -383,4 +378,10 @@ public sealed class BackupAdministrationTests(AdminApiFixture factory) : IClassF
         login.Headers.Add("X-CSRF-TOKEN", csrf.GetProperty("token").GetString());
         Assert.Equal(HttpStatusCode.NoContent, (await client.SendAsync(login)).StatusCode);
     }
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
+    private static partial Regex AntiforgeryTokenRegex();
+
+    [GeneratedRegex(@"<span>([^<]*)</span>\s*</div>")]
+    private static partial Regex FirstSpanRegex();
 }
