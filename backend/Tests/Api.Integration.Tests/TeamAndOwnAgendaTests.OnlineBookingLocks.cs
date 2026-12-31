@@ -303,7 +303,7 @@ public sealed partial class TeamAndOwnAgendaTests
         await AssertNoOnlineRequestWritten(world.Factory, world.Clinic);
     }
 
-    private async Task<(Guid EquipmentId, Guid ServiceId)> CreateMachineService(HttpClient leader)
+    private static async Task<(Guid EquipmentId, Guid ServiceId)> CreateMachineService(HttpClient leader)
     {
         using var createdEquipment = await Send(
             leader,

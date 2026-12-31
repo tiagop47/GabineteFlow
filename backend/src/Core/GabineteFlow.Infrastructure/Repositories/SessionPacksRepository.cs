@@ -482,7 +482,7 @@ public sealed class SessionPacksRepository(
 
     private async Task<Dictionary<Guid, string>> ServiceNamesAsync(
         Guid clinic,
-        IReadOnlyCollection<Guid> serviceIds,
+        List<Guid> serviceIds,
         CancellationToken ct
     ) =>
         serviceIds.Count == 0

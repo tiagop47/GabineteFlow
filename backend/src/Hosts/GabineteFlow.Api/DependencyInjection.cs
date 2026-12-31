@@ -29,7 +29,6 @@ using GabineteFlow.Infrastructure.Services;
 using GabineteFlow.Invoicing;
 using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.Services;
-using GabineteFlow.Scheduling.SmartScheduling.Matching;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
@@ -463,7 +462,6 @@ public static class DependencyInjection
         // Only the running API cleans technical rows; Infrastructure itself registers no background work.
         builder.Services.AddSingleton<DataRetentionService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DataRetentionService>());
-        builder.Services.AddScoped<WaitlistMatcher>();
         builder.Services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
         builder.Services.AddScoped<IPublicWaitlistOfferService, PublicWaitlistOfferService>();
         builder.Services.AddScoped<IWaitlistOfferNotificationSender, WaitlistOfferNotificationSender>();

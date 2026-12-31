@@ -36,7 +36,7 @@ public sealed class AdminControllerArchitectureTests
                 $"{type.FullName}: {paramType.Name}"
             );
             Assert.False(
-                paramType.Namespace?.Contains(".Persistence", StringComparison.Ordinal) == true,
+                paramType.Namespace?.Contains(".Persistence", StringComparison.Ordinal) ?? false,
                 $"{type.FullName}: {paramType.Name}"
             );
             Assert.False(

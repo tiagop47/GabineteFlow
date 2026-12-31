@@ -14,7 +14,6 @@ public sealed class SmartSchedulingService(
     ISmartSchedulingRepository repository,
     IAppointmentApplication appointments,
     IWorkspaceCatalogRepository catalog,
-    WaitlistMatcher matcher,
     TimeProvider clock,
     IOrganizationModules modules,
     AppointmentConfirmationOptions signing,
@@ -368,7 +367,7 @@ public sealed class SmartSchedulingService(
     {
         var clinic = vacancy.ClinicId;
         var candidates = await repository.ListCandidatesAsync(vacancy, ct);
-        var matches = matcher.FindMatches(
+        var matches = WaitlistMatcher.FindMatches(
             new SmartSchedulingContext(
                 vacancy.OrganizationId,
                 new HashSet<Guid> { clinic },

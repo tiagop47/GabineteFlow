@@ -639,7 +639,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         return (patient, service, practitioner);
     }
 
-    private async Task<Guid> Patient(HttpClient client)
+    private static async Task<Guid> Patient(HttpClient client)
     {
         var created = await Created(
             client,
@@ -649,7 +649,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         return created.GetProperty("id").GetGuid();
     }
 
-    private async Task<Guid> Service(HttpClient client, decimal price)
+    private static async Task<Guid> Service(HttpClient client, decimal price)
     {
         var created = await Created(
             client,
@@ -693,7 +693,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         return (username, practitioner.Id);
     }
 
-    private async Task<Guid> Article(HttpClient client)
+    private static async Task<Guid> Article(HttpClient client)
     {
         var created = await Created(
             client,
@@ -729,7 +729,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
             .GetGuid();
     }
 
-    private async Task Template(
+    private static async Task Template(
         HttpClient client,
         Guid article,
         int sessionCount = 5,
@@ -752,19 +752,24 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
-    private async Task<Guid> SaleId(HttpClient client, Guid article, Guid patient)
+    private static async Task<Guid> SaleId(HttpClient client, Guid article, Guid patient)
     {
         using var sold = await Sell(client, [article], patient);
         Assert.Equal(HttpStatusCode.Created, sold.StatusCode);
         return (await sold.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private Task<HttpResponseMessage> Sell(HttpClient client, Guid article, Guid? patientId, int quantity = 1)
+    private static Task<HttpResponseMessage> Sell(
+        HttpClient client,
+        Guid article,
+        Guid? patientId,
+        int quantity = 1
+    )
     {
         return Sell(client, [article], patientId, [quantity]);
     }
 
-    private Task<HttpResponseMessage> Sell(
+    private static Task<HttpResponseMessage> Sell(
         HttpClient client,
         Guid[] articles,
         Guid? patientId,
@@ -787,14 +792,19 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         );
     }
 
-    private Task<HttpResponseMessage> Void(HttpClient client, Guid sale)
+    private static Task<HttpResponseMessage> Void(HttpClient client, Guid sale)
     {
         return Send(client, HttpMethod.Post, $"/api/sales/{sale}/void", new { reason = "Anulação de teste" });
     }
 
     private static int nextAppointmentOffset;
 
-    private async Task<Guid> Appointment(HttpClient client, Guid patient, Guid service, Guid practitioner)
+    private static async Task<Guid> Appointment(
+        HttpClient client,
+        Guid patient,
+        Guid service,
+        Guid practitioner
+    )
     {
         var offset = Interlocked.Increment(ref nextAppointmentOffset);
         using var created = await Send(
@@ -814,7 +824,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private Task<HttpResponseMessage> SettlePack(
+    private static Task<HttpResponseMessage> SettlePack(
         HttpClient client,
         Guid appointment,
         string key,
@@ -830,7 +840,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
         );
     }
 
-    private async Task<int> AppointmentVersion(HttpClient client, Guid appointment)
+    private static async Task<int> AppointmentVersion(HttpClient client, Guid appointment)
     {
         return (await client.GetFromJsonAsync<JsonElement>($"/api/appointments/{appointment}"))
             .GetProperty("appointment")
@@ -838,7 +848,7 @@ public sealed class SessionPackTests(PostgresFixture fixture) : IClassFixture<Po
             .GetInt32();
     }
 
-    private Task<HttpResponseMessage> CashSettle(HttpClient client, Guid appointment)
+    private static Task<HttpResponseMessage> CashSettle(HttpClient client, Guid appointment)
     {
         return Send(
             client,

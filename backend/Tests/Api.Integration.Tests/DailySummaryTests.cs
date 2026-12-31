@@ -486,7 +486,7 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         return practitioner.Id;
     }
 
-    private async Task<Guid> Appointment(
+    private static async Task<Guid> Appointment(
         HttpClient client,
         Guid patient,
         Guid service,
@@ -511,7 +511,7 @@ public sealed class DailySummaryTests(PostgresFixture fixture) : IClassFixture<P
         return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
-    private async Task<JsonElement> Sold(
+    private static async Task<JsonElement> Sold(
         HttpClient client,
         string method,
         Guid? patientId,

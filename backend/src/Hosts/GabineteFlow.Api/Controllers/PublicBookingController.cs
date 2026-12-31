@@ -62,7 +62,7 @@ public sealed class PublicBookingController(PublicBookingApplicationService book
     public async Task<IActionResult> Cover(string slug, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
-        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        Response.Headers.XContentTypeOptions = "nosniff";
         return File(await booking.GetCoverAsync(slug, ct), "image/png");
     }
 

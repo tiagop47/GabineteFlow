@@ -126,10 +126,10 @@ export class ClinicalRecordEditor implements OnInit {
     isConfidential: [false],
   });
 
-  async ngOnInit(): Promise<void> {
+  ngOnInit(): void {
     const record = this.initialRecord();
     if (record) this.applyRecord(record);
-    else await this.loadPractitioners();
+    else void this.loadPractitioners();
   }
 
   protected async loadPractitioners(): Promise<void> {

@@ -94,12 +94,12 @@ public sealed class PlatformErrorService : IPlatformErrorService
 
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var term = search.Trim().ToLower();
+            var term = search.Trim();
             query = query.Where(x =>
-                x.Message.ToLower().Contains(term)
-                || x.ExceptionType.ToLower().Contains(term)
-                || x.Path.ToLower().Contains(term)
-                || (x.TraceId != null && x.TraceId.ToLower().Contains(term))
+                x.Message.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || x.ExceptionType.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || x.Path.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (x.TraceId != null && x.TraceId.Contains(term, StringComparison.OrdinalIgnoreCase))
             );
         }
 
