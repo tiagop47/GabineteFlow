@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using GabineteFlow.Admin.Api;
 using GabineteFlow.Admin.Api.Controllers;
 using GabineteFlow.Admin.Core.Abstractions;
@@ -145,7 +146,7 @@ public sealed class AdminApiFixture : WebApplicationFactory<AdminApiMarker>
     }
 }
 
-public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
+public sealed partial class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
 {
     private readonly AdminApiFixture _factory;
 
@@ -303,12 +304,10 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
     {
         using var client = _factory.CreateHttpsClient();
 
-        // 1. Fetch CSRF token
         var csrfResponse = await client.GetAsync("/admin/api/auth/csrf");
         var csrfJson = await csrfResponse.Content.ReadFromJsonAsync<JsonElement>();
         var csrfToken = csrfJson.GetProperty("token").GetString()!;
 
-        // 2. Login
         var loginMsg = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
         {
             Content = JsonContent.Create(
@@ -319,14 +318,76 @@ public sealed class AdminApiSecurityTests : IClassFixture<AdminApiFixture>
         var loginResponse = await client.SendAsync(loginMsg);
         Assert.Equal(HttpStatusCode.NoContent, loginResponse.StatusCode);
 
-        // 3. Post to /admin/logout
-        var logoutResponse = await client.PostAsync("/admin/logout", new StringContent(""));
+        var page = await client.GetStringAsync("/admin/organizations");
+        var antiforgeryToken = AntiforgeryTokenRegex().Match(page).Groups[1].Value;
+        Assert.False(string.IsNullOrWhiteSpace(antiforgeryToken));
+
+        using var logoutResponse = await client.PostAsync(
+            "/admin/logout",
+            new FormUrlEncodedContent(
+                new Dictionary<string, string> { ["__RequestVerificationToken"] = antiforgeryToken }
+            )
+        );
         Assert.True(
             logoutResponse.IsSuccessStatusCode || logoutResponse.StatusCode == HttpStatusCode.Redirect
         );
 
-        // 4. Verify session is cleared: /admin/api/auth/me returns 401
         var afterLogout = await client.GetAsync("/admin/api/auth/me");
         Assert.Equal(HttpStatusCode.Unauthorized, afterLogout.StatusCode);
     }
+
+    [Fact]
+    public async Task Post_admin_logout_page_without_antiforgery_token_is_rejected()
+    {
+        using var client = _factory.CreateHttpsClient();
+
+        var csrfResponse = await client.GetAsync("/admin/api/auth/csrf");
+        var csrfJson = await csrfResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var csrfToken = csrfJson.GetProperty("token").GetString()!;
+
+        var loginMsg = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
+        {
+            Content = JsonContent.Create(
+                new AuthController.LoginRequest(AdminApiFixture.TestUsername, AdminApiFixture.TestPassword)
+            ),
+        };
+        loginMsg.Headers.Add("X-CSRF-TOKEN", csrfToken);
+        var loginResponse = await client.SendAsync(loginMsg);
+        Assert.Equal(HttpStatusCode.NoContent, loginResponse.StatusCode);
+
+        using var logoutResponse = await client.PostAsync("/admin/logout", new FormUrlEncodedContent([]));
+        Assert.Equal(HttpStatusCode.BadRequest, logoutResponse.StatusCode);
+
+        var afterLogout = await client.GetAsync("/admin/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, afterLogout.StatusCode);
+    }
+
+    [Fact]
+    public async Task Get_admin_logout_page_does_not_sign_out()
+    {
+        using var client = _factory.CreateHttpsClient();
+
+        var csrfResponse = await client.GetAsync("/admin/api/auth/csrf");
+        var csrfJson = await csrfResponse.Content.ReadFromJsonAsync<JsonElement>();
+        var csrfToken = csrfJson.GetProperty("token").GetString()!;
+
+        var loginMsg = new HttpRequestMessage(HttpMethod.Post, "/admin/api/auth/login")
+        {
+            Content = JsonContent.Create(
+                new AuthController.LoginRequest(AdminApiFixture.TestUsername, AdminApiFixture.TestPassword)
+            ),
+        };
+        loginMsg.Headers.Add("X-CSRF-TOKEN", csrfToken);
+        var loginResponse = await client.SendAsync(loginMsg);
+        Assert.Equal(HttpStatusCode.NoContent, loginResponse.StatusCode);
+
+        var getResponse = await client.GetAsync("/admin/logout");
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+
+        var afterGet = await client.GetAsync("/admin/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, afterGet.StatusCode);
+    }
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\" type=\"hidden\" value=\"([^\"]+)\"")]
+    private static partial Regex AntiforgeryTokenRegex();
 }

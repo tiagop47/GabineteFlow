@@ -14,7 +14,7 @@ namespace GabineteFlow.Infrastructure.Services;
 ///     (OutboxRetention). Audit entries are kept:
 ///     they are the record of who did what with clinical data (Retention:AuditDays enables a limit if required).
 /// </summary>
-public sealed class DataRetentionService(
+public sealed partial class DataRetentionService(
     IServiceScopeFactory scopes,
     IConfiguration configuration,
     TimeProvider clock,
@@ -60,11 +60,7 @@ public sealed class DataRetentionService(
                     var removed = await RunOnceAsync(stoppingToken);
                     if (removed.Total > 0)
                     {
-                        logger.LogInformation(
-                            "Retenção: {Idempotency} chaves de idempotência e {Audit} auditorias removidas.",
-                            removed.Idempotency,
-                            removed.Audit
-                        );
+                        LogRetentionApplied(logger, removed.Idempotency, removed.Audit);
                     }
                 }
                 catch (Exception ex)
@@ -183,4 +179,10 @@ public sealed class DataRetentionService(
     {
         return int.TryParse(configuration[key], out var value) && value >= 0 ? value : fallback;
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Information,
+        Message = "Retenção: {Idempotency} chaves de idempotência e {Audit} auditorias removidas."
+    )]
+    private static partial void LogRetentionApplied(ILogger logger, int idempotency, int audit);
 }

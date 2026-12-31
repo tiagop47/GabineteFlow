@@ -50,13 +50,12 @@ internal static class XdCustomerReferenceGuard
         }
 
         if (
-            await db.CustomerReferences.AnyAsync(
-                x =>
-                    x.ClinicId == reference.ClinicId
-                    && x.ConnectionId == reference.ConnectionId
-                    && x.CustomerKey.ToLower() == normalizedKey,
-                ct
-            )
+            await db
+                .CustomerReferences.Where(x =>
+                    x.ClinicId == reference.ClinicId && x.ConnectionId == reference.ConnectionId
+                )
+                .Select(x => x.CustomerKey.ToLower())
+                .AnyAsync(k => k == normalizedKey, ct)
         )
         {
             throw new ConflictException(

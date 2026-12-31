@@ -47,6 +47,38 @@ public sealed partial class SigningTests : IAsyncLifetime
         ],
     ];
 
+    private static readonly int[][][] TooManyStrokes =
+    [
+        [
+            [1, 1],
+            [2, 2],
+        ],
+        [
+            [1, 1],
+            [2, 2],
+        ],
+        [
+            [1, 1],
+            [2, 2],
+        ],
+        [
+            [1, 1],
+            [2, 2],
+        ],
+        [
+            [1, 1],
+            [2, 2],
+        ],
+        [
+            [1, 1],
+            [2, 2],
+        ],
+        [
+            [1, 1],
+            [2, 2],
+        ],
+    ];
+
     [PostgresFact]
     public async Task Create_returns_the_secret_once_and_the_secret_opens_a_single_session()
     {
@@ -307,15 +339,7 @@ public sealed partial class SigningTests : IAsyncLifetime
                     ],
                 ]
             ),
-            SignBody(
-                false,
-                false,
-                hashWithoutConsent,
-                strokes: Enumerable
-                    .Range(0, 7)
-                    .Select(_ => new[] { new[] { 1, 1 }, new[] { 2, 2 } })
-                    .ToArray()
-            ),
+            SignBody(false, false, hashWithoutConsent, strokes: TooManyStrokes),
             SignBody(
                 false,
                 false,
@@ -997,7 +1021,7 @@ public sealed partial class SigningTests : IAsyncLifetime
 
     // ---------------------------------------------------------------- helpers
 
-    private async Task<Guid> SignedDocument(
+    private static async Task<Guid> SignedDocument(
         World world,
         HttpClient leader,
         Guid patient,

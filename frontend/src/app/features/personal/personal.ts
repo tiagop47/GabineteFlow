@@ -114,7 +114,7 @@ export class Personal {
   protected readonly absences = computed(() =>
     (this.schedule()?.closedDates ?? [])
       .filter((date) => date >= today(this.session.timeZone()))
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
       .slice(0, 3)
       .map(numericDateLabel),
   );

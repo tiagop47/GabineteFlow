@@ -680,7 +680,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         return new Setup(client, machine, machineService, plainService, practitioner, patient);
     }
 
-    private async Task<string> EnableOnlineBooking(Setup s)
+    private static async Task<string> EnableOnlineBooking(Setup s)
     {
         var slug = "util-" + Guid.NewGuid().ToString("N")[..8];
         var saved = await Send(
@@ -802,12 +802,12 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
             .Single(x => x.GetProperty("id").GetGuid() == equipment);
     }
 
-    private async Task<JsonElement> Utilization(HttpClient client, string period)
+    private static async Task<JsonElement> Utilization(HttpClient client, string period)
     {
         return await client.GetFromJsonAsync<JsonElement>($"/api/equipment/utilization?period={period}");
     }
 
-    private async Task<HttpResponseMessage> Update(Setup s, bool inMaintenance)
+    private static async Task<HttpResponseMessage> Update(Setup s, bool inMaintenance)
     {
         var machine = (await s.Client.GetFromJsonAsync<JsonElement>("/api/equipment"))
             .EnumerateArray()
@@ -836,7 +836,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         return slots.GetArrayLength();
     }
 
-    private async Task<List<string>> InternalSlots(Setup s, Guid service, string day)
+    private static async Task<List<string>> InternalSlots(Setup s, Guid service, string day)
     {
         var result = await s.Client.GetFromJsonAsync<JsonElement>(
             $"/api/availability/slots?practitionerId={s.Practitioner}&serviceId={service}"
@@ -849,7 +849,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
             .ToList();
     }
 
-    private Task<HttpResponseMessage> Book(Setup s, Guid service, string startsAt)
+    private static Task<HttpResponseMessage> Book(Setup s, Guid service, string startsAt)
     {
         return Send(
             s.Client,
@@ -875,7 +875,7 @@ public sealed class EquipmentUtilizationTests(PostgresFixture fixture) : IClassF
         return await response.Content.ReadFromJsonAsync<JsonElement>();
     }
 
-    private async Task<Booking> Read(HttpResponseMessage response)
+    private static async Task<Booking> Read(HttpResponseMessage response)
     {
         Assert.True(
             response.StatusCode == HttpStatusCode.Created,

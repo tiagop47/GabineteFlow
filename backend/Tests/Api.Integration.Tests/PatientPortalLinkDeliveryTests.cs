@@ -176,7 +176,7 @@ public sealed class PatientPortalLinkDeliveryTests
         if (reason == "channel_not_ready")
         {
             Assert.Contains(
-                Assert.IsAssignableFrom<IReadOnlyList<string>>(entry.Properties["Missing"]),
+                Assert.IsType<IReadOnlyList<string>>(entry.Properties["Missing"], false),
                 item => item.Contains("Resend__WebhookSigningSecret")
             );
         }

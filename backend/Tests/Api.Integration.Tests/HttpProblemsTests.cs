@@ -163,10 +163,7 @@ public sealed class HttpProblemsProbeController : ControllerBase
     [HttpGet]
     public IActionResult Deny()
     {
-        return new ObjectResult(new ProblemDetails { Status = 403, Title = "Acesso recusado." })
-        {
-            StatusCode = 403,
-        };
+        return StatusCode(403, new ProblemDetails { Status = 403, Title = "Acesso recusado." });
     }
 }
 

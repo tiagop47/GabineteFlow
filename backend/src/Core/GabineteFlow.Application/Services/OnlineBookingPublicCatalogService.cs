@@ -160,7 +160,7 @@ public sealed class OnlineBookingPublicCatalogService(
         if (practitionerId is not null && practitioners.Count == 0)
             throw new NotFoundException();
         var services = await configuration.ListServicesAsync(target.ClinicId, [serviceId], ct);
-        var equipmentId = services.FirstOrDefault()?.EquipmentId;
+        var equipmentId = services.Count > 0 ? services[0].EquipmentId : (Guid?)null;
         var alignedFrom = OnlineBookingSlotHelper
             .Align(from, OnlineBookingService.StepMinutes)
             .ToUniversalTime();
@@ -345,7 +345,7 @@ public sealed class OnlineBookingPublicCatalogService(
             hash,
             clock.GetUtcNow(),
             () => PrepareSubmissionAsync(target, canonical, ct),
-            prepared => CommitSubmissionAsync(target, canonical, prepared, key, ct, portalOwnerId),
+            prepared => CommitSubmissionAsync(target, canonical, prepared, key, portalOwnerId, ct),
             ct
         );
     }
@@ -445,8 +445,8 @@ public sealed class OnlineBookingPublicCatalogService(
         OnlineBookingRequest request,
         PreparedSubmission prepared,
         string key,
-        CancellationToken ct,
-        string? portalOwnerId
+        string? portalOwnerId,
+        CancellationToken ct
     )
     {
         var settings = await Settings(target, ct);

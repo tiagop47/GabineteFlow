@@ -396,7 +396,7 @@ export class Agenda {
 
   protected initials(name: string): string {
     const words = name
-      .replace(/\([^)\r\n\u2028\u2029]*\)/g, '')
+      .replace(/\([^()\r\n\u2028\u2029]*\)/g, '')
       .split(/\s+/)
       .filter((w) => /^\p{L}/u.test(w) && !/^(dr|dra|de|da|do|dos|das|e)\.?$/i.test(w));
     return (

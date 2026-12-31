@@ -442,7 +442,7 @@ public sealed class AppointmentStressTests(PostgresFixture fixture, ITestOutputH
         return new Clinic(client, id, people, services);
     }
 
-    private async Task<Guid[]> Patients(HttpClient client, int count)
+    private static async Task<Guid[]> Patients(HttpClient client, int count)
     {
         var result = new Guid[count];
         for (var i = 0; i < count; i++)
