@@ -1,0 +1,116 @@
+<main
+  id="main"
+  class="mx-auto my-auto w-full max-w-xl px-4 py-8 sm:px-6"
+  aria-labelledby="page-title"
+>
+  <article gfCard class="flex flex-col gap-5 p-5 sm:gap-6 sm:p-8">
+    <header class="flex items-center gap-3">
+      <span
+        class="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-100 text-xl text-brand-700"
+      >
+        <gf-icon name="calendar" />
+      </span>
+      <div class="min-w-0">
+        @if (offer(); as item) {
+        <p class="m-0 mb-1 text-sm font-medium wrap-anywhere text-brand-700">
+          {{ item.clinicName }}
+        </p>
+        }
+        <h1 #heading id="page-title" tabindex="-1" class="m-0 text-public-headline font-semibold">
+          Oferta de vaga
+        </h1>
+      </div>
+    </header>
+
+    <p role="status" aria-live="polite" aria-atomic="true" class="sr-only">
+      @switch (busy()) { @case ('load') { A carregar a oferta de vaga… } @case ('claim') { A aceitar
+      a vaga… } @case ('decline') { A recusar a vaga… } }
+    </p>
+
+    @if (error()) {
+    <gf-alert tone="danger">{{ error() }}</gf-alert>
+    @if (retryLoad()) {
+    <button gfButton variant="primary" (click)="load()">Tentar novamente</button>
+    } } @if (busy() === 'load') {
+    <gf-skeleton shape="block" />
+    <gf-skeleton width="three-quarters" />
+    <gf-skeleton width="half" />
+    } @else if (offer(); as item) { @if (item.status === 'Claimed') {
+    <gf-alert tone="success"><strong>Vaga confirmada!</strong> Até breve!</gf-alert>
+    } @else if (item.status === 'Declined') {
+    <gf-alert tone="info">
+      <strong>Vaga recusada.</strong>
+      {{ item.waitlistEntryRemoved ? 'Saiu da lista de espera.' : 'Continua na lista de espera.' }}
+    </gf-alert>
+    } @else if (item.status === 'Cancelled') {
+    <gf-alert tone="info">Esta oferta foi cancelada pelo gabinete.</gf-alert>
+    } @else if (item.status === 'Expired') {
+    <gf-alert tone="warning">Esta vaga já foi preenchida ou expirou.</gf-alert>
+    } @else if (item.status === 'Pending' && !item.slotAvailable) {
+    <gf-alert tone="warning">Esta vaga está indisponível neste momento.</gf-alert>
+    }
+
+    <section aria-labelledby="service-title" class="flex flex-col gap-3 rounded-xl bg-subtle p-4">
+      <h2 id="service-title" class="m-0 text-lg font-semibold wrap-anywhere">
+        {{ item.serviceName }}
+      </h2>
+      <p class="m-0 wrap-anywhere">{{ item.practitionerName }}</p>
+      @if (schedule(); as slot) {
+      <div class="flex items-start gap-2">
+        <gf-icon name="clock" class="mt-1 text-brand-700" />
+        <div class="flex min-w-0 flex-col gap-1">
+          <time [attr.datetime]="item.startsAt" class="font-medium">{{ slot.date }}</time>
+          <p class="m-0 tabular-nums">
+            Das {{ slot.start }} às {{ slot.end }} @if (slot.endDate) { ({{ slot.endDate }}) }
+          </p>
+          <p class="m-0 text-sm text-muted">{{ slot.zone }}</p>
+        </div>
+      </div>
+      @if (item.status === 'Pending' && (item.slotAvailable || item.canDecline)) {
+      <p class="m-0 text-sm">
+        Responda até
+        <time [attr.datetime]="item.expiresAt" class="font-semibold">{{ slot.expiry }}</time>.
+      </p>
+      } }
+    </section>
+
+    @if (item.canClaim) {
+    <p class="m-0 text-sm">A vaga só fica reservada quando receber a confirmação.</p>
+    <button
+      gfButton
+      variant="primary"
+      [disabled]="!!busy()"
+      [attr.aria-busy]="busy() === 'claim'"
+      (click)="submit('claim')"
+    >
+      <gf-icon name="check" />
+      {{ busy() === 'claim' ? 'A aceitar…' : 'Aceitar vaga' }}
+    </button>
+    } @if (item.canDecline) {
+    <div class="flex flex-col gap-2 border-t border-line pt-3">
+      <label class="flex min-h-11 items-center gap-3 text-sm">
+        <input
+          #remove
+          type="checkbox"
+          class="size-5 shrink-0 accent-brand-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          [checked]="removeFromWaitlist()"
+          [disabled]="!!busy()"
+          (change)="removeFromWaitlist.set(remove.checked)"
+        />
+        Também quero sair da lista de espera
+      </label>
+      <button
+        gfButton
+        variant="secondary"
+        [disabled]="!!busy()"
+        [attr.aria-busy]="busy() === 'decline'"
+        (click)="submit('decline')"
+      >
+        {{ busy() === 'decline' ? 'A recusar…' : 'Recusar vaga' }}
+      </button>
+    </div>
+    } @else if (item.status === 'Pending' && item.slotAvailable && !item.canClaim) {
+    <gf-alert tone="info">Já não pode responder online. Contacte o gabinete.</gf-alert>
+    } }
+  </article>
+</main>

@@ -124,7 +124,9 @@ describe('Datas dos relatórios no fuso do gabinete', () => {
     });
 
     it('inicia a caixa e a atividade com datas civis do gabinete', () => {
-      const reports = TestBed.createComponent(Reports).componentInstance;
+      const reportsFixture = TestBed.createComponent(Reports);
+      reportsFixture.detectChanges();
+      const reports = reportsFixture.componentInstance;
       const activity = TestBed.createComponent(ReportsActivity).componentInstance;
       expect(reports['cashDate']()).toBe(scenario.date);
       expect(activity['actFrom']()).toBe(scenario.month);

@@ -85,7 +85,8 @@ function sanitizeUid(id: string): string {
   const cleaned = id
     .replace(/[^\w.-]/g, '-')
     .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-/, '')
+    .replace(/-$/, '')
     .slice(0, 64);
   return cleaned || 'marcacao';
 }
@@ -142,7 +143,8 @@ export function calendarEventFilename(id: string): string {
     id
       .replace(/[^\w.-]/g, '-')
       .replace(/-+/g, '-')
-      .replace(/^-+|-+$/g, '')
+      .replace(/^-/, '')
+      .replace(/-$/, '')
       .slice(0, 60) || 'marcacao';
   return `marcacao-${safe}.ics`;
 }

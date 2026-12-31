@@ -189,6 +189,15 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
                 )
             )
             .ReturnsAsync(Array.Empty<(Guid OrganizationId, Guid MessageId)>());
+        credits
+            .Setup(x =>
+                x.ListPendingSettlementsAsync(
+                    It.IsAny<DbContext>(),
+                    It.IsAny<int>(),
+                    It.IsAny<CancellationToken>()
+                )
+            )
+            .ReturnsAsync(Array.Empty<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>());
         var cooldown = new Mock<IRecipientCooldown>();
         cooldown
             .Setup(x =>
@@ -309,7 +318,7 @@ public sealed partial class BirthdayDispatchTests(PostgresFixture fixture) : ICl
         return new Scenario(factory, patient.Id, organization, source, clock, sms, gate, credits);
     }
 
-    private async Task<List<OutboxMessage>> MessagesAsync(Scenario scenario)
+    private static async Task<List<OutboxMessage>> MessagesAsync(Scenario scenario)
     {
         await using var scope = scenario.Factory.Services.CreateAsyncScope();
         return await scope

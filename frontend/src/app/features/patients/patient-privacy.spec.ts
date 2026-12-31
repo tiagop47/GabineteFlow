@@ -155,7 +155,7 @@ describe('Direitos RGPD do cliente', () => {
     fixture.destroy();
   });
 
-  it('pede confirmação antes de exportar, transfere o ficheiro real e expõe link explícito', async () => {
+  it('pede confirmação antes de exportar, transfere o ficheiro real e permite repetir o download', async () => {
     const createObjectURL = vi.fn<(blob: Blob) => string>(() => 'blob:patient-export');
     const revokeObjectURL = vi.fn();
     vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
@@ -177,21 +177,22 @@ describe('Direitos RGPD do cliente', () => {
       await fixture.whenStable();
       fixture.detectChanges();
 
-      // One URL backs the persistent «Descarregar ficheiro» link; downloadBlob creates its own.
-      expect(createObjectURL).toHaveBeenCalledTimes(2);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
       const exportedBlob = createObjectURL.mock.calls[0][0];
       expect(exportedBlob.size).toBe(payload.length);
       expect(exportedBlob.type).toBe('application/json');
       expect(clickSpy).toHaveBeenCalledOnce();
       expect(page.textContent).toContain('Transferência iniciada.');
       expect(page.textContent).not.toContain('Descarregar agora?');
-      const downloadLink = page.querySelector<HTMLAnchorElement>('a[download="cliente-p1.json"]');
-      expect(downloadLink).not.toBeNull();
-      expect(downloadLink?.getAttribute('href')).toBe('blob:patient-export');
+      expect(page.querySelector('a[download]')).toBeNull();
+
+      button(page, 'Descarregar ficheiro')!.click();
+      expect(createObjectURL).toHaveBeenCalledTimes(2);
+      expect(createObjectURL.mock.calls[1][0]).toBe(exportedBlob);
+      expect(clickSpy).toHaveBeenCalledTimes(2);
 
       http.verify();
       fixture.destroy();
-      expect(revokeObjectURL).toHaveBeenCalledWith('blob:patient-export');
     } finally {
       clickSpy.mockRestore();
       vi.unstubAllGlobals();

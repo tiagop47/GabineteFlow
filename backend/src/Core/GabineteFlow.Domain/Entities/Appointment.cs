@@ -30,6 +30,8 @@ public sealed class Appointment : ClinicEntity
     public decimal ExpectedPrice { get; private set; }
     public string ServiceName { get; private set; } = "";
     public string? AdministrativeNotes { get; private set; }
+    public DateTimeOffset? RescheduleRequestedAtUtc { get; private set; }
+    public string? RescheduleRequestNote { get; private set; }
     public AppointmentStatus Status { get; private set; }
     public int Version { get; private set; } = 1;
     public bool ClinicalAccessAuthorized { get; private set; }
@@ -403,6 +405,60 @@ public sealed class Appointment : ClinicEntity
         };
     }
 
+    public bool CanRequestRescheduleByClient(DateTimeOffset now) =>
+        !PendingApproval
+        && Status is AppointmentStatus.Scheduled or AppointmentStatus.Confirmed
+        && StartsAt > now;
+
+    public bool ConfirmByClient(DateTimeOffset now)
+    {
+        if (PendingApproval)
+            throw new ConflictException("Esta marcação ainda aguarda aprovação do gabinete.");
+        if (Status == AppointmentStatus.Confirmed)
+            return false;
+        if (Status != AppointmentStatus.Scheduled)
+            throw new ConflictException("Esta marcação já não pode ser confirmada.");
+        if (StartsAt <= now.ToUniversalTime())
+            throw new ConflictException("Esta marcação já passou.");
+
+        Status = AppointmentStatus.Confirmed;
+        ClearRescheduleRequest();
+        Version++;
+        return true;
+    }
+
+    public bool RequestRescheduleByClient(string? note, DateTimeOffset now)
+    {
+        if (PendingApproval)
+            throw new ConflictException("Esta marcação ainda aguarda aprovação do gabinete.");
+        if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
+            throw new ConflictException("Esta marcação já não pode ser remarcada.");
+        if (StartsAt <= now.ToUniversalTime())
+            throw new ConflictException("Esta marcação já passou.");
+
+        var normalizedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (normalizedNote?.Contains('\0') == true)
+            throw new DomainException("Nota de remarcação inválida.");
+        if (normalizedNote?.Length > 300)
+            throw new DomainException("Nota de remarcação: máximo 300 caracteres.");
+        if (
+            RescheduleRequestedAtUtc.HasValue
+            && string.Equals(RescheduleRequestNote, normalizedNote, StringComparison.Ordinal)
+        )
+            return false;
+
+        RescheduleRequestedAtUtc = now.ToUniversalTime();
+        RescheduleRequestNote = normalizedNote;
+        Version++;
+        return true;
+    }
+
+    private void ClearRescheduleRequest()
+    {
+        RescheduleRequestedAtUtc = null;
+        RescheduleRequestNote = null;
+    }
+
     public void Transition(AppointmentStatus target, DateTimeOffset now)
     {
         if (Status is not (AppointmentStatus.Scheduled or AppointmentStatus.Confirmed))
@@ -451,6 +507,8 @@ public sealed class Appointment : ClinicEntity
 
         PendingApproval = false;
         Status = target;
+        if (target is AppointmentStatus.Cancelled or AppointmentStatus.Completed or AppointmentStatus.NoShow)
+            ClearRescheduleRequest();
         Version++;
     }
 
@@ -528,6 +586,7 @@ public sealed class Appointment : ClinicEntity
         StartsAt = start.ToUniversalTime();
         MoveEnd(StartsAt.AddMinutes(duration));
         Status = AppointmentStatus.Scheduled;
+        ClearRescheduleRequest();
         Attendance = "Expected";
         Version++;
     }

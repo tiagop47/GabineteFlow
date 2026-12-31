@@ -168,6 +168,7 @@
             <input
               gfField
               type="text"
+              aria-label="Nome do tipo"
               placeholder="Nome do tipo (ex.: Sessão, Tratamento, Avaliação)"
               [value]="newServiceTypeName()"
               (input)="newServiceTypeName.set($any($event.target).value)"

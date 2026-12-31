@@ -1,7 +1,7 @@
 FROM node:24.21.0-bookworm-slim AS assets
 WORKDIR /web
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY frontend/scripts/ ./scripts/
 COPY backend/src/Hosts/GabineteFlow.Admin.Api/Pages/ /backend/src/Hosts/GabineteFlow.Admin.Api/Pages/
 RUN npm run build:admin

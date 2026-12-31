@@ -1,3 +1,4 @@
+import { DOCUMENT } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -15,7 +16,7 @@ import {
 import { errorMessage } from '../../core/errors';
 import { dateTimeLabel } from '../../core/clinic-time';
 import { injectClinicOperation, type OperationTicket } from '../../core/clinic-operation';
-import { buildWhatsAppConfirmationUrl } from './whatsapp-link';
+import { appointmentConfirmationUrl, buildWhatsAppConfirmationUrl } from './whatsapp-link';
 import { formatAppointmentNotice, resolveNoticeContactLinks } from './appointment-notice';
 import {
   APPOINTMENT_ACTION_ANNOUNCEMENTS as actionAnnouncements,
@@ -50,6 +51,7 @@ export interface AppointmentPaymentDraft {
  */
 @Injectable()
 export class AppointmentDetailStore {
+  private readonly document = inject(DOCUMENT);
   private readonly api = inject(ClinicApi);
   private readonly packsApi = inject(AppointmentPacksApi);
   private readonly session = inject(Session);
@@ -124,6 +126,7 @@ export class AppointmentDetailStore {
       startsAt: appointment.startsAt,
       timeZone: this.session.timeZone(),
       clinicName: this.session.user()?.clinicName ?? null,
+      confirmationUrl: appointmentConfirmationUrl(this.document, appointment.confirmationToken),
       kind: 'appointment',
     });
   });

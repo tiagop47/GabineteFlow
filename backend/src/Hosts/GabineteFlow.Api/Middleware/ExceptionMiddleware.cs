@@ -20,7 +20,7 @@ public sealed class ExceptionMiddleware(
     {
         ctx.Response.Headers.CacheControl = "no-cache, no-store";
         ctx.Response.Headers.Pragma = "no-cache";
-        ctx.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        ctx.Response.Headers.XContentTypeOptions = "nosniff";
         try
         {
             await next(ctx);
@@ -33,6 +33,12 @@ public sealed class ExceptionMiddleware(
             var persistence = failures.Classify(ex);
             var status = StatusFor(ex, persistence);
 
+            var path = ctx.Request.Path.Value ?? "";
+            var redactedPath = ConfirmationPathRedactor.Redact(path);
+            using var logScope =
+                redactedPath == path
+                    ? null
+                    : logger.BeginScope(new Dictionary<string, object> { ["RequestPath"] = redactedPath });
             await LogFailureAsync(ctx, ex, status);
             PlatformTelemetry.RecordHttpError(
                 status,
@@ -67,6 +73,7 @@ public sealed class ExceptionMiddleware(
             // The server cut a body above the limit while it was being read (chunked requests).
             BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } => 413,
             NotFoundException or AdminNotFoundException => 404,
+            GoneException => 410,
             SigningSessionException signing => signing.Status,
             // Deadlocks, serialization failures and lost connections are transient: never report them as a
             // scheduling conflict. 503 + Retry-After lets the client retry and keeps them visible in logs.
@@ -109,7 +116,7 @@ public sealed class ExceptionMiddleware(
                 ctx.TraceIdentifier
             );
         }
-        else
+        else if (logger.IsEnabled(LogLevel.Information))
         {
             logger.LogInformation(
                 "Request {StatusCode} type={ErrorType} traceId={TraceId}",
@@ -178,6 +185,7 @@ public sealed class ExceptionMiddleware(
                 signing.Code
             ),
             ConflictException { Code: { } conflictCode } => (ex.Message, conflictCode),
+            GoneException => (ex.Message, "LinkExpired"),
             DomainException or ConflictException or AdminDomainException => (
                 string.IsNullOrWhiteSpace(ex.Message) ? HttpProblems.Title(status) : ex.Message,
                 "DomainRule"

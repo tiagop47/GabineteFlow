@@ -22,5 +22,8 @@ public sealed record AppointmentView(
     bool PendingApproval = false,
     bool ClinicalAccessAuthorized = false,
     bool PaymentRecorded = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppointmentNotice? Notice = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AppointmentNotice? Notice = null,
+    DateTimeOffset? RescheduleRequestedAt = null,
+    string? RescheduleRequestNote = null,
+    string? ConfirmationToken = null
 ) : AppointmentResponse;

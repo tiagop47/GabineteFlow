@@ -1,7 +1,9 @@
+import { computed, effect, signal, type Signal } from '@angular/core';
 import { dateLabel, localDate, timeLabel } from '../../core/clinic-time';
 import type {
   PatientPortalEquipmentItem,
   PortalRequestItem,
+  PortalRequests,
   PortalRequestStatus,
 } from './online-booking-api';
 import { capitalizeLabel } from './public-chrome';
@@ -79,11 +81,13 @@ export function appointmentRange(item: PortalRequestItem, zone: string): string 
   return end ? `${base} – ${timeLabel(end, zone)}` : base;
 }
 
-export function groupPortalRequests(items: readonly PortalRequestItem[]): {
+export function groupPortalRequests(
+  items: readonly PortalRequestItem[],
+  now: number,
+): {
   upcoming: PortalRequestItem[];
   past: PortalRequestItem[];
 } {
-  const now = Date.now();
   const upcoming: PortalRequestItem[] = [];
   const past: PortalRequestItem[] = [];
   for (const item of items) {
@@ -104,6 +108,41 @@ export function groupPortalRequests(items: readonly PortalRequestItem[]): {
   });
   past.sort((a, b) => Date.parse(displayStartsAt(b)) - Date.parse(displayStartsAt(a)));
   return { upcoming, past };
+}
+
+// setTimeout overflows above 2^31-1 ms; longer waits re-arm on each tick.
+const maxTimerDelay = 2_147_483_647;
+
+/**
+ * Epoch-ms clock for the request list: emits the current time and re-arms at
+ * each active proposal deadline so expiry moves items to the past on its own.
+ */
+export function proposalClock(requests: Signal<PortalRequests | null>): Signal<number> {
+  const tick = signal(0);
+  const clock = computed(() => {
+    requests();
+    tick();
+    return Date.now();
+  });
+  effect((onCleanup) => {
+    const now = clock();
+    const result = requests();
+    if (!result) return;
+    let next = Infinity;
+    for (const item of result.items) {
+      if (item.status !== 'Proposed' || !isProposalActiveAt(item, now)) continue;
+      // Inactive once the deadline is reached or the proposed start is in the past.
+      const expiresAt = item.proposalExpiresAt ? Date.parse(item.proposalExpiresAt) : Infinity;
+      next = Math.min(next, expiresAt, Date.parse(item.proposedStartsAt!) + 1);
+    }
+    if (!Number.isFinite(next)) return;
+    const handle = setTimeout(
+      () => tick.update((value) => value + 1),
+      Math.min(Math.max(0, next - now), maxTimerDelay),
+    );
+    onCleanup(() => clearTimeout(handle));
+  });
+  return clock;
 }
 
 export function uniqueIdByName(

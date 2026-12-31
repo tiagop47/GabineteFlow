@@ -40,11 +40,13 @@ import { ToastService } from '../../shared/ui/toast';
 import { saleTicketDate } from './sales-history';
 import { ChipsScrollCue } from './chips-scroll-cue';
 import { CartLine } from './sales-catalog';
+import { SalesCatalogStore } from './sales-catalog.store';
+import { SalesPatientsStore } from './sales-patients.store';
 import { SalesStore } from './sales.store';
 
 @Component({
   selector: 'gf-sales',
-  providers: [SalesStore],
+  providers: [SalesStore, SalesCatalogStore, SalesPatientsStore],
   imports: [
     UiCard,
     FormsModule,

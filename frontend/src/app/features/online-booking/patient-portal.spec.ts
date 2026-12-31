@@ -353,6 +353,52 @@ describe('Área de cliente', () => {
     );
   });
 
+  it('limpa o email e cancela a contagem de reenvio ao mudar de gabinete a meio do cooldown', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
+    try {
+      fixture.detectChanges();
+      http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste', privacyNotice: null });
+      http.expectOne(endpoint).flush(null, { status: 401, statusText: 'Unauthorized' });
+      await settle();
+      const root = fixture.nativeElement as HTMLElement;
+      const form = root.querySelector('form') as HTMLFormElement;
+      const email = form.querySelector('input')!;
+      email.value = 'pessoa@example.invalid';
+      email.dispatchEvent(new Event('input'));
+      form.dispatchEvent(new Event('submit'));
+      http.expectOne('/api/auth/csrf').flush({ token: 'anonymous' });
+      await settle();
+      http.expectOne(endpoint + '/link').flush(null, { status: 202, statusText: 'Accepted' });
+      await settle();
+      expect(form.querySelector('button')!.textContent).toContain('Pedir outro link (60s)');
+
+      fixture.componentRef.setInput('slug', 'outro-gabinete');
+      fixture.detectChanges();
+      http.expectOne('/api/public/booking/outro-gabinete').flush({
+        clinicName: 'Outro gabinete',
+        privacyNotice: null,
+      });
+      http
+        .expectOne('/api/patient-portal/session/outro-gabinete')
+        .flush(null, { status: 401, statusText: 'Unauthorized' });
+      await settle();
+
+      const newForm = root.querySelector('form') as HTMLFormElement;
+      const newEmail = newForm.querySelector('input') as HTMLInputElement;
+      expect(newEmail.value).toBe('');
+      const newResend = newForm.querySelector('button')!;
+      expect(newResend.disabled).toBe(false);
+      expect(newResend.textContent?.trim()).toBe('Enviar link de acesso');
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      fixture.detectChanges();
+      expect(newResend.textContent?.trim()).toBe('Enviar link de acesso');
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('atualiza o aria-describedby do email depois de submeter um endereço inválido', async () => {
     fixture.detectChanges();
     http.expectOne(bookingPage).flush({ clinicName: 'Gabinete de teste' });
@@ -1125,21 +1171,20 @@ describe('Área de cliente', () => {
       await settle();
 
       const root = fixture.nativeElement as HTMLElement;
-      const upcoming = () =>
-        root.querySelector('section[aria-labelledby="portal-upcoming-title"]')!.textContent;
-      expect(upcoming()).toContain('Aceitar horário');
-      expect(upcoming()).not.toContain('Expirado');
+      expect(
+        root.querySelector('section[aria-labelledby="portal-upcoming-title"]')?.textContent ?? '',
+      ).toContain('Aceitar horário');
 
       await vi.advanceTimersByTimeAsync(61_000);
-      // Interact only with a sibling card: the requests card must refresh on its own.
-      root
-        .querySelector<HTMLButtonElement>(`${equipmentSection} button[aria-pressed="false"]`)!
-        .click();
       await settle();
 
-      expect(upcoming()).not.toContain('Aceitar horário');
-      expect(upcoming()).not.toContain('Recusar');
-      expect(upcoming()).toContain('Expirado');
+      // The expired proposal must move to Anteriores on its own, without any click.
+      const upcoming = root.querySelector('section[aria-labelledby="portal-upcoming-title"]');
+      expect(upcoming?.textContent ?? '').not.toContain('Aceitar horário');
+      expect(upcoming?.textContent ?? '').not.toContain('Recusar');
+      const past = root.querySelector('section[aria-labelledby="portal-past-title"]');
+      expect(past?.textContent).toContain('Avaliação');
+      expect(past?.textContent).toContain('Expirado');
       http.expectNone(endpoint + '/requests/proposta-a-expirar/proposal/accept');
     } finally {
       vi.useRealTimers();

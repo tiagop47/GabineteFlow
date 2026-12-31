@@ -5,6 +5,7 @@ using GabineteFlow.Communications;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Domain.Security;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Scheduling.Availability;
@@ -65,84 +66,6 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
     private sealed class InlineCommunicationsDb(ApplicationDbContext db) : ICommunicationsDatabase
     {
         public DbContext Context => db;
-    }
-
-    private sealed class NoOpXd : IXdIntegrationService
-    {
-        public Guid ConnectionId { get; } = Guid.NewGuid();
-        public XdCapabilities Capabilities => new(false, false, false);
-
-        public Task<XdCustomer?> GetCustomerAsync(int id, CancellationToken ct)
-        {
-            return Task.FromResult<XdCustomer?>(null);
-        }
-
-        public Task<IReadOnlyList<XdCustomer>> SearchCustomersAsync(
-            string query,
-            int afterId,
-            CancellationToken ct
-        )
-        {
-            return Task.FromResult<IReadOnlyList<XdCustomer>>([]);
-        }
-
-        public Task<IReadOnlyList<XdCustomer>> GetAllCustomersAsync(CancellationToken ct)
-        {
-            return Task.FromResult<IReadOnlyList<XdCustomer>>([]);
-        }
-
-        public Task<IReadOnlyList<XdCustomerBirthday>> GetCustomerBirthdaysAsync(
-            IReadOnlyCollection<string> customerKeys,
-            CancellationToken ct
-        )
-        {
-            return Task.FromResult<IReadOnlyList<XdCustomerBirthday>>([]);
-        }
-
-        public Task<XdContactWriteResult> WriteCustomerContactAsync(
-            int customerId,
-            string customerKey,
-            XdContactField field,
-            string? expected,
-            string value,
-            CancellationToken ct
-        )
-        {
-            throw new NotSupportedException();
-        }
-
-        public Task<IReadOnlyList<XdMethodTotal>> GetDailyTotalsAsync(DateOnly date, CancellationToken ct)
-        {
-            return Task.FromResult<IReadOnlyList<XdMethodTotal>>([]);
-        }
-
-        public Task<IReadOnlyList<XdEmployee>> GetEmployeesAsync(CancellationToken ct)
-        {
-            return Task.FromResult<IReadOnlyList<XdEmployee>>([]);
-        }
-
-        public Task<IReadOnlyList<XdEmployeeDailyTotal>> GetDailyTotalsByEmployeeAsync(
-            DateOnly date,
-            CancellationToken ct
-        )
-        {
-            return Task.FromResult<IReadOnlyList<XdEmployeeDailyTotal>>([]);
-        }
-
-        public Task<IReadOnlyList<XdBilledDay>> GetBilledDaysAsync(
-            IReadOnlyCollection<string> customerKeys,
-            DateOnly from,
-            DateOnly to,
-            CancellationToken ct
-        )
-        {
-            return Task.FromResult<IReadOnlyList<XdBilledDay>>([]);
-        }
-
-        public Task<XdArticleCatalog> GetArticleCatalogAsync(CancellationToken ct)
-        {
-            return Task.FromResult(new XdArticleCatalog(ConnectionId, [], [], new HashSet<string>(), 0));
-        }
     }
 
     private sealed class AssertOutsideTransactionModules(ApplicationDbContext db) : IOrganizationModules
@@ -642,86 +565,279 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
     [PostgresFact]
     public async Task Smart_scheduling_approve_checks_license_only_outside_the_advisory_lock_transaction()
     {
-        var seed = await SeedBookableSetupAsync("f4-smart");
         var context = new ClinicContext(fixture.ClinicId, "reception");
-        Guid vacancyId;
-        Guid entryId;
-        WaitlistSuggestion suggestion;
+        var (entryId, approval) = await SeedWaitlistApprovalAsync(context, "f4-smart");
+        await using var approveDb = Database();
+        var guardModules = new AssertOutsideTransactionModules(approveDb);
+        var smart = CreateSmartSchedulingService(approveDb, guardModules);
+
+        var booked = await smart.ApproveAsync(context, entryId, approval, default);
+
+        Assert.NotNull(booked);
+        Assert.Equal(1, guardModules.Calls);
+    }
+
+    [PostgresFact]
+    public async Task Smart_scheduling_rolls_back_the_booking_when_saving_the_waitlist_entry_fails()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "reception");
+        var (entryId, approval) = await SeedWaitlistApprovalAsync(context, "f4-rollback");
+        // ScheduleAsync saves the appointment first. Fail when the waitlist entry is consumed.
+        var failure = new InvalidOperationException("Simulated waitlist save failure.");
+        await using var approveDb = Database(new PauseSave(2, failure));
+        var smart = CreateSmartSchedulingService(approveDb, new AssertOutsideTransactionModules(approveDb));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            smart.ApproveAsync(context, entryId, approval, default)
+        );
+        Assert.Same(failure, error);
+
+        await using var check = Database();
+        var entry = await check.WaitlistEntries.SingleAsync(e =>
+            e.ClinicId == context.ClinicId && e.Id == entryId
+        );
+        Assert.Equal("Waiting", entry.Status);
+        Assert.Equal(approval.Version, entry.Version);
+        Assert.Null(entry.AppointmentId);
+        Assert.False(
+            await check.Appointments.AnyAsync(a =>
+                a.ClinicId == context.ClinicId && a.PatientId == entry.PatientId
+            )
+        );
+        Assert.False(
+            await check.IdempotencyRecords.AnyAsync(r =>
+                r.ClinicId == context.ClinicId && r.Key == $"waitlist:{entryId}"
+            )
+        );
+        Assert.False(
+            await check.AuditEntries.AnyAsync(a =>
+                a.ClinicId == context.ClinicId && a.ResourceId == entryId && a.Action == "Waitlist.Booked"
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Smart_scheduling_approve_rejects_waitlist_key_replayed_onto_cancelled_appointment()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "reception");
+        var (entryId, approval) = await SeedWaitlistApprovalAsync(context, "f4-replay");
+        Guid patientId;
+        await using (var lookup = Database())
+        {
+            patientId = await lookup
+                .WaitlistEntries.Where(e => e.ClinicId == context.ClinicId && e.Id == entryId)
+                .Select(e => e.PatientId)
+                .SingleAsync();
+        }
+
         await using (var setup = Database())
         {
-            var p1 = new Patient(seed.OrganizationId, "Paciente Cancelado", DateTimeOffset.UtcNow);
-            var p2 = new Patient(seed.OrganizationId, "Paciente Espera", DateTimeOffset.UtcNow);
-            setup.Patients.AddRange(p1, p2);
-            await setup.SaveChangesAsync();
-
-            var repo = new ClinicRepository(setup, TimeProvider.System);
-            var app = new AppointmentApplication(repo, TimeProvider.System);
-            var created = await app.ScheduleAsync(
+            var app = new AppointmentApplication(
+                new AppointmentRepository(setup, TimeProvider.System),
+                TimeProvider.System
+            );
+            // A previous approval committed the booking under the deterministic key but the
+            // entry stayed Waiting; the appointment was then cancelled before this approval.
+            var manual = await app.ScheduleAsync(
                 context,
-                new ScheduleAppointment(p1.Id, seed.ServiceId, seed.PractitionerId, seed.Slot.ToString("O")),
-                $"vac-{Guid.NewGuid():N}",
+                new ScheduleAppointment(
+                    patientId,
+                    approval.ServiceId,
+                    approval.PractitionerId,
+                    approval.StartsAt.ToString("O")
+                ),
+                $"waitlist:{entryId}",
                 default
             );
-            vacancyId = created.Appointment.Id;
             await app.TransitionAsync(
                 context,
-                vacancyId,
-                created.Appointment.Version,
+                manual.Appointment.Id,
+                manual.Appointment.Version,
                 AppointmentStatus.Cancelled,
                 default
             );
-
-            var clinicApp = new ClinicApplication(
-                repo,
-                new XdCustomerLinkRepository(setup, TimeProvider.System),
-                new NoOpXd(),
-                TimeProvider.System
-            );
-            var modules = new AssertOutsideTransactionModules(setup);
-            var smart = new SmartSchedulingService(
-                setup,
-                clinicApp,
-                repo,
-                new WaitlistMatcher(),
-                TimeProvider.System,
-                modules
-            );
-            var added = await smart.AddAsync(
-                context,
-                new AddWaitlistEntry(
-                    p2.Id,
-                    seed.ServiceId,
-                    seed.PractitionerId,
-                    seed.Slot.AddHours(-1).ToString("O"),
-                    seed.Slot.AddHours(2).ToString("O")
-                ),
-                default
-            );
-            entryId = added.Id;
-            suggestion = Assert.Single(await smart.SuggestionsAsync(fixture.ClinicId, vacancyId, default));
         }
 
         await using var approveDb = Database();
-        var approveRepo = new ClinicRepository(approveDb, TimeProvider.System);
-        var approveClinic = new ClinicApplication(
-            approveRepo,
-            new XdCustomerLinkRepository(approveDb, TimeProvider.System),
-            new NoOpXd(),
-            TimeProvider.System
-        );
-        var guardModules = new AssertOutsideTransactionModules(approveDb);
-        var approveSmart = new SmartSchedulingService(
-            approveDb,
-            approveClinic,
-            approveRepo,
-            new WaitlistMatcher(),
-            TimeProvider.System,
-            guardModules
+        var smart = CreateSmartSchedulingService(approveDb, new AssertOutsideTransactionModules(approveDb));
+
+        await Assert.ThrowsAsync<ConflictException>(() =>
+            smart.ApproveAsync(context, entryId, approval, default)
         );
 
-        var booked = await approveSmart.ApproveAsync(
+        await using var check = Database();
+        var entry = await check.WaitlistEntries.SingleAsync(e =>
+            e.ClinicId == context.ClinicId && e.Id == entryId
+        );
+        Assert.Equal("Waiting", entry.Status);
+        Assert.Equal(approval.Version, entry.Version);
+        Assert.Null(entry.AppointmentId);
+        Assert.False(
+            await check.AuditEntries.AnyAsync(a =>
+                a.ClinicId == context.ClinicId && a.ResourceId == entryId && a.Action == "Waitlist.Booked"
+            )
+        );
+    }
+
+    [PostgresFact]
+    public async Task Smart_scheduling_approve_rejects_replay_when_tracked_booking_was_cancelled()
+    {
+        var context = new ClinicContext(fixture.ClinicId, "reception");
+        var (entryId, approval) = await SeedWaitlistApprovalAsync(context, "f4-stale");
+        Guid patientId;
+        await using (var lookup = Database())
+        {
+            patientId = await lookup
+                .WaitlistEntries.Where(e => e.ClinicId == context.ClinicId && e.Id == entryId)
+                .Select(e => e.PatientId)
+                .SingleAsync();
+        }
+
+        Guid appointmentId;
+        int bookedVersion;
+        await using (var setup = Database())
+        {
+            var app = new AppointmentApplication(
+                new AppointmentRepository(setup, TimeProvider.System),
+                TimeProvider.System
+            );
+            // A previous approval committed the booking under the deterministic key but the
+            // entry stayed Waiting. It is cancelled only after approveDb tracks it below.
+            var manual = await app.ScheduleAsync(
+                context,
+                new ScheduleAppointment(
+                    patientId,
+                    approval.ServiceId,
+                    approval.PractitionerId,
+                    approval.StartsAt.ToString("O")
+                ),
+                $"waitlist:{entryId}",
+                default
+            );
+            appointmentId = manual.Appointment.Id;
+            bookedVersion = manual.Appointment.Version;
+        }
+
+        await using (var approveDb = Database())
+        {
+            // Track the booking while it is still Scheduled; identity resolution must not let
+            // this stale snapshot hide the cancellation committed before the approval runs.
+            var tracked = await approveDb.Appointments.SingleAsync(a =>
+                a.ClinicId == context.ClinicId && a.Id == appointmentId
+            );
+            Assert.Equal(AppointmentStatus.Scheduled, tracked.Status);
+
+            await using (var cancelDb = Database())
+            {
+                var app = new AppointmentApplication(
+                    new AppointmentRepository(cancelDb, TimeProvider.System),
+                    TimeProvider.System
+                );
+                await app.TransitionAsync(
+                    context,
+                    appointmentId,
+                    bookedVersion,
+                    AppointmentStatus.Cancelled,
+                    default
+                );
+            }
+
+            var smart = CreateSmartSchedulingService(
+                approveDb,
+                new AssertOutsideTransactionModules(approveDb)
+            );
+            await Assert.ThrowsAsync<ConflictException>(() =>
+                smart.ApproveAsync(context, entryId, approval, default)
+            );
+        }
+
+        await using var check = Database();
+        var entry = await check.WaitlistEntries.SingleAsync(e =>
+            e.ClinicId == context.ClinicId && e.Id == entryId
+        );
+        Assert.Equal("Waiting", entry.Status);
+        Assert.Null(entry.AppointmentId);
+        Assert.False(
+            await check.AuditEntries.AnyAsync(a =>
+                a.ClinicId == context.ClinicId && a.ResourceId == entryId && a.Action == "Waitlist.Booked"
+            )
+        );
+    }
+
+    private static SmartSchedulingService CreateSmartSchedulingService(
+        ApplicationDbContext db,
+        IOrganizationModules modules
+    )
+    {
+        return new SmartSchedulingService(
+            new SmartSchedulingRepository(db, TimeProvider.System),
+            new AppointmentApplication(
+                new AppointmentRepository(db, TimeProvider.System),
+                TimeProvider.System
+            ),
+            new WorkspaceCatalogRepository(db, TimeProvider.System),
+            new WaitlistMatcher(),
+            TimeProvider.System,
+            modules,
+            new AppointmentConfirmationOptions(new byte[32], null),
+            new UnexpectedOfferSender()
+        );
+    }
+
+    private sealed class UnexpectedOfferSender : IWaitlistOfferNotificationSender
+    {
+        public Task<bool> SendOfferEmailAsync(
+            WaitlistOfferEmailNotification notification,
+            CancellationToken ct
+        ) => throw new InvalidOperationException();
+    }
+
+    private async Task<(Guid EntryId, ApproveWaitlistSuggestion Approval)> SeedWaitlistApprovalAsync(
+        ClinicContext context,
+        string tag
+    )
+    {
+        var seed = await SeedBookableSetupAsync(tag);
+        await using var setup = Database();
+        var p1 = new Patient(seed.OrganizationId, "Paciente Cancelado", DateTimeOffset.UtcNow);
+        var p2 = new Patient(seed.OrganizationId, "Paciente Espera", DateTimeOffset.UtcNow);
+        setup.Patients.AddRange(p1, p2);
+        await setup.SaveChangesAsync();
+
+        var app = new AppointmentApplication(
+            new AppointmentRepository(setup, TimeProvider.System),
+            TimeProvider.System
+        );
+        var created = await app.ScheduleAsync(
             context,
-            entryId,
+            new ScheduleAppointment(p1.Id, seed.ServiceId, seed.PractitionerId, seed.Slot.ToString("O")),
+            $"vac-{Guid.NewGuid():N}",
+            default
+        );
+        var vacancyId = created.Appointment.Id;
+        await app.TransitionAsync(
+            context,
+            vacancyId,
+            created.Appointment.Version,
+            AppointmentStatus.Cancelled,
+            default
+        );
+
+        var smart = CreateSmartSchedulingService(setup, new AssertOutsideTransactionModules(setup));
+        var added = await smart.AddAsync(
+            context,
+            new AddWaitlistEntry(
+                p2.Id,
+                seed.ServiceId,
+                seed.PractitionerId,
+                seed.Slot.AddHours(-1).ToString("O"),
+                seed.Slot.AddHours(2).ToString("O")
+            ),
+            default
+        );
+        var suggestion = Assert.Single(await smart.SuggestionsAsync(fixture.ClinicId, vacancyId, default));
+        return (
+            added.Id,
             new ApproveWaitlistSuggestion(
                 vacancyId,
                 suggestion.Version,
@@ -730,12 +846,8 @@ public sealed partial class SchedulingConcurrencyTests(PostgresFixture fixture)
                 suggestion.ServiceId,
                 suggestion.PractitionerId,
                 suggestion.EquipmentId
-            ),
-            default
+            )
         );
-
-        Assert.NotNull(booked);
-        Assert.Equal(1, guardModules.Calls);
     }
 
     [PostgresFact]

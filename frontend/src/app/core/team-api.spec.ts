@@ -193,7 +193,12 @@ describe('TeamApi', () => {
   });
 
   it('envia DELETE com ?version= na remoção de uma atribuição', () => {
-    api.revoke(member, member.assignments[0]).subscribe();
+    let completed = false;
+    api.revoke(member, member.assignments[0]).subscribe({
+      complete: () => {
+        completed = true;
+      },
+    });
     const req = http.expectOne(
       (r) =>
         r.method === 'DELETE' &&
@@ -201,6 +206,7 @@ describe('TeamApi', () => {
         r.params.get('version') === '3',
     );
     req.flush(null, { status: 204, statusText: 'No Content' });
+    expect(completed).toBe(true);
   });
 
   it('envia PUT /api/organization/establishments/{id} com os valores anteriores', () => {

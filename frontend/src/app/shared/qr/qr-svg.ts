@@ -74,9 +74,8 @@ function getBchDigit(data: number): number {
   return digit;
 }
 
-const G15 = (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | (1 << 0);
-const G18 =
-  (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | (1 << 0);
+const G15 = (1 << 10) | (1 << 8) | (1 << 5) | (1 << 4) | (1 << 2) | (1 << 1) | 1;
+const G18 = (1 << 12) | (1 << 11) | (1 << 10) | (1 << 9) | (1 << 8) | (1 << 5) | (1 << 2) | 1;
 const G15_MASK = (1 << 14) | (1 << 12) | (1 << 10) | (1 << 4) | (1 << 1);
 
 function bchTypeInfo(data: number): number {
@@ -524,15 +523,41 @@ export interface RenderQrSvgOptions {
   readonly label?: string;
 }
 
+export interface QrSvgGeometry {
+  /** Side length of the viewBox in modules (matrix size plus quiet zone). */
+  readonly dimension: number;
+  /** SVG path data covering every dark module. */
+  readonly path: string;
+}
+
+/**
+ * Returns the viewBox dimension and path data for the QR code of `text`,
+ * without wrapping them in an SVG document. Lets callers build the markup
+ * with framework bindings instead of injecting raw HTML.
+ */
+export function qrSvgGeometry(text: string, margin = 4): QrSvgGeometry {
+  const matrix = encodeQrMatrix(text);
+  const size = matrix.length;
+  const dimension = size + margin * 2;
+
+  const d: string[] = [];
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      if (matrix[row][col]) {
+        d.push(`M${col + margin} ${row + margin}h1v1h-1z`);
+      }
+    }
+  }
+  return { dimension, path: d.join('') };
+}
+
 /**
  * Renders the QR code as a standalone, crisp SVG string with a white
  * background and a single path for all dark modules.
  */
 export function renderQrSvg(text: string, options: RenderQrSvgOptions = {}): string {
   const margin = options.margin ?? 4;
-  const matrix = encodeQrMatrix(text);
-  const size = matrix.length;
-  const dimension = size + margin * 2;
+  const { dimension, path } = qrSvgGeometry(text, margin);
 
   const parts: string[] = [];
   parts.push(
@@ -545,15 +570,7 @@ export function renderQrSvg(text: string, options: RenderQrSvgOptions = {}): str
   }
   parts.push('>');
   parts.push(`<rect width="${dimension}" height="${dimension}" fill="white"/>`);
-  const d: string[] = [];
-  for (let row = 0; row < size; row++) {
-    for (let col = 0; col < size; col++) {
-      if (matrix[row][col]) {
-        d.push(`M${col + margin} ${row + margin}h1v1h-1z`);
-      }
-    }
-  }
-  parts.push(`<path d="${d.join('')}" fill="black"/>`);
+  parts.push(`<path d="${path}" fill="black"/>`);
   parts.push('</svg>');
   return parts.join('');
 }

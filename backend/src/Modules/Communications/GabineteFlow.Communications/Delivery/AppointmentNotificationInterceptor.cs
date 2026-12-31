@@ -1,5 +1,6 @@
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
+using GabineteFlow.Domain.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -118,10 +119,29 @@ internal sealed class AppointmentNotificationInterceptor(
             }
         }
 
+        // A series booking adds every slot in one save: the patient gets one immediate confirmation
+        // (for the first session) plus a reminder before each session, not N confirmations at once.
+        var confirmationSuppressed = db
+            .ChangeTracker.Entries<Appointment>()
+            .Where(x => x.State == EntityState.Added)
+            .Select(x => x.Entity)
+            .Where(a => !a.PendingApproval && a.Status != AppointmentStatus.Cancelled)
+            .GroupBy(a => (a.ClinicId, a.PatientId))
+            .Where(g => g.Count() > 1)
+            .SelectMany(g => g.OrderBy(a => a.StartsAt).ThenBy(a => a.Id).Skip(1).Select(a => a.Id))
+            .ToHashSet();
+
         var now = clock.GetUtcNow();
         foreach (var (appointment, @event) in changes)
         {
-            await PlanAppointmentAsync(db, appointment, @event, now, ct);
+            await PlanAppointmentAsync(
+                db,
+                appointment,
+                @event,
+                now,
+                ct,
+                confirmationSuppressed.Contains(appointment.Id)
+            );
         }
     }
 
@@ -155,7 +175,8 @@ internal sealed class AppointmentNotificationInterceptor(
         Appointment appointment,
         AppointmentEvent @event,
         DateTimeOffset now,
-        CancellationToken ct
+        CancellationToken ct,
+        bool suppressConfirmation = false
     )
     {
         if (db.Database.CurrentTransaction is not null)
@@ -221,9 +242,20 @@ internal sealed class AppointmentNotificationInterceptor(
                 readiness.AnyReady,
                 await LicensedAsync(appointment.OrganizationId, ct),
                 await ChannelLicensedAsync(appointment.OrganizationId, "sms", ct),
-                await ChannelLicensedAsync(appointment.OrganizationId, "email", ct)
+                await ChannelLicensedAsync(appointment.OrganizationId, "email", ct),
+                ConfirmationLink(appointment, now)
             )
         );
+
+        if (suppressConfirmation)
+        {
+            plan = plan with
+            {
+                Messages = plan
+                    .Messages.Where(m => m.MessageType != AppointmentNotificationPlanner.Confirmation)
+                    .ToArray(),
+            };
+        }
 
         EnqueuePlannedMessages(db, appointment, plan, readiness);
         if (@event is AppointmentEvent.Cancelled or AppointmentEvent.Rescheduled)
@@ -406,6 +438,14 @@ internal sealed class AppointmentNotificationInterceptor(
         );
     }
 
+    private string ConfirmationLink(Appointment appointment, DateTimeOffset now)
+    {
+        var options = services.GetService<AppointmentConfirmationOptions>();
+        if (options?.PublicOrigin is not { } origin || options.TokenFor(appointment, now) is not { } token)
+            return "";
+        return new Uri(origin, $"/confirmar/{token}").AbsoluteUri;
+    }
+
     private void EnqueuePlannedMessages(
         DbContext db,
         Appointment appointment,
@@ -413,22 +453,25 @@ internal sealed class AppointmentNotificationInterceptor(
         ChannelReadiness readiness
     )
     {
-        foreach (var reason in plan.Skipped)
+        if (logger.IsEnabled(LogLevel.Information))
         {
-            logger.LogInformation(
-                "Notificação da consulta {Appointment} não planeada: {Reason}",
-                appointment.Id,
-                reason
-            );
-        }
+            foreach (var reason in plan.Skipped)
+            {
+                logger.LogInformation(
+                    "Notificação da consulta {Appointment} não planeada: {Reason}",
+                    appointment.Id,
+                    reason
+                );
+            }
 
-        foreach (var message in plan.Messages.Where(m => !readiness.IsReady(m.Channel)))
-        {
-            logger.LogInformation(
-                "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
-                appointment.Id,
-                message.Channel
-            );
+            foreach (var message in plan.Messages.Where(m => !readiness.IsReady(m.Channel)))
+            {
+                logger.LogInformation(
+                    "Notificação da consulta {Appointment} por {Channel} não planeada: canal por configurar.",
+                    appointment.Id,
+                    message.Channel
+                );
+            }
         }
 
         // Only channels that can actually send get queued: nothing piles up behind a missing credential.
@@ -443,11 +486,15 @@ internal sealed class AppointmentNotificationInterceptor(
                 )
             )
             {
-                logger.LogInformation(
-                    "Notificação da consulta {Appointment} não planeada: {Reason}",
-                    appointment.Id,
-                    RestoredSmsPlanning.Reason
-                );
+                if (logger.IsEnabled(LogLevel.Information))
+                {
+                    logger.LogInformation(
+                        "Notificação da consulta {Appointment} não planeada: {Reason}",
+                        appointment.Id,
+                        RestoredSmsPlanning.Reason
+                    );
+                }
+
                 continue;
             }
 

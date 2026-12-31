@@ -75,4 +75,131 @@ public sealed partial class CommunicationsDispatchTests
             Times.Never
         );
     }
+
+    [PostgresFact]
+    public async Task An_accepted_sms_settles_the_reported_charge_once_despite_settlement_failures()
+    {
+        var inner = new SmsCreditService(Ledger, TimeProvider.System);
+        var credits = new FlakySettleCredits(inner, failures: 2);
+        var sms = new FakeSms();
+        var (factory, organization, appointment) = await BookedAsync(
+            sms,
+            "+351912000456",
+            services =>
+            {
+                services.RemoveAll<ISmsCredits>();
+                services.AddSingleton<ISmsCredits>(credits);
+            }
+        );
+        await using var ownedFactory = factory;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            // Three GSM-7 segments reserve 3 credits; the provider reports charging 1.
+            await db.Set<OutboxMessage>()
+                .Where(x =>
+                    x.AppointmentId == appointment
+                    && x.MessageType == AppointmentNotificationPlanner.Confirmation
+                )
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Content, new string('A', 310)));
+        }
+
+        var before = await inner.BalanceAsync(organization, default);
+        sms.Results.Enqueue(new GatewayResult(DeliveryOutcome.Accepted, "fake-1", CreditsSpent: 1));
+        await DueAsync(appointment);
+        var worker = factory.Services.GetRequiredService<OutboxProcessor>();
+
+        await worker.ProcessBatchAsync(default);
+
+        // The acceptance and the reported charge are durable even though the settlement failed.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var message = await db.Set<OutboxMessage>()
+                .AsNoTracking()
+                .SingleAsync(x =>
+                    x.AppointmentId == appointment
+                    && x.MessageType == AppointmentNotificationPlanner.Confirmation
+                );
+            Assert.Equal(OutboxMessageStatus.Accepted, message.Status);
+            Assert.Equal(1, message.CreditsSpent);
+        }
+
+        Assert.Single(sms.Sent);
+        Assert.Equal(before - 3, await inner.BalanceAsync(organization, default));
+
+        // Each reconciliation retries the settlement without resending; the second failure still loses nothing.
+        await worker.ReconcileAsync(default);
+        Assert.Equal(before - 3, await inner.BalanceAsync(organization, default));
+        await worker.ReconcileAsync(default);
+
+        Assert.Equal(before - 1, await inner.BalanceAsync(organization, default));
+        Assert.Single(sms.Sent);
+        var ledger = await inner.LedgerAsync(organization, 500, default);
+        var messageId = sms.Sent[0].MessageId;
+        var settle = Assert.Single(ledger, x => x.Kind == SmsLedgerKind.Settle && x.MessageId == messageId);
+        Assert.Equal(2, settle.Amount);
+
+        // A further reconciliation is a no-op: the settlement is idempotent.
+        await worker.ReconcileAsync(default);
+        Assert.Equal(before - 1, await inner.BalanceAsync(organization, default));
+        Assert.Equal(
+            1,
+            (await inner.LedgerAsync(organization, 500, default)).Count(x =>
+                x.Kind == SmsLedgerKind.Settle && x.MessageId == messageId
+            )
+        );
+    }
+
+    /// <summary>Delegates every wallet operation to the real service but fails the first settlements.</summary>
+    private sealed class FlakySettleCredits(ISmsCredits inner, int failures) : ISmsCredits
+    {
+        private int remaining = failures;
+
+        public Task<bool> TryReserveAsync(
+            Guid organizationId,
+            Guid messageId,
+            int credits,
+            CancellationToken ct
+        )
+        {
+            return inner.TryReserveAsync(organizationId, messageId, credits, ct);
+        }
+
+        public Task RefundAsync(Guid organizationId, Guid messageId, string reason, CancellationToken ct)
+        {
+            return inner.RefundAsync(organizationId, messageId, reason, ct);
+        }
+
+        public Task<int?> BalanceAsync(Guid organizationId, CancellationToken ct)
+        {
+            return inner.BalanceAsync(organizationId, ct);
+        }
+
+        public Task<IReadOnlyList<(Guid OrganizationId, Guid MessageId)>> ListPendingRefundsAsync(
+            DbContext db,
+            int batchSize,
+            CancellationToken ct
+        )
+        {
+            return inner.ListPendingRefundsAsync(db, batchSize, ct);
+        }
+
+        public Task<
+            IReadOnlyList<(Guid OrganizationId, Guid MessageId, int? CreditsSpent)>
+        > ListPendingSettlementsAsync(DbContext db, int batchSize, CancellationToken ct)
+        {
+            return inner.ListPendingSettlementsAsync(db, batchSize, ct);
+        }
+
+        public Task SettleAsync(Guid organizationId, Guid messageId, int? creditsSpent, CancellationToken ct)
+        {
+            if (remaining-- > 0)
+            {
+                throw new InvalidOperationException("Acerto simulado em falha (teste).");
+            }
+
+            return inner.SettleAsync(organizationId, messageId, creditsSpent, ct);
+        }
+    }
 }

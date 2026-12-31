@@ -24,7 +24,6 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Hosting;
 using GabineteFlow.Infrastructure;
 using GabineteFlow.Infrastructure.Integrations;
-using GabineteFlow.Infrastructure.Repositories;
 using GabineteFlow.Infrastructure.Security;
 using GabineteFlow.Infrastructure.Services;
 using GabineteFlow.Invoicing;
@@ -84,6 +83,7 @@ public static class DependencyInjection
                     .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
                     .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Fatal)
                     .Enrich.FromLogContext()
+                    .Enrich.With(new ConfirmationPathRedactor())
                     .WriteTo.Console(new JsonFormatter())
         );
     }
@@ -219,9 +219,9 @@ public static class DependencyInjection
             );
         }
 
-        builder.Services.AddAuthorization(o =>
-        {
-            o.AddPolicy(
+        builder
+            .Services.AddAuthorizationBuilder()
+            .AddPolicy(
                 "Clinic",
                 p =>
                     p.RequireAuthenticatedUser()
@@ -230,8 +230,8 @@ public static class DependencyInjection
                             && h.Features.Get<EstablishmentExecutionContext>() is not null
                         )
                         .RequireRole("Admin", "Reception", "Practitioner")
-            );
-            o.AddPolicy(
+            )
+            .AddPolicy(
                 "Admin",
                 p =>
                     p.RequireAuthenticatedUser()
@@ -241,7 +241,6 @@ public static class DependencyInjection
                         )
                         .RequireRole("Admin")
             );
-        });
 
         builder.Services.AddAntiforgery(o =>
         {
@@ -273,9 +272,13 @@ public static class DependencyInjection
             }
 
             o.AddFixedWindowPolicy("smart-scheduling", 60, TimeSpan.FromMinutes(1), UserOrAddress);
+            // Series preview runs a conflict query per slot (up to 24) on every call.
+            o.AddFixedWindowPolicy("appointment-series-preview", 30, TimeSpan.FromMinutes(1), UserOrAddress);
             o.AddFixedWindowPolicy("communications", 30, TimeSpan.FromMinutes(1), UserOrAddress);
             // Public booking page: browsing slots, and the much rarer request submission.
             o.AddFixedWindowPolicy("public-booking", 60, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("public-appointment-confirmation", 30, TimeSpan.FromMinutes(1));
+            o.AddFixedWindowPolicy("public-waitlist-offer", 30, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("public-booking-request", 5, TimeSpan.FromMinutes(10), UserOrAddress);
             o.AddFixedWindowPolicy("login", 10, TimeSpan.FromMinutes(1));
             o.AddFixedWindowPolicy("patient-portal-link", 5, TimeSpan.FromMinutes(1));
@@ -353,6 +356,17 @@ public static class DependencyInjection
             Path.Combine(builder.Environment.ContentRootPath, "keys")
         ));
         builder.Services.AddScoped<IAppointmentApplication, AppointmentApplication>();
+        builder.Services.AddSingleton(sp =>
+            AppointmentConfirmationConfiguration.Load(
+                sp.GetRequiredService<IConfiguration>(),
+                sp.GetRequiredService<IDataProtectionProvider>(),
+                Path.Combine(builder.Environment.ContentRootPath, "keys")
+            )
+        );
+        builder.Services.AddScoped<
+            IPublicAppointmentConfirmationService,
+            PublicAppointmentConfirmationService
+        >();
         builder.Services.AddScoped<XdCustomerSyncApplicationService>();
         builder.Services.AddScoped<ClinicCatalogApplicationService>();
         builder.Services.AddScoped<ClinicApplication>(sp => new ClinicApplication(
@@ -433,6 +447,7 @@ public static class DependencyInjection
         ));
         builder.Services.AddScoped<SalesService>();
         builder.Services.AddScoped<SessionPacksApplicationService>();
+        builder.Services.AddScoped<GiftVoucherService>();
         builder.Services.AddScoped<CashOpeningService>();
         builder.Services.AddScoped(sp => new TodayService(
             sp.GetRequiredService<IWorkspaceCatalogApplicationService>(),
@@ -449,7 +464,9 @@ public static class DependencyInjection
         builder.Services.AddSingleton<DataRetentionService>();
         builder.Services.AddHostedService(sp => sp.GetRequiredService<DataRetentionService>());
         builder.Services.AddScoped<WaitlistMatcher>();
-        builder.Services.AddScoped<SmartSchedulingService>();
+        builder.Services.AddScoped<ISmartSchedulingService, SmartSchedulingService>();
+        builder.Services.AddScoped<IPublicWaitlistOfferService, PublicWaitlistOfferService>();
+        builder.Services.AddScoped<IWaitlistOfferNotificationSender, WaitlistOfferNotificationSender>();
         builder.Services.AddScoped<IAvailabilityApplicationService, AvailabilityApplicationService>();
         builder.Services.AddScoped<ISlotApplicationService, SlotApplicationService>();
         builder.Services.AddScoped(sp =>
@@ -641,7 +658,7 @@ public static class DependencyInjection
 
         app.MapControllers();
         MvcValidationWarmup.Run(app.Services);
-        app.Map("/api/{**path}", () => Results.NotFound()).RequireAuthorization("Clinic");
+        app.Map("/api/{**path}", (string? path) => Results.NotFound()).RequireAuthorization("Clinic");
         // Crawlers do not execute Angular: the two public routes need server-rendered tags and a real 404.
         string[] publicPageMethods = [HttpMethods.Get, HttpMethods.Head];
         app.MapMethods(
@@ -659,7 +676,7 @@ public static class DependencyInjection
         app.MapMethods(
             "/marcar/{slug}/conta",
             publicPageMethods,
-            (HttpContext ctx, PublicPageMetadata pages) => pages.RenderAccountShell(ctx)
+            (HttpContext ctx, string slug, PublicPageMetadata pages) => pages.RenderAccountShell(ctx)
         );
         app.MapMethods(
             "/lojas",
@@ -674,7 +691,14 @@ public static class DependencyInjection
         );
         // Public child routes and isolated tablet signing share the frontend public-route boundary.
         foreach (
-            var pattern in new[] { "/assinar/{**path}", "/g/{slug}/{**path}", "/marcar/{slug}/{**path}" }
+            var pattern in new[]
+            {
+                "/assinar/{**path}",
+                "/g/{slug}/{**path}",
+                "/marcar/{slug}/{**path}",
+                "/confirmar/{**path}",
+                "/vaga/{**path}",
+            }
         )
         {
             app.MapMethods(

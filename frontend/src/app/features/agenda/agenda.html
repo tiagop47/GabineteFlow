@@ -45,56 +45,64 @@
     </div>
     }
     <div
-      class="flex shrink-0 items-center max-md:basis-full"
+      class="flex shrink-0 items-center gap-1 max-md:w-full max-md:basis-full max-md:justify-between"
       role="group"
       aria-label="Período da agenda"
     >
-      <button
-        gfButton
-        variant="quiet"
-        class="w-11 p-0!"
-        aria-label="Período anterior"
-        title="Período anterior (K)"
-        (click)="move(-1)"
-      >
-        <gf-icon class="rotate-180" name="chevron" />
-      </button>
-      <div class="relative">
+      <div class="flex min-w-0 items-center">
         <button
-          #dateTrigger
           gfButton
           variant="quiet"
-          class="px-2! capitalize"
-          [attr.aria-label]="'Escolher data · ' + periodLabel()"
-          (click)="openDatePicker(dateInput)"
+          class="w-11 shrink-0 p-0!"
+          aria-label="Período anterior"
+          title="Período anterior (K)"
+          (click)="move(-1)"
         >
-          <strong aria-live="polite">{{ periodLabel() }}</strong>
+          <gf-icon class="rotate-180" name="chevron" />
         </button>
-        <input
-          gfField
-          #dateInput
-          type="date"
-          aria-label="Data da agenda"
-          tabindex="-1"
-          class="pointer-events-none absolute top-full left-0 z-30 mt-1 w-40 px-1! opacity-0 shadow-md focus:pointer-events-auto focus:opacity-100"
-          [value]="date()"
-          min="2000-01-01"
-          max="2100-12-31"
-          (change)="setDate(dateInput.value)"
-          (keydown.escape)="dateTrigger.focus()"
-        />
+        <div class="relative min-w-0">
+          <button
+            #dateTrigger
+            gfButton
+            variant="quiet"
+            class="min-h-11 min-w-0 px-2! capitalize"
+            [attr.aria-label]="'Escolher data · ' + periodLabel()"
+            (click)="openDatePicker(dateInput)"
+          >
+            <strong class="block truncate" aria-live="polite">{{ periodLabel() }}</strong>
+          </button>
+          <input
+            gfField
+            #dateInput
+            type="date"
+            aria-label="Data da agenda"
+            tabindex="-1"
+            class="pointer-events-none absolute top-full left-0 z-30 mt-1 w-40 px-1! opacity-0 shadow-md focus:pointer-events-auto focus:opacity-100"
+            [value]="date()"
+            min="2000-01-01"
+            max="2100-12-31"
+            (change)="setDate(dateInput.value)"
+            (keydown.escape)="dateTrigger.focus()"
+          />
+        </div>
+        <button
+          gfButton
+          variant="quiet"
+          class="w-11 shrink-0 p-0!"
+          aria-label="Período seguinte"
+          title="Período seguinte (J)"
+          (click)="move(1)"
+        >
+          <gf-icon name="chevron" />
+        </button>
       </div>
       <button
         gfButton
         variant="quiet"
-        class="w-11 p-0!"
-        aria-label="Período seguinte"
-        title="Período seguinte (J)"
-        (click)="move(1)"
+        class="min-h-11 shrink-0 px-2!"
+        title="Ir para hoje (T)"
+        (click)="goToday()"
       >
-        <gf-icon name="chevron" />
-      </button>
-      <button gfButton variant="quiet" class="px-2!" title="Ir para hoje (T)" (click)="goToday()">
         Hoje
       </button>
     </div>
@@ -334,40 +342,54 @@
     }
   </div>
   } @else if (layout() === 'list') {
-  <div class="agenda-pane" role="region" aria-label="Lista de marcações" tabindex="0">
+  <div class="agenda-pane" role="region" aria-label="Lista de marcações">
     @if (receptionPages.total()) {
-    <ng-template #receptionStatus let-appointment>
-      <gf-status [status]="appointment.status" />
+    <ng-template #attendanceBadge let-appointment>
       @if (appointment.status === 'Scheduled' || appointment.status === 'Confirmed') { @switch
       (appointment.attendance) { @case ('Arrived') {
-      <gf-badge tone="info">Na receção · Chegou</gf-badge> } @case ('InService') {
-      <gf-badge tone="success">Em atendimento</gf-badge> } @default {
-      <gf-badge tone="neutral">Por chegar</gf-badge> } } }
+      <gf-badge tone="info" class="shrink-0">Na receção · Chegou</gf-badge>
+      } @case ('InService') {
+      <gf-badge tone="success" class="shrink-0">Em atendimento</gf-badge>
+      } @default {
+      <gf-badge tone="neutral" class="shrink-0">Por chegar</gf-badge>
+      } } }
+    </ng-template>
+    <ng-template #receptionStatus let-appointment>
+      <gf-status [status]="appointment.status" />
+      <ng-container
+        [ngTemplateOutlet]="attendanceBadge"
+        [ngTemplateOutletContext]="{ $implicit: appointment }"
+      />
     </ng-template>
     @if (narrow()) {
-    <ul class="m-0 list-none divide-y divide-line p-0">
+    <ul class="m-0 flex list-none flex-col gap-1.5 bg-canvas p-2">
       @for (appointment of receptionPages.items(); track appointment.id) {
       <li>
         <button
           gfButton
           variant="quiet"
           layout="stack"
-          class="w-full gap-0.5! rounded-none! border-0! px-3! py-2! text-ink! focus-visible:-outline-offset-2!"
+          class="agenda-list-card w-full items-stretch! gap-1! rounded-lg! border! border-l-4! bg-surface! p-2.5! text-left! text-ink! shadow-card! hover:shadow-card-hover! focus-visible:-outline-offset-2!"
+          [class]="statusEdge(appointment.status)"
+          [attr.data-status]="appointment.status"
           (click)="selectAppointment(appointment)"
         >
-          <span class="flex w-full min-w-0 items-baseline gap-2">
-            <span class="shrink-0 text-xs font-medium text-muted tabular-nums"
+          <span class="flex w-full min-w-0 items-center justify-between gap-2">
+            <span class="shrink-0 text-xs font-semibold text-brand-800 tabular-nums"
               >{{ appointmentTime(appointment) }}</span
             >
-            <strong class="min-w-0 truncate font-semibold">{{ appointment.patientName }}</strong>
+            <gf-status [status]="appointment.status" />
           </span>
-          <span class="w-full truncate text-xs font-normal text-muted">
-            {{ appointment.serviceName }}@if (canReadBoard()) { · {{ appointment.practitionerName }}
-            }
-          </span>
-          <span class="flex flex-wrap gap-1">
+          <strong class="block w-full truncate text-sm font-semibold text-ink"
+            >{{ appointment.patientName }}</strong
+          >
+          <span class="flex w-full min-w-0 items-center justify-between gap-2">
+            <span class="min-w-0 truncate text-xs font-normal text-muted">
+              {{ appointment.serviceName }}@if (canReadBoard()) { · {{ appointment.practitionerName
+              }} }
+            </span>
             <ng-container
-              [ngTemplateOutlet]="receptionStatus"
+              [ngTemplateOutlet]="attendanceBadge"
               [ngTemplateOutletContext]="{ $implicit: appointment }"
             />
           </span>
@@ -447,14 +469,13 @@
   <div
     #resourceScroll
     class="agenda-pane resource-scroll bg-surface"
-    tabindex="0"
     role="region"
     aria-label="Agenda diária de toda a equipa, 24 horas"
   >
     <div
       gfGrid
-      class="resource-grid day-rows relative isolate"
-      [style.grid-template-columns]="narrowGrid() ? '4rem minmax(0, 1fr)' : '4rem repeat(' + (resourceGrid().resources.length || 1) + ', minmax(15rem, 1fr))'"
+      class="resource-grid day-rows relative isolate w-full min-w-0"
+      [style.grid-template-columns]="narrowGrid() ? '3.5rem minmax(0, 1fr)' : '4rem repeat(' + (resourceGrid().resources.length || 1) + ', minmax(15rem, 1fr))'"
     >
       <div
         class="corner-cell sticky top-0 left-0 z-30 border border-line bg-subtle p-3 text-xs font-semibold text-ink"
@@ -536,7 +557,7 @@
       group) {
       <button
         type="button"
-        class="appointment resource-appointment relative z-1 mx-1 flex min-h-11 flex-col overflow-hidden rounded-sm border border-line-strong bg-subtle p-2 text-left text-xs text-ink focus-visible:outline-2 focus-visible:outline-brand-700"
+        class="appointment resource-appointment relative z-1 mx-1 flex min-h-11 flex-col overflow-hidden rounded-md border border-line-strong bg-subtle p-2 text-left text-xs text-ink shadow-card focus-visible:outline-2 focus-visible:outline-brand-700"
         data-cancelled-group
         [attr.aria-label]="group.length + ' marcações canceladas · ' + entry.appointment.practitionerName + '. Ver lista'"
         [class.ring-2]="search().trim() && groupMatches(group)"
@@ -552,7 +573,7 @@
       </button>
       } @else {
       <button
-        class="appointment resource-appointment status-card relative z-1 mx-1 flex min-h-11 flex-col items-start justify-start overflow-hidden rounded-sm border border-l-4 border-line p-2 text-left text-xs transition-shadow duration-150 hover:shadow-card-hover focus-visible:outline-2 focus-visible:outline-brand-700"
+        class="appointment resource-appointment status-card relative z-1 mx-1 flex min-h-11 flex-col items-start justify-start overflow-hidden rounded-md border border-l-4 border-line p-2 text-left text-xs shadow-card transition-shadow duration-150 hover:shadow-card-hover focus-visible:outline-2 focus-visible:outline-brand-700"
         [class]="statusEdge(entry.appointment.status) + ' ' + statusTone(entry.appointment.status)"
         [attr.data-status]="entry.appointment.status"
         [attr.data-id]="entry.appointment.id"
@@ -604,7 +625,7 @@
   <div
     #weekScroll
     class="agenda-pane calendar-scroll"
-    [attr.tabindex]="session.can('Appointments.Manage') ? -1 : 0"
+    [attr.tabindex]="session.can('Appointments.Manage') ? -1 : null"
     role="region"
     aria-label="Agenda semanal"
   >

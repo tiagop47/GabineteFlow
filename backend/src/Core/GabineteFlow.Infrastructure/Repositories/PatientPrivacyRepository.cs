@@ -308,11 +308,17 @@ public sealed class PatientPrivacyRepository(
             .Appointments.Where(x =>
                 x.OrganizationId == organizationId
                 && x.PatientId == patientId
-                && x.AdministrativeNotes != null
+                && (
+                    x.AdministrativeNotes != null
+                    || x.RescheduleRequestNote != null
+                    || x.RescheduleRequestedAtUtc != null
+                )
             )
             .ExecuteUpdateAsync(
                 x =>
                     x.SetProperty(a => a.AdministrativeNotes, (string?)null)
+                        .SetProperty(a => a.RescheduleRequestNote, (string?)null)
+                        .SetProperty(a => a.RescheduleRequestedAtUtc, (DateTimeOffset?)null)
                         .SetProperty(a => a.Version, a => a.Version + 1),
                 ct
             );

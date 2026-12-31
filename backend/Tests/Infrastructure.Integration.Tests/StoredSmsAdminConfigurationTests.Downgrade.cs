@@ -48,7 +48,20 @@ public sealed partial class StoredSmsAdminConfigurationTests
 
         var error = await Assert.ThrowsAsync<PostgresException>(() => downgrade);
         Assert.Contains("Cannot downgrade", error.MessageText);
-        Assert.NotNull((await db.Set<OutboxMessage>().SingleAsync(x => x.Id == message.Id)).OperatorClosedAt);
+        Assert.True(await OperatorClosedAsync(db, message.Id));
+    }
+
+    private static async Task<bool> OperatorClosedAsync(ApplicationDbContext db, Guid messageId)
+    {
+        return await db
+            .Database.SqlQuery<bool>(
+                $"""
+                SELECT "OperatorClosedAt" IS NOT NULL AS "Value"
+                FROM communications.outbox_messages
+                WHERE "Id" = {messageId}
+                """
+            )
+            .SingleAsync();
     }
 
     private async Task WaitForDowngradeLockAsync(int pid)

@@ -21,10 +21,26 @@
         <p class="m-0 text-sm text-muted">{{ card.description }}</p>
       </div>
 
-      <div
-        class="flex justify-center rounded-md border border-line bg-surface p-3"
-        [innerHTML]="card.safeSvg"
-      ></div>
+      <div class="flex justify-center rounded-md border border-line bg-surface p-3">
+        <svg
+          xmlns="http://www.w3.org/2000/svg"
+          [attr.viewBox]="
+            '0 0 ' + card.geometry.dimension + ' ' + card.geometry.dimension
+          "
+          width="240"
+          height="240"
+          shape-rendering="crispEdges"
+          role="img"
+          [attr.aria-label]="card.label"
+        >
+          <rect
+            [attr.width]="card.geometry.dimension"
+            [attr.height]="card.geometry.dimension"
+            fill="white"
+          />
+          <path [attr.d]="card.geometry.path" fill="black" />
+        </svg>
+      </div>
 
       <p class="m-0 text-xs break-all text-muted select-all">{{ card.url }}</p>
 

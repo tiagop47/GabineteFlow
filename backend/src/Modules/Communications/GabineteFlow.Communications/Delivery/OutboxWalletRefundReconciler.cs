@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace GabineteFlow.Communications;
 
-/// <summary>Reconciles internal SMS wallet refunds independently of the delivery gate.</summary>
+/// <summary>Reconciles internal SMS wallet refunds and settlements independently of the delivery gate.</summary>
 internal sealed class OutboxWalletRefundReconciler(
     IServiceScopeFactory scopeFactory,
     ILogger logger,
@@ -33,6 +33,39 @@ internal sealed class OutboxWalletRefundReconciler(
                 organizationId,
                 messageId,
                 "SMS não enviado: devolução reconciliada"
+            );
+        }
+
+        // An accepted SMS keeps its reservation until the reported charge settles; a lost settlement is
+        // retried here with the charge persisted at acceptance, never by resending.
+        var settlements = await credits.ListPendingSettlementsAsync(db, batchSize, ct);
+        foreach (var (organizationId, messageId, creditsSpent) in settlements)
+        {
+            ct.ThrowIfCancellationRequested();
+            await TrySettleWalletAsync(credits, organizationId, messageId, creditsSpent);
+        }
+    }
+
+    public async Task TrySettleWalletAsync(
+        ISmsCredits credits,
+        Guid organizationId,
+        Guid messageId,
+        int? creditsSpent
+    )
+    {
+        try
+        {
+            // Idempotent and a no-op without a reservation; never lets a settlement error hide the message state.
+            await credits.SettleAsync(organizationId, messageId, creditsSpent, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            var (errorType, errorCode) = OutboxProcessor.DescribeFailure(ex);
+            logger.LogError(
+                "Outbox: acerto de créditos da mensagem {Id} falhou ({ErrorType}, {ErrorCode}).",
+                messageId,
+                errorType,
+                errorCode
             );
         }
     }
