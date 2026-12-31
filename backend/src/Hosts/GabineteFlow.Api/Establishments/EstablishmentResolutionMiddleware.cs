@@ -58,7 +58,7 @@ public sealed class EstablishmentResolutionMiddleware(
                 .Any(a => a.Policy is "Clinic" or "Admin") == true;
     }
 
-    private async Task<(bool Allowed, Guid? Requested)> TryReadRequestedEstablishment(HttpContext http)
+    private static async Task<(bool Allowed, Guid? Requested)> TryReadRequestedEstablishment(HttpContext http)
     {
         if (!http.Request.Headers.TryGetValue(HeaderName, out var values))
         {
@@ -103,7 +103,7 @@ public sealed class EstablishmentResolutionMiddleware(
             ?? throw new InvalidOperationException("Establishment resolution returned no result.");
     }
 
-    private async Task<bool> ApplyResolutionAsync(
+    private static async Task<bool> ApplyResolutionAsync(
         HttpContext http,
         EstablishmentAccessResult resolution,
         string userId,

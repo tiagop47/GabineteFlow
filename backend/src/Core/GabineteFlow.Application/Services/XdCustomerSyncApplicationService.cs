@@ -391,7 +391,7 @@ public sealed class XdCustomerSyncApplicationService(
         }
     }
 
-    private static IReadOnlyList<XdContactTarget> KeepUnchangedTargets(
+    private static List<XdContactTarget> KeepUnchangedTargets(
         IReadOnlyList<XdContactTarget> confirmed,
         IReadOnlyList<XdContactTarget> current
     )

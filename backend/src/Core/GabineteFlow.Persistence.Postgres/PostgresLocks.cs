@@ -15,6 +15,10 @@ public static class PostgresLocks
     private const string SkipLockedTag = "gf:for-update-skip-locked";
     private const string ForShareTag = "gf:for-share";
 
+    private const string ForUpdateSkipLockedClause = "\nFOR UPDATE SKIP LOCKED";
+    private const string ForShareClause = "\nFOR SHARE";
+    private const string ForUpdateClause = "\nFOR UPDATE";
+
     /// <summary>Serialises work on <paramref name="key" /> across API instances until the transaction ends.</summary>
     public static Task AdvisoryLockAsync(this DatabaseFacade database, string key, CancellationToken ct)
     {
@@ -104,15 +108,15 @@ public static class PostgresLocks
             var text = command.CommandText;
             if (text.StartsWith($"-- {SkipLockedTag}", StringComparison.Ordinal))
             {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR UPDATE SKIP LOCKED";
+                command.CommandText = text.TrimEnd().TrimEnd(';') + ForUpdateSkipLockedClause;
             }
             else if (text.StartsWith($"-- {ForShareTag}", StringComparison.Ordinal))
             {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR SHARE";
+                command.CommandText = text.TrimEnd().TrimEnd(';') + ForShareClause;
             }
             else if (text.StartsWith($"-- {ForUpdateTag}", StringComparison.Ordinal))
             {
-                command.CommandText = text.TrimEnd().TrimEnd(';') + "\nFOR UPDATE";
+                command.CommandText = text.TrimEnd().TrimEnd(';') + ForUpdateClause;
             }
         }
     }

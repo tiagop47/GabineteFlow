@@ -28,6 +28,7 @@ public sealed class AdminLoggingSecurityTests
     public async Task Admin_request_logs_do_not_attach_raw_exceptions_or_messages(int status)
     {
         var logger = new Mock<ILogger<AdminExceptionHandler>>();
+        logger.Setup(x => x.IsEnabled(It.IsAny<LogLevel>())).Returns(true);
         using var provider = new ServiceCollection()
             .AddLogging()
             .AddSingleton<IRequestErrorRecorder>(new Mock<IPlatformErrorService>().Object)

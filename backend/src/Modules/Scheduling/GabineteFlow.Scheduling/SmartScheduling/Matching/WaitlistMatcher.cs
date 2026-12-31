@@ -6,7 +6,7 @@ namespace GabineteFlow.Scheduling.SmartScheduling.Matching;
 /// <summary>Side-effect-free matching. No database, provider calls, event dispatch or reservations.</summary>
 public sealed class WaitlistMatcher
 {
-    public IReadOnlyList<WaitlistMatch> FindMatches(
+    public static IReadOnlyList<WaitlistMatch> FindMatches(
         SmartSchedulingContext context,
         AppointmentVacancy vacancy,
         IEnumerable<WaitlistCandidate> candidates,

@@ -212,7 +212,7 @@ public sealed class AuthenticationService(
                 );
     }
 
-    private static IReadOnlyList<string> SessionCapabilities(
+    private static List<string> SessionCapabilities(
         EstablishmentExecutionContext tenant,
         ActiveStaffProfile? profile
     )

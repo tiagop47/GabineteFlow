@@ -7,25 +7,22 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 
 public sealed class RetentionTests
 {
-    public static IEnumerable<object[]> Records()
+    public static TheoryData<object> Records()
     {
         var organization = Guid.NewGuid();
-        yield return [new Clinic(Guid.NewGuid(), "Clinic")];
-        yield return [new Patient(organization, "Patient", DateTimeOffset.UtcNow)];
-        yield return [new StaffMember(organization, "employee", "Employee")];
-        yield return
-        [
+        return new TheoryData<object>
+        {
+            new Clinic(Guid.NewGuid(), "Clinic"),
+            new Patient(organization, "Patient", DateTimeOffset.UtcNow),
+            new StaffMember(organization, "employee", "Employee"),
             new AppUser
             {
                 Id = "employee",
                 UserName = "employee",
                 ClinicId = Guid.NewGuid(),
             },
-        ];
-        yield return
-        [
             new AuditEntry(Guid.NewGuid(), "operator", "Created", Guid.NewGuid(), DateTimeOffset.UtcNow),
-        ];
+        };
     }
 
     [Theory]

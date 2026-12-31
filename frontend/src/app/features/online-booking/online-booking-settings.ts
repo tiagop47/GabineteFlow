@@ -431,11 +431,15 @@ export class OnlineBookingSettingsPage implements OnInit {
   }
 
   private async navigateToTab(tab: OnlineBookingTab): Promise<void> {
-    await this.router.navigate([], {
-      relativeTo: this.route,
-      queryParams: { tab },
-      queryParamsHandling: 'merge',
-    });
+    try {
+      await this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { tab },
+        queryParamsHandling: 'merge',
+      });
+    } catch {
+      // Tab navigation is best-effort; avoid unhandled rejection from UI events.
+    }
   }
 
   /** Reload or tab close would drop every dirty tab silently; ask the browser first. */
@@ -449,13 +453,13 @@ export class OnlineBookingSettingsPage implements OnInit {
 
   protected reviewInvalidRules(): void {
     this.form.markAllAsTouched();
-    this.selectTab('marcacao', true);
+    void this.selectTab('marcacao', true);
   }
 
   protected onTabKeydown(event: KeyboardEvent, currentIndex: number): void {
     const nextTab = this.tabNav.nextTab(event, currentIndex);
     if (nextTab === null) return;
-    this.selectTab(nextTab, true);
+    void this.selectTab(nextTab, true);
   }
 
   private clearCopyResetTimer(): void {

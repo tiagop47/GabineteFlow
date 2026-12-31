@@ -521,8 +521,8 @@ export class OnlineRequests implements OnInit {
     });
   }
 
-  async ngOnInit(): Promise<void> {
-    await this.load();
+  ngOnInit(): void {
+    void this.load();
   }
 
   protected closePanel(trigger: HTMLButtonElement): void {

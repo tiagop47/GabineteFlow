@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace GabineteFlow.Infrastructure.Repositories;
 
-public sealed class PatientRepository(
+public sealed partial class PatientRepository(
     ApplicationDbContext db,
     TimeProvider clock,
     AgendaAccessContext? access = null,
@@ -319,6 +319,26 @@ public sealed class PatientRepository(
         return OrganizationPatients(clinic).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, ct);
     }
 
+    private const string PhoneNormalizationPattern = @"^\s*(?:\+\s*3\s*5\s*1|0\s*0\s*3\s*5\s*1)|[^0-9]+";
+
+    [GeneratedRegex(@"^[0-9+().\s-]+$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PhoneCharsRegex();
+
+    [GeneratedRegex(PhoneNormalizationPattern, RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PhoneNormalizationRegex();
+
+    private static string PhoneSearchDigits(string query)
+    {
+        try
+        {
+            return PhoneCharsRegex().IsMatch(query) ? PhoneNormalizationRegex().Replace(query, "") : "";
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return "";
+        }
+    }
+
     private static IQueryable<Patient> MatchingPatients(IQueryable<Patient> patients, string query)
     {
         if (query == "")
@@ -326,10 +346,7 @@ public sealed class PatientRepository(
             return patients;
         }
 
-        const string phoneNormalization = @"^\s*(?:\+\s*3\s*5\s*1|0\s*0\s*3\s*5\s*1)|[^0-9]+";
-        var digits = Regex.IsMatch(query, @"^[0-9+().\s-]+$")
-            ? Regex.Replace(query, phoneNormalization, "")
-            : "";
+        var digits = PhoneSearchDigits(query);
         var taxNumber = TaxSearch(query);
         var namePattern = $"%{query}%";
         return patients.Where(x =>
@@ -344,7 +361,7 @@ public sealed class PatientRepository(
                     digits == ""
                         ? x.Phone.Contains(query)
                         : ApplicationDbContext
-                            .RegexpReplace(x.Phone, phoneNormalization, "", "g")
+                            .RegexpReplace(x.Phone, PhoneNormalizationPattern, "", "g")
                             .Contains(digits)
                 )
             )

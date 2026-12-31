@@ -560,7 +560,7 @@ public sealed class SalesRepository(
             ct
         );
 
-    private async Task<IReadOnlyList<SaleView>> ProjectSalesAsync(
+    private static async Task<IReadOnlyList<SaleView>> ProjectSalesAsync(
         IQueryable<Sale> sales,
         CancellationToken ct
     )

@@ -24,6 +24,7 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
 {
     private static readonly byte[] KeyBytes = "local-test-webhook-signing-key-32b!"u8.ToArray();
     private static readonly string Secret = "whsec_" + Convert.ToBase64String(KeyBytes);
+    private static readonly string[] ForeignRecipients = ["receiver@example.invalid"];
 
     private static string Signature(string svixId, string timestamp, byte[] body, byte[]? key = null)
     {
@@ -420,7 +421,7 @@ public sealed class ResendDeliveryReportTests(PostgresFixture fixture) : IClassF
                 {
                     email_id = "x",
                     from = "a@b.c",
-                    to = new[] { "receiver@example.invalid" },
+                    to = ForeignRecipients,
                 },
             }
         );

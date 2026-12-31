@@ -614,7 +614,7 @@ internal sealed class OnlineBookingProposalsStore(
         }
     }
 
-    private Task LockProposalDeclineAsync(
+    private Task<(Appointment Appointment, StaffMember? Staff)> LockProposalDeclineAsync(
         PublicBookingTarget target,
         string ownerId,
         Guid appointmentId,

@@ -19,6 +19,15 @@ namespace GabineteFlow.Api.Integration.Tests;
 // A practitioner reads and writes clinical records only of patients they treat; others' confidential notes stay hidden.
 public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
 {
+    private static readonly string[] DuplicateIdempotencyKeys = ["dup-1", "dup-2"];
+    private static readonly string[] ExpectedClinicalTimelineTitles =
+    [
+        "tie-newer-created",
+        "tie-older-created",
+        "middle",
+        "latest-created-earliest-recorded",
+    ];
+
     private readonly PostgresFixture fixture = new();
 
     public Task InitializeAsync()
@@ -426,7 +435,7 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
         {
             Content = JsonContent.Create(body),
         };
-        duplicateHeaderRequest.Headers.TryAddWithoutValidation("Idempotency-Key", new[] { "dup-1", "dup-2" });
+        duplicateHeaderRequest.Headers.TryAddWithoutValidation("Idempotency-Key", DuplicateIdempotencyKeys);
         using var duplicateHeader = await employee.SendAsync(duplicateHeaderRequest);
         Assert.Equal(HttpStatusCode.BadRequest, duplicateHeader.StatusCode);
 
@@ -631,7 +640,7 @@ public sealed class PractitionerClinicalAccessTests : IAsyncLifetime
             $"/api/patients/{patient}/clinical-records"
         );
         Assert.Equal(
-            new[] { "tie-newer-created", "tie-older-created", "middle", "latest-created-earliest-recorded" },
+            ExpectedClinicalTimelineTitles,
             timeline!.Select(x => x.GetProperty("title").GetString()).ToArray()
         );
     }

@@ -7,8 +7,20 @@ using GabineteFlow.Admin.Domain.Entities;
 
 namespace GabineteFlow.Admin.Tests.Http;
 
-public sealed class AdminAccessibilityTests(AdminApiFixture factory) : IClassFixture<AdminApiFixture>
+public sealed partial class AdminAccessibilityTests(AdminApiFixture factory) : IClassFixture<AdminApiFixture>
 {
+    [GeneratedRegex("role=\"tab\"")]
+    private static partial Regex RoleTab();
+
+    [GeneratedRegex("role=\"tabpanel\"")]
+    private static partial Regex RoleTabPanel();
+
+    [GeneratedRegex("<div id=\"tab-content-usendit\"[^>]*>")]
+    private static partial Regex TabContentUsendit();
+
+    [GeneratedRegex("<div id=\"tab-content-xd\"[^>]*>")]
+    private static partial Regex TabContentXd();
+
     [Fact]
     public async Task Admin_layout_exposes_a_skip_link_and_high_contrast_focus()
     {
@@ -39,13 +51,13 @@ public sealed class AdminAccessibilityTests(AdminApiFixture factory) : IClassFix
         Assert.Contains("role=\"tab\"", html);
         Assert.Contains("aria-selected=\"true\"", html);
         Assert.Contains("aria-controls=\"tab-content-xd\"", html);
-        Assert.Equal(3, Regex.Matches(html, "role=\"tab\"").Count);
-        Assert.Equal(3, Regex.Matches(html, "role=\"tabpanel\"").Count);
+        Assert.Equal(3, RoleTab().Count(html));
+        Assert.Equal(3, RoleTabPanel().Count(html));
         Assert.Contains("aria-labelledby=\"tab-btn-xd\"", html);
 
-        var inactive = Regex.Match(html, "<div id=\"tab-content-usendit\"[^>]*>").Value;
+        var inactive = TabContentUsendit().Match(html).Value;
         Assert.Contains(" hidden", inactive);
-        var active = Regex.Match(html, "<div id=\"tab-content-xd\"[^>]*>").Value;
+        var active = TabContentXd().Match(html).Value;
         Assert.DoesNotContain(" hidden", active);
 
         foreach (var label in new[] { "Name", "Host", "Port", "Database", "DbUser", "Password" })

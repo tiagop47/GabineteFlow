@@ -11,6 +11,8 @@ public sealed partial class CommunicationsDispatchTests
 {
     public sealed partial class RetryTests
     {
+        private static readonly string?[] BlankCredentials = ["", "", ""];
+
         [PostgresFact]
         public async Task An_unreadable_sms_account_blanks_platform_credentials_during_reminder_validation()
         {
@@ -39,7 +41,7 @@ public sealed partial class CommunicationsDispatchTests
             using var worker = NewWorker(factory.Services, clock);
             Assert.Equal(1, await worker.ProcessBatchAsync(default));
 
-            Assert.Equal(new[] { "", "", "" }, observer.Credentials);
+            Assert.Equal(BlankCredentials, observer.Credentials);
             Assert.Empty(sms.Sent);
             Assert.Equal(
                 OutboxMessageStatus.Pending,

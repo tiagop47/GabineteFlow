@@ -111,7 +111,7 @@ public sealed partial class CashAndAdminConcurrencyTests
         );
     }
 
-    private Task<int> AnonymizeAsync(
+    private static Task<int> AnonymizeAsync(
         ApplicationDbContext db,
         PackSaleScenario scenario,
         ClinicContext context
