@@ -259,7 +259,7 @@ export class PublicBooking implements OnInit, OnChanges {
       : null;
   });
 
-  async ngOnInit(): Promise<void> {
+  ngOnInit(): void {
     this.crash.reset();
     const unsubscribePortalSync = this.portalSync.onEvent((event) => {
       if (event.type === 'logout') {
@@ -277,7 +277,7 @@ export class PublicBooking implements OnInit, OnChanges {
       .pipe(takeUntilDestroyed(this.destroy))
       .subscribe(() => this.persistDraft());
     this.resume.capture(this.retomar());
-    await this.loadPage();
+    void this.loadPage();
   }
 
   ngOnChanges(changes: SimpleChanges<PublicBooking>): void {

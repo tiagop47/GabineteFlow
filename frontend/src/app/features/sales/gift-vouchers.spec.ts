@@ -235,6 +235,23 @@ describe('Gift vouchers', () => {
     expect(button(dialog, 'Imprimir')).toBeDefined();
   });
 
+  it('renders the QR ticket without injecting markup from the voucher code', async () => {
+    const { fixture, element } = await start([
+      voucher({ code: 'VG-<img src=x onerror=alert(1)>' }),
+    ]);
+    button(element, 'Imprimir / QR').click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const dialog = element.querySelector('dialog') as HTMLDialogElement;
+    const svg = dialog.querySelector('svg[width="140"]');
+    expect(svg).not.toBeNull();
+    expect(svg?.getAttribute('aria-label')).toContain('VG-<img');
+    expect(dialog.querySelector('img[onerror]')).toBeNull();
+    expect(svg?.querySelectorAll('path')).toHaveLength(1);
+  });
+
   it('resets busy() after consecutive mutations so subsequent operations are never deadlocked', async () => {
     const issued = voucher({ id: 'v9', code: 'VG-0009', initialAmount: 50, remainingAmount: 50 });
     api.issue.mockReturnValue(of(issued));
