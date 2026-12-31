@@ -17,6 +17,8 @@ namespace GabineteFlow.Api.Integration.Tests;
 /// contracts pinned here so routing, headers and payload shapes cannot drift silently.</summary>
 public sealed class InstallationSurfaceHttpTests
 {
+    private static readonly string[] LicensedModules = ["Core", "OnlineBooking"];
+
     [Fact]
     public async Task Branding_is_anonymous_no_store_and_reports_the_single_or_ambiguous_name()
     {
@@ -81,7 +83,7 @@ public sealed class InstallationSurfaceHttpTests
                     .Order(StringComparer.Ordinal)
             );
             Assert.Equal(
-                ModuleCatalog.IsLicensed(new[] { "Core", "OnlineBooking" }, module.Code),
+                ModuleCatalog.IsLicensed(LicensedModules, module.Code),
                 entry.GetProperty("licensed").GetBoolean()
             );
         }

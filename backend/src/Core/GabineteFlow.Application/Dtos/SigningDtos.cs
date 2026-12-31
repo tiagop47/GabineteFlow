@@ -95,7 +95,7 @@ public sealed record SignedDocumentCopy(
     SigningChoices Options,
     string SignerName,
     int StrokeFormatVersion,
-    int[][][] Strokes,
+    IReadOnlyList<int[][]> Strokes,
     DateTimeOffset SignedAtUtc,
     Guid WitnessStaffMemberId,
     Guid ClinicId,
@@ -144,7 +144,7 @@ public sealed record SigningPreview(string RenderedText, string RenderedSha256, 
 public sealed record SignDocumentRequest(
     SigningChoices? Options,
     string? SignerName,
-    int[][][]? Strokes,
+    IReadOnlyList<int[][]>? Strokes,
     string? ExpectedRenderedSha256,
     int? RendererVersion
 );

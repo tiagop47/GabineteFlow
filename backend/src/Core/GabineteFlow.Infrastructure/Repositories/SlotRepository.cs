@@ -46,9 +46,9 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
                 from,
                 to,
                 stepMinutes,
-                ct,
                 appointment.BlocksPractitioner,
-                withinSingleClinicDay
+                withinSingleClinicDay,
+                ct
             )
         )[appointment.PractitionerId];
 
@@ -60,7 +60,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset to,
         int stepMinutes,
         CancellationToken ct
-    ) => SearchManyAsync(clinic, practitionerIds, serviceId, from, to, stepMinutes, ct, null);
+    ) => SearchManyAsync(clinic, practitionerIds, serviceId, from, to, stepMinutes, null, false, ct);
 
     // Batched reads are independent of team size.
     private async Task<IReadOnlyDictionary<Guid, SlotSearchResult>> SearchManyAsync(
@@ -70,9 +70,9 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset from,
         DateTimeOffset to,
         int stepMinutes,
-        CancellationToken ct,
         bool? blocksPractitioner,
-        bool withinSingleClinicDay = false
+        bool withinSingleClinicDay,
+        CancellationToken ct
     )
     {
         EnsureValidSearch(from, to, stepMinutes);
@@ -86,8 +86,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             from,
             to,
             stepMinutes,
-            ct,
-            blocksPractitioner
+            blocksPractitioner,
+            ct
         );
         var search = searches[serviceId];
         return ids.ToDictionary(
@@ -119,22 +119,22 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             from,
             to,
             stepMinutes,
-            ct,
-            null
+            null,
+            ct
         );
         foreach (var (serviceId, search) in searches)
         {
             AvailableSlot? earliest = null;
             foreach (var id in ids)
             {
-                var first = SearchPractitioner(
+                var items = SearchPractitioner(
                     id,
                     search,
                     ct,
                     firstOnly: true,
                     withinSingleClinicDay: withinSingleClinicDay
-                )
-                    .Items.FirstOrDefault();
+                ).Items;
+                var first = items.Count > 0 ? items[0] : null;
                 if (first is null || earliest is not null && first.StartsAt >= earliest.StartsAt)
                     continue;
                 earliest = first;
@@ -166,8 +166,8 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
         DateTimeOffset from,
         DateTimeOffset to,
         int stepMinutes,
-        CancellationToken ct,
-        bool? blocksPractitioner
+        bool? blocksPractitioner,
+        CancellationToken ct
     )
     {
         if (scope.OwnAgendaOnly && ids.Any(id => id != scope.PractitionerId))
@@ -370,7 +370,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             )
         );
 
-    private static IReadOnlyList<BusyAppointment> MachineBusy(
+    private static BusyAppointment[] MachineBusy(
         IReadOnlyList<BusyAppointment> busy,
         Guid clinic,
         ServiceRequirements service
@@ -379,7 +379,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
             ? busy.Where(x => x.ClinicId == clinic && x.EquipmentId == service.EquipmentId).ToArray()
             : [];
 
-    private SlotSearchResult SearchPractitioner(
+    private static SlotSearchResult SearchPractitioner(
         Guid id,
         SlotSearchContext search,
         CancellationToken ct,
@@ -447,7 +447,7 @@ public sealed class SlotRepository(ApplicationDbContext db, AgendaAccessContext 
     private static bool MachineUnavailable(ServiceRequirements service) =>
         service.EquipmentId.HasValue && service.CleanupMinutes is null;
 
-    private static IReadOnlyList<BusyAppointment> OccupiedByPractitioner(
+    private static BusyAppointment[] OccupiedByPractitioner(
         SlotSearchContext search,
         Guid practitionerId,
         StaffMember? staff

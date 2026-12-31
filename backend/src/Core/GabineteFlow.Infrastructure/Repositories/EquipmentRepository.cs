@@ -386,7 +386,7 @@ public sealed class EquipmentRepository(ApplicationDbContext db, TimeProvider cl
             .ToList();
     }
 
-    private async Task<List<EquipmentBoardSessionRow>> SessionRowsAsync(
+    private static async Task<List<EquipmentBoardSessionRow>> SessionRowsAsync(
         IQueryable<Appointment> sessions,
         CancellationToken ct
     )

@@ -891,7 +891,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
         return staff;
     }
 
-    private async Task<Guid> CreateServiceAsync(HttpClient staff)
+    private static async Task<Guid> CreateServiceAsync(HttpClient staff)
     {
         using var res = await OnlineBookingTests.Send(
             staff,
@@ -926,7 +926,12 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             .GetBoolean();
     }
 
-    private async Task SetBookingEnabledAsync(HttpClient staff, Guid service, string slug, bool enabled)
+    private static async Task SetBookingEnabledAsync(
+        HttpClient staff,
+        Guid service,
+        string slug,
+        bool enabled
+    )
     {
         var current = await staff.GetFromJsonAsync<JsonElement>("/api/online-booking/settings");
         using var res = await OnlineBookingTests.Send(
@@ -966,7 +971,7 @@ public sealed class PreIntakeTests(PostgresFixture fixture) : IClassFixture<Post
             .SingleAsync();
     }
 
-    private async Task<JsonElement> PendingFromAsync(HttpClient staff, string phone)
+    private static async Task<JsonElement> PendingFromAsync(HttpClient staff, string phone)
     {
         var pending = await staff.GetFromJsonAsync<JsonElement[]>("/api/online-booking/requests");
         return Assert.Single(pending!, r => r.GetProperty("patientPhone").GetString() == phone);

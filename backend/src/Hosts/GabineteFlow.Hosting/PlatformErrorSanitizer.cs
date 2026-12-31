@@ -69,7 +69,7 @@ public static partial class PlatformErrorSanitizer
 
             // 4. Propriedades JSON e elementos XML sensíveis: "password": "...", "email": "...", <msisdn>...</msisdn>
             text = JsonSensitiveFieldRegex().Replace(text, "\"$1\": \"[REDACTED]\"");
-            text = XmlSensitiveElementRegex().Replace(text, "<$1>" + Redacted + "</$1>");
+            text = XmlSensitiveElementRegex().Replace(text, RedactXmlElement);
 
             // 5. Detalhe de violação de restrição SQL: Key (cols)=(values), só com colunas pessoais
             text = PostgresKeyRegex().Replace(text, RedactKeyValues);
@@ -154,6 +154,14 @@ public static partial class PlatformErrorSanitizer
         return input.Length <= MaxInputLength ? input : Unsanitizable;
     }
 
+    private static string RedactXmlElement(Match match)
+    {
+        var tag = match.Groups[1].Value;
+        return string.Equals(tag, match.Groups[2].Value, StringComparison.OrdinalIgnoreCase)
+            ? $"<{tag}>{Redacted}</{tag}>"
+            : match.Value;
+    }
+
     private static string RedactKeyValues(Match match)
     {
         var columns = match.Groups[1].Value;
@@ -214,7 +222,7 @@ public static partial class PlatformErrorSanitizer
     private static partial Regex JsonSensitiveFieldRegex();
 
     [GeneratedRegex(
-        @"(?i)<((?:\w+:)?(?:password|senha|secret|token|apikey|msisdn|email|phone|mobile|nif|messagetext))>[^<]*</\1>",
+        @"(?i)<((?:\w+:)?(?:password|senha|secret|token|apikey|msisdn|email|phone|mobile|nif|messagetext))>[^<]*</([^>]+)>",
         RegexOptions.None,
         TimeoutMs
     )]

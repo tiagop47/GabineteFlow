@@ -117,7 +117,7 @@ public static class SigningDocumentRenderer
         string documentSha256,
         SigningChoices choices,
         string signerName,
-        int[][][] strokes
+        IReadOnlyList<int[][]> strokes
     )
     {
         return Sha256(
@@ -170,14 +170,14 @@ public static class SignatureStrokes
     public const int MaxPointsPerStroke = 250;
     public const int MaxPoints = 1200;
 
-    public static (int Strokes, int Points) Validate(int[][][]? strokes)
+    public static (int Strokes, int Points) Validate(IReadOnlyList<int[][]>? strokes)
     {
-        if (strokes is null || strokes.Length == 0)
+        if (strokes is null || strokes.Count == 0)
         {
             throw new DomainException("Desenhe a assinatura.");
         }
 
-        if (strokes.Length > MaxStrokes)
+        if (strokes.Count > MaxStrokes)
         {
             throw new DomainException("A assinatura tem traços a mais. Limpe e assine de novo.");
         }
@@ -215,10 +215,10 @@ public static class SignatureStrokes
             throw new DomainException("Desenhe a assinatura.");
         }
 
-        return (strokes.Length, total);
+        return (strokes.Count, total);
     }
 
-    public static string ToJson(int[][][] strokes)
+    public static string ToJson(IReadOnlyList<int[][]> strokes)
     {
         return JsonSerializer.Serialize(strokes);
     }

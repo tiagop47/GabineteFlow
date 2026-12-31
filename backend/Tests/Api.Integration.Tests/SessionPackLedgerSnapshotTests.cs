@@ -276,7 +276,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         return practitioner.Id;
     }
 
-    private async Task<Guid> Article(HttpClient client)
+    private static async Task<Guid> Article(HttpClient client)
     {
         return (
             await Created(
@@ -293,7 +293,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         ).GetProperty("id").GetGuid();
     }
 
-    private async Task Template(HttpClient client, Guid article, int sessionCount)
+    private static async Task Template(HttpClient client, Guid article, int sessionCount)
     {
         using var created = await Send(
             client,
@@ -304,7 +304,7 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
     }
 
-    private Task<HttpResponseMessage> Sell(HttpClient client, Guid article, Guid patientId)
+    private static Task<HttpResponseMessage> Sell(HttpClient client, Guid article, Guid patientId)
     {
         return Send(
             client,
@@ -322,7 +322,12 @@ public sealed class SessionPackLedgerSnapshotTests(PostgresFixture fixture) : IC
 
     private static int nextAppointmentOffset;
 
-    private async Task<Guid> Appointment(HttpClient client, Guid patient, Guid service, Guid practitioner)
+    private static async Task<Guid> Appointment(
+        HttpClient client,
+        Guid patient,
+        Guid service,
+        Guid practitioner
+    )
     {
         var offset = Interlocked.Increment(ref nextAppointmentOffset);
         using var created = await Send(

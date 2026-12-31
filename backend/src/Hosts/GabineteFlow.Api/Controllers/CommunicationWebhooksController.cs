@@ -16,7 +16,12 @@ public sealed class CommunicationWebhooksController(IResendDeliveryReports repor
     // while provider authentication here is the Svix HMAC signature alone.
     [HttpPost("resend")]
     [RequestSizeLimit(65536)]
-    public async Task<IActionResult> Resend(CancellationToken ct)
+    public async Task<IActionResult> Resend(
+        [FromHeader(Name = "svix-id")] string[]? svixId,
+        [FromHeader(Name = "svix-timestamp")] string[]? svixTimestamp,
+        [FromHeader(Name = "svix-signature")] string[]? svixSignature,
+        CancellationToken ct
+    )
     {
         byte[] rawBody;
         using (var memory = new MemoryStream())
@@ -27,12 +32,15 @@ public sealed class CommunicationWebhooksController(IResendDeliveryReports repor
 
         return StatusCode(
             await reports.ReceiveAsync(
-                Request.Headers["svix-id"].ToString(),
-                Request.Headers["svix-timestamp"].ToString(),
-                Request.Headers["svix-signature"].ToString(),
+                JoinHeader(svixId),
+                JoinHeader(svixTimestamp),
+                JoinHeader(svixSignature),
                 rawBody,
                 ct
             )
         );
     }
+
+    private static string? JoinHeader(string[]? values) =>
+        values is { Length: > 0 } ? string.Join(",", values) : null;
 }

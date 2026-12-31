@@ -78,13 +78,13 @@ public sealed class BackgroundWorkerTests
         await worker.StartAsync(deadline.Token);
         if (initialSeconds > 0)
         {
-            await clock.AdvanceAsync(initialSeconds, deadline.Token, periodic);
+            await clock.AdvanceAsync(initialSeconds, periodic, deadline.Token);
         }
 
         Assert.Equal(1, await startedCycles.Reader.ReadAsync(deadline.Token));
-        await clock.AdvanceAsync(intervalSeconds, deadline.Token, periodic);
+        await clock.AdvanceAsync(intervalSeconds, periodic, deadline.Token);
         Assert.Equal(2, await startedCycles.Reader.ReadAsync(deadline.Token));
-        await clock.AdvanceAsync(intervalSeconds, deadline.Token, periodic);
+        await clock.AdvanceAsync(intervalSeconds, periodic, deadline.Token);
         await worker.ExecuteTask!.WaitAsync(deadline.Token);
 
         Assert.Equal(3, calls);
@@ -227,7 +227,7 @@ public sealed class BackgroundWorkerTests
                 new LogEntry(
                     formatter(state, exception),
                     exception,
-                    Assert.IsAssignableFrom<IReadOnlyList<KeyValuePair<string, object?>>>(state)
+                    Assert.IsType<IReadOnlyList<KeyValuePair<string, object?>>>(state, exactMatch: false)
                 )
             );
         }
@@ -249,7 +249,7 @@ public sealed class BackgroundWorkerTests
             return Mock.Of<ITimer>();
         }
 
-        public async Task AdvanceAsync(int seconds, CancellationToken ct, bool periodic)
+        public async Task AdvanceAsync(int seconds, bool periodic, CancellationToken ct)
         {
             var timer = await timers.Reader.ReadAsync(ct);
             var interval = TimeSpan.FromSeconds(seconds);
