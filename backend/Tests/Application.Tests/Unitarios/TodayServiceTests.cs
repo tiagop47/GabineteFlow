@@ -18,6 +18,21 @@ public sealed class TodayServiceTests
     private static readonly Guid Clinic = Guid.NewGuid();
     private static readonly DateTimeOffset Now = new(2026, 7, 15, 9, 0, 0, TimeSpan.Zero);
     private static readonly DateOnly Day = new(2026, 7, 15);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly string[] AppointmentJsonProperties =
+    [
+        "attendance",
+        "endsAt",
+        "hasPreIntake",
+        "id",
+        "patientName",
+        "practitionerId",
+        "practitionerName",
+        "preIntakePending",
+        "serviceName",
+        "startsAt",
+        "status",
+    ];
     private readonly Mock<IClinicApplicationService> clinic = new();
     private readonly Mock<IClinicRepository> clinics = new();
     private readonly Mock<IOnlineBookingRepository> booking = new();
@@ -221,27 +236,11 @@ public sealed class TodayServiceTests
             .ReturnsAsync([Appointment("Scheduled", Now.AddHours(1), 45)]);
 
         var result = await Service().GetAsync(Clinic, "Practitioner", Modules("Core"), default);
-        var json = JsonSerializer.SerializeToElement(
-            result,
-            new JsonSerializerOptions(JsonSerializerDefaults.Web)
-        );
+        var json = JsonSerializer.SerializeToElement(result, JsonOptions);
         var item = Assert.Single(json.GetProperty("agenda").GetProperty("appointments").EnumerateArray());
         Assert.Equal("Paciente", item.GetProperty("patientName").GetString());
         Assert.Equal(
-            new[]
-            {
-                "attendance",
-                "endsAt",
-                "hasPreIntake",
-                "id",
-                "patientName",
-                "practitionerId",
-                "practitionerName",
-                "preIntakePending",
-                "serviceName",
-                "startsAt",
-                "status",
-            },
+            AppointmentJsonProperties,
             item.EnumerateObject().Select(property => property.Name).OrderBy(name => name).ToArray()
         );
     }
@@ -265,10 +264,7 @@ public sealed class TodayServiceTests
             .ReturnsAsync([expected, arrived, inService]);
 
         var result = await Service().GetAsync(Clinic, "Admin", Modules("Core"), default);
-        var json = JsonSerializer.SerializeToElement(
-            result,
-            new JsonSerializerOptions(JsonSerializerDefaults.Web)
-        );
+        var json = JsonSerializer.SerializeToElement(result, JsonOptions);
         var attendanceById = json.GetProperty("agenda")
             .GetProperty("appointments")
             .EnumerateArray()

@@ -45,11 +45,14 @@ public sealed class EquipmentController(
 
     [HttpGet("utilization")]
     [Authorize(Policy = "Admin")]
-    public async Task<ActionResult<EquipmentUtilizationReport>> Utilization(CancellationToken ct)
+    public async Task<ActionResult<EquipmentUtilizationReport>> Utilization(
+        [FromQuery] string[]? period,
+        CancellationToken ct
+    )
     {
-        // Read the raw query so ?period= (blank) stays distinguishable from an omitted parameter.
-        var period = Request.Query.TryGetValue("period", out var values) ? values.ToString() : null;
-        return Ok(await utilization.GetAsync(context.ClinicId, period, ct));
+        // An omitted parameter selects the default; a supplied blank or repeated value stays distinguishable.
+        var value = period is not null ? string.Join(",", period) : null;
+        return Ok(await utilization.GetAsync(context.ClinicId, value, ct));
     }
 
     /// <summary>

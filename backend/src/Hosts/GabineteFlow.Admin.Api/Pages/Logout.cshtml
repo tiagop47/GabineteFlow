@@ -1,4 +1,17 @@
 @page "/admin/logout"
 @model LogoutModel
 @{
+  ViewData["Title"] = "Terminar sessão";
 }
+
+<div class="max-w-md mx-auto my-12 bg-white rounded-xl shadow-sm border border-zinc-300 p-8">
+  <h1 class="text-xl font-bold tracking-tight text-zinc-900 mb-2">Terminar sessão</h1>
+  <p class="text-sm text-zinc-600 mb-6">Confirme para sair da administração.</p>
+
+  <form method="post">
+    <button type="submit"
+            class="w-full py-2.5 px-4 rounded-lg bg-black hover:bg-zinc-800 text-white font-semibold text-sm shadow-sm transition">
+      Sair
+    </button>
+  </form>
+</div>

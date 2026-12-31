@@ -132,28 +132,42 @@ public sealed class SuspendedEstablishmentPublicAccessTests
 
     [Theory]
     [MemberData(nameof(PublicReads))]
-    public async Task Suspended_establishment_answers_not_found_on_every_public_read(
-        Func<PublicBookingApplicationService, Task> read
-    )
+    public async Task Suspended_establishment_answers_not_found_on_every_public_read(string read)
     {
         var (_, _, _, activeService) = Harness(true);
-        await read(activeService);
+        await PublicRead(activeService, read);
         var (_, _, _, service) = Harness();
-        await Assert.ThrowsAsync<NotFoundException>(() => read(service));
+        await Assert.ThrowsAsync<NotFoundException>(() => PublicRead(service, read));
     }
 
-    public static TheoryData<Func<PublicBookingApplicationService, Task>> PublicReads()
+    public static TheoryData<string> PublicReads()
     {
-        return new TheoryData<Func<PublicBookingApplicationService, Task>>
+        return new TheoryData<string>
         {
-            s => s.GetPageAsync(Slug, CancellationToken.None),
-            s => s.GetHomeAsync(Slug, CancellationToken.None),
-            s => s.GetCoverAsync(Slug, CancellationToken.None),
-            s => s.GetPrivacyAsync(Slug, CancellationToken.None),
-            s => s.GetPhotoAsync(Slug, Subject, CancellationToken.None),
-            s => s.GetSlotsAsync(Slug, ServiceId, null, "2030-01-05", CancellationToken.None),
-            s => s.GetEquipmentAvailabilityAsync(Slug, CancellationToken.None),
-            s => s.ResolveAsync(Slug, CancellationToken.None),
+            "GetPage",
+            "GetHome",
+            "GetCover",
+            "GetPrivacy",
+            "GetPhoto",
+            "GetSlots",
+            "GetEquipmentAvailability",
+            "Resolve",
+        };
+    }
+
+    private static Task PublicRead(PublicBookingApplicationService service, string read)
+    {
+        return read switch
+        {
+            "GetPage" => service.GetPageAsync(Slug, CancellationToken.None),
+            "GetHome" => service.GetHomeAsync(Slug, CancellationToken.None),
+            "GetCover" => service.GetCoverAsync(Slug, CancellationToken.None),
+            "GetPrivacy" => service.GetPrivacyAsync(Slug, CancellationToken.None),
+            "GetPhoto" => service.GetPhotoAsync(Slug, Subject, CancellationToken.None),
+            "GetSlots" => service.GetSlotsAsync(Slug, ServiceId, null, "2030-01-05", CancellationToken.None),
+            "GetEquipmentAvailability" => service.GetEquipmentAvailabilityAsync(Slug, CancellationToken.None),
+            "Resolve" => service.ResolveAsync(Slug, CancellationToken.None),
+            _ => throw new ArgumentOutOfRangeException(nameof(read)),
         };
     }
 

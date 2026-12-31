@@ -18,7 +18,10 @@ if (await app.ExecuteAdminStartupAsync(args))
 }
 
 app.UseAdminPipeline();
-app.Run();
+await app.RunAsync();
 
 // Required for WebApplicationFactory in integration tests
-public class AdminApiMarker { }
+namespace GabineteFlow.Admin.Api
+{
+    public class AdminApiMarker { }
+}

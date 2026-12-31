@@ -710,7 +710,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
 
         sms.OnReconcileAsync = async (id, _) =>
         {
-            await Task.Delay(150);
+            await Task.Delay(150, _);
             return new GatewayResult(DeliveryOutcome.Accepted, "event:" + id);
         };
 
@@ -903,7 +903,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
                     if (Interlocked.Increment(ref callCount) == 1)
                     {
                         staleStarted.TrySetResult();
-                        await winnerDone.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                        await winnerDone.Task.WaitAsync(TimeSpan.FromSeconds(10), _);
                         // Stale worker concludes Rejected AFTER Worker B already accepted and settled the row.
                         return new GatewayResult(DeliveryOutcome.Rejected, ErrorCode: "stale_no_event");
                     }
@@ -1160,13 +1160,7 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
         Assert.Contains("ORDER BY \"Id\"", lockSql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("DESC", lockSql, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("SKIP LOCKED", lockSql, StringComparison.OrdinalIgnoreCase);
-        Assert.Matches(
-            new System.Text.RegularExpressions.Regex(
-                @"ORDER\s+BY\s+""Id""(?:\s+ASC)?\s+FOR\s+UPDATE",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase
-            ),
-            lockSql
-        );
+        Assert.Matches(EraseLockOrderRegex(), lockSql);
         var eraseUpdateIdx = eraseRecorder.Events.IndexOf("update-outbox");
         var firstRowLockIdx = eraseRecorder.Events.FindIndex(x =>
             x.StartsWith("for-update:", StringComparison.Ordinal)
@@ -1580,4 +1574,10 @@ public sealed partial class CommunicationsConcurrencyTests(PostgresFixture fixtu
         await db.SaveChangesAsync();
         return (org, clinic, appointment, reminderId, template.Id);
     }
+
+    [System.Text.RegularExpressions.GeneratedRegex(
+        @"ORDER\s+BY\s+""Id""(?:\s+ASC)?\s+FOR\s+UPDATE",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase
+    )]
+    private static partial System.Text.RegularExpressions.Regex EraseLockOrderRegex();
 }

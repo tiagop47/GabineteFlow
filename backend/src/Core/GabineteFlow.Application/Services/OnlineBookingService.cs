@@ -162,11 +162,14 @@ public sealed partial class OnlineBookingService(
 
     public static string NormalizePhone(string? value)
     {
-        var text = Regex.Replace(value ?? "", @"[\s().-]", "");
+        var text = PhoneCleanupRegex().Replace(value ?? "", "");
         if (!PhonePattern().IsMatch(text))
             throw new DomainException("Indique um telemóvel válido (9 dígitos, ou com indicativo +351).");
         return text;
     }
+
+    [GeneratedRegex(@"[\s().-]")]
+    private static partial Regex PhoneCleanupRegex();
 
     [GeneratedRegex(@"^(\+[1-9][0-9]{8,14}|[0-9]{9})$")]
     private static partial Regex PhonePattern();

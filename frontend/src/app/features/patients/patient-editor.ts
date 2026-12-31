@@ -153,7 +153,11 @@ export class PatientEditor implements OnInit {
       : { code: countryCode.value, number: value };
     return !isValidNationalPhone(code, number);
   }
-  async ngOnInit(): Promise<void> {
+  ngOnInit(): void {
+    void this.initialize();
+  }
+
+  private async initialize(): Promise<void> {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
     });

@@ -12,7 +12,6 @@ namespace GabineteFlow.Application.Tests.Unitarios;
 
 public sealed class SmartSchedulingTests
 {
-    private readonly WaitlistMatcher matcher = new();
     private readonly Guid organization = Guid.NewGuid();
     private readonly Guid clinic = Guid.NewGuid();
     private readonly Guid service = Guid.NewGuid();
@@ -26,7 +25,7 @@ public sealed class SmartSchedulingTests
     {
         var context = Context() with { ActiveModules = new HashSet<string> { "Core" } };
         var error = Assert.Throws<SmartSchedulingAccessException>(() =>
-            matcher.FindMatches(context, Vacancy(), MustNotReadCandidates(), now)
+            WaitlistMatcher.FindMatches(context, Vacancy(), MustNotReadCandidates(), now)
         );
         Assert.Equal("ModuleNotLicensed", error.Code);
     }
@@ -45,7 +44,7 @@ public sealed class SmartSchedulingTests
             _ => context with { RestrictedPractitionerId = Guid.NewGuid() },
         };
         var error = Assert.Throws<SmartSchedulingAccessException>(() =>
-            matcher.FindMatches(context, Vacancy(), MustNotReadCandidates(), now)
+            WaitlistMatcher.FindMatches(context, Vacancy(), MustNotReadCandidates(), now)
         );
         Assert.Equal("AgendaAccessDenied", error.Code);
     }
@@ -90,7 +89,7 @@ public sealed class SmartSchedulingTests
                 Availability = [new AvailabilityWindow(now.AddHours(2), now.AddHours(3))],
             },
         };
-        var match = Assert.Single(matcher.FindMatches(Context(), Vacancy(), candidates, now));
+        var match = Assert.Single(WaitlistMatcher.FindMatches(Context(), Vacancy(), candidates, now));
         Assert.Equal(valid.PatientId, match.PatientId);
         Assert.Equal(now.AddHours(1), match.StartsAt);
         Assert.Equal(now.AddHours(1).AddMinutes(30), match.EndsAt);
@@ -110,7 +109,7 @@ public sealed class SmartSchedulingTests
                 ),
             ],
         };
-        var match = Assert.Single(matcher.FindMatches(Context(), Vacancy(), [candidate], now));
+        var match = Assert.Single(WaitlistMatcher.FindMatches(Context(), Vacancy(), [candidate], now));
         Assert.Equal(now.AddHours(1).AddMinutes(10), match.StartsAt);
         Assert.Equal(now.AddHours(1).AddMinutes(40), match.EndsAt);
     }
@@ -122,7 +121,13 @@ public sealed class SmartSchedulingTests
         var duplicate = Candidate() with { PatientId = first.PatientId, RequestedAt = now.AddDays(-1) };
         var second = Candidate() with { RequestedAt = now.AddDays(-3) };
         var third = Candidate() with { RequestedAt = now.AddDays(-2) };
-        var matches = matcher.FindMatches(Context(), Vacancy(), [third, duplicate, second, first], now, 2);
+        var matches = WaitlistMatcher.FindMatches(
+            Context(),
+            Vacancy(),
+            [third, duplicate, second, first],
+            now,
+            2
+        );
         Assert.Equal(new[] { first.EntryId, second.EntryId }, matches.Select(match => match.EntryId));
     }
 
@@ -130,15 +135,15 @@ public sealed class SmartSchedulingTests
     public void Expired_vacancy_returns_no_suggestions_and_own_practitioner_scope_is_allowed()
     {
         var context = Context() with { RestrictedPractitionerId = practitioner };
-        Assert.Single(matcher.FindMatches(context, Vacancy(), [Candidate()], now));
-        Assert.Empty(matcher.FindMatches(context, Vacancy(), [Candidate()], now.AddDays(1)));
+        Assert.Single(WaitlistMatcher.FindMatches(context, Vacancy(), [Candidate()], now));
+        Assert.Empty(WaitlistMatcher.FindMatches(context, Vacancy(), [Candidate()], now.AddDays(1)));
     }
 
     [Fact]
     public void Approval_requires_the_interval_shown_before_a_catalogue_duration_change()
     {
         var candidate = Candidate();
-        var displayed = Assert.Single(matcher.FindMatches(Context(), Vacancy(), [candidate], now));
+        var displayed = Assert.Single(WaitlistMatcher.FindMatches(Context(), Vacancy(), [candidate], now));
         var approval = new ApproveWaitlistSuggestion(
             Guid.NewGuid(),
             1,
@@ -156,7 +161,7 @@ public sealed class SmartSchedulingTests
             null
         );
         var recomputed = Assert.Single(
-            matcher.FindMatches(Context(), Vacancy(), [candidate with { DurationMinutes = 45 }], now)
+            WaitlistMatcher.FindMatches(Context(), Vacancy(), [candidate with { DurationMinutes = 45 }], now)
         );
         Assert.Equal(displayed.StartsAt, recomputed.StartsAt);
         Assert.Throws<ConflictException>(() =>
@@ -198,7 +203,7 @@ public sealed class SmartSchedulingTests
     public void Limits_are_bounded(int limit)
     {
         Assert.Throws<DomainException>(() =>
-            matcher.FindMatches(Context(), Vacancy(), [Candidate()], now, limit)
+            WaitlistMatcher.FindMatches(Context(), Vacancy(), [Candidate()], now, limit)
         );
     }
 
@@ -425,7 +430,6 @@ public sealed class SmartSchedulingTests
             repository.Object,
             Mock.Of<IAppointmentApplication>(),
             catalog.Object,
-            matcher,
             clock.Object,
             modules.Object,
             new AppointmentConfirmationOptions(new byte[32], null),

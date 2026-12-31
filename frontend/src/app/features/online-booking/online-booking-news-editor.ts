@@ -358,8 +358,8 @@ export class OnlineBookingNewsEditor implements OnInit {
     body: ['', [trimmedRequired(2000)]],
   });
 
-  async ngOnInit(): Promise<void> {
-    await this.loadNews();
+  ngOnInit(): void {
+    void this.loadNews();
   }
 
   protected async loadNews(): Promise<void> {

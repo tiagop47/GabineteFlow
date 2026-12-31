@@ -73,10 +73,21 @@ public sealed class AdminExceptionHandler(
                 endpoint as RouteEndpoint
             );
         }
-        else
+        else if (status == 400)
         {
-            logger.Log(
-                status == 400 ? LogLevel.Warning : LogLevel.Information,
+            if (logger.IsEnabled(LogLevel.Warning))
+            {
+                logger.LogWarning(
+                    "Admin request {StatusCode} errorType={ErrorType} traceId={TraceId}",
+                    status,
+                    exception.GetType().Name,
+                    httpContext.TraceIdentifier
+                );
+            }
+        }
+        else if (logger.IsEnabled(LogLevel.Information))
+        {
+            logger.LogInformation(
                 "Admin request {StatusCode} errorType={ErrorType} traceId={TraceId}",
                 status,
                 exception.GetType().Name,
