@@ -401,16 +401,13 @@ public sealed partial class XdReadAdapter(IOptions<XdOptions> options, ILogger<X
             await reader.DisposeAsync();
             await transaction.CommitAsync(ct);
 
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation(
-                    "XD {Operation} succeeded count={Count} connection={ConnectionId} durationMs={DurationMs}",
-                    operationName,
-                    list.Count,
-                    ConnectionId,
-                    timer.ElapsedMilliseconds
-                );
-            }
+            logger.LogInformation(
+                "XD {Operation} succeeded count={Count} connection={ConnectionId} durationMs={DurationMs}",
+                operationName,
+                list.Count,
+                ConnectionId,
+                timer.ElapsedMilliseconds
+            );
 
             return list;
         }

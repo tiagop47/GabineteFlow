@@ -125,15 +125,12 @@ public sealed partial class XdReadAdapter
 
             await transaction.CommitAsync(ct);
 
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation(
-                    "XD contact write succeeded field={Field} connection={ConnectionId} durationMs={DurationMs}",
-                    field,
-                    ConnectionId,
-                    timer.ElapsedMilliseconds
-                );
-            }
+            logger.LogInformation(
+                "XD contact write succeeded field={Field} connection={ConnectionId} durationMs={DurationMs}",
+                field,
+                ConnectionId,
+                timer.ElapsedMilliseconds
+            );
             return new XdContactWriteResult(XdContactWriteOutcome.Written, stamp);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

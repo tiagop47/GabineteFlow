@@ -49,7 +49,7 @@ internal sealed class ReminderRecovery(
                 try
                 {
                     var planned = await RunOnceAsync(stoppingToken);
-                    if (planned > 0 && logger.IsEnabled(LogLevel.Information))
+                    if (planned > 0)
                     {
                         logger.LogInformation("Lembretes recuperados: {Count}.", planned);
                     }
@@ -174,46 +174,43 @@ internal sealed class ReminderRecovery(
                                 || (template.Channel == "email" && settings.EmailEnabled)
                             )
                             && !db.Set<OutboxMessage>()
-                                .Any(
-                                    (OutboxMessage m) =>
-                                        m.AppointmentId == appointment.Id
-                                        && m.MessageType == AppointmentNotificationPlanner.Reminder
-                                        && m.Channel == template.Channel
-                                        && m.Status != OutboxMessageStatus.Cancelled
-                                        && (
-                                            m.AppointmentStartsAt == null
-                                            || m.AppointmentStartsAt == appointment.StartsAt
-                                        )
+                                .Any(m =>
+                                    m.AppointmentId == appointment.Id
+                                    && m.MessageType == AppointmentNotificationPlanner.Reminder
+                                    && m.Channel == template.Channel
+                                    && m.Status != OutboxMessageStatus.Cancelled
+                                    && (
+                                        m.AppointmentStartsAt == null
+                                        || m.AppointmentStartsAt == appointment.StartsAt
+                                    )
                                 )
                             && !db.Set<CommunicationPreferences>()
-                                .Any(
-                                    (CommunicationPreferences p) =>
-                                        p.OrganizationId == appointment.OrganizationId
-                                        && p.PatientId == appointment.PatientId
-                                        && (
-                                            (template.Channel == "sms" && !p.TransactionalSmsAllowed)
-                                            || (template.Channel == "email" && !p.TransactionalEmailAllowed)
-                                        )
+                                .Any(p =>
+                                    p.OrganizationId == appointment.OrganizationId
+                                    && p.PatientId == appointment.PatientId
+                                    && (
+                                        (template.Channel == "sms" && !p.TransactionalSmsAllowed)
+                                        || (template.Channel == "email" && !p.TransactionalEmailAllowed)
+                                    )
                                 )
                             && db.Set<Patient>()
-                                .Any(
-                                    (Patient patient) =>
-                                        patient.OrganizationId == appointment.OrganizationId
-                                        && patient.Id == appointment.PatientId
-                                        && patient.Active
-                                        && !patient.IsAnonymized
-                                        && (
-                                            (
-                                                template.Channel == "sms"
-                                                && patient.Phone != null
-                                                && patient.Phone != ""
-                                            )
-                                            || (
-                                                template.Channel == "email"
-                                                && patient.Email != null
-                                                && patient.Email != ""
-                                            )
+                                .Any(patient =>
+                                    patient.OrganizationId == appointment.OrganizationId
+                                    && patient.Id == appointment.PatientId
+                                    && patient.Active
+                                    && !patient.IsAnonymized
+                                    && (
+                                        (
+                                            template.Channel == "sms"
+                                            && patient.Phone != null
+                                            && patient.Phone != ""
                                         )
+                                        || (
+                                            template.Channel == "email"
+                                            && patient.Email != null
+                                            && patient.Email != ""
+                                        )
+                                    )
                                 )
                         )
                 )

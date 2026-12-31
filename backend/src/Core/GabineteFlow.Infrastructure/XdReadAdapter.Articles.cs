@@ -94,17 +94,14 @@ public sealed partial class XdReadAdapter
 
             var result = XdArticleCatalogMapper.Map(connectionId, families, articles);
             await transaction.CommitAsync(ct);
-            if (logger.IsEnabled(LogLevel.Information))
-            {
-                logger.LogInformation(
-                    "XD GetArticleCatalog succeeded families={Families} articles={Articles} skipped={Skipped} connection={ConnectionId} durationMs={DurationMs}",
-                    result.Families.Count,
-                    result.Articles.Count,
-                    result.Skipped,
-                    connectionId,
-                    timer.ElapsedMilliseconds
-                );
-            }
+            logger.LogInformation(
+                "XD GetArticleCatalog succeeded families={Families} articles={Articles} skipped={Skipped} connection={ConnectionId} durationMs={DurationMs}",
+                result.Families.Count,
+                result.Articles.Count,
+                result.Skipped,
+                connectionId,
+                timer.ElapsedMilliseconds
+            );
             return result;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
