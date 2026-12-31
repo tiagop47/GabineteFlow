@@ -9,6 +9,8 @@ export interface OnlineBookingTabMeta {
 
 export const DEFAULT_ONLINE_BOOKING_TAB: OnlineBookingTab = 'marcacao';
 
+export const NEWER_EDITS_NOTICE = 'Guardado. Há alterações mais recentes por guardar.';
+
 export const ONLINE_BOOKING_TABS: readonly OnlineBookingTabMeta[] = [
   { id: 'marcacao', label: 'Regras e privacidade' },
   { id: 'servicos-equipa', label: 'Serviços e equipa' },

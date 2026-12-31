@@ -5,6 +5,7 @@ using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
 using GabineteFlow.Scheduling.Abstractions;
+using GabineteFlow.Scheduling.Services;
 using Moq;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
@@ -79,11 +80,27 @@ public sealed class CashAndConcurrencyUnitTests
         var clock = new Mock<TimeProvider>();
         clock.Setup(x => x.GetUtcNow()).Returns(now);
 
+        var xdRepository = Mock.Of<IXdCustomerLinkRepository>();
         var result = await new ClinicApplication(
             store.Object,
-            Mock.Of<IXdCustomerLinkRepository>(),
+            store.Object,
+            store.Object,
+            store.Object,
+            xdRepository,
             xd.Object,
-            clock.Object
+            clock.Object,
+            modules: null,
+            new AppointmentApplication(store.Object, clock.Object),
+            new CashRegisterApplicationService(
+                store.Object,
+                store.Object,
+                store.Object,
+                xd.Object,
+                clock.Object
+            ),
+            new ClinicalRecordsApplicationService(store.Object, store.Object, store.Object, clock.Object),
+            new XdCustomerSyncApplicationService(store.Object, xdRepository, xd.Object, clock.Object),
+            new ClinicCatalogApplicationService(store.Object)
         ).PerformBlindCashCloseAsync(
             context,
             new BlindCashCloseRequest("2031-04-15", 0, 0, 0, null),
@@ -119,7 +136,37 @@ public sealed class CashAndConcurrencyUnitTests
             )
             .ReturnsAsync(false);
 
-        var app = new ClinicApplication(store.Object, xdLinks.Object, xd.Object, TimeProvider.System);
+        var app = new ClinicApplication(
+            store.Object,
+            store.Object,
+            store.Object,
+            store.Object,
+            xdLinks.Object,
+            xd.Object,
+            TimeProvider.System,
+            modules: null,
+            new AppointmentApplication(store.Object, TimeProvider.System),
+            new CashRegisterApplicationService(
+                store.Object,
+                store.Object,
+                store.Object,
+                xd.Object,
+                TimeProvider.System
+            ),
+            new ClinicalRecordsApplicationService(
+                store.Object,
+                store.Object,
+                store.Object,
+                TimeProvider.System
+            ),
+            new XdCustomerSyncApplicationService(
+                store.Object,
+                xdLinks.Object,
+                xd.Object,
+                TimeProvider.System
+            ),
+            new ClinicCatalogApplicationService(store.Object)
+        );
         await Assert.ThrowsAsync<ConflictException>(() => app.SyncAllXdCustomersAsync(context, default));
         xd.Verify(x => x.GetAllCustomersAsync(It.IsAny<CancellationToken>()), Times.Never);
 

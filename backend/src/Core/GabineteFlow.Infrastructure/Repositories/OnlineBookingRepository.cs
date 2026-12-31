@@ -296,9 +296,6 @@ public sealed class OnlineBookingRepository : IOnlineBookingRepository
         CancellationToken ct
     ) => portal.CreateUnverifiedPatientAsync(clinic, name, phone, email, now, ct);
 
-    public Task DeactivatePatientAsync(Guid patient, CancellationToken ct) =>
-        portal.DeactivatePatientAsync(patient, ct);
-
     public Task<PortalBookingRequests> ListPortalRequestsAsync(
         PublicBookingTarget target,
         string ownerId,

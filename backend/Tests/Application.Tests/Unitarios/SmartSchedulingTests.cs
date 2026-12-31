@@ -1,6 +1,12 @@
+using GabineteFlow.Application.Abstractions;
+using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Domain.Security;
+using GabineteFlow.Scheduling.Abstractions;
 using GabineteFlow.Scheduling.SmartScheduling;
 using GabineteFlow.Scheduling.SmartScheduling.Matching;
+using Moq;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
 
@@ -12,6 +18,8 @@ public sealed class SmartSchedulingTests
     private readonly Guid service = Guid.NewGuid();
     private readonly Guid practitioner = Guid.NewGuid();
     private readonly DateTimeOffset now = new(2026, 10, 18, 8, 0, 0, TimeSpan.Zero);
+
+    private static readonly string[] ExpectedOfferStatuses = ["Pending", "Cancelled", "Expired"];
 
     [Fact]
     public void Missing_license_blocks_matching_before_reading_candidates()
@@ -191,6 +199,237 @@ public sealed class SmartSchedulingTests
     {
         Assert.Throws<DomainException>(() =>
             matcher.FindMatches(Context(), Vacancy(), [Candidate()], now, limit)
+        );
+    }
+
+    [Theory]
+    [InlineData(14)]
+    [InlineData(1441)]
+    public async Task Offer_rejects_invalid_ttl_before_accessing_the_entry(int ttl)
+    {
+        var repository = new Mock<ISmartSchedulingRepository>(MockBehavior.Strict);
+        var app = OfferService(repository, licensed: true);
+        var request = new CreateWaitlistOfferRequest(
+            Guid.NewGuid(),
+            1,
+            now.AddHours(1),
+            now.AddHours(2),
+            service,
+            practitioner,
+            null,
+            ExpiresInMinutes: ttl
+        );
+        await Assert.ThrowsAsync<DomainException>(() =>
+            app.CreateOfferAsync(new ClinicContext(clinic, "staff"), Guid.NewGuid(), request, default)
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Every_reception_offer_operation_requires_the_module_before_reading_any_rows()
+    {
+        var repository = new Mock<ISmartSchedulingRepository>(MockBehavior.Strict);
+        var app = OfferService(repository, licensed: false);
+        var context = new ClinicContext(clinic, "staff");
+        var request = new CreateWaitlistOfferRequest(
+            Guid.NewGuid(),
+            1,
+            now.AddHours(1),
+            now.AddHours(2),
+            service,
+            practitioner,
+            null
+        );
+        await Assert.ThrowsAsync<NotFoundException>(() => app.ListOffersAsync(clinic, null, default));
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            app.CreateOfferAsync(context, Guid.NewGuid(), request, default)
+        );
+        await Assert.ThrowsAsync<NotFoundException>(() =>
+            app.CancelOfferAsync(context, Guid.NewGuid(), default)
+        );
+        repository.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task Only_pending_unexpired_summaries_expose_a_reproducible_public_token()
+    {
+        var repository = new Mock<ISmartSchedulingRepository>();
+        var app = OfferService(repository, licensed: true);
+        WaitlistOfferDetails Details(int expiry) =>
+            new(
+                new WaitlistOffer(
+                    clinic,
+                    organization,
+                    Guid.NewGuid(),
+                    Guid.NewGuid(),
+                    service,
+                    practitioner,
+                    null,
+                    now.AddHours(1),
+                    now.AddHours(2),
+                    now.AddHours(-2),
+                    now.AddMinutes(expiry)
+                ),
+                "Gabinete",
+                "Europe/Lisbon",
+                "Consulta",
+                "Profissional"
+            );
+        var current = Details(15);
+        var cancelled = Details(15);
+        cancelled.Offer.Cancel();
+        var elapsed = Details(-1);
+        repository
+            .Setup(x => x.ListOffersAsync(clinic, null, default, false))
+            .ReturnsAsync(new[] { current, cancelled, elapsed });
+        var offers = await app.ListOffersAsync(clinic, null, default);
+        Assert.Equal(ExpectedOfferStatuses, offers.Select(o => o.Status));
+        var token = Assert.IsType<string>(offers[0].PublicToken);
+        Assert.True(
+            WaitlistOfferToken.TryValidate(token, WaitlistOfferToken.DeriveKey(new byte[32]), out var payload)
+        );
+        Assert.Equal(current.Offer.Id, payload.OfferId);
+        Assert.Equal(clinic, payload.ClinicId);
+        Assert.Equal(token, (await app.ListOffersAsync(clinic, null, default))[0].PublicToken);
+        Assert.All(offers.Skip(1), o => Assert.Null(o.PublicToken));
+    }
+
+    [Fact]
+    public async Task Offer_rechecks_the_email_after_creation_and_skips_delivery_when_it_was_removed()
+    {
+        var repository = new Mock<ISmartSchedulingRepository>(MockBehavior.Strict);
+        var notifications = new Mock<IWaitlistOfferNotificationSender>(MockBehavior.Strict);
+        var app = OfferService(repository, licensed: true, notifications: notifications.Object);
+        var context = new ClinicContext(clinic, "staff");
+        var vacancy = Vacancy();
+        var vacancyId = Guid.NewGuid();
+        var patientId = Guid.NewGuid();
+        var entry = new WaitlistEntry(
+            clinic,
+            organization,
+            patientId,
+            service,
+            practitioner,
+            vacancy.StartsAt,
+            vacancy.EndsAt,
+            now
+        );
+        var request = new CreateWaitlistOfferRequest(
+            vacancyId,
+            entry.Version,
+            vacancy.StartsAt,
+            vacancy.StartsAt.AddMinutes(30),
+            service,
+            practitioner,
+            null,
+            SendEmail: true
+        );
+        repository
+            .Setup(x =>
+                x.GetVacancyAsync(
+                    clinic,
+                    vacancyId,
+                    It.Is<Guid[]>(ids => ids.SequenceEqual(new[] { practitioner })),
+                    default
+                )
+            )
+            .ReturnsAsync(vacancy);
+        repository
+            .Setup(x => x.ListCandidatesAsync(vacancy, default))
+            .ReturnsAsync([
+                new WaitlistCandidateDetails(entry, 30, null, "Cliente", null, "old@example.test"),
+            ]);
+        var created = false;
+        WaitlistOffer? persisted = null;
+        repository
+            .Setup(x =>
+                x.CreateOfferAsync(
+                    context,
+                    entry.Id,
+                    entry.Version,
+                    It.IsAny<Func<WaitlistEntry, CancellationToken, Task<WaitlistOffer>>>(),
+                    default
+                )
+            )
+            .Returns(
+                async (
+                    ClinicContext _,
+                    Guid _,
+                    int _,
+                    Func<WaitlistEntry, CancellationToken, Task<WaitlistOffer>> create,
+                    CancellationToken ct
+                ) =>
+                {
+                    var offer = await create(entry, ct);
+                    persisted = offer;
+                    created = true;
+                    return new WaitlistOfferDetails(
+                        offer,
+                        "Gabinete",
+                        "Europe/Lisbon",
+                        "Consulta",
+                        "Profissional"
+                    );
+                }
+            );
+        repository
+            .Setup(x => x.GetActivePatientEmailAsync(clinic, organization, patientId, default))
+            .Returns(() =>
+            {
+                Assert.True(created);
+                return Task.FromResult<string?>(null);
+            });
+        repository
+            .Setup(x =>
+                x.RecordDeliveryAsync(clinic, It.IsAny<Guid>(), It.IsAny<Action<WaitlistOffer>>(), default)
+            )
+            .ReturnsAsync(
+                (Guid _, Guid id, Action<WaitlistOffer> record, CancellationToken _) =>
+                {
+                    var offer = Assert.IsType<WaitlistOffer>(persisted);
+                    Assert.Equal(offer.Id, id);
+                    record(offer);
+                    return offer;
+                }
+            );
+
+        var result = await app.CreateOfferAsync(context, entry.Id, request, default);
+
+        Assert.Equal("NoEmail", result.EmailDeliveryStatus);
+        Assert.Null(result.EmailSentAtUtc);
+        repository.Verify(
+            x => x.GetActivePatientEmailAsync(clinic, organization, patientId, default),
+            Times.Once
+        );
+        notifications.VerifyNoOtherCalls();
+    }
+
+    private SmartSchedulingService OfferService(
+        Mock<ISmartSchedulingRepository> repository,
+        bool licensed,
+        IWaitlistOfferNotificationSender? notifications = null
+    )
+    {
+        var catalog = new Mock<IWorkspaceCatalogRepository>();
+        catalog.Setup(x => x.GetOrganizationIdAsync(clinic, default)).ReturnsAsync(organization);
+        catalog
+            .Setup(x => x.ListPractitionersAsync(clinic, default))
+            .ReturnsAsync([new PractitionerView(practitioner, clinic, "Profissional", true)]);
+        var modules = new Mock<IOrganizationModules>();
+        modules
+            .Setup(x => x.HasModuleAsync(organization, SmartSchedulingModule.Code, default))
+            .ReturnsAsync(licensed);
+        var clock = new Mock<TimeProvider>();
+        clock.Setup(x => x.GetUtcNow()).Returns(now);
+        return new SmartSchedulingService(
+            repository.Object,
+            Mock.Of<IAppointmentApplication>(),
+            catalog.Object,
+            matcher,
+            clock.Object,
+            modules.Object,
+            new AppointmentConfirmationOptions(new byte[32], null),
+            notifications ?? Mock.Of<IWaitlistOfferNotificationSender>()
         );
     }
 

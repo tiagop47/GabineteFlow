@@ -213,7 +213,7 @@
         }
         @if (TempData["Error"] is string error)
         {
-          <div role="alert" tabindex="-1" autofocus="@(ViewData["FocusPageError"] as bool?)"
+          <div role="alert" tabindex="-1" data-focus-page-error="@(ViewData["FocusPageError"] as bool? == true ? "true" : null)"
                class="mb-6 p-4 rounded-xl bg-zinc-100 border border-zinc-950 text-zinc-950 text-sm font-medium flex items-center shadow-sm">
             <svg class="w-5 h-5 mr-2 text-zinc-950 shrink-0" fill="currentColor" viewBox="0 0 20 20">
               <path fill-rule="evenodd"
@@ -245,6 +245,9 @@ else
 @await RenderSectionAsync("Scripts", false)
 <script nonce="@ViewContext.HttpContext.Items["CspNonce"]">
   (function () {
+    var pageError = document.querySelector('[data-focus-page-error]');
+    if (pageError) pageError.focus();
+
     var btn = document.getElementById('mobileMenuBtn');
     var content = document.getElementById('sidebarContent');
     var openIcon = document.getElementById('mobileMenuOpenIcon');

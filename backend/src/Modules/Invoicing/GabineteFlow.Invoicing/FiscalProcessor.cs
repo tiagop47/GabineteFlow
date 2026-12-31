@@ -175,9 +175,33 @@ internal sealed partial class FiscalProcessor(
                 && document.State is not (FiscalState.Drafting or FiscalState.Closing)
             );
         var state = document.State;
+        FiscalDocumentAttempt? expired = null;
+        var undispatched = false;
+        var missingAttempt = false;
         if (state == FiscalState.Drafting)
         {
-            state = FiscalState.DraftUnknown;
+            // SendStartedAt commits before the provider call, so a missing stamp proves nothing was sent:
+            // the expired claim can retry or cancel instead of searching for a draft that cannot exist.
+            // A missing attempt row proves nothing either way: fail closed to Review for a manual check.
+            expired = await Db.Set<FiscalDocumentAttempt>()
+                .SingleOrDefaultAsync(
+                    x => x.FiscalDocumentId == document.Id && x.AttemptNumber == document.ActiveAttemptNumber,
+                    ct
+                );
+            if (expired is null)
+            {
+                missingAttempt = true;
+                state = FiscalState.Review;
+            }
+            else
+            {
+                undispatched = expired.SendStartedAt is null;
+                state = undispatched
+                    ? document.VoidRequested
+                        ? FiscalState.Cancelled
+                        : FiscalState.Pending
+                    : FiscalState.DraftUnknown;
+            }
         }
         else if (state == FiscalState.Closing)
         {
@@ -191,9 +215,24 @@ internal sealed partial class FiscalProcessor(
             FiscalPlanner.Transition(Db, document, state, "LeaseExpired", now);
         }
 
+        if (missingAttempt)
+        {
+            // No attempt survives to search or fence updates; stop polling orphans and leave it to a leader.
+            document.LeaseUntil = null;
+            document.NextOrphanCheckAt = null;
+            await Db.SaveChangesAsync(ct);
+            await tx.CommitAsync(ct);
+            return null;
+        }
+
         FiscalDocumentAttempt attempt;
         if (!orphansOnly && state == FiscalState.Pending)
         {
+            if (expired is not null)
+            {
+                Record(expired, new FiscalProviderResult<bool>(FiscalProviderOutcome.NotAttempted));
+            }
+
             attempt = new FiscalDocumentAttempt
             {
                 FiscalDocumentId = document.Id,
@@ -206,11 +245,15 @@ internal sealed partial class FiscalProcessor(
         else
         {
             attempt = await LoadAttemptAsync(document, ct);
-        }
-
-        if (expiredWrite)
-        {
-            Record(attempt, new FiscalProviderResult<bool>(FiscalProviderOutcome.Unknown));
+            if (expiredWrite)
+            {
+                Record(
+                    attempt,
+                    new FiscalProviderResult<bool>(
+                        undispatched ? FiscalProviderOutcome.NotAttempted : FiscalProviderOutcome.Unknown
+                    )
+                );
+            }
         }
 
         document.LeaseUntil = now + LeaseDuration;

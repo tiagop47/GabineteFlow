@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using GabineteFlow.Api.Establishments;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
@@ -50,6 +51,34 @@ public sealed class SmartSchedulingController(ISmartSchedulingService service, C
         return Ok(await service.SuggestionsAsync(context.ClinicId, id, ct));
     }
 
+    [HttpGet("offers")]
+    public async Task<ActionResult<IReadOnlyList<WaitlistOfferSummaryView>>> Offers(
+        [FromQuery] Guid? vacancyId,
+        CancellationToken ct
+    )
+    {
+        Response.Headers.CacheControl = "no-store";
+        return Ok(await service.ListOffersAsync(context.ClinicId, vacancyId, ct));
+    }
+
+    [HttpPost("waitlist/{id:guid}/offer")]
+    public async Task<ActionResult<WaitlistOfferSummaryView>> CreateOffer(
+        Guid id,
+        CreateWaitlistOfferRequest request,
+        CancellationToken ct
+    )
+    {
+        Response.Headers.CacheControl = "no-store";
+        return StatusCode(201, await service.CreateOfferAsync(context, id, request, ct));
+    }
+
+    [HttpPost("offers/{id:guid}/cancel")]
+    public async Task<IActionResult> CancelOffer(Guid id, CancellationToken ct)
+    {
+        await service.CancelOfferAsync(context, id, ct);
+        return NoContent();
+    }
+
     [HttpPost("waitlist/{id:guid}/approve")]
     public async Task<ActionResult<AppointmentView>> Approve(
         Guid id,
@@ -71,5 +100,5 @@ public sealed class SmartSchedulingController(ISmartSchedulingService service, C
         return NoContent();
     }
 
-    public sealed record CancelWaitlistEntry(int Version);
+    public sealed record CancelWaitlistEntry([property: JsonRequired] int Version);
 }

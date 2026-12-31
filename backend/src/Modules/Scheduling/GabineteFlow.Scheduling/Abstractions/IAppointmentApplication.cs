@@ -6,6 +6,19 @@ namespace GabineteFlow.Scheduling.Abstractions;
 /// <summary>Application-level scheduling operations for appointments.</summary>
 public interface IAppointmentApplication
 {
+    Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
+        ClinicContext context,
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    );
+
+    Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
+        ClinicContext context,
+        ScheduleAppointmentSeriesRequest request,
+        string key,
+        CancellationToken ct
+    );
+
     Task<CreatedAppointment> ScheduleAsync(
         ClinicContext context,
         ScheduleAppointment request,

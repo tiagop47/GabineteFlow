@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
   inject,
   Injectable,
   input,
@@ -122,20 +123,26 @@ export class ToastService {
   `,
   host: {
     class: 'pointer-events-auto block w-full max-w-md',
-    '(focusin)': 'hold()',
-    '(focusout)': 'release()',
-    '(mouseenter)': 'hold()',
-    '(mouseleave)': 'release()',
+    '(focusin)': 'focusHold()',
+    '(focusout)': 'focusRelease($event)',
+    '(mouseenter)': 'pointerHold()',
+    '(mouseleave)': 'pointerRelease()',
   },
 })
 export class ToastItem implements OnInit, OnDestroy {
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
   readonly toast = input.required<Toast>();
   readonly closed = output<void>();
   readonly acted = output<void>();
   private timer?: ReturnType<typeof setTimeout>;
   private remaining = 0;
   private startedAt = 0;
-  private held = false;
+  private focusHeld = false;
+  private pointerHeld = false;
+
+  private get held(): boolean {
+    return this.focusHeld || this.pointerHeld;
+  }
 
   ngOnInit(): void {
     this.remaining = this.toast().duration;
@@ -146,25 +153,53 @@ export class ToastItem implements OnInit, OnDestroy {
     if (this.timer) clearTimeout(this.timer);
   }
 
-  /** Focus or pointer over the notice must never race the auto-close. */
-  protected hold(): void {
-    if (this.held || this.remaining <= 0) return;
-    this.held = true;
-    if (this.timer) clearTimeout(this.timer);
+  /** Focus and pointer each pause independently; dismissal resumes only when both clear. */
+  protected focusHold(): void {
+    this.focusHeld = true;
+    this.pause();
+  }
+
+  protected focusRelease(event: FocusEvent): void {
+    const next = event.relatedTarget;
+    if (next instanceof Node && this.element.nativeElement.contains(next)) return;
+    this.focusHeld = false;
+    this.resume();
+  }
+
+  protected pointerHold(): void {
+    this.pointerHeld = true;
+    this.pause();
+  }
+
+  protected pointerRelease(): void {
+    this.pointerHeld = false;
+    this.resume();
+  }
+
+  private pause(): void {
+    if (this.remaining <= 0 || !this.timer) return;
+    clearTimeout(this.timer);
     this.timer = undefined;
     this.remaining = Math.max(0, this.remaining - (Date.now() - this.startedAt));
   }
 
-  protected release(): void {
-    if (!this.held) return;
-    this.held = false;
+  private resume(): void {
+    if (this.held) return;
     this.startTimer();
   }
 
   private startTimer(): void {
-    if (this.remaining <= 0 || this.held) return;
+    if (this.timer || this.held) return;
+    if (this.remaining <= 0) {
+      if (this.toast().duration > 0) this.closed.emit();
+      return;
+    }
     this.startedAt = Date.now();
-    this.timer = setTimeout(() => this.closed.emit(), this.remaining);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      this.remaining = 0;
+      this.closed.emit();
+    }, this.remaining);
   }
 
   protected toneClass(tone: ToastTone): string {

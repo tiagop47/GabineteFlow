@@ -102,11 +102,11 @@ public static class CashRegisterCalculator
 
     public static CashRegisterSummary Summarize(DateOnly date, IReadOnlyList<CashMovementView> movements)
     {
-        // A voided sale gives the money back by method, so card and MB Way totals must drop too,
-        // not only the cash drawer: the blind close compares against these figures.
+        // A voided sale or voucher gives the money back by method, so card and MB Way totals must drop
+        // too, not only the cash drawer: the blind close compares against these figures.
         static bool IsSaleVoid(CashMovementView m)
         {
-            return m.Type == CashMovementType.Expense && m.SaleId != null;
+            return m.Type == CashMovementType.Expense && (m.SaleId != null || m.GiftVoucherId != null);
         }
 
         decimal Received(PaymentMethod method)

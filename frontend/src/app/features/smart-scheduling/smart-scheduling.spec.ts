@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpErrorResponse, HttpHeaders, provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -5,7 +6,13 @@ import { provideRouter } from '@angular/router';
 import { Subject, of, throwError } from 'rxjs';
 import { ClinicApi } from '../../core/clinic-api';
 import { Session } from '../../core/auth';
-import { SmartSchedulingApi, Suggestion, Vacancy, WaitlistEntry } from './smart-scheduling-api';
+import {
+  SmartSchedulingApi,
+  Suggestion,
+  Vacancy,
+  WaitlistEntry,
+  WaitlistOfferSummary,
+} from './smart-scheduling-api';
 import { SmartScheduling } from './smart-scheduling';
 import { Appointment } from '../../core/models';
 
@@ -27,6 +34,9 @@ describe('Agenda Inteligente com aprovação humana', () => {
     list: vi.fn(),
     vacancies: vi.fn(),
     suggestions: vi.fn(),
+    listOffers: vi.fn(),
+    sendOffer: vi.fn(),
+    cancelOffer: vi.fn(),
     approve: vi.fn(),
     add: vi.fn(),
     cancel: vi.fn(),
@@ -54,11 +64,37 @@ describe('Agenda Inteligente com aprovação humana', () => {
     practitionerId: 'practitioner',
     equipmentId: null,
   };
+  const candidate: Suggestion = {
+    ...suggestion,
+    patientEmail: 'teste@example.invalid',
+    patientPhone: '912 345 678',
+  };
+  const offer: WaitlistOfferSummary = {
+    ...vacancy,
+    id: 'offer',
+    waitlistEntryId: suggestion.entryId,
+    vacancyId: vacancy.id,
+    serviceId: suggestion.serviceId,
+    practitionerId: suggestion.practitionerId,
+    equipmentId: null,
+    status: 'Pending',
+    createdAtUtc: '2030-01-07T08:30:00Z',
+    expiresAtUtc: '2030-01-07T09:30:00Z',
+    claimedAtUtc: null,
+    declinedAtUtc: null,
+    appointmentId: null,
+    emailDeliveryStatus: 'Sent',
+    emailSentAtUtc: '2030-01-07T08:30:01Z',
+    publicToken: 'exemplo/a+b',
+  };
+  const contextEpoch = signal(0);
   beforeEach(() => {
     vi.resetAllMocks();
+    contextEpoch.set(0);
     api.list.mockReturnValue(of({ items: [], page: 1, totalPages: 1 }));
     api.vacancies.mockReturnValue(of([vacancy]));
     api.suggestions.mockReturnValue(of([suggestion]));
+    api.listOffers.mockReturnValue(of([]));
     clinicApi.services.mockReturnValue(of([]));
     clinicApi.practitioners.mockReturnValue(of([]));
     clinicApi.bookingPatients.mockReturnValue(of([]));
@@ -66,7 +102,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
       providers: [
         provideRouter([]),
         { provide: SmartSchedulingApi, useValue: api },
-        { provide: Session, useValue: { timeZone: () => 'Europe/Lisbon' } },
+        { provide: Session, useValue: { timeZone: () => 'Europe/Lisbon', contextEpoch } },
         { provide: ClinicApi, useValue: clinicApi },
       ],
     });
@@ -163,6 +199,254 @@ describe('Agenda Inteligente com aprovação humana', () => {
     expect(document.activeElement).toBe(heading);
   });
 
+  describe('Ofertas de vaga', () => {
+    let originalClipboard: PropertyDescriptor | undefined;
+    const writeText = vi.fn();
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2030-01-07T09:00:00Z'));
+      originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+      writeText.mockResolvedValue(undefined);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    });
+
+    async function openOffers(row: Suggestion = candidate) {
+      api.suggestions.mockReturnValueOnce(of([row]));
+      const fixture = TestBed.createComponent(SmartScheduling);
+      await fixture.whenStable();
+      const component = fixture.componentInstance;
+      await component['chooseVacancy'](vacancy);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      const button = (label: string) =>
+        Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)!;
+      const whatsapp = () =>
+        root.querySelector<HTMLAnchorElement>('a[href^="https://wa.me/"][href*="?text="]');
+      const badges = () =>
+        Array.from(root.querySelectorAll('gf-badge'), (badge) => badge.textContent?.trim());
+      const click = async (label: string) => {
+        button(label).click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+      };
+      return { fixture, component, root, button, click, whatsapp, badges };
+    }
+
+    it.each([
+      { delivery: 'Sent', label: 'Email enviado', email: candidate.patientEmail },
+      { delivery: 'NoEmail', label: 'Sem email', email: null },
+      { delivery: 'Failed', label: 'Falha no envio de email', email: candidate.patientEmail },
+    ] as const)(
+      'cria uma oferta ($delivery) e prepara a ligação para WhatsApp',
+      async ({ delivery, label, email }) => {
+        const row = { ...candidate, patientEmail: email };
+        api.sendOffer.mockReturnValue(of({ ...offer, emailDeliveryStatus: delivery }));
+        const { click, button, whatsapp, badges, root } = await openOffers(row);
+        await click('Enviar oferta');
+        expect(api.sendOffer).toHaveBeenCalledWith(row, vacancy.id, { sendEmail: !!email });
+        expect(api.approve).not.toHaveBeenCalled();
+        expect(badges()).toEqual(['Oferta pendente', label]);
+        expect(document.activeElement).toBe(root.querySelector('h4'));
+        expect(root.textContent).toContain('09:30');
+        expect(button('Enviar oferta')).toBeUndefined();
+        expect(button('Cancelar oferta').disabled).toBe(false);
+        const anchor = whatsapp()!;
+        const url = new URL(anchor.href);
+        expect(url.origin + url.pathname).toBe('https://wa.me/351912345678');
+        expect(anchor.rel).toContain('noreferrer');
+        const message = url.searchParams.get('text')!;
+        expect(message).toContain('aceitar ou recusar');
+        expect(message).toContain(`${document.location.origin}/vaga/exemplo%2Fa%2Bb`);
+        expect(message).not.toContain(row.patientName);
+        expect(message).not.toContain(candidate.patientEmail!);
+        await click('Rever marcação');
+        expect(button('Criar marcação').disabled).toBe(false);
+        expect(api.approve).not.toHaveBeenCalled();
+      },
+    );
+
+    it('permite copiar a ligação sem telefone e sinaliza uma falha de permissões', async () => {
+      const { click, whatsapp, root } = await openOffers({ ...suggestion, activeOffer: offer });
+      expect(whatsapp()).toBeNull();
+      await click('Copiar ligação');
+      expect(writeText).toHaveBeenCalledWith(`${document.location.origin}/vaga/exemplo%2Fa%2Bb`);
+      expect(root.textContent).toContain('Ligação copiada.');
+      writeText.mockRejectedValueOnce(new Error('negado'));
+      await click('Copiar ligação');
+      expect(root.querySelector('[role="alert"]')?.textContent).toContain(
+        'Não foi possível copiar',
+      );
+      expect(root.textContent).not.toContain('exemplo');
+    });
+
+    it('cancela uma só vez e remove os atalhos da ligação sem retirar o pedido da lista', async () => {
+      const response = new Subject<WaitlistOfferSummary | null>();
+      api.cancelOffer.mockReturnValue(response);
+      const { button, fixture, badges, whatsapp } = await openOffers({
+        ...candidate,
+        activeOffer: offer,
+      });
+      const cancel = button('Cancelar oferta');
+      cancel.click();
+      cancel.click();
+      fixture.detectChanges();
+      expect(cancel.disabled).toBe(true);
+      expect(cancel.getAttribute('aria-busy')).toBe('true');
+      expect(button('Rever marcação').disabled).toBe(true);
+      expect(api.cancelOffer).toHaveBeenCalledOnce();
+      expect(api.cancelOffer).toHaveBeenCalledWith(offer.id);
+      response.next(null);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(badges()).toContain('Oferta cancelada');
+      expect(button('Cancelar oferta')).toBeUndefined();
+      expect(button('Copiar ligação')).toBeUndefined();
+      expect(whatsapp()).toBeNull();
+      expect(button('Enviar oferta').disabled).toBe(false);
+      expect(api.cancel).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { status: 'Claimed', label: 'Vaga aceite' },
+      { status: 'Declined', label: 'Oferta recusada' },
+      { status: 'Expired', label: 'Oferta expirada' },
+      { status: 'Cancelled', label: 'Oferta cancelada' },
+    ] as const)(
+      'usa a oferta mais recente da vaga e do pedido ($status)',
+      async ({ status, label }) => {
+        api.listOffers.mockReturnValue(
+          of([
+            { ...offer, status, publicToken: null },
+            {
+              ...offer,
+              id: 'outra-vaga',
+              vacancyId: 'outra',
+              createdAtUtc: '2030-01-07T08:40:00Z',
+            },
+            {
+              ...offer,
+              id: 'outro-pedido',
+              waitlistEntryId: 'outro',
+              createdAtUtc: '2030-01-07T08:50:00Z',
+            },
+            { ...offer, id: 'anterior', createdAtUtc: '2030-01-07T08:00:00Z' },
+          ]),
+        );
+        const { badges, button, whatsapp } = await openOffers();
+        expect(api.listOffers).toHaveBeenCalledWith(vacancy.id);
+        expect(badges()).toContain(label);
+        expect(button('Copiar ligação')).toBeUndefined();
+        expect(button('Cancelar oferta')).toBeUndefined();
+        expect(whatsapp()).toBeNull();
+        if (status === 'Claimed') expect(button('Enviar oferta')).toBeUndefined();
+      },
+    );
+
+    it('mantém o token da sugestão se o histórico o omitir e normaliza indicativos internacionais', async () => {
+      api.listOffers.mockReturnValue(of([{ ...offer, publicToken: null }]));
+      const { whatsapp } = await openOffers({
+        ...candidate,
+        activeOffer: offer,
+        patientPhone: '0034 612 345 678',
+      });
+      expect(whatsapp()!.href).toContain('https://wa.me/34612345678?text=');
+    });
+
+    it('permite cancelar uma oferta pendente sem token mas não partilha uma ligação', async () => {
+      const { button, whatsapp } = await openOffers({
+        ...suggestion,
+        activeOffer: { ...offer, publicToken: null },
+      });
+      expect(button('Cancelar oferta').disabled).toBe(false);
+      expect(button('Copiar ligação')).toBeUndefined();
+      expect(whatsapp()).toBeNull();
+    });
+
+    it('remove os atalhos e indica o fim do prazo mesmo sem atualizar a página', async () => {
+      vi.useRealTimers();
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      vi.setSystemTime(new Date('2030-01-07T09:29:55Z'));
+      const fixture = TestBed.createComponent(SmartScheduling);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      api.suggestions.mockReturnValue(of([{ ...candidate, activeOffer: offer }]));
+      await fixture.componentInstance['chooseVacancy'](vacancy);
+      fixture.detectChanges();
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.textContent).toContain('Oferta pendente');
+      expect(root.querySelector('a[href*="?text="]')).not.toBeNull();
+      vi.advanceTimersByTime(6000);
+      fixture.detectChanges();
+      expect(root.textContent).toContain('Oferta expirada');
+      expect(root.textContent).not.toContain('Cancelar oferta');
+      expect(root.querySelector('a[href*="?text="]')).toBeNull();
+    });
+
+    it.each([409, 412])(
+      'atualiza as sugestões e ofertas após conflito %s sem repetir o envio',
+      async (status) => {
+        api.sendOffer.mockReturnValue(throwError(() => new HttpErrorResponse({ status })));
+        const { component, fixture, root, badges, button } = await openOffers();
+        api.listOffers.mockReturnValue(of([offer]));
+        await component['changeOffer'](
+          component['suggestions']()[0],
+          'send',
+          root.querySelector('h3')!,
+        );
+        fixture.detectChanges();
+        expect(badges()).toContain('Oferta pendente');
+        expect(api.sendOffer).toHaveBeenCalledOnce();
+        expect(api.suggestions).toHaveBeenCalledTimes(2);
+        expect(api.listOffers).toHaveBeenCalledTimes(2);
+        expect(root.textContent).toContain('Reveja as sugestões atualizadas');
+        expect(document.activeElement).toBe(root.querySelector('#vacancies-heading'));
+        expect(button('Cancelar oferta').disabled).toBe(false);
+      },
+    );
+
+    it('mantém a revisão manual disponível quando só falha o histórico de ofertas', async () => {
+      api.listOffers.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 503 })));
+      const { click, root, button } = await openOffers();
+      expect(root.textContent).toContain('Não foi possível consultar o histórico');
+      expect(button('Enviar oferta')).toBeUndefined();
+      await click('Rever marcação');
+      expect(button('Criar marcação').disabled).toBe(false);
+    });
+
+    it('ignora respostas de outro gabinete e limpa a seleção e os atalhos ao trocar de contexto', async () => {
+      const response = new Subject<WaitlistOfferSummary>();
+      api.sendOffer.mockReturnValue(response);
+      const { fixture, component, button, root, whatsapp } = await openOffers();
+      button('Enviar oferta').click();
+      contextEpoch.update((epoch) => epoch + 1);
+      fixture.detectChanges();
+      expect(response.observed).toBe(false);
+      response.next(offer);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(component['selectedVacancy']()).toBeNull();
+      expect(component['suggestions']()).toEqual([]);
+      expect(component['busy']()).toBe(false);
+      expect(root.textContent).not.toContain(candidate.patientName);
+      expect(whatsapp()).toBeNull();
+    });
+
+    it('cancela o pedido em curso ao destruir a página', async () => {
+      const response = new Subject<WaitlistOfferSummary>();
+      api.sendOffer.mockReturnValue(response);
+      const { fixture, button } = await openOffers();
+      button('Enviar oferta').click();
+      expect(response.observed).toBe(true);
+      fixture.destroy();
+      expect(response.observed).toBe(false);
+    });
+  });
+
   it('distingue carregamento, falha, repetição e vazio de forma independente por secção', async () => {
     const loadingVacancies = new Subject<Vacancy[]>();
     const entry: WaitlistEntry = {
@@ -227,6 +511,7 @@ describe('Agenda Inteligente com aprovação humana', () => {
     api.vacancies.mockReturnValueOnce(oldVacancies).mockReturnValueOnce(of([freshVacancy]));
 
     const fixture = TestBed.createComponent(SmartScheduling);
+    fixture.detectChanges();
     const newer = await fixture.componentInstance['reload'](2);
     expect(newer).toBe(true);
     expect(fixture.componentInstance['vacancies']()).toEqual([freshVacancy]);
@@ -756,5 +1041,47 @@ it('envia os instantes apresentados e os recursos com a versão da sugestão', (
     equipmentId: null,
   });
   request.flush({ id: 'appointment' });
+  http.verify();
+});
+
+it('consulta ofertas com ou sem vaga, envia só os dados do horário e cancela pelo identificador', () => {
+  TestBed.configureTestingModule({
+    providers: [provideHttpClient(), provideHttpClientTesting()],
+  });
+  const api = TestBed.inject(SmartSchedulingApi);
+  const http = TestBed.inject(HttpTestingController);
+  const base = '/api/smart-scheduling';
+  const slot = {
+    version: 3,
+    startsAt: '2030-01-07T10:00:00Z',
+    endsAt: '2030-01-07T10:30:00Z',
+    serviceId: 'service',
+    practitionerId: 'person',
+    equipmentId: 'resource',
+  };
+  const suggestion: Suggestion = {
+    ...slot,
+    entryId: 'entry',
+    patientName: 'Cliente de teste',
+    patientEmail: 'teste@example.invalid',
+    patientPhone: null,
+  };
+  api.listOffers().subscribe();
+  http.expectOne({ method: 'GET', url: `${base}/offers` }).flush([]);
+  api.listOffers('vacancy').subscribe();
+  http.expectOne({ method: 'GET', url: `${base}/offers?vacancyId=vacancy` }).flush([]);
+  api.sendOffer(suggestion, 'vacancy', { sendEmail: false, expiresInMinutes: 45 }).subscribe();
+  const request = http.expectOne({ method: 'POST', url: `${base}/waitlist/entry/offer` });
+  expect(request.request.body).toEqual({
+    ...slot,
+    vacancyId: 'vacancy',
+    sendEmail: false,
+    expiresInMinutes: 45,
+  });
+  request.flush({ id: 'offer' });
+  api.cancelOffer('offer').subscribe();
+  const cancel = http.expectOne({ method: 'POST', url: `${base}/offers/offer/cancel` });
+  expect(cancel.request.body).toEqual({});
+  cancel.flush(null);
   http.verify();
 });

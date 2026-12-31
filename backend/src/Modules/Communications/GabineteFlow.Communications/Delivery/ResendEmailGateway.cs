@@ -44,6 +44,15 @@ internal sealed class ResendEmailGateway(
             }
         }
 
+        return await SendWithAccountAsync(message, account, ct);
+    }
+
+    internal async Task<GatewayResult> SendWithAccountAsync(
+        EmailSubmission message,
+        EmailAccount? account,
+        CancellationToken ct
+    )
+    {
         // The stored account's Resend keys win over the platform Resend:* values on every host,
         // independently of the SMS account scope that gates the channel.
         var effective = account is null

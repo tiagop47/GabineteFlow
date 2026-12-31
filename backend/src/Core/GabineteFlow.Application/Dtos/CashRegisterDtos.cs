@@ -26,7 +26,8 @@ public sealed record CashMovementView(
     Guid? SaleId = null,
     DateOnly? CashDate = null,
     string? Notice = null,
-    [property: JsonIgnore] FiscalChannel FiscalChannel = FiscalChannel.SemDocumento
+    [property: JsonIgnore] FiscalChannel FiscalChannel = FiscalChannel.SemDocumento,
+    Guid? GiftVoucherId = null
 );
 
 public sealed record CreatedCashMovement(CashMovementView Movement, bool Replayed);

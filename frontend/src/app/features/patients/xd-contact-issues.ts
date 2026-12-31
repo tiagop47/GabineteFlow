@@ -147,7 +147,7 @@ export class XdContactIssues {
             done();
             return;
           }
-          this.load().then(() => {
+          void this.load().then(() => {
             if (!this.destroyed) {
               this.busy.set(false);
               this.resolving.set(null);
@@ -173,19 +173,19 @@ export class XdContactIssues {
             this.resolveError.set(
               'Este contacto foi alterado por outra pessoa. A lista foi atualizada — reveja os valores atuais e escolha novamente.',
             );
-            this.load({ keepResolveError: true }).then(finish);
+            void this.load({ keepResolveError: true }).then(finish);
             return;
           }
           if (status === null || status === 0 || status === 408 || status >= 500) {
             this.resolveError.set(
               'Não foi possível confirmar se a escolha foi guardada. A lista foi atualizada — reveja os valores atuais antes de escolher novamente.',
             );
-            this.load({ keepResolveError: true }).then(finish);
+            void this.load({ keepResolveError: true }).then(finish);
             return;
           }
           this.resolveError.set(errorMessage(error));
           if (status === 404 || status === 409) {
-            this.load({ keepResolveError: true }).then(finish);
+            void this.load({ keepResolveError: true }).then(finish);
             return;
           }
           finish();

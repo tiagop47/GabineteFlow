@@ -9,9 +9,14 @@ using GabineteFlow.Admin.Tests.Services;
 
 namespace GabineteFlow.Admin.Tests.Http;
 
-public sealed class ResendIntegrationPageTests(AdminApiFixture factory) : IClassFixture<AdminApiFixture>
+public sealed partial class ResendIntegrationPageTests(AdminApiFixture factory)
+    : IClassFixture<AdminApiFixture>
 {
     private const string Path = "/admin/integrations";
+    private const int RegexTimeoutMs = 250;
+
+    [GeneratedRegex("<input [^>]*name=\"DbUser\"[^>]*>", RegexOptions.None, RegexTimeoutMs)]
+    private static partial Regex DbUserInput();
 
     [AdminPostgresFact]
     public async Task Active_resend_badge_tracks_saved_webhook_secret_and_save_errors_receive_focus()
@@ -49,7 +54,10 @@ public sealed class ResendIntegrationPageTests(AdminApiFixture factory) : IClass
         fields["ResendBaseUrl"] = "https://example.invalid/api/webhooks/resend";
         var invalid = await SaveAsync(client, csrf, fields, "SaveResend");
         Assert.Contains("Não foi possível guardar a conta Resend.", invalid);
-        Assert.Contains("role=\"alert\" tabindex=\"-1\" autofocus=\"autofocus\"", invalid);
+        Assert.Contains("role=\"alert\" tabindex=\"-1\"", invalid);
+        Assert.Contains("data-focus-page-error=\"true\"", invalid);
+        Assert.Contains("pageError.focus()", invalid);
+        Assert.DoesNotContain("autofocus", invalid);
         Assert.Contains(warning, invalid);
         Assert.DoesNotContain(secret, invalid);
 
@@ -93,7 +101,7 @@ public sealed class ResendIntegrationPageTests(AdminApiFixture factory) : IClass
         var company = new Organization(Guid.NewGuid(), "Empresa de teste", null, null, DateTimeOffset.UtcNow);
         factory.Repository.Organizations.Add(company);
         page = WebUtility.HtmlDecode(await client.GetStringAsync(Path));
-        var dbUser = Regex.Match(page, "<input [^>]*name=\"DbUser\"[^>]*>").Value;
+        var dbUser = DbUserInput().Match(page).Value;
         Assert.Contains("placeholder=\"Ex.: xd_integracao\"", dbUser);
         Assert.Contains("value=\"\"", dbUser);
         Assert.DoesNotContain("name=\"USenditOrganizationId\"", page);

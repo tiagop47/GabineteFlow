@@ -1414,6 +1414,67 @@ describe('Página pública (/g/:slug)', () => {
     expect(time.getAttribute('datetime')).toBe('2099-05-11T10:00:00Z');
   });
 
+  it('expira resumo, alerta e badge da proposta sem interação quando o prazo passa', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2027-01-10T10:00:00Z'));
+    try {
+      fixture.detectChanges();
+      http.expectOne('/api/public/booking/gabinete-exemplo/home').flush({
+        ...fullHome,
+        equipment: [],
+      });
+      http.expectOne('/api/patient-portal/session/gabinete-exemplo/requests?page=1').flush({
+        timeZone: 'Europe/Lisbon',
+        items: [
+          {
+            id: 'req-proposal',
+            startsAt: '2027-01-09T10:00:00Z',
+            proposedStartsAt: '2027-01-10T10:30:00Z',
+            proposalExpiresAt: '2027-01-10T10:01:00Z',
+            serviceName: 'Proposta a expirar',
+            practitionerName: 'Ana Silva',
+            status: 'Proposed',
+          },
+          {
+            id: 'req-accepted',
+            startsAt: '2027-01-10T11:00:00Z',
+            serviceName: 'Consulta aceite',
+            practitionerName: 'Rui Costa',
+            status: 'Accepted',
+          },
+          {
+            id: 'req-cancelled',
+            startsAt: '2027-01-10T11:30:00Z',
+            serviceName: 'Consulta cancelada',
+            practitionerName: 'Ana Silva',
+            status: 'Cancelled',
+          },
+        ],
+        hasMore: false,
+      });
+      fixture.detectChanges();
+
+      const own = root().querySelector('section[aria-labelledby="home-own-requests-title"]')!;
+      const requestItems = () => Array.from(own.querySelectorAll('li'));
+      const names = () =>
+        requestItems().map((item) => item.querySelector('p')?.textContent?.trim());
+      expect(names()).toEqual(['Proposta a expirar', 'Consulta aceite', 'Consulta cancelada']);
+      expect(own.textContent).toContain('Tem um novo horário proposto');
+      expect(requestItems()[0].querySelector('gf-badge')?.textContent?.trim()).toBe(
+        'Novo horário proposto',
+      );
+
+      await vi.advanceTimersByTimeAsync(61_000);
+      fixture.detectChanges();
+
+      expect(names()).toEqual(['Consulta aceite', 'Consulta cancelada', 'Proposta a expirar']);
+      expect(own.textContent).not.toContain('Tem um novo horário proposto');
+      expect(requestItems()[2].querySelector('gf-badge')?.textContent?.trim()).toBe('Expirado');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('sessão autenticada com 0 pedidos não renderiza cartão vazio', () => {
     fixture.detectChanges();
     http.expectOne('/api/public/booking/gabinete-exemplo/home').flush(fullHome);

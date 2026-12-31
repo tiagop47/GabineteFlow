@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.RegularExpressions;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Infrastructure;
@@ -7,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
 
-public sealed class ApiArchitectureTests
+public sealed partial class ApiArchitectureTests
 {
     [Fact]
     public void Controllers_do_not_inject_repositories_database_contexts_or_infrastructure_implementations()
@@ -16,44 +17,59 @@ public sealed class ApiArchitectureTests
             .Assembly.GetTypes()
             .Where(t => !t.IsAbstract && typeof(ControllerBase).IsAssignableFrom(t));
         foreach (var controller in controllers)
-        foreach (var parameter in controller.GetConstructors().SelectMany(x => x.GetParameters()))
         {
-            var type = parameter.ParameterType;
-            Assert.False(
-                type.Name.Contains("Repository", StringComparison.Ordinal),
-                $"{controller.Name}: {type.Name}"
-            );
-            Assert.False(
-                type.Namespace?.StartsWith("GabineteFlow.Infrastructure", StringComparison.Ordinal) == true,
-                $"{controller.Name}: {type.Name}"
-            );
-            Assert.False(
-                type.Name.EndsWith("DbContext", StringComparison.Ordinal),
-                $"{controller.Name}: {type.Name}"
-            );
-            Assert.False(
-                type == typeof(GabineteFlow.Application.Services.ClinicApplication),
-                $"{controller.Name}: {type.Name}"
-            );
-            Assert.False(type == typeof(IClinicApplicationService), $"{controller.Name}: {type.Name}");
-            Assert.False(type == typeof(IClinicRepository), $"{controller.Name}: {type.Name}");
+            // MVC can infer service binding even when an action parameter has no [FromServices].
+            var declaredTypes = controller
+                .GetConstructors()
+                .SelectMany(x => x.GetParameters())
+                .Select(x => x.ParameterType)
+                .Concat(
+                    controller
+                        .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                        .Where(method =>
+                            !method.IsSpecialName
+                            && !method.IsGenericMethod
+                            && method.GetBaseDefinition().DeclaringType != typeof(object)
+                            && !method.IsDefined(typeof(NonActionAttribute), inherit: true)
+                        )
+                        .SelectMany(method => method.GetParameters())
+                        .Select(x => x.ParameterType)
+                )
+                .Concat(
+                    controller
+                        .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                        .Where(property => property.IsDefined(typeof(FromServicesAttribute), inherit: true))
+                        .Select(property => property.PropertyType)
+                );
+            foreach (var declaredType in declaredTypes)
+            foreach (var type in ServiceAndElementTypes(declaredType))
+            {
+                Assert.False(
+                    type.Name.Contains("Repository", StringComparison.Ordinal),
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(
+                    type.Namespace?.StartsWith("GabineteFlow.Infrastructure", StringComparison.Ordinal)
+                        ?? false,
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(
+                    type.Name.EndsWith("DbContext", StringComparison.Ordinal),
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(
+                    type == typeof(GabineteFlow.Application.Services.ClinicApplication),
+                    $"{controller.Name}: {type.Name}"
+                );
+                Assert.False(type == typeof(IClinicApplicationService), $"{controller.Name}: {type.Name}");
+                Assert.False(type == typeof(IClinicRepository), $"{controller.Name}: {type.Name}");
+            }
         }
     }
 
     [Fact]
-    public void Migrated_online_booking_services_do_not_inject_composite_repositories()
+    public void Application_services_do_not_inject_composite_repositories()
     {
-        // Every public service in GabineteFlow.Application.Services must depend on segregated
-        // contracts only. ClinicApplication, CashRegisterApplicationService and
-        // ClinicalRecordsApplicationService still expose a compatibility constructor taking the
-        // composite IClinicRepository; that is the exact allowlist — IOnlineBookingRepository has
-        // no allowlist left.
-        var clinicRepositoryAllowlist = new[]
-        {
-            typeof(GabineteFlow.Application.Services.ClinicApplication),
-            typeof(GabineteFlow.Application.Services.CashRegisterApplicationService),
-            typeof(GabineteFlow.Application.Services.ClinicalRecordsApplicationService),
-        };
         var services = typeof(GabineteFlow.Application.Services.OnlineBookingService)
             .Assembly.GetTypes()
             .Where(t =>
@@ -66,8 +82,10 @@ public sealed class ApiArchitectureTests
                 parameter.ParameterType == typeof(IOnlineBookingRepository),
                 $"{service.Name}: {parameter.ParameterType.Name}"
             );
-            if (parameter.ParameterType == typeof(IClinicRepository))
-                Assert.Contains(service, clinicRepositoryAllowlist);
+            Assert.False(
+                parameter.ParameterType == typeof(IClinicRepository),
+                $"{service.Name}: {parameter.ParameterType.Name}"
+            );
         }
     }
 
@@ -224,14 +242,6 @@ public sealed class ApiArchitectureTests
         var apiDir = Path.Combine(root, "backend", "src", "Hosts", "GabineteFlow.Api");
         var apiClinicAppUsers = new List<string>();
         var apiClinicAppImplUsers = new List<string>();
-        var clinicAppServiceLocator = new Regex(
-            @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?IClinicApplicationService\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?IClinicApplicationService\s*\)",
-            RegexOptions.Compiled
-        );
-        var clinicAppImplLocator = new Regex(
-            @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?ClinicApplication\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?ClinicApplication\s*\)",
-            RegexOptions.Compiled
-        );
         foreach (
             var path in Directory
                 .EnumerateFiles(apiDir, "*.cs", SearchOption.AllDirectories)
@@ -244,9 +254,9 @@ public sealed class ApiArchitectureTests
             var code = File.ReadAllText(path);
             var relative = Path.GetRelativePath(apiDir, path).Replace('\\', '/');
             Assert.DoesNotContain("IClinicRepository", code, StringComparison.Ordinal);
-            Assert.DoesNotMatch(clinicAppServiceLocator, code);
+            Assert.DoesNotMatch(ClinicApplicationServiceLocator(), code);
             if (relative != "DependencyInjection.cs")
-                Assert.DoesNotMatch(clinicAppImplLocator, code);
+                Assert.DoesNotMatch(ClinicApplicationLocator(), code);
             if (code.Contains("IClinicApplicationService", StringComparison.Ordinal))
                 apiClinicAppUsers.Add(relative);
             if (code.Contains("ClinicApplication", StringComparison.Ordinal))
@@ -286,6 +296,22 @@ public sealed class ApiArchitectureTests
         Assert.DoesNotContain("IDocumentSigningService", signingLockCode, StringComparison.Ordinal);
     }
 
+    private static IEnumerable<Type> ServiceAndElementTypes(Type type)
+    {
+        yield return type;
+        var elementType = type.IsArray
+            ? type.GetElementType()
+            : type.GetInterfaces()
+                .Prepend(type)
+                .Where(candidate =>
+                    candidate.IsGenericType && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>)
+                )
+                .Select(candidate => candidate.GetGenericArguments()[0])
+                .FirstOrDefault();
+        if (elementType is not null)
+            yield return elementType;
+    }
+
     private static void AssertNoForbiddenFrameworkReferences(string[] references) =>
         Assert.DoesNotContain(
             references,
@@ -295,6 +321,16 @@ public sealed class ApiArchitectureTests
                 || name.StartsWith("Npgsql", StringComparison.Ordinal)
                 || name == "Resend"
         );
+
+    [GeneratedRegex(
+        @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?IClinicApplicationService\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?IClinicApplicationService\s*\)"
+    )]
+    private static partial Regex ClinicApplicationServiceLocator();
+
+    [GeneratedRegex(
+        @"\bGet(?:Required)?Service\s*<\s*(?:[\w.]+\.)?ClinicApplication\s*>|\btypeof\s*\(\s*(?:[\w.]+\.)?ClinicApplication\s*\)"
+    )]
+    private static partial Regex ClinicApplicationLocator();
 
     private static string FindRoot()
     {

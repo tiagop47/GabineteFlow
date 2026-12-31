@@ -29,7 +29,7 @@ public sealed class PatientPortalSessionTests
         var config = new ConfigurationManager();
         config["Communications:Limits:EmailsPerOrganizationPerDay"] = maximum.ToString();
         config["Communications:Limits:EmailsPlatformPerDay"] = "101";
-        var portal = SendLimits.From(new PortalEmailBudget(config));
+        var portal = SendLimits.From(config).ForPortalEmail();
         Assert.Equal((ceiling, 50), portal.For("email"));
         Assert.Equal((maximum, 101), SendLimits.From(config).For("email"));
     }

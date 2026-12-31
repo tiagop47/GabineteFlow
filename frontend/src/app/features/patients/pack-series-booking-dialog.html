@@ -1,0 +1,232 @@
+@if (open()) {
+<gf-dialog title="Marcar série de sessões" [busy]="submitting()" (closed)="closed.emit()">
+  <p class="m-0 text-sm text-muted">
+    {{ pack()?.name }} · restam {{ countLabel(pack()?.remainingSessions ?? 0, 'sessão', 'sessões')
+    }}. Escolha os parâmetros, ajuste cada horário se necessário e confirme a série.
+  </p>
+
+  @if (optionsLoading()) {
+  <p class="mt-4 text-sm text-muted" role="status">A carregar serviços e profissionais…</p>
+  } @else if (optionsError()) {
+  <gf-alert tone="danger" class="mt-4">
+    {{ optionsError() }}
+    <button gfButton variant="secondary" type="button" class="mt-2" (click)="retryCatalogs()">
+      Tentar novamente
+    </button>
+  </gf-alert>
+  } @else {
+  <form class="mt-4 flex flex-col gap-4" novalidate (ngSubmit)="submit()">
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label for="pack-series-service" class="flex flex-col gap-1 text-sm font-medium">
+        Serviço @if (serviceLocked()) {
+        <input id="pack-series-service" gfField [value]="serviceName()" readonly />
+        } @else {
+        <select
+          id="pack-series-service"
+          gfField
+          name="serviceId"
+          [ngModel]="serviceId()"
+          (ngModelChange)="serviceId.set($event)"
+          required
+        >
+          <option value="" disabled>Escolher serviço</option>
+          @for (service of services(); track service.id) {
+          <option [value]="service.id">{{ service.name }}</option>
+          }
+        </select>
+        }
+      </label>
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Profissional
+        <select
+          gfField
+          name="practitionerId"
+          [ngModel]="practitionerId()"
+          (ngModelChange)="practitionerId.set($event)"
+          required
+        >
+          <option value="" disabled>Escolher profissional</option>
+          @for (practitioner of practitioners(); track practitioner.id) {
+          <option [value]="practitioner.id">{{ practitioner.name }}</option>
+          }
+        </select>
+      </label>
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Número de sessões
+        <input
+          gfField
+          type="number"
+          name="sessionCount"
+          min="1"
+          [max]="maxSessions()"
+          [ngModel]="sessionCount()"
+          (ngModelChange)="onSessionCountChange($event)"
+          required
+        />
+      </label>
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Periodicidade
+        <select gfField name="cadence" [ngModel]="cadence()" (ngModelChange)="cadence.set($event)">
+          <option value="weekly">Semanal</option>
+          <option value="biweekly">Quinzenal</option>
+          <option value="daily">Diária</option>
+        </select>
+      </label>
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Primeira data
+        <input
+          gfField
+          type="date"
+          name="startDate"
+          [ngModel]="startDate()"
+          (ngModelChange)="startDate.set($event)"
+          required
+        />
+      </label>
+      <label class="flex flex-col gap-1 text-sm font-medium">
+        Hora de início
+        <input
+          gfField
+          type="time"
+          name="startTime"
+          [ngModel]="startTime()"
+          (ngModelChange)="startTime.set($event)"
+          required
+        />
+      </label>
+    </div>
+
+    <div>
+      <button gfButton variant="secondary" type="button" (click)="regenerate()">
+        Gerar horários
+      </button>
+    </div>
+
+    <fieldset class="flex flex-col gap-2 border-0 p-0">
+      <legend class="text-sm font-semibold">Horários da série</legend>
+      @for (slot of slots(); track $index; let i = $index) {
+      <div class="flex flex-wrap items-end gap-2">
+        <span class="w-6 pb-3 text-sm text-muted tabular-nums">{{ i + 1 }}.</span>
+        <label class="flex w-36 flex-col gap-1 text-sm">
+          <span class="sr-only">{{ slotLabel(i) }} — data</span>
+          <input
+            gfField
+            type="date"
+            [ngModel]="slot.date"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="updateSlot(i, 'date', $event)"
+            [attr.aria-label]="slotLabel(i) + ' — data'"
+          />
+        </label>
+        <label class="flex w-32 flex-col gap-1 text-sm">
+          <span class="sr-only">{{ slotLabel(i) }} — hora</span>
+          <input
+            gfField
+            type="time"
+            [ngModel]="slot.time"
+            [ngModelOptions]="{ standalone: true }"
+            (ngModelChange)="updateSlot(i, 'time', $event)"
+            [attr.aria-label]="slotLabel(i) + ' — hora'"
+            [attr.aria-invalid]="slotInvalidTime(i) ? 'true' : null"
+          />
+        </label>
+        @if (slotInvalidTime(i)) {
+        <span class="pb-1 text-xs text-danger" role="alert">
+          Data ou hora inválida nesta marcação.
+        </span>
+        } @if (slotStatus(i); as status) {
+        <span class="flex flex-col pb-1">
+          <gf-badge
+            [tone]="
+                    status.status === 'Available'
+                      ? 'success'
+                      : status.status === 'Warning'
+                        ? 'warning'
+                        : 'danger'
+                  "
+          >
+            {{ status.status === 'Available' ? 'Disponível' : status.status === 'Warning' ? 'Fora do
+            horário' : 'Conflito' }}
+          </gf-badge>
+          @if (status.reason) {
+          <span class="text-xs text-muted">{{ status.reason }}</span>
+          }
+          <span class="text-xs text-muted">
+            {{ dateTimeLabel(status.startsAt, timeZone()) }} – {{ dateTimeLabel(status.endsAt,
+            timeZone()) }}
+          </span>
+        </span>
+        } @if (slotPastPackExpiry(i)) {
+        <span class="pb-1">
+          <gf-badge tone="warning">Após a validade do pack</gf-badge>
+        </span>
+        }
+        <button
+          gfButton
+          variant="quiet"
+          type="button"
+          class="ml-auto"
+          [disabled]="slots().length <= 1 || submitting()"
+          [attr.aria-label]="'Remover ' + slotLabel(i)"
+          (click)="removeSlot(i)"
+        >
+          <gf-icon name="close" /> Remover
+        </button>
+      </div>
+      } @empty {
+      <p class="m-0 text-sm text-muted">
+        Sem horários. Ajuste a contagem e prima «Gerar horários».
+      </p>
+      }
+    </fieldset>
+
+    @if (previewLoading()) {
+    <p class="m-0 text-sm text-muted" role="status">A verificar horários…</p>
+    } @else if (previewError()) {
+    <gf-alert tone="danger">{{ previewError() }}</gf-alert>
+    } @else if (currentPreview(); as result) {
+    <p class="m-0 text-sm text-muted" aria-live="polite">
+      Duração {{ result.durationMinutes }} min · {{ euros(result.expectedPrice) }} por marcação.
+    </p>
+    }
+
+    <label class="flex flex-col gap-1 text-sm font-medium">
+      Notas administrativas (opcional)
+      <textarea
+        gfField
+        rows="2"
+        name="administrativeNotes"
+        [ngModel]="notes()"
+        (ngModelChange)="notes.set($event)"
+        maxlength="1000"
+      ></textarea>
+    </label>
+
+    @if (error()) {
+    <gf-alert tone="danger">{{ error() }}</gf-alert>
+    }
+
+    <div class="flex flex-wrap justify-end gap-2">
+      <button
+        gfButton
+        variant="secondary"
+        type="button"
+        [disabled]="submitting()"
+        (click)="closed.emit()"
+      >
+        Cancelar
+      </button>
+      <button
+        gfButton
+        variant="primary"
+        type="submit"
+        [disabled]="!canConfirm() || submitting() || previewLoading()"
+        [attr.aria-busy]="submitting() ? 'true' : null"
+      >
+        {{ submitting() ? 'A confirmar…' : 'Confirmar série (' + slots().length + ')' }}
+      </button>
+    </div>
+  </form>
+  }
+</gf-dialog>
+}

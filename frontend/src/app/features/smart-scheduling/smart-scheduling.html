@@ -321,13 +321,91 @@
         </div>
         } @else if (suggestions().length) {
         <p class="text-sm text-muted">
-          Clientes compatíveis por ordem de entrada. O horário fica livre até à aprovação.
+          Clientes compatíveis por ordem de entrada. A vaga fica livre até um cliente aceitar a
+          oferta ou a receção criar a marcação.
         </p>
-        @for (suggestion of suggestionPages.items(); track suggestion.entryId) {
-        <div class="space-y-2 border-t border-line pt-3">
-          <strong class="wrap-anywhere">{{ suggestion.patientName }}</strong>
+        @if (offersUnavailable()) {
+        <gf-load-error
+          [busy]="busy()"
+          (retry)="chooseVacancy(selectedVacancy()!, suggestionsHeading)"
+        >
+          Não foi possível consultar o histórico de ofertas. Pode rever a marcação manualmente.
+        </gf-load-error>
+        } @if (offerError()) {
+        <gf-alert tone="danger">
+          {{ offerError() }}
+          <gf-error-reference [reference]="offerErrorRef()" />
+        </gf-alert>
+        } @if (offerNotice()) {
+        <gf-alert tone="success">{{ offerNotice() }}</gf-alert>
+        } @for (suggestion of suggestionPages.items(); track suggestion.entryId) { @let offer =
+        suggestion.activeOffer; @let status = offerStatus(offer); @let saving = savingOffer() ===
+        suggestion.entryId;
+        <div class="space-y-3 border-t border-line pt-3">
+          <h4 #offerHeading tabindex="-1" class="font-semibold wrap-anywhere">
+            {{ suggestion.patientName }}
+          </h4>
           <p>{{ intervalLabel(suggestion.startsAt, suggestion.endsAt) }}</p>
+          @if (offer && status) {
+          <div class="flex flex-wrap items-center gap-2" aria-live="polite">
+            <gf-badge [tone]="offerBadges[status].tone">{{ offerBadges[status].label }}</gf-badge>
+            @let delivery = emailBadges[offer.emailDeliveryStatus] ??
+            (!suggestion.patientEmail?.trim() ? emailBadges.NoEmail : null); @if (delivery) {
+            <gf-badge [tone]="delivery.tone">{{ delivery.label }}</gf-badge>
+            }
+          </div>
+          @if (status === 'Pending') {
+          <p class="text-sm text-muted">
+            Válida até
+            <time [attr.datetime]="offer.expiresAtUtc"
+              >{{ dateTimeLabel(offer.expiresAtUtc, session.timeZone()) }}</time
+            >.
+          </p>
+          } } @else if (!suggestion.patientEmail?.trim() && !offersUnavailable()) {
+          <p class="text-sm text-muted">Sem email. Crie a oferta para partilhar a ligação.</p>
+          }
           <div class="flex flex-wrap gap-2">
+            @if (offer && status === 'Pending') { @if (offerLink(offer); as link) { @if
+            (offerWhatsAppUrl(suggestion.patientPhone, link); as whatsapp) { @if (!busy()) {
+            <a
+              gfButton
+              [href]="whatsapp"
+              rel="noopener noreferrer"
+              target="_blank"
+              [attr.aria-label]="'Enviar por WhatsApp a ' + suggestion.patientName"
+              >Enviar por WhatsApp</a
+            >
+            } } @if (canCopy) {
+            <button
+              gfButton
+              [disabled]="busy()"
+              [attr.aria-label]="'Copiar ligação da oferta de ' + suggestion.patientName"
+              (click)="copyOffer(offer)"
+            >
+              Copiar ligação
+            </button>
+            } }
+            <button
+              gfButton
+              [disabled]="busy()"
+              [attr.aria-busy]="saving"
+              [attr.aria-label]="'Cancelar oferta de ' + suggestion.patientName"
+              (click)="changeOffer(suggestion, 'cancel', offerHeading)"
+            >
+              {{ saving ? 'A cancelar…' : 'Cancelar oferta' }}
+            </button>
+            } @else if (status !== 'Claimed' && !offersUnavailable()) {
+            <button
+              gfButton
+              variant="primary"
+              [disabled]="busy()"
+              [attr.aria-busy]="saving"
+              [attr.aria-label]="'Enviar oferta a ' + suggestion.patientName"
+              (click)="changeOffer(suggestion, 'send', offerHeading)"
+            >
+              {{ saving ? 'A criar oferta…' : 'Enviar oferta' }}
+            </button>
+            }
             <button
               gfButton
               [disabled]="busy()"
@@ -336,7 +414,7 @@
             >
               Rever marcação
             </button>
-            @if (suggestion.patientPhone) {
+            @if (suggestion.patientPhone && !(status === 'Pending' && offer?.publicToken)) {
             <gf-whatsapp-contact [phone]="suggestion.patientPhone" />
             }
           </div>

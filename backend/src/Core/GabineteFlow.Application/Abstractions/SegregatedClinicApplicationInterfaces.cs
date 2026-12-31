@@ -183,6 +183,19 @@ public interface IXdCustomerApplicationService
 /// <summary>Segregated ISP contract for appointment scheduling, lifecycle transitions and attendance.</summary>
 public interface IAppointmentApplicationService
 {
+    Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
+        ClinicContext context,
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    );
+
+    Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
+        ClinicContext context,
+        ScheduleAppointmentSeriesRequest request,
+        string key,
+        CancellationToken ct
+    );
+
     Task<CreatedAppointment> ScheduleAsync(
         ClinicContext context,
         ScheduleAppointment request,

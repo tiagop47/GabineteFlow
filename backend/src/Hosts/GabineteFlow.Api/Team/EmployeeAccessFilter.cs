@@ -3,6 +3,7 @@ using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Scheduling.Abstractions;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Mvc.Filters;
@@ -18,6 +19,12 @@ public sealed class EmployeeAccessFilter(
 {
     public async Task OnActionExecutionAsync(ActionExecutingContext action, ActionExecutionDelegate next)
     {
+        if (IsAnonymous(action))
+        {
+            await next();
+            return;
+        }
+
         var user = action.HttpContext.User;
         if (!AppliesToEmployee(user))
         {
@@ -63,6 +70,23 @@ public sealed class EmployeeAccessFilter(
 
         ApplyScopeFlags(permission.Operation, profile);
         await next();
+    }
+
+    private static bool IsAnonymous(ActionExecutingContext action)
+    {
+        if (action.ActionDescriptor.EndpointMetadata.OfType<IAllowAnonymous>().Any())
+        {
+            return true;
+        }
+
+        return action.ActionDescriptor is ControllerActionDescriptor controllerAction
+            && (
+                controllerAction.MethodInfo.GetCustomAttributes(inherit: true).OfType<IAllowAnonymous>().Any()
+                || controllerAction
+                    .ControllerTypeInfo.GetCustomAttributes(inherit: true)
+                    .OfType<IAllowAnonymous>()
+                    .Any()
+            );
     }
 
     private static bool AppliesToEmployee(ClaimsPrincipal user)
@@ -132,16 +156,20 @@ public sealed class EmployeeAccessFilter(
 
     private IActionResult? OwnScopeDenial(ActionExecutingContext action, EmployeeOperation operation)
     {
-        if (
-            operation == EmployeeOperation.ScheduleOwn
-            && (
-                !action.ActionArguments.TryGetValue("request", out var value)
-                || value is not ScheduleAppointment booking
-                || booking.PractitionerId != scope.PractitionerId
-            )
-        )
+        if (operation == EmployeeOperation.ScheduleOwn)
         {
-            return new ForbidResult();
+            action.ActionArguments.TryGetValue("request", out var value);
+            var practitionerId = value switch
+            {
+                ScheduleAppointment single => single.PractitionerId,
+                PreviewAppointmentSeriesRequest preview => preview.PractitionerId,
+                ScheduleAppointmentSeriesRequest series => series.PractitionerId,
+                _ => (Guid?)null,
+            };
+            if (practitionerId is null || practitionerId != scope.PractitionerId)
+            {
+                return new ForbidResult();
+            }
         }
 
         if (

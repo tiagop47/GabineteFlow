@@ -6,6 +6,94 @@ namespace Domain.Tests;
 public sealed class CommunicationsCoreTests
 {
     [Fact]
+    public void Portal_budget_halves_both_email_limits_and_preserves_other_limits()
+    {
+        var limits = new SendLimits(17, 9, 37, 100, 5, TimeSpan.FromMinutes(15));
+
+        var portal = limits.ForPortalEmail();
+
+        Assert.Equal(limits with { EmailsPerOrganizationPerDay = 4, EmailsPlatformPerDay = 50 }, portal);
+    }
+
+    [Theory]
+    [InlineData((int)AppointmentEvent.Booked, "https://example.test/confirmar/azAZ_-09")]
+    [InlineData((int)AppointmentEvent.ReminderMissing, "https://example.test/confirmar/azAZ_-09")]
+    [InlineData((int)AppointmentEvent.Booked, null)]
+    public void Reminder_renders_the_optional_confirmation_link_unchanged(int eventValue, string? link)
+    {
+        var plan = PlanReminder((AppointmentEvent)eventValue, "Confirmar {{link_confirmacao}}", link);
+        var message = Assert.Single(plan.Messages);
+        Assert.Equal($"Confirmar {link}", message.Content);
+        Assert.Equal(SmsEncoding.Gsm7, SmsSegmentEstimator.Estimate(message.Content).Encoding);
+    }
+
+    [Fact]
+    public void Booking_skips_a_link_only_template_without_a_public_confirmation_link()
+    {
+        var plan = PlanReminder(AppointmentEvent.Booked, "{{link_confirmacao}}", link: null);
+        Assert.Empty(plan.Messages);
+        Assert.Single(plan.Skipped);
+    }
+
+    [Fact]
+    public void Email_reminder_bounds_rendered_confirmation_subject()
+    {
+        var link = "https://example.test/confirmar/" + new string('a', 150);
+        var plan = PlanReminder(
+            AppointmentEvent.Booked,
+            "Confirme a consulta.",
+            link,
+            subject: "{{link_confirmacao}}{{link_confirmacao}}"
+        );
+
+        Assert.Equal((link + link)[..300], Assert.Single(plan.Messages).Subject);
+    }
+
+    private static NotificationPlan PlanReminder(
+        AppointmentEvent appointmentEvent,
+        string body,
+        string? link,
+        string? subject = null
+    )
+    {
+        var now = new DateTimeOffset(2031, 7, 1, 9, 0, 0, TimeSpan.Zero);
+        var clinic = Guid.NewGuid();
+        var reminder = Guid.NewGuid();
+        var settings = new CommunicationSettings(clinic, now);
+        var email = subject is not null;
+        settings.Change(!email, email, "Gabinete", null, reminder, 24, null, null, null, null, now);
+        var templates = new Dictionary<Guid, TemplateFacts>
+        {
+            [reminder] = new(reminder, email ? "email" : "sms", subject, body, true),
+        };
+        var context = new AppointmentNotificationContext(
+            appointmentEvent,
+            new AppointmentFacts(
+                Guid.NewGuid(),
+                clinic,
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                now.AddDays(2),
+                1,
+                "Consulta"
+            ),
+            settings,
+            templates,
+            new NotificationRecipient("Cliente", "+351912345678", "cliente@example.test", true, true, email),
+            "Gabinete",
+            "Profissional",
+            TimeZoneInfo.Utc,
+            now,
+            SendingEnabled: true,
+            CommunicationsLicensed: true,
+            SmsLicensed: true,
+            EmailLicensed: email,
+            ConfirmationLink: link
+        );
+        return AppointmentNotificationPlanner.Plan(context);
+    }
+
+    [Fact]
     public void Template_resolves_existing_variables_without_recursively_interpreting_values()
     {
         var text = TemplateRenderer.Render(

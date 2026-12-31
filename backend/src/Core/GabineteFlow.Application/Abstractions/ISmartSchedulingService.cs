@@ -15,6 +15,21 @@ public interface ISmartSchedulingService
         CancellationToken ct
     );
 
+    Task<IReadOnlyList<WaitlistOfferSummaryView>> ListOffersAsync(
+        Guid clinic,
+        Guid? vacancyId,
+        CancellationToken ct
+    );
+
+    Task<WaitlistOfferSummaryView> CreateOfferAsync(
+        ClinicContext context,
+        Guid entryId,
+        CreateWaitlistOfferRequest request,
+        CancellationToken ct
+    );
+
+    Task CancelOfferAsync(ClinicContext context, Guid offerId, CancellationToken ct);
+
     Task<CreatedAppointment> ApproveAsync(
         ClinicContext context,
         Guid entryId,

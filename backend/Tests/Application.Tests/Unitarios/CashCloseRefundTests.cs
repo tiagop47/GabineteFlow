@@ -5,6 +5,7 @@ using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Domain.Enums;
 using GabineteFlow.Domain.Exceptions;
+using GabineteFlow.Scheduling.Services;
 using Moq;
 
 namespace GabineteFlow.Application.Tests.Unitarios;
@@ -87,11 +88,27 @@ public sealed class CashCloseRefundTests
         var clock = new Mock<TimeProvider>();
         clock.Setup(x => x.GetUtcNow()).Returns(now);
 
+        var xdRepository = new Mock<IXdCustomerLinkRepository>(MockBehavior.Strict).Object;
         var result = await new ClinicApplication(
             store.Object,
-            new Mock<IXdCustomerLinkRepository>(MockBehavior.Strict).Object,
+            store.Object,
+            store.Object,
+            store.Object,
+            xdRepository,
             xd.Object,
-            clock.Object
+            clock.Object,
+            modules: null,
+            new AppointmentApplication(store.Object, clock.Object),
+            new CashRegisterApplicationService(
+                store.Object,
+                store.Object,
+                store.Object,
+                xd.Object,
+                clock.Object
+            ),
+            new ClinicalRecordsApplicationService(store.Object, store.Object, store.Object, clock.Object),
+            new XdCustomerSyncApplicationService(store.Object, xdRepository, xd.Object, clock.Object),
+            new ClinicCatalogApplicationService(store.Object)
         ).PerformBlindCashCloseAsync(
             context,
             new BlindCashCloseRequest(
@@ -127,11 +144,32 @@ public sealed class CashCloseRefundTests
     {
         var store = new Mock<IClinicRepository>(MockBehavior.Strict);
         var xd = new Mock<IXdIntegrationService>(MockBehavior.Strict);
+        var xdRepository = new Mock<IXdCustomerLinkRepository>(MockBehavior.Strict).Object;
         var service = new ClinicApplication(
             store.Object,
-            new Mock<IXdCustomerLinkRepository>(MockBehavior.Strict).Object,
+            store.Object,
+            store.Object,
+            store.Object,
+            xdRepository,
             xd.Object,
-            TimeProvider.System
+            TimeProvider.System,
+            modules: null,
+            new AppointmentApplication(store.Object, TimeProvider.System),
+            new CashRegisterApplicationService(
+                store.Object,
+                store.Object,
+                store.Object,
+                xd.Object,
+                TimeProvider.System
+            ),
+            new ClinicalRecordsApplicationService(
+                store.Object,
+                store.Object,
+                store.Object,
+                TimeProvider.System
+            ),
+            new XdCustomerSyncApplicationService(store.Object, xdRepository, xd.Object, TimeProvider.System),
+            new ClinicCatalogApplicationService(store.Object)
         );
         await Assert.ThrowsAsync<DomainException>(() =>
             service.PerformBlindCashCloseAsync(

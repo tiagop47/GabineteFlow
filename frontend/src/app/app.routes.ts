@@ -46,6 +46,22 @@ export const routes: Routes = [
     loadComponent: () => import('./features/online-booking/public-home').then((m) => m.PublicHome),
   },
   {
+    path: 'confirmar/:token',
+    title: 'Confirmar consulta · GabineteFlow',
+    loadComponent: () =>
+      import('./features/public-confirmation/public-appointment-confirmation').then(
+        (m) => m.PublicAppointmentConfirmation,
+      ),
+  },
+  {
+    path: 'vaga/:token',
+    title: 'Oferta de vaga · GabineteFlow',
+    loadComponent: () =>
+      import('./features/public-waitlist-offer/public-waitlist-offer').then(
+        (m) => m.PublicWaitlistOffer,
+      ),
+  },
+  {
     // Public booking page: anonymous, outside the authenticated shell.
     path: 'marcar/:slug',
     canDeactivate: [confirmFormDeparture],
@@ -211,6 +227,14 @@ export const routes: Routes = [
         canActivate: [permitted('Finance.Read')],
         title: 'Histórico de vendas · GabineteFlow',
         loadComponent: () => import('./features/sales/sales-history').then((m) => m.SalesHistory),
+      },
+      {
+        path: 'vales',
+        canDeactivate: [confirmDraftDeparture],
+        runGuardsAndResolvers: 'always',
+        canActivate: [permitted('Finance.Read')],
+        title: 'Vales de oferta · GabineteFlow',
+        loadComponent: () => import('./features/sales/gift-vouchers').then((m) => m.GiftVouchers),
       },
       {
         path: 'equipamentos',

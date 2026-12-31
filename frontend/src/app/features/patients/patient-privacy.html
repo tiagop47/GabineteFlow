@@ -296,14 +296,14 @@
   </div>
   } @if (exportStarted()) {
   <gf-alert tone="success">
-    Transferência iniciada. @if (exportDownloadUrl(); as href) {
-    <a
-      class="ml-1 font-medium text-current underline"
-      [href]="href"
-      [attr.download]="exportDownloadName()"
+    Transferência iniciada. @if (exportBlob()) {
+    <button
+      type="button"
+      class="ml-1 border-0 bg-transparent p-0 font-medium text-current underline"
+      (click)="downloadExport()"
     >
       Descarregar ficheiro
-    </a>
+    </button>
     }
   </gf-alert>
   } @if (confirming()) {

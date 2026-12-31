@@ -27,29 +27,6 @@ public sealed partial class ClinicApplication : IClinicApplicationService
     private readonly IXdCustomerLinkRepository xdLinks;
 
     public ClinicApplication(
-        IClinicRepository store,
-        IXdCustomerLinkRepository xdLinks,
-        IXdIntegrationService xd,
-        TimeProvider clock,
-        IOrganizationModules? modules = null
-    )
-        : this(
-            store,
-            store,
-            store,
-            store,
-            xdLinks,
-            xd,
-            clock,
-            modules,
-            new AppointmentApplication(store, clock),
-            new CashRegisterApplicationService(store, xd, clock),
-            new ClinicalRecordsApplicationService(store, clock),
-            new XdCustomerSyncApplicationService(store, xdLinks, xd, clock),
-            new ClinicCatalogApplicationService(store)
-        ) { }
-
-    public ClinicApplication(
         IWorkspaceCatalogRepository workspace,
         IPatientRepository patients,
         IAppointmentRepository appointmentStore,
@@ -429,6 +406,19 @@ public sealed partial class ClinicApplication : IClinicApplicationService
         PageQuery(null, page, pageSize);
         return patients.PatientAppointmentHistoryAsync(clinic, patient, page, pageSize, ct);
     }
+
+    public Task<AppointmentSeriesPreviewResponse> PreviewSeriesAsync(
+        ClinicContext context,
+        PreviewAppointmentSeriesRequest request,
+        CancellationToken ct
+    ) => appointments.PreviewSeriesAsync(context, request, ct);
+
+    public Task<CreatedAppointmentSeries> ScheduleSeriesAsync(
+        ClinicContext context,
+        ScheduleAppointmentSeriesRequest request,
+        string key,
+        CancellationToken ct
+    ) => appointments.ScheduleSeriesAsync(context, request, key, ct);
 
     public Task<CreatedAppointment> ScheduleAsync(
         ClinicContext context,

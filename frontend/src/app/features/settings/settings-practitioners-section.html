@@ -73,6 +73,7 @@
           <input
             gfField
             type="text"
+            aria-label="Nome da especialidade"
             placeholder="Nome da especialidade (ex.: Fisioterapia, Medicina dentária)"
             [value]="newPractitionerTypeName()"
             (input)="newPractitionerTypeName.set($any($event.target).value)"

@@ -284,6 +284,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int?>("CreditsSpent")
+                        .HasColumnType("integer");
+
                     b.Property<DateTimeOffset?>("DeliveredAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -671,6 +674,13 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("ProposedStartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RescheduleRequestNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("RescheduleRequestedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid>("ServiceId")
@@ -1108,6 +1118,9 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .HasColumnType("character varying(20)")
                         .HasDefaultValue("SemDocumento");
 
+                    b.Property<Guid?>("GiftVoucherId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
@@ -1138,6 +1151,8 @@ namespace GabineteFlow.Infrastructure.Migrations
                     b.HasIndex("ClinicId", "CashDate");
 
                     b.HasIndex("ClinicId", "CreatedAt");
+
+                    b.HasIndex("ClinicId", "GiftVoucherId");
 
                     b.HasIndex("ClinicId", "IdempotencyKey")
                         .IsUnique()
@@ -1607,6 +1622,178 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("CustomerReferences");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucher", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("BuyerName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<DateTimeOffset?>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IdempotencyKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<decimal>("InitialAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<DateTimeOffset>("IssuedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("IssuedBy")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("PatientId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("PaymentMethod")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("RecipientName")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<decimal>("RemainingAmount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)");
+
+                    b.Property<DateTimeOffset?>("VoidedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("VoidedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ClinicId", "Code")
+                        .IsUnique();
+
+                    b.HasIndex("ClinicId", "IdempotencyKey")
+                        .IsUnique();
+
+                    b.HasIndex("ClinicId", "PatientId");
+
+                    b.HasIndex("OrganizationId", "ClinicId");
+
+                    b.HasIndex("OrganizationId", "PatientId");
+
+                    b.ToTable("GiftVouchers", t =>
+                        {
+                            t.HasCheckConstraint("gift_voucher_amount", "\"InitialAmount\" > 0 AND \"InitialAmount\" <= 10000.00");
+
+                            t.HasCheckConstraint("gift_voucher_payment_method", "\"PaymentMethod\" IN ('Cash','Card','MbWay','BankTransfer','Other')");
+
+                            t.HasCheckConstraint("gift_voucher_remaining", "\"RemainingAmount\" >= 0");
+
+                            t.HasCheckConstraint("gift_voucher_remaining_within_initial", "\"RemainingAmount\" <= \"InitialAmount\"");
+                        });
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucherLedgerEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ActorId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.Property<decimal>("BalanceAfter")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Delta")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("numeric(10,2)");
+
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTimeOffset>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid>("VoucherId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ClinicId", "Id");
+
+                    b.HasIndex("ClinicId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasFilter("\"IdempotencyKey\" IS NOT NULL");
+
+                    b.HasIndex("ClinicId", "VoucherId");
+
+                    b.HasIndex("OrganizationId", "ClinicId");
+
+                    b.HasIndex(new[] { "ClinicId", "VoucherId" }, "IX_GiftVoucherLedgerEntries_VoidVoucher")
+                        .IsUnique()
+                        .HasFilter("\"Kind\" = 'Void'");
+
+                    b.ToTable("GiftVoucherLedgerEntries", t =>
+                        {
+                            t.HasCheckConstraint("gift_voucher_ledger_balance", "\"BalanceAfter\" >= 0");
+
+                            t.HasCheckConstraint("gift_voucher_ledger_delta", "\"Delta\" <> 0");
+
+                            t.HasCheckConstraint("gift_voucher_ledger_kind", "\"Kind\" IN ('Issue','Redeem','Void')");
+                        });
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.IdempotencyRecord", b =>
@@ -3411,6 +3598,103 @@ namespace GabineteFlow.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("GabineteFlow.Scheduling.SmartScheduling.WaitlistOffer", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AppointmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ClaimedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ClinicId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeclinedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EmailDeliveryStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<DateTimeOffset?>("EmailSentAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("EndsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("EquipmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("PractitionerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ServiceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("StartsAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)");
+
+                    b.Property<Guid?>("VacancyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("WaitlistEntryId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("ClinicId", "Id");
+
+                    b.HasIndex("ClinicId", "AppointmentId");
+
+                    b.HasIndex("ClinicId", "EquipmentId");
+
+                    b.HasIndex("ClinicId", "PractitionerId");
+
+                    b.HasIndex("ClinicId", "ServiceId");
+
+                    b.HasIndex("ClinicId", "VacancyId");
+
+                    b.HasIndex("ClinicId", "Status", "ExpiresAtUtc");
+
+                    b.HasIndex("ClinicId", "WaitlistEntryId", "CreatedAtUtc");
+
+                    b.HasIndex("ClinicId", "WaitlistEntryId", "PractitionerId", "StartsAt")
+                        .IsUnique()
+                        .HasFilter("\"Status\" = 'Pending'");
+
+                    b.ToTable("WaitlistOffers", null, t =>
+                        {
+                            t.HasCheckConstraint("waitlist_offer_email", "\"EmailDeliveryStatus\" IN ('NotAttempted','Sent','Failed','NoEmail')\nAND (\"EmailDeliveryStatus\" = 'Sent') = (\"EmailSentAtUtc\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("waitlist_offer_state", "\"Status\" IN ('Pending','Claimed','Declined','Expired','Cancelled')\nAND (\"Status\" = 'Claimed') = (\"AppointmentId\" IS NOT NULL)\nAND (\"Status\" = 'Claimed') = (\"ClaimedAtUtc\" IS NOT NULL)\nAND (\"Status\" = 'Declined') = (\"DeclinedAtUtc\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("waitlist_offer_window", " \"EndsAt\" > \"StartsAt\" AND \"ExpiresAtUtc\" > \"CreatedAtUtc\" AND \"ExpiresAtUtc\" <= \"StartsAt\" ");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
                     b.Property<string>("Id")
@@ -3746,6 +4030,12 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("GabineteFlow.Domain.Entities.GiftVoucher", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "GiftVoucherId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GabineteFlow.Domain.Entities.Sale", null)
                         .WithMany()
                         .HasForeignKey("ClinicId", "SaleId")
@@ -3878,6 +4168,51 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Patient");
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucher", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.ClinicOrganization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ClinicId")
+                        .HasPrincipalKey("OrganizationId", "ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Patient", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "PatientId")
+                        .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("GabineteFlow.Domain.Entities.GiftVoucherLedgerEntry", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.GiftVoucher", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "VoucherId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.ClinicOrganization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "ClinicId")
+                        .HasPrincipalKey("OrganizationId", "ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("GabineteFlow.Domain.Entities.IdempotencyRecord", b =>
@@ -4350,6 +4685,54 @@ namespace GabineteFlow.Infrastructure.Migrations
                         .WithMany()
                         .HasForeignKey("OrganizationId", "PatientId")
                         .HasPrincipalKey("OrganizationId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("GabineteFlow.Scheduling.SmartScheduling.WaitlistOffer", b =>
+                {
+                    b.HasOne("GabineteFlow.Domain.Entities.Clinic", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "AppointmentId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Equipment", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "EquipmentId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Practitioner", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "PractitionerId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Service", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "ServiceId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GabineteFlow.Domain.Entities.Appointment", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "VacancyId")
+                        .HasPrincipalKey("ClinicId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("GabineteFlow.Scheduling.SmartScheduling.WaitlistEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ClinicId", "WaitlistEntryId")
+                        .HasPrincipalKey("ClinicId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

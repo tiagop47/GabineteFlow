@@ -45,6 +45,12 @@ import {
   PublicHomePage,
   PublicHomeService,
 } from './online-booking-api';
+import {
+  displayStartsAt,
+  isProposalActiveAt,
+  proposalClock,
+  statusBadge as portalStatusBadge,
+} from './patient-portal-helpers';
 import { PatientPortalSessionSync } from './patient-portal-session-sync';
 import {
   capitalizeLabel,
@@ -70,24 +76,22 @@ interface ServiceGroup {
   startIndex: number;
 }
 
-const PORTAL_REQUEST_STATUSES: Readonly<
-  Record<PortalRequestStatus, { label: string; tone: 'neutral' | 'success' | 'warning' | 'info' }>
-> = {
-  Pending: { label: 'Aguarda confirmação', tone: 'warning' },
-  Proposed: { label: 'Novo horário proposto', tone: 'info' },
-  Accepted: { label: 'Aceite', tone: 'success' },
-  Cancelled: { label: 'Cancelado', tone: 'neutral' },
-  Completed: { label: 'Concluído', tone: 'neutral' },
-  NoShow: { label: 'Falta registada', tone: 'neutral' },
-  Expired: { label: 'Expirado', tone: 'neutral' },
-};
-
 const PAST_REQUEST_STATUSES = new Set<PortalRequestStatus>([
   'Cancelled',
   'Completed',
   'NoShow',
   'Expired',
 ]);
+
+function stripTrailingTitleMarks(value: string): string {
+  let end = value.length;
+  while (end > 0) {
+    const char = value[end - 1];
+    if (char !== '.' && char !== '\u00aa' && char !== '\u00ba') break;
+    end--;
+  }
+  return value.slice(0, end);
+}
 
 /** Public establishment homepage (/g/:slug): anonymous, token-based, renders only populated sections. */
 @Component({
@@ -140,11 +144,11 @@ export class PublicHome {
     ReadonlyMap<string, PublicEquipmentAvailability>
   >(new Map());
   protected readonly portalRequests = signal<PortalRequests | null>(null);
+  private readonly proposalNow = proposalClock(this.portalRequests);
   protected readonly privacyNotice = signal<string | null | undefined>(undefined);
   protected readonly privacyFailed = signal(false);
   protected readonly showStickyCta = signal(false);
   protected readonly showAllMobileServices = signal(false);
-  protected readonly requestStatuses = PORTAL_REQUEST_STATUSES;
   private privacyLoadedSlug: string | null = null;
 
   protected readonly newsItems = computed(() => this.home()?.news ?? []);
@@ -178,31 +182,21 @@ export class PublicHome {
   protected readonly hasActivePortalSummary = computed(() => this.summaryRequests().length > 0);
 
   protected effectiveRequestStartsAt(item: PortalRequestItem): string {
-    return item.status === 'Proposed' && item.proposedStartsAt
-      ? item.proposedStartsAt
-      : item.startsAt;
+    return displayStartsAt(item);
   }
 
-  protected isProposalActive(item: PortalRequestItem, now = Date.now()): boolean {
-    return (
-      item.status === 'Proposed' &&
-      Boolean(item.proposedStartsAt) &&
-      Date.parse(item.proposedStartsAt!) >= now &&
-      (!item.proposalExpiresAt || Date.parse(item.proposalExpiresAt) > now)
-    );
+  protected isProposalActive(item: PortalRequestItem, now = this.proposalNow()): boolean {
+    return item.status === 'Proposed' && isProposalActiveAt(item, now);
   }
 
   protected statusBadge(item: PortalRequestItem) {
-    if (item.status === 'Proposed' && !this.isProposalActive(item)) {
-      return PORTAL_REQUEST_STATUSES.Expired;
-    }
-    return PORTAL_REQUEST_STATUSES[item.status];
+    return portalStatusBadge(item, this.proposalNow());
   }
 
   protected readonly summaryRequests = computed<PortalRequestItem[]>(() => {
     const result = this.portalRequests();
     if (!result?.items.length) return [];
-    const now = Date.now();
+    const now = this.proposalNow();
     const upcoming: PortalRequestItem[] = [];
     const past: PortalRequestItem[] = [];
     for (const item of result.items) {
@@ -410,7 +404,7 @@ export class PublicHome {
     ]);
     const parts = fullName.trim().split(/\s+/).filter(Boolean);
     for (const part of parts) {
-      const normalized = part.replace(/[.\u00aa\u00ba]+$/g, '').toLocaleLowerCase('pt-PT');
+      const normalized = stripTrailingTitleMarks(part).toLocaleLowerCase('pt-PT');
       if (!titles.has(normalized)) return part;
     }
     return parts[0] ?? fullName;

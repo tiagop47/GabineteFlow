@@ -42,8 +42,11 @@ describe('Códigos QR da marcação online', () => {
     ]);
 
     for (const card of cards) {
-      expect(card.querySelector('svg path')).not.toBeNull();
-      expect(card.querySelector('svg')?.getAttribute('aria-label')).toBeTruthy();
+      const svg = card.querySelector('svg');
+      expect(svg?.querySelector('path')).not.toBeNull();
+      expect(svg?.querySelector('rect')).not.toBeNull();
+      expect(svg?.getAttribute('viewBox')).toMatch(/^0 0 \d+ \d+$/);
+      expect(svg?.getAttribute('aria-label')).toBeTruthy();
       const title = card.querySelector('h3')?.textContent?.trim();
       const labels = Array.from(card.querySelectorAll('button'), (b) =>
         b.getAttribute('aria-label'),
@@ -66,6 +69,30 @@ describe('Códigos QR da marcação online', () => {
       .querySelector('p.break-all')
       ?.textContent?.trim();
     expect(url).toBe(`${window.location.origin}/g/teste`);
+    fixture.destroy();
+  });
+
+  it.each(['javascript:alert(1)//', 'ftp://exemplo.pt', 'não é url'])(
+    'não gera códigos QR para a origem inválida %s',
+    (origin) => {
+      const fixture = TestBed.createComponent(OnlineBookingQrCodes);
+      fixture.componentRef.setInput('slug', 'teste');
+      fixture.componentRef.setInput('origin', origin);
+      fixture.detectChanges();
+
+      const root = fixture.nativeElement as HTMLElement;
+      expect(articles(fixture)).toHaveLength(0);
+      expect(root.querySelector('svg')).toBeNull();
+      fixture.destroy();
+    },
+  );
+
+  it('normaliza a origem para scheme, host e porta', () => {
+    const fixture = setup();
+    fixture.componentRef.setInput('origin', 'https://app.exemplo.pt:8443/caminho?x=1');
+    fixture.detectChanges();
+    const url = articles(fixture)[0].querySelector('p.break-all')?.textContent?.trim();
+    expect(url).toBe('https://app.exemplo.pt:8443/g/clinica-central');
     fixture.destroy();
   });
 
@@ -117,7 +144,15 @@ describe('Códigos QR da marcação online', () => {
     vi.useFakeTimers();
     const createObjectURL = vi.fn().mockReturnValue('blob:qr-test');
     const revokeObjectURL = vi.fn();
-    vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL });
+    class TestUrl extends URL {
+      static override createObjectURL(blob: Blob | MediaSource): string {
+        return createObjectURL(blob);
+      }
+      static override revokeObjectURL(url: string): void {
+        revokeObjectURL(url);
+      }
+    }
+    vi.stubGlobal('URL', TestUrl);
     try {
       const downloads: string[] = [];
       vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (

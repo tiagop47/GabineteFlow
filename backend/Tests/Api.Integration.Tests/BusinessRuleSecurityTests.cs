@@ -7,8 +7,10 @@ using GabineteFlow.Admin.Domain.Enums;
 using GabineteFlow.Api.Team;
 using GabineteFlow.Application.Abstractions;
 using GabineteFlow.Application.Dtos;
+using GabineteFlow.Application.Services;
 using GabineteFlow.Domain.Entities;
 using GabineteFlow.Infrastructure;
+using GabineteFlow.Scheduling.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +24,8 @@ namespace GabineteFlow.Api.Integration.Tests;
 public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
 {
     private readonly PostgresFixture fixture = new();
+
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
 
     public Task InitializeAsync()
     {
@@ -230,10 +234,7 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
         using var before = await employee.GetAsync($"/api/patients/{resources.Patient}/clinical-records");
         Assert.Equal(HttpStatusCode.Forbidden, before.StatusCode);
         var forgedRequest = JsonSerializer
-            .SerializeToNode(
-                Booking(resources, first.Practitioner),
-                new JsonSerializerOptions(JsonSerializerDefaults.Web)
-            )!
+            .SerializeToNode(Booking(resources, first.Practitioner), WebJsonOptions)!
             .AsObject();
         forgedRequest["clinicalAccessAuthorized"] = true;
         using var forged = await Send(
@@ -654,11 +655,27 @@ public sealed partial class BusinessRuleSecurityTests : IAsyncLifetime
                 }
             );
         xd.SetupGet(x => x.Capabilities).Returns(new XdCapabilities(false, false));
+        var xdRepository = Mock.Of<IXdCustomerLinkRepository>();
         var application = new Application.Services.ClinicApplication(
             repo.Object,
-            Mock.Of<IXdCustomerLinkRepository>(),
+            repo.Object,
+            repo.Object,
+            repo.Object,
+            xdRepository,
             xd.Object,
-            TimeProvider.System
+            TimeProvider.System,
+            modules: null,
+            new AppointmentApplication(repo.Object, TimeProvider.System),
+            new CashRegisterApplicationService(
+                repo.Object,
+                repo.Object,
+                repo.Object,
+                xd.Object,
+                TimeProvider.System
+            ),
+            new ClinicalRecordsApplicationService(repo.Object, repo.Object, repo.Object, TimeProvider.System),
+            new XdCustomerSyncApplicationService(repo.Object, xdRepository, xd.Object, TimeProvider.System),
+            new ClinicCatalogApplicationService(repo.Object)
         );
         var result = await application.PerformBlindCashCloseAsync(
             new ClinicContext(clinicId, "actor"),

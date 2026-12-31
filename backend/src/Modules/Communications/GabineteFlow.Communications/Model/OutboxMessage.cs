@@ -63,6 +63,12 @@ internal sealed class OutboxMessage : ClinicEntity
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset NextAttemptAt { get; private set; }
     public DateTimeOffset? AcceptedAt { get; private set; }
+
+    /// <summary>Credits the provider reported charging for an accepted SMS; null when it reported none
+    /// (the wallet reservation then settles at the reserved amount). Persisted with the acceptance so a
+    /// settlement retried later never needs the provider again.</summary>
+    public int? CreditsSpent { get; private set; }
+
     public DateTimeOffset? DeliveredAt { get; private set; }
     public string? LastError { get; private set; }
     public DateTimeOffset? FailedAt { get; private set; }
@@ -182,11 +188,12 @@ internal sealed class OutboxMessage : ClinicEntity
     }
 
     /// <summary>Provider queued the message. Not a delivery confirmation.</summary>
-    public void MarkAccepted(string? externalMessageId, DateTimeOffset acceptedAt)
+    public void MarkAccepted(string? externalMessageId, DateTimeOffset acceptedAt, int? creditsSpent = null)
     {
         AttemptCount++;
         Status = OutboxMessageStatus.Accepted;
         AcceptedAt = acceptedAt;
+        CreditsSpent = creditsSpent ?? CreditsSpent;
         ExternalMessageId = externalMessageId;
         LastError = null;
     }

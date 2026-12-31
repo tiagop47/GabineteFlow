@@ -161,6 +161,60 @@ public sealed class OutboxRetentionTests(PostgresFixture fixture) : IClassFixtur
         Assert.False(await db.Set<CommunicationReservation>().AnyAsync(x => x.Id == reservation));
     }
 
+    [PostgresFact]
+    public async Task Accepted_sms_awaiting_wallet_settlement_survives_retention()
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var organization = Guid.NewGuid();
+        var clinic = new Clinic(Guid.NewGuid(), "Retention fixture");
+        db.Clinics.Add(clinic);
+        db.ClinicOrganizations.Add(new ClinicOrganization(clinic.Id, organization));
+        var kept = OutboxMessage.Create(
+            clinic.Id,
+            organization,
+            "sms",
+            "+351900000000",
+            null,
+            null,
+            "Fixture only",
+            Guid.NewGuid().ToString(),
+            createdAt: Now.AddDays(-500)
+        );
+        kept.MarkAccepted("fixture-reference", Now.AddDays(-500), creditsSpent: 1);
+        var unreserved = OutboxMessage.Create(
+            clinic.Id,
+            organization,
+            "sms",
+            "+351900000001",
+            null,
+            null,
+            "Fixture only",
+            Guid.NewGuid().ToString(),
+            createdAt: Now.AddDays(-500)
+        );
+        unreserved.MarkAccepted("fixture-reference-2", Now.AddDays(-500));
+        db.Set<OutboxMessage>().Add(kept);
+        db.Set<OutboxMessage>().Add(unreserved);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+            INSERT INTO communications.sms_ledger
+                ("Id", "OrganizationId", "Amount", "Kind", "Reason", "MessageId", "ActorId", "BalanceAfter", "At")
+            VALUES ({Guid.NewGuid()}, {organization}, {-1}, {"Reserve"}, {"reserva de teste"}, {kept.Id}, {"teste"}, {0}, {Now})
+            """
+        );
+
+        await Service(180).RunOnceAsync(default);
+
+        Assert.True(await db.Set<OutboxMessage>().AnyAsync(x => x.Id == kept.Id));
+        Assert.False(await db.Set<OutboxMessage>().AnyAsync(x => x.Id == unreserved.Id));
+        var stored = await db.Set<OutboxMessage>().AsNoTracking().SingleAsync(x => x.Id == kept.Id);
+        Assert.Equal(ErasedRecipient.Prefix, stored.Recipient);
+        Assert.Empty(stored.Content);
+        Assert.Equal(1, stored.CreditsSpent);
+    }
+
     private static async Task<Guid> StoreUnknown(
         ApplicationDbContext db,
         Guid organization,

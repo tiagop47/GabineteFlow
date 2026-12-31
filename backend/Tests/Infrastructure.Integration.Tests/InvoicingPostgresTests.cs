@@ -144,7 +144,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             .SingleAsync(x => x.ClinicId == fixture.ClinicId && x.SourceId == source && x.Action == action);
     }
 
-    private async Task<bool> TickAsync(CancellationToken ct = default, string? connection = null)
+    private async Task<bool> TickAsync(string? connection = null, CancellationToken ct = default)
     {
         await using var db = AppDb(connection);
         return await Processor(db).ProcessOneAsync(ct);
@@ -161,6 +161,30 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
             new DateOnly(2033, 5, 1),
             default
         );
+    }
+
+    private async Task ForceExpiredDraftingAsync(Guid source)
+    {
+        await using var db = AppDb();
+        var doc = await db.Set<FiscalDocument>()
+            .SingleAsync(x =>
+                x.ClinicId == fixture.ClinicId && x.SourceId == source && x.Action == FiscalAction.Issue
+            );
+        var claimedAt = clock.GetUtcNow().AddMinutes(-20);
+        doc.State = FiscalState.Drafting;
+        doc.ActiveAttemptNumber = 1;
+        doc.LeaseId = Guid.NewGuid();
+        doc.LeaseUntil = clock.GetUtcNow().AddMinutes(-1);
+        db.Add(
+            new FiscalDocumentAttempt
+            {
+                FiscalDocumentId = doc.Id,
+                AttemptNumber = 1,
+                ClaimedAt = claimedAt,
+                LeaseUntil = doc.LeaseUntil,
+            }
+        );
+        await db.SaveChangesAsync();
     }
 
     [PostgresFact]
@@ -184,7 +208,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         {
             await entered.Task.WaitAsync(BarrierTimeout);
             using var timeout = new CancellationTokenSource(BarrierTimeout);
-            Assert.False(await TickAsync(timeout.Token));
+            Assert.False(await TickAsync(ct: timeout.Token));
         }
         finally
         {
@@ -232,7 +256,7 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
 
             return null;
         };
-        var first = TickAsync(abandoned.Token);
+        var first = TickAsync(ct: abandoned.Token);
         try
         {
             await entered.Task.WaitAsync(BarrierTimeout);
@@ -486,6 +510,73 @@ public sealed class InvoicingPostgresTests(PostgresFixture fixture) : IClassFixt
         Assert.Equal(FiscalState.Drafted, recovered.State);
         Assert.Equal(Assert.Single(provider.Documents).Id, recovered.AuthorizedDraftId);
         Assert.Equal(1, provider.Count(FiscalProviderOperation.Insert));
+    }
+
+    [PostgresFact]
+    public async Task Expired_draft_claim_before_dispatch_retries_without_a_duplicate()
+    {
+        var (_, source) = await SeedAsync();
+        await ForceExpiredDraftingAsync(source);
+        Assert.True(await TickAsync());
+        var drafted = await ReadAsync(source);
+        Assert.Equal(FiscalState.Drafted, drafted.State);
+        Assert.Equal(1, provider.Count(FiscalProviderOperation.Insert));
+        Assert.Single(provider.Documents);
+        Assert.True(await TickAsync());
+        Assert.Equal(FiscalState.Issued, (await ReadAsync(source)).State);
+        Assert.Equal(1, provider.Count(FiscalProviderOperation.Close));
+
+        await using var db = AppDb();
+        var attempts = await db.Set<FiscalDocumentAttempt>()
+            .Where(x => x.FiscalDocumentId == drafted.Id)
+            .OrderBy(x => x.AttemptNumber)
+            .ToListAsync();
+        Assert.Equal(2, attempts.Count);
+        Assert.Null(attempts[0].SendStartedAt);
+        Assert.Equal(FiscalProviderOutcome.NotAttempted, attempts[0].Result);
+        Assert.NotNull(attempts[1].SendStartedAt);
+    }
+
+    [PostgresFact]
+    public async Task Expired_draft_claim_before_dispatch_cancels_a_voided_document()
+    {
+        var (_, source) = await SeedAsync();
+        await ForceExpiredDraftingAsync(source);
+        await VoidAsync(source);
+        Assert.True(await TickAsync());
+        var doc = await ReadAsync(source);
+        Assert.Equal(FiscalState.Cancelled, doc.State);
+        Assert.True(doc.VoidRequested);
+        Assert.Equal(0, provider.Count(FiscalProviderOperation.Insert));
+        Assert.Empty(provider.Documents);
+
+        await using var db = AppDb();
+        var attempt = await db.Set<FiscalDocumentAttempt>().SingleAsync(x => x.FiscalDocumentId == doc.Id);
+        Assert.Null(attempt.SendStartedAt);
+        Assert.Equal(FiscalProviderOutcome.NotAttempted, attempt.Result);
+    }
+
+    [PostgresFact]
+    public async Task Expired_draft_claim_without_an_attempt_fails_closed_to_review()
+    {
+        var (_, source) = await SeedAsync();
+        await ForceExpiredDraftingAsync(source);
+        await using (var db = AppDb())
+        {
+            var doc = await db.Set<FiscalDocument>()
+                .SingleAsync(x =>
+                    x.ClinicId == fixture.ClinicId && x.SourceId == source && x.Action == FiscalAction.Issue
+                );
+            doc.ActiveAttemptNumber = 2;
+            await db.SaveChangesAsync();
+        }
+
+        Assert.False(await TickAsync());
+        var review = await ReadAsync(source);
+        Assert.Equal(FiscalState.Review, review.State);
+        Assert.Equal(0, provider.Count(FiscalProviderOperation.Insert));
+        Assert.Empty(provider.Documents);
+        Assert.False(await TickAsync());
     }
 
     [PostgresFact]

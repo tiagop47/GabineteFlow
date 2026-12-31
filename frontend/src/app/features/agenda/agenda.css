@@ -147,8 +147,30 @@ gf-agenda .resource-heading[data-state='inactive'] .resource-avatar {
 gf-agenda .slot-closed {
   background: repeating-linear-gradient(135deg, transparent 0 6px, var(--color-subtle) 6px 7px);
 }
+/* Mobile list cards: the base border stays neutral; the left edge carries the status. */
+gf-agenda .agenda-list-card {
+  border-color: var(--color-line);
+}
+gf-agenda .agenda-list-card[data-status='Scheduled'] {
+  border-left-color: var(--color-warning);
+}
+gf-agenda .agenda-list-card[data-status='Confirmed'] {
+  border-left-color: var(--color-info);
+}
+gf-agenda .agenda-list-card[data-status='Completed'] {
+  border-left-color: var(--color-success);
+}
+gf-agenda .agenda-list-card[data-status='Cancelled'] {
+  border-left-color: var(--color-line-strong);
+}
+gf-agenda .agenda-list-card[data-status='NoShow'] {
+  border-left-color: var(--color-danger);
+}
 @media (hover: none) {
-  gf-agenda .slot-button:not(:focus-visible) {
-    color: var(--color-muted);
+  gf-agenda .day-rows .slot-button:not(:focus-visible):not(:active) {
+    color: transparent;
+  }
+  gf-agenda .day-rows .slot-button:active {
+    color: var(--color-brand-700);
   }
 }

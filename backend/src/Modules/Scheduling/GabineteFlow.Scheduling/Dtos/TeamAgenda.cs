@@ -21,7 +21,10 @@ public sealed record TeamAgendaItem(
     int Version,
     string Attendance,
     string Origin = "Staff",
-    bool PendingApproval = false
+    bool PendingApproval = false,
+    DateTimeOffset? RescheduleRequestedAt = null,
+    string? RescheduleRequestNote = null,
+    string? ConfirmationToken = null
 );
 
 public sealed record TeamAgenda(
