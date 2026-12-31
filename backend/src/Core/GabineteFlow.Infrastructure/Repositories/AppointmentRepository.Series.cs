@@ -14,6 +14,7 @@ public sealed partial class AppointmentRepository
 {
     private const string SeriesOverlap = "Este horário sobrepõe-se a outro horário da série.";
     private const string SeriesSlotUnavailable = "Horário indisponível.";
+    private const int MaxSeriesSlots = 24;
 
     public async Task<AppointmentSeriesPreviewResponse> PreviewAppointmentSeriesAsync(
         ClinicContext context,
@@ -21,6 +22,7 @@ public sealed partial class AppointmentRepository
         CancellationToken ct
     )
     {
+        EnsureSeriesSize(plan.StartsAt);
         if (access?.OwnAgendaOnly == true && plan.PractitionerId != access.PractitionerId)
             throw new NotFoundException();
 
@@ -103,13 +105,20 @@ public sealed partial class AppointmentRepository
         return null;
     }
 
+    private static void EnsureSeriesSize(IReadOnlyList<DateTimeOffset>? starts)
+    {
+        if (starts is not { Count: >= 1 and <= MaxSeriesSlots })
+            throw new DomainException($"Indique entre 1 e {MaxSeriesSlots} horários para a série.");
+    }
+
     private static bool[] SeriesOverlaps(IReadOnlyList<DateTimeOffset> starts, int busyMinutes)
     {
         // All slots share a patient and service. Equipment cleanup can extend the blocking interval.
-        var overlaps = new bool[starts.Count];
+        var count = Math.Min(starts.Count, MaxSeriesSlots);
+        var overlaps = new bool[count];
         var busy = TimeSpan.FromMinutes(busyMinutes);
-        for (var i = 0; i < starts.Count; i++)
-        for (var j = 0; j < i; j++)
+        for (var i = 0; i < count; i++)
+        for (var j = 0; j < i && j < count; j++)
         {
             if ((starts[i] - starts[j]).Duration() < busy)
                 overlaps[i] = overlaps[j] = true;
@@ -189,6 +198,7 @@ public sealed partial class AppointmentRepository
         CancellationToken ct
     )
     {
+        EnsureSeriesSize(plan.StartsAt);
         if (access?.OwnAgendaOnly == true && plan.PractitionerId != access.PractitionerId)
             throw new NotFoundException();
 

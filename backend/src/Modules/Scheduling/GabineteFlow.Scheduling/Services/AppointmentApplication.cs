@@ -15,11 +15,30 @@ namespace GabineteFlow.Scheduling.Services;
 public sealed class AppointmentApplication(IAppointmentRepository store, TimeProvider clock)
     : IAppointmentApplication
 {
+    private static readonly TimeSpan InstantPatternTimeout = TimeSpan.FromSeconds(1);
+
+    private static bool HasInstantOffset(string value)
+    {
+        try
+        {
+            return Regex.IsMatch(
+                value,
+                @"T.*(?:Z|[+-]\d{2}:\d{2})$",
+                RegexOptions.CultureInvariant,
+                InstantPatternTimeout
+            );
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return false;
+        }
+    }
+
     public static DateTimeOffset ParseInstant(string? value)
     {
         if (
             value is null
-            || !Regex.IsMatch(value, @"T.*(?:Z|[+-]\d{2}:\d{2})$", RegexOptions.CultureInvariant)
+            || !HasInstantOffset(value)
             || !DateTimeOffset.TryParse(
                 value,
                 CultureInfo.InvariantCulture,

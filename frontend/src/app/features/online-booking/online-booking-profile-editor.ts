@@ -1,7 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { computed, DestroyRef, inject, signal } from '@angular/core';
-import { FormBuilder, Validators, ValueChangeEvent } from '@angular/forms';
+import {
+  AbstractControl,
+  FormBuilder,
+  ValidationErrors,
+  Validators,
+  ValueChangeEvent,
+} from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import { injectClinicOperation } from '../../core/clinic-operation';
 import { errorMessage } from '../../core/errors';
@@ -18,6 +24,12 @@ function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
     if (a[i] !== b[i]) return false;
   }
   return true;
+}
+
+function phonePattern(control: AbstractControl): ValidationErrors | null {
+  const value = typeof control.value === 'string' ? control.value : '';
+  if (/^\s*$/.test(value)) return null;
+  return /^[0-9+\s()-]+$/.test(value) && /\d/.test(value) ? null : { pattern: true };
 }
 
 export interface OnlineBookingProfileEditorHooks {
@@ -47,10 +59,7 @@ export class OnlineBookingProfileEditor {
     addressLine: ['', [Validators.maxLength(200)]],
     postalCode: ['', [Validators.maxLength(20)]],
     city: ['', [Validators.maxLength(100)]],
-    phone: [
-      '',
-      [Validators.maxLength(30), Validators.pattern(/^(?:\s*|\s*(?=.*\d)[0-9+\s()-]+)$/)],
-    ],
+    phone: ['', [Validators.maxLength(30), phonePattern]],
     email: ['', [Validators.email, Validators.maxLength(200)]],
     openingHours: ['', [Validators.maxLength(500)]],
     showServices: [true],

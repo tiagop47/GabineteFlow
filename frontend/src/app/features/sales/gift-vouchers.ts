@@ -12,7 +12,6 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
-import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom, of } from 'rxjs';
@@ -27,7 +26,7 @@ import { PAYMENT_METHOD_LABELS, PAYMENT_METHOD_OPTIONS, PaymentMethod } from '..
 import { Dialog } from '../../shared/dialog';
 import { Icon } from '../../shared/icon';
 import { LoadError } from '../../shared/load-error';
-import { renderQrSvg } from '../../shared/qr/qr-svg';
+import { qrSvgGeometry } from '../../shared/qr/qr-svg';
 import { UnsavedLeaveDialog } from '../../shared/unsaved-leave-dialog';
 import { PageHeader } from '../../shared/ui/page-header';
 import { ToastService } from '../../shared/ui/toast';
@@ -93,6 +92,7 @@ const MAX_VALIDITY_DAYS = 3650;
 const MAX_VOID_REASON_LENGTH = 300;
 const AMOUNT_PATTERN = /^\d+(?:\.\d{1,2})?$/;
 const PRINT_ISOLATION_CLASS = 'gf-print-isolated';
+const PRINT_QR_MARGIN = 2;
 
 function parseCurrencyAmount(raw: string, max: number): number | null {
   const trimmed = raw.trim();
@@ -122,7 +122,6 @@ export class GiftVouchers implements OnInit {
   protected readonly session = inject(Session);
   private readonly api = inject(GiftVouchersApi);
   private readonly toast = inject(ToastService);
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly document = inject(DOCUMENT);
   private readonly readOp = injectClinicOperation();
   private readonly mutationOp = injectClinicOperation();
@@ -155,17 +154,18 @@ export class GiftVouchers implements OnInit {
   protected readonly redeemErrorTone = signal<'danger' | 'warning'>('danger');
   protected readonly voidError = signal('');
 
-  protected readonly printQr = computed<SafeHtml | null>(() => {
+  protected readonly printQr = computed<{
+    dimension: number;
+    path: string;
+    label: string;
+  } | null>(() => {
     const voucher = this.printing();
     if (!voucher) return null;
     try {
-      return this.sanitizer.bypassSecurityTrustHtml(
-        renderQrSvg(voucher.code, {
-          margin: 2,
-          size: 140,
-          label: 'QR Code do vale ' + voucher.code,
-        }),
-      );
+      return {
+        ...qrSvgGeometry(voucher.code, PRINT_QR_MARGIN),
+        label: 'QR Code do vale ' + voucher.code,
+      };
     } catch {
       return null;
     }
